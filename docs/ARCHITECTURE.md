@@ -166,3 +166,6 @@ constructor argument.
 - Tests: pure logic gets JUnit tests; screens get Roborazzi screenshots (light + dark, tablet +
   compact where layout differs); engine features get Rust unit tests.
 - Git: work on your own branch/worktree, commit early and often with clear messages, never push.
+
+The reusable `PaperPicker` composable (`feature/editor/chrome/PaperPicker.kt`, chrome agent) is
+also used by the library's "new notebook" flow.

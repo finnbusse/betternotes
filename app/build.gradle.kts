@@ -167,7 +167,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("bn.engine.lib", engineDir.file("target/debug/libbetternotes_engine.so").asFile.absolutePath)
     systemProperty("robolectric.graphicsMode", "NATIVE")
     systemProperty("robolectric.pixelCopyRenderMode", "hardware")
-    maxHeapSize = "2g"
+    maxHeapSize = "1536m"
     testLogging {
         events("failed")
         showStackTraces = true
