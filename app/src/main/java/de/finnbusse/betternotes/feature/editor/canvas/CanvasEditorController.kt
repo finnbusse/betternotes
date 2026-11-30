@@ -151,7 +151,7 @@ class CanvasEditorController internal constructor(
         block()
     } catch (e: IllegalStateException) {
         null
-    } catch (e: UnsatisfiedLinkError) {
+    } catch (e: LinkageError) {
         null
     }
 
@@ -434,7 +434,7 @@ class CanvasEditorController internal constructor(
                     app.pageStore.acquire(docId, ps.id)
                 } catch (e: IllegalStateException) {
                     null
-                } catch (e: UnsatisfiedLinkError) {
+                } catch (e: LinkageError) {
                     null
                 }
             }

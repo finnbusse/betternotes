@@ -179,7 +179,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 NativeEngine.renderSelection(handleValue, l, t, scale, w, h, buf)
             } catch (e: IllegalStateException) {
                 0
-            } catch (e: UnsatisfiedLinkError) {
+            } catch (e: LinkageError) {
                 0
             }
             val bmp = if (drawn != 0) {

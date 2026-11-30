@@ -315,7 +315,7 @@ class TileCache(private val source: TileSource, private val budgetBytes: Long) {
                 }
             } catch (e: IllegalStateException) {
                 ok = false
-            } catch (e: UnsatisfiedLinkError) {
+            } catch (e: LinkageError) {
                 ok = false
             }
             val result = bitmap
