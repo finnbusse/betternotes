@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_default_title">Aufnahme %1$d · %2$s</string>
+
+    <string name="audio_channel_name">Audioaufnahme</string>
+    <string name="audio_channel_description">Wird angezeigt, solange BetterNotes im Hintergrund Audio aufnimmt.</string>
+    <string name="audio_notification_title">Aufnahme läuft</string>
+    <string name="audio_notification_text">Tippe, um zu deinen Notizen zurückzukehren</string>
+    <string name="audio_notification_paused">Aufnahme pausiert</string>
+    <string name="audio_stop">Stopp</string>
+
+    <string name="audio_recording">Aufnahme</string>
+    <string name="audio_paused">Pausiert</string>
+    <string name="audio_pause_recording">Aufnahme pausieren</string>
+    <string name="audio_resume_recording">Aufnahme fortsetzen</string>
+    <string name="audio_stop_recording">Aufnahme beenden</string>
+    <string name="audio_play">Abspielen</string>
+    <string name="audio_pause">Pause</string>
+    <string name="audio_back_10">10 Sekunden zurück</string>
+    <string name="audio_forward_10">10 Sekunden vor</string>
+    <string name="audio_speed">Wiedergabegeschwindigkeit</string>
+    <string name="audio_close_player">Player schließen</string>
+    <string name="audio_position">Wiedergabeposition</string>
+    <string name="audio_time_of_total">%1$s / %2$s</string>
+    <string name="audio_level">Eingangspegel</string>
+
+    <string name="audio_recordings">Aufnahmen</string>
+    <string name="audio_new_recording">Neue Aufnahme</string>
+    <string name="audio_empty_title">Noch nichts aufgenommen</string>
+    <string name="audio_empty_message">Nimm auf, während du schreibst. Tippe später auf deine Schrift, um zur Stelle zu springen.</string>
+    <string name="audio_more_options">Weitere Optionen</string>
+    <string name="audio_rename_title">Aufnahme umbenennen</string>
+    <string name="audio_title_label">Titel</string>
+    <string name="audio_delete_title">Aufnahme löschen?</string>
+    <string name="audio_delete_message">„%1$s“ wird von diesem Gerät gelöscht. Deine Handschrift bleibt unverändert.</string>
+    <string name="audio_share_chooser">Aufnahme teilen</string>
+    <string name="audio_start_failed">Die Aufnahme konnte nicht gestartet werden.</string>
+
+    <string name="audio_permission_title">Mikrofonzugriff erlauben</string>
+    <string name="audio_permission_message">BetterNotes braucht das Mikrofon, um beim Schreiben Audio aufzunehmen. Aufnahmen bleiben auf deinem Gerät.</string>
+    <string name="audio_permission_continue">Weiter</string>
+    <string name="audio_permission_denied_title">Das Mikrofon ist ausgeschaltet</string>
+    <string name="audio_permission_denied_message">Erlaube BetterNotes in den Systemeinstellungen den Zugriff auf das Mikrofon, um Audio aufzunehmen.</string>
+    <string name="audio_open_settings">Einstellungen öffnen</string>
+</resources>
