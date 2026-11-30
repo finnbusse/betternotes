@@ -21,7 +21,6 @@
     <string name="type_notebook">Notizheft</string>
     <string name="type_whiteboard">Whiteboard</string>
     <string name="type_pdf">PDF</string>
-    <string name="type_flashcards">Lernkarten</string>
 
     <string name="template_blank">Blanko</string>
     <string name="template_ruled">Liniert</string>

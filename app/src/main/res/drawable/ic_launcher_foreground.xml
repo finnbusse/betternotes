@@ -4,14 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- A single confident pen stroke: loop, then a rising flourish. -->
+    <!-- A handwritten "b": tall loop, bowl, and a small exit stroke. -->
     <path
-        android:pathData="M31,67 C39,69 46,58 49.5,47.5 C52.5,38.5 49,32.5 45,36.5 C39.5,42 43.5,63 54,67 C62,70 70.5,61 77,49"
+        android:pathData="M35,66 C43,60 49,48 49,38.5 C49,31 43.5,30.5 42.5,38 C41,50 42,62 46,68 C50.5,74.5 62,72 64,62.5 C65.5,55 58.5,51 52.5,56.5 M64,62.5 C68,62 72,59 75,54"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="7"
+        android:strokeWidth="6.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
-    <path
-        android:pathData="M77,36.5m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0"
-        android:fillColor="#FFFFFFFF" />
 </vector>

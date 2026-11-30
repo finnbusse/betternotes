@@ -23,7 +23,7 @@ data class FolderEntity(
     val modifiedAt: Long,
 )
 
-/** A notebook, whiteboard, PDF or flashcard deck. Page content lives in engine files, see `DocumentFiles`. */
+/** A notebook, whiteboard or PDF. Page content lives in engine files, see `DocumentFiles`. */
 @Entity(
     tableName = "documents",
     indices = [Index("folderId"), Index("trashedAt"), Index("lastOpenedAt"), Index("modifiedAt")],
@@ -152,56 +152,12 @@ data class RecordingEntity(
     val sizeBytes: Long = 0,
 )
 
-/** Scheduling state of a flashcard. */
-enum class CardState { NEW, LEARNING, REVIEW }
-
-/**
- * A flashcard of a deck (= document of type FLASHCARDS). Both sides are ordinary engine pages of
- * that document, so cards can contain handwriting, text and images.
- */
-@Entity(
-    tableName = "flashcards",
-    foreignKeys = [ForeignKey(DocumentEntity::class, ["id"], ["deckId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("deckId", "position"), Index("dueAt")],
-)
-data class FlashcardEntity(
-    @PrimaryKey val id: String,
-    val deckId: String,
-    val frontPageId: String,
-    val backPageId: String,
-    val position: Int,
-    /** Plain text of typed card sides (for lists and search); empty for handwritten sides. */
-    val frontText: String = "",
-    val backText: String = "",
-    val state: CardState = CardState.NEW,
-    /** Epoch ms when the card is due next. */
-    val dueAt: Long = 0,
-    val intervalDays: Float = 0f,
-    val ease: Float = 2.5f,
-    val reps: Int = 0,
-    val lapses: Int = 0,
-    val lastReviewedAt: Long? = null,
-    val createdAt: Long,
-)
-
-@Entity(tableName = "review_log", indices = [Index("deckId"), Index("reviewedAt")])
-data class ReviewLogEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val cardId: String,
-    val deckId: String,
-    val reviewedAt: Long,
-    /** 0 = again, 1 = hard, 2 = good, 3 = easy. */
-    val rating: Int,
-    val intervalDays: Float,
-)
-
 /** What a row of the search index describes. */
 object SearchKind {
     const val TITLE = "title"
     const val TEXT = "text"
     const val HANDWRITING = "ink"
     const val PDF = "pdf"
-    const val CARD = "card"
 }
 
 /**

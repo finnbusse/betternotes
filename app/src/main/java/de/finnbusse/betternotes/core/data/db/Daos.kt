@@ -245,50 +245,6 @@ interface RecordingDao {
     suspend fun delete(id: String)
 }
 
-/** Number of cards per deck that are due, new or total. */
-data class DeckCounts(val deckId: String, val total: Int, val due: Int, val fresh: Int)
-
-@Dao
-interface FlashcardDao {
-    @Query("SELECT * FROM flashcards WHERE deckId = :deckId ORDER BY position")
-    fun observeForDeck(deckId: String): Flow<List<FlashcardEntity>>
-
-    @Query("SELECT * FROM flashcards WHERE deckId = :deckId ORDER BY position")
-    suspend fun getForDeck(deckId: String): List<FlashcardEntity>
-
-    @Query("SELECT * FROM flashcards WHERE id = :id")
-    suspend fun get(id: String): FlashcardEntity?
-
-    @Query(
-        "SELECT deckId, COUNT(*) AS total, " +
-            "SUM(CASE WHEN state != 'NEW' AND dueAt <= :now THEN 1 ELSE 0 END) AS due, " +
-            "SUM(CASE WHEN state = 'NEW' THEN 1 ELSE 0 END) AS fresh " +
-            "FROM flashcards GROUP BY deckId",
-    )
-    fun observeCounts(now: Long): Flow<List<DeckCounts>>
-
-    @Query("SELECT COALESCE(MAX(position), -1) FROM flashcards WHERE deckId = :deckId")
-    suspend fun maxPosition(deckId: String): Int
-
-    @Upsert
-    suspend fun upsert(card: FlashcardEntity)
-
-    @Upsert
-    suspend fun upsertAll(cards: List<FlashcardEntity>)
-
-    @Query("DELETE FROM flashcards WHERE id IN (:ids)")
-    suspend fun delete(ids: List<String>)
-
-    @Insert
-    suspend fun insertLog(log: ReviewLogEntity)
-
-    @Query("SELECT * FROM review_log WHERE reviewedAt >= :since ORDER BY reviewedAt")
-    fun observeLogSince(since: Long): Flow<List<ReviewLogEntity>>
-
-    @Query("SELECT * FROM review_log WHERE deckId = :deckId AND reviewedAt >= :since ORDER BY reviewedAt")
-    suspend fun getLogForDeck(deckId: String, since: Long): List<ReviewLogEntity>
-}
-
 /** Raw full text match. `snippet` marks hits with \u0002 … \u0003. */
 data class SearchRow(
     val docId: String,

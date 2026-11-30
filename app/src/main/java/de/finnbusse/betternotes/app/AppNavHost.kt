@@ -16,8 +16,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import de.finnbusse.betternotes.feature.editor.EditorScreen
-import de.finnbusse.betternotes.feature.flashcards.DeckScreen
-import de.finnbusse.betternotes.feature.flashcards.StudyScreen
 import de.finnbusse.betternotes.feature.library.LibraryShell
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -28,13 +26,7 @@ data object LibraryRoute
 @Serializable
 data class EditorRoute(val docId: String, val pageId: String? = null)
 
-@Serializable
-data class DeckRoute(val deckId: String)
-
-@Serializable
-data class StudyRoute(val deckId: String)
-
-/** Top-level navigation: library shell, editor, flashcard deck browser and study session. */
+/** Top-level navigation: library shell and editor. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppNavHost(
@@ -69,8 +61,6 @@ fun AppNavHost(
         composable<LibraryRoute> {
             LibraryShell(
                 onOpenDocument = ::openEditor,
-                onOpenDeck = { navController.navigate(DeckRoute(it)) },
-                onStudyDeck = { navController.navigate(StudyRoute(it)) },
                 importPdfUri = importPdfUri,
                 onImportHandled = onImportHandled,
             )
@@ -84,19 +74,6 @@ fun AppNavHost(
                 onSwitchDocument = { openEditor(it, null) },
                 onOpenInNewWindow = onOpenInNewWindow,
             )
-        }
-        composable<DeckRoute> { entry ->
-            val route = entry.toRoute<DeckRoute>()
-            DeckScreen(
-                deckId = route.deckId,
-                onBack = { navController.popBackStack() },
-                onStudy = { navController.navigate(StudyRoute(route.deckId)) },
-                onEditCard = { docId, pageId -> navController.navigate(EditorRoute(docId, pageId)) },
-            )
-        }
-        composable<StudyRoute> { entry ->
-            val route = entry.toRoute<StudyRoute>()
-            StudyScreen(deckId = route.deckId, onBack = { navController.popBackStack() })
         }
     }
 }
