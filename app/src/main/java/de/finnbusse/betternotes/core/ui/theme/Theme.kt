@@ -7,8 +7,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -20,6 +20,9 @@ import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.hct.Hct
+import com.materialkolor.ktx.toColor
+import com.materialkolor.ktx.toHct
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ThemeMode
@@ -27,32 +30,106 @@ import de.finnbusse.betternotes.core.model.ThemeMode
 /** True when the app currently renders its dark scheme. */
 val LocalIsDark = staticCompositionLocalOf { false }
 
-/** Warm, almost neutral gray that tints every brand scheme's surfaces (calm paper-like backdrop). */
-private val BrandNeutral = Color(0xFF8C8782)
+// ---------------------------------------------------------------------------------------------
+// "Ink & paper": hand-tuned warm neutrals. Surfaces never take a hue from the accent, so the UI
+// stays as quiet as a sheet of paper; the accent only colours the primary action and active states.
+// ---------------------------------------------------------------------------------------------
 
-/**
- * Colour scheme generated from a brand seed (used when wallpaper colours are off or unavailable):
- * the accent stays true to the seed, surfaces stay quiet warm grays.
- */
-fun brandColorScheme(accent: AccentColor, dark: Boolean): ColorScheme = dynamicColorScheme(
-    seedColor = Color(accent.seed),
-    isDark = dark,
-    neutral = BrandNeutral,
-    neutralVariant = BrandNeutral,
-    style = PaletteStyle.Fidelity,
-    specVersion = ColorSpec.SpecVersion.SPEC_2021,
+private val InkLight = lightColorScheme(
+    primary = Color(0xFF1C1B19), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFE9E5DE), onPrimaryContainer = Color(0xFF1C1B19),
+    inversePrimary = Color(0xFFE9E5DE),
+    secondary = Color(0xFF5F5C56), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE9E6E0), onSecondaryContainer = Color(0xFF1C1B19),
+    tertiary = Color(0xFFB4532F), onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFF8DFD4), onTertiaryContainer = Color(0xFF5A2410),
+    background = Color(0xFFF1EFEA), onBackground = Color(0xFF1C1B19),
+    surface = Color(0xFFFBFAF8), onSurface = Color(0xFF1C1B19),
+    surfaceVariant = Color(0xFFE9E6E0), onSurfaceVariant = Color(0xFF5F5C56),
+    surfaceTint = Color(0xFF1C1B19),
+    inverseSurface = Color(0xFF31302D), inverseOnSurface = Color(0xFFF4F1EC),
+    error = Color(0xFFB3261E), onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
+    outline = Color(0xFF8A867E), outlineVariant = Color(0xFFD9D5CD),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFFFFFFFF), surfaceDim = Color(0xFFDDD9D2),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF7F5F1),
+    surfaceContainer = Color(0xFFF1EFEA), surfaceContainerHigh = Color(0xFFEBE8E2),
+    surfaceContainerHighest = Color(0xFFE4E1DA),
 )
 
+private val InkDark = darkColorScheme(
+    primary = Color(0xFFF3F0EA), onPrimary = Color(0xFF1C1B19),
+    primaryContainer = Color(0xFF3A3835), onPrimaryContainer = Color(0xFFF3F0EA),
+    inversePrimary = Color(0xFF1C1B19),
+    secondary = Color(0xFFC9C5BD), onSecondary = Color(0xFF31302D),
+    secondaryContainer = Color(0xFF383633), onSecondaryContainer = Color(0xFFEDEAE4),
+    tertiary = Color(0xFFF0A688), onTertiary = Color(0xFF4A1D0A),
+    tertiaryContainer = Color(0xFF6E3018), onTertiaryContainer = Color(0xFFFFDBCD),
+    background = Color(0xFF121110), onBackground = Color(0xFFEDEAE4),
+    surface = Color(0xFF181716), onSurface = Color(0xFFEDEAE4),
+    surfaceVariant = Color(0xFF34322F), onSurfaceVariant = Color(0xFFB5B1A9),
+    surfaceTint = Color(0xFFF3F0EA),
+    inverseSurface = Color(0xFFEDEAE4), inverseOnSurface = Color(0xFF31302D),
+    error = Color(0xFFF2B8B5), onError = Color(0xFF601410),
+    errorContainer = Color(0xFF8C1D18), onErrorContainer = Color(0xFFF9DEDC),
+    outline = Color(0xFF8F8B83), outlineVariant = Color(0xFF3F3D39),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFF3B3936), surfaceDim = Color(0xFF121110),
+    surfaceContainerLowest = Color(0xFF0D0C0B), surfaceContainerLow = Color(0xFF1E1D1B),
+    surfaceContainer = Color(0xFF232220), surfaceContainerHigh = Color(0xFF2D2B29),
+    surfaceContainerHighest = Color(0xFF383633),
+)
+
+/** The monochrome signature scheme: black ink on warm paper (white ink on charcoal in the dark). */
+fun inkColorScheme(dark: Boolean): ColorScheme = if (dark) InkDark else InkLight
+
 /**
- * App theme: Material 3 Expressive with wallpaper based dynamic colour on Android 12+ (optional),
- * the expressive motion scheme (spring physics) and the Google Sans Flex type scale.
+ * Paper-neutral surfaces with an accent derived from [seed]: the primary colour is a deep, rich
+ * tone of the seed's hue (a coloured ink), containers are faint tints of it. Used for wallpaper
+ * colours and for the selectable accents.
+ */
+fun accentColorScheme(seed: Color, dark: Boolean): ColorScheme {
+    val paper = inkColorScheme(dark)
+    val harmony = dynamicColorScheme(
+        seedColor = seed,
+        isDark = dark,
+        style = PaletteStyle.TonalSpot,
+        specVersion = ColorSpec.SpecVersion.SPEC_2021,
+    )
+    val hct = seed.toHct()
+    val chroma = minOf(hct.chroma, 44.0)
+    fun tone(tone: Double, c: Double = chroma) = Hct.from(hct.hue, c, tone).toColor()
+    val primary = if (dark) tone(86.0, minOf(chroma, 30.0)) else tone(27.0)
+    return paper.copy(
+        primary = primary,
+        onPrimary = if (dark) tone(18.0, minOf(chroma, 30.0)) else Color.White,
+        primaryContainer = if (dark) tone(28.0, minOf(chroma, 22.0)) else tone(92.0, minOf(chroma, 18.0)),
+        onPrimaryContainer = if (dark) tone(92.0, minOf(chroma, 20.0)) else tone(18.0),
+        inversePrimary = if (dark) tone(27.0) else tone(86.0, minOf(chroma, 30.0)),
+        tertiary = harmony.tertiary,
+        onTertiary = harmony.onTertiary,
+        tertiaryContainer = harmony.tertiaryContainer,
+        onTertiaryContainer = harmony.onTertiaryContainer,
+        surfaceTint = primary,
+    )
+}
+
+/** Scheme for a selectable accent; [AccentColor.INK] is the monochrome signature look. */
+fun brandColorScheme(accent: AccentColor, dark: Boolean): ColorScheme =
+    if (accent == AccentColor.INK) inkColorScheme(dark) else accentColorScheme(Color(accent.seed), dark)
+
+/**
+ * App theme: Material 3 Expressive (spring motion scheme, Google Sans Flex type scale) on the
+ * ink & paper palette. With [dynamicColor] on Android 12+ the accent follows the wallpaper while
+ * surfaces stay paper-neutral; otherwise [accent] is used.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BetterNotesTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
-    accent: AccentColor = AccentColor.CLAY,
+    accent: AccentColor = AccentColor.INK,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -64,7 +141,7 @@ fun BetterNotesTheme(
     val configuration = LocalConfiguration.current
     val scheme = remember(dark, dynamicColor, accent, configuration) {
         if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            accentColorScheme(Color(context.getColor(android.R.color.system_accent1_500)), dark)
         } else {
             brandColorScheme(accent, dark)
         }
@@ -83,7 +160,13 @@ fun BetterNotesTheme(
 fun BetterNotesTheme(settings: AppSettings, content: @Composable () -> Unit) =
     BetterNotesTheme(settings.themeMode, settings.dynamicColor, settings.accent, content)
 
-/** Accessors for the non-Material parts of the design system. */
+/**
+ * Semantic surface tokens and extras of the design system. Screens are built from these four
+ * surface levels – use them instead of raw `surfaceContainer*` roles:
+ *
+ * [backdrop] (window) → [pane] (large rounded content area) → [card] (items inside a pane),
+ * plus [floating] for chrome that hovers above content.
+ */
 object BnTheme {
     val type: BnTypeExtras
         @Composable @ReadOnlyComposable get() = LocalBnType.current
@@ -91,12 +174,27 @@ object BnTheme {
     val isDark: Boolean
         @Composable @ReadOnlyComposable get() = LocalIsDark.current
 
-    /** Window background behind content panes and behind pages in the editor. */
+    /** Window background, also behind pages in the editor. */
     val backdrop: Color
-        @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainer
+        @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background
 
-    /** Fill of the large rounded content panes that sit on [backdrop]. */
+    /** Large rounded content panes sitting on [backdrop]. */
     val pane: Color
         @Composable @ReadOnlyComposable get() =
             if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest
+
+    /** Cards, rows and chips inside a [pane]. */
+    val card: Color
+        @Composable @ReadOnlyComposable get() =
+            if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow
+
+    /** Selected/pressed state of a [card]-level element (neutral, never tinted). */
+    val cardSelected: Color
+        @Composable @ReadOnlyComposable get() =
+            if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerHighest
+
+    /** Floating chrome: toolbars, pills, popovers (pair with `BnFloatingSurface`). */
+    val floating: Color
+        @Composable @ReadOnlyComposable get() =
+            if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest
 }
