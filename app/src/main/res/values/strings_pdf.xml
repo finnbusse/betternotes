@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Import (map ImportFailure to these) -->
+    <string name="pdf_import_failed_password">This PDF is password protected and cannot be opened.</string>
+    <string name="pdf_import_failed_unreadable">This file could not be read as a PDF.</string>
+    <string name="pdf_import_failed_io">The file could not be copied. Check the available storage and try again.</string>
+    <!-- Export -->
+    <string name="pdf_export_error_missing">The document no longer exists.</string>
+    <string name="pdf_export_error_no_pages">There are no pages to export.</string>
+    <string name="pdf_export_error_write">The export file could not be written. Check the available storage.</string>
+    <string name="pdf_export_error_memory">The document is too large to export at once. Try exporting fewer pages.</string>
+    <string name="pdf_export_error_generic">The export failed.</string>
+    <string name="pdf_share_title">Share export</string>
+</resources>
