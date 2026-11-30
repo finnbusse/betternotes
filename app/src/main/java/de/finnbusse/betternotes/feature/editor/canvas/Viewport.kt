@@ -138,8 +138,8 @@ class Viewport(var density: Float = 1f) {
 
     private fun resist(v: Float, d: Float, lo: Float, hi: Float, size: Float): Float {
         val over = when {
-            v > hi && d > 0 -> v - hi
-            v < lo && d < 0 -> lo - v
+            v >= hi && d > 0 -> v - hi
+            v <= lo && d < 0 -> lo - v
             else -> return d
         }
         val f = (1f - over / (size * 0.5f)).coerceIn(0.05f, 1f) * 0.55f

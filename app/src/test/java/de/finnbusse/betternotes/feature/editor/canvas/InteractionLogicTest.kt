@@ -1,0 +1,264 @@
+package de.finnbusse.betternotes.feature.editor.canvas
+
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Gesture classification, hold detection, handle math and paper geometry (no engine needed). */
+class InteractionLogicTest {
+    private class Recorder : GestureListener {
+        val log = ArrayList<String>()
+        var claim = false
+        var lastScale = 1f
+        override fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean { if (claim) log += "claim"; return claim }
+        override fun onClaimMove(x: Float, y: Float) { log += "claimMove" }
+        override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean) { log += "claimEnd($cancelled)" }
+        override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) { log += "draw:$kind" }
+        override fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long) { log += "drawMove" }
+        override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) { log += "drawEnd(tap=$tap)" }
+        override fun onDrawCancel() { log += "drawCancel" }
+        override fun onPanBegin() { log += "panBegin" }
+        override fun onPanZoom(dx: Float, dy: Float, scale: Float, focusX: Float, focusY: Float) {
+            if (log.lastOrNull() != "pan") log += "pan"
+            lastScale *= scale
+        }
+        override fun onPanEnd(fling: Boolean) { log += "panEnd($fling)" }
+        override fun onTap(x: Float, y: Float, stylus: Boolean) { log += "tap" }
+        override fun onDoubleTap(x: Float, y: Float) { log += "doubleTap" }
+        override fun onLongPress(x: Float, y: Float, onClaim: Boolean) { log += "longPress($onClaim)" }
+        override fun onMultiFingerTap(fingers: Int) { log += "tap$fingers" }
+    }
+
+    private fun classifier(r: Recorder, fingerDraws: Boolean = false) = GestureClassifier(r).apply {
+        touchSlop = 10f
+        palmMajorPx = 100f
+        this.fingerDraws = fingerDraws
+    }
+
+    @Test
+    fun stylusDrawsAndTapsAreDetected() {
+        val r = Recorder()
+        val g = classifier(r)
+        g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 0)
+        g.move(0, 40f, 40f, 16); g.endMove(16)
+        g.up(0, 40f, 40f, 30)
+        g.down(0, PointerKind.STYLUS, 100f, 100f, 1f, 1000)
+        g.up(0, 101f, 100f, 1050)
+        assertEquals(listOf("draw:STYLUS", "drawMove", "drawEnd(tap=false)", "draw:STYLUS", "drawEnd(tap=true)"), r.log)
+    }
+
+    @Test
+    fun oneFingerPansWhenFingerDrawingIsOff() {
+        val r = Recorder()
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
+        g.move(0, 15f, 10f, 10); g.endMove(10)
+        assertTrue(r.log.isEmpty()) // within slop
+        g.move(0, 60f, 10f, 20); g.endMove(20)
+        g.move(0, 90f, 10f, 30); g.endMove(30)
+        g.up(0, 90f, 10f, 40)
+        assertEquals(listOf("panBegin", "pan", "panEnd(true)"), r.log)
+    }
+
+    @Test
+    fun oneFingerDrawsWhenEnabledAndSecondFingerTakesOver() {
+        val r = Recorder()
+        val g = classifier(r, fingerDraws = true)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
+        g.down(1, PointerKind.FINGER, 200f, 10f, 10f, 80)
+        g.move(0, 0f, 10f, 100); g.move(1, 260f, 10f, 100); g.endMove(100)
+        g.up(1, 260f, 10f, 200)
+        g.up(0, 0f, 10f, 210)
+        assertEquals("draw:FINGER", r.log[0])
+        assertEquals("drawCancel", r.log[1])
+        assertEquals("panBegin", r.log[2])
+        assertTrue(r.lastScale > 1.1f)
+    }
+
+    @Test
+    fun twoAndThreeFingerTaps() {
+        val r = Recorder()
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 100f, 100f, 10f, 0)
+        g.down(1, PointerKind.FINGER, 200f, 100f, 10f, 20)
+        g.up(0, 100f, 100f, 120)
+        g.up(1, 200f, 100f, 130)
+        assertTrue(r.log.contains("tap2"))
+        r.log.clear()
+        g.down(0, PointerKind.FINGER, 100f, 100f, 10f, 1000)
+        g.down(1, PointerKind.FINGER, 200f, 100f, 10f, 1010)
+        g.down(2, PointerKind.FINGER, 300f, 100f, 10f, 1020)
+        g.up(2, 300f, 100f, 1100)
+        g.up(1, 200f, 100f, 1110)
+        g.up(0, 100f, 100f, 1120)
+        assertTrue(r.log.contains("tap3"))
+        assertFalse(r.log.contains("tap2"))
+    }
+
+    @Test
+    fun slowTwoFingerTouchIsNotUndo() {
+        val r = Recorder()
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 100f, 100f, 10f, 0)
+        g.down(1, PointerKind.FINGER, 200f, 100f, 10f, 20)
+        g.up(0, 100f, 100f, 900)
+        g.up(1, 200f, 100f, 910)
+        assertFalse(r.log.contains("tap2"))
+    }
+
+    @Test
+    fun palmsAndFingersNearTheStylusAreRejected() {
+        val r = Recorder()
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 400f, 0) // huge contact
+        g.move(0, 300f, 10f, 20); g.endMove(20)
+        g.up(0, 300f, 10f, 30)
+        assertTrue(r.log.isEmpty())
+        g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 100)
+        g.down(1, PointerKind.FINGER, 500f, 500f, 10f, 120) // resting hand while writing
+        g.move(1, 600f, 600f, 130); g.move(0, 20f, 20f, 130); g.endMove(130)
+        g.up(1, 600f, 600f, 140)
+        g.up(0, 20f, 20f, 150)
+        assertEquals(listOf("draw:STYLUS", "drawMove", "drawEnd(tap=false)"), r.log)
+        r.log.clear()
+        // shortly after the stylus lifted, fingers are still ignored
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 300)
+        g.up(0, 10f, 10f, 350)
+        assertTrue(r.log.isEmpty())
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 2000)
+        g.up(0, 10f, 10f, 2050)
+        assertEquals(listOf("tap"), r.log)
+    }
+
+    @Test
+    fun stylusCancelsFingerStroke() {
+        val r = Recorder()
+        val g = classifier(r, fingerDraws = true)
+        g.palmRejection = true
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
+        g.down(1, PointerKind.STYLUS, 50f, 50f, 1f, 400)
+        assertEquals(listOf("draw:FINGER", "drawCancel", "draw:STYLUS"), r.log)
+    }
+
+    @Test
+    fun cancelledPointerCancelsStroke() {
+        val r = Recorder()
+        val g = classifier(r)
+        g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 0)
+        g.cancelPointer(0)
+        assertEquals(listOf("draw:STYLUS", "drawCancel"), r.log)
+        assertEquals(GestureClassifier.State.IDLE, g.state)
+    }
+
+    @Test
+    fun longPressAndDoubleTap() {
+        val r = Recorder()
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
+        g.tick(200)
+        g.tick(600)
+        g.up(0, 10f, 10f, 700)
+        assertEquals(listOf("longPress(false)"), r.log)
+        r.log.clear()
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 2000)
+        g.up(0, 10f, 10f, 2050)
+        g.down(0, PointerKind.FINGER, 12f, 10f, 10f, 2150)
+        g.up(0, 12f, 10f, 2200)
+        assertEquals(listOf("tap", "doubleTap"), r.log)
+    }
+
+    @Test
+    fun claimsRouteToSelection() {
+        val r = Recorder().apply { claim = true }
+        val g = classifier(r)
+        g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 0)
+        g.move(0, 50f, 50f, 10); g.endMove(10)
+        g.up(0, 50f, 50f, 20)
+        assertEquals(listOf("claim", "claimMove", "claimEnd(false)"), r.log)
+    }
+
+    @Test
+    fun holdDetectorFiresOnceAfterStillness() {
+        val h = HoldDetector(radius = 5f, holdMs = 450, minTravel = 20f)
+        h.reset(0f, 0f, 0)
+        for (i in 1..10) h.add(i * 5f, 0f, i * 10L)
+        assertFalse(h.check(200))
+        h.add(51f, 1f, 300)
+        assertFalse(h.check(500)) // anchor moved at 100 ms → 400 ms still
+        assertTrue(h.check(560))
+        assertFalse(h.check(600))
+        // too short strokes never fire
+        h.reset(0f, 0f, 0)
+        h.add(2f, 0f, 10)
+        assertFalse(h.check(2000))
+    }
+
+    @Test
+    fun handleHitTesting() {
+        val hit = { x: Float, y: Float -> SelectionGeometry.hit(x, y, 100f, 100f, 300f, 200f, 12f, 30f, true, true, 4f) }
+        assertEquals(SelectionGeometry.TOP_LEFT, hit(102f, 98f))
+        assertEquals(SelectionGeometry.BOTTOM_RIGHT, hit(300f, 205f))
+        assertEquals(SelectionGeometry.RIGHT, hit(298f, 150f))
+        assertEquals(SelectionGeometry.ROTATE, hit(200f, 72f))
+        assertEquals(SelectionGeometry.BODY, hit(180f, 160f))
+        assertEquals(SelectionGeometry.NONE, hit(500f, 500f))
+    }
+
+    @Test
+    fun cornerScalesUniformlyAndEdgeOneAxis() {
+        val b = floatArrayOf(0f, 0f, 100f, 50f)
+        val m = FloatArray(6)
+        SelectionGeometry.scaleMatrix(SelectionGeometry.BOTTOM_RIGHT, b, 200f, 60f, 4f, m)
+        assertEquals(2f, m[0], 1e-5f)
+        assertEquals(2f, m[3], 1e-5f)
+        assertEquals(0f, Affine.mapX(m, 0f, 0f), 1e-5f) // anchor stays
+        SelectionGeometry.scaleMatrix(SelectionGeometry.LEFT, b, -50f, 999f, 4f, m)
+        assertEquals(1.5f, m[0], 1e-5f)
+        assertEquals(1f, m[3], 1e-5f)
+        assertEquals(100f, Affine.mapX(m, 100f, 0f), 1e-4f)
+        // cannot collapse
+        SelectionGeometry.scaleMatrix(SelectionGeometry.RIGHT, b, -500f, 0f, 4f, m)
+        assertEquals(0.04f, m[0], 1e-5f)
+    }
+
+    @Test
+    fun rotationSnapsTo45Degrees() {
+        val snapped = BooleanArray(1)
+        val a = SelectionGeometry.rotationAngle(0f, 0f, 0f, 100f, 102f, 4f, snapped) // ≈ 45.6°
+        assertTrue(snapped[0])
+        assertEquals(Math.toRadians(45.0).toFloat(), a, 1e-5f)
+        SelectionGeometry.rotationAngle(0f, 0f, 0f, 100f, 50f, 4f, snapped) // ≈ 26.6°
+        assertFalse(snapped[0])
+    }
+
+    @Test
+    fun cropFractionsRoundTrip() {
+        val crop = floatArrayOf(0.25f, 0f, 0.75f, 1f) // middle half shown in 100 x 100
+        val full = FloatArray(4)
+        SelectionGeometry.fullImageRect(crop, 100f, 100f, full)
+        assertArrayEquals(floatArrayOf(-50f, 0f, 150f, 100f), full, 1e-4f)
+        val out = FloatArray(4)
+        assertTrue(SelectionGeometry.cropFractions(crop, 100f, 100f, floatArrayOf(-50f, 0f, 150f, 100f), out))
+        assertArrayEquals(floatArrayOf(0f, 0f, 1f, 1f), out, 1e-5f)
+        assertTrue(SelectionGeometry.cropFractions(crop, 100f, 100f, floatArrayOf(0f, 50f, 50f, 100f), out))
+        assertArrayEquals(floatArrayOf(0.25f, 0.5f, 0.5f, 1f), out, 1e-5f)
+        assertFalse(SelectionGeometry.cropFractions(crop, 100f, 100f, floatArrayOf(10f, 10f, 10f, 20f), out))
+    }
+
+    @Test
+    fun paperLineRanges() {
+        val out = IntArray(2)
+        PaperGeometry.lineRange(10f, 5f, 0f, 30f, out)
+        assertEquals(listOf(-2, 4), out.toList())
+        PaperGeometry.lineRange(0f, 25.5f, 76.5f, 816.5f, out) // A4 ruled
+        assertEquals(3, out[0])
+        assertEquals(32, out[1])
+        assertEquals(2.5f, PaperGeometry.centredOrigin(25f, 10f), 1e-5f)
+        assertTrue(PaperGeometry.marginX(PaperTemplate.CORNELL, 600f) > PaperGeometry.marginX(PaperTemplate.RULED_MARGIN, 600f))
+        assertTrue(PaperGeometry.cornellSummaryTop(842f) > PaperGeometry.cornellHeader(842f, 25.5f))
+    }
+}
