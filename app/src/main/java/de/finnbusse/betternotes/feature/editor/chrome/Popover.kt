@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
+import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 
 /** Side of the anchor on which a popover opens. */
 internal enum class PopoverSide { ABOVE, BELOW, START, END }
@@ -152,7 +153,7 @@ internal fun AnchoredPopover(
 
     Layout(
         content = {
-            ChromeSurface(
+            BnFloatingSurface(
                 modifier = Modifier
                     .graphicsLayer {
                         scaleX = scale
@@ -162,7 +163,6 @@ internal fun AnchoredPopover(
                     }
                     .onGloballyPositioned { onBounds(it.boundsInRoot()) },
                 shape = shape,
-                elevation = 8.dp,
                 content = content,
             )
         },

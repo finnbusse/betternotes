@@ -1,0 +1,135 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import de.finnbusse.betternotes.core.model.Tool
+
+/** Anchored popovers of the editor; at most one is open. */
+internal sealed interface ChromePopover {
+    /** Options of the active tool; [editColor] opens straight into the colour picker for that palette index. */
+    data class ToolOptions(val tool: Tool, val editColor: Int? = null) : ChromePopover
+
+    /** The "+" menu. */
+    data object Insert : ChromePopover
+
+    /** Long-press menu on the canvas at [position] (root px); [canvasPosition] is canvas relative. */
+    data class Context(val position: Offset, val canvasPosition: Offset, val onSelection: Boolean) : ChromePopover
+
+    /** The overflow menu of the top-right pill. */
+    data class Overflow(val anchor: Rect) : ChromePopover
+
+    /** Long-press menu of a tab. */
+    data class TabMenu(val docId: String, val anchor: Rect) : ChromePopover
+
+    /** Remaining selection actions. */
+    data class SelectionMore(val anchor: Rect) : ChromePopover
+
+    /** A sub menu of the text format bar. */
+    data class TextMenu(val kind: TextMenuKind, val anchor: Rect) : ChromePopover
+}
+
+internal enum class TextMenuKind { COLOR, HIGHLIGHT, LIST, FONT, NOTE }
+
+/** Bottom sheets of the editor; at most one is open. */
+internal sealed interface ChromeSheet {
+    data object Pages : ChromeSheet
+    data class Paper(val allPages: Boolean) : ChromeSheet
+    data object Stickers : ChromeSheet
+    data object Emoji : ChromeSheet
+
+    /** [pageIds] = selection made in the page overview, null = let the user choose all/current. */
+    data class Export(val pageIds: List<String>? = null) : ChromeSheet
+    data object Recordings : ChromeSheet
+    data object Documents : ChromeSheet
+}
+
+/**
+ * Hoisted UI state of the editor chrome: what is open, how the chrome is arranged, and where the
+ * anchors of popovers currently are. Pure state, no document logic.
+ */
+@Stable
+internal class EditorChromeState {
+    var popover by mutableStateOf<ChromePopover?>(null)
+    var sheet by mutableStateOf<ChromeSheet?>(null)
+    var findOpen by mutableStateOf(false)
+    var focusMode by mutableStateOf(false)
+    var toolbarCollapsed by mutableStateOf(false)
+    var renaming by mutableStateOf(false)
+    var stylusHint by mutableStateOf(false)
+
+    /** Bounds in root coordinates, reported by the toolbar. */
+    var activeToolBounds by mutableStateOf(Rect.Zero)
+    var insertBounds by mutableStateOf(Rect.Zero)
+    var dockBounds by mutableStateOf(Rect.Zero)
+
+    /** Bounds of the open popover (not observed, only hit-tested). */
+    var popoverBounds: Rect? = null
+
+    /** The rectangle the open popover grows out of, in root coordinates. */
+    fun anchorOf(popover: ChromePopover): Rect = when (popover) {
+        is ChromePopover.ToolOptions -> activeToolBounds
+        ChromePopover.Insert -> insertBounds
+        is ChromePopover.Context -> Rect(popover.position, popover.position)
+        is ChromePopover.Overflow -> popover.anchor
+        is ChromePopover.TabMenu -> popover.anchor
+        is ChromePopover.SelectionMore -> popover.anchor
+        is ChromePopover.TextMenu -> popover.anchor
+    }
+
+    /**
+     * Called for every pointer press anywhere in the editor: presses outside close the popover.
+     * Presses on the popover's own anchor are left to that button, which toggles it.
+     */
+    fun onRootPress(position: Offset) {
+        val open = popover ?: return
+        val insidePopover = popoverBounds?.contains(position) == true
+        val insideDock = (open is ChromePopover.ToolOptions || open == ChromePopover.Insert) && dockBounds.contains(position)
+        val onAnchor = open !is ChromePopover.Context && anchorOf(open).contains(position)
+        if (!insidePopover && !insideDock && !onAnchor) popover = null
+    }
+
+    /** Opens [next], or closes it when the same kind of popover is already open (button toggles). */
+    fun toggle(next: ChromePopover) {
+        popover = if (popover?.let { it::class } == next::class) null else next
+    }
+
+    /** A tool button was tapped: select it, or toggle its options when it already is active. */
+    fun onToolTapped(tool: Tool, active: Tool, select: (Tool) -> Unit) {
+        if (tool != active) {
+            popover = null
+            select(tool)
+        } else if (tool.hasOptions) {
+            popover = if (popover is ChromePopover.ToolOptions) null else ChromePopover.ToolOptions(tool)
+        }
+    }
+
+    fun toggleInsert() {
+        popover = if (popover == ChromePopover.Insert) null else ChromePopover.Insert
+    }
+
+    /** Closes the top-most transient UI; false when nothing was open. */
+    fun dismissTransient(): Boolean = when {
+        popover != null -> {
+            popover = null
+            true
+        }
+        findOpen -> {
+            findOpen = false
+            true
+        }
+        else -> false
+    }
+}
+
+/** Tools whose settings live in a popover (text formatting appears while editing instead). */
+internal val Tool.hasOptions: Boolean
+    get() = this != Tool.TEXT && this != Tool.PAN
+
+@Composable
+internal fun rememberEditorChromeState(): EditorChromeState = remember { EditorChromeState() }

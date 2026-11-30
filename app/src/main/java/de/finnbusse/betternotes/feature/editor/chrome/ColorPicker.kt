@@ -63,8 +63,9 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /**
- * A round colour swatch. The selected swatch gets a ring that springs in; an [editable] selected
- * swatch additionally shows a small pencil – tapping it again opens the colour picker.
+ * A round colour swatch as in the design specimen: a 22dp dot with a 1dp ring (so dark inks read
+ * on dark chrome), and a wider ring that springs in around the selected one. An [editable]
+ * selected swatch shows a small pencil – tapping it again opens the colour picker.
  */
 @Composable
 internal fun ColorSwatch(
@@ -73,8 +74,9 @@ internal fun ColorSwatch(
     onClick: () -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    size: Dp = 28.dp,
-    touchSize: Dp = 40.dp,
+    dotSize: Dp = 22.dp,
+    width: Dp = 40.dp,
+    height: Dp = 44.dp,
     editable: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -83,11 +85,11 @@ internal fun ColorSwatch(
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "swatchRing",
     )
-    val ringColor = MaterialTheme.colorScheme.onSurface
-    val edgeColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val ringColor = MaterialTheme.colorScheme.outlineVariant
+    val selectedRingColor = MaterialTheme.colorScheme.outline
     Box(
         modifier
-            .size(touchSize)
+            .size(width, height)
             .semantics {
                 role = Role.RadioButton
                 this.selected = selected
@@ -95,26 +97,26 @@ internal fun ColorSwatch(
             }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = false, radius = touchSize / 2),
+                indication = ripple(bounded = false, radius = 20.dp),
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(touchSize)) {
-            val radius = size.toPx() / 2f
+        Canvas(Modifier.size(width, height)) {
+            val radius = dotSize.toPx() / 2f
             drawCircle(Color(color), radius)
-            drawCircle(edgeColor, radius - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
+            drawCircle(ringColor, radius - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
             if (ring > 0.01f) {
                 drawCircle(
-                    color = ringColor.copy(alpha = ring.coerceIn(0f, 1f)),
-                    radius = radius + 2.dp.toPx() + 2.5.dp.toPx() * ring,
+                    color = selectedRingColor.copy(alpha = ring.coerceIn(0f, 1f)),
+                    radius = radius + 1.dp.toPx() + 2.5.dp.toPx() * ring,
                     style = Stroke(2.dp.toPx()),
                 )
             }
         }
         if (selected && editable) {
-            BnIcon(R.drawable.ms_edit_fill, null, Modifier.size(14.dp), Color(contrastOn(color)))
+            BnIcon(R.drawable.ms_edit_fill, null, Modifier.size(12.dp), Color(contrastOn(color)))
         }
     }
 }
@@ -167,8 +169,7 @@ internal fun ColorPicker(
                                 onColorChange(recent)
                             },
                             label = stringResource(R.string.editor_color_value, colorToHex(recent)),
-                            size = 26.dp,
-                            touchSize = 38.dp,
+                            width = 36.dp,
                         )
                     }
                 }
@@ -270,7 +271,7 @@ private fun HexField(color: Int, onColorChange: (Int) -> Unit, modifier: Modifie
         modifier
             .height(48.dp)
             .clip(CircleShape)
-            .background(ChromeDefaults.wellColor)
+            .background(BnTheme.card)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
