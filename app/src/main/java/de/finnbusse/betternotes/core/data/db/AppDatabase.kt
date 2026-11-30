@@ -14,8 +14,6 @@ import androidx.room.RoomDatabase
         DocumentTagCrossRef::class,
         OpenTabEntity::class,
         RecordingEntity::class,
-        FlashcardEntity::class,
-        ReviewLogEntity::class,
         SearchIndexEntity::class,
         PageIndexStateEntity::class,
     ],
@@ -29,7 +27,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun tabDao(): TabDao
     abstract fun recordingDao(): RecordingDao
-    abstract fun flashcardDao(): FlashcardDao
     abstract fun searchDao(): SearchDao
 
     companion object {

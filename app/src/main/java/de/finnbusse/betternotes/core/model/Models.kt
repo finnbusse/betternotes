@@ -3,7 +3,7 @@ package de.finnbusse.betternotes.core.model
 import kotlinx.serialization.Serializable
 
 /** Kind of a library entry. A PDF behaves like a notebook whose pages have PDF backgrounds. */
-enum class DocumentType { NOTEBOOK, WHITEBOARD, PDF, FLASHCARDS }
+enum class DocumentType { NOTEBOOK, WHITEBOARD, PDF }
 
 /** How the pages of a paged document are laid out in the editor. */
 enum class ScrollMode { VERTICAL, HORIZONTAL }

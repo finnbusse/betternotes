@@ -10,7 +10,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.rememberEditorController
 /**
  * The editor for one document: canvas plus floating chrome.
  *
- * @param initialPageId page to show first (search hit, flashcard side), null = last viewed page
+ * @param initialPageId page to show first (search hit), null = last viewed page
  * @param onBack leave the editor (back to the library)
  * @param onSwitchDocument another tab was chosen; the host navigates to that document
  * @param onOpenInNewWindow open [docId] in a second window (multi-window)

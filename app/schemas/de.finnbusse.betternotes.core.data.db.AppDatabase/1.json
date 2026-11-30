@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "b0222a2dee2dd49d6af1382af830d62c",
+    "identityHash": "301587d30d7293a2d156faee02f19d2a",
     "entities": [
       {
         "tableName": "folders",
@@ -576,209 +576,6 @@
         ]
       },
       {
-        "tableName": "flashcards",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `deckId` TEXT NOT NULL, `frontPageId` TEXT NOT NULL, `backPageId` TEXT NOT NULL, `position` INTEGER NOT NULL, `frontText` TEXT NOT NULL, `backText` TEXT NOT NULL, `state` TEXT NOT NULL, `dueAt` INTEGER NOT NULL, `intervalDays` REAL NOT NULL, `ease` REAL NOT NULL, `reps` INTEGER NOT NULL, `lapses` INTEGER NOT NULL, `lastReviewedAt` INTEGER, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`deckId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "deckId",
-            "columnName": "deckId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "frontPageId",
-            "columnName": "frontPageId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "backPageId",
-            "columnName": "backPageId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "position",
-            "columnName": "position",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "frontText",
-            "columnName": "frontText",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "backText",
-            "columnName": "backText",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "state",
-            "columnName": "state",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "dueAt",
-            "columnName": "dueAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "intervalDays",
-            "columnName": "intervalDays",
-            "affinity": "REAL",
-            "notNull": true
-          },
-          {
-            "fieldPath": "ease",
-            "columnName": "ease",
-            "affinity": "REAL",
-            "notNull": true
-          },
-          {
-            "fieldPath": "reps",
-            "columnName": "reps",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "lapses",
-            "columnName": "lapses",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "lastReviewedAt",
-            "columnName": "lastReviewedAt",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_flashcards_deckId_position",
-            "unique": false,
-            "columnNames": [
-              "deckId",
-              "position"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_flashcards_deckId_position` ON `${TABLE_NAME}` (`deckId`, `position`)"
-          },
-          {
-            "name": "index_flashcards_dueAt",
-            "unique": false,
-            "columnNames": [
-              "dueAt"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_flashcards_dueAt` ON `${TABLE_NAME}` (`dueAt`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "documents",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "deckId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "review_log",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `cardId` TEXT NOT NULL, `deckId` TEXT NOT NULL, `reviewedAt` INTEGER NOT NULL, `rating` INTEGER NOT NULL, `intervalDays` REAL NOT NULL)",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "cardId",
-            "columnName": "cardId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "deckId",
-            "columnName": "deckId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "reviewedAt",
-            "columnName": "reviewedAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "rating",
-            "columnName": "rating",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "intervalDays",
-            "columnName": "intervalDays",
-            "affinity": "REAL",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_review_log_deckId",
-            "unique": false,
-            "columnNames": [
-              "deckId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_review_log_deckId` ON `${TABLE_NAME}` (`deckId`)"
-          },
-          {
-            "name": "index_review_log_reviewedAt",
-            "unique": false,
-            "columnNames": [
-              "reviewedAt"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_review_log_reviewedAt` ON `${TABLE_NAME}` (`reviewedAt`)"
-          }
-        ]
-      },
-      {
         "tableName": "search_index",
         "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`doc_id` TEXT NOT NULL, `page_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `regions` TEXT, tokenize=unicode61, notindexed=`doc_id`, notindexed=`page_id`, notindexed=`kind`, notindexed=`regions`)",
         "fields": [
@@ -875,7 +672,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b0222a2dee2dd49d6af1382af830d62c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '301587d30d7293a2d156faee02f19d2a')"
     ]
   }
 }
