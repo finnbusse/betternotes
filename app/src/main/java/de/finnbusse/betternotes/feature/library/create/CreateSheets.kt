@@ -60,6 +60,7 @@ import de.finnbusse.betternotes.feature.library.LibraryViewModel
 import de.finnbusse.betternotes.feature.library.PdfImportState
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
+import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import de.finnbusse.betternotes.feature.library.components.LibraryTextField
 import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
 import de.finnbusse.betternotes.feature.library.components.Swatch
@@ -68,8 +69,8 @@ import de.finnbusse.betternotes.feature.library.components.rememberSelectedText
 import de.finnbusse.betternotes.feature.library.sheets.FolderPickerSheet
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 
-/** Neutral cover colour new documents start with (graphite), so nothing is colourful by default. */
-const val DEFAULT_COVER_COLOR = 9
+/** Cover colour new documents start with: neutral, so nothing is colourful by default. */
+const val DEFAULT_COVER_COLOR = NEUTRAL_COLOR
 
 /**
  * The create menu of the notes browser: the ink-coloured FAB unfolds into the things that can be
@@ -105,6 +106,7 @@ fun CreateFabMenu(
                     stateDescription = ""
                 },
                 containerColor = ToggleFloatingActionButtonDefaults.containerColor(scheme.primary, scheme.primary),
+                containerCornerRadius = { 28.dp },
             ) {
                 Icon(
                     painter = painterResource(if (checkedProgress > 0.5f) R.drawable.ms_close else R.drawable.ms_add),

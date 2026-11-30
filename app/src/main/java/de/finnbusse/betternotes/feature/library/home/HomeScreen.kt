@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +34,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
@@ -155,11 +155,7 @@ private fun Recents(data: LibraryData, actions: LibraryActions) {
     val onAction = rememberDocumentActionHandler(actions)
     BnSectionHeader(
         stringResource(R.string.library_home_continue),
-        action = {
-            TextButton(onClick = { actions.nav.openFolder(null) }, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.library_home_all), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
+        action = { QuietLink(R.string.library_home_all) { actions.nav.openFolder(null) } },
     )
     Spacer(Modifier.height(4.dp))
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -202,7 +198,9 @@ private fun Shelves(data: LibraryData, actions: LibraryActions) {
             )
             Spacer(Modifier.height(4.dp))
             BnListGroup {
-                favorites.forEach { doc -> FavoriteRow(doc, data, actions) }
+                favorites.forEach { doc ->
+                    DocumentRow(doc = doc, tags = emptyList(), onClick = { actions.openDocument(doc) }, trailing = {})
+                }
             }
         }
     }
@@ -240,14 +238,10 @@ private fun Shelves(data: LibraryData, actions: LibraryActions) {
     }
 }
 
-@Composable
-private fun FavoriteRow(doc: DocumentEntity, data: LibraryData, actions: LibraryActions) {
-    DocumentRow(doc = doc, tags = emptyList(), onClick = { actions.openDocument(doc) }, trailing = {})
-}
-
+/** Text link at the end of a section header; its label ends flush with the content edge. */
 @Composable
 private fun QuietLink(label: Int, onClick: () -> Unit) {
-    TextButton(onClick = onClick, shapes = ButtonDefaults.shapes()) {
+    TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = Modifier.offset(x = 12.dp)) {
         Text(stringResource(label), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

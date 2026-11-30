@@ -77,7 +77,7 @@ fun documentMeta(doc: DocumentEntity, folderName: String? = null): String {
 
 /**
  * The first page of a document as a small sheet of paper: its own paper colour, a soft shadow
- * and the cover colour as a slim spine on the left.
+ * and – when the user chose one – the cover colour as a slim spine on the left.
  */
 @Composable
 fun DocumentPreview(
@@ -95,7 +95,9 @@ fun DocumentPreview(
             .background(Color(doc.defaultPaperColor)),
     ) {
         DocumentThumbnail(doc.id, Modifier.fillMaxSize(), widthPx)
-        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(4.dp).background(BnPalette.tone(doc.coverColor).accent))
+        if (doc.coverColor != NEUTRAL_COLOR) {
+            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(4.dp).background(BnPalette.tone(doc.coverColor).accent))
+        }
     }
 }
 

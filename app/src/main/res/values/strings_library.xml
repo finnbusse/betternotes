@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_nav_home">Start</string>
+    <string name="library_nav_notes">Notes</string>
+    <string name="library_nav_favorites">Favourites</string>
+    <string name="library_nav_search">Search</string>
+    <string name="library_nav_trash">Trash</string>
+    <string name="library_nav_settings">Settings</string>
+    <string name="library_nav_folders">Folders</string>
+    <string name="library_nav_tags">Tags</string>
+    <string name="library_nav_open">Open navigation</string>
+    <string name="library_nav_collapse">Collapse sidebar</string>
+    <string name="library_nav_expand">Expand sidebar</string>
+    <string name="library_nav_fold">Hide subfolders</string>
+    <string name="library_nav_unfold">Show subfolders</string>
+    <string name="library_greeting_morning">Good morning</string>
+    <string name="library_greeting_morning_name">Good morning, %1$s</string>
+    <string name="library_greeting_day">Hello</string>
+    <string name="library_greeting_day_name">Hello, %1$s</string>
+    <string name="library_greeting_evening">Good evening</string>
+    <string name="library_greeting_evening_name">Good evening, %1$s</string>
+    <string name="library_greeting_night">Still up?</string>
+    <string name="library_greeting_night_name">Still up, %1$s?</string>
+    <string name="library_home_continue">Continue</string>
+    <string name="library_home_all">Show all</string>
+    <string name="library_welcome">Welcome to BetterNotes</string>
+    <string name="library_welcome_name">Welcome, %1$s</string>
+    <string name="library_welcome_text">Your first page is waiting. Start a notebook, sketch on a whiteboard or bring in a PDF.</string>
+    <string name="library_create">Create</string>
+    <string name="library_new_notebook">New notebook</string>
+    <string name="library_new_whiteboard">New whiteboard</string>
+    <string name="library_new_folder">New folder</string>
+    <string name="library_import_pdf">Import PDF</string>
+    <string name="library_field_name">Name</string>
+    <string name="library_field_color">Colour</string>
+    <string name="library_field_folder">Folder</string>
+    <string name="library_field_paper">Paper</string>
+    <string name="library_field_background">Background</string>
+    <string name="library_field_paper_color">Paper colour</string>
+    <string name="library_color_n">Colour %1$d</string>
+    <string name="library_folder_root">Notes (top level)</string>
+    <string name="library_folder_choose">Choose folder</string>
+    <string name="library_folder_options">Folder options</string>
+    <string name="library_import_running">Importing PDF</string>
+    <string name="library_import_running_text">The pages are being copied into your library. This takes a moment for large files.</string>
+    <string name="library_import_locked_title">This PDF is locked</string>
+    <string name="library_import_locked_text">Password-protected PDFs cannot be imported. Remove the password in another app and try again.</string>
+    <string name="library_import_unreadable_title">This file cannot be read</string>
+    <string name="library_import_unreadable_text">It does not seem to be a valid PDF, or it is damaged.</string>
+    <string name="library_import_io_title">Import failed</string>
+    <string name="library_import_io_text">The file could not be copied. Check that there is enough free storage and that the file is still available.</string>
+    <string name="library_import_other">Choose another file</string>
+    <string name="library_sort">Sort</string>
+    <string name="library_sort_modified">Last modified</string>
+    <string name="library_sort_created">Date created</string>
+    <string name="library_sort_title">Title</string>
+    <string name="library_layout_grid">Show as grid</string>
+    <string name="library_layout_list">Show as list</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_notebooks">Notebooks</string>
+    <string name="library_filter_whiteboards">Whiteboards</string>
+    <string name="library_filter_pdfs">PDFs</string>
+    <string name="library_filter_reset">Clear filters</string>
+    <string name="library_favorite">Favourite</string>
+    <string name="library_action_select">Select</string>
+    <string name="library_action_favorite">Add to favourites</string>
+    <string name="library_action_unfavorite">Remove from favourites</string>
+    <string name="library_action_tags">Tags</string>
+    <string name="library_action_color">Colour</string>
+    <string name="library_action_move">Move</string>
+    <string name="library_action_export">Export</string>
+    <string name="library_action_trash">Move to trash</string>
+    <string name="library_select_all">Select all</string>
+    <string name="library_selection_close">End selection</string>
+    <string name="library_copy_title">%1$s (copy)</string>
+    <string name="library_rename_document">Rename</string>
+    <string name="library_rename_folder">Rename folder</string>
+    <string name="library_move_title">Move to</string>
+    <string name="library_move_create">Create and move</string>
+    <string name="library_empty_notes_title">Nothing here yet</string>
+    <string name="library_empty_folder_title">This folder is empty</string>
+    <string name="library_empty_notes_text">Create a notebook, a whiteboard or import a PDF with the button below.</string>
+    <string name="library_empty_filter_title">No matches</string>
+    <string name="library_empty_filter_text">No document matches these filters.</string>
+    <string name="library_empty_favorites_title">No favourites yet</string>
+    <string name="library_empty_favorites_text">Mark documents as favourites to keep them close at hand here.</string>
+    <string name="library_tags_manage">Manage tags</string>
+    <string name="library_tags_new">New tag</string>
+    <string name="library_tags_edit">Edit tag</string>
+    <string name="library_tags_delete">Delete tag</string>
+    <string name="library_tags_empty">Tags group documents across folders. Create your first one below.</string>
+    <string name="library_export_title">Export</string>
+    <string name="library_export_format">Format</string>
+    <string name="library_export_images">Images</string>
+    <string name="library_export_paper">Include paper</string>
+    <string name="library_export_paper_text">Paper colour and rulings are part of the export</string>
+    <string name="library_export_running">Preparing your export …</string>
+    <string name="library_export_save">Save as …</string>
+    <string name="library_export_failed">The export did not work. Please try again.</string>
+    <string name="library_export_saved">Export saved</string>
+    <string name="library_delete_forever">Delete permanently</string>
+    <string name="library_delete_forever_text">This cannot be undone.</string>
+    <string name="library_delete_folder_title">Delete “%1$s”?</string>
+    <string name="library_delete_folder_text">Its subfolders are deleted too. Documents inside move to the trash and can be restored from there.</string>
+    <string name="library_msg_folder_deleted">“%1$s” deleted</string>
+    <string name="library_trash_restore">Restore</string>
+    <string name="library_trash_empty_action">Empty trash</string>
+    <string name="library_trash_empty_title">Empty the trash?</string>
+    <string name="library_trash_none_title">The trash is empty</string>
+    <string name="library_trash_retention">Deleted documents stay here for %1$d days. After that they are removed permanently.</string>
+    <string name="library_trash_meta">Deleted %1$s · %2$s</string>
+    <string name="library_time_now">Just now</string>
+    <string name="library_time_minutes">%1$d min ago</string>
+    <string name="library_time_hours">%1$d h ago</string>
+    <string name="library_time_yesterday">Yesterday</string>
+    <plurals name="library_document_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <plurals name="library_home_subline">
+        <item quantity="one">One document is waiting for you.</item>
+        <item quantity="other">%1$d documents are waiting for you.</item>
+    </plurals>
+    <plurals name="library_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="library_time_days">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <plurals name="library_trash_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <plurals name="library_trash_empty_text">
+        <item quantity="one">One document is deleted permanently. This cannot be undone.</item>
+        <item quantity="other">%1$d documents are deleted permanently. This cannot be undone.</item>
+    </plurals>
+    <plurals name="library_delete_forever_title">
+        <item quantity="one">Delete this document permanently?</item>
+        <item quantity="other">Delete %1$d documents permanently?</item>
+    </plurals>
+    <plurals name="library_msg_trashed">
+        <item quantity="one">Moved to trash</item>
+        <item quantity="other">%1$d documents moved to trash</item>
+    </plurals>
+    <plurals name="library_msg_restored">
+        <item quantity="one">Document restored</item>
+        <item quantity="other">%1$d documents restored</item>
+    </plurals>
+    <plurals name="library_msg_deleted">
+        <item quantity="one">Document deleted permanently</item>
+        <item quantity="other">%1$d documents deleted permanently</item>
+    </plurals>
+    <plurals name="library_msg_moved_to">
+        <item quantity="one">Moved to “%2$s”</item>
+        <item quantity="other">%1$d documents moved to “%2$s”</item>
+    </plurals>
+    <plurals name="library_msg_moved_root">
+        <item quantity="one">Moved to the top level</item>
+        <item quantity="other">%1$d documents moved to the top level</item>
+    </plurals>
+    <plurals name="library_msg_duplicated">
+        <item quantity="one">Copy created</item>
+        <item quantity="other">%1$d copies created</item>
+    </plurals>
+    <plurals name="library_msg_folder_deleted_docs">
+        <item quantity="one">“%1$s” deleted, one document moved to trash</item>
+        <item quantity="other">“%1$s” deleted, %2$d documents moved to trash</item>
+    </plurals>
+</resources>

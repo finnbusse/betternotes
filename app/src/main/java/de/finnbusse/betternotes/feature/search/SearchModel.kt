@@ -138,7 +138,7 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
             if (query.isEmpty()) return@mapLatest SearchUiState()
             val hits = app.search.search(query)
             val pages = withContext(Dispatchers.IO) {
-                hits.asSequence().map { it.pageId }.filter { it.isNotEmpty() }.distinct()
+                hits.map { it.pageId }.filter { it.isNotEmpty() }.distinct()
                     .mapNotNull { id -> app.pages.getPage(id) }.associateBy { it.id }
             }
             SearchUiState(query, SearchLogic.group(hits, pages))

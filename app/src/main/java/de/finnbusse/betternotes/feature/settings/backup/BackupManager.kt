@@ -288,6 +288,8 @@ class BackupManager(
                     move(stagedStickers, stickers)
                     replaceTables(currentTables, tableFiles)
                 } catch (e: Exception) {
+                    // A commit that failed half-way must not leave a transaction open on the connection.
+                    runCatching { app.db.openHelper.writableDatabase.execSQL("ROLLBACK") }
                     rollBackFiles()
                     return@withContext RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
                 }
@@ -381,6 +383,11 @@ class BackupManager(
                         throw BackupFormatException(RestoreFailure.CORRUPT)
                     }
                 }
+            }
+            // Verify references while the transaction can still be rolled back cleanly (a deferred
+            // violation would only surface at commit, when it is too late for that).
+            db.query("PRAGMA foreign_key_check").use { violations ->
+                if (violations.moveToFirst()) throw BackupFormatException(RestoreFailure.CORRUPT)
             }
         }
         app.db.invalidationTracker.refreshVersionsAsync()

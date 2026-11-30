@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_nav_home">Start</string>
+    <string name="library_nav_notes">Notizen</string>
+    <string name="library_nav_favorites">Favoriten</string>
+    <string name="library_nav_search">Suche</string>
+    <string name="library_nav_trash">Papierkorb</string>
+    <string name="library_nav_settings">Einstellungen</string>
+    <string name="library_nav_folders">Ordner</string>
+    <string name="library_nav_tags">Tags</string>
+    <string name="library_nav_open">Navigation öffnen</string>
+    <string name="library_nav_collapse">Seitenleiste einklappen</string>
+    <string name="library_nav_expand">Seitenleiste ausklappen</string>
+    <string name="library_nav_fold">Unterordner ausblenden</string>
+    <string name="library_nav_unfold">Unterordner anzeigen</string>
+    <string name="library_greeting_morning">Guten Morgen</string>
+    <string name="library_greeting_morning_name">Guten Morgen, %1$s</string>
+    <string name="library_greeting_day">Guten Tag</string>
+    <string name="library_greeting_day_name">Guten Tag, %1$s</string>
+    <string name="library_greeting_evening">Guten Abend</string>
+    <string name="library_greeting_evening_name">Guten Abend, %1$s</string>
+    <string name="library_greeting_night">Noch wach?</string>
+    <string name="library_greeting_night_name">Noch wach, %1$s?</string>
+    <string name="library_home_continue">Weiterarbeiten</string>
+    <string name="library_home_all">Alle anzeigen</string>
+    <string name="library_welcome">Willkommen bei BetterNotes</string>
+    <string name="library_welcome_name">Willkommen, %1$s</string>
+    <string name="library_welcome_text">Dein erstes Blatt wartet. Beginne ein Notizheft, skizziere auf einem Whiteboard oder hol dir ein PDF dazu.</string>
+    <string name="library_create">Neu erstellen</string>
+    <string name="library_new_notebook">Neues Notizheft</string>
+    <string name="library_new_whiteboard">Neues Whiteboard</string>
+    <string name="library_new_folder">Neuer Ordner</string>
+    <string name="library_import_pdf">PDF importieren</string>
+    <string name="library_field_name">Name</string>
+    <string name="library_field_color">Farbe</string>
+    <string name="library_field_folder">Ordner</string>
+    <string name="library_field_paper">Papier</string>
+    <string name="library_field_background">Hintergrund</string>
+    <string name="library_field_paper_color">Papierfarbe</string>
+    <string name="library_color_n">Farbe %1$d</string>
+    <string name="library_folder_root">Notizen (oberste Ebene)</string>
+    <string name="library_folder_choose">Ordner wählen</string>
+    <string name="library_folder_options">Ordneroptionen</string>
+    <string name="library_import_running">PDF wird importiert</string>
+    <string name="library_import_running_text">Die Seiten werden in deine Bibliothek kopiert. Bei großen Dateien dauert das einen Moment.</string>
+    <string name="library_import_locked_title">Dieses PDF ist geschützt</string>
+    <string name="library_import_locked_text">Passwortgeschützte PDFs lassen sich nicht importieren. Entferne das Passwort in einer anderen App und versuch es erneut.</string>
+    <string name="library_import_unreadable_title">Diese Datei lässt sich nicht lesen</string>
+    <string name="library_import_unreadable_text">Sie ist offenbar kein gültiges PDF oder beschädigt.</string>
+    <string name="library_import_io_title">Import fehlgeschlagen</string>
+    <string name="library_import_io_text">Die Datei konnte nicht kopiert werden. Prüfe, ob genug Speicher frei und die Datei noch verfügbar ist.</string>
+    <string name="library_import_other">Andere Datei wählen</string>
+    <string name="library_sort">Sortieren</string>
+    <string name="library_sort_modified">Zuletzt geändert</string>
+    <string name="library_sort_created">Erstellungsdatum</string>
+    <string name="library_sort_title">Titel</string>
+    <string name="library_layout_grid">Als Raster anzeigen</string>
+    <string name="library_layout_list">Als Liste anzeigen</string>
+    <string name="library_filter_all">Alle</string>
+    <string name="library_filter_notebooks">Notizhefte</string>
+    <string name="library_filter_whiteboards">Whiteboards</string>
+    <string name="library_filter_pdfs">PDFs</string>
+    <string name="library_filter_reset">Filter zurücksetzen</string>
+    <string name="library_favorite">Favorit</string>
+    <string name="library_action_select">Auswählen</string>
+    <string name="library_action_favorite">Zu Favoriten</string>
+    <string name="library_action_unfavorite">Aus Favoriten entfernen</string>
+    <string name="library_action_tags">Tags</string>
+    <string name="library_action_color">Farbe</string>
+    <string name="library_action_move">Verschieben</string>
+    <string name="library_action_export">Exportieren</string>
+    <string name="library_action_trash">In den Papierkorb</string>
+    <string name="library_select_all">Alle auswählen</string>
+    <string name="library_selection_close">Auswahl beenden</string>
+    <string name="library_copy_title">%1$s (Kopie)</string>
+    <string name="library_rename_document">Umbenennen</string>
+    <string name="library_rename_folder">Ordner umbenennen</string>
+    <string name="library_move_title">Verschieben nach</string>
+    <string name="library_move_create">Erstellen und verschieben</string>
+    <string name="library_empty_notes_title">Noch nichts hier</string>
+    <string name="library_empty_folder_title">Dieser Ordner ist leer</string>
+    <string name="library_empty_notes_text">Erstelle mit dem Knopf unten ein Notizheft, ein Whiteboard oder importiere ein PDF.</string>
+    <string name="library_empty_filter_title">Keine Treffer</string>
+    <string name="library_empty_filter_text">Kein Dokument passt zu diesen Filtern.</string>
+    <string name="library_empty_favorites_title">Noch keine Favoriten</string>
+    <string name="library_empty_favorites_text">Markiere Dokumente als Favorit, dann findest du sie hier wieder.</string>
+    <string name="library_tags_manage">Tags verwalten</string>
+    <string name="library_tags_new">Neuer Tag</string>
+    <string name="library_tags_edit">Tag bearbeiten</string>
+    <string name="library_tags_delete">Tag löschen</string>
+    <string name="library_tags_empty">Tags bündeln Dokumente über Ordner hinweg. Leg unten deinen ersten an.</string>
+    <string name="library_export_title">Exportieren</string>
+    <string name="library_export_format">Format</string>
+    <string name="library_export_images">Bilder</string>
+    <string name="library_export_paper">Papier einschließen</string>
+    <string name="library_export_paper_text">Papierfarbe und Linien werden mit exportiert</string>
+    <string name="library_export_running">Dein Export wird vorbereitet …</string>
+    <string name="library_export_save">Speichern unter …</string>
+    <string name="library_export_failed">Der Export hat nicht geklappt. Bitte versuch es noch einmal.</string>
+    <string name="library_export_saved">Export gespeichert</string>
+    <string name="library_delete_forever">Endgültig löschen</string>
+    <string name="library_delete_forever_text">Das lässt sich nicht rückgängig machen.</string>
+    <string name="library_delete_folder_title">„%1$s“ löschen?</string>
+    <string name="library_delete_folder_text">Auch die Unterordner werden gelöscht. Enthaltene Dokumente wandern in den Papierkorb und lassen sich dort wiederherstellen.</string>
+    <string name="library_msg_folder_deleted">„%1$s“ gelöscht</string>
+    <string name="library_trash_restore">Wiederherstellen</string>
+    <string name="library_trash_empty_action">Papierkorb leeren</string>
+    <string name="library_trash_empty_title">Papierkorb leeren?</string>
+    <string name="library_trash_none_title">Der Papierkorb ist leer</string>
+    <string name="library_trash_retention">Gelöschte Dokumente bleiben %1$d Tage hier. Danach werden sie endgültig entfernt.</string>
+    <string name="library_trash_meta">Gelöscht %1$s · %2$s</string>
+    <string name="library_time_now">Gerade eben</string>
+    <string name="library_time_minutes">vor %1$d Min.</string>
+    <string name="library_time_hours">vor %1$d Std.</string>
+    <string name="library_time_yesterday">Gestern</string>
+    <plurals name="library_document_count">
+        <item quantity="one">%1$d Dokument</item>
+        <item quantity="other">%1$d Dokumenten</item>
+    </plurals>
+    <plurals name="library_home_subline">
+        <item quantity="one">Ein Dokument wartet auf dich.</item>
+        <item quantity="other">%1$d Dokumente warten auf dich.</item>
+    </plurals>
+    <plurals name="library_selected">
+        <item quantity="one">%1$d ausgewählt</item>
+        <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
+    <plurals name="library_time_days">
+        <item quantity="one">vor %1$d Tag</item>
+        <item quantity="other">vor %1$d Tagen</item>
+    </plurals>
+    <plurals name="library_trash_days_left">
+        <item quantity="one">noch %1$d Tag</item>
+        <item quantity="other">noch %1$d Tage</item>
+    </plurals>
+    <plurals name="library_trash_empty_text">
+        <item quantity="one">Ein Dokument wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
+        <item quantity="other">%1$d Dokumente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
+    </plurals>
+    <plurals name="library_delete_forever_title">
+        <item quantity="one">Dieses Dokument endgültig löschen?</item>
+        <item quantity="other">%1$d Dokumente endgültig löschen?</item>
+    </plurals>
+    <plurals name="library_msg_trashed">
+        <item quantity="one">In den Papierkorb verschoben</item>
+        <item quantity="other">%1$d Dokumente in den Papierkorb verschoben</item>
+    </plurals>
+    <plurals name="library_msg_restored">
+        <item quantity="one">Dokument wiederhergestellt</item>
+        <item quantity="other">%1$d Dokumente wiederhergestellt</item>
+    </plurals>
+    <plurals name="library_msg_deleted">
+        <item quantity="one">Dokument endgültig gelöscht</item>
+        <item quantity="other">%1$d Dokumente endgültig gelöscht</item>
+    </plurals>
+    <plurals name="library_msg_moved_to">
+        <item quantity="one">Nach „%2$s“ verschoben</item>
+        <item quantity="other">%1$d Dokumente nach „%2$s“ verschoben</item>
+    </plurals>
+    <plurals name="library_msg_moved_root">
+        <item quantity="one">Auf die oberste Ebene verschoben</item>
+        <item quantity="other">%1$d Dokumente auf die oberste Ebene verschoben</item>
+    </plurals>
+    <plurals name="library_msg_duplicated">
+        <item quantity="one">Kopie erstellt</item>
+        <item quantity="other">%1$d Kopien erstellt</item>
+    </plurals>
+    <plurals name="library_msg_folder_deleted_docs">
+        <item quantity="one">„%1$s“ gelöscht, ein Dokument im Papierkorb</item>
+        <item quantity="other">„%1$s“ gelöscht, %2$d Dokumente im Papierkorb</item>
+    </plurals>
+</resources>

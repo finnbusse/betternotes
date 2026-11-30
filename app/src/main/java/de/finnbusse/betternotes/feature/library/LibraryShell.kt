@@ -96,10 +96,22 @@ fun LibraryShell(
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val nav = rememberSaveable(saver = LibraryNavigator.Saver) { LibraryNavigator() }
+    LibraryShell(nav, onOpenDocument, importPdfUri, onImportHandled, modifier)
+}
+
+/** The shell around a given [nav] state (tests start it in any section). */
+@Composable
+internal fun LibraryShell(
+    nav: LibraryNavigator,
+    onOpenDocument: (docId: String, pageId: String?) -> Unit,
+    importPdfUri: Uri? = null,
+    onImportHandled: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     val app = LocalAppContainer.current
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
     val data by vm.data.collectAsStateWithLifecycle()
-    val nav = rememberSaveable(saver = LibraryNavigator.Saver) { LibraryNavigator() }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()

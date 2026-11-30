@@ -59,7 +59,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
@@ -152,9 +151,6 @@ fun typeIcon(type: DocumentType): Int = when (type) {
     DocumentType.PDF -> R.drawable.ms_picture_as_pdf
 }
 
-@Composable
-fun documentCount(count: Int): String = pluralStringResource(R.plurals.library_document_count, count, count)
-
 // ---------------------------------------------------------------------------------------------
 // Haptics
 // ---------------------------------------------------------------------------------------------
@@ -244,6 +240,12 @@ fun PaneHeaderRow(
 // ---------------------------------------------------------------------------------------------
 // Colour swatches
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * Palette index of the neutral colour (graphite). New documents and folders start with it, and a
+ * neutral cover shows no coloured mark at all – colour only appears once the user picks one.
+ */
+const val NEUTRAL_COLOR = 9
 
 /** The user-assignable colours as small dots; the selected one gets an ink ring. */
 @Composable
@@ -441,11 +443,12 @@ fun TextInputDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
     placeholder: String? = null,
+    allowEmpty: Boolean = false,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     var value by rememberSelectedText(initial)
     val focus = remember { FocusRequester() }
-    val valid = value.text.isNotBlank()
+    val valid = allowEmpty || value.text.isNotBlank()
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDismiss,

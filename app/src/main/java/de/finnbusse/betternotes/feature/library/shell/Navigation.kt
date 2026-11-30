@@ -103,7 +103,7 @@ internal fun NavColumn(
     val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxHeight()) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = expanded,
                 modifier = Modifier.align(Alignment.CenterStart),
                 enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
@@ -119,13 +119,15 @@ internal fun NavColumn(
                 )
             }
             if (onToggle != null) {
-                BnIconButton(
-                    icon = R.drawable.ms_side_navigation,
-                    label = stringResource(if (expanded) R.string.library_nav_collapse else R.string.library_nav_expand),
-                    onClick = onToggle,
-                    modifier = Modifier.align(if (expanded) Alignment.CenterEnd else Alignment.Center),
-                    tint = scheme.onSurfaceVariant,
-                )
+                // The tooltip wrapper ignores alignment, so the button sits in its own aligned box.
+                Box(Modifier.align(if (expanded) Alignment.CenterEnd else Alignment.Center)) {
+                    BnIconButton(
+                        icon = R.drawable.ms_side_navigation,
+                        label = stringResource(if (expanded) R.string.library_nav_collapse else R.string.library_nav_expand),
+                        onClick = onToggle,
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -154,7 +156,7 @@ internal fun NavColumn(
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(12.dp))
         listOf(LibrarySection.TRASH, LibrarySection.SETTINGS).forEach { section ->
             val selected = nav.section == section
             NavItem(
@@ -210,12 +212,7 @@ private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder:
                 null
             },
         ) {
-            BnIcon(
-                if (selected) R.drawable.ms_folder_fill else R.drawable.ms_folder,
-                null,
-                Modifier.size(22.dp),
-                BnPalette.tone(node.folder.colorIndex).accent,
-            )
+            IconSlot(if (selected) R.drawable.ms_folder_fill else R.drawable.ms_folder, selected)
         }
         Spacer(Modifier.height(4.dp))
     }
