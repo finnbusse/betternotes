@@ -1,0 +1,206 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
+
+/** Side of the anchor on which a popover opens. */
+internal enum class PopoverSide { ABOVE, BELOW, START, END }
+
+/** Result of [placePopover]: where the popover goes and the point it grows out of. */
+internal data class PopoverPlacement(
+    val offset: IntOffset,
+    /** Pivot of the grow animation as fractions of the popover size (may lie outside 0..1). */
+    val originX: Float,
+    val originY: Float,
+    val side: PopoverSide,
+)
+
+/**
+ * Positions a popover of [content] size next to [anchor] inside a [container]-sized area.
+ *
+ * The popover sits on the preferred [side] of [avoid] (the surface that must stay visible, e.g.
+ * the whole toolbar), centred on [anchor] along the other axis and pushed back inside the
+ * [margin]. When the preferred side has too little room the opposite side is used, if larger.
+ */
+internal fun placePopover(
+    anchor: IntRect,
+    avoid: IntRect,
+    content: IntSize,
+    container: IntSize,
+    side: PopoverSide,
+    margin: Int,
+    gap: Int,
+): PopoverPlacement {
+    fun room(s: PopoverSide): Int = when (s) {
+        PopoverSide.ABOVE -> avoid.top - gap - margin
+        PopoverSide.BELOW -> container.height - margin - (avoid.bottom + gap)
+        PopoverSide.START -> avoid.left - gap - margin
+        PopoverSide.END -> container.width - margin - (avoid.right + gap)
+    }
+
+    fun opposite(s: PopoverSide): PopoverSide = when (s) {
+        PopoverSide.ABOVE -> PopoverSide.BELOW
+        PopoverSide.BELOW -> PopoverSide.ABOVE
+        PopoverSide.START -> PopoverSide.END
+        PopoverSide.END -> PopoverSide.START
+    }
+
+    val needed = if (side == PopoverSide.ABOVE || side == PopoverSide.BELOW) content.height else content.width
+    val actual = if (room(side) >= needed || room(side) >= room(opposite(side))) side else opposite(side)
+
+    val maxX = (container.width - margin - content.width).coerceAtLeast(margin)
+    val maxY = (container.height - margin - content.height).coerceAtLeast(margin)
+    val centredX = (anchor.left + anchor.right) / 2 - content.width / 2
+    val centredY = (anchor.top + anchor.bottom) / 2 - content.height / 2
+    val x: Int
+    val y: Int
+    when (actual) {
+        PopoverSide.ABOVE -> {
+            x = centredX.coerceIn(margin, maxX)
+            y = (avoid.top - gap - content.height).coerceIn(margin, maxY)
+        }
+        PopoverSide.BELOW -> {
+            x = centredX.coerceIn(margin, maxX)
+            y = (avoid.bottom + gap).coerceIn(margin, maxY)
+        }
+        PopoverSide.START -> {
+            x = (avoid.left - gap - content.width).coerceIn(margin, maxX)
+            y = centredY.coerceIn(margin, maxY)
+        }
+        PopoverSide.END -> {
+            x = (avoid.right + gap).coerceIn(margin, maxX)
+            y = centredY.coerceIn(margin, maxY)
+        }
+    }
+    val pivotX = (anchor.left + anchor.right) / 2f
+    val pivotY = (anchor.top + anchor.bottom) / 2f
+    return PopoverPlacement(
+        offset = IntOffset(x, y),
+        originX = if (content.width > 0) (pivotX - x) / content.width else 0.5f,
+        originY = if (content.height > 0) (pivotY - y) / content.height else 0.5f,
+        side = actual,
+    )
+}
+
+private class OriginHolder {
+    var x = 0.5f
+    var y = 0.5f
+}
+
+/**
+ * An anchored popover drawn inside the editor's own layout (no window), so it animates together
+ * with the chrome, never steals focus from the canvas and lets pen strokes pass by.
+ *
+ * Must be placed in a box that fills the editor. [anchor] and [avoid] are in root coordinates.
+ * The popover grows out of the anchor with the spatial spring and fades with the effects spec.
+ * Dismissal is driven from outside (see `EditorChromeState.onRootPress`).
+ *
+ * @param onBounds reports the popover's bounds in root coordinates while it is shown, else null
+ */
+@Composable
+internal fun AnchoredPopover(
+    visible: Boolean,
+    anchor: Rect,
+    side: PopoverSide,
+    modifier: Modifier = Modifier,
+    avoid: Rect = anchor,
+    shape: Shape = ChromeDefaults.PopoverShape,
+    gap: Dp = 12.dp,
+    margin: Dp = ChromeDefaults.Margin,
+    onBounds: (Rect?) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val visibleState = remember { MutableTransitionState(false) }
+    visibleState.targetState = visible
+    if (!visibleState.currentState && !visibleState.targetState) {
+        return
+    }
+    val transition = rememberTransition(visibleState, label = "popover")
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val scale by transition.animateFloat({ spatial }, label = "popoverScale") { if (it) 1f else 0.82f }
+    val alpha by transition.animateFloat({ effects }, label = "popoverAlpha") { if (it) 1f else 0f }
+    val origin = remember { OriginHolder() }
+    val density = LocalDensity.current
+    val gapPx = with(density) { gap.roundToPx() }
+    val marginPx = with(density) { margin.roundToPx() }
+
+    Layout(
+        content = {
+            ChromeSurface(
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                        transformOrigin = TransformOrigin(origin.x, origin.y)
+                    }
+                    .onGloballyPositioned { onBounds(it.boundsInRoot()) },
+                shape = shape,
+                elevation = 8.dp,
+                content = content,
+            )
+        },
+        modifier = modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val placeable = measurables.first().measure(
+            Constraints(
+                maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
+                maxHeight = (height - 2 * marginPx).coerceAtLeast(0),
+            ),
+        )
+        layout(width, height) {
+            // Anchor rects are in root coordinates; this layer may be inset (system bars, IME).
+            val layer = coordinates?.positionInRoot() ?: Offset.Zero
+            val placement = placePopover(
+                anchor = anchor.translate(-layer.x, -layer.y).roundToIntRect(),
+                avoid = avoid.translate(-layer.x, -layer.y).roundToIntRect(),
+                content = IntSize(placeable.width, placeable.height),
+                container = IntSize(width, height),
+                side = side,
+                margin = marginPx,
+                gap = gapPx,
+            )
+            origin.x = placement.originX
+            origin.y = placement.originY
+            placeable.place(placement.offset)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { onBounds(null) } }
+}
+
+/** Keeps the content of a closing popover or sheet alive until its exit animation has finished. */
+@Composable
+internal fun <T : Any> rememberLastNonNull(value: T?): T? {
+    val holder = remember { arrayOfNulls<Any>(1) }
+    if (value != null) holder[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return holder[0] as T?
+}
