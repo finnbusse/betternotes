@@ -6,7 +6,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -29,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
 
 private const val TABLET_DE = "de-w1280dp-h800dp-land-mdpi"
 private const val TABLET_EN = "en-w1280dp-h800dp-land-mdpi"
@@ -70,12 +70,16 @@ class LibraryScreenshotTest {
         }
     }
 
-    /** Lets Room, the settings store and thumbnail rendering deliver, then lets Compose settle. */
+    /**
+     * Lets Room, the settings store and thumbnail rendering deliver (real time, background
+     * threads) and advances the main looper's clock so delayed work such as the search debounce
+     * runs, then lets Compose settle.
+     */
     private fun settle() {
-        repeat(10) {
+        repeat(12) {
             compose.waitForIdle()
             Thread.sleep(40)
-            ShadowLooper.idleMainLooper()
+            ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS)
         }
         compose.waitForIdle()
     }
@@ -334,6 +338,4 @@ class LibraryScreenshotTest {
         capture("library_start_empty_phone")
     }
 
-    @Suppress("unused")
-    private fun firstWithText(text: String) = compose.onAllNodesWithText(text).onFirst()
 }

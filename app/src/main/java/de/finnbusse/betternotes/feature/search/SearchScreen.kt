@@ -167,13 +167,16 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, modif
                 onClearRecents = vm::clearRecents,
                 onDownloadModel = vm::downloadModel,
             )
-            state.groups.isEmpty() && state.settled -> Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
+            // The first results are on their way: show nothing rather than a premature "nothing found".
+            state.groups.isEmpty() && !state.settled -> Box(Modifier.fillMaxSize())
+            state.groups.isEmpty() -> Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
                 EmptyState(
                     icon = R.drawable.ms_search,
                     title = stringResource(R.string.search_none_title),
                     message = stringResource(R.string.search_none_text, query.trim()),
                 )
             }
+            // While typing on, the previous results stay until the new ones arrive.
             else -> Results(state, folderNames, open)
         }
     }
@@ -196,7 +199,7 @@ private fun Idle(
     val chrome = LocalShellChrome.current
     val scheme = MaterialTheme.colorScheme
     val hint = showModelHint && modelStatus != HwrModelStatus.READY
-    Column(Modifier.fillMaxSize().padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp)) {
+    Column(Modifier.padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp).fillMaxSize()) {
         if (hint) {
             Spacer(Modifier.height(16.dp))
             ModelHint(modelStatus, onDownloadModel)
