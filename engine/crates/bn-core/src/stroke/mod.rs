@@ -15,3 +15,6 @@ pub mod outliner;
 pub use builder::{build_contours, build_outline, StrokeBuilder, StrokeStyle};
 pub use contours::{Contours, Outline};
 pub use outliner::{polyline_contours, CapStyle, TOLERANCE};
+
+#[cfg(test)]
+mod tests;

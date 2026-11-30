@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::error::{EngineError, Result};
+use crate::geom::Rect;
+use crate::model::Brush;
 use crate::page::{lock, Page};
+use crate::session::StrokeSession;
 
 struct PageEntry {
     page: Arc<Page>,
@@ -63,6 +66,7 @@ impl<T> SessionTable<T> {
 /// The engine: open pages, running sessions and the clipboard.
 pub struct Engine {
     pages: Mutex<PageTable>,
+    strokes: SessionTable<StrokeSession>,
     next_handle: AtomicU64,
 }
 
@@ -88,7 +92,11 @@ fn canonical_key(path: &Path) -> PathBuf {
 impl Engine {
     /// Creates an independent engine (tests); production code uses [`Engine::global`].
     pub fn new() -> Engine {
-        Engine { pages: Mutex::new(PageTable::default()), next_handle: AtomicU64::new(1) }
+        Engine {
+            pages: Mutex::new(PageTable::default()),
+            strokes: SessionTable::new("stroke"),
+            next_handle: AtomicU64::new(1),
+        }
     }
 
     /// The process-wide engine.
@@ -148,6 +156,45 @@ impl Engine {
             .get(&handle)
             .map(|entry| entry.page.clone())
             .ok_or(EngineError::InvalidHandle { kind: "page", handle })
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Stroke sessions
+    // -----------------------------------------------------------------------------------------
+
+    /// Starts a stroke on `page` and returns the session handle (`NativeEngine.strokeBegin`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke_begin(
+        &self,
+        page: u64,
+        brush: i32,
+        argb: u32,
+        width: f32,
+        sensitivity: f32,
+        flags: u32,
+        time_ms: i64,
+    ) -> Result<u64> {
+        let page = self.page(page)?;
+        let brush = Brush::from_code(i64::from(brush))?;
+        let session = StrokeSession::new(page, brush, argb, width, sensitivity, flags, time_ms)?;
+        let handle = self.new_handle();
+        self.strokes.insert(handle, session);
+        Ok(handle)
+    }
+
+    /// Feeds samples to a stroke and returns the wet geometry delta (`NativeEngine.strokeAdd`).
+    pub fn stroke_add(&self, stroke: u64, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
+        self.strokes.with(stroke, |session| session.add(points, n, predicted, m))?
+    }
+
+    /// Finishes a stroke; returns the new element id (0 when nothing was added) and the dirty area.
+    pub fn stroke_end(&self, stroke: u64) -> Result<(u64, Rect)> {
+        self.strokes.finish(stroke, |session| session.end())
+    }
+
+    /// Discards a stroke.
+    pub fn stroke_cancel(&self, stroke: u64) -> Result<()> {
+        self.strokes.finish(stroke, |_| ())
     }
 }
 

@@ -5,6 +5,9 @@
 //! - [`storage`]: the `.bnp` page file format
 //! - [`stroke`]: stroke geometry (brush models, smoothing, outlines)
 //! - [`page`]: page state, snapshots, undo history, replay
+//! - [`render`]: tile rasteriser and outline export
+//! - [`session`]: stroke input sessions (wet ink)
+//! - [`shapes`]: straightening, shape recognition and construction
 //! - [`hit`]: hit testing
 //! - [`engine`]: handle registry used by the JNI layer
 //! - [`geom`], [`error`]: shared basics
@@ -19,9 +22,14 @@ pub mod geom;
 pub mod hit;
 pub mod model;
 pub mod page;
+pub mod render;
+pub mod session;
+pub mod shapes;
 pub mod storage;
 pub mod stroke;
 
+#[cfg(test)]
+mod render_tests;
 #[cfg(test)]
 pub(crate) mod testutil;
 
