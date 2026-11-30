@@ -1,0 +1,140 @@
+package de.finnbusse.betternotes.feature.library.trash
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.feature.library.LibraryActions
+import de.finnbusse.betternotes.feature.library.LibraryData
+import de.finnbusse.betternotes.feature.library.LibraryLogic
+import de.finnbusse.betternotes.feature.library.Overlay
+import de.finnbusse.betternotes.feature.library.components.DocumentRow
+import de.finnbusse.betternotes.feature.library.components.LibraryMenu
+import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
+import de.finnbusse.betternotes.feature.library.components.LocalNow
+import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.components.relativeTime
+
+/**
+ * Papierkorb: deleted documents with the time they have left, restore and delete-for-good per
+ * row, and "empty trash". Says plainly how long things are kept.
+ */
+@Composable
+fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = Modifier) {
+    val chrome = LocalShellChrome.current
+    val scheme = MaterialTheme.colorScheme
+    val now = LocalNow.current
+    Column(modifier.fillMaxSize()) {
+        PaneHeader(
+            title = stringResource(R.string.library_nav_trash),
+            actions = {
+                if (data.trash.isNotEmpty()) {
+                    TextButton(onClick = { actions.show(Overlay.EmptyTrash) }, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(R.string.library_trash_empty_action), color = scheme.onSurfaceVariant)
+                    }
+                }
+            },
+        )
+        if (!data.loaded) return@Column
+        if (data.trash.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(bottom = 64.dp), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = R.drawable.ms_delete,
+                    title = stringResource(R.string.library_trash_none_title),
+                    message = stringResource(R.string.library_trash_retention, LibraryLogic.TRASH_RETENTION_DAYS),
+                )
+            }
+            return@Column
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, top = 4.dp, bottom = 32.dp),
+        ) {
+            item(key = "retention") {
+                Text(
+                    stringResource(R.string.library_trash_retention, LibraryLogic.TRASH_RETENTION_DAYS),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                )
+            }
+            itemsIndexed(data.trash, key = { _, doc -> doc.id }) { index, doc ->
+                val trashedAt = doc.trashedAt ?: now
+                val daysLeft = LibraryLogic.trashDaysLeft(trashedAt, now)
+                val meta = stringResource(
+                    R.string.library_trash_meta,
+                    relativeTime(trashedAt),
+                    pluralStringResource(R.plurals.library_trash_days_left, daysLeft, daysLeft),
+                )
+                val shape = when {
+                    data.trash.size == 1 -> RoundedCornerShape(20.dp)
+                    index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                    index == data.trash.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                    else -> RoundedCornerShape(6.dp)
+                }
+                DocumentRow(
+                    doc = doc,
+                    tags = emptyList(),
+                    onClick = {},
+                    modifier = Modifier.animateItem().padding(bottom = 2.dp).clip(shape),
+                    meta = meta,
+                    clickOpensMenu = true,
+                    menu = { expanded, dismiss ->
+                        LibraryMenu(expanded, dismiss) {
+                            LibraryMenuItem(
+                                stringResource(R.string.library_trash_restore),
+                                R.drawable.ms_restore_from_trash,
+                                onClick = {
+                                    dismiss()
+                                    actions.vm.restore(listOf(doc.id))
+                                },
+                            )
+                            LibraryMenuItem(
+                                stringResource(R.string.library_delete_forever),
+                                R.drawable.ms_delete_forever,
+                                onClick = {
+                                    dismiss()
+                                    actions.show(Overlay.DeleteForever(setOf(doc.id)))
+                                },
+                                destructive = true,
+                            )
+                        }
+                    },
+                    trailing = {
+                        BnIconButton(
+                            R.drawable.ms_restore_from_trash,
+                            stringResource(R.string.library_trash_restore),
+                            { actions.vm.restore(listOf(doc.id)) },
+                        )
+                        BnIconButton(
+                            R.drawable.ms_delete_forever,
+                            stringResource(R.string.library_delete_forever),
+                            { actions.show(Overlay.DeleteForever(setOf(doc.id))) },
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
