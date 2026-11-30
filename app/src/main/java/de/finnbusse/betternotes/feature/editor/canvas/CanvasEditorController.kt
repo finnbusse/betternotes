@@ -1,0 +1,1026 @@
+package de.finnbusse.betternotes.feature.editor.canvas
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.RectF
+import android.net.Uri
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.geometry.Offset
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.engine.EnginePage
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.ElementJson
+import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.core.model.StylusButtonAction
+import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.feature.editor.EditorController
+import de.finnbusse.betternotes.feature.editor.EditorEvent
+import de.finnbusse.betternotes.feature.editor.ReplayRange
+import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.editor.render.BoxPainter
+import de.finnbusse.betternotes.feature.editor.render.ImageCache
+import de.finnbusse.betternotes.feature.editor.render.RichText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+/** Persisted view state (`DocumentEntity.viewState`): page, page-local centre (pt), zoom. */
+@Serializable
+internal data class ViewStateJson(val p: Int, val x: Float, val y: Float, val z: Float)
+
+/** Theme colours used by the canvas (never hard-coded: passed in from the Compose theme). */
+data class CanvasColors(
+    val backdrop: Int,
+    val pageShadow: Int,
+    /** Selection chrome, lasso, cursors (theme `primary`). */
+    val ink: Int,
+    /** Fill of selection handles. */
+    val handleFill: Int,
+    /** Search flash highlight. */
+    val flash: Int,
+    /** Placeholder for images that are still loading. */
+    val placeholder: Int,
+)
+
+/**
+ * The real [EditorController]: owns the engine pages of one document, the viewport, tile cache,
+ * selection, text editing and history. Created by [rememberEditorController]; the
+ * [CanvasHostView] renders it and feeds it input. Main thread only.
+ */
+class CanvasEditorController internal constructor(
+    internal val app: AppContainer,
+    internal val docId: String,
+    private val initialPageId: String?,
+) : EditorController(), TileSource {
+    internal val context = app.context
+    internal val density = context.resources.displayMetrics.density
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val viewport = Viewport(density)
+    internal val animator = ViewportAnimator(viewport)
+    internal val tiles = TileCache(this, tileBudget())
+    internal val images = ImageCache(context, app.files, imageBudget())
+    internal val history = History()
+    internal val selectionState = SelectionState(this)
+    internal val textEditor = TextEditor(this)
+    internal val input = CanvasInput(this)
+
+    internal val slots = ArrayList<PageSlot>()
+    private val slotsById = HashMap<String, PageSlot>()
+    private val handleBySlot = ConcurrentHashMap<Int, Long>()
+    private val flagsBySlot = ConcurrentHashMap<Int, Int>()
+    private val pdfBySlot = ConcurrentHashMap<Int, PageEntity>()
+    private var nextSlot = 1
+
+    internal var colors = CanvasColors(0xFFF4F1EA.toInt(), 0x33000000, 0xFF1C1B19.toInt(), 0xFFFFFFFF.toInt(), 0x66FFC94D, 0x14000000)
+    internal var host: CanvasHostView? = null
+    internal var replay: ReplayRange? = null
+    internal val flashes = ArrayList<Flash>()
+    internal val laser = LaserTrail()
+    internal val boxPainter = BoxPainter(images)
+
+    internal val settings: AppSettings get() = app.settings.settings.value
+    internal val tools: ToolState get() = mutableToolState.value
+
+    private var restored = false
+    private var disposed = false
+    private var persistJob: Job? = null
+    private val dirty = FloatArray(4)
+    private val visible = FloatArray(4)
+    private val range = IntArray(2)
+    internal var overrideTool: Tool? = null
+        private set
+
+    init {
+        images.onLoaded = { host?.invalidatePages(); host?.invalidateOverlay() }
+        tiles.onTileReady = {
+            input.checkCommittedWet()
+            host?.invalidatePages()
+        }
+        mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false
+        scope.launch {
+            app.settings.toolState.collect {
+                mutableToolState.value = it
+                mutableEffectiveTool.value = overrideTool ?: it.active
+                input.onToolsChanged()
+            }
+        }
+        scope.launch {
+            app.settings.settings.collect { host?.applySettings(it) }
+        }
+        scope.launch {
+            app.library.observeDocument(docId).collect { doc ->
+                val old = mutableDocument.value
+                mutableDocument.value = doc
+                if (doc != null && old != null && old.scrollMode != doc.scrollMode) relayout(keepAnchor = true)
+                tryRestore()
+            }
+        }
+        scope.launch {
+            app.pages.observePages(docId).collect { onPagesChanged(it) }
+        }
+    }
+
+    // ------------------------------------------------------------------ engine helpers
+
+    /** Runs an engine call, turning engine failures into null (the user sees nothing break). */
+    internal inline fun <T> engineCall(block: () -> T): T? = try {
+        block()
+    } catch (e: IllegalStateException) {
+        null
+    } catch (e: UnsatisfiedLinkError) {
+        null
+    }
+
+    internal fun slot(pageId: String): PageSlot? = slotsById[pageId]
+
+    internal fun isDirty(d: FloatArray): Boolean = !d[0].isNaN()
+
+    /**
+     * Bookkeeping after an engine mutation of [ps]: invalidates tiles in [d], refreshes box
+     * elements, records [steps] undo steps and schedules the save.
+     */
+    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false) {
+        if (isDirty(d)) tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        refreshBoxes(ps, force = true)
+        if (steps > 0) {
+            if (groupWithLast) history.extendLast(ps.id, steps) else history.push(ps.id, steps)
+            ps.engine?.let { app.pageStore.markChanged(it) }
+        }
+        updateHistoryFlags()
+        invalidate()
+    }
+
+    internal fun updateHistoryFlags() {
+        mutableCanUndo.value = history.canUndo
+        mutableCanRedo.value = history.canRedo
+    }
+
+    internal fun refreshBoxes(ps: PageSlot, force: Boolean = false) {
+        val ep = ps.engine ?: return
+        val rev = engineCall { NativeEngine.pageRevision(ep.handle) } ?: return
+        if (!force && rev == ps.boxesRevision) return
+        ps.boxesRevision = rev
+        val count = engineCall { NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0
+        ps.boxes = if (count == 0) emptyList() else {
+            engineCall { NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) }
+                ?.let { de.finnbusse.betternotes.feature.editor.render.BoxItem.parse(it) } ?: emptyList()
+        }
+    }
+
+    internal fun setSelectionFlag(ps: PageSlot, selected: Boolean) {
+        ps.hasSelection = selected
+        if (selected) flagsBySlot[ps.slot] = NativeEngine.RENDER_SKIP_SELECTED else flagsBySlot.remove(ps.slot)
+    }
+
+    internal fun invalidate() {
+        host?.invalidatePages()
+        host?.invalidateOverlay()
+    }
+
+    internal fun emit(event: EditorEvent) {
+        mutableEvents.tryEmit(event)
+    }
+
+    internal fun message(res: Int) = emit(EditorEvent.Message(context.getString(res)))
+
+    internal fun haptic(strong: Boolean = false) {
+        if (!settings.hapticFeedback) return
+        host?.performHapticFeedback(
+            if (strong) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.CLOCK_TICK,
+        )
+    }
+
+    internal fun setDrawing(drawing: Boolean) {
+        mutableIsDrawing.value = drawing
+    }
+
+    internal fun setOverrideTool(tool: Tool?) {
+        overrideTool = tool
+        mutableEffectiveTool.value = tool ?: mutableToolState.value.active
+    }
+
+    /** Tool for a pointer: the eraser end and the stylus button override the active tool. */
+    internal fun toolFor(kind: PointerKind, stylusButton: Boolean): Tool = when {
+        kind == PointerKind.ERASER -> Tool.ERASER
+        stylusButton && kind == PointerKind.STYLUS -> when (settings.stylusButtonAction) {
+            StylusButtonAction.ERASER -> Tool.ERASER
+            StylusButtonAction.LASSO -> Tool.LASSO
+            StylusButtonAction.NONE -> tools.active
+        }
+        else -> tools.active
+    }
+
+    // ------------------------------------------------------------------ TileSource (worker threads)
+
+    override fun engineHandle(slot: Int): Long = handleBySlot[slot] ?: 0L
+
+    override fun renderFlags(slot: Int): Int = flagsBySlot[slot] ?: 0
+
+    override fun renderPdf(slot: Int, region: RectF, dst: Bitmap): Boolean {
+        val page = pdfBySlot[slot] ?: return false
+        val asset = page.pdfAsset ?: return false
+        return try {
+            runBlocking { app.pdfSource.render(docId, asset, page.pdfPageIndex, region, dst) }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // ------------------------------------------------------------------ pages & layout
+
+    private fun onPagesChanged(list: List<PageEntity>) {
+        mutablePages.value = list
+        val keep = HashSet<String>()
+        for (entity in list) {
+            keep += entity.id
+            val existing = slotsById[entity.id]
+            if (existing == null) {
+                val ps = PageSlot(entity, nextSlot)
+                nextSlot = if (nextSlot >= 0xFFFE) 1 else nextSlot + 1
+                slotsById[entity.id] = ps
+            } else if (existing.entity != entity) {
+                val old = existing.entity
+                existing.entity = entity
+                if (old.template != entity.template || old.paperColor != entity.paperColor || old.spacing != entity.spacing ||
+                    old.width != entity.width || old.height != entity.height || old.pdfAsset != entity.pdfAsset || old.pdfPageIndex != entity.pdfPageIndex
+                ) {
+                    tiles.invalidate(existing.slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, includePdf = true)
+                    existing.pdfPreview = null
+                    existing.links = null
+                }
+            }
+        }
+        // removed pages
+        val removed = slotsById.values.filter { it.id !in keep }
+        for (ps in removed) {
+            slotsById.remove(ps.id)
+            history.dropPage(ps.id)
+            if (selectionState.slot === ps) selectionState.reset()
+            if (textEditor.editingSlot === ps) textEditor.cancel()
+            releasePage(ps)
+        }
+        slots.clear()
+        list.forEachIndexed { i, e -> slotsById[e.id]?.let { it.index = i; slots += it } }
+        for (ps in slots) {
+            if (ps.entity.pdfAsset != null) pdfBySlot[ps.slot] = ps.entity else pdfBySlot.remove(ps.slot)
+        }
+        updateHistoryFlags()
+        relayout(keepAnchor = true)
+        tryRestore()
+    }
+
+    private var anchorPageId: String? = null
+    private var anchorX = 0f
+    private var anchorY = 0f
+
+    private fun relayout(keepAnchor: Boolean) {
+        val vp = viewport
+        val hadLayout = vp.layout.count > 0 && restored
+        if (keepAnchor && hadLayout) {
+            val i = vp.centerPage().coerceIn(0, vp.layout.count - 1)
+            val ps = slots.firstOrNull { it.index == i } ?: slotsAtOldIndex(i)
+            anchorPageId = ps?.id
+            anchorX = vp.docX(vp.focusX) - vp.layout.left(i)
+            anchorY = vp.docY(vp.focusY) - vp.layout.top(i)
+        }
+        val zoom = if (hadLayout) vp.zoom else 1f
+        val isWhiteboard = mutableDocument.value?.type == DocumentType.WHITEBOARD || (slots.size == 1 && slots[0].infinite)
+        val layout = if (isWhiteboard) {
+            PageLayout.infinite()
+        } else {
+            val w = FloatArray(slots.size) { slots[it].entity.width.coerceAtLeast(1f) }
+            val h = FloatArray(slots.size) { slots[it].entity.height.coerceAtLeast(1f) }
+            PageLayout.build(w, h, mutableDocument.value?.scrollMode ?: ScrollMode.VERTICAL)
+        }
+        vp.setLayout(layout)
+        animator.snapPages = layout.mode == ScrollMode.HORIZONTAL && !layout.infinite
+        if (hadLayout) {
+            val anchor = anchorPageId?.let { slotsById[it] }
+            if (anchor != null && anchor.index < layout.count) {
+                vp.place(vp.baseScale * zoom, layout.left(anchor.index) + anchorX, layout.top(anchor.index) + anchorY, vp.focusX, vp.focusY)
+            }
+            vp.clampNow()
+        }
+        onViewportChanged()
+    }
+
+    private fun slotsAtOldIndex(i: Int): PageSlot? = slotsById.values.firstOrNull { it.index == i }
+
+    /** Restores the persisted view once document, pages and view size are known. */
+    private fun tryRestore() {
+        if (restored) return
+        val doc = mutableDocument.value ?: return
+        if (slots.isEmpty() || !viewport.hasSize) return
+        val vp = viewport
+        val l = vp.layout
+        val target = FloatArray(3)
+        val initial = initialPageId?.let { id -> slots.firstOrNull { it.id == id } }
+        val state = doc.viewState?.let { runCatching { ElementJson.decodeFromString<ViewStateJson>(it) }.getOrNull() }
+        when {
+            initial != null -> {
+                vp.pageTarget(initial.index, target)
+                vp.place(target[0], target[1], target[2], vp.focusX, vp.focusY)
+            }
+            state != null && state.p in 0 until l.count -> {
+                val s = (vp.baseScale * state.z).coerceIn(vp.minScale, vp.maxScale)
+                vp.place(s, l.left(state.p) + state.x, l.top(state.p) + state.y, vp.focusX, vp.focusY)
+            }
+            l.infinite -> vp.place(vp.baseScale, 0f, 0f, vp.width / 2f, vp.height / 3f)
+            else -> {
+                vp.pageTarget(doc.lastPageIndex.coerceIn(0, l.count - 1), target)
+                vp.place(target[0], target[1], target[2], vp.focusX, vp.focusY)
+            }
+        }
+        vp.clampNow()
+        restored = true
+        onViewportChanged()
+    }
+
+    internal fun onSizeChanged(w: Int, h: Int) {
+        val vp = viewport
+        val hadSize = vp.hasSize && restored
+        val zoom = vp.zoom
+        val cx = vp.docX(vp.focusX)
+        val cy = vp.docY(vp.focusY)
+        vp.setSize(w, h)
+        if (hadSize) {
+            vp.place(vp.baseScale * zoom, cx, cy, vp.focusX, vp.focusY)
+            vp.clampNow()
+            onViewportChanged()
+        }
+        tryRestore()
+    }
+
+    internal fun setContentPadding(l: Float, t: Float, r: Float, b: Float) {
+        val vp = viewport
+        if (vp.padLeft == l && vp.padTop == t && vp.padRight == r && vp.padBottom == b) return
+        val zoom = vp.zoom
+        val keep = restored && vp.hasSize
+        vp.padLeft = l; vp.padTop = t; vp.padRight = r; vp.padBottom = b
+        if (keep) {
+            // keep the zoom relative to the new fit width; translation stays where it was
+            val s = vp.baseScale * zoom
+            vp.zoomTo(s, vp.width / 2f, vp.height / 2f)
+            onViewportChanged()
+        }
+    }
+
+    /** Called whenever scale/translation changed. */
+    internal fun onViewportChanged() {
+        if (!viewport.hasSize) return
+        mutableZoom.value = viewport.zoom
+        if (viewport.layout.count > 0) mutableCurrentPage.value = viewport.centerPage().coerceIn(0, viewport.layout.count - 1)
+        ensurePages()
+        selectionState.publish()
+        textEditor.reposition()
+        invalidate()
+        if (restored) schedulePersist()
+    }
+
+    /** Acquires pages near the viewport and releases far ones. */
+    private fun ensurePages() {
+        val vp = viewport
+        if (slots.isEmpty()) return
+        vp.visibleDocRect(visible)
+        vp.layout.visibleRange(visible[0], visible[1], visible[2], visible[3], range)
+        var first = range[0]
+        var last = range[1]
+        if (first > last) { first = vp.centerPage(); last = first }
+        val loadFrom = (first - LOAD_AHEAD).coerceAtLeast(0)
+        val loadTo = (last + LOAD_AHEAD).coerceAtMost(slots.size - 1)
+        for (i in loadFrom..loadTo) {
+            val ps = slots[i]
+            if (ps.engine == null && !ps.loading) acquirePage(ps)
+        }
+        val pinned = history.pages()
+        for (ps in slots) {
+            if (ps.engine == null) continue
+            if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
+            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps) continue
+            releasePage(ps)
+        }
+    }
+
+    private fun acquirePage(ps: PageSlot) {
+        ps.loading = true
+        ps.closing = false
+        scope.launch {
+            val ep = withContext(Dispatchers.IO) {
+                try {
+                    app.pageStore.acquire(docId, ps.id)
+                } catch (e: IllegalStateException) {
+                    null
+                } catch (e: UnsatisfiedLinkError) {
+                    null
+                }
+            }
+            ps.loading = false
+            if (ep == null) return@launch
+            if (disposed || ps.closing || slotsById[ps.id] !== ps) {
+                app.pageStore.release(ep)
+                return@launch
+            }
+            ps.engine = ep
+            handleBySlot[ps.slot] = ep.handle
+            replay?.let { r -> engineCall { NativeEngine.replaySet(ep.handle, r.startMs, r.endMs, r.cursorMs, dirty) } }
+            refreshBoxes(ps, force = true)
+            invalidate()
+        }
+    }
+
+    private fun releasePage(ps: PageSlot) {
+        ps.closing = true
+        val ep = ps.engine
+        ps.engine = null
+        ps.boxes = emptyList()
+        ps.boxesRevision = Long.MIN_VALUE
+        ps.pdfPreview = null
+        handleBySlot.remove(ps.slot)
+        flagsBySlot.remove(ps.slot)
+        tiles.dropPage(ps.slot) {
+            if (ep != null) {
+                engineCall { NativeEngine.replayClear(ep.handle, dirty) }
+                app.pageStore.release(ep)
+            }
+        }
+    }
+
+    /** Page slot at doc point (nearest along the scroll axis when in a gap). */
+    internal fun slotNear(docX: Float, docY: Float): PageSlot? {
+        if (slots.isEmpty()) return null
+        val i = viewport.layout.nearest(docX, docY)
+        return slots.getOrNull(i)
+    }
+
+    /** Slot whose page contains the doc point, or null. */
+    internal fun slotAt(docX: Float, docY: Float): PageSlot? {
+        val i = viewport.layout.pageAt(docX, docY)
+        return if (i >= 0) slots.getOrNull(i) else null
+    }
+
+    internal fun pageLeft(ps: PageSlot): Float = viewport.layout.left(ps.index)
+    internal fun pageTop(ps: PageSlot): Float = viewport.layout.top(ps.index)
+
+    /** Screen px → page-local pt. */
+    internal fun toPageX(ps: PageSlot, sx: Float): Float = viewport.docX(sx) - pageLeft(ps)
+    internal fun toPageY(ps: PageSlot, sy: Float): Float = viewport.docY(sy) - pageTop(ps)
+    internal fun toScreenX(ps: PageSlot, px: Float): Float = viewport.screenX(pageLeft(ps) + px)
+    internal fun toScreenY(ps: PageSlot, py: Float): Float = viewport.screenY(pageTop(ps) + py)
+
+    internal fun isPageVisible(ps: PageSlot): Boolean {
+        val vp = viewport
+        val l = vp.layout
+        if (l.infinite) return true
+        val sl = vp.screenX(l.left(ps.index))
+        val st = vp.screenY(l.top(ps.index))
+        val sr = vp.screenX(l.right(ps.index))
+        val sb = vp.screenY(l.bottom(ps.index))
+        return sr > 0 && sl < vp.width && sb > 0 && st < vp.height
+    }
+
+    // ------------------------------------------------------------------ frame loop
+
+    private var frameScheduled = false
+    private var lastFrameNanos = 0L
+    private val frameCallback = Choreographer.FrameCallback { onFrame(it) }
+
+    internal fun requestFrame() {
+        if (frameScheduled || disposed) return
+        frameScheduled = true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun onFrame(nanos: Long) {
+        frameScheduled = false
+        val dt = if (lastFrameNanos == 0L) 1f / 120f else ((nanos - lastFrameNanos) / 1e9f).coerceIn(0f, 0.05f)
+        lastFrameNanos = nanos
+        var again = false
+        if (animator.isRunning) {
+            animator.step(dt)
+            onViewportChanged()
+            again = animator.isRunning
+            if (!again) onViewportSettled()
+        }
+        if (input.overlayAnimating() || flashes.isNotEmpty()) {
+            host?.invalidateOverlay()
+            again = true
+        }
+        if (again) requestFrame() else lastFrameNanos = 0L
+    }
+
+    /** Gesture or animation ended: render at the final resolution. */
+    internal fun onViewportSettled() {
+        if (!input.isGesturing && !animator.isRunning && viewport.isOutOfBounds()) {
+            animator.springBack(viewport.focusX, viewport.focusY)
+            requestFrame()
+            return
+        }
+        host?.invalidatePages()
+    }
+
+    // ------------------------------------------------------------------ view state
+
+    private fun schedulePersist() {
+        persistJob?.cancel()
+        persistJob = scope.launch {
+            delay(800)
+            persistNow()
+        }
+    }
+
+    private fun currentViewState(): Pair<Int, String>? {
+        val vp = viewport
+        if (!restored || vp.layout.count == 0) return null
+        val i = vp.centerPage().coerceIn(0, vp.layout.count - 1)
+        val json = ElementJson.encodeToString(
+            ViewStateJson.serializer(),
+            ViewStateJson(i, vp.docX(vp.focusX) - vp.layout.left(i), vp.docY(vp.focusY) - vp.layout.top(i), vp.zoom),
+        )
+        return i to json
+    }
+
+    private suspend fun persistNow() {
+        val (i, json) = currentViewState() ?: return
+        app.library.setViewState(docId, i, json)
+    }
+
+    // ------------------------------------------------------------------ navigation API
+
+    override fun scrollToPage(index: Int, animate: Boolean) {
+        val vp = viewport
+        if (vp.layout.count == 0 || !vp.hasSize) {
+            mutableCurrentPage.value = index
+            return
+        }
+        val i = index.coerceIn(0, vp.layout.count - 1)
+        val t = FloatArray(3)
+        vp.pageTarget(i, t)
+        // keep the current zoom when zoomed in on paged documents
+        val s = if (vp.zoom > 1.01f && !vp.layout.infinite) vp.scale else t[0]
+        moveTo(s, t[1], t[2], animate)
+    }
+
+    private fun moveTo(scale: Float, docX: Float, docY: Float, animate: Boolean) {
+        val vp = viewport
+        if (animate) {
+            animator.animateTo(scale, docX, docY, vp.focusX, vp.focusY)
+            requestFrame()
+        } else {
+            animator.stop()
+            vp.place(scale, docX, docY, vp.focusX, vp.focusY)
+            vp.clampNow()
+            onViewportChanged()
+            onViewportSettled()
+        }
+    }
+
+    override fun setZoom(zoom: Float, animate: Boolean) {
+        val vp = viewport
+        if (!vp.hasSize) return
+        val s = vp.clampScale(vp.baseScale * zoom)
+        val cx = vp.docX(vp.focusX)
+        val cy = vp.docY(vp.focusY)
+        moveTo(s, cx, cy, animate)
+    }
+
+    override fun zoomToFit(animate: Boolean) {
+        val vp = viewport
+        if (!vp.hasSize || vp.layout.count == 0) return
+        if (vp.layout.infinite) {
+            val ep = slots.firstOrNull()?.engine
+            val b = FloatArray(4)
+            if (ep != null && engineCall { NativeEngine.pageContentBounds(ep.handle, b) } == true) {
+                val w = max(b[2] - b[0], 1f) + 48f
+                val h = max(b[3] - b[1], 1f) + 48f
+                val s = vp.clampScale(min((vp.width - vp.padLeft - vp.padRight) / w, (vp.height - vp.padTop - vp.padBottom) / h))
+                moveTo(s, (b[0] + b[2]) / 2f, (b[1] + b[3]) / 2f, animate)
+            } else {
+                moveTo(vp.baseScale, 0f, 0f, animate)
+            }
+            return
+        }
+        val i = vp.centerPage()
+        val l = vp.layout
+        val s = vp.baseScale
+        val cx = if (l.mode == ScrollMode.VERTICAL) l.centerX(i) else l.centerX(i)
+        val cy = if (l.mode == ScrollMode.VERTICAL) vp.docY(vp.focusY) else l.centerY(i)
+        moveTo(s, cx, cy, animate)
+    }
+
+    override fun flashRegions(pageId: String, regions: List<RectF>) {
+        val ps = slotsById[pageId] ?: return
+        if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
+        flashes += Flash(pageId, regions.map { RectF(it) }, System.currentTimeMillis())
+        requestFrame()
+        invalidate()
+    }
+
+    // ------------------------------------------------------------------ tools
+
+    override fun updateTools(transform: (ToolState) -> ToolState) {
+        val before = mutableToolState.value
+        mutableToolState.update(transform)
+        val after = mutableToolState.value
+        mutableEffectiveTool.value = overrideTool ?: after.active
+        if (before.active != after.active && textEditor.isEditing && after.active != Tool.TEXT) textEditor.finish()
+        input.onToolsChanged()
+        scope.launch { app.settings.updateToolState(transform) }
+    }
+
+    // ------------------------------------------------------------------ history
+
+    override fun undo() = step(undo = true)
+    override fun redo() = step(undo = false)
+
+    private fun step(undo: Boolean) {
+        if (input.isBusy) input.cancelActive()
+        textEditor.finish()
+        val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
+        val ps = slotsById[entry.pageId]
+        val ep = ps?.engine
+        if (ps == null || ep == null) {
+            updateHistoryFlags()
+            return
+        }
+        if (selectionState.slot != null) selectionState.reset()
+        val union = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
+        repeat(entry.steps) {
+            val ok = engineCall { if (undo) NativeEngine.undo(ep.handle, dirty) else NativeEngine.redo(ep.handle, dirty) } ?: false
+            if (ok && isDirty(dirty)) unionInto(union, dirty)
+        }
+        if (isDirty(union)) tiles.invalidate(ps.slot, union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
+        refreshBoxes(ps, force = true)
+        app.pageStore.markChanged(ep)
+        updateHistoryFlags()
+        invalidate()
+        if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
+    }
+
+    internal fun unionInto(acc: FloatArray, d: FloatArray) {
+        if (acc[0].isNaN()) { d.copyInto(acc); return }
+        acc[0] = min(acc[0], d[0]); acc[1] = min(acc[1], d[1]); acc[2] = max(acc[2], d[2]); acc[3] = max(acc[3], d[3])
+    }
+
+    // ------------------------------------------------------------------ selection API
+
+    override fun clearSelection() {
+        selectionState.clear()
+    }
+
+    override fun deleteSelection() {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        val ok = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
+        selectionState.reset()
+        if (ok) applied(ps, dirty, 1)
+    }
+
+    override fun duplicateSelection() {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        val n = engineCall { NativeEngine.selectionDuplicate(ep.handle, DUPLICATE_OFFSET, DUPLICATE_OFFSET, dirty) } ?: 0
+        if (n > 0) {
+            applied(ps, dirty, 1)
+            selectionState.refresh(ps)
+        }
+    }
+
+    override fun copySelection() {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        engineCall { NativeEngine.selectionCopy(ep.handle) }
+        mutableCanPaste.value = (engineCall { NativeEngine.clipboardCount() } ?: 0) > 0
+    }
+
+    override fun cutSelection() {
+        copySelection()
+        deleteSelection()
+    }
+
+    override fun paste(position: Offset?) {
+        val vp = viewport
+        val sx = position?.x ?: vp.focusX
+        val sy = position?.y ?: vp.focusY
+        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
+        val ep = ps.engine ?: return
+        selectionState.clear()
+        val n = engineCall { NativeEngine.clipboardPaste(ep.handle, toPageX(ps, sx), toPageY(ps, sy), System.currentTimeMillis(), dirty) } ?: 0
+        if (n > 0) {
+            applied(ps, dirty, 1)
+            selectionState.refresh(ps)
+        }
+    }
+
+    override fun recolorSelection(argb: Int) {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        var steps = 0
+        if (engineCall { NativeEngine.selectionSetColor(ep.handle, argb, dirty) } == true) steps++
+        val d = FloatArray(4).also { dirty.copyInto(it) }
+        for (item in ps.boxes) {
+            val t = item.text ?: continue
+            if (!item.element.sel) continue
+            val payload = ElementJson.encodeToString(TextPayload.serializer(), t.copy(color = argb, spans = t.spans.map { it.copy(color = null) }))
+            if (engineCall { NativeEngine.elementSetPayload(ep.handle, item.id, payload) } == true) {
+                steps++
+                if (d[0].isNaN()) item.bounds.copyInto(d) else unionInto(d, item.bounds)
+            }
+        }
+        if (steps > 0) {
+            applied(ps, d, steps)
+            selectionState.refresh(ps)
+        }
+    }
+
+    override fun scaleSelectionStrokeWidth(factor: Float) {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        if (engineCall { NativeEngine.selectionScaleWidth(ep.handle, factor, dirty) } == true) {
+            applied(ps, dirty, 1)
+            selectionState.refresh(ps)
+        }
+    }
+
+    override fun reorderSelection(toFront: Boolean) {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        if (engineCall { NativeEngine.selectionReorder(ep.handle, toFront, dirty) } == true) {
+            applied(ps, dirty, 1)
+            selectionState.refresh(ps)
+        }
+    }
+
+    override fun selectAllOnCurrentPage() {
+        val ps = slots.getOrNull(viewport.centerPage()) ?: return
+        val ep = ps.engine ?: return
+        selectionState.clear()
+        val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
+        if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
+        if (n > 0) selectionState.refresh(ps)
+    }
+
+    override suspend fun selectionBitmap(maxSizePx: Int): Bitmap? {
+        val ps = selectionState.slot ?: return null
+        val ep = ps.engine ?: return null
+        val boxes = ps.boxes.filter { it.element.sel }
+        return withContext(Dispatchers.Default) {
+            val b = FloatArray(4)
+            val kinds = engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0
+            if (kinds == 0) return@withContext null
+            val wPt = max(b[2] - b[0], 1f)
+            val hPt = max(b[3] - b[1], 1f)
+            val scale = min(maxSizePx / max(wPt, hPt), 4f)
+            val w = ceil(wPt * scale).toInt().coerceIn(1, maxSizePx)
+            val h = ceil(hPt * scale).toInt().coerceIn(1, maxSizePx)
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale, scale)
+            canvas.translate(-b[0], -b[1])
+            val painter = BoxPainter(images)
+            for (item in boxes) painter.draw(canvas, docId, item, scale, 1f, blocking = true)
+            val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+            val drawn = engineCall { NativeEngine.renderSelection(ep.handle, b[0], b[1], scale, w, h, buf) } ?: 0
+            if (drawn != 0) {
+                val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                buf.rewind()
+                ink.copyPixelsFromBuffer(buf)
+                canvas.setMatrix(null)
+                canvas.drawBitmap(ink, 0f, 0f, null)
+                ink.recycle()
+            }
+            bitmap
+        }
+    }
+
+    override fun selectionPage(): EnginePage? = selectionState.slot?.engine
+
+    override fun replaceSelectionWithText(text: String) {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        val b = FloatArray(4)
+        if ((engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0) == 0) return
+        val deleted = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
+        selectionState.reset()
+        val lines = max(1, text.lines().size)
+        val fontSize = ((b[3] - b[1]) / lines / 1.35f).coerceIn(10f, 48f)
+        val width = max(b[2] - b[0] + 12f, 120f)
+        val payload = TextPayload(text = text, fontSize = fontSize, color = tools.pen.color)
+        val layout = RichText.layout(RichText.toSpannable(payload), payload, width)
+        val h = RichText.measuredHeight(layout, payload)
+        val id = engineCall {
+            NativeEngine.elementAdd(
+                ep.handle, NativeEngine.KIND_TEXT, floatArrayOf(1f, 0f, 0f, 1f, b[0] - payload.padding, b[1] - payload.padding),
+                width, h, ElementJson.encodeToString(TextPayload.serializer(), payload), System.currentTimeMillis(),
+            )
+        } ?: 0L
+        val steps = (if (deleted) 1 else 0) + (if (id != 0L) 1 else 0)
+        unionInto(dirty, floatArrayOf(b[0] - 8f, b[1] - 8f, b[0] + width + 8f, b[1] + h + 8f))
+        applied(ps, dirty, steps)
+        if (id != 0L) selectById(ps, id)
+    }
+
+    internal fun selectById(ps: PageSlot, id: Long) {
+        val ep = ps.engine ?: return
+        selectionState.clear()
+        val n = engineCall { NativeEngine.selectIds(ep.handle, longArrayOf(id), dirty) } ?: 0
+        if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
+        if (n > 0) selectionState.refresh(ps)
+    }
+
+    // ------------------------------------------------------------------ insert API
+
+    override fun insertImage(uri: Uri) {
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) { ImageImport.importUri(context, uri, app.files.assetsDir(docId)) }
+            if (imported == null) {
+                message(R.string.canvas_image_import_failed)
+                return@launch
+            }
+            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat())
+        }
+    }
+
+    override fun insertSticker(assetOrPath: String) {
+        if (assetOrPath.startsWith(ImagePayload.STICKER_PREFIX)) {
+            val d = images.sticker(assetOrPath.removePrefix(ImagePayload.STICKER_PREFIX))
+            val w = d?.intrinsicWidth?.takeIf { it > 0 }?.toFloat() ?: 1f
+            val h = d?.intrinsicHeight?.takeIf { it > 0 }?.toFloat() ?: 1f
+            placeImage(ImagePayload(asset = assetOrPath), w, h, maxSide = STICKER_SIZE)
+            return
+        }
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) { ImageImport.importFile(java.io.File(assetOrPath), app.files.assetsDir(docId)) }
+            if (imported == null) {
+                message(R.string.canvas_image_import_failed)
+                return@launch
+            }
+            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), maxSide = STICKER_SIZE)
+        }
+    }
+
+    /** Adds an image element of source size [w] x [h] centred in the viewport and selects it. */
+    private fun placeImage(payload: ImagePayload, w: Float, h: Float, maxSide: Float = 0f) {
+        val vp = viewport
+        val ps = slotNear(vp.docX(vp.focusX), vp.docY(vp.focusY)) ?: return
+        val ep = ps.engine ?: return
+        val viewW = (vp.width - vp.padLeft - vp.padRight) / vp.scale
+        val viewH = (vp.height - vp.padTop - vp.padBottom) / vp.scale
+        var limit = min(viewW, viewH) * 0.6f
+        if (!ps.infinite) limit = min(limit, min(ps.entity.width, ps.entity.height) * 0.8f)
+        if (maxSide > 0f) limit = min(limit, maxSide)
+        val f = limit / max(w, h)
+        val bw = max(1f, w * f)
+        val bh = max(1f, h * f)
+        var cx = toPageX(ps, vp.focusX)
+        var cy = toPageY(ps, vp.focusY)
+        if (!ps.infinite) {
+            cx = cx.coerceIn(bw / 2f, max(bw / 2f, ps.entity.width - bw / 2f))
+            cy = cy.coerceIn(bh / 2f, max(bh / 2f, ps.entity.height - bh / 2f))
+        }
+        textEditor.finish()
+        val id = engineCall {
+            NativeEngine.elementAdd(
+                ep.handle, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, cx - bw / 2f, cy - bh / 2f), bw, bh,
+                ElementJson.encodeToString(ImagePayload.serializer(), payload), System.currentTimeMillis(),
+            )
+        } ?: 0L
+        if (id == 0L) return
+        dirty[0] = cx - bw / 2f; dirty[1] = cy - bh / 2f; dirty[2] = cx + bw / 2f; dirty[3] = cy + bh / 2f
+        applied(ps, dirty, 1)
+        selectById(ps, id)
+    }
+
+    override fun insertText(payload: TextPayload, position: Offset?) {
+        val vp = viewport
+        val sx = position?.x ?: vp.focusX
+        val sy = position?.y ?: vp.focusY
+        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
+        selectionState.clear()
+        textEditor.createAt(ps, toPageX(ps, sx), toPageY(ps, sy), payload, centred = position == null)
+    }
+
+    // ------------------------------------------------------------------ text editing API
+
+    override fun applyTextFormat(format: TextFormat) = textEditor.apply(format)
+
+    override fun finishTextEditing() = textEditor.finish()
+
+    internal fun publishTextEdit(info: de.finnbusse.betternotes.feature.editor.TextEditInfo?) {
+        mutableTextEdit.value = info
+    }
+
+    internal fun publishSelection(info: de.finnbusse.betternotes.feature.editor.SelectionInfo?) {
+        mutableSelection.value = info
+        if (info == null && mutableCropping.value) mutableCropping.value = false
+    }
+
+    // ------------------------------------------------------------------ crop API
+
+    override fun startCrop() {
+        if (selectionState.startCrop()) mutableCropping.value = true
+    }
+
+    override fun finishCrop(apply: Boolean) {
+        selectionState.finishCrop(apply)
+        mutableCropping.value = false
+    }
+
+    // ------------------------------------------------------------------ replay
+
+    override fun setReplay(range: ReplayRange?) {
+        if (range == replay) return
+        replay = range
+        for (ps in slots) {
+            val ep = ps.engine ?: continue
+            val changed = engineCall {
+                if (range != null) NativeEngine.replaySet(ep.handle, range.startMs, range.endMs, range.cursorMs, dirty)
+                else NativeEngine.replayClear(ep.handle, dirty)
+            } ?: false
+            if (changed) {
+                if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0] - 1f, dirty[1] - 1f, dirty[2] + 1f, dirty[3] + 1f)
+                refreshBoxes(ps, force = true)
+            }
+        }
+        invalidate()
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    override suspend fun flush() {
+        textEditor.finish()
+        for (ps in slots) if (ps.engine != null) app.pageStore.flush(ps.id)
+        persistNow()
+    }
+
+    /** Drops caches (system memory pressure). */
+    internal fun trimMemory(critical: Boolean) {
+        tiles.trim(all = critical)
+        if (critical) images.clear() else images.trim()
+        for (ps in slots) if (!isPageVisible(ps)) ps.pdfPreview = null
+        invalidate()
+    }
+
+    internal fun attach(view: CanvasHostView) {
+        host = view
+        view.applySettings(settings)
+        invalidate()
+    }
+
+    internal fun detach(view: CanvasHostView) {
+        if (host !== view) return
+        input.cancelActive()
+        textEditor.finish()
+        host = null
+    }
+
+    /** Called when the document leaves composition: saves and releases everything. */
+    internal fun dispose() {
+        if (disposed) return
+        input.cancelActive()
+        textEditor.finish()
+        val viewState = currentViewState()
+        disposed = true
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        persistJob?.cancel()
+        for (ps in slots.toList()) releasePage(ps)
+        app.scope.launch {
+            viewState?.let { (i, json) -> app.library.setViewState(docId, i, json) }
+        }
+        tiles.shutdown()
+        images.clear()
+        app.pdfSource.release(docId)
+        scope.cancel()
+    }
+
+    private fun tileBudget(): Long = (Runtime.getRuntime().maxMemory() / 4).coerceIn(48L shl 20, 192L shl 20)
+    private fun imageBudget(): Int = (Runtime.getRuntime().maxMemory() / 10).coerceIn(16L shl 20, 96L shl 20).toInt()
+
+    internal companion object {
+        const val LOAD_AHEAD = 2
+        const val KEEP_AROUND = 5
+        const val DUPLICATE_OFFSET = 16f
+        const val STICKER_SIZE = 140f
+    }
+}

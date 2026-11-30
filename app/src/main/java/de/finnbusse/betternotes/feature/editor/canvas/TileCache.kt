@@ -101,15 +101,16 @@ class TileCache(private val source: TileSource, private val budgetBytes: Long) {
     fun touch(tile: Tile) { tile.lastUsedFrame = frame }
 
     /**
-     * Requests (re-)rendering of [key] unless it is current. [priority] 0 = visible, 1 = prefetch;
+     * Requests (re-)rendering of [key] unless it is ready and not stale (content changes are
+     * signalled through [invalidate]). [priority] 0 = visible, 1 = prefetch;
      * [distance] orders tiles of equal priority (closest to the viewport centre first).
      */
-    fun request(key: Long, priority: Int, distance: Float, revision: Long, flags: Int) {
+    fun request(key: Long, priority: Int, distance: Float) {
         var tile = tiles.get(key)
         if (tile == null) {
             tile = Tile(key)
             tiles.put(key, tile)
-        } else if (tile.ready && !tile.stale && (TileGrid.layerOf(key) == TileGrid.LAYER_PDF || (tile.revision >= revision && tile.flags == flags))) {
+        } else if (tile.ready && !tile.stale) {
             return
         }
         if (tile.ready && !tile.stale) {
