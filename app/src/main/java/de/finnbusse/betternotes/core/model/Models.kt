@@ -1,0 +1,209 @@
+package de.finnbusse.betternotes.core.model
+
+import kotlinx.serialization.Serializable
+
+/** Kind of a library entry. A PDF behaves like a notebook whose pages have PDF backgrounds. */
+enum class DocumentType { NOTEBOOK, WHITEBOARD, PDF, FLASHCARDS }
+
+/** How the pages of a paged document are laid out in the editor. */
+enum class ScrollMode { VERTICAL, HORIZONTAL }
+
+/**
+ * Paper rulings. All metrics are in points (1/72 inch) and derived from [PageSpec.spacing].
+ * The painter lives in `feature/editor/render/PaperPainter.kt`.
+ */
+enum class PaperTemplate {
+    BLANK,
+    RULED,
+    RULED_MARGIN,
+    GRID,
+    GRID_MARGIN,
+    DOTTED,
+    CORNELL,
+    GRAPH_MM,
+    ISOMETRIC,
+    MUSIC;
+
+    /** Default distance between rulings in pt. */
+    val defaultSpacing: Float
+        get() = when (this) {
+            BLANK -> 0f
+            RULED, RULED_MARGIN, CORNELL -> 25.5f // 9 mm
+            GRID, GRID_MARGIN, DOTTED -> 14.17f // 5 mm
+            GRAPH_MM -> 2.835f // 1 mm
+            ISOMETRIC -> 17f
+            MUSIC -> 5.67f // 2 mm staff line distance
+        }
+}
+
+/** Page formats in pt, portrait. Use [landscape] to swap. */
+enum class PaperSize(val width: Float, val height: Float) {
+    A4(595f, 842f),
+    A5(420f, 595f),
+    A3(842f, 1191f),
+    LETTER(612f, 792f),
+    TABLET(600f, 960f), // 10:16, fills a tablet screen in portrait
+    SQUARE(700f, 700f);
+
+    fun landscape(): Pair<Float, Float> = height to width
+}
+
+/** Paper tints offered by the pickers. Any ARGB value may be stored on a page. */
+object PaperColors {
+    const val WHITE = 0xFFFFFFFF.toInt()
+    const val IVORY = 0xFFFBF7EC.toInt()
+    const val SAND = 0xFFF3EAD7.toInt()
+    const val MINT = 0xFFE9F4EC.toInt()
+    const val SKY = 0xFFE8F1FA.toInt()
+    const val ROSE = 0xFFFAECEE.toInt()
+    const val MIST = 0xFFECEDEF.toInt()
+    const val SLATE = 0xFF2B2F36.toInt()
+    const val INK = 0xFF16181C.toInt()
+    val all = listOf(WHITE, IVORY, SAND, MINT, SKY, ROSE, MIST, SLATE, INK)
+
+    /** True when ink/rulings must be drawn light and highlighter must not use multiply. */
+    fun isDark(argb: Int): Boolean {
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        return (0.299 * r + 0.587 * g + 0.114 * b) < 110
+    }
+}
+
+/** Geometry/template of one page; the persisted form is `PageEntity`. */
+data class PageSpec(
+    val width: Float,
+    val height: Float,
+    val template: PaperTemplate,
+    val paperColor: Int,
+    val spacing: Float = template.defaultSpacing,
+)
+
+// ---------------------------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------------------------
+
+@Serializable
+enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SHAPE, TEXT, LASER, PAN }
+
+@Serializable
+enum class PenStyle { FOUNTAIN, BALLPOINT, FELT }
+
+@Serializable
+enum class EraserMode { STROKE, PIXEL }
+
+@Serializable
+enum class LassoMode { FREEFORM, RECTANGLE }
+
+@Serializable
+enum class LaserMode { TRAIL, DOT }
+
+/** Shape drawn by the shape tool; AUTO recognises the shape from the drawn stroke. */
+@Serializable
+enum class ShapeKind { AUTO, LINE, ARROW, RECTANGLE, ELLIPSE, TRIANGLE }
+
+@Serializable
+data class PenConfig(val color: Int, val width: Float)
+
+/**
+ * Complete, persisted state of the drawing tools. Colours are ARGB, widths are pt on the page
+ * (independent of zoom). Owned by `SettingsRepository`, edited through `EditorController`.
+ */
+@Serializable
+data class ToolState(
+    val active: Tool = Tool.PEN,
+    val penStyle: PenStyle = PenStyle.BALLPOINT,
+    val pens: Map<PenStyle, PenConfig> = mapOf(
+        PenStyle.FOUNTAIN to PenConfig(0xFF1B2A4A.toInt(), 1.6f),
+        PenStyle.BALLPOINT to PenConfig(0xFF1F1F1F.toInt(), 1.2f),
+        PenStyle.FELT to PenConfig(0xFFD9483B.toInt(), 2.4f),
+    ),
+    /** Quick colour swatches shown in the floating toolbar for pens and shapes. */
+    val penPalette: List<Int> = listOf(
+        0xFF1F1F1F.toInt(), 0xFF1B4FD8.toInt(), 0xFFD9483B.toInt(), 0xFF1E8E5A.toInt(), 0xFF8A4FD3.toInt(),
+    ),
+    /** Quick stroke widths (pt) shown as three dots in the toolbar. */
+    val penWidths: List<Float> = listOf(0.8f, 1.4f, 2.6f),
+    val highlighterColor: Int = 0xFFFFE14D.toInt(),
+    val highlighterWidth: Float = 14f,
+    val highlighterPalette: List<Int> = listOf(
+        0xFFFFE14D.toInt(), 0xFF9BF0A5.toInt(), 0xFF8FD3FF.toInt(), 0xFFFFA8D0.toInt(), 0xFFFFC078.toInt(),
+    ),
+    /** Snap roughly straight highlighter strokes to a perfectly straight line on pen-up. */
+    val highlighterStraighten: Boolean = true,
+    val eraserMode: EraserMode = EraserMode.STROKE,
+    val eraserRadius: Float = 9f,
+    val eraserHighlighterOnly: Boolean = false,
+    val lassoMode: LassoMode = LassoMode.FREEFORM,
+    val shapeKind: ShapeKind = ShapeKind.AUTO,
+    /** Hold the pen still at the end of a stroke to turn it into a clean shape. */
+    val holdToShape: Boolean = true,
+    val laserColor: Int = 0xFFFF3B30.toInt(),
+    val laserMode: LaserMode = LaserMode.TRAIL,
+    val recentColors: List<Int> = emptyList(),
+) {
+    val pen: PenConfig get() = pens[penStyle] ?: PenConfig(0xFF1F1F1F.toInt(), 1.2f)
+
+    fun withPen(config: PenConfig): ToolState = copy(pens = pens + (penStyle to config))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------------------------
+
+@Serializable
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Seed colours for the app theme when dynamic colour is off or unavailable. */
+@Serializable
+enum class AccentColor(val seed: Long) {
+    CLAY(0xFFC2613F),
+    INDIGO(0xFF4A5BD4),
+    FOREST(0xFF2F7D5B),
+    PLUM(0xFF8B4A9E),
+    OCEAN(0xFF1B7A99),
+    GRAPHITE(0xFF5E6470),
+}
+
+@Serializable
+enum class StylusButtonAction { ERASER, LASSO, NONE }
+
+@Serializable
+enum class ToolbarAnchor { TOP, BOTTOM, START, END }
+
+@Serializable
+enum class LibrarySort { MODIFIED, CREATED, TITLE }
+
+@Serializable
+enum class LibraryLayout { GRID, LIST }
+
+@Serializable
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val accent: AccentColor = AccentColor.CLAY,
+    /** When false only the stylus draws and fingers pan/zoom. Enabled automatically until a stylus is seen. */
+    val fingerDrawing: Boolean = false,
+    /** Set once any stylus event was received; until then fingers always draw. */
+    val stylusSeen: Boolean = false,
+    val palmRejection: Boolean = true,
+    val stylusButtonAction: StylusButtonAction = StylusButtonAction.ERASER,
+    /** 0 = pressure ignored, 1 = full pressure response. */
+    val pressureSensitivity: Float = 0.7f,
+    val motionPrediction: Boolean = true,
+    val hapticFeedback: Boolean = true,
+    val keepScreenOn: Boolean = false,
+    val toolbarAnchor: ToolbarAnchor = ToolbarAnchor.BOTTOM,
+    val defaultTemplate: PaperTemplate = PaperTemplate.RULED,
+    val defaultPaperColor: Int = PaperColors.WHITE,
+    val defaultPaperSize: PaperSize = PaperSize.A4,
+    val defaultLandscape: Boolean = false,
+    val defaultScrollMode: ScrollMode = ScrollMode.VERTICAL,
+    val librarySort: LibrarySort = LibrarySort.MODIFIED,
+    val libraryLayout: LibraryLayout = LibraryLayout.GRID,
+    /** BCP-47 tag of the handwriting recognition model, e.g. "de-DE". */
+    val handwritingLanguage: String = "de-DE",
+    val handwritingIndexing: Boolean = true,
+    val displayName: String = "",
+    val onboardingDone: Boolean = false,
+)

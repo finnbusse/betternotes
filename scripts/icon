@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Adds Material Symbols (Rounded, weight 400) as vector drawables.
+#   scripts/icon ink_pen lasso_select …
+# creates app/src/main/res/drawable/ms_<name>.xml (outline) and ms_<name>_fill.xml (filled).
+# Browse names at https://fonts.google.com/icons (use the snake_case icon name).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="$ROOT/app/src/main/res/drawable"
+BASE="https://raw.githubusercontent.com/google/material-design-icons/master/symbols/android"
+mkdir -p "$OUT"
+status=0
+for name in "$@"; do
+  for variant in "" "_fill1"; do
+    suffix=""; [ -n "$variant" ] && suffix="_fill"
+    dest="$OUT/ms_${name}${suffix}.xml"
+    [ -s "$dest" ] && continue
+    url="$BASE/$name/materialsymbolsrounded/${name}${variant}_24px.xml"
+    if curl -fsSL -m 30 "$url" -o "$dest.tmp"; then
+      # Drop the AppCompat tint attribute; Compose tints icons itself.
+      sed -e '/android:tint=/d' -e 's/android:viewportHeight="\([0-9.]*\)"$/android:viewportHeight="\1">/' "$dest.tmp" \
+        | awk 'BEGIN{fixed=0} { if (!fixed && $0 ~ /viewportHeight="[0-9.]*">>/) { sub(/">>/, "\">") ; fixed=1 } print }' > "$dest"
+      rm -f "$dest.tmp"
+    else
+      rm -f "$dest.tmp"
+      echo "icon not found: $name$variant" >&2
+      status=1
+    fi
+  done
+done
+exit $status

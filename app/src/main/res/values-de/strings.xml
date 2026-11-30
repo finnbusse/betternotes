@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intent_open_pdf">In BetterNotes annotieren</string>
+
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_ok">OK</string>
+    <string name="action_done">Fertig</string>
+    <string name="action_save">Speichern</string>
+    <string name="action_delete">Löschen</string>
+    <string name="action_rename">Umbenennen</string>
+    <string name="action_duplicate">Duplizieren</string>
+    <string name="action_share">Teilen</string>
+    <string name="action_undo">Rückgängig</string>
+    <string name="action_redo">Wiederholen</string>
+    <string name="action_close">Schließen</string>
+    <string name="action_back">Zurück</string>
+    <string name="action_more">Mehr</string>
+    <string name="action_add">Hinzufügen</string>
+    <string name="action_create">Erstellen</string>
+
+    <string name="type_notebook">Notizheft</string>
+    <string name="type_whiteboard">Whiteboard</string>
+    <string name="type_pdf">PDF</string>
+    <string name="type_flashcards">Lernkarten</string>
+
+    <string name="template_blank">Blanko</string>
+    <string name="template_ruled">Liniert</string>
+    <string name="template_ruled_margin">Liniert mit Rand</string>
+    <string name="template_grid">Kariert</string>
+    <string name="template_grid_margin">Kariert mit Rand</string>
+    <string name="template_dotted">Punktiert</string>
+    <string name="template_cornell">Cornell-Notizen</string>
+    <string name="template_graph_mm">Millimeterpapier</string>
+    <string name="template_isometric">Isometrisch</string>
+    <string name="template_music">Notenlinien</string>
+
+    <plurals name="page_count">
+        <item quantity="one">%d Seite</item>
+        <item quantity="other">%d Seiten</item>
+    </plurals>
+</resources>

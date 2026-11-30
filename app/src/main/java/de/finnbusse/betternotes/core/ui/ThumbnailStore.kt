@@ -1,0 +1,63 @@
+package de.finnbusse.betternotes.core.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.util.LruCache
+import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Page thumbnails with a memory LRU and a disk cache. A thumbnail is identified by
+ * (page id, `thumbVersion`, width), so it refreshes automatically when the page changes.
+ */
+class ThumbnailStore(
+    private val files: DocumentFiles,
+    private val rasterizer: PageRasterizer,
+) {
+    private val memory = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+    private val renderSlots = Dispatchers.IO.limitedParallelism(2)
+    private val locks = HashMap<String, Mutex>()
+
+    private fun key(page: PageEntity, widthPx: Int) = "${page.id}_${page.thumbVersion}_$widthPx"
+
+    /** Thumbnail from memory only (no I/O), or null. */
+    fun peek(page: PageEntity, widthPx: Int): Bitmap? = memory.get(key(page, widthPx))
+
+    /** Loads or renders the thumbnail of [page], [widthPx] wide. Returns null if rendering failed. */
+    suspend fun load(page: PageEntity, widthPx: Int): Bitmap? {
+        val key = key(page, widthPx)
+        memory.get(key)?.let { return it }
+        val mutex = synchronized(locks) { locks.getOrPut(key) { Mutex() } }
+        try {
+            return mutex.withLock {
+                memory.get(key)?.let { return@withLock it }
+                withContext(renderSlots) {
+                    val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx)
+                    val cached = if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                    val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx) }.getOrNull()?.also { write(it, file, page) }
+                    if (bitmap != null) memory.put(key, bitmap)
+                    bitmap
+                }
+            }
+        } finally {
+            synchronized(locks) { locks.remove(key) }
+        }
+    }
+
+    private fun write(bitmap: Bitmap, file: File, page: PageEntity) {
+        runCatching {
+            file.parentFile?.listFiles { f -> f.name.startsWith("${page.id}_") && f != file }?.forEach { it.delete() }
+            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+            file.outputStream().use { bitmap.compress(format, 88, it) }
+        }
+    }
+}

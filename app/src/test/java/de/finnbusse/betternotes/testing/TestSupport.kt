@@ -1,0 +1,65 @@
+package de.finnbusse.betternotes.testing
+
+import android.content.Context
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.model.AccentColor
+import de.finnbusse.betternotes.core.model.ThemeMode
+import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+
+/** Robolectric qualifiers for the form factors we design for. Use with `@Config(qualifiers = …)`. */
+object Devices {
+    /** 11" tablet, landscape, 1280 x 800 dp. */
+    const val TABLET = "w1280dp-h800dp-land-mdpi"
+    const val TABLET_PORTRAIT = "w800dp-h1280dp-port-mdpi"
+
+    /** Half of a tablet in split screen. */
+    const val SPLIT = "w640dp-h800dp-port-mdpi"
+    const val PHONE = "w412dp-h915dp-port-xhdpi"
+}
+
+/** A fresh container backed by an in-memory database. */
+fun testContainer(): AppContainer {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    return AppContainer(context, AppDatabase.inMemory(context))
+}
+
+/** App theme + container, as `MainActivity` provides them. Brand colours (no wallpaper colours) for stable images. */
+@Composable
+fun TestApp(
+    container: AppContainer,
+    dark: Boolean = false,
+    accent: AccentColor = AccentColor.CLAY,
+    content: @Composable () -> Unit,
+) {
+    BetterNotesTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false, accent = accent) {
+        CompositionLocalProvider(LocalAppContainer provides container) {
+            Surface(Modifier.fillMaxSize(), color = BnTheme.backdrop, content = content)
+        }
+    }
+}
+
+/**
+ * Renders [content] full screen and writes `app/build/outputs/roborazzi/<name>.png`.
+ * The test class needs `@RunWith(AndroidJUnit4::class)`, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`
+ * and a `@Config(qualifiers = Devices.…)`.
+ */
+fun screenshot(
+    name: String,
+    container: AppContainer = testContainer(),
+    dark: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    captureRoboImage("build/outputs/roborazzi/$name.png") {
+        TestApp(container, dark, content = content)
+    }
+}

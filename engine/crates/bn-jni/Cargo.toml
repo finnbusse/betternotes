@@ -1,0 +1,15 @@
+[package]
+name = "bn-jni"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "betternotes_engine"
+crate-type = ["cdylib"]
+
+[dependencies]
+bn-core.workspace = true
+bn-pdf.workspace = true
+jni = "0.21.1"

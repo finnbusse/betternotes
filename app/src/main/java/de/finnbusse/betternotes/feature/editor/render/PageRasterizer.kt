@@ -1,0 +1,38 @@
+package de.finnbusse.betternotes.feature.editor.render
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import de.finnbusse.betternotes.core.data.db.PageEntity
+
+/** What to include when a page is drawn outside the interactive canvas. */
+data class RenderOptions(
+    /** Paper tint and rulings. */
+    val paper: Boolean = true,
+    /** The PDF page behind the ink (rasterised). */
+    val pdfBackground: Boolean = true,
+    /** Draw ink as vector paths (PDF export) instead of engine tiles. */
+    val vectorInk: Boolean = false,
+    /** Background of infinite pages and of areas outside the paper. Transparent = 0. */
+    val backgroundColor: Int = 0,
+)
+
+/**
+ * Draws complete pages (paper, PDF background, images, text, highlighter, ink) outside the
+ * interactive canvas: thumbnails, flashcard study, image and PDF export.
+ *
+ * Implemented by `CanvasPageRasterizer`, which must share its drawing code with the canvas so
+ * that exports look exactly like the screen.
+ */
+interface PageRasterizer {
+    /**
+     * Renders the whole page [widthPx] wide (height follows the aspect ratio). Infinite pages
+     * render their content bounds plus a small margin (or an empty 4:3 area when blank).
+     */
+    suspend fun render(page: PageEntity, widthPx: Int, options: RenderOptions = RenderOptions()): Bitmap
+
+    /**
+     * Draws the page onto [canvas] in page units (pt) with the page's top-left at the origin.
+     * Used with `PdfDocument` canvases, so text and (with [RenderOptions.vectorInk]) ink stay vector.
+     */
+    suspend fun draw(canvas: Canvas, page: PageEntity, options: RenderOptions = RenderOptions())
+}

@@ -1,0 +1,168 @@
+# BetterNotes – Architecture
+
+BetterNotes is a handwriting-first notes app for Android tablets: notebooks, infinite
+whiteboards, PDF annotation, audio-synced notes, flashcards and full text search.
+Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink engine.
+
+```
+┌────────────────────────────── app (Kotlin, single Gradle module) ──────────────────────────────┐
+│ feature/library  feature/search  feature/settings  feature/flashcards  feature/audio           │
+│ feature/editor/chrome  ──EditorController──▶  feature/editor/canvas ──▶ feature/editor/render   │
+│ feature/pdf (PdfRenderer, import, export)      feature/handwriting (ML Kit, search indexing)   │
+│ core/data (Room, DataStore, files)   core/engine (JNI, PageStore)   core/ui (theme, components) │
+└───────────────────────────────────────────┬─────────────────────────────────────────────────────┘
+                                             │ JNI (primitive arrays, direct ByteBuffers, JSON)
+┌───────────────────────────────────────────▼─────────────────────────────────────────────────────┐
+│ engine/ (Rust workspace)   bn-core: ink model, stroke geometry, tile renderer, erasers, lasso,  │
+│ shapes, undo, storage      bn-pdf: links, text, export composition      bn-jni: JNI glue (cdylib)│
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## 1. Build and test
+
+| What | Command |
+| --- | --- |
+| Compile app | `scripts/gw :app:compileDebugKotlin` |
+| Unit + screenshot tests | `scripts/gw :app:testDebugUnitTest` (filter: `--tests '*Name*'`) |
+| Debug APK | `scripts/gw :app:assembleDebug` |
+| Rust tests | `cd engine && cargo test -p bn-core` (dev profile is optimised) |
+| Add an icon | `scripts/icon <material_symbol_name>` → `R.drawable.ms_<name>` / `ms_<name>_fill` |
+
+- **Always use `scripts/gw`**, never `./gradlew` directly: it sets the SDK location and
+  throttles concurrent builds on the shared build machine. Builds can queue; be patient.
+- Unit tests run on the JVM with Robolectric (SDK 35, native graphics). The Gradle test task
+  builds the engine for the host (`cargo build -p bn-jni`) and passes it to the JVM, so tests
+  can call `NativeEngine` for real.
+- Screenshot tests use Roborazzi: `screenshot("name") { Composable }` from
+  `app/src/test/.../testing/TestSupport.kt` writes `app/build/outputs/roborazzi/name.png`.
+  **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
+- Toolchain: AGP 9.5 (built-in Kotlin 2.4), Gradle 9.9, compileSdk 37.2, minSdk 26, targetSdk 36,
+  Compose BOM 2026.11.01 (Compose 1.13, Material 3 **1.5.0**), Room 2.8, Rust 1.97, NDK r29.
+- When unsure about a library API, read the library's sources jar instead of guessing.
+  Experimental Material/Foundation APIs are opted in globally in `app/build.gradle.kts`.
+
+## 2. Source layout and ownership
+
+Kotlin root: `app/src/main/java/de/finnbusse/betternotes/`.
+
+| Path | Contents | Owner |
+| --- | --- | --- |
+| `core/model` | enums and serialisable models (tools, settings, element payloads) | shared, frozen |
+| `core/data` | Room (`db/`), repositories, `DocumentFiles`, `SettingsRepository` | shared, frozen |
+| `core/engine` | `NativeEngine`, `NativePdf` (JNI contracts), `PageStore` | shared, frozen |
+| `core/ui` | theme, `BnIcon`, `BnPane`, `EmptyState`, `PageThumbnail`, `ThumbnailStore` | shared, frozen |
+| `app/` | `AppContainer`, `AppNavHost` | shared, frozen |
+| `feature/library`, `feature/search`, `feature/settings` | shell, home, folders, tags, trash, search UI, settings, backup | library agent |
+| `feature/editor/canvas`, `feature/editor/render` | drawing surface, input, tiles, selection, text editing, `CanvasPageRasterizer`, `PaperPainter` | canvas agent |
+| `feature/editor/chrome`, `feature/editor/EditorScreen.kt` | floating toolbar, tool popovers, tabs, page overview, insert/sticker sheets, export dialog | chrome agent |
+| `feature/pdf` + `engine/crates/bn-pdf` | PDF import, background rendering, links, export | pdf agent |
+| `feature/audio` | recording service, playback, audio UI | audio agent |
+| `feature/flashcards` | decks, cards, study mode, SRS | flashcards agent |
+| `feature/handwriting` | ML Kit recognition, content indexer | handwriting agent |
+| `engine/crates/bn-core`, `engine/crates/bn-jni` | ink engine | engine agent |
+
+"Frozen" files are contracts: do not change them unless something is impossible otherwise; if you
+must, keep the change minimal and additive and list it in your final report. Placeholder
+implementations (`CanvasPageRasterizer`, `PdfFeature.kt`, `AudioFeature.kt`, `Handwriting.kt`,
+`FlashcardRepository`, `FlashcardsScreens.kt`, `LibraryShell.kt`, `EditorCanvas.kt`,
+`EditorScreen.kt`) belong to their feature owner, who replaces the body but keeps the public
+names and signatures other features call.
+
+Resources: every feature keeps its strings in `res/values/strings_<feature>.xml` and
+`res/values-de/strings_<feature>.xml` (English default + German, both complete). Shared words are
+in `strings.xml`. Drawables are prefixed (`ms_` Material Symbols, `sticker_` stickers).
+
+## 3. Data model
+
+Room database `betternotes.db` (`core/data/db/Entities.kt`, `Daos.kt`): folders (nested),
+documents (`NOTEBOOK`, `WHITEBOARD`, `PDF`, `FLASHCARDS`), pages, tags, open tabs, recordings,
+flashcards + review log, FTS4 search index, handwriting index state. Use the repositories
+(`AppContainer.library`, `.pages`, `.search`, `.settings`) instead of DAOs where one exists;
+feature-specific persistence (recordings, flashcards) uses its DAO directly.
+
+- A **page** row holds geometry and paper (size in pt, template, colour, optional PDF background).
+  Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
+- A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
+- A **flashcard deck** is a document of type `FLASHCARDS`; each card owns two pages (front, back)
+  of that document, so cards can hold handwriting, text and images.
+- `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
+- Files: see `core/data/DocumentFiles.kt`.
+- Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
+  `StateFlow`s persisted in DataStore.
+
+## 4. Engine (Rust)
+
+The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
+implement every `external fun` there exactly (JNI class
+`de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`).
+
+Principles:
+- **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
+  mutations build a new snapshot and swap it, the undo stack is a list of snapshots. Rendering
+  clones the `Arc` and never blocks input.
+- **One geometry for wet and dry ink**: the outline returned by `strokeAdd` is exactly what
+  `renderTile` rasterises after `strokeEnd` (apart from documented snapping), so nothing jumps
+  when the pen lifts.
+- **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
+  app composites tiles on the GPU. Rendering is pure and parallel.
+- No callbacks into Java, no Android-only native libraries in `bn-core` (it must build and test
+  on the Linux host).
+
+Layers the app composites per page, bottom to top:
+1. paper colour + ruling (Kotlin, vector) **or** PDF page raster (Kotlin, `PdfRenderer`)
+2. image elements (Kotlin)
+3. text elements (Kotlin, `StaticLayout`)
+4. `LAYER_HIGHLIGHT` tiles – multiply blend on light paper, screen blend on dark paper
+5. `LAYER_INK` tiles
+6. overlays: wet stroke, selection sprite + handles, eraser cursor, laser pointer, search flashes
+
+Box elements (images, text) are stored, selected, transformed, undone and hit-tested by the
+engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.kt`.
+
+## 5. Editor
+
+- `EditorController` (`feature/editor/EditorController.kt`) is the contract between canvas and
+  chrome. The canvas provides `rememberEditorController` + `EditorCanvas`
+  (`feature/editor/canvas/EditorCanvas.kt`); the chrome builds `EditorScreen` around them.
+- Engine pages are obtained through `PageStore.acquire/release`; call `PageStore.markChanged`
+  after every mutation (debounced save → `PageStore.saved` → thumbnails + search index refresh).
+- Undo/redo is per page in the engine; the controller keeps the document-level order.
+- Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus
+  button/eraser end; hold-to-shape; two-finger tap = undo, three-finger tap = redo.
+- Audio replay: the chrome forwards `AudioController.state` to `EditorController.setReplay`; the
+  canvas dims later ink via `NativeEngine.replaySet` and emits `EditorEvent.ReplaySeek` on taps.
+- `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails, flashcard study and
+  export using the same code paths as the canvas.
+
+## 6. Cross-feature contracts
+
+| Contract | File | Implemented by | Used by |
+| --- | --- | --- | --- |
+| `NativeEngine` | `core/engine/NativeEngine.kt` | engine | canvas, flashcards, handwriting |
+| `NativePdf` | `core/engine/NativePdf.kt` | pdf (Rust) | pdf (Kotlin) |
+| `EditorController`, `EditorCanvas` | `feature/editor/…` | canvas | chrome |
+| `PageRasterizer` | `feature/editor/render/PageRasterizer.kt` | canvas | thumbnails, flashcards, pdf export |
+| `PdfPageSource`, `PdfImporter`, `DocumentExporter` | `feature/pdf/PdfContracts.kt` | pdf | canvas, library, chrome |
+| `AudioController`, `AudioBar`, `RecordingsSheet` | `feature/audio/…` | audio | chrome |
+| `FlashcardRepository.addCardFromClipboard`, `AddToDeckSheet`, `FlashcardsHomeScreen`, `DeckScreen`, `StudyScreen` | `feature/flashcards/…` | flashcards | chrome, library, nav |
+| `HandwritingRecognizer`, `ContentIndexer` | `feature/handwriting/Handwriting.kt` | handwriting | chrome, library (settings/search) |
+| `LibraryShell` | `feature/library/LibraryShell.kt` | library | nav |
+
+Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
+`context.appContainer` elsewhere). Feature implementations take the container as their only
+constructor argument.
+
+## 7. Conventions
+
+- Kotlin official style, no wildcard imports in main code, KDoc on public API. Code and comments in
+  English; UI strings in English + German (German addresses the user with "du").
+- No placeholders, TODOs, "coming soon" or dead buttons in shipped UI. If something cannot be
+  finished, leave it out cleanly and report it.
+- Coroutines: main-safe suspend functions; engine calls that can take long (page open, tile
+  render, export) run off the main thread; stroke input calls are cheap and stay on the main thread.
+- Never block the main thread on I/O. Never hold bitmaps you do not need; recycle/pools for tiles.
+- Errors the user can cause (unreadable PDF, missing permission, full disk) end in a clear,
+  friendly message, never a crash.
+- Tests: pure logic gets JUnit tests; screens get Roborazzi screenshots (light + dark, tablet +
+  compact where layout differs); engine features get Rust unit tests.
+- Git: work on your own branch/worktree, commit early and often with clear messages, never push.

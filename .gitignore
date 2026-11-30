@@ -1,0 +1,26 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# Rust
+engine/target/
+**/*.rs.bk
+
+# Signing (never commit keys)
+*.jks
+*.keystore
+keystore.properties
+signing/
+
+# OS
+.DS_Store
+Thumbs.db

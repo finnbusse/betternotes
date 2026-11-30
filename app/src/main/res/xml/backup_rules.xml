@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="file" path="docs/" />
+    <include domain="file" path="stickers/" />
+    <include domain="file" path="datastore/" />
+    <include domain="database" path="betternotes.db" />
+</full-backup-content>

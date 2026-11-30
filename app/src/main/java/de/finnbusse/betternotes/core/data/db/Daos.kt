@@ -1,0 +1,351 @@
+package de.finnbusse.betternotes.core.data.db
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface FolderDao {
+    @Query("SELECT * FROM folders ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM folders WHERE id = :id")
+    fun observe(id: String): Flow<FolderEntity?>
+
+    @Query("SELECT * FROM folders WHERE id = :id")
+    suspend fun get(id: String): FolderEntity?
+
+    @Query("SELECT * FROM folders")
+    suspend fun getAll(): List<FolderEntity>
+
+    @Upsert
+    suspend fun upsert(folder: FolderEntity)
+
+    @Query("DELETE FROM folders WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>)
+}
+
+@Dao
+interface DocumentDao {
+    @Query("SELECT * FROM documents WHERE trashedAt IS NULL ORDER BY modifiedAt DESC")
+    fun observeAll(): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM documents WHERE trashedAt IS NULL AND folderId IS :folderId ORDER BY modifiedAt DESC")
+    fun observeInFolder(folderId: String?): Flow<List<DocumentEntity>>
+
+    @Query(
+        "SELECT * FROM documents WHERE trashedAt IS NULL AND lastOpenedAt IS NOT NULL " +
+            "ORDER BY lastOpenedAt DESC LIMIT :limit",
+    )
+    fun observeRecents(limit: Int): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM documents WHERE trashedAt IS NULL AND favorite = 1 ORDER BY modifiedAt DESC")
+    fun observeFavorites(): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM documents WHERE trashedAt IS NOT NULL ORDER BY trashedAt DESC")
+    fun observeTrash(): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM documents WHERE trashedAt IS NULL AND type = :type ORDER BY modifiedAt DESC")
+    fun observeByType(type: de.finnbusse.betternotes.core.model.DocumentType): Flow<List<DocumentEntity>>
+
+    @Query(
+        "SELECT d.* FROM documents d INNER JOIN document_tags t ON t.docId = d.id " +
+            "WHERE t.tagId = :tagId AND d.trashedAt IS NULL ORDER BY d.modifiedAt DESC",
+    )
+    fun observeWithTag(tagId: String): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM documents WHERE id = :id")
+    fun observe(id: String): Flow<DocumentEntity?>
+
+    @Query("SELECT * FROM documents WHERE id = :id")
+    suspend fun get(id: String): DocumentEntity?
+
+    @Query("SELECT * FROM documents WHERE id IN (:ids)")
+    suspend fun getMany(ids: List<String>): List<DocumentEntity>
+
+    @Query("SELECT * FROM documents WHERE folderId IN (:folderIds)")
+    suspend fun getInFolders(folderIds: List<String>): List<DocumentEntity>
+
+    @Query("SELECT * FROM documents WHERE trashedAt IS NOT NULL")
+    suspend fun getTrashed(): List<DocumentEntity>
+
+    @Insert
+    suspend fun insert(document: DocumentEntity)
+
+    @Update
+    suspend fun update(document: DocumentEntity)
+
+    @Query("DELETE FROM documents WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>)
+
+    @Query("UPDATE documents SET title = :title, modifiedAt = :now WHERE id = :id")
+    suspend fun rename(id: String, title: String, now: Long)
+
+    @Query("UPDATE documents SET favorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: String, favorite: Boolean)
+
+    @Query("UPDATE documents SET folderId = :folderId WHERE id IN (:ids)")
+    suspend fun move(ids: List<String>, folderId: String?)
+
+    @Query("UPDATE documents SET coverColor = :coverColor WHERE id = :id")
+    suspend fun setCoverColor(id: String, coverColor: Int)
+
+    @Query("UPDATE documents SET trashedAt = :trashedAt WHERE id IN (:ids)")
+    suspend fun setTrashed(ids: List<String>, trashedAt: Long?)
+
+    @Query("UPDATE documents SET lastOpenedAt = :now WHERE id = :id")
+    suspend fun markOpened(id: String, now: Long)
+
+    @Query("UPDATE documents SET modifiedAt = :now WHERE id = :id")
+    suspend fun touch(id: String, now: Long)
+
+    @Query("UPDATE documents SET lastPageIndex = :pageIndex, viewState = :viewState WHERE id = :id")
+    suspend fun setViewState(id: String, pageIndex: Int, viewState: String?)
+
+    @Query("UPDATE documents SET scrollMode = :mode WHERE id = :id")
+    suspend fun setScrollMode(id: String, mode: de.finnbusse.betternotes.core.model.ScrollMode)
+
+    @Query("UPDATE documents SET pageCount = (SELECT COUNT(*) FROM pages WHERE docId = :id) WHERE id = :id")
+    suspend fun refreshPageCount(id: String)
+}
+
+@Dao
+interface PageDao {
+    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position")
+    fun observeForDocument(docId: String): Flow<List<PageEntity>>
+
+    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position")
+    suspend fun getForDocument(docId: String): List<PageEntity>
+
+    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
+    suspend fun getFirst(docId: String): PageEntity?
+
+    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
+    fun observeFirst(docId: String): Flow<PageEntity?>
+
+    @Query("SELECT * FROM pages WHERE id = :id")
+    suspend fun get(id: String): PageEntity?
+
+    @Query("SELECT * FROM pages WHERE id = :id")
+    fun observe(id: String): Flow<PageEntity?>
+
+    @Query("SELECT * FROM pages WHERE id IN (:ids)")
+    suspend fun getMany(ids: List<String>): List<PageEntity>
+
+    @Insert
+    suspend fun insert(pages: List<PageEntity>)
+
+    @Update
+    suspend fun update(pages: List<PageEntity>)
+
+    @Query("DELETE FROM pages WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>)
+
+    @Query("UPDATE pages SET position = position + :delta WHERE docId = :docId AND position >= :from")
+    suspend fun shift(docId: String, from: Int, delta: Int)
+
+    @Query("UPDATE pages SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: String, position: Int)
+
+    @Query("UPDATE pages SET modifiedAt = :now, thumbVersion = thumbVersion + 1 WHERE id = :id")
+    suspend fun touch(id: String, now: Long)
+
+    @Query("UPDATE pages SET bookmarked = :bookmarked WHERE id = :id")
+    suspend fun setBookmarked(id: String, bookmarked: Boolean)
+
+    @Query("SELECT COUNT(*) FROM pages WHERE docId = :docId")
+    suspend fun count(docId: String): Int
+}
+
+@Dao
+interface TagDao {
+    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<TagEntity>>
+
+    @Query("SELECT t.* FROM tags t INNER JOIN document_tags d ON d.tagId = t.id WHERE d.docId = :docId ORDER BY t.name COLLATE NOCASE")
+    fun observeForDocument(docId: String): Flow<List<TagEntity>>
+
+    @Query("SELECT * FROM document_tags")
+    fun observeCrossRefs(): Flow<List<DocumentTagCrossRef>>
+
+    @Query("SELECT * FROM tags WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun findByName(name: String): TagEntity?
+
+    @Query("SELECT t.* FROM tags t INNER JOIN document_tags d ON d.tagId = t.id WHERE d.docId = :docId")
+    suspend fun getForDocument(docId: String): List<TagEntity>
+
+    @Upsert
+    suspend fun upsert(tag: TagEntity)
+
+    @Query("DELETE FROM tags WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addCrossRefs(refs: List<DocumentTagCrossRef>)
+
+    @Delete
+    suspend fun removeCrossRef(ref: DocumentTagCrossRef)
+
+    @Query("DELETE FROM document_tags WHERE docId = :docId")
+    suspend fun clearForDocument(docId: String)
+}
+
+/** A tab joined with its document. */
+data class OpenTab(
+    val docId: String,
+    val position: Int,
+    val title: String,
+    val type: de.finnbusse.betternotes.core.model.DocumentType,
+    val coverColor: Int,
+)
+
+@Dao
+interface TabDao {
+    @Query(
+        "SELECT t.docId AS docId, t.position AS position, d.title AS title, d.type AS type, d.coverColor AS coverColor " +
+            "FROM open_tabs t INNER JOIN documents d ON d.id = t.docId " +
+            "WHERE d.trashedAt IS NULL ORDER BY t.position",
+    )
+    fun observe(): Flow<List<OpenTab>>
+
+    @Query("SELECT * FROM open_tabs ORDER BY position")
+    suspend fun getAll(): List<OpenTabEntity>
+
+    @Upsert
+    suspend fun upsert(tabs: List<OpenTabEntity>)
+
+    @Query("DELETE FROM open_tabs WHERE docId = :docId")
+    suspend fun delete(docId: String)
+
+    @Query("DELETE FROM open_tabs")
+    suspend fun clear()
+}
+
+@Dao
+interface RecordingDao {
+    @Query("SELECT * FROM recordings WHERE docId = :docId ORDER BY startedAt DESC")
+    fun observeForDocument(docId: String): Flow<List<RecordingEntity>>
+
+    @Query("SELECT * FROM recordings WHERE docId = :docId ORDER BY startedAt")
+    suspend fun getForDocument(docId: String): List<RecordingEntity>
+
+    @Query("SELECT * FROM recordings WHERE id = :id")
+    suspend fun get(id: String): RecordingEntity?
+
+    @Upsert
+    suspend fun upsert(recording: RecordingEntity)
+
+    @Query("DELETE FROM recordings WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+/** Number of cards per deck that are due, new or total. */
+data class DeckCounts(val deckId: String, val total: Int, val due: Int, val fresh: Int)
+
+@Dao
+interface FlashcardDao {
+    @Query("SELECT * FROM flashcards WHERE deckId = :deckId ORDER BY position")
+    fun observeForDeck(deckId: String): Flow<List<FlashcardEntity>>
+
+    @Query("SELECT * FROM flashcards WHERE deckId = :deckId ORDER BY position")
+    suspend fun getForDeck(deckId: String): List<FlashcardEntity>
+
+    @Query("SELECT * FROM flashcards WHERE id = :id")
+    suspend fun get(id: String): FlashcardEntity?
+
+    @Query(
+        "SELECT deckId, COUNT(*) AS total, " +
+            "SUM(CASE WHEN state != 'NEW' AND dueAt <= :now THEN 1 ELSE 0 END) AS due, " +
+            "SUM(CASE WHEN state = 'NEW' THEN 1 ELSE 0 END) AS fresh " +
+            "FROM flashcards GROUP BY deckId",
+    )
+    fun observeCounts(now: Long): Flow<List<DeckCounts>>
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM flashcards WHERE deckId = :deckId")
+    suspend fun maxPosition(deckId: String): Int
+
+    @Upsert
+    suspend fun upsert(card: FlashcardEntity)
+
+    @Upsert
+    suspend fun upsertAll(cards: List<FlashcardEntity>)
+
+    @Query("DELETE FROM flashcards WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>)
+
+    @Insert
+    suspend fun insertLog(log: ReviewLogEntity)
+
+    @Query("SELECT * FROM review_log WHERE reviewedAt >= :since ORDER BY reviewedAt")
+    fun observeLogSince(since: Long): Flow<List<ReviewLogEntity>>
+
+    @Query("SELECT * FROM review_log WHERE deckId = :deckId AND reviewedAt >= :since ORDER BY reviewedAt")
+    suspend fun getLogForDeck(deckId: String, since: Long): List<ReviewLogEntity>
+}
+
+/** Raw full text match. `snippet` marks hits with \u0002 … \u0003. */
+data class SearchRow(
+    val docId: String,
+    val pageId: String,
+    val kind: String,
+    val regions: String?,
+    val snippet: String,
+)
+
+@Dao
+interface SearchDao {
+    @Query(
+        "SELECT doc_id AS docId, page_id AS pageId, kind, regions, " +
+            "snippet(search_index, char(2), char(3), '…', -1, 14) AS snippet " +
+            "FROM search_index WHERE search_index MATCH :match LIMIT :limit",
+    )
+    suspend fun search(match: String, limit: Int): List<SearchRow>
+
+    @Query("SELECT text FROM search_index WHERE page_id = :pageId AND kind = :kind LIMIT 1")
+    suspend fun getText(pageId: String, kind: String): String?
+
+    @Query("INSERT INTO search_index(doc_id, page_id, kind, text, regions) VALUES(:docId, :pageId, :kind, :text, :regions)")
+    suspend fun insert(docId: String, pageId: String, kind: String, text: String, regions: String?)
+
+    @Query("DELETE FROM search_index WHERE doc_id = :docId AND page_id = :pageId AND kind = :kind")
+    suspend fun delete(docId: String, pageId: String, kind: String)
+
+    @Query("DELETE FROM search_index WHERE page_id = :pageId")
+    suspend fun deletePage(pageId: String)
+
+    @Query("DELETE FROM search_index WHERE doc_id = :docId")
+    suspend fun deleteDocument(docId: String)
+
+    @Transaction
+    suspend fun replace(docId: String, pageId: String, kind: String, text: String, regions: String?) {
+        delete(docId, pageId, kind)
+        if (text.isNotBlank()) insert(docId, pageId, kind, text, regions)
+    }
+
+    @Query("SELECT * FROM page_index_state WHERE pageId = :pageId")
+    suspend fun getIndexState(pageId: String): PageIndexStateEntity?
+
+    @Upsert
+    suspend fun upsertIndexState(state: PageIndexStateEntity)
+
+    @Query("DELETE FROM page_index_state WHERE docId = :docId")
+    suspend fun deleteIndexStateForDocument(docId: String)
+
+    @Query("DELETE FROM page_index_state")
+    suspend fun clearIndexState()
+
+    /** Pages whose current content was not handwriting-indexed yet (oldest change first). */
+    @Query(
+        "SELECT p.* FROM pages p INNER JOIN documents d ON d.id = p.docId " +
+            "LEFT JOIN page_index_state s ON s.pageId = p.id " +
+            "WHERE d.trashedAt IS NULL AND (s.pageId IS NULL OR s.indexedModifiedAt < p.modifiedAt OR s.language != :language) " +
+            "ORDER BY p.modifiedAt LIMIT :limit",
+    )
+    suspend fun pagesNeedingIndex(language: String, limit: Int): List<PageEntity>
+}

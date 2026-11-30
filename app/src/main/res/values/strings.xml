@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">BetterNotes</string>
+    <string name="intent_open_pdf">Annotate in BetterNotes</string>
+
+    <!-- Shared vocabulary; feature strings live in strings_<feature>.xml -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_ok">OK</string>
+    <string name="action_done">Done</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_duplicate">Duplicate</string>
+    <string name="action_share">Share</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_close">Close</string>
+    <string name="action_back">Back</string>
+    <string name="action_more">More</string>
+    <string name="action_add">Add</string>
+    <string name="action_create">Create</string>
+
+    <string name="type_notebook">Notebook</string>
+    <string name="type_whiteboard">Whiteboard</string>
+    <string name="type_pdf">PDF</string>
+    <string name="type_flashcards">Flashcards</string>
+
+    <string name="template_blank">Blank</string>
+    <string name="template_ruled">Ruled</string>
+    <string name="template_ruled_margin">Ruled with margin</string>
+    <string name="template_grid">Squared</string>
+    <string name="template_grid_margin">Squared with margin</string>
+    <string name="template_dotted">Dotted</string>
+    <string name="template_cornell">Cornell notes</string>
+    <string name="template_graph_mm">Graph paper</string>
+    <string name="template_isometric">Isometric</string>
+    <string name="template_music">Music staves</string>
+
+    <plurals name="page_count">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+</resources>

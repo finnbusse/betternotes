@@ -1,0 +1,61 @@
+package de.finnbusse.betternotes.app
+
+import android.content.Context
+import androidx.compose.runtime.staticCompositionLocalOf
+import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.LibraryRepository
+import de.finnbusse.betternotes.core.data.PageRepository
+import de.finnbusse.betternotes.core.data.SearchRepository
+import de.finnbusse.betternotes.core.data.SettingsRepository
+import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.engine.PageStore
+import de.finnbusse.betternotes.core.ui.ThumbnailStore
+import de.finnbusse.betternotes.feature.audio.AudioController
+import de.finnbusse.betternotes.feature.audio.DefaultAudioController
+import de.finnbusse.betternotes.feature.editor.render.CanvasPageRasterizer
+import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
+import de.finnbusse.betternotes.feature.flashcards.FlashcardRepository
+import de.finnbusse.betternotes.feature.handwriting.ContentIndexer
+import de.finnbusse.betternotes.feature.handwriting.HandwritingRecognizer
+import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
+import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
+import de.finnbusse.betternotes.feature.pdf.DocumentExporter
+import de.finnbusse.betternotes.feature.pdf.PdfImporter
+import de.finnbusse.betternotes.feature.pdf.PdfPageSource
+import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * Process-wide object graph (manual dependency injection). Everything is created lazily; feature
+ * implementations receive the container itself and pull what they need.
+ *
+ * Access from Compose with `LocalAppContainer.current`, elsewhere with `context.appContainer`.
+ */
+class AppContainer(context: Context, database: AppDatabase? = null) {
+    val context: Context = context.applicationContext
+
+    /** Lives as long as the process; default dispatcher. */
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val db: AppDatabase by lazy { database ?: AppDatabase.create(this.context) }
+    val files: DocumentFiles by lazy { DocumentFiles(this.context) }
+    val settings: SettingsRepository by lazy { SettingsRepository(this.context, scope) }
+    val pageStore: PageStore by lazy { PageStore(files, db.pageDao(), db.documentDao(), scope) }
+    val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore) }
+    val pages: PageRepository by lazy { PageRepository(db, files, pageStore) }
+    val search: SearchRepository by lazy { SearchRepository(db) }
+
+    val pdfSource: PdfPageSource by lazy { PdfRendererPageSource(this) }
+    val pdfImporter: PdfImporter by lazy { DefaultPdfImporter(this) }
+    val exporter: DocumentExporter by lazy { DefaultDocumentExporter(this) }
+    val rasterizer: PageRasterizer by lazy { CanvasPageRasterizer(this) }
+    val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer) }
+    val audio: AudioController by lazy { DefaultAudioController(this) }
+    val flashcards: FlashcardRepository by lazy { FlashcardRepository(this) }
+    val handwriting: HandwritingRecognizer by lazy { HandwritingRecognizer(this) }
+    val indexer: ContentIndexer by lazy { ContentIndexer(this) }
+}
+
+val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }

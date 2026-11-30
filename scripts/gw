@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Gradle wrapper launcher used by all local/agent builds.
+#  - provides the Android SDK/NDK location when the environment has none
+#  - serialises builds through a 2-slot semaphore so parallel worktrees do not
+#    exhaust memory on small build machines (set BN_GRADLE_SLOTS to change)
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
+export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/29.0.14206865}"
+
+SLOTS="${BN_GRADLE_SLOTS:-2}"
+LOCKDIR="${TMPDIR:-/tmp}/bn-gradle-locks"
+mkdir -p "$LOCKDIR"
+
+run() { cd "$ROOT" && exec ./gradlew "$@"; }
+
+if ! command -v flock >/dev/null 2>&1; then run "$@"; fi
+
+while true; do
+  for i in $(seq 1 "$SLOTS"); do
+    exec {fd}>"$LOCKDIR/slot-$i.lock"
+    if flock -n "$fd"; then
+      cd "$ROOT"
+      ./gradlew "$@"
+      exit $?
+    fi
+    exec {fd}>&-
+  done
+  sleep 3
+done
