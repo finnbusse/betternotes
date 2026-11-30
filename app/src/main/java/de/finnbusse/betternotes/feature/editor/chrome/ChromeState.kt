@@ -63,6 +63,9 @@ internal class EditorChromeState {
     var renaming by mutableStateOf(false)
     var stylusHint by mutableStateOf(false)
 
+    /** The stylus hint is shown at most once per editor session. */
+    var stylusHintShown = false
+
     /** Bounds in root coordinates, reported by the toolbar. */
     var activeToolBounds by mutableStateOf(Rect.Zero)
     var insertBounds by mutableStateOf(Rect.Zero)
