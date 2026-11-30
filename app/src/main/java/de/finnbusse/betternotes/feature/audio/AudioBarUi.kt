@@ -5,15 +5,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -174,7 +168,7 @@ private fun RecordingContent(state: AudioState.Recording, actions: AudioBarActio
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RecordingDot(paused = state.paused)
+        RecordingDot(state.paused, state.elapsedMs)
         Column(Modifier.widthIn(min = 56.dp)) {
             Text(formatClock(state.elapsedMs), style = timerStyle(), maxLines = 1)
             Text(
@@ -211,25 +205,14 @@ private fun RecordingContent(state: AudioState.Recording, actions: AudioBarActio
 private fun timerStyle(): TextStyle =
     BnTheme.type.numeral.copy(fontSize = 22.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum")
 
+/** Breathing dot; the phase is derived from the elapsed time so no infinite animation is needed. */
 @Composable
-private fun RecordingDot(paused: Boolean) {
-    val pulse = rememberInfiniteTransition(label = "recordingDot")
-    val scale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.72f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dotScale",
-    )
-    val alpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.55f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dotAlpha",
-    )
+private fun RecordingDot(paused: Boolean, elapsedMs: Long) {
+    val wave = (kotlin.math.cos(elapsedMs % 1600 / 1600f * 2f * Math.PI.toFloat()) + 1f) / 2f
     val color = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary
     Canvas(Modifier.size(12.dp)) {
-        val s = if (paused) 1f else scale
-        drawCircle(color.copy(alpha = if (paused) 0.6f else alpha), radius = size.minDimension / 2 * s)
+        val s = if (paused) 1f else 0.75f + 0.25f * wave
+        drawCircle(color.copy(alpha = if (paused) 0.6f else 0.55f + 0.45f * wave), radius = size.minDimension / 2 * s)
     }
 }
 
