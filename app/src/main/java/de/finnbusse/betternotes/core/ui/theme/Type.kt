@@ -76,7 +76,10 @@ private fun TextStyle.with(family: FontFamily, weight: Int, tracking: Float? = n
     letterSpacing = tracking?.sp ?: letterSpacing,
 )
 
-/** Material 3 Expressive type scale: baseline styles plus heavier "emphasized" companions. */
+/**
+ * Material 3 Expressive type scale: baseline styles plus "emphasized" companions. Emphasis is
+ * semibold (600), never bold – the interface should read as calm, not loud.
+ */
 val BnTypography: Typography = Typography(
     displayLarge = base.displayLarge.with(FlexDisplay, 400, -0.5f),
     displayMedium = base.displayMedium.with(FlexDisplay, 400, -0.25f),
@@ -93,21 +96,21 @@ val BnTypography: Typography = Typography(
     labelLarge = base.labelLarge.with(FlexText, 500, 0.1f),
     labelMedium = base.labelMedium.with(FlexText, 500, 0.3f),
     labelSmall = base.labelSmall.with(FlexText, 500, 0.3f),
-    displayLargeEmphasized = base.displayLarge.with(FlexDisplay, 600, -0.5f),
-    displayMediumEmphasized = base.displayMedium.with(FlexDisplay, 600, -0.25f),
-    displaySmallEmphasized = base.displaySmall.with(FlexDisplay, 600, 0f),
-    headlineLargeEmphasized = base.headlineLarge.with(FlexHeadline, 700, 0f),
-    headlineMediumEmphasized = base.headlineMedium.with(FlexHeadline, 700, 0f),
-    headlineSmallEmphasized = base.headlineSmall.with(FlexHeadline, 700, 0f),
-    titleLargeEmphasized = base.titleLarge.with(FlexTitle, 700, 0f),
-    titleMediumEmphasized = base.titleMedium.with(FlexTitle, 700, 0.1f),
-    titleSmallEmphasized = base.titleSmall.with(FlexTitle, 700, 0.1f),
+    displayLargeEmphasized = base.displayLarge.with(FlexDisplay, 500, -0.5f),
+    displayMediumEmphasized = base.displayMedium.with(FlexDisplay, 500, -0.25f),
+    displaySmallEmphasized = base.displaySmall.with(FlexDisplay, 500, 0f),
+    headlineLargeEmphasized = base.headlineLarge.with(FlexHeadline, 600, 0f),
+    headlineMediumEmphasized = base.headlineMedium.with(FlexHeadline, 600, 0f),
+    headlineSmallEmphasized = base.headlineSmall.with(FlexHeadline, 600, 0f),
+    titleLargeEmphasized = base.titleLarge.with(FlexTitle, 600, 0f),
+    titleMediumEmphasized = base.titleMedium.with(FlexTitle, 600, 0.1f),
+    titleSmallEmphasized = base.titleSmall.with(FlexTitle, 600, 0.1f),
     bodyLargeEmphasized = base.bodyLarge.with(FlexText, 600, 0.15f),
     bodyMediumEmphasized = base.bodyMedium.with(FlexText, 600, 0.15f),
     bodySmallEmphasized = base.bodySmall.with(FlexText, 600, 0.2f),
-    labelLargeEmphasized = base.labelLarge.with(FlexText, 700, 0.1f),
-    labelMediumEmphasized = base.labelMedium.with(FlexText, 700, 0.3f),
-    labelSmallEmphasized = base.labelSmall.with(FlexText, 700, 0.3f),
+    labelLargeEmphasized = base.labelLarge.with(FlexText, 600, 0.1f),
+    labelMediumEmphasized = base.labelMedium.with(FlexText, 600, 0.3f),
+    labelSmallEmphasized = base.labelSmall.with(FlexText, 600, 0.3f),
 )
 
 /** Styles outside the Material scale. Read through `BnTheme.type`. */

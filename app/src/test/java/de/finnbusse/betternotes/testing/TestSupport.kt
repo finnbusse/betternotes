@@ -38,7 +38,7 @@ fun testContainer(): AppContainer {
 fun TestApp(
     container: AppContainer,
     dark: Boolean = false,
-    accent: AccentColor = AccentColor.CLAY,
+    accent: AccentColor = AccentColor.INK,
     content: @Composable () -> Unit,
 ) {
     BetterNotesTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false, accent = accent) {
