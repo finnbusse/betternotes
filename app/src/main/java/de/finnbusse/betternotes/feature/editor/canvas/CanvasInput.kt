@@ -718,7 +718,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         }
         if (c.animator.isRunning) c.requestFrame()
         c.onViewportSettled()
-        c.selectionState.onViewportSettled()
     }
 
     /** Mouse wheel / touchpad scroll. */

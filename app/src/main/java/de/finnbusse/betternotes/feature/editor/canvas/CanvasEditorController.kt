@@ -85,6 +85,8 @@ class CanvasEditorController internal constructor(
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
     internal val input = CanvasInput(this)
+    internal val renderer = CanvasRenderer(this)
+    internal val renderLevel: Int get() = renderer.renderLevel
 
     internal val slots = ArrayList<PageSlot>()
     private val slotsById = HashMap<String, PageSlot>()
@@ -537,6 +539,7 @@ class CanvasEditorController internal constructor(
             requestFrame()
             return
         }
+        selectionState.onViewportSettled()
         host?.invalidatePages()
     }
 
@@ -1009,6 +1012,7 @@ class CanvasEditorController internal constructor(
             viewState?.let { (i, json) -> app.library.setViewState(docId, i, json) }
         }
         tiles.shutdown()
+        selectionState.shutdown()
         images.clear()
         app.pdfSource.release(docId)
         scope.cancel()
