@@ -117,7 +117,7 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, modif
             modifier = Modifier
                 .padding(horizontal = chrome.contentPadding)
                 .padding(top = 4.dp)
-                .widthIn(max = 720.dp)
+                .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .focusRequester(focus)
                 .onPreviewKeyEvent { event ->
@@ -196,7 +196,7 @@ private fun Idle(
     val chrome = LocalShellChrome.current
     val scheme = MaterialTheme.colorScheme
     val hint = showModelHint && modelStatus != HwrModelStatus.READY
-    Column(Modifier.fillMaxSize().padding(horizontal = chrome.contentPadding).widthIn(max = 720.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp)) {
         if (hint) {
             Spacer(Modifier.height(16.dp))
             ModelHint(modelStatus, onDownloadModel)
@@ -297,7 +297,7 @@ private fun Results(state: SearchUiState, folderNames: Map<String, String>, onOp
             )
         }
         items(state.groups, key = { it.document.id }) { group ->
-            GroupCard(group, folderNames[group.document.folderId], onOpen, Modifier.animateItem().widthIn(max = 880.dp))
+            GroupCard(group, folderNames[group.document.folderId], onOpen, Modifier.animateItem().widthIn(max = 760.dp))
         }
     }
 }

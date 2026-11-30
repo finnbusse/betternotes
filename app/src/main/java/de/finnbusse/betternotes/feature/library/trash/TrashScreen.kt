@@ -81,9 +81,11 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
             itemsIndexed(data.trash, key = { _, doc -> doc.id }) { index, doc ->
                 val trashedAt = doc.trashedAt ?: now
                 val daysLeft = LibraryLogic.trashDaysLeft(trashedAt, now)
+                // Always relative ("3 days ago"), so it reads naturally next to the days that are left.
+                val deletedDays = ((now - trashedAt) / 86_400_000L).toInt()
                 val meta = stringResource(
                     R.string.library_trash_meta,
-                    relativeTime(trashedAt),
+                    if (deletedDays >= 2) pluralStringResource(R.plurals.library_time_days, deletedDays, deletedDays) else relativeTime(trashedAt),
                     pluralStringResource(R.plurals.library_trash_days_left, daysLeft, daysLeft),
                 )
                 val shape = when {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,6 +112,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         ),
                         selected = settings.themeMode,
                         onSelect = { mode -> vm.update { it.copy(themeMode = mode) } },
+                        onCard = true,
                     )
                 }
                 val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -132,6 +134,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         ),
                         selected = settings.stylusButtonAction,
                         onSelect = { action -> vm.update { it.copy(stylusButtonAction = action) } },
+                        onCard = true,
                     )
                 }
                 PressureBlock(settings.pressureSensitivity) { value -> vm.update { it.copy(pressureSensitivity = value) } }
@@ -313,8 +316,13 @@ private fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (Acce
     val dark = BnTheme.isDark
     val haptics = rememberHaptics()
     Block(stringResource(R.string.settings_accent), trailing = if (enabled) null else stringResource(R.string.settings_accent_dynamic)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row {
                 AccentColor.entries.forEach { accent ->
                     Swatch(
                         color = brandColorScheme(accent, dark).primary,

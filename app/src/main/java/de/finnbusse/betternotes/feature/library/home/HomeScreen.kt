@@ -145,7 +145,6 @@ private fun QuickCreate(actions: LibraryActions, modifier: Modifier = Modifier, 
 
 @Composable
 private fun Recents(data: LibraryData, actions: LibraryActions) {
-    val chrome = LocalShellChrome.current
     val recents = remember(data.documents) {
         val opened = data.documents.filter { it.lastOpenedAt != null }.sortedByDescending { it.lastOpenedAt }
         // Nothing opened yet (fresh import, restored backup): fall back to the latest changes.
@@ -161,7 +160,7 @@ private fun Recents(data: LibraryData, actions: LibraryActions) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 12.dp
         val columns = ((maxWidth + gap) / (212.dp + gap)).toInt().coerceIn(2, 6)
-        val rows = if (chrome.compact) 2 else 1
+        val rows = if (columns <= 2) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             recents.take(columns * rows).chunked(columns).forEach { line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -185,7 +184,6 @@ private fun Recents(data: LibraryData, actions: LibraryActions) {
 /** Favourites and top-level folders as two quiet lists, side by side where there is room. */
 @Composable
 private fun Shelves(data: LibraryData, actions: LibraryActions) {
-    val chrome = LocalShellChrome.current
     val favorites = remember(data.documents) { data.documents.filter { it.favorite }.take(4) }
     val folders = remember(data.folders, data.documents) { LibraryLogic.buildFolderTree(data.folders, data.documents).take(4) }
     if (favorites.isEmpty() && folders.isEmpty()) return
@@ -225,15 +223,17 @@ private fun Shelves(data: LibraryData, actions: LibraryActions) {
             }
         }
     }
-    if (chrome.compact || favorites.isEmpty() || folders.isEmpty()) {
-        Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (favorites.isNotEmpty()) favoriteList(Modifier.fillMaxWidth())
-            if (folders.isNotEmpty()) folderList(Modifier.fillMaxWidth())
-        }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            favoriteList(Modifier.weight(1f))
-            folderList(Modifier.weight(1f))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 640.dp || favorites.isEmpty() || folders.isEmpty()) {
+            Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (favorites.isNotEmpty()) favoriteList(Modifier.fillMaxWidth())
+                if (folders.isNotEmpty()) folderList(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                favoriteList(Modifier.weight(1f))
+                folderList(Modifier.weight(1f))
+            }
         }
     }
 }

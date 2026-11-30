@@ -267,7 +267,14 @@ fun NewWhiteboardSheet(
 
 /** Connected toggle buttons for a small set of exclusive options; the chosen one is ink. */
 @Composable
-fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> ChoiceRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    /** True when the row sits on a card-toned surface: the idle segments are then paper-white. */
+    onCard: Boolean = false,
+) {
     val haptics = rememberHaptics()
     val scheme = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
@@ -287,7 +294,7 @@ fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
                 colors = ToggleButtonDefaults.colors(
-                    containerColor = BnTheme.card,
+                    containerColor = if (onCard) BnTheme.pane else BnTheme.card,
                     contentColor = scheme.onSurface,
                     checkedContainerColor = scheme.primary,
                     checkedContentColor = scheme.onPrimary,

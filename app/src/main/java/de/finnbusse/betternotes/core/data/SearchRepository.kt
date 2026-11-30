@@ -65,11 +65,15 @@ class SearchRepository(private val db: AppDatabase) {
     }
 
     companion object {
-        /** Turns user input into an FTS4 MATCH expression (`"foo"* "bar"*`), or null when empty. */
+        /**
+         * Turns user input into an FTS4 MATCH expression (`"foo*" "bar*"`), or null when empty.
+         * The `*` has to sit inside the quotes: FTS4 ignores one after the closing quote, which
+         * would turn the prefix search into an exact word match.
+         */
         fun buildMatchQuery(query: String): String? {
             val terms = query.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotBlank() }
             if (terms.isEmpty()) return null
-            return terms.joinToString(" ") { "\"$it\"*" }
+            return terms.joinToString(" ") { "\"$it*\"" }
         }
     }
 }

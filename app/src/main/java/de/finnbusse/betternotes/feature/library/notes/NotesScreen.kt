@@ -173,7 +173,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
             }
             if (data.loaded) {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(196.dp),
+                    columns = GridCells.Adaptive(if (chrome.compact) 150.dp else 196.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, top = 8.dp, bottom = 104.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -282,7 +282,8 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                     onWhiteboard = { actions.show(Overlay.NewWhiteboard(folderId)) },
                     onImportPdf = { actions.importPdf(folderId) },
                     onFolder = { actions.show(Overlay.NewFolder(folderId)) },
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    // The button's edge lines up with the content edge, clear of the pane's corner.
+                    modifier = Modifier.padding(end = chrome.contentPadding - 16.dp, bottom = chrome.contentPadding - 8.dp),
                 )
             }
         }
