@@ -18,7 +18,7 @@ data class RenderOptions(
 
 /**
  * Draws complete pages (paper, PDF background, images, text, highlighter, ink) outside the
- * interactive canvas: thumbnails, flashcard study, image and PDF export.
+ * interactive canvas: thumbnails, image and PDF export.
  *
  * Implemented by `CanvasPageRasterizer`, which must share its drawing code with the canvas so
  * that exports look exactly like the screen.
