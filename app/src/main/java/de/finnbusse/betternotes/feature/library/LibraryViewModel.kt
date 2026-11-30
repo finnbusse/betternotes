@@ -1,0 +1,304 @@
+package de.finnbusse.betternotes.feature.library
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.FolderEntity
+import de.finnbusse.betternotes.core.data.db.TagEntity
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.LibraryLayout
+import de.finnbusse.betternotes.core.model.LibrarySort
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.feature.pdf.ExportFormat
+import de.finnbusse.betternotes.feature.pdf.ExportRequest
+import de.finnbusse.betternotes.feature.pdf.ExportResult
+import de.finnbusse.betternotes.feature.pdf.ImportFailure
+import de.finnbusse.betternotes.feature.pdf.ImportResult
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** Progress of a PDF import shown in the import sheet. */
+sealed interface PdfImportState {
+    data object Idle : PdfImportState
+    data class Running(val progress: Float) : PdfImportState
+    data class Failed(val reason: ImportFailure) : PdfImportState
+}
+
+/** Progress of a document export shown in the export sheet. */
+sealed interface ExportState {
+    data object Idle : ExportState
+    data class Running(val progress: Float) : ExportState
+    data class Ready(val result: ExportResult.Success) : ExportState
+    data object Failed : ExportState
+}
+
+/**
+ * State and actions of the library shell: one [LibraryData] snapshot for all sections plus every
+ * mutation the screens offer. Results worth telling the user about are sent through [events].
+ */
+class LibraryViewModel(
+    private val app: AppContainer,
+    private val now: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
+    private val library = app.library
+
+    val settings: StateFlow<AppSettings> = app.settings.settings
+
+    val data: StateFlow<LibraryData> = combine(
+        library.observeFolders(),
+        library.observeDocuments(),
+        library.observeTrash(),
+        library.observeTags(),
+        library.observeDocumentTags(),
+    ) { folders, documents, trash, tags, documentTags ->
+        LibraryData(true, folders, documents, trash, tags, documentTags)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryData())
+
+    private val eventChannel = Channel<LibraryEvent>(Channel.BUFFERED)
+    val events: Flow<LibraryEvent> = eventChannel.receiveAsFlow()
+
+    private val _pdfImport = MutableStateFlow<PdfImportState>(PdfImportState.Idle)
+    val pdfImport: StateFlow<PdfImportState> = _pdfImport.asStateFlow()
+
+    private val _export = MutableStateFlow<ExportState>(ExportState.Idle)
+    val export: StateFlow<ExportState> = _export.asStateFlow()
+
+    private var importJob: Job? = null
+    private var exportJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            // Finish or roll back a restore that was interrupted by a process death.
+            runCatching { BackupManager(app).recoverInterruptedRestore() }
+            val expired = LibraryLogic.expiredTrash(library.observeTrash().first(), now())
+            if (expired.isNotEmpty()) library.deleteDocumentsPermanently(expired)
+        }
+    }
+
+    // ------------------------------------------------------------------- create
+
+    /** The paper new notebooks start with, taken from the user's defaults. */
+    fun defaultSpec(): PageSpec {
+        val s = settings.value
+        val (w, h) = if (s.defaultLandscape) s.defaultPaperSize.landscape() else s.defaultPaperSize.width to s.defaultPaperSize.height
+        return PageSpec(w, h, s.defaultTemplate, s.defaultPaperColor)
+    }
+
+    fun createNotebook(
+        title: String,
+        folderId: String?,
+        spec: PageSpec,
+        coverColor: Int,
+        onCreated: (docId: String) -> Unit,
+    ) = launch {
+        val doc = library.createDocument(DocumentType.NOTEBOOK, title, folderId, spec, coverColor, settings.value.defaultScrollMode)
+        onCreated(doc.id)
+    }
+
+    fun createWhiteboard(
+        title: String,
+        folderId: String?,
+        template: PaperTemplate,
+        paperColor: Int,
+        coverColor: Int,
+        onCreated: (docId: String) -> Unit,
+    ) = launch {
+        val spec = PageSpec(0f, 0f, template, paperColor)
+        val doc = library.createDocument(DocumentType.WHITEBOARD, title, folderId, spec, coverColor, ScrollMode.VERTICAL)
+        onCreated(doc.id)
+    }
+
+    fun createFolder(name: String, parentId: String?, colorIndex: Int, onCreated: (FolderEntity) -> Unit = {}) = launch {
+        onCreated(library.createFolder(name, parentId, colorIndex))
+    }
+
+    // ---------------------------------------------------------------- documents
+
+    fun renameDocument(id: String, title: String) = launch { library.renameDocument(id, title) }
+
+    fun setFavorite(ids: Collection<String>, favorite: Boolean) = launch {
+        ids.forEach { library.setFavorite(it, favorite) }
+    }
+
+    fun setCoverColor(ids: Collection<String>, coverColor: Int) = launch {
+        ids.forEach { library.setCoverColor(it, coverColor) }
+    }
+
+    fun moveDocuments(ids: Collection<String>, folderId: String?) = launch {
+        library.moveDocuments(ids.toList(), folderId)
+        val name = folderId?.let { library.getFolder(it)?.name }
+        eventChannel.send(LibraryEvent.Moved(ids.size, name))
+    }
+
+    /** Copies the documents; [copyTitle] turns an original title into the title of its copy. */
+    fun duplicate(ids: Collection<String>, copyTitle: (String) -> String) = launch {
+        var count = 0
+        for (id in ids) {
+            val source = library.getDocument(id) ?: continue
+            if (library.duplicateDocument(id, copyTitle(source.title)) != null) count++
+        }
+        if (count > 0) eventChannel.send(LibraryEvent.Duplicated(count))
+    }
+
+    fun trash(ids: Collection<String>) = launch {
+        if (ids.isEmpty()) return@launch
+        library.trashDocuments(ids.toList())
+        eventChannel.send(LibraryEvent.Trashed(ids.toList()))
+    }
+
+    /** Takes documents out of the trash. [announce] = false for the snackbar's own undo. */
+    fun restore(ids: Collection<String>, announce: Boolean = true) = launch {
+        if (ids.isEmpty()) return@launch
+        library.restoreDocuments(ids.toList())
+        if (announce) eventChannel.send(LibraryEvent.Restored(ids.size))
+    }
+
+    fun deleteForever(ids: Collection<String>) = launch {
+        if (ids.isEmpty()) return@launch
+        library.deleteDocumentsPermanently(ids.toList())
+        eventChannel.send(LibraryEvent.DeletedForever(ids.size))
+    }
+
+    fun emptyTrash() = launch {
+        val count = data.value.trash.size
+        library.emptyTrash()
+        if (count > 0) eventChannel.send(LibraryEvent.DeletedForever(count))
+    }
+
+    // ------------------------------------------------------------------ folders
+
+    fun renameFolder(id: String, name: String) = launch { library.updateFolder(id, name = name) }
+    fun setFolderColor(id: String, colorIndex: Int) = launch { library.updateFolder(id, colorIndex = colorIndex) }
+    fun moveFolder(id: String, parentId: String?) = launch { library.moveFolder(id, parentId) }
+
+    fun deleteFolder(folder: FolderEntity) = launch {
+        val snapshot = data.value
+        val doomed = LibraryLogic.descendantIds(folder.id, snapshot.folders)
+        val documents = snapshot.documents.count { it.folderId in doomed }
+        library.deleteFolder(folder.id)
+        eventChannel.send(LibraryEvent.FolderDeleted(folder.name, documents))
+    }
+
+    // --------------------------------------------------------------------- tags
+
+    fun createTag(name: String, colorIndex: Int, onCreated: (TagEntity) -> Unit = {}) = launch {
+        if (name.isBlank()) return@launch
+        onCreated(library.createTag(name, colorIndex))
+    }
+
+    fun updateTag(tag: TagEntity) = launch {
+        val clean = tag.copy(name = tag.name.trim())
+        // Names are unique; renaming onto an existing tag is ignored instead of failing.
+        val clash = data.value.tags.any { it.id != clean.id && it.name.equals(clean.name, ignoreCase = true) }
+        if (clean.name.isNotEmpty() && !clash) library.updateTag(clean)
+    }
+
+    fun deleteTag(id: String) = launch { library.deleteTag(id) }
+
+    /** Adds [tagId] to or removes it from every document in [docIds]. */
+    fun setTagAssigned(docIds: Collection<String>, tagId: String, assigned: Boolean) = launch {
+        val current = data.value.documentTags
+        for (docId in docIds) {
+            val own = current[docId].orEmpty().mapTo(LinkedHashSet()) { it.id }
+            val changed = if (assigned) own.add(tagId) else own.remove(tagId)
+            if (changed) library.setDocumentTags(docId, own)
+        }
+    }
+
+    // ----------------------------------------------------------------- settings
+
+    fun setSort(sort: LibrarySort) = launch { app.settings.update { it.copy(librarySort = sort) } }
+    fun setLayout(layout: LibraryLayout) = launch { app.settings.update { it.copy(libraryLayout = layout) } }
+
+    // ------------------------------------------------------------------- import
+
+    /** Imports a PDF as a new document in [folderId]; [onImported] receives the new document's id. */
+    fun importPdf(uri: Uri, folderId: String?, onImported: (docId: String) -> Unit) {
+        if (_pdfImport.value is PdfImportState.Running) return
+        _pdfImport.value = PdfImportState.Running(0f)
+        importJob = viewModelScope.launch {
+            val result = try {
+                app.pdfImporter.importAsDocument(uri, folderId) { progress ->
+                    _pdfImport.value = PdfImportState.Running(progress.coerceIn(0f, 1f))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ImportResult.Failed(ImportFailure.IO)
+            }
+            when (result) {
+                is ImportResult.Success -> {
+                    _pdfImport.value = PdfImportState.Idle
+                    onImported(result.docId)
+                }
+                is ImportResult.Failed -> _pdfImport.value = PdfImportState.Failed(result.reason)
+            }
+        }
+    }
+
+    fun dismissImport() {
+        importJob?.cancel()
+        _pdfImport.value = PdfImportState.Idle
+    }
+
+    // ------------------------------------------------------------------- export
+
+    fun export(docId: String, format: ExportFormat, includePaper: Boolean) {
+        exportJob?.cancel()
+        _export.value = ExportState.Running(0f)
+        exportJob = viewModelScope.launch {
+            val result = try {
+                app.pageStore.flushAll()
+                app.exporter.export(ExportRequest(docId, null, format, includePaper)) { progress ->
+                    _export.value = ExportState.Running(progress.coerceIn(0f, 1f))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ExportResult.Failed(e.message.orEmpty())
+            }
+            _export.value = when (result) {
+                is ExportResult.Success -> ExportState.Ready(result)
+                is ExportResult.Failed -> ExportState.Failed
+            }
+        }
+    }
+
+    /** Copies a finished export to a location the user picked. */
+    fun saveExport(result: ExportResult.Success, destination: Uri) = launch {
+        val ok = runCatching { app.exporter.saveTo(result, destination) }.getOrDefault(false)
+        eventChannel.send(if (ok) LibraryEvent.ExportSaved else LibraryEvent.ExportFailed)
+    }
+
+    fun resetExport() {
+        exportJob?.cancel()
+        _export.value = ExportState.Idle
+    }
+
+    private fun launch(block: suspend () -> Unit): Job = viewModelScope.launch { block() }
+
+    companion object {
+        fun factory(app: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { LibraryViewModel(app) }
+        }
+    }
+}

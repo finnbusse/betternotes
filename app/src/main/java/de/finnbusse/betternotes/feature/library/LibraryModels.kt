@@ -7,7 +7,7 @@ import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 
 /** Top-level destinations of the library shell. */
-enum class LibrarySection { HOME, NOTES, FAVORITES, FLASHCARDS, SEARCH, TRASH, SETTINGS }
+enum class LibrarySection { HOME, NOTES, FAVORITES, SEARCH, TRASH, SETTINGS }
 
 /** Window width buckets the shell adapts to (see `docs/DESIGN.md`, Layout). */
 enum class WidthClass { COMPACT, MEDIUM, EXPANDED }
