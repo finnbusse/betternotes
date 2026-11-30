@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -114,6 +116,13 @@ internal class ToolbarDockState(initial: ToolbarAnchor) {
     val isDragging: Boolean get() = dragCenter != null
 }
 
+/** Dock state starting at the edge stored in the settings. */
+@Composable
+internal fun rememberToolbarDockState(): ToolbarDockState {
+    val settings = LocalAppContainer.current.settings
+    return remember { ToolbarDockState(settings.settings.value.toolbarAnchor) }
+}
+
 /**
  * Places [content] at the edge given by [state] and lets the user drag it: it follows the finger
  * 1:1, re-orients live when it enters a side zone, ticks on every snap target and settles with a
@@ -166,6 +175,8 @@ internal fun ToolbarDock(
         }
 
         val anchor = state.effectiveAnchor
+        val availableWidth = maxWidth - margin * 2
+        val fullHeight = maxHeight
         Box(
             Modifier
                 .offset {
@@ -216,8 +227,8 @@ internal fun ToolbarDock(
             val vertical = anchor.isVertical
             content(
                 anchor,
-                maxWidth - margin * 2,
-                if (vertical) maxHeight - topReserved - bottomReserved else maxHeight,
+                availableWidth,
+                if (vertical) fullHeight - topReserved - bottomReserved else fullHeight,
             )
         }
     }

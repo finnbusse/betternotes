@@ -129,6 +129,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
+import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
 import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
@@ -137,7 +138,10 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -174,6 +178,7 @@ internal fun EditorScaffold(
     onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
     chrome: EditorChromeState = rememberEditorChromeState(),
+    dockState: ToolbarDockState = rememberToolbarDockState(),
     canvas: @Composable (Modifier, PaddingValues) -> Unit = { canvasModifier, padding -> EditorCanvas(controller, canvasModifier, padding) },
 ) {
     val app = LocalAppContainer.current
@@ -208,7 +213,6 @@ internal fun EditorScaffold(
     val infinite = document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true
     val title = document?.title.orEmpty()
     val pageActions = remember(app, docId) { PageActions(app, docId) }
-    val dockState = remember { ToolbarDockState(app.settings.settings.value.toolbarAnchor) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var hwrDialog by remember { mutableStateOf(false) }
     var recognizing by remember { mutableStateOf(false) }
@@ -226,7 +230,12 @@ internal fun EditorScaffold(
 
     // ---------------------------------------------------------------- effects
     LaunchedEffect(docId) { app.library.openTab(docId) }
-    LaunchedEffect(settings.toolbarAnchor) { if (!dockState.isDragging) dockState.anchor = settings.toolbarAnchor }
+    LaunchedEffect(dockState) {
+        // Follow later changes of the stored edge (settings screen, second window), not the initial value.
+        app.settings.settings.map { it.toolbarAnchor }.distinctUntilChanged().drop(1).collect { edge ->
+            if (!dockState.isDragging) dockState.anchor = edge
+        }
+    }
     LaunchedEffect(audioState, docId) {
         val playing = audioState as? AudioState.Playing
         controller.setReplay(
@@ -546,7 +555,7 @@ internal fun EditorScaffold(
             // Stylus hint, just above a bottom toolbar.
             AnimatedVisibility(
                 chrome.stylusHint,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + 2 * ChromeDefaults.Gap + 56.dp),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap * 2 + 56.dp),
                 enter = fade,
                 exit = fadeAway,
             ) {
