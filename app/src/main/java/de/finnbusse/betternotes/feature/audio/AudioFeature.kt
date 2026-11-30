@@ -1,47 +1,24 @@
 package de.finnbusse.betternotes.feature.audio
 
-import android.app.Service
-import android.content.Intent
-import android.os.IBinder
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import de.finnbusse.betternotes.app.AppContainer
-import de.finnbusse.betternotes.core.data.db.RecordingEntity
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-
-/** Placeholder until the audio implementation lands. */
-class DefaultAudioController(private val app: AppContainer) : AudioController {
-    override val state: StateFlow<AudioState> = MutableStateFlow(AudioState.Idle)
-    override fun observeRecordings(docId: String): Flow<List<RecordingEntity>> = app.db.recordingDao().observeForDocument(docId)
-    override fun startRecording(docId: String, pageId: String?): Boolean = false
-    override fun pauseRecording() = Unit
-    override fun resumeRecording() = Unit
-    override fun stopRecording() = Unit
-    override fun play(recordingId: String, positionMs: Long) = Unit
-    override fun pause() = Unit
-    override fun resume() = Unit
-    override fun seekTo(positionMs: Long) = Unit
-    override fun setSpeed(speed: Float) = Unit
-    override fun stopPlayback() = Unit
-    override suspend fun rename(recordingId: String, title: String) = Unit
-    override suspend fun delete(recordingId: String) = Unit
-}
-
-/** Foreground service (type microphone) that keeps a recording alive in the background. */
-class RecordingService : Service() {
-    override fun onBind(intent: Intent?): IBinder? = null
-}
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
- * Floating audio pill for the editor: recording indicator with timer and level meter while
- * recording, transport controls (play/pause, scrubber, speed) during playback. Renders nothing
- * while idle. Requests the microphone permission itself when needed.
+ * Production [AudioController]: `MediaRecorder` / `MediaPlayer` behind the [AudioCore] state
+ * machine, recordings stored through the `RecordingDao`, a foreground [RecordingService] while
+ * recording. Main-thread API. The UI lives in `AudioBarUi.kt` ([AudioBar]) and
+ * `RecordingsSheetUi.kt` ([RecordingsSheet]).
  */
-@Composable
-fun AudioBar(docId: String, modifier: Modifier = Modifier) = Unit
-
-/** Bottom sheet listing the recordings of [docId]: start a new one, play, rename, delete, share. */
-@Composable
-fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit) = Unit
+class DefaultAudioController internal constructor(private val core: AudioCore) : AudioController by core {
+    constructor(app: AppContainer) : this(
+        AudioCore(
+            files = app.files,
+            dao = app.db.recordingDao(),
+            platform = AndroidAudioPlatform(app.context, Dispatchers.IO),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            io = Dispatchers.IO,
+        ),
+    )
+}

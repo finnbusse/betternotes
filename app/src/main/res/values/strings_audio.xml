@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Default title of a recording: running number and clock time -->
+    <string name="audio_default_title">Recording %1$d · %2$s</string>
+
+    <!-- Foreground service -->
+    <string name="audio_channel_name">Audio recording</string>
+    <string name="audio_channel_description">Shown while BetterNotes records audio in the background.</string>
+    <string name="audio_notification_title">Recording audio</string>
+    <string name="audio_notification_text">Tap to return to your notes</string>
+    <string name="audio_notification_paused">Recording paused</string>
+    <string name="audio_stop">Stop</string>
+
+    <!-- Audio bar -->
+    <string name="audio_recording">Recording</string>
+    <string name="audio_paused">Paused</string>
+    <string name="audio_pause_recording">Pause recording</string>
+    <string name="audio_resume_recording">Resume recording</string>
+    <string name="audio_stop_recording">Stop recording</string>
+    <string name="audio_play">Play</string>
+    <string name="audio_pause">Pause</string>
+    <string name="audio_back_10">Back 10 seconds</string>
+    <string name="audio_forward_10">Forward 10 seconds</string>
+    <string name="audio_speed">Playback speed</string>
+    <string name="audio_close_player">Close player</string>
+    <string name="audio_position">Playback position</string>
+    <string name="audio_time_of_total">%1$s / %2$s</string>
+    <string name="audio_level">Input level</string>
+
+    <!-- Recordings sheet -->
+    <string name="audio_recordings">Recordings</string>
+    <string name="audio_new_recording">New recording</string>
+    <string name="audio_empty_title">Nothing recorded yet</string>
+    <string name="audio_empty_message">Record while you write. Later, tap your handwriting to jump to that moment.</string>
+    <string name="audio_more_options">More options</string>
+    <string name="audio_rename_title">Rename recording</string>
+    <string name="audio_title_label">Title</string>
+    <string name="audio_delete_title">Delete recording?</string>
+    <string name="audio_delete_message">“%1$s” will be deleted from this device. Your handwriting stays as it is.</string>
+    <string name="audio_share_chooser">Share recording</string>
+    <string name="audio_start_failed">The recording couldn’t be started.</string>
+
+    <!-- Permissions -->
+    <string name="audio_permission_title">Allow microphone access</string>
+    <string name="audio_permission_message">BetterNotes needs the microphone to record audio while you write. Recordings stay on your device.</string>
+    <string name="audio_permission_continue">Continue</string>
+    <string name="audio_permission_denied_title">The microphone is turned off</string>
+    <string name="audio_permission_denied_message">Turn on the microphone permission for BetterNotes in the system settings to record audio.</string>
+    <string name="audio_open_settings">Open settings</string>
+</resources>
