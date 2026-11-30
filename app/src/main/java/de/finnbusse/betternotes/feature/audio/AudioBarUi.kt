@@ -33,19 +33,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -73,7 +65,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
-import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.BnChip
+import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /** Everything the audio bar can do; the stateless content composables only talk to this. */
@@ -149,12 +143,7 @@ internal fun AudioBarContent(
         enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.85f),
         exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.9f),
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 6.dp,
-        ) {
+        BnFloatingSurface(shape = RoundedCornerShape(28.dp)) {
             AnimatedContent(
                 targetState = showingRecording,
                 transitionSpec = {
@@ -204,29 +193,17 @@ private fun RecordingContent(state: AudioState.Recording, actions: AudioBarActio
         )
         Spacer(Modifier.width(0.dp))
         if (state.paused) {
-            BarTooltip(stringResource(R.string.audio_resume_recording)) {
-                FilledTonalIconButton(
-                    onClick = actions.onResumeRecording,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(IconButtonDefaults.smallContainerSize()),
-                ) { BnIcon(R.drawable.ms_mic_fill, stringResource(R.string.audio_resume_recording), Modifier.size(24.dp)) }
-            }
+            BnIconButton(R.drawable.ms_mic, stringResource(R.string.audio_resume_recording), actions.onResumeRecording)
         } else {
-            BarTooltip(stringResource(R.string.audio_pause_recording)) {
-                FilledTonalIconButton(
-                    onClick = actions.onPauseRecording,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(IconButtonDefaults.smallContainerSize()),
-                ) { BnIcon(R.drawable.ms_pause_fill, stringResource(R.string.audio_pause_recording), Modifier.size(24.dp)) }
-            }
+            BnIconButton(R.drawable.ms_pause, stringResource(R.string.audio_pause_recording), actions.onPauseRecording)
         }
-        BarTooltip(stringResource(R.string.audio_stop_recording)) {
-            FilledIconButton(
-                onClick = actions.onStopRecording,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.size(IconButtonDefaults.smallContainerSize()),
-            ) { BnIcon(R.drawable.ms_stop_fill, stringResource(R.string.audio_stop_recording), Modifier.size(24.dp)) }
-        }
+        BnIconButton(
+            R.drawable.ms_stop,
+            stringResource(R.string.audio_stop_recording),
+            actions.onStopRecording,
+            selected = true,
+            selectedIcon = R.drawable.ms_stop_fill,
+        )
     }
 }
 
@@ -249,8 +226,8 @@ private fun RecordingDot(paused: Boolean) {
         animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "dotAlpha",
     )
-    val color = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
-    Canvas(Modifier.size(14.dp)) {
+    val color = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary
+    Canvas(Modifier.size(12.dp)) {
         val s = if (paused) 1f else scale
         drawCircle(color.copy(alpha = if (paused) 0.6f else alpha), radius = size.minDimension / 2 * s)
     }
@@ -285,7 +262,7 @@ private fun LevelMeter(
             history.add(smooth)
         }
     }
-    val color = MaterialTheme.colorScheme.primary
+    val color = MaterialTheme.colorScheme.onSurface
     val description = stringResource(R.string.audio_level)
     Canvas(modifier.semantics { contentDescription = description }) {
         val barWidth = 3.dp.toPx()
@@ -380,58 +357,34 @@ private fun smallTimeStyle(): TextStyle =
 
 @Composable
 private fun PlayPauseButton(playing: Boolean, actions: AudioBarActions) {
-    val label = stringResource(if (playing) R.string.audio_pause else R.string.audio_play)
-    BarTooltip(label) {
-        FilledIconButton(
-            onClick = if (playing) actions.onPause else actions.onPlay,
-            shapes = IconButtonDefaults.shapes(),
-            modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
-        ) {
-            BnIcon(if (playing) R.drawable.ms_pause_fill else R.drawable.ms_play_arrow_fill, label, Modifier.size(28.dp))
-        }
-    }
+    BnIconButton(
+        icon = R.drawable.ms_play_arrow,
+        label = stringResource(if (playing) R.string.audio_pause else R.string.audio_play),
+        onClick = if (playing) actions.onPause else actions.onPlay,
+        selected = true,
+        selectedIcon = if (playing) R.drawable.ms_pause_fill else R.drawable.ms_play_arrow_fill,
+        size = 48.dp,
+    )
 }
 
 @Composable
 private fun SkipButton(@DrawableRes icon: Int, label: Int, onClick: () -> Unit) {
-    val text = stringResource(label)
-    BarTooltip(text) {
-        IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes()) {
-            BnIcon(icon, text, Modifier.size(24.dp))
-        }
-    }
+    BnIconButton(icon, stringResource(label), onClick)
 }
 
 @Composable
 private fun CloseButton(actions: AudioBarActions) {
-    val label = stringResource(R.string.audio_close_player)
-    BarTooltip(label) {
-        IconButton(onClick = actions.onClose, shapes = IconButtonDefaults.shapes()) {
-            BnIcon(R.drawable.ms_close, label, Modifier.size(24.dp))
-        }
-    }
+    BnIconButton(R.drawable.ms_close, stringResource(R.string.audio_close_player), actions.onClose)
 }
 
 @Composable
 private fun SpeedChip(speed: Float, actions: AudioBarActions) {
     val label = stringResource(R.string.audio_speed)
-    AssistChip(
+    BnChip(
+        label = formatSpeed(speed),
+        selected = false,
         onClick = { actions.onSpeed(AudioMath.nextSpeed(speed)) },
-        label = {
-            Text(
-                formatSpeed(speed),
-                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                modifier = Modifier.widthIn(min = 32.dp),
-            )
-        },
-        modifier = Modifier.semantics { contentDescription = label },
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-        elevation = null,
-        border = null,
-        shape = CircleShape,
+        modifier = Modifier.semantics { contentDescription = label }.widthIn(min = 56.dp),
     )
 }
 

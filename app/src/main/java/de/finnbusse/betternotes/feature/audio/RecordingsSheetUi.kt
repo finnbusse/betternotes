@@ -11,18 +11,25 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,16 +38,11 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -54,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -119,7 +120,11 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
         onDelete = { rec -> scope.launch { audio.delete(rec.id) } },
     )
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = BnTheme.pane,
+    ) {
         RecordingsSheetContent(recordings, audioState, docId, actions)
         SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
     }
@@ -191,28 +196,27 @@ internal fun RecordingsSheetContent(
             ) {
                 Text(
                     stringResource(R.string.audio_recordings),
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 NewRecordingButton(recordingHere != null, actions)
             }
-            LazyColumn(
-                Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            BnListGroup(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             ) {
-                itemsIndexed(recordings, key = { _, rec -> rec.id }) { index, rec ->
-                    RecordingRow(
-                        rec = rec,
-                        index = index,
-                        count = recordings.size,
-                        current = rec.id == playingId,
-                        actions = actions,
-                        onRename = { renameTarget = rec },
-                        onDelete = { deleteTarget = rec },
-                    )
+                recordings.forEach { rec ->
+                    key(rec.id) {
+                        RecordingRow(
+                            rec = rec,
+                            current = rec.id == playingId,
+                            actions = actions,
+                            onRename = { renameTarget = rec },
+                            onDelete = { deleteTarget = rec },
+                        )
+                    }
                 }
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -264,79 +268,61 @@ private fun NewRecordingButton(recording: Boolean, actions: RecordingsActions) {
 @Composable
 private fun RecordingRow(
     rec: RecordingEntity,
-    index: Int,
-    count: Int,
     current: Boolean,
     actions: RecordingsActions,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    SegmentedListItem(
+    BnListRow(
+        headline = rec.title,
+        supporting = "${formatRecordedAt(rec.startedAt)} · ${formatClock(rec.durationMs)}",
+        icon = R.drawable.ms_graphic_eq,
+        selectedIcon = R.drawable.ms_play_arrow_fill,
         selected = current,
         onClick = { actions.onPlay(rec) },
-        shapes = ListItemDefaults.segmentedShapes(index, count),
-        leadingContent = {
-            Surface(
-                shape = CircleShape,
-                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    BnIcon(
-                        if (current) R.drawable.ms_play_arrow_fill else R.drawable.ms_graphic_eq,
-                        null,
-                        Modifier.size(24.dp),
-                    )
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (current) {
+                    Box(Modifier.padding(end = 4.dp).size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
                 }
-            }
-        },
-        supportingContent = {
-            Text(
-                "${formatRecordedAt(rec.startedAt)} · ${formatClock(rec.durationMs)}",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        trailingContent = {
-            Box {
-                BarTooltip(stringResource(R.string.audio_more_options)) {
-                    IconButton(onClick = { menu = true }, shapes = IconButtonDefaults.shapes()) {
-                        BnIcon(R.drawable.ms_more_vert, stringResource(R.string.audio_more_options), Modifier.size(24.dp))
+                Box {
+                    BnIconButton(R.drawable.ms_more_vert, stringResource(R.string.audio_more_options), { menu = true })
+                    DropdownMenu(
+                        expanded = menu,
+                        onDismissRequest = { menu = false },
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = BnTheme.floating,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_rename)) },
+                            leadingIcon = { BnIcon(R.drawable.ms_edit, null, Modifier.size(20.dp)) },
+                            onClick = {
+                                menu = false
+                                onRename()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_share)) },
+                            leadingIcon = { BnIcon(R.drawable.ms_share, null, Modifier.size(20.dp)) },
+                            onClick = {
+                                menu = false
+                                actions.onShare(rec)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_delete)) },
+                            leadingIcon = { BnIcon(R.drawable.ms_delete, null, Modifier.size(20.dp)) },
+                            onClick = {
+                                menu = false
+                                onDelete()
+                            },
+                        )
                     }
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_rename)) },
-                        leadingIcon = { BnIcon(R.drawable.ms_edit, null, Modifier.size(20.dp)) },
-                        onClick = {
-                            menu = false
-                            onRename()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_share)) },
-                        leadingIcon = { BnIcon(R.drawable.ms_share, null, Modifier.size(20.dp)) },
-                        onClick = {
-                            menu = false
-                            actions.onShare(rec)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_delete)) },
-                        leadingIcon = { BnIcon(R.drawable.ms_delete, null, Modifier.size(20.dp)) },
-                        onClick = {
-                            menu = false
-                            onDelete()
-                        },
-                    )
-                }
             }
         },
-    ) {
-        Text(rec.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    )
 }
 
 @Composable
