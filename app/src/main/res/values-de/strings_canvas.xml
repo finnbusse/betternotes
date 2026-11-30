@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_description">Zeichenfläche</string>
+    <string name="canvas_text_hint">Schreib etwas</string>
+    <string name="canvas_image_import_failed">Dieses Bild konnte nicht eingefügt werden.</string>
+</resources>
