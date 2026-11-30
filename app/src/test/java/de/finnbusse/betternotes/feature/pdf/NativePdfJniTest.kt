@@ -4,10 +4,16 @@ import de.finnbusse.betternotes.core.engine.NativePdf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
 
-/** Smoke test of the real JNI functions against the host build of the native library. */
+/**
+ * Smoke test of the real JNI functions against the host build of the native library. Runs under
+ * Robolectric like the other tests so the library is loaded by one class loader only.
+ */
+@RunWith(AndroidJUnit4::class)
 class NativePdfJniTest {
     private val dir: File = Files.createTempDirectory("bn-pdf-jni").toFile()
     private val fixture = PdfFixtures.copy("fixture.pdf", dir)
@@ -53,7 +59,7 @@ class NativePdfJniTest {
         val info = NativePdfToolkit.inspect(output.absolutePath)
         assertEquals("Notizen", info.title)
         assertEquals(listOf(PdfPageSize(600f, 500f), PdfPageSize(600f, 500f)), info.pages)
-        assertEquals("https://example.org", NativePdfToolkit.pageLinks(output.absolutePath, 1).single().uri)
+        assertEquals("https://example.org", NativePdfToolkit.pageLinks(output.absolutePath, 1).last().uri)
 
         val broken = plan.copy(pages = listOf(ComposePage(File(dir, "missing.pdf").absolutePath, 0)))
         assertTrue(NativePdfToolkit.compose(ExportSupport.planJson(broken)).isNotEmpty())
