@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -111,7 +112,7 @@ internal class CanvasHostView(context: Context, private val controller: CanvasEd
         MotionEvent.TOOL_TYPE_STYLUS -> PointerKind.STYLUS
         MotionEvent.TOOL_TYPE_ERASER -> PointerKind.ERASER
         MotionEvent.TOOL_TYPE_MOUSE -> PointerKind.MOUSE
-        MotionEvent.TOOL_TYPE_PALM -> PointerKind.PALM
+        TOOL_TYPE_PALM -> PointerKind.PALM
         else -> PointerKind.FINGER
     }
 
@@ -187,7 +188,7 @@ internal class CanvasHostView(context: Context, private val controller: CanvasEd
             val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
             val h = e.getAxisValue(MotionEvent.AXIS_HSCROLL)
             val step = 64f * resources.displayMetrics.density
-            if (e.isCtrlPressed) {
+            if (e.metaState and KeyEvent.META_CTRL_ON != 0) {
                 controller.input.scroll(0f, 0f, 1.12f.pow(v), e.x, e.y)
             } else {
                 controller.input.scroll(-h * step, v * step, 1f, e.x, e.y)
@@ -212,5 +213,8 @@ internal class CanvasHostView(context: Context, private val controller: CanvasEd
 
     private companion object {
         const val TICK_MS = 100L
+
+        /** `MotionEvent.TOOL_TYPE_PALM` (reported by some devices, not in the public SDK). */
+        const val TOOL_TYPE_PALM = 5
     }
 }
