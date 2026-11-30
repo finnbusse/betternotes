@@ -1,0 +1,126 @@
+package de.finnbusse.betternotes.feature.library
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class LibraryViewModelTest {
+    private lateinit var app: AppContainer
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        app = testContainer()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        app.db.close()
+    }
+
+    private suspend fun awaitUntil(condition: suspend () -> Boolean) = withTimeout(10_000) {
+        while (!condition()) delay(10)
+    }
+
+    private suspend fun LibraryViewModel.nextEvent(): LibraryEvent = withTimeout(10_000) { events.first() }
+
+    @Test
+    fun trashReportsAnUndoableEvent() = runBlocking {
+        val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Analysis")
+        val vm = LibraryViewModel(app)
+        vm.trash(listOf(doc.id))
+        assertEquals(LibraryEvent.Trashed(listOf(doc.id)), vm.nextEvent())
+        assertNotNull(app.library.getDocument(doc.id)?.trashedAt)
+
+        vm.restore(listOf(doc.id), announce = false)
+        awaitUntil { app.library.getDocument(doc.id)?.trashedAt == null }
+        val data = withTimeout(10_000) { vm.data.first { it.loaded && it.documents.size == 1 } }
+        assertTrue(data.trash.isEmpty())
+    }
+
+    @Test
+    fun expiredTrashIsRemovedWhenTheLibraryOpens() = runBlocking {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 1_000 * day
+        val old = app.library.createDocument(DocumentType.NOTEBOOK, "Alt")
+        val recent = app.library.createDocument(DocumentType.NOTEBOOK, "Neu")
+        app.library.trashDocuments(listOf(old.id, recent.id))
+        app.library.updateDocument(app.library.getDocument(old.id)!!.copy(trashedAt = now - 31 * day))
+        app.library.updateDocument(app.library.getDocument(recent.id)!!.copy(trashedAt = now - 29 * day))
+
+        LibraryViewModel(app, now = { now })
+        awaitUntil { app.library.getDocument(old.id) == null }
+        assertNotNull(app.library.getDocument(recent.id))
+    }
+
+    @Test
+    fun tagsAreAssignedToAndRemovedFromAllDocuments() = runBlocking {
+        val a = app.library.createDocument(DocumentType.NOTEBOOK, "A")
+        val b = app.library.createDocument(DocumentType.PDF, "B")
+        val tag = app.library.createTag("Klausur", 2)
+        val other = app.library.createTag("Idee", 1)
+        app.library.setDocumentTags(a.id, listOf(other.id))
+        val vm = LibraryViewModel(app)
+        withTimeout(10_000) { vm.data.first { it.loaded && it.tagsOf(a.id).size == 1 } }
+
+        vm.setTagAssigned(listOf(a.id, b.id), tag.id, true)
+        val assigned = withTimeout(10_000) { vm.data.first { it.tagsOf(a.id).size == 2 && it.tagsOf(b.id).size == 1 } }
+        assertEquals(setOf("Idee", "Klausur"), assigned.tagsOf(a.id).map { it.name }.toSet())
+
+        vm.setTagAssigned(listOf(a.id, b.id), tag.id, false)
+        val removed = withTimeout(10_000) { vm.data.first { it.tagsOf(b.id).isEmpty() && it.tagsOf(a.id).size == 1 } }
+        assertEquals(listOf("Idee"), removed.tagsOf(a.id).map { it.name })
+    }
+
+    @Test
+    fun deletingAFolderTrashesItsDocumentsAndSaysSo() = runBlocking {
+        val uni = app.library.createFolder("Uni")
+        val math = app.library.createFolder("Mathe", uni.id)
+        val inside = app.library.createDocument(DocumentType.NOTEBOOK, "Skript", math.id)
+        val outside = app.library.createDocument(DocumentType.NOTEBOOK, "Frei")
+        val vm = LibraryViewModel(app)
+        withTimeout(10_000) { vm.data.first { it.loaded && it.documents.size == 2 && it.folders.size == 2 } }
+
+        vm.deleteFolder(uni)
+        assertEquals(LibraryEvent.FolderDeleted("Uni", 1), vm.nextEvent())
+        assertNotNull(app.library.getDocument(inside.id)?.trashedAt)
+        assertNull(app.library.getDocument(outside.id)?.trashedAt)
+        assertNull(app.library.getFolder(math.id))
+    }
+
+    @Test
+    fun duplicatesGetACopyTitleAndWhiteboardsAnInfinitePage() = runBlocking {
+        val vm = LibraryViewModel(app)
+        var boardId: String? = null
+        vm.createWhiteboard("Ideen", null, PaperTemplate.DOTTED, 0xFFFFFFFF.toInt(), 9) { boardId = it }
+        awaitUntil { boardId != null }
+        val page = app.pages.getFirstPage(boardId!!)!!
+        assertTrue(page.isInfinite)
+        assertEquals(PaperTemplate.DOTTED, page.template)
+
+        vm.duplicate(listOf(boardId!!)) { "$it (Kopie)" }
+        assertEquals(LibraryEvent.Duplicated(1), vm.nextEvent())
+        val titles = withTimeout(10_000) { vm.data.first { it.documents.size == 2 } }.documents.map { it.title }.toSet()
+        assertEquals(setOf("Ideen", "Ideen (Kopie)"), titles)
+    }
+}

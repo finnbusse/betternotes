@@ -1,0 +1,564 @@
+package de.finnbusse.betternotes.feature.settings.backup
+
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import android.util.Base64
+import androidx.sqlite.db.SupportSQLiteDatabase
+import de.finnbusse.betternotes.BuildConfig
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.ToolState
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.DecodeSequenceMode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeToSequence
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** Describes a backup archive; stored as its first entry (`manifest.json`). */
+@Serializable
+data class BackupManifest(
+    val app: String = BackupManager.APP_ID,
+    val format: Int = BackupManager.FORMAT,
+    val appVersion: String = "",
+    val dbVersion: Int = 0,
+    val createdAt: Long = 0,
+    val documents: Int = 0,
+    val tables: List<String> = emptyList(),
+)
+
+enum class RestoreFailure {
+    /** The file is not a BetterNotes backup. */
+    NOT_A_BACKUP,
+
+    /** The backup was written by a newer app version this one cannot read. */
+    NEWER_VERSION,
+
+    /** The archive is incomplete or damaged. */
+    CORRUPT,
+
+    /** Reading or writing failed (for example: storage full). */
+    IO,
+}
+
+sealed interface RestoreResult {
+    data class Success(val manifest: BackupManifest) : RestoreResult
+    data class Failed(val reason: RestoreFailure) : RestoreResult
+}
+
+/**
+ * Full backup and restore of the library.
+ *
+ * A backup is one ZIP: `manifest.json`, `settings.json`, a JSON dump of every database table
+ * (`db/<table>.json`, independent of SQLite file internals) and the user files (`files/docs/…`,
+ * `files/stickers/…`).
+ *
+ * Restoring never puts existing data at risk: the archive is unpacked and validated in a staging
+ * directory first; only then are the file trees swapped by rename and the tables replaced in a
+ * single transaction. If anything fails the previous library is put back, and a journal file
+ * lets [recoverInterruptedRestore] do the same after a process death.
+ */
+class BackupManager(
+    private val app: AppContainer,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
+
+    private val filesDir: File get() = app.files.docsRoot.parentFile!!
+    private val stagingDir: File get() = File(filesDir, "restore-staging")
+    private val journalFile: File get() = File(filesDir, "restore.journal")
+    private val docsBackup: File get() = File(filesDir, "docs.bak")
+    private val stickersBackup: File get() = File(filesDir, "stickers.bak")
+
+    @Serializable
+    private data class SettingsFile(val app: AppSettings = AppSettings(), val tools: ToolState = ToolState())
+
+    @Serializable
+    private data class Journal(val contentHash: String)
+
+    /** `BetterNotes-Backup-2026-11-30.zip` */
+    fun suggestedFileName(now: Long = System.currentTimeMillis()): String {
+        val date = DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        return "BetterNotes-Backup-$date.zip"
+    }
+
+    /** Bytes used by documents, stickers and the database. */
+    suspend fun storageUsed(): Long = withContext(io) {
+        val files = sequenceOf(app.files.docsRoot, app.files.stickersDir)
+            .flatMap { it.walkTopDown() }
+            .filter { it.isFile }
+            .sumOf { it.length() }
+        val db = app.context.getDatabasePath(AppDatabase.NAME)
+        val database = sequenceOf(db, File(db.path + "-wal"), File(db.path + "-shm")).filter { it.exists() }.sumOf { it.length() }
+        files + database
+    }
+
+    // ------------------------------------------------------------------- export
+
+    /** Writes a backup to [destination]. Returns false when writing failed. */
+    suspend fun export(destination: Uri, onProgress: (Float) -> Unit = {}): Boolean = withContext(io) {
+        try {
+            val output = app.context.contentResolver.openOutputStream(destination, "wt") ?: return@withContext false
+            output.use { exportTo(it, onProgress) }
+            true
+        } catch (e: IOException) {
+            false
+        } catch (e: SecurityException) {
+            false
+        } catch (e: IllegalStateException) {
+            false
+        }
+    }
+
+    /** Writes the backup archive to [output] (not closed). */
+    suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}) {
+        app.pageStore.flushAll()
+        withContext(io) {
+            val docsRoot = app.files.docsRoot
+            val stickers = app.files.stickersDir
+            val files = listOf("docs" to docsRoot, "stickers" to stickers).flatMap { (name, root) ->
+                root.walkTopDown().filter { it.isFile }.map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }.toList()
+            }
+            val totalBytes = files.sumOf { it.second.length() }.coerceAtLeast(1L)
+            val zip = ZipOutputStream(BufferedOutputStream(output))
+            zip.setLevel(Deflater.BEST_SPEED)
+
+            // One read transaction, so all tables describe the same moment.
+            val dump = File.createTempFile("backup-db", null, app.context.cacheDir)
+            try {
+                val manifest = app.db.runInTransaction<BackupManifest> {
+                    val db = app.db.openHelper.writableDatabase
+                    val tables = userTables(db)
+                    ZipOutputStream(BufferedOutputStream(dump.outputStream())).use { tableZip ->
+                        for (table in tables) {
+                            tableZip.putNextEntry(ZipEntry(table))
+                            dumpTable(db, table, tableZip)
+                            tableZip.closeEntry()
+                        }
+                    }
+                    BackupManifest(
+                        appVersion = BuildConfig.VERSION_NAME,
+                        dbVersion = db.version,
+                        createdAt = System.currentTimeMillis(),
+                        documents = countRows(db, "documents"),
+                        tables = tables,
+                    )
+                }
+                zip.putNextEntry(ZipEntry(MANIFEST))
+                zip.write(json.encodeToString(manifest).toByteArray())
+                zip.closeEntry()
+
+                zip.putNextEntry(ZipEntry(SETTINGS))
+                zip.write(json.encodeToString(SettingsFile(app.settings.settings.value, app.settings.toolState.value)).toByteArray())
+                zip.closeEntry()
+
+                ZipInputStream(BufferedInputStream(dump.inputStream())).use { tableZip ->
+                    while (true) {
+                        val entry = tableZip.nextEntry ?: break
+                        zip.putNextEntry(ZipEntry("$DB_DIR${entry.name}.json"))
+                        tableZip.copyTo(zip)
+                        zip.closeEntry()
+                    }
+                }
+            } finally {
+                dump.delete()
+            }
+
+            var written = 0L
+            val buffer = ByteArray(64 * 1024)
+            for ((name, file) in files) {
+                zip.putNextEntry(ZipEntry(name))
+                file.inputStream().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        zip.write(buffer, 0, read)
+                        written += read
+                        onProgress((written.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f))
+                    }
+                }
+                zip.closeEntry()
+            }
+            zip.finish()
+            zip.flush()
+            onProgress(1f)
+        }
+    }
+
+    // ------------------------------------------------------------------ restore
+
+    /** Reads only the manifest of a backup (to describe it before the user confirms). */
+    suspend fun inspect(source: Uri): BackupManifest? = withContext(io) {
+        try {
+            app.context.contentResolver.openInputStream(source)?.use { readManifest(it) }
+        } catch (e: IOException) {
+            null
+        } catch (e: SecurityException) {
+            null
+        }
+    }
+
+    /** Replaces the whole library with the backup at [source]. */
+    suspend fun restore(source: Uri, onProgress: (Float) -> Unit = {}): RestoreResult {
+        val resolver = app.context.contentResolver
+        val size = withContext(io) {
+            runCatching { resolver.openAssetFileDescriptor(source, "r")?.use { it.length } }.getOrNull() ?: -1L
+        }
+        val input = try {
+            withContext(io) { resolver.openInputStream(source) }
+        } catch (e: IOException) {
+            null
+        } catch (e: SecurityException) {
+            null
+        } ?: return RestoreResult.Failed(RestoreFailure.IO)
+        return input.use { restoreFrom(it, size, onProgress) }
+    }
+
+    /**
+     * Replaces the whole library with the backup read from [input] ([totalBytes] = archive size
+     * for progress, or -1). On any failure the current library stays exactly as it was.
+     */
+    suspend fun restoreFrom(input: InputStream, totalBytes: Long = -1, onProgress: (Float) -> Unit = {}): RestoreResult {
+        app.pageStore.flushAll()
+        return withContext(io) {
+            recoverInterruptedRestoreBlocking()
+            val staging = stagingDir
+            staging.deleteRecursively()
+            try {
+                // 1. Unpack and validate; the live library is not touched yet.
+                val manifest = try {
+                    unpack(input, staging, totalBytes) { onProgress(it * 0.8f) }
+                } catch (e: BackupFormatException) {
+                    return@withContext RestoreResult.Failed(e.reason)
+                } catch (e: IOException) {
+                    return@withContext RestoreResult.Failed(if (e is java.util.zip.ZipException) RestoreFailure.CORRUPT else RestoreFailure.IO)
+                }
+                val currentTables = userTables(app.db.openHelper.readableDatabase)
+                val tableFiles = LinkedHashMap<String, File>()
+                val ids = ArrayList<String>()
+                try {
+                    for (table in manifest.tables) {
+                        if (table !in currentTables) continue
+                        val file = File(staging, "$DB_DIR$table.json")
+                        if (!file.isFile) throw BackupFormatException(RestoreFailure.CORRUPT)
+                        readRows(file) { row ->
+                            if (table == "documents" || table == "pages") row["id"]?.jsonPrimitive?.content?.let(ids::add)
+                        }
+                        tableFiles[table] = file
+                    }
+                } catch (e: BackupFormatException) {
+                    return@withContext RestoreResult.Failed(e.reason)
+                } catch (e: Exception) {
+                    return@withContext RestoreResult.Failed(RestoreFailure.CORRUPT)
+                }
+
+                // 2. Swap files, then replace the tables in one transaction.
+                val stagedDocs = File(staging, "files/docs").apply { mkdirs() }
+                val stagedStickers = File(staging, "files/stickers").apply { mkdirs() }
+                val docs = app.files.docsRoot
+                val stickers = app.files.stickersDir
+                journalFile.writeText(json.encodeToString(Journal(contentHash(ids))))
+                try {
+                    move(docs, docsBackup)
+                    move(stickers, stickersBackup)
+                    move(stagedDocs, docs)
+                    move(stagedStickers, stickers)
+                    replaceTables(currentTables, tableFiles)
+                } catch (e: Exception) {
+                    // A commit that failed half-way must not leave a transaction open on the connection.
+                    runCatching { app.db.openHelper.writableDatabase.execSQL("ROLLBACK") }
+                    rollBackFiles()
+                    return@withContext RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
+                }
+                finishRestore()
+                onProgress(0.95f)
+
+                // 3. Preferences travel with the backup.
+                val settings = File(staging, SETTINGS)
+                if (settings.isFile) {
+                    runCatching { json.decodeFromString<SettingsFile>(settings.readText()) }.getOrNull()?.let { saved ->
+                        app.settings.update { saved.app }
+                        app.settings.updateToolState { saved.tools }
+                    }
+                }
+                onProgress(1f)
+                RestoreResult.Success(manifest)
+            } finally {
+                staging.deleteRecursively()
+            }
+        }
+    }
+
+    /**
+     * Completes or reverts a restore that was cut short (process death between the file swap and
+     * the end of the database transaction). Safe to call at any time.
+     */
+    suspend fun recoverInterruptedRestore() = withContext(io) { recoverInterruptedRestoreBlocking() }
+
+    private fun recoverInterruptedRestoreBlocking() {
+        val journal = journalFile
+        if (!journal.exists()) {
+            // No restore was in flight; a stale staging directory is just leftovers.
+            if (stagingDir.exists()) stagingDir.deleteRecursively()
+            return
+        }
+        val expected = runCatching { json.decodeFromString<Journal>(journal.readText()).contentHash }.getOrNull()
+        val db = app.db.openHelper.readableDatabase
+        val actual = contentHash(readIds(db, "documents") + readIds(db, "pages"))
+        if (expected != null && expected == actual) finishRestore() else rollBackFiles()
+        stagingDir.deleteRecursively()
+    }
+
+    /** The transaction committed: drop the previous files and derived caches. */
+    private fun finishRestore() {
+        docsBackup.deleteRecursively()
+        stickersBackup.deleteRecursively()
+        File(app.context.cacheDir, "thumbs").deleteRecursively()
+        journalFile.delete()
+    }
+
+    /** The transaction did not commit: put the previous files back. */
+    private fun rollBackFiles() {
+        val docs = File(filesDir, "docs")
+        val stickers = File(filesDir, "stickers")
+        if (docsBackup.exists()) {
+            docs.deleteRecursively()
+            docsBackup.renameTo(docs)
+        }
+        if (stickersBackup.exists()) {
+            stickers.deleteRecursively()
+            stickersBackup.renameTo(stickers)
+        }
+        journalFile.delete()
+    }
+
+    private fun replaceTables(currentTables: List<String>, tableFiles: Map<String, File>) {
+        app.db.runInTransaction {
+            val db = app.db.openHelper.writableDatabase
+            // Check foreign keys once at commit, so the insert order does not matter.
+            db.execSQL("PRAGMA defer_foreign_keys = ON")
+            for (table in currentTables) db.execSQL("DELETE FROM `$table`")
+            for ((table, file) in tableFiles) {
+                val columns = columnsOf(db, table)
+                readRows(file) { row ->
+                    val values = ContentValues(row.size)
+                    for ((name, value) in row) {
+                        if (name !in columns) continue
+                        when {
+                            value is JsonNull -> values.putNull(name)
+                            value is JsonObject -> values.put(name, Base64.decode(value[BLOB]?.jsonPrimitive?.content.orEmpty(), Base64.NO_WRAP))
+                            value is JsonPrimitive && value.isString -> values.put(name, value.content)
+                            value is JsonPrimitive -> {
+                                val text = value.content
+                                val integer = text.toLongOrNull()
+                                if (integer != null) values.put(name, integer) else values.put(name, text.toDouble())
+                            }
+                            else -> throw BackupFormatException(RestoreFailure.CORRUPT)
+                        }
+                    }
+                    if (db.insert("`$table`", SQLiteDatabase.CONFLICT_REPLACE, values) < 0) {
+                        throw BackupFormatException(RestoreFailure.CORRUPT)
+                    }
+                }
+            }
+            // Verify references while the transaction can still be rolled back cleanly (a deferred
+            // violation would only surface at commit, when it is too late for that).
+            db.query("PRAGMA foreign_key_check").use { violations ->
+                if (violations.moveToFirst()) throw BackupFormatException(RestoreFailure.CORRUPT)
+            }
+        }
+        app.db.invalidationTracker.refreshVersionsAsync()
+    }
+
+    // ------------------------------------------------------------------ archive
+
+    private class BackupFormatException(val reason: RestoreFailure) : Exception(reason.name)
+
+    private fun readManifest(input: InputStream): BackupManifest? {
+        ZipInputStream(BufferedInputStream(input)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: return null
+                if (entry.name == MANIFEST) {
+                    return runCatching { json.decodeFromString<BackupManifest>(zip.readBytes().decodeToString()) }
+                        .getOrNull()?.takeIf { it.app == APP_ID }
+                }
+            }
+        }
+    }
+
+    /** Unpacks the archive into [target] and returns its validated manifest. */
+    private fun unpack(input: InputStream, target: File, totalBytes: Long, onProgress: (Float) -> Unit): BackupManifest {
+        target.mkdirs()
+        val root = target.canonicalFile
+        val counting = CountingInputStream(input)
+        var manifest: BackupManifest? = null
+        val buffer = ByteArray(64 * 1024)
+        val zip = ZipInputStream(BufferedInputStream(counting))
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            // The manifest comes first; anything else is not ours and is not unpacked at all.
+            if (manifest == null && entry.name != MANIFEST) throw BackupFormatException(RestoreFailure.NOT_A_BACKUP)
+            val out = File(root, entry.name).canonicalFile
+            // Never write outside the staging directory ("zip slip").
+            if (!out.path.startsWith(root.path + File.separator)) throw BackupFormatException(RestoreFailure.CORRUPT)
+            if (entry.isDirectory) {
+                out.mkdirs()
+                continue
+            }
+            out.parentFile?.mkdirs()
+            out.outputStream().use { sink ->
+                while (true) {
+                    val read = zip.read(buffer)
+                    if (read < 0) break
+                    sink.write(buffer, 0, read)
+                    if (totalBytes > 0) onProgress((counting.count.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f))
+                }
+            }
+            if (entry.name == MANIFEST) {
+                // Fail fast, before unpacking gigabytes this version cannot use.
+                manifest = validate(runCatching { json.decodeFromString<BackupManifest>(out.readText()) }.getOrNull())
+            }
+        }
+        return validate(manifest)
+    }
+
+    private fun validate(manifest: BackupManifest?): BackupManifest {
+        if (manifest == null || manifest.app != APP_ID) throw BackupFormatException(RestoreFailure.NOT_A_BACKUP)
+        val dbVersion = app.db.openHelper.readableDatabase.version
+        if (manifest.format > FORMAT || manifest.dbVersion > dbVersion) throw BackupFormatException(RestoreFailure.NEWER_VERSION)
+        if (manifest.dbVersion < dbVersion) {
+            // Older table layouts would need migrating; there is only one layout so far.
+            throw BackupFormatException(RestoreFailure.CORRUPT)
+        }
+        return manifest
+    }
+
+    private inline fun readRows(file: File, onRow: (JsonObject) -> Unit) {
+        file.inputStream().buffered().use { stream ->
+            for (row in json.decodeToSequence<JsonObject>(stream, DecodeSequenceMode.ARRAY_WRAPPED)) onRow(row)
+        }
+    }
+
+    private fun move(from: File, to: File) {
+        if (to.exists()) to.deleteRecursively()
+        if (!from.exists()) from.mkdirs()
+        if (from.renameTo(to)) return
+        if (!from.copyRecursively(to, overwrite = true)) throw IOException("Could not move ${from.name}")
+        from.deleteRecursively()
+    }
+
+    private class CountingInputStream(input: InputStream) : FilterInputStream(input) {
+        var count = 0L
+            private set
+
+        override fun read(): Int = super.read().also { if (it >= 0) count++ }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count += it }
+    }
+
+    // ----------------------------------------------------------------- database
+
+    /** All tables holding user data (no SQLite/Room bookkeeping, no FTS shadow tables). */
+    private fun userTables(db: SupportSQLiteDatabase): List<String> {
+        val all = ArrayList<String>()
+        db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").use { cursor ->
+            while (cursor.moveToNext()) all += cursor.getString(0)
+        }
+        val virtual = ArrayList<String>()
+        db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'").use { cursor ->
+            while (cursor.moveToNext()) virtual += cursor.getString(0)
+        }
+        return all.filter { name ->
+            name != "android_metadata" && name != "room_master_table" && !name.startsWith("sqlite_") &&
+                virtual.none { name.startsWith("${it}_") }
+        }
+    }
+
+    private fun columnsOf(db: SupportSQLiteDatabase, table: String): Set<String> {
+        val columns = LinkedHashSet<String>()
+        db.query("PRAGMA table_info(`$table`)").use { cursor ->
+            val name = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) columns += cursor.getString(name)
+        }
+        return columns
+    }
+
+    private fun countRows(db: SupportSQLiteDatabase, table: String): Int =
+        db.query("SELECT COUNT(*) FROM `$table`").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    private fun readIds(db: SupportSQLiteDatabase, table: String): List<String> {
+        val ids = ArrayList<String>()
+        db.query("SELECT id FROM `$table`").use { cursor ->
+            while (cursor.moveToNext()) ids += cursor.getString(0)
+        }
+        return ids
+    }
+
+    /** Streams all rows of [table] as a JSON array of objects. */
+    private fun dumpTable(db: SupportSQLiteDatabase, table: String, out: OutputStream) {
+        val writer = out.writer()
+        writer.write("[")
+        db.query("SELECT * FROM `$table`").use { cursor ->
+            val names = cursor.columnNames
+            var first = true
+            while (cursor.moveToNext()) {
+                if (!first) writer.write(",")
+                first = false
+                val row = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(names.size)
+                for (i in names.indices) {
+                    row[names[i]] = when (cursor.getType(i)) {
+                        Cursor.FIELD_TYPE_NULL -> JsonNull
+                        Cursor.FIELD_TYPE_INTEGER -> JsonPrimitive(cursor.getLong(i))
+                        Cursor.FIELD_TYPE_FLOAT -> JsonPrimitive(cursor.getDouble(i))
+                        Cursor.FIELD_TYPE_BLOB -> JsonObject(mapOf(BLOB to JsonPrimitive(Base64.encodeToString(cursor.getBlob(i), Base64.NO_WRAP))))
+                        else -> JsonPrimitive(cursor.getString(i))
+                    }
+                }
+                writer.write(JsonObject(row).toString())
+            }
+        }
+        writer.write("]")
+        writer.flush()
+    }
+
+    private fun contentHash(ids: List<String>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (id in ids.sorted()) {
+            digest.update(id.toByteArray())
+            digest.update(0)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        const val APP_ID = "BetterNotes"
+        const val FORMAT = 1
+        const val MIME_TYPE = "application/zip"
+        private const val MANIFEST = "manifest.json"
+        private const val SETTINGS = "settings.json"
+        private const val DB_DIR = "db/"
+        private const val BLOB = "\$blob"
+    }
+}

@@ -1,0 +1,84 @@
+package de.finnbusse.betternotes.feature.library
+
+import androidx.compose.runtime.Immutable
+import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.data.db.FolderEntity
+import de.finnbusse.betternotes.core.data.db.TagEntity
+import de.finnbusse.betternotes.core.model.DocumentType
+
+/** Top-level destinations of the library shell. */
+enum class LibrarySection { HOME, NOTES, FAVORITES, SEARCH, TRASH, SETTINGS }
+
+/** Window width buckets the shell adapts to (see `docs/DESIGN.md`, Layout). */
+enum class WidthClass { COMPACT, MEDIUM, EXPANDED }
+
+/**
+ * One consistent snapshot of everything the library screens show. Built from the repository
+ * flows by [LibraryViewModel]; screens derive their lists from it with the pure helpers in
+ * [LibraryLogic].
+ */
+@Immutable
+data class LibraryData(
+    /** False until the first database emission arrived (nothing is drawn before, no skeletons). */
+    val loaded: Boolean = false,
+    val folders: List<FolderEntity> = emptyList(),
+    /** All documents that are not in the trash, newest change first. */
+    val documents: List<DocumentEntity> = emptyList(),
+    val trash: List<DocumentEntity> = emptyList(),
+    val tags: List<TagEntity> = emptyList(),
+    val documentTags: Map<String, List<TagEntity>> = emptyMap(),
+) {
+    val foldersById: Map<String, FolderEntity> = folders.associateBy { it.id }
+    val isEmpty: Boolean get() = documents.isEmpty() && folders.isEmpty()
+
+    fun tagsOf(docId: String): List<TagEntity> = documentTags[docId].orEmpty()
+}
+
+/** A folder with its position in the tree and document counts. */
+@Immutable
+data class FolderNode(
+    val folder: FolderEntity,
+    val depth: Int,
+    val children: List<FolderNode>,
+    /** Documents directly inside the folder. */
+    val documentCount: Int,
+    /** Documents inside the folder and all of its sub folders. */
+    val totalCount: Int,
+)
+
+/** Type and tag filter of the notes browser. Tags combine with AND. */
+@Immutable
+data class DocumentFilter(
+    val type: DocumentType? = null,
+    val tagIds: Set<String> = emptySet(),
+) {
+    val isActive: Boolean get() = type != null || tagIds.isNotEmpty()
+}
+
+/** Part of the day the greeting on Start refers to. */
+enum class DayPart { MORNING, DAY, EVENING, NIGHT }
+
+/** A point in time relative to now, ready to be turned into words. */
+sealed interface RelativeTime {
+    data object JustNow : RelativeTime
+    data class Minutes(val count: Int) : RelativeTime
+    data class Hours(val count: Int) : RelativeTime
+    data object Yesterday : RelativeTime
+    data class Days(val count: Int) : RelativeTime
+
+    /** Older than a week: shown as a calendar date, with the year when it differs from now. */
+    data class Date(val epochMillis: Long, val sameYear: Boolean) : RelativeTime
+}
+
+/** One-shot results of library actions that the shell reports in a snackbar. */
+sealed interface LibraryEvent {
+    /** Documents were moved to the trash; can be undone. */
+    data class Trashed(val ids: List<String>) : LibraryEvent
+    data class Restored(val count: Int) : LibraryEvent
+    data class DeletedForever(val count: Int) : LibraryEvent
+    data class Moved(val count: Int, val folderName: String?) : LibraryEvent
+    data class Duplicated(val count: Int) : LibraryEvent
+    data class FolderDeleted(val name: String, val trashedDocuments: Int) : LibraryEvent
+    data object ExportFailed : LibraryEvent
+    data object ExportSaved : LibraryEvent
+}

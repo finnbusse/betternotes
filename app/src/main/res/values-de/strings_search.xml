@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_hint">Titel, Text und Handschrift durchsuchen</string>
+    <string name="search_clear">Suche leeren</string>
+    <string name="search_idle_title">Finde alles wieder</string>
+    <string name="search_idle_text">Die Suche umfasst Titel, getippten Text, deine Handschrift und den Text in PDFs.</string>
+    <string name="search_none_title">Nichts gefunden</string>
+    <string name="search_none_text">Für „%1$s“ gibt es keine Treffer.</string>
+    <string name="search_recent">Zuletzt gesucht</string>
+    <string name="search_recent_clear">Leeren</string>
+    <string name="search_recent_remove">Aus dem Verlauf entfernen</string>
+    <string name="search_summary">%1$s in %2$s</string>
+    <string name="search_kind_title">Titel</string>
+    <string name="search_kind_text">Text</string>
+    <string name="search_kind_handwriting">Handschrift</string>
+    <string name="search_kind_pdf">PDF</string>
+    <string name="search_hit_label">%1$s · Seite %2$d</string>
+    <string name="search_model_title">Handschrift durchsuchbar machen</string>
+    <string name="search_model_text">Lade einmalig das Erkennungsmodell (ca. 20 MB). Danach läuft alles offline auf diesem Gerät.</string>
+    <string name="search_model_downloading">Das Erkennungsmodell wird geladen …</string>
+    <string name="search_model_failed">Das Modell konnte nicht geladen werden. Prüfe deine Verbindung.</string>
+    <string name="search_model_download">Laden</string>
+    <string name="search_model_retry">Erneut</string>
+    <plurals name="search_hits">
+        <item quantity="one">%1$d Treffer</item>
+        <item quantity="other">%1$d Treffer</item>
+    </plurals>
+    <plurals name="search_more_hits">
+        <item quantity="one">%1$d weiterer Treffer</item>
+        <item quantity="other">%1$d weitere Treffer</item>
+    </plurals>
+</resources>

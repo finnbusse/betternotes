@@ -1,13 +1,90 @@
 package de.finnbusse.betternotes.feature.library
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.components.BnPane
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
+import de.finnbusse.betternotes.feature.library.components.LocalNow
+import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.ShellChrome
+import de.finnbusse.betternotes.feature.library.create.PdfImportSheet
+import de.finnbusse.betternotes.feature.library.home.HomeScreen
+import de.finnbusse.betternotes.feature.library.notes.NotesScreen
+import de.finnbusse.betternotes.feature.library.sheets.LibraryOverlays
+import de.finnbusse.betternotes.feature.library.shell.CompactNavBar
+import de.finnbusse.betternotes.feature.library.shell.NavCollapsedWidth
+import de.finnbusse.betternotes.feature.library.shell.NavColumn
+import de.finnbusse.betternotes.feature.library.shell.NavExpandedWidth
+import de.finnbusse.betternotes.feature.library.trash.TrashScreen
+import de.finnbusse.betternotes.feature.search.SearchScreen
+import de.finnbusse.betternotes.feature.settings.SettingsScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * Top-level destination outside the editor: adaptive navigation (rail on tablets, bar on compact
- * windows) with the sections Start, Notizen, Favoriten, Suche, Papierkorb and
- * Einstellungen.
+ * Top-level destination outside the editor: adaptive navigation (a column on the backdrop on
+ * tablets, a bottom bar plus drawer on compact windows) with the sections Start, Notizen,
+ * Favoriten, Suche, Papierkorb and Einstellungen.
  *
  * @param onOpenDocument open a notebook / whiteboard / PDF in the editor, optionally at a page
  * @param importPdfUri a PDF handed to the app by another app (VIEW/SEND intent) to import, or null
@@ -15,9 +92,215 @@ import androidx.compose.ui.Modifier
 @Composable
 fun LibraryShell(
     onOpenDocument: (docId: String, pageId: String?) -> Unit,
-    importPdfUri: android.net.Uri? = null,
+    importPdfUri: Uri? = null,
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier)
+    val nav = rememberSaveable(saver = LibraryNavigator.Saver) { LibraryNavigator() }
+    LibraryShell(nav, onOpenDocument, importPdfUri, onImportHandled, modifier)
+}
+
+/** The shell around a given [nav] state (tests start it in any section). */
+@Composable
+internal fun LibraryShell(
+    nav: LibraryNavigator,
+    onOpenDocument: (docId: String, pageId: String?) -> Unit,
+    importPdfUri: Uri? = null,
+    onImportHandled: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val app = LocalAppContainer.current
+    val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
+    val data by vm.data.collectAsStateWithLifecycle()
+    var overlay by remember { mutableStateOf<Overlay?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val resources = LocalContext.current.resources
+
+    val clock = LocalLibraryClock.current
+    val now by produceState(clock.millis(), clock) {
+        while (true) {
+            delay(30_000)
+            value = clock.millis()
+        }
+    }
+
+    // PDF import: from the picker and from other apps (share / open with).
+    var importFolder by remember { mutableStateOf<String?>(null) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importPdf(uri, importFolder) { onOpenDocument(it, null) }
+    }
+    LaunchedEffect(importPdfUri) {
+        if (importPdfUri != null) {
+            vm.importPdf(importPdfUri, null) { onOpenDocument(it, null) }
+            onImportHandled()
+        }
+    }
+
+    val actions = remember(vm, nav) {
+        LibraryActions(
+            vm = vm,
+            nav = nav,
+            show = { overlay = it },
+            openDocument = { onOpenDocument(it.id, null) },
+            importPdf = { folderId ->
+                importFolder = folderId
+                runCatching { pdfPicker.launch(arrayOf("application/pdf")) }
+            },
+        )
+    }
+
+    LaunchedEffect(vm) {
+        vm.events.collect { event ->
+            snackbar.currentSnackbarData?.dismiss()
+            launch {
+                val undo = (event as? LibraryEvent.Trashed)?.let { resources.getString(R.string.action_undo) }
+                val result = snackbar.showSnackbar(
+                    message = event.message(resources),
+                    actionLabel = undo,
+                    duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed && event is LibraryEvent.Trashed) vm.restore(event.ids, announce = false)
+            }
+        }
+    }
+
+    // A folder that was deleted elsewhere must not stay open.
+    LaunchedEffect(data.loaded, data.foldersById, nav.folderId) {
+        val folderId = nav.folderId
+        if (data.loaded && folderId != null && folderId !in data.foldersById && nav.section == LibrarySection.NOTES) nav.openFolder(null)
+    }
+
+    BackHandler(enabled = nav.canGoBack) { nav.back(data.foldersById) }
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(BnTheme.backdrop)
+            .onPreviewKeyEvent { event ->
+                // Ctrl+F jumps to the search from anywhere in the library.
+                if (event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.F) {
+                    nav.open(LibrarySection.SEARCH)
+                    true
+                } else {
+                    false
+                }
+            },
+    ) {
+        val widthClass = when {
+            maxWidth < 600.dp -> WidthClass.COMPACT
+            maxWidth < 840.dp -> WidthClass.MEDIUM
+            else -> WidthClass.EXPANDED
+        }
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+        val chrome = remember(widthClass, drawer) {
+            ShellChrome(widthClass, if (widthClass == WidthClass.COMPACT) ({ scope.launch { drawer.open() } }) else null)
+        }
+        val pane: @Composable (Modifier) -> Unit = { paneModifier ->
+            val fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            BnPane(paneModifier) {
+                Box(Modifier.fillMaxSize()) {
+                    AnimatedContent(
+                        targetState = nav.section,
+                        transitionSpec = {
+                            (fadeIn(fadeInSpec) + slideInVertically(slideSpec) { it / 32 }) togetherWith fadeOut(fadeOutSpec)
+                        },
+                        label = "section",
+                    ) { section ->
+                        when (section) {
+                            LibrarySection.HOME -> HomeScreen(data, actions)
+                            LibrarySection.NOTES -> NotesScreen(data, actions, favoritesOnly = false)
+                            LibrarySection.FAVORITES -> NotesScreen(data, actions, favoritesOnly = true)
+                            LibrarySection.SEARCH -> SearchScreen(onOpenDocument)
+                            LibrarySection.TRASH -> TrashScreen(data, actions)
+                            LibrarySection.SETTINGS -> SettingsScreen()
+                        }
+                    }
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { snackbarData ->
+                        Snackbar(snackbarData, shape = RoundedCornerShape(20.dp), actionColor = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                }
+            }
+        }
+        val navColumn: @Composable (Modifier, Boolean, (() -> Unit)?, () -> Unit) -> Unit = { navModifier, expanded, onToggle, onNavigated ->
+            NavColumn(
+                data = data,
+                nav = nav,
+                expanded = expanded,
+                onToggle = onToggle,
+                onNewFolder = { overlay = Overlay.NewFolder(null) },
+                onManageTags = { overlay = Overlay.ManageTags },
+                modifier = navModifier,
+                onNavigated = onNavigated,
+            )
+        }
+
+        CompositionLocalProvider(LocalNow provides now, LocalShellChrome provides chrome) {
+            if (widthClass == WidthClass.COMPACT) {
+                ModalNavigationDrawer(
+                    drawerState = drawer,
+                    drawerContent = {
+                        ModalDrawerSheet(
+                            modifier = Modifier.width(304.dp),
+                            drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                            drawerContainerColor = BnTheme.backdrop,
+                            drawerTonalElevation = 0.dp,
+                        ) {
+                            navColumn(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), true, null) { scope.launch { drawer.close() } }
+                        }
+                    },
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        pane(
+                            Modifier
+                                .weight(1f)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                                .padding(start = 8.dp, top = 8.dp, end = 8.dp),
+                        )
+                        CompactNavBar(nav)
+                    }
+                }
+            } else {
+                // The column is open by default where there is room; the user's choice wins.
+                var railChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+                val expanded = railChoice ?: (widthClass == WidthClass.EXPANDED)
+                val navWidth by animateDpAsState(
+                    if (expanded) NavExpandedWidth else NavCollapsedWidth,
+                    MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    label = "nav width",
+                )
+                Row(
+                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    navColumn(Modifier.width(navWidth.coerceAtLeast(NavCollapsedWidth)).padding(top = 4.dp), expanded, { railChoice = !expanded }) {}
+                    pane(Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+
+            PdfImportSheet(vm, onPickAnother = { actions.importPdf(importFolder) })
+            LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
+        }
+    }
+}
+
+private fun LibraryEvent.message(resources: android.content.res.Resources): String = when (this) {
+    is LibraryEvent.Trashed -> resources.getQuantityString(R.plurals.library_msg_trashed, ids.size, ids.size)
+    is LibraryEvent.Restored -> resources.getQuantityString(R.plurals.library_msg_restored, count, count)
+    is LibraryEvent.DeletedForever -> resources.getQuantityString(R.plurals.library_msg_deleted, count, count)
+    is LibraryEvent.Moved -> if (folderName != null) {
+        resources.getQuantityString(R.plurals.library_msg_moved_to, count, count, folderName)
+    } else {
+        resources.getQuantityString(R.plurals.library_msg_moved_root, count, count)
+    }
+    is LibraryEvent.Duplicated -> resources.getQuantityString(R.plurals.library_msg_duplicated, count, count)
+    is LibraryEvent.FolderDeleted -> if (trashedDocuments > 0) {
+        resources.getQuantityString(R.plurals.library_msg_folder_deleted_docs, trashedDocuments, name, trashedDocuments)
+    } else {
+        resources.getString(R.string.library_msg_folder_deleted, name)
+    }
+    LibraryEvent.ExportFailed -> resources.getString(R.string.library_export_failed)
+    LibraryEvent.ExportSaved -> resources.getString(R.string.library_export_saved)
 }

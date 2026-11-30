@@ -1,0 +1,392 @@
+package de.finnbusse.betternotes.feature.settings
+
+import android.os.Build
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import de.finnbusse.betternotes.BuildConfig
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.AccentColor
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.PaperSize
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.StylusButtonAction
+import de.finnbusse.betternotes.core.model.ThemeMode
+import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.core.ui.theme.brandColorScheme
+import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
+import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.components.Swatch
+import de.finnbusse.betternotes.feature.library.components.TextInputDialog
+import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.library.create.ChoiceRow
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import kotlin.math.roundToInt
+
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES }
+
+/** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
+@Composable
+fun SettingsScreen(modifier: Modifier = Modifier) {
+    val app = LocalAppContainer.current
+    val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val modelStatus by vm.modelStatus.collectAsStateWithLifecycle()
+    val storage by vm.storage.collectAsStateWithLifecycle()
+    val chrome = LocalShellChrome.current
+    val context = LocalContext.current
+    var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    var editingName by remember { mutableStateOf(false) }
+
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupManager.MIME_TYPE)) { uri ->
+        if (uri != null) vm.exportBackup(uri)
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.inspectBackup(uri)
+    }
+    LaunchedEffect(Unit) { vm.refresh() }
+
+    Column(modifier.fillMaxSize()) {
+        PaneHeader(title = stringResource(R.string.library_nav_settings))
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = chrome.contentPadding)
+                .padding(bottom = 40.dp)
+                .widthIn(max = 720.dp),
+        ) {
+            Group(R.string.settings_appearance, first = true) {
+                Block(stringResource(R.string.settings_theme)) {
+                    ChoiceRow(
+                        options = listOf(
+                            ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system),
+                            ThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
+                            ThemeMode.DARK to stringResource(R.string.settings_theme_dark),
+                        ),
+                        selected = settings.themeMode,
+                        onSelect = { mode -> vm.update { it.copy(themeMode = mode) } },
+                        onCard = true,
+                    )
+                }
+                val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                if (dynamicAvailable) {
+                    SwitchRow(R.string.settings_dynamic, R.string.settings_dynamic_text, settings.dynamicColor) { on -> vm.update { it.copy(dynamicColor = on) } }
+                }
+                AccentBlock(settings, enabled = !(dynamicAvailable && settings.dynamicColor)) { accent -> vm.update { it.copy(accent = accent) } }
+            }
+
+            Group(R.string.settings_input) {
+                SwitchRow(R.string.settings_finger, R.string.settings_finger_text, settings.fingerDrawing) { on -> vm.update { it.copy(fingerDrawing = on) } }
+                SwitchRow(R.string.settings_palm, R.string.settings_palm_text, settings.palmRejection) { on -> vm.update { it.copy(palmRejection = on) } }
+                Block(stringResource(R.string.settings_stylus_button)) {
+                    ChoiceRow(
+                        options = listOf(
+                            StylusButtonAction.ERASER to stringResource(R.string.settings_stylus_eraser),
+                            StylusButtonAction.LASSO to stringResource(R.string.settings_stylus_lasso),
+                            StylusButtonAction.NONE to stringResource(R.string.settings_stylus_none),
+                        ),
+                        selected = settings.stylusButtonAction,
+                        onSelect = { action -> vm.update { it.copy(stylusButtonAction = action) } },
+                        onCard = true,
+                    )
+                }
+                PressureBlock(settings.pressureSensitivity) { value -> vm.update { it.copy(pressureSensitivity = value) } }
+                SwitchRow(R.string.settings_prediction, R.string.settings_prediction_text, settings.motionPrediction) { on -> vm.update { it.copy(motionPrediction = on) } }
+                SwitchRow(R.string.settings_haptics, R.string.settings_haptics_text, settings.hapticFeedback) { on -> vm.update { it.copy(hapticFeedback = on) } }
+                SwitchRow(R.string.settings_keep_on, R.string.settings_keep_on_text, settings.keepScreenOn) { on -> vm.update { it.copy(keepScreenOn = on) } }
+            }
+
+            Group(R.string.settings_paper) {
+                BnListRow(
+                    headline = stringResource(R.string.settings_paper_default),
+                    supporting = paperSummary(settings),
+                    icon = R.drawable.ms_description,
+                    onClick = { sheet = SettingsSheet.PAPER },
+                )
+            }
+
+            Group(R.string.settings_handwriting) {
+                val language = vm.languages.firstOrNull { it.tag == settings.handwritingLanguage }?.displayName ?: settings.handwritingLanguage
+                BnListRow(
+                    headline = stringResource(R.string.settings_hwr_language),
+                    supporting = language,
+                    icon = R.drawable.ms_language,
+                    onClick = { sheet = SettingsSheet.LANGUAGE },
+                )
+                BnListRow(
+                    headline = stringResource(R.string.settings_hwr_model),
+                    supporting = stringResource(
+                        when (modelStatus) {
+                            HwrModelStatus.MISSING -> R.string.settings_hwr_missing
+                            HwrModelStatus.DOWNLOADING -> R.string.settings_hwr_downloading
+                            HwrModelStatus.READY -> R.string.settings_hwr_ready
+                            HwrModelStatus.FAILED -> R.string.settings_hwr_failed
+                        },
+                    ),
+                    icon = R.drawable.ms_download,
+                    trailing = {
+                        when (modelStatus) {
+                            HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp))
+                            HwrModelStatus.READY -> TextButton(onClick = vm::deleteModel, shapes = ButtonDefaults.shapes()) {
+                                Text(stringResource(R.string.settings_hwr_delete), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            else -> FilledTonalButton(onClick = vm::downloadModel, shapes = ButtonDefaults.shapes()) {
+                                Text(stringResource(if (modelStatus == HwrModelStatus.FAILED) R.string.search_model_retry else R.string.search_model_download))
+                            }
+                        }
+                    },
+                )
+                SwitchRow(R.string.settings_hwr_index, R.string.settings_hwr_index_text, settings.handwritingIndexing) { on -> vm.update { it.copy(handwritingIndexing = on) } }
+            }
+
+            Group(R.string.settings_personal) {
+                BnListRow(
+                    headline = stringResource(R.string.settings_name),
+                    supporting = settings.displayName.ifBlank { stringResource(R.string.settings_name_text) },
+                    icon = R.drawable.ms_person,
+                    onClick = { editingName = true },
+                )
+            }
+
+            Group(R.string.settings_data) {
+                BnListRow(
+                    headline = stringResource(R.string.settings_backup_export),
+                    supporting = stringResource(R.string.settings_backup_export_text),
+                    icon = R.drawable.ms_backup,
+                    onClick = { runCatching { exportPicker.launch(vm.suggestedBackupName()) } },
+                )
+                BnListRow(
+                    headline = stringResource(R.string.settings_backup_import),
+                    supporting = stringResource(R.string.settings_backup_import_text),
+                    icon = R.drawable.ms_unarchive,
+                    onClick = { runCatching { importPicker.launch(arrayOf(BackupManager.MIME_TYPE, "application/octet-stream")) } },
+                )
+                BnListRow(
+                    headline = stringResource(R.string.settings_storage),
+                    supporting = storage?.let { stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it)) }
+                        ?: stringResource(R.string.settings_storage_measuring),
+                    icon = R.drawable.ms_inventory_2,
+                )
+            }
+
+            Group(R.string.settings_about) {
+                BnListRow(
+                    headline = stringResource(R.string.app_name),
+                    supporting = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+                    icon = R.drawable.ms_info,
+                )
+                BnListRow(
+                    headline = stringResource(R.string.settings_licenses),
+                    supporting = stringResource(R.string.settings_licenses_text),
+                    icon = R.drawable.ms_article,
+                    onClick = { sheet = SettingsSheet.LICENSES },
+                )
+            }
+        }
+    }
+
+    when (sheet) {
+        SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
+        SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
+        SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
+        null -> Unit
+    }
+    if (editingName) {
+        TextInputDialog(
+            title = stringResource(R.string.settings_name),
+            initial = settings.displayName,
+            placeholder = stringResource(R.string.settings_name_hint),
+            confirmLabel = stringResource(R.string.action_save),
+            onDismiss = { editingName = false },
+            onConfirm = { name ->
+                vm.update { it.copy(displayName = name) }
+                editingName = false
+            },
+            allowEmpty = true,
+        )
+    }
+    BackupDialogs(vm)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building blocks
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun Group(title: Int, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Spacer(Modifier.height(if (first) 4.dp else 20.dp))
+    BnSectionHeader(stringResource(title))
+    Spacer(Modifier.height(4.dp))
+    BnListGroup(content = content)
+}
+
+@Composable
+private fun SwitchRow(headline: Int, supporting: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = rememberHaptics()
+    val toggle = { value: Boolean ->
+        haptics.toggle(value)
+        onChange(value)
+    }
+    BnListRow(
+        headline = stringResource(headline),
+        supporting = stringResource(supporting),
+        onClick = { toggle(!checked) },
+        trailing = { Switch(checked = checked, onCheckedChange = toggle) },
+    )
+}
+
+/** A row of the group that carries a label and a control below it. */
+@Composable
+private fun Block(label: String, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(BnTheme.card)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            if (trailing != null) Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+@Composable
+private fun PressureBlock(value: Float, onChange: (Float) -> Unit) {
+    // Local while dragging, written when the finger lifts: no settings write per frame.
+    var local by remember(value) { mutableFloatStateOf(value) }
+    Block(stringResource(R.string.settings_pressure), trailing = "${(local * 100).roundToInt()} %") {
+        Slider(value = local, onValueChange = { local = it }, onValueChangeFinished = { onChange(local) }, valueRange = 0f..1f)
+    }
+}
+
+/** Accent swatches with a small live preview of the resulting look. */
+@Composable
+private fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (AccentColor) -> Unit) {
+    val dark = BnTheme.isDark
+    val haptics = rememberHaptics()
+    Block(stringResource(R.string.settings_accent), trailing = if (enabled) null else stringResource(R.string.settings_accent_dynamic)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row {
+                AccentColor.entries.forEach { accent ->
+                    Swatch(
+                        color = brandColorScheme(accent, dark).primary,
+                        selected = enabled && settings.accent == accent,
+                        label = stringResource(accent.label),
+                        enabled = enabled,
+                        onClick = {
+                            haptics.tick()
+                            onSelect(accent)
+                        },
+                    )
+                }
+            }
+            // With wallpaper colours the running theme is the preview.
+            val preview = if (enabled) brandColorScheme(settings.accent, dark) else MaterialTheme.colorScheme
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.height(32.dp).background(preview.primary, CircleShape).padding(horizontal = 14.dp), Alignment.Center) {
+                    Text(stringResource(accent(settings, enabled)), style = MaterialTheme.typography.labelLarge, color = preview.onPrimary)
+                }
+                MaterialTheme(colorScheme = preview) { Switch(checked = true, onCheckedChange = null) }
+            }
+        }
+    }
+}
+
+private fun accent(settings: AppSettings, enabled: Boolean): Int = if (enabled) settings.accent.label else R.string.settings_accent_wallpaper
+
+private val AccentColor.label: Int
+    get() = when (this) {
+        AccentColor.INK -> R.string.settings_accent_ink
+        AccentColor.CLAY -> R.string.settings_accent_clay
+        AccentColor.INDIGO -> R.string.settings_accent_indigo
+        AccentColor.FOREST -> R.string.settings_accent_forest
+        AccentColor.PLUM -> R.string.settings_accent_plum
+        AccentColor.OCEAN -> R.string.settings_accent_ocean
+    }
+
+@Composable
+private fun paperSummary(settings: AppSettings): String = listOf(
+    stringResource(settings.defaultTemplate.label),
+    stringResource(settings.defaultPaperSize.label),
+    stringResource(if (settings.defaultLandscape) R.string.settings_paper_landscape else R.string.settings_paper_portrait),
+).joinToString(" · ")
+
+internal val PaperTemplate.label: Int
+    get() = when (this) {
+        PaperTemplate.BLANK -> R.string.template_blank
+        PaperTemplate.RULED -> R.string.template_ruled
+        PaperTemplate.RULED_MARGIN -> R.string.template_ruled_margin
+        PaperTemplate.GRID -> R.string.template_grid
+        PaperTemplate.GRID_MARGIN -> R.string.template_grid_margin
+        PaperTemplate.DOTTED -> R.string.template_dotted
+        PaperTemplate.CORNELL -> R.string.template_cornell
+        PaperTemplate.GRAPH_MM -> R.string.template_graph_mm
+        PaperTemplate.ISOMETRIC -> R.string.template_isometric
+        PaperTemplate.MUSIC -> R.string.template_music
+    }
+
+internal val PaperSize.label: Int
+    get() = when (this) {
+        PaperSize.A4 -> R.string.settings_size_a4
+        PaperSize.A5 -> R.string.settings_size_a5
+        PaperSize.A3 -> R.string.settings_size_a3
+        PaperSize.LETTER -> R.string.settings_size_letter
+        PaperSize.TABLET -> R.string.settings_size_tablet
+        PaperSize.SQUARE -> R.string.settings_size_square
+    }
