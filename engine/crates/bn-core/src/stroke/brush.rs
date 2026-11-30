@@ -87,6 +87,12 @@ impl BrushModel {
     }
 }
 
+/// Samples closer than this to the last stored one are dropped by the stroke builder; a sample
+/// that is nevertheless stored within this distance is a pen resting in place.
+pub fn decimation_distance(width: f32) -> f32 {
+    (0.15 * width).clamp(0.05, 0.6)
+}
+
 /// Speed (pt/s) at which the fountain pen has its nominal width.
 const NEUTRAL_SPEED: f32 = 100.0;
 /// Speeds are clamped to this before smoothing so a single outlier cannot dominate.
@@ -114,6 +120,7 @@ pub struct WidthState {
     /// Smoothing distances (pt) of pressure/tilt and of speed.
     pressure_lambda: f32,
     speed_lambda: f32,
+    rest_dist: f32,
     pressure: f32,
     tilt: f32,
     speed: f32,
@@ -129,6 +136,7 @@ impl WidthState {
             sensitivity: sensitivity.clamp(0.0, 1.0),
             pressure_lambda: 0.6 * width + 0.3,
             speed_lambda: 2.0 * width + 1.5,
+            rest_dist: decimation_distance(width),
             pressure: 0.5,
             tilt: 0.0,
             speed: NEUTRAL_SPEED,
@@ -147,8 +155,10 @@ impl WidthState {
             }
             Some((last_pos, last_time)) => {
                 // Smoothing is distance based so the look does not depend on the sample rate.
+                // A resting pen has no distance to smooth over: its pressure is followed
+                // directly so a blot can grow.
                 let ds = pos.distance(last_pos);
-                let blend = 1.0 - (-ds / self.pressure_lambda).exp();
+                let blend = if ds < self.rest_dist { 0.5 } else { 1.0 - (-ds / self.pressure_lambda).exp() };
                 self.pressure += blend * (pressure - self.pressure);
                 self.tilt += blend * (sample.tilt - self.tilt);
                 let dt = sample.dt_ms - last_time;
@@ -218,8 +228,9 @@ mod tests {
     fn radii_stay_within_the_bounds_factor() {
         for brush in [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Shape] {
             let max = settled(brush, 1.0, 1.0, 1.5, 1.0);
-            // 1.13 covers the largest miter of a smooth joint.
-            assert!(max * 1.13 <= brush.max_radius_factor(), "{brush:?}: {max}");
+            // Corners of smooth joints reach at most MAX_MITER radii from the centreline.
+            let reach = max * crate::stroke::outliner::MAX_MITER;
+            assert!(reach <= brush.max_radius_factor(), "{brush:?}: {reach}");
         }
         assert!(settled(Brush::Felt, 1.0, 0.5, 1.2, 100.0) > settled(Brush::Felt, 1.0, 0.5, 0.0, 100.0));
         assert_eq!(settled(Brush::Highlighter, 1.0, 1.0, 1.0, 900.0), 1.0);

@@ -1,11 +1,14 @@
 //! Tests of the complete stroke geometry pipeline.
 
 use super::*;
-use crate::geom::{dist_sq_point_segment, vec2, Rect, Vec2};
+use crate::geom::{vec2, Rect, Vec2};
 use crate::model::{Brush, Sample, Stroke, StrokeData};
 use crate::render::{fill_contours, Viewport};
 use crate::testutil::{curve, draw, glyph, handwriting, line_samples, stroke_data, Rng};
 
+/// Slack of raster comparisons in pt: the half diagonal of a pixel at 6 px/pt plus the
+/// geometric tolerance of joins.
+const SLACK: f32 = 0.2;
 const FREEHAND: [Brush; 4] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter];
 
 fn style(brush: Brush, width: f32) -> StrokeStyle {
@@ -31,27 +34,45 @@ fn coverage(contours: &Contours, area: Rect, scale: f32) -> (Vec<u8>, usize, usi
     (rgba.chunks_exact(4).map(|px| px[3]).collect(), w, h)
 }
 
-/// Checks that the rasterised contours cover exactly the points within `radius` of `path`
-/// (up to `slack` pt): no holes inside, no ink outside.
-fn assert_covers_tube(contours: &Contours, path: &[Vec2], radius: f32, slack: f32) {
-    let area = Rect::from_points(path.iter().copied()).inflate(radius + 1.0);
+/// Checks that the rasterised contours cover exactly the union of the discs along the
+/// centreline `points` (position, radius; radii interpolated along segments), up to `slack`
+/// pt: no holes inside, no ink outside. Holes are only looked for along `must_cover`, a
+/// sub-range of `points`.
+fn assert_covers_tube(what: &str, contours: &Contours, points: &[(Vec2, f32)], must_cover: std::ops::Range<usize>, slack: f32) {
+    let max_radius = points.iter().map(|p| p.1).fold(0.0, f32::max);
+    let area = Rect::from_points(points.iter().map(|p| p.0)).inflate(max_radius + 1.0);
     let scale = 6.0;
     let (alpha, w, h) = coverage(contours, area, scale);
-    let (mut holes, mut spills) = (0, 0);
+    // Signed distance to the tube: negative inside.
+    let depth = |p: Vec2, points: &[(Vec2, f32)]| -> f32 {
+        let mut best = points.first().map_or(f32::INFINITY, |&(c, r)| p.distance(c) - r);
+        for pair in points.windows(2) {
+            for k in 0..=8 {
+                let t = k as f32 / 8.0;
+                let c = pair[0].0.lerp(pair[1].0, t);
+                best = best.min(p.distance(c) - (pair[0].1 + (pair[1].1 - pair[0].1) * t));
+            }
+        }
+        best
+    };
+    let (mut holes, mut spills) = (Vec::new(), Vec::new());
     for y in 0..h {
         for x in 0..w {
             let p = vec2(area.l + (x as f32 + 0.5) / scale, area.t + (y as f32 + 0.5) / scale);
-            let d = path.windows(2).map(|s| dist_sq_point_segment(p, s[0], s[1])).fold(f32::INFINITY, f32::min).sqrt();
             let a = alpha[y * w + x];
-            if d < radius - slack && a != 255 {
-                holes += 1;
+            if a == 255 {
+                continue;
             }
-            if d > radius + slack && a != 0 {
-                spills += 1;
+            let hole_depth = depth(p, &points[must_cover.clone()]);
+            if hole_depth < -slack {
+                holes.push((p, hole_depth));
+            }
+            if a != 0 && depth(p, points) > slack {
+                spills.push((p, depth(p, points)));
             }
         }
     }
-    assert_eq!((holes, spills), (0, 0), "holes / spills in a {w}x{h} raster");
+    assert!(holes.is_empty() && spills.is_empty(), "{what}: holes {holes:?}, spills {spills:?}");
 }
 
 #[test]
@@ -114,45 +135,50 @@ fn tail_stays_short_on_long_strokes() {
 #[test]
 fn tight_curls_have_no_holes() {
     // A spiral whose turn radius shrinks far below the half width, then a sharp zigzag.
-    let spiral = curve(|t| vec2(30.0, 30.0) + vec2(6.0 - 0.28 * t, 0.0).rotated(t * 1.6), 20.0);
-    let mut path = spiral.clone();
+    let mut path = curve(|t| vec2(30.0, 30.0) + vec2(6.0 - 0.28 * t, 0.0).rotated(t * 1.6), 20.0);
     let end = *path.last().expect("path");
-    for (i, corner) in [vec2(14.0, -9.0), vec2(1.0, 6.0), vec2(15.0, 3.0), vec2(2.0, 12.0)].iter().enumerate() {
+    for corner in [vec2(14.0, -9.0), vec2(1.0, 6.0), vec2(15.0, 3.0), vec2(2.0, 12.0)] {
         let from = *path.last().expect("path");
-        let to = end + *corner;
-        path.extend((1..=40).map(|k| from.lerp(to, k as f32 / 40.0)));
-        assert!(i < 4);
+        path.extend((1..=40).map(|k| from.lerp(end + corner, k as f32 / 40.0)));
     }
-    let samples: Vec<Sample> = path.iter().filter_map(|p| Sample::quantized(p.x, p.y, 0.5, 0.0, 0.0)).collect();
-    let dense: Vec<Vec2> = samples.iter().map(Sample::pos).collect();
+    let samples = draw(&path, 150.0, &mut Rng(21));
 
-    // Ballpoint without pressure response has the constant radius width/2.
-    let mut builder = StrokeBuilder::new(StrokeStyle { brush: Brush::Ballpoint, width: 6.0, sensitivity: 0.0, flags: 0 });
+    // Every brush, including the pressure and speed dependent ones: the fill must be exactly
+    // the union of the discs along the centreline.
+    for (brush, width) in [(Brush::Ballpoint, 6.0), (Brush::Fountain, 5.0), (Brush::Felt, 6.0), (Brush::Fountain, 1.5)] {
+        let mut builder = StrokeBuilder::new(style(brush, width));
+        for sample in &samples {
+            builder.add(*sample);
+        }
+        let outline = builder.outline();
+        assert_orientation(&outline);
+        let centerline = builder.centerline();
+        assert_covers_tube(&format!("{brush:?} {width}"), &outline, &centerline, 0..centerline.len(), SLACK);
+    }
+
+    // The polyline (shape) pipeline follows its vertices exactly.
+    let dense: Vec<(Vec2, f32)> = path.iter().step_by(3).map(|&p| (p, 3.0)).collect();
+    let vertices: Vec<Vec2> = dense.iter().map(|p| p.0).collect();
+    let polyline = polyline_contours(&vertices, 3.0, CapStyle::Round);
+    assert_orientation(&polyline);
+    assert_covers_tube("polyline", &polyline, &dense, 0..dense.len(), SLACK);
+
+    // Fat highlighter: chisel caps are smaller than the end discs, so holes are only looked
+    // for away from the two ends.
+    let mut builder = StrokeBuilder::new(style(Brush::Highlighter, 9.0));
     for sample in &samples {
         builder.add(*sample);
     }
-    let outline = builder.outline();
-    assert_orientation(&outline);
-    assert_covers_tube(&outline, &dense, 3.0, 0.45);
-
-    // The polyline (shape) pipeline follows its vertices exactly.
-    let polyline = polyline_contours(&dense, 3.0, CapStyle::Round);
-    assert_orientation(&polyline);
-    assert_covers_tube(&polyline, &dense, 3.0, 0.2);
-
-    // Fat highlighter over the same path: chisel caps, still no holes away from the ends.
-    let highlighter = build(Brush::Highlighter, 9.0, &samples);
-    assert_orientation(&highlighter);
-    let (alpha, w, h) = coverage(&highlighter, Rect::from_points(dense.iter().copied()).inflate(5.5), 6.0);
-    let area = Rect::from_points(dense.iter().copied()).inflate(5.5);
-    for y in 0..h {
-        for x in 0..w {
-            let p = vec2(area.l + (x as f32 + 0.5) / 6.0, area.t + (y as f32 + 0.5) / 6.0);
-            let d = dense.windows(2).map(|s| dist_sq_point_segment(p, s[0], s[1])).fold(f32::INFINITY, f32::min).sqrt();
-            let near_end = p.distance(dense[0]) < 6.0 || p.distance(dense[dense.len() - 1]) < 6.0;
-            assert!(d > 3.9 || near_end || alpha[y * w + x] == 255, "hole at {p:?}");
-        }
+    let centerline = builder.centerline();
+    let mut travelled = vec![0.0f32];
+    for pair in centerline.windows(2) {
+        travelled.push(travelled[travelled.len() - 1] + pair[0].0.distance(pair[1].0));
     }
+    let total = travelled[travelled.len() - 1];
+    let first = travelled.iter().position(|&s| s > 10.0).expect("long stroke");
+    let last = travelled.iter().rposition(|&s| s < total - 10.0).expect("long stroke");
+    assert_orientation(&builder.outline());
+    assert_covers_tube("highlighter", &builder.outline(), &centerline, first..last + 1, SLACK);
 }
 
 #[test]
@@ -182,14 +208,13 @@ fn a_tap_is_a_dot() {
     assert!(build(Brush::Fountain, 2.0, &[]).is_empty());
 }
 
-/// Largest distance of an outline vertex from the x axis among vertices with `x` in the range.
-fn half_thickness(contours: &Contours, x_range: (f32, f32)) -> f32 {
-    contours
-        .iter()
-        .flat_map(|c| c.chunks_exact(2))
-        .filter(|p| p[0] >= x_range.0 && p[0] <= x_range.1)
-        .map(|p| p[1].abs())
-        .fold(0.0, f32::max)
+/// Half of the inked height of the column at `x`, measured on a raster (for strokes along
+/// the x axis).
+fn half_thickness(contours: &Contours, x: f32) -> f32 {
+    let scale = 40.0;
+    let (alpha, w, h) = coverage(contours, Rect { l: x - 0.01, t: -8.0, r: x + 0.01, b: 8.0 }, scale);
+    assert_eq!(w, 1);
+    (0..h).map(|y| f32::from(alpha[y])).sum::<f32>() / 255.0 / scale * 0.5
 }
 
 #[test]
@@ -198,30 +223,34 @@ fn brush_characters() {
     let width = 4.0;
 
     let ballpoint = build(Brush::Ballpoint, width, &line);
-    assert!((half_thickness(&ballpoint, (30.0, 50.0)) - 2.0).abs() < 0.05);
-    assert!((half_thickness(&ballpoint, (0.0, 1.0)) - 2.0).abs() < 0.1, "no taper");
+    assert!((half_thickness(&ballpoint, 40.0) - 2.0).abs() < 0.03);
+    assert!((half_thickness(&ballpoint, 0.0) - 2.0).abs() < 0.03, "no taper");
     let bounds = Outline::new(ballpoint).bounds;
     assert!((bounds.l + 2.0).abs() < 0.05 && (bounds.r - 82.0).abs() < 0.05, "round caps: {bounds:?}");
 
     let fountain = build(Brush::Fountain, width, &line);
-    let (start, middle, end) =
-        (half_thickness(&fountain, (-9.0, 0.5)), half_thickness(&fountain, (30.0, 50.0)), half_thickness(&fountain, (79.5, 99.0)));
+    let (start, middle, end) = (half_thickness(&fountain, 0.2), half_thickness(&fountain, 40.0), half_thickness(&fountain, 79.8));
     assert!(start < 0.6 * middle && end < 0.5 * middle, "tapered ends: {start} {middle} {end}");
+    assert!(start > 0.3 * middle && end > 0.2 * middle, "but no needles: {start} {middle} {end}");
     assert!(middle > 1.5 && middle < 2.3);
 
     let felt = build(Brush::Felt, width, &line);
-    let (start, middle) = (half_thickness(&felt, (-9.0, 0.3)), half_thickness(&felt, (30.0, 50.0)));
-    assert!((middle - 2.0).abs() < 0.05 && start < 0.9 * middle && start > 0.6 * middle, "soft ends: {start} {middle}");
+    let (start, middle_felt) = (half_thickness(&felt, 0.1), half_thickness(&felt, 40.0));
+    assert!((middle_felt - 2.0).abs() < 0.03, "{middle_felt}");
+    assert!(start < 0.9 * middle_felt && start > 0.6 * middle_felt, "soft ends: {start} {middle_felt}");
 
     let highlighter = build(Brush::Highlighter, width, &line);
     let bounds = Outline::new(highlighter.clone()).bounds;
     assert!((bounds.l + 0.6).abs() < 0.05 && (bounds.r - 80.6).abs() < 0.05, "chisel caps: {bounds:?}");
-    assert!((half_thickness(&highlighter, (-1.0, 81.0)) - 2.0).abs() < 0.01);
+    assert!((half_thickness(&highlighter, 40.0) - 2.0).abs() < 0.03);
+    assert!(half_thickness(&highlighter, 80.4) > 1.7, "flat end");
+    assert!(half_thickness(&Outline::new(build(Brush::Ballpoint, width, &line)).contours, 81.4) < 1.7, "round end");
 
     // Pressure makes the fountain pen expressive, the ballpoint barely reacts.
     let pressed = |pressure: f32| -> Vec<Sample> { line.iter().map(|s| Sample { pressure, ..*s }).collect() };
-    let thickness = |brush, p: f32| half_thickness(&build(brush, width, &pressed(p)), (30.0, 50.0));
-    assert!(thickness(Brush::Fountain, 1.0) / thickness(Brush::Fountain, 0.05) > 3.0);
+    let thickness = |brush, p: f32| half_thickness(&build(brush, width, &pressed(p)), 40.0);
+    let (heavy, light) = (thickness(Brush::Fountain, 1.0), thickness(Brush::Fountain, 0.05));
+    assert!(heavy / light > 3.0, "{heavy} vs {light}");
     let ratio = thickness(Brush::Ballpoint, 1.0) / thickness(Brush::Ballpoint, 0.0);
     assert!(ratio > 1.2 && ratio < 1.45, "{ratio}");
     assert_eq!(thickness(Brush::Highlighter, 1.0), thickness(Brush::Highlighter, 0.0));
@@ -231,7 +260,7 @@ fn brush_characters() {
         flags: crate::model::STROKE_CUT_START | crate::model::STROKE_CUT_END,
         ..stroke_data(1, Brush::Fountain, width, line.clone())
     });
-    assert!(half_thickness(&cut, (-9.0, 0.5)) > 0.9 * middle);
+    assert!(half_thickness(&cut, 0.2) > 0.9 * middle && half_thickness(&cut, 79.8) > 0.9 * middle);
 }
 
 #[test]
@@ -254,7 +283,8 @@ fn outlines_stay_within_conservative_bounds_and_vertex_counts_are_sane() {
         }
         let per_stroke = vertices / strokes.len();
         let per_pt = vertices as f32 / length;
-        assert!(per_stroke < 420 && per_pt < 9.0, "{brush:?}: {per_stroke} vertices per stroke, {per_pt:.1} per pt");
+        println!("{brush:?}: {per_stroke} vertices per stroke, {per_pt:.1} per pt of stroke length");
+        assert!(per_stroke < 300 && per_pt < 9.0, "{brush:?}: {per_stroke} vertices per stroke, {per_pt:.1} per pt");
     }
 }
 

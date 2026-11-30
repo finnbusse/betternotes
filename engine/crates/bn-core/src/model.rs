@@ -56,11 +56,11 @@ impl Brush {
     /// Used for conservative bounds, so the brush models must never exceed it.
     pub fn max_radius_factor(self) -> f32 {
         match self {
-            Brush::Fountain => 2.0,
-            Brush::Ballpoint => 1.3,
-            Brush::Felt => 1.4,
+            Brush::Fountain => 2.1,
+            Brush::Ballpoint => 1.4,
+            Brush::Felt => 1.45,
             Brush::Highlighter => 1.5,
-            Brush::Shape => 1.15,
+            Brush::Shape => 1.25,
         }
     }
 }

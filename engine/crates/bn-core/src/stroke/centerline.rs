@@ -79,9 +79,9 @@ impl Simplifier {
                 let span = self.span + seg_len;
                 let radius = last.r.max(cand.1).max(r);
                 // Sagitta of the skipped arc plus the facet error of the offset curve.
-                let deviation = 0.25 * span * turn + 0.125 * radius * turn * turn;
+                let deviation = 0.125 * span * turn + 0.125 * radius * turn * turn;
                 let radius_step = (cand.1 - last.r).abs().max((r - last.r).abs());
-                if deviation > TOLERANCE || span > (8.0 * radius).max(4.0) || radius_step > 0.06 * last.r + 0.004 {
+                if deviation > TOLERANCE || span > (8.0 * radius).max(4.0) || radius_step > 0.1 * last.r + 0.004 {
                     self.emit(cand, out);
                     self.turn = 0.0;
                     self.span = seg_len;

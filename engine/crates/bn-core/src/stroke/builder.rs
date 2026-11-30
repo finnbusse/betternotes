@@ -18,7 +18,7 @@
 //! per call, which makes the result independent of how samples were batched: replaying the
 //! stored samples of a stroke reproduces its outline bit for bit.
 
-use super::brush::{BrushModel, WidthState};
+use super::brush::{decimation_distance, BrushModel, WidthState};
 use super::centerline::{CenterPoint, Centerline, Control};
 use super::contours::{Contours, Outline};
 use super::outliner::{polyline_contours, CapStyle, Outliner};
@@ -76,7 +76,7 @@ impl StrokeBuilder {
         StrokeBuilder {
             style,
             model,
-            min_dist: (0.15 * style.width).clamp(0.05, 0.6),
+            min_dist: decimation_distance(style.width),
             jitter: (0.08 * style.width).clamp(0.03, 0.25),
             samples: Vec::new(),
             last_raw: None,
@@ -150,12 +150,11 @@ impl StrokeBuilder {
         &self.frozen
     }
 
-    /// Contours of the volatile end of the stroke, optionally extended by predicted samples.
-    /// `frozen() + tail(&[])` is the complete stroke as it would be committed right now.
-    pub fn tail(&self, predicted: &[Sample]) -> Contours {
-        let mut out = Contours::new();
+    /// Centreline points (position, final radius) of the volatile end of the stroke: the points
+    /// not yet frozen plus the provisional run to the pen position and the predicted samples.
+    fn tail_points(&self, predicted: &[Sample]) -> Vec<(Vec2, f32)> {
         let (Some(last_raw), Some(last_control)) = (self.last_raw, self.center.last_control()) else {
-            return out;
+            return Vec::new();
         };
 
         // Controls beyond the accepted samples: the exact pen position, then the prediction.
@@ -177,14 +176,33 @@ impl StrokeBuilder {
         let strength = self.model.taper_strength(total);
         let dot_radius =
             if total < self.style.width * 0.5 { DOT_RADIUS_FACTOR * self.style.width * 0.5 } else { 0.0 };
+        pending
+            .iter()
+            .chain(extra.iter())
+            .map(|point| (point.p, self.tapered_radius(point, total, strength).max(dot_radius)))
+            .collect()
+    }
 
+    /// Contours of the volatile end of the stroke, optionally extended by predicted samples.
+    /// `frozen() + tail(&[])` is the complete stroke as it would be committed right now.
+    pub fn tail(&self, predicted: &[Sample]) -> Contours {
+        let mut out = Contours::new();
         let mut outliner = self.outliner.clone();
-        for point in pending.iter().chain(extra.iter()) {
-            let r = self.tapered_radius(point, total, strength).max(dot_radius);
-            outliner.push(point.p, r, &mut out);
+        for (p, r) in self.tail_points(predicted) {
+            outliner.push(p, r, &mut out);
         }
         outliner.finish(&mut out);
         out
+    }
+
+    /// The complete centreline (position, final radius) of the stroke as drawn so far.
+    #[cfg(test)]
+    pub(crate) fn centerline(&self) -> Vec<(Vec2, f32)> {
+        let total = self.center.stable_len();
+        let mut points: Vec<(Vec2, f32)> =
+            self.center.points[..self.fed].iter().map(|p| (p.p, self.tapered_radius(p, total, 1.0))).collect();
+        points.extend(self.tail_points(&[]));
+        points
     }
 
     /// The samples to store for this stroke: everything accepted plus the final pen position.
