@@ -14,7 +14,6 @@ import de.finnbusse.betternotes.feature.audio.AudioController
 import de.finnbusse.betternotes.feature.audio.DefaultAudioController
 import de.finnbusse.betternotes.feature.editor.render.CanvasPageRasterizer
 import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
-import de.finnbusse.betternotes.feature.flashcards.FlashcardRepository
 import de.finnbusse.betternotes.feature.handwriting.ContentIndexer
 import de.finnbusse.betternotes.feature.handwriting.HandwritingRecognizer
 import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
@@ -53,7 +52,6 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val rasterizer: PageRasterizer by lazy { CanvasPageRasterizer(this) }
     val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer) }
     val audio: AudioController by lazy { DefaultAudioController(this) }
-    val flashcards: FlashcardRepository by lazy { FlashcardRepository(this) }
     val handwriting: HandwritingRecognizer by lazy { HandwritingRecognizer(this) }
     val indexer: ContentIndexer by lazy { ContentIndexer(this) }
 }

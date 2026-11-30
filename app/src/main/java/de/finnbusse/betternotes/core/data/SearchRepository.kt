@@ -24,7 +24,7 @@ data class SearchHit(
 }
 
 /**
- * Full text index over titles, typed text, recognised handwriting, PDF text and flashcards.
+ * Full text index over titles, typed text, recognised handwriting and PDF text.
  * Writers call [setPageText]; the search UI calls [search].
  */
 class SearchRepository(private val db: AppDatabase) {

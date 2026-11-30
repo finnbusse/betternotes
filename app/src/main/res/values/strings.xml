@@ -23,7 +23,6 @@
     <string name="type_notebook">Notebook</string>
     <string name="type_whiteboard">Whiteboard</string>
     <string name="type_pdf">PDF</string>
-    <string name="type_flashcards">Flashcards</string>
 
     <string name="template_blank">Blank</string>
     <string name="template_ruled">Ruled</string>

@@ -1,12 +1,12 @@
 # BetterNotes – Architecture
 
 BetterNotes is a handwriting-first notes app for Android tablets: notebooks, infinite
-whiteboards, PDF annotation, audio-synced notes, flashcards and full text search.
+whiteboards, PDF annotation, audio-synced notes and full text search.
 Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink engine.
 
 ```
 ┌────────────────────────────── app (Kotlin, single Gradle module) ──────────────────────────────┐
-│ feature/library  feature/search  feature/settings  feature/flashcards  feature/audio           │
+│ feature/library  feature/search  feature/settings  feature/audio                               │
 │ feature/editor/chrome  ──EditorController──▶  feature/editor/canvas ──▶ feature/editor/render   │
 │ feature/pdf (PdfRenderer, import, export)      feature/handwriting (ML Kit, search indexing)   │
 │ core/data (Room, DataStore, files)   core/engine (JNI, PageStore)   core/ui (theme, components) │
@@ -57,14 +57,13 @@ Kotlin root: `app/src/main/java/de/finnbusse/betternotes/`.
 | `feature/editor/chrome`, `feature/editor/EditorScreen.kt` | floating toolbar, tool popovers, tabs, page overview, insert/sticker sheets, export dialog | chrome agent |
 | `feature/pdf` + `engine/crates/bn-pdf` | PDF import, background rendering, links, export | pdf agent |
 | `feature/audio` | recording service, playback, audio UI | audio agent |
-| `feature/flashcards` | decks, cards, study mode, SRS | flashcards agent |
 | `feature/handwriting` | ML Kit recognition, content indexer | handwriting agent |
 | `engine/crates/bn-core`, `engine/crates/bn-jni` | ink engine | engine agent |
 
 "Frozen" files are contracts: do not change them unless something is impossible otherwise; if you
 must, keep the change minimal and additive and list it in your final report. Placeholder
 implementations (`CanvasPageRasterizer`, `PdfFeature.kt`, `AudioFeature.kt`, `Handwriting.kt`,
-`FlashcardRepository`, `FlashcardsScreens.kt`, `LibraryShell.kt`, `EditorCanvas.kt`,
+`LibraryShell.kt`, `EditorCanvas.kt`,
 `EditorScreen.kt`) belong to their feature owner, who replaces the body but keeps the public
 names and signatures other features call.
 
@@ -75,16 +74,14 @@ in `strings.xml`. Drawables are prefixed (`ms_` Material Symbols, `sticker_` sti
 ## 3. Data model
 
 Room database `betternotes.db` (`core/data/db/Entities.kt`, `Daos.kt`): folders (nested),
-documents (`NOTEBOOK`, `WHITEBOARD`, `PDF`, `FLASHCARDS`), pages, tags, open tabs, recordings,
-flashcards + review log, FTS4 search index, handwriting index state. Use the repositories
+documents (`NOTEBOOK`, `WHITEBOARD`, `PDF`), pages, tags, open tabs, recordings,
+FTS4 search index, handwriting index state. Use the repositories
 (`AppContainer.library`, `.pages`, `.search`, `.settings`) instead of DAOs where one exists;
-feature-specific persistence (recordings, flashcards) uses its DAO directly.
+feature-specific persistence (recordings) uses its DAO directly.
 
 - A **page** row holds geometry and paper (size in pt, template, colour, optional PDF background).
   Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
-- A **flashcard deck** is a document of type `FLASHCARDS`; each card owns two pages (front, back)
-  of that document, so cards can hold handwriting, text and images.
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
 - Files: see `core/data/DocumentFiles.kt`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
@@ -131,20 +128,19 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   button/eraser end; hold-to-shape; two-finger tap = undo, three-finger tap = redo.
 - Audio replay: the chrome forwards `AudioController.state` to `EditorController.setReplay`; the
   canvas dims later ink via `NativeEngine.replaySet` and emits `EditorEvent.ReplaySeek` on taps.
-- `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails, flashcard study and
+- `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails and
   export using the same code paths as the canvas.
 
 ## 6. Cross-feature contracts
 
 | Contract | File | Implemented by | Used by |
 | --- | --- | --- | --- |
-| `NativeEngine` | `core/engine/NativeEngine.kt` | engine | canvas, flashcards, handwriting |
+| `NativeEngine` | `core/engine/NativeEngine.kt` | engine | canvas, handwriting |
 | `NativePdf` | `core/engine/NativePdf.kt` | pdf (Rust) | pdf (Kotlin) |
 | `EditorController`, `EditorCanvas` | `feature/editor/…` | canvas | chrome |
-| `PageRasterizer` | `feature/editor/render/PageRasterizer.kt` | canvas | thumbnails, flashcards, pdf export |
+| `PageRasterizer` | `feature/editor/render/PageRasterizer.kt` | canvas | thumbnails, pdf export |
 | `PdfPageSource`, `PdfImporter`, `DocumentExporter` | `feature/pdf/PdfContracts.kt` | pdf | canvas, library, chrome |
 | `AudioController`, `AudioBar`, `RecordingsSheet` | `feature/audio/…` | audio | chrome |
-| `FlashcardRepository.addCardFromClipboard`, `AddToDeckSheet`, `FlashcardsHomeScreen`, `DeckScreen`, `StudyScreen` | `feature/flashcards/…` | flashcards | chrome, library, nav |
 | `HandwritingRecognizer`, `ContentIndexer` | `feature/handwriting/Handwriting.kt` | handwriting | chrome, library (settings/search) |
 | `LibraryShell` | `feature/library/LibraryShell.kt` | library | nav |
 

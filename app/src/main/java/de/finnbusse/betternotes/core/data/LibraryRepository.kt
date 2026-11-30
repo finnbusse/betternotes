@@ -106,8 +106,8 @@ class LibraryRepository(
     suspend fun getDocument(id: String): DocumentEntity? = documents.get(id)
 
     /**
-     * Creates a document with its first page. Whiteboards get one infinite page; flashcard decks
-     * start without pages (cards add their own).
+     * Creates a document with its first page. Whiteboards get one infinite page; PDF documents
+     * start without pages (the importer adds one per PDF page).
      */
     suspend fun createDocument(
         type: DocumentType,

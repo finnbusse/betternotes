@@ -1,112 +1,142 @@
-# BetterNotes – Design language
+# BetterNotes – Design language: "Ink & paper"
 
-Calm, minimal, content first – built from real Material 3 Expressive components, the way
-Google's newest first-party apps are. The paper is the hero; everything else floats, is rounded
-and gets out of the way. One accent colour, lots of quiet surface, motion with spring physics.
+Black ink on warm paper. The interface is nearly monochrome, built from real Material 3
+Expressive components, and gets out of the way of the page. Colour is an event, not a texture.
+
+**The reference is `DesignSpecimenTest`** (`app/src/test/.../DesignSpecimenTest.kt`): run
+`scripts/gw :app:testDebugUnitTest --tests '*DesignSpecimenTest*'` and open
+`app/build/outputs/roborazzi/design_specimen_{light,dark,accent}.png` (snapshots are checked in
+under `docs/design/`). Every screen must look like it belongs next to that image. If your screenshot looks more colourful, heavier or busier than
+the specimen, it is wrong.
 
 ## Principles
 
-1. **Quiet by default.** Neutral surfaces, one primary action per screen, no decoration without
-   a job. If an element can be removed without losing meaning, remove it.
+1. **Quiet by default.** Neutral surfaces, one primary action per screen, no decoration without a
+   job. If an element can be removed without losing meaning, remove it.
 2. **Content is the interface.** Pages, thumbnails and handwriting carry the screen. Chrome is
-   small, floating and translucent to attention (it fades while the pen is down).
-3. **Soft geometry.** Large radii, pills and circles. No hairline dividers, no outlined cards;
-   separate with space and tone.
-4. **Expressive where it helps.** Shape morphing on press, springy toolbars, emphasized type for
-   the one thing that matters on a screen. Never bouncy for its own sake.
-5. **Tablet first, adaptive always.** Designed for 11–13" landscape, correct in portrait, split
-   screen (half and one-third width) and on a phone.
+   small, floating and steps back while the pen is down.
+3. **Soft geometry.** Large radii, pills and circles. No dividers, no outlined cards; separate
+   with space and tone.
+4. **Expressive where it helps.** Shape morph on press, springy toolbars, one serif line.
+   Never bouncy or colourful for its own sake.
+5. **Tablet first, adaptive always.** 11–13" landscape first; correct in portrait, split screen
+   (half / one-third width) and on a phone.
 
-## Colour
+## Colour – hard rules
 
-- Theme: `BetterNotesTheme` (dynamic wallpaper colour on Android 12+, otherwise a brand scheme
-  with warm-gray surfaces and a clay accent). Only use `MaterialTheme.colorScheme` roles and
-  `BnTheme`/`BnPalette`; never hard-code UI colours (ink/paper colours are data, not UI).
-- **Backdrop** `BnTheme.backdrop` (= `surfaceContainer`) fills the window. **Panes** (`BnPane`,
-  radius 28dp, `BnTheme.pane`) sit on it and carry content. Cards inside a pane use
-  `surfaceContainerLow`/`surfaceContainer`, radius 20dp, no border, no shadow.
-- Floating chrome (toolbars, pills, popovers) uses `surfaceContainerHigh`/`surfaceBright`
-  with a soft shadow (≈ level 2–3) so it reads above paper of any colour, in light and dark.
-- Colour is scarce: `primary` for the single key action (FAB, main button) and active tool,
-  `secondaryContainer` for selected states, `tertiary` for tiny accents (badges, due counts),
-  `error` only for destructive confirmation. User-chosen colours (folders, tags, covers) come
-  from `BnPalette.tone(index)` (accent / container / onContainer).
+The theme (`BetterNotesTheme`) provides paper-neutral surfaces that never take a hue, plus one
+accent ("ink"): black by default, a deep tone of the wallpaper hue with dynamic colour, or a
+user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
+
+| Token | Use |
+| --- | --- |
+| `BnTheme.backdrop` | the window; also behind pages in the editor |
+| `BnTheme.pane` (`BnPane`, radius 28dp) | large content areas on the backdrop |
+| `BnTheme.card` / `BnTheme.cardSelected` | cards, rows, chips inside a pane; selected = neutral darker tone |
+| `BnTheme.floating` (`BnFloatingSurface`) | toolbars, pills, popovers hovering above content |
+
+- **`primary` (the ink colour) is reserved** for: the single main action of a screen (filled
+  `Button`, FAB), the active tool / selected chip / selected toggle, switches and sliders.
+  Nothing else.
+- **Never** use `primaryContainer`, `secondaryContainer` or `tertiaryContainer` as the background
+  of rows, cards, sheets or large areas. Selection is neutral (`cardSelected` + filled icon +
+  emphasized label). No tinted icon circles, no pastel fills.
+- Secondary actions are `FilledTonalButton`/tonal icon buttons (neutral), tertiary actions text
+  buttons. At most one filled button per view.
+- `tertiary` is the only "colourful" role: tiny accents such as a recording dot, a badge, an
+  unsaved marker. `error` only for destructive confirmation.
+- User-chosen colours (folders, tags, covers) come from `BnPalette.tone(index)`; show them as
+  small marks (a 10dp dot, a 4dp spine, the folder icon tint) – not as big coloured cards.
+- Ink and paper colours inside documents are data, not UI. Colour swatches always carry a 1dp
+  ring (`outlineVariant`) so dark inks read on dark chrome and light inks on light chrome.
+- Never hard-code a UI colour. Check light **and** dark.
 
 ## Typography
 
-- UI: Google Sans Flex through `MaterialTheme.typography` (baseline + `…Emphasized` styles).
-  Screen titles `headlineSmallEmphasized`/`headlineMediumEmphasized`, card titles `titleMedium`,
-  supporting text `bodyMedium` in `onSurfaceVariant`, buttons `labelLarge`.
-- Editorial serif (Newsreader) via `BnTheme.type`: `heroSerif` for the greeting on Start and big
-  empty states, `headlineSerif` for dialog/empty-state headlines, `titleSerif` for document
-  titles on covers. Use it sparingly – at most one serif line per view.
-- Numbers that matter (counts, page numbers, timers, study stats): `BnTheme.type.numeral`
-  (rounded cut) – tabular feel, friendly.
-- Sentence case everywhere. German copy addresses the user with "du", short and concrete.
+- UI: Google Sans Flex via `MaterialTheme.typography`. Emphasis is **semibold (600), never
+  bold**. Screen titles `headlineSmallEmphasized`; section titles `titleMediumEmphasized`
+  (`BnSectionHeader`); card titles `titleSmallEmphasized`; supporting text `bodySmall`/`bodyMedium`
+  in `onSurfaceVariant`; buttons/chips/nav `labelLarge`.
+- The serif (Newsreader, `BnTheme.type`) appears **at most once per view**: `heroSerif` for the
+  greeting and big empty states, `headlineSerif` for sheet/dialog headlines, `titleSerif` for the
+  wordmark and document titles on covers.
+- Numbers that matter (page counter, timers, zoom): `BnTheme.type.numeral`.
+- At most three text styles per card. Sentence case. German addresses the user with "du".
 
-## Components (use the real Material 3 Expressive ones)
+## Icons
 
-Material 3 **1.5.0** ships them – check the exact signatures in the library sources:
-`HorizontalFloatingToolbar` / `VerticalFloatingToolbar`, `ButtonGroup` with `ToggleButton`s
-(connected, morphing), `SplitButtonLayout`, `FloatingActionButtonMenu`, `WideNavigationRail`
-(+ modal variant) and `ShortNavigationBar`, `LoadingIndicator` / `ContainedLoadingIndicator`,
-`LinearWavyProgressIndicator` / `CircularWavyProgressIndicator`, `MaterialShapes` + `Morph`,
-`IconButton`/`FilledIconButton`/`FilledTonalIconButton` with `shapes = IconButtonDefaults.shapes()`
-and the size defaults, `Button(shapes = ButtonDefaults.shapes())`, flexible top app bars,
-`SearchBar`/`AppBarWithSearch`, `ModalBottomSheet`, `TooltipBox`, segmented `ListItem` styles,
-carousels, `VerticalDragHandle`.
+Material Symbols Rounded, **weight 300**, through `BnIcon` / `BnIconButton`
+(`scripts/icon <name>` adds `ms_<name>` and `ms_<name>_fill`). Outline by default; the `_fill`
+variant only for the selected/active state. 22dp in 44dp targets, 18dp inside buttons and chips.
+`onSurfaceVariant` for idle, `onSurface` for active/important.
+
+## The kit (use it; do not re-invent)
+
+`core/ui/components`: `BnPane`, `BnFloatingSurface`, `BnIconButton` (tooltip + content
+description + press morph built in), `BnChip`, `BnSectionHeader`, `BnListGroup` + `BnListRow`
+(segmented rows, 2dp gaps, 20dp outer radius), `EmptyState`, `BnIcon`; `core/ui`:
+`PageThumbnail`, `DocumentThumbnail`.
+
+Beyond the kit use the real Material 3 Expressive components (1.5.0): `HorizontalFloatingToolbar`
+/ `VerticalFloatingToolbar`, `ButtonGroup` + `ToggleButton`, `SplitButtonLayout`,
+`FloatingActionButtonMenu`, `WideNavigationRail` / `ShortNavigationBar`, `LoadingIndicator`,
+wavy progress indicators, `MaterialShapes`, `Button(shapes = ButtonDefaults.shapes())`,
+`ModalBottomSheet`, `TooltipBox`, `SearchBar`. Style them to the rules above (neutral
+containers, ink for the active state) – their defaults are more colourful than our look.
 
 Rules:
-- Icon-only buttons always have a `TooltipBox` (plain tooltip) and a content description.
-- Touch targets ≥ 48dp; pills 40–56dp high; toolbar icons 24dp, dense pills 20dp.
-- Prefer bottom sheets and anchored popovers over full dialogs; dialogs only for confirmation
-  and short text input. Sheets and menus get the expressive large radius (28dp+).
-- Lists: no dividers; group with tonal containers (segmented style: 4dp gaps, outer radius 20dp).
+- Every icon-only control has a tooltip and content description (`BnIconButton` does it).
+- Touch targets ≥ 44dp (48dp on phones); pills 44–56dp high.
+- Prefer bottom sheets and anchored popovers over dialogs; dialogs only for confirmation and
+  short text input. Sheets, menus and popovers: radius 28dp, `BnTheme.floating`/`pane` fill.
+- Lists never have dividers; group with `BnListGroup`.
+- Cards: `BnTheme.card`, radius 20dp, 10–12dp inner padding, no border, no shadow. Thumbnails
+  inside: radius 12dp, the page's own paper colour, 1dp soft shadow.
+- Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow).
 - Empty states: `EmptyState` (icon, serif headline, one sentence, one action).
-- Loading: skeleton-free; show `LoadingIndicator` only after ~300ms, progress of long tasks with
-  a wavy indicator and a plain-language label.
-- Icons: Material Symbols Rounded through `BnIcon(R.drawable.ms_…)`; outline by default, the
-  `_fill` variant for the selected/active state.
+- Loading: nothing for the first 300ms, then `LoadingIndicator`; long tasks get a wavy progress
+  indicator with a plain-language label.
 
 ## Motion
 
-- Use `MaterialTheme.motionScheme` everywhere: `…SpatialSpec()` (springs with a little overshoot)
-  for position/size/shape, `…EffectsSpec()` for alpha and colour. No linear tweens, no fixed
-  300ms fades.
-- Pressed states morph shape (round ↔ squircle) – it comes for free with the `shapes` parameters.
-- Things that appear grow from where they were triggered (popover from its button, selection
-  bar from the selection); things that move stay continuous (`animateItem`, `animateContentSize`,
-  shared bounds for document card → editor where feasible).
-- Draggable chrome follows the finger 1:1 and settles with a spring; snap targets give a light
-  haptic tick (`LocalHapticFeedback`).
-- While a stroke is in progress nothing moves or fades in the user's line of sight.
+- `MaterialTheme.motionScheme` everywhere: `…SpatialSpec()` (springs) for position/size/shape,
+  `…EffectsSpec()` for alpha/colour. No linear tweens, no fixed-duration fades.
+- Pressed states morph shape (comes with the `shapes` parameters).
+- Things appear from where they were triggered (popover grows out of its button); things that
+  move stay continuous (`animateItem`, `animateContentSize`, shared bounds for card → editor
+  where feasible).
+- Draggable chrome follows the finger 1:1 and settles with a spring; snap targets tick
+  (`LocalHapticFeedback`).
+- While a stroke is in progress nothing moves or fades in the writer's line of sight.
 
 ## Layout
 
-- Edge to edge; respect `WindowInsets.safeDrawing` (status bar, cutout, gesture areas, IME).
-- Window width classes: compact < 600dp → bottom navigation bar, single pane, full-width sheets;
-  medium 600–839dp → collapsed rail; expanded ≥ 840dp → rail (expandable) + pane(s).
-- Gutter between window edge and panes 16dp (8dp compact); content padding inside panes 24dp
-  (16dp compact); grid gaps 12–16dp. Grids are adaptive (`GridCells.Adaptive`), never fixed counts.
-- Max readable width for text-only content 720dp, centred.
+- Edge to edge; respect `WindowInsets.safeDrawing` (bars, cutout, gestures, IME).
+- Width classes: compact < 600dp → bottom bar, single pane; medium 600–839dp → collapsed rail;
+  expanded ≥ 840dp → navigation column directly on the backdrop + pane (as in the specimen).
+- Window gutter 16dp (8dp compact); pane content padding 32dp horizontal / 28dp top (16dp
+  compact); gaps between cards 12dp, between sections 20–24dp. Everything on a 4dp grid.
+- Grids are adaptive (`GridCells.Adaptive`), never fixed counts. Text-only content ≤ 720dp wide.
+- Whitespace is a feature: when in doubt, remove an element rather than shrink the gaps.
 
 ## Editor specifics
 
-- The page floats on the backdrop with a subtle shadow; nothing overlaps it permanently except
-  small floating pills at the edges.
-- One **floating toolbar** (pill) holds the tools; it is draggable and docks to bottom, top,
-  left or right (vertical on the sides), remembers its place and can collapse to a single
-  button. Tapping the active tool opens its options in a popover that grows out of the toolbar.
-- Top-left pill: back + title + tabs. Top-right pill: undo/redo and the overflow. Bottom corner:
-  page indicator / zoom. Each is its own small floating surface – no full-width app bar.
+- The page floats on the backdrop with a soft shadow; nothing overlaps it permanently except
+  small floating pills at the edges (see the specimen's toolbar).
+- One floating tool pill: tools as `BnIconButton`s, the active one filled with ink; a hairline
+  separator, then colour swatches (selected swatch gets a ring) and width dots. Draggable,
+  docks to bottom/top (horizontal) or the sides (vertical), collapsible.
+- Top-left pill: back + title + tabs. Top-right pill: undo/redo + overflow. Bottom corner pill:
+  page indicator / zoom. Separate small `BnFloatingSurface`s – never a full-width app bar.
 - Selection shows a contextual pill right above/below the selection bounds.
-- Focus: when the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
+- When the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
 
-## Review checklist (do this on your screenshots before you call a screen done)
+## Review checklist (run it on your screenshots before calling a screen done)
 
-- Is there exactly one obvious primary action? Is anything decorative but useless?
-- Do paddings follow the 4/8dp grid and line up across cards? Any cramped or orphaned element?
-- Is text hierarchy clear with at most three text styles per card?
-- Light **and** dark both intentional? Contrast OK on user colours?
-- Does it still work at 640dp and 412dp width, and with German strings (longer words)?
-- Would this look at home next to Google's own Material 3 Expressive apps?
+- Put your screenshot next to the specimen. Same calm? Same weights? Same amount of colour
+  (almost none)?
+- Exactly one filled/ink element that marks the main action or active state?
+- Any coloured container, tinted icon circle, divider, outline or bold text? Remove it.
+- Paddings on the 4dp grid and aligned across cards? Anything cramped or orphaned?
+- Light **and** dark intentional? User colours still subtle?
+- Works at 640dp and 412dp width and with long German words?

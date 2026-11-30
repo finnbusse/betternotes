@@ -3,7 +3,7 @@ package de.finnbusse.betternotes.core.model
 import kotlinx.serialization.Serializable
 
 /** Kind of a library entry. A PDF behaves like a notebook whose pages have PDF backgrounds. */
-enum class DocumentType { NOTEBOOK, WHITEBOARD, PDF, FLASHCARDS }
+enum class DocumentType { NOTEBOOK, WHITEBOARD, PDF }
 
 /** How the pages of a paged document are laid out in the editor. */
 enum class ScrollMode { VERTICAL, HORIZONTAL }
@@ -154,15 +154,18 @@ data class ToolState(
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** Seed colours for the app theme when dynamic colour is off or unavailable. */
+/**
+ * Accent of the app theme when wallpaper colours are off or unavailable. [INK] is the monochrome
+ * signature look (black ink on paper); the others tint the primary action with a deep tone of [seed].
+ */
 @Serializable
 enum class AccentColor(val seed: Long) {
+    INK(0xFF1C1B19),
     CLAY(0xFFC2613F),
     INDIGO(0xFF4A5BD4),
     FOREST(0xFF2F7D5B),
     PLUM(0xFF8B4A9E),
     OCEAN(0xFF1B7A99),
-    GRAPHITE(0xFF5E6470),
 }
 
 @Serializable
@@ -181,7 +184,7 @@ enum class LibraryLayout { GRID, LIST }
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
-    val accent: AccentColor = AccentColor.CLAY,
+    val accent: AccentColor = AccentColor.INK,
     /** When false only the stylus draws and fingers pan/zoom. Enabled automatically until a stylus is seen. */
     val fingerDrawing: Boolean = false,
     /** Set once any stylus event was received; until then fingers always draw. */
