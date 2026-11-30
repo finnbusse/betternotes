@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.EraserMode
@@ -53,6 +55,7 @@ import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import java.util.Locale
 
 /** The tools of the floating toolbar in display order. */
 internal val ToolbarTools = listOf(Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.LASSO, Tool.SHAPE, Tool.TEXT, Tool.LASER)
@@ -246,8 +249,8 @@ internal fun ToolPill(
 
 private val GripLength = 20.dp
 private val HairlineLength = 13.dp
-private val PaddingHorizontalGap = androidx.compose.foundation.layout.PaddingValues(horizontal = 1.dp)
-private val PaddingVerticalGap = androidx.compose.foundation.layout.PaddingValues(vertical = 1.dp)
+private val PaddingHorizontalGap = PaddingValues(horizontal = 1.dp)
+private val PaddingVerticalGap = PaddingValues(vertical = 1.dp)
 
 @Suppress("FunctionName")
 private fun StripItemLength(vertical: Boolean): Dp = if (vertical) 44.dp else 40.dp
@@ -264,7 +267,7 @@ private fun Axis(vertical: Boolean, modifier: Modifier = Modifier, content: @Com
 /** Shows or hides a toolbar item along the toolbar's axis with the expressive spatial spring. */
 @Composable
 private fun Collapsible(visible: Boolean, vertical: Boolean, content: @Composable () -> Unit) {
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntSize>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val enter: EnterTransition = fadeIn(effects) + if (vertical) expandVertically(spatial) else expandHorizontally(spatial)
     val exit: ExitTransition = fadeOut(effects) + if (vertical) shrinkVertically(spatial) else shrinkHorizontally(spatial)
@@ -458,16 +461,17 @@ private fun StripItemView(item: StripItem, vertical: Boolean) {
             },
             modifier = Modifier.size(width, height),
         )
-        is StripItem.Toggle -> BnIconButton(
+        is StripItem.Toggle -> QuietToggleButton(
             icon = item.icon,
             label = stringResource(item.label),
+            selected = item.selected,
             onClick = {
                 haptics.tick()
                 item.onClick()
             },
-            selected = item.selected,
             selectedIcon = item.selectedIcon,
-            size = if (vertical) 44.dp else 40.dp,
+            width = width,
+            height = height,
         )
     }
 }
@@ -482,7 +486,7 @@ internal fun WidthDot(
 ) {
     val description = stringResource(R.string.editor_width_value, formatWidth(widthPt))
     val dotColor = MaterialTheme.colorScheme.onSurface
-    val discColor = MaterialTheme.colorScheme.outlineVariant
+    val discColor = ChromeDefaults.wellSelectedColor
     Box(
         modifier
             .semantics { contentDescription = description }
@@ -495,11 +499,11 @@ internal fun WidthDot(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(32.dp)) {
-            if (selected) drawCircle(discColor.copy(alpha = 0.6f))
+            if (selected) drawCircle(discColor)
             drawWidthDot(widthPt, dotColor)
         }
     }
 }
 
 /** "1,2" / "1.2" – one decimal in the user's locale. */
-internal fun formatWidth(widthPt: Float): String = String.format(java.util.Locale.getDefault(), "%.1f", widthPt)
+internal fun formatWidth(widthPt: Float): String = String.format(Locale.getDefault(), "%.1f", widthPt)

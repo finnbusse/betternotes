@@ -50,7 +50,6 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
-import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /**
  * Content of the popover that grows out of the active tool: everything that can be set for
@@ -354,7 +353,7 @@ private fun ShapeOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (selected) BnTheme.cardSelected else BnTheme.card)
+                            .background(if (selected) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor)
                             .clickable(role = Role.RadioButton) {
                                 haptics.tick()
                                 onUpdate { it.copy(shapeKind = kind) }

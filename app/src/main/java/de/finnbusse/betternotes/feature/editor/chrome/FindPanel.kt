@@ -194,7 +194,7 @@ private fun HitRow(hit: SearchHit, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(BnTheme.card)
+            .background(ChromeDefaults.wellColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,

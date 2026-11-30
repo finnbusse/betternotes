@@ -46,8 +46,7 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
-import de.finnbusse.betternotes.core.ui.components.BnListRow
-import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import kotlinx.coroutines.launch
 import java.io.File
@@ -107,7 +106,7 @@ private fun InsertTile(@DrawableRes icon: Int, label: String, onClick: () -> Uni
         Modifier
             .size(width = 84.dp, height = 76.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(BnTheme.card)
+            .background(ChromeDefaults.wellColor)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -137,10 +136,10 @@ internal fun CanvasContextMenu(
 ) {
     PopoverMenu(width = 232.dp) {
         BnListGroup {
-            if (canPaste) BnListRow(stringResource(R.string.editor_paste), icon = R.drawable.ms_content_paste, onClick = onPaste)
-            BnListRow(stringResource(R.string.editor_insert_text), icon = R.drawable.ms_text_fields, onClick = onText)
-            BnListRow(stringResource(R.string.editor_insert_sticky), icon = R.drawable.ms_sticky_note_2, onClick = onSticky)
-            BnListRow(stringResource(R.string.editor_insert_photo), icon = R.drawable.ms_image, onClick = onImage)
+            if (canPaste) MenuRow(stringResource(R.string.editor_paste), icon = R.drawable.ms_content_paste, onClick = onPaste)
+            MenuRow(stringResource(R.string.editor_insert_text), icon = R.drawable.ms_text_fields, onClick = onText)
+            MenuRow(stringResource(R.string.editor_insert_sticky), icon = R.drawable.ms_sticky_note_2, onClick = onSticky)
+            MenuRow(stringResource(R.string.editor_insert_photo), icon = R.drawable.ms_image, onClick = onImage)
         }
     }
 }
@@ -182,9 +181,9 @@ internal fun rememberInsertLaunchers(
     var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
     val noCamera = stringResource(R.string.editor_insert_camera_missing)
     val failures = mapOf(
-        de.finnbusse.betternotes.feature.pdf.ImportFailure.PASSWORD_PROTECTED to stringResource(R.string.editor_pdf_failed_password),
-        de.finnbusse.betternotes.feature.pdf.ImportFailure.UNREADABLE to stringResource(R.string.editor_pdf_failed_unreadable),
-        de.finnbusse.betternotes.feature.pdf.ImportFailure.IO to stringResource(R.string.editor_pdf_failed_io),
+        ImportFailure.PASSWORD_PROTECTED to importFailureMessage(ImportFailure.PASSWORD_PROTECTED),
+        ImportFailure.UNREADABLE to importFailureMessage(ImportFailure.UNREADABLE),
+        ImportFailure.IO to importFailureMessage(ImportFailure.IO),
     )
 
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->

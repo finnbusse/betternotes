@@ -99,6 +99,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.FocusRestoreHandle
 import de.finnbusse.betternotes.feature.editor.chrome.HandwritingModelDialog
 import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
 import de.finnbusse.betternotes.feature.editor.chrome.InsertMenu
+import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
 import de.finnbusse.betternotes.feature.editor.chrome.NoticePill
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowActions
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
@@ -135,7 +136,6 @@ import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
-import de.finnbusse.betternotes.core.ui.components.BnListRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -646,6 +646,7 @@ internal fun EditorScaffold(
                     side = side,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                     avoid = if (fromDock) chrome.dockBounds else anchorRect,
+                    topMargin = if (side == PopoverSide.START || side == PopoverSide.END) topChrome else ChromeDefaults.Margin,
                     onBounds = { chrome.popoverBounds = it },
                 ) {
                     when (shown) {
@@ -771,7 +772,7 @@ internal fun EditorScaffold(
                         )
                         is ChromePopover.TabMenu -> PopoverMenu(width = 240.dp) {
                             BnListGroup {
-                                BnListRow(
+                                MenuRow(
                                     stringResource(R.string.editor_tab_close),
                                     icon = R.drawable.ms_close,
                                     onClick = {
@@ -779,7 +780,7 @@ internal fun EditorScaffold(
                                         closeTab(shown.docId)
                                     },
                                 )
-                                BnListRow(
+                                MenuRow(
                                     stringResource(R.string.editor_menu_new_window),
                                     icon = R.drawable.ms_new_window,
                                     onClick = {

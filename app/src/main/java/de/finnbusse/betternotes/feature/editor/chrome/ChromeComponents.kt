@@ -1,6 +1,9 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -15,12 +18,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -29,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -36,8 +48,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -60,6 +75,19 @@ internal object ChromeDefaults {
 
     val PopoverShape = RoundedCornerShape(28.dp)
     val CardShape = RoundedCornerShape(20.dp)
+
+    /**
+     * Neutral fill of controls inside floating chrome and sheets. In dark mode `BnTheme.card`
+     * equals the floating surface, so a slightly raised tone is used there.
+     */
+    val wellColor: Color
+        @Composable @ReadOnlyComposable get() =
+            if (BnTheme.isDark) MaterialTheme.colorScheme.surfaceContainerHighest else BnTheme.card
+
+    /** Selected state of a well: a neutral darker (dark mode: lighter) tone, never tinted. */
+    val wellSelectedColor: Color
+        @Composable @ReadOnlyComposable get() =
+            if (BnTheme.isDark) MaterialTheme.colorScheme.outlineVariant else BnTheme.cardSelected
 }
 
 /** The one separator the design allows: a hairline between groups inside the tool pill. */
@@ -70,6 +98,93 @@ internal fun Hairline(vertical: Boolean = false) {
         Box(Modifier.padding(vertical = 6.dp).size(width = 24.dp, height = 1.dp).background(color))
     } else {
         Box(Modifier.padding(horizontal = 6.dp).size(width = 1.dp, height = 24.dp).background(color))
+    }
+}
+
+/**
+ * Icon toggle with a neutral selected state (filled icon on a quiet disc). Used where the ink
+ * colour is already taken by a more important element of the same surface, e.g. mode switches
+ * next to the active tool.
+ */
+@Composable
+internal fun QuietToggleButton(
+    @DrawableRes icon: Int,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    @DrawableRes selectedIcon: Int = icon,
+    width: Dp = 44.dp,
+    height: Dp = 44.dp,
+) {
+    val disc by animateColorAsState(
+        if (selected) ChromeDefaults.wellSelectedColor else Color.Transparent,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "quietToggle",
+    )
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        Box(
+            modifier
+                .size(width, height)
+                .clip(CircleShape)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(36.dp).background(disc, CircleShape))
+            BnIcon(if (selected) selectedIcon else icon, label, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+/**
+ * Row of a menu inside a popover (group them with `BnListGroup`): the look of `BnListRow`, with
+ * tones that stay visible on the floating surface in dark mode.
+ */
+@Composable
+internal fun MenuRow(
+    headline: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    @DrawableRes icon: Int? = null,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            BnIcon(icon, null, Modifier.size(22.dp), if (selected) scheme.onSurface else scheme.onSurfaceVariant)
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                headline,
+                style = if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (supporting != null) {
+                Text(supporting, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
+        }
     }
 }
 

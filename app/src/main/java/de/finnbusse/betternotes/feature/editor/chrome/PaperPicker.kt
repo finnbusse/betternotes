@@ -49,6 +49,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -66,7 +67,7 @@ internal fun spacingPresets(template: PaperTemplate): List<Float> = when (templa
 /** "9" or "1,6" – a spacing in pt as millimetres without trailing zeros. */
 internal fun spacingMillimetres(spacingPt: Float): String {
     val mm = (spacingPt / PtPerMm * 10f).roundToInt() / 10f
-    return if (mm == mm.toInt().toFloat()) mm.toInt().toString() else String.format(java.util.Locale.getDefault(), "%.1f", mm)
+    return if (mm == mm.toInt().toFloat()) mm.toInt().toString() else String.format(Locale.getDefault(), "%.1f", mm)
 }
 
 /** The page format matching [spec] in either orientation, or null for custom sizes. */

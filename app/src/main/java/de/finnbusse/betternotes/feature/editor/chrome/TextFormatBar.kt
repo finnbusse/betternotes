@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -47,7 +48,6 @@ import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
-import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
@@ -170,22 +170,25 @@ private fun MenuButton(
             // The current text colour as a small bar under the glyph.
             Canvas(Modifier.padding(bottom = 7.dp).size(width = 18.dp, height = 4.dp)) {
                 drawRoundRect(Color(underline), cornerRadius = CornerRadius(size.height / 2f))
-                drawRoundRect(ring, Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                drawRoundRect(ring, Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2f), style = Stroke(1.dp.toPx()))
             }
         }
     }
 }
 
-/** Bold / italic / underline / strike-through as one connected, multi-select button group. */
+/**
+ * Bold / italic / underline / strike-through as one connected, multi-select button group. The
+ * active styles are shown neutrally; the ink colour is left to "done".
+ */
 @Composable
 private fun StyleToggles(info: TextEditInfo, onFormat: (TextFormat) -> Unit) {
     val haptics = rememberChromeHaptics()
     val scheme = MaterialTheme.colorScheme
     val colors = ToggleButtonDefaults.colors(
-        containerColor = BnTheme.card,
-        contentColor = scheme.onSurface,
-        checkedContainerColor = scheme.primary,
-        checkedContentColor = scheme.onPrimary,
+        containerColor = ChromeDefaults.wellColor,
+        contentColor = scheme.onSurfaceVariant,
+        checkedContainerColor = ChromeDefaults.wellSelectedColor,
+        checkedContentColor = scheme.onSurface,
     )
     val bold = stringResource(R.string.editor_text_bold)
     val italic = stringResource(R.string.editor_text_italic)
@@ -289,7 +292,7 @@ internal fun TextMenu(
                     Triple(2, R.string.editor_text_list_numbers, R.drawable.ms_format_list_numbered),
                     Triple(3, R.string.editor_text_list_checks, R.drawable.ms_checklist),
                 ).forEach { (value, label, icon) ->
-                    BnListRow(
+                    MenuRow(
                         stringResource(label),
                         icon = icon,
                         selected = info.list == value || (value == 3 && info.list == 4),
@@ -309,7 +312,7 @@ internal fun TextMenu(
                     TextFont.MONO to R.string.editor_text_font_mono,
                     TextFont.HAND to R.string.editor_text_font_hand,
                 ).forEach { (font, label) ->
-                    BnListRow(
+                    MenuRow(
                         stringResource(label),
                         selected = info.font == font,
                         onClick = {
@@ -346,7 +349,7 @@ private fun SwatchMenu(
             }
         }
         if (noneLabel != null) {
-            BnListGroup { BnListRow(noneLabel, icon = R.drawable.ms_cancel, onClick = onNone) }
+            BnListGroup { MenuRow(noneLabel, icon = R.drawable.ms_cancel, onClick = onNone) }
         }
     }
 }

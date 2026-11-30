@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -246,7 +247,7 @@ internal fun StickerSheetContent(onInsert: (assetOrPath: String) -> Unit, modifi
 }
 
 @Composable
-private fun StickerGrid(content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
+private fun StickerGrid(content: LazyGridScope.() -> Unit) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(84.dp),
         modifier = Modifier.fillMaxWidth(),

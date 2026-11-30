@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -48,7 +49,12 @@ internal fun StrokePreview(
     modifier: Modifier = Modifier,
     paperColor: Int = PaperColors.WHITE,
 ) {
-    Box(modifier.clip(ChromeDefaults.CardShape).background(Color(paperColor))) {
+    Box(
+        modifier
+            .shadow(1.dp, ChromeDefaults.CardShape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+            .clip(ChromeDefaults.CardShape)
+            .background(Color(paperColor)),
+    ) {
         Canvas(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
             val path = squigglePath(size)
             val widthPx = (widthPt * PreviewScale * density).coerceAtLeast(1f)
@@ -124,6 +130,7 @@ private const val NibAngle = (-Math.PI / 4).toFloat()
 
 /** A filled dot whose diameter stands for a stroke width in pt (used for width presets). */
 internal fun DrawScope.drawWidthDot(widthPt: Float, color: Color, centre: Offset = this.center) {
-    val diameter = (widthPt * PreviewScale * density).coerceIn(3.dp.toPx(), 20.dp.toPx())
+    // Exaggerated on purpose: real hairlines would be indistinguishable as dots.
+    val diameter = (4f + widthPt * 3f).coerceIn(5f, 18f).dp.toPx()
     drawCircle(color, diameter / 2f, centre)
 }

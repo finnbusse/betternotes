@@ -37,10 +37,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -220,7 +223,7 @@ internal fun PageOverviewContent(
                             selected = selection != null,
                             onClick = { selection = if (selection == null) emptySet() else null },
                         )
-                        AddPageButton(
+                        if (selection == null) AddPageButton(
                             onAddBlank = {
                                 scope.launch {
                                     val page = actions.add(pages.size)
@@ -389,13 +392,13 @@ private fun AddPageButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImp
                 }
             },
         )
-        androidx.compose.material3.DropdownMenu(
+        DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
             shape = RoundedCornerShape(20.dp),
             containerColor = BnTheme.floating,
         ) {
-            androidx.compose.material3.DropdownMenuItem(
+            DropdownMenuItem(
                 text = { Text(stringResource(R.string.editor_pages_add_paper)) },
                 onClick = {
                     menuOpen = false
@@ -403,7 +406,7 @@ private fun AddPageButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImp
                 },
                 leadingIcon = { BnIcon(R.drawable.ms_description, null, Modifier.size(22.dp)) },
             )
-            androidx.compose.material3.DropdownMenuItem(
+            DropdownMenuItem(
                 text = { Text(stringResource(R.string.editor_pages_add_pdf)) },
                 onClick = {
                     menuOpen = false
@@ -463,7 +466,7 @@ internal fun PaperPanel(
     Column(modifier.verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(start = if (onBack != null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
-            SheetHeader(title, Modifier.weight(1f).padding(start = if (onBack != null) 0.dp else 0.dp))
+            SheetHeader(title, Modifier.weight(1f))
         }
         header()
         PaperPicker(spec, { spec = it }, showSize = showSize)
@@ -697,7 +700,7 @@ internal fun PaperSheet(
                             headline = stringResource(R.string.editor_paper_all_pages),
                             supporting = pluralStringResource(R.plurals.page_count, editable.size, editable.size),
                             onClick = { all = !all },
-                            trailing = { androidx.compose.material3.Switch(checked = all, onCheckedChange = null) },
+                            trailing = { Switch(checked = all, onCheckedChange = null) },
                         )
                     }
                 }

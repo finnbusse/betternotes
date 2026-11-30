@@ -271,7 +271,7 @@ private fun HexField(color: Int, onColorChange: (Int) -> Unit, modifier: Modifie
         modifier
             .height(48.dp)
             .clip(CircleShape)
-            .background(BnTheme.card)
+            .background(ChromeDefaults.wellColor)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

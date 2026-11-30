@@ -46,7 +46,8 @@ internal data class PopoverPlacement(
  *
  * The popover sits on the preferred [side] of [avoid] (the surface that must stay visible, e.g.
  * the whole toolbar), centred on [anchor] along the other axis and pushed back inside the
- * [margin]. When the preferred side has too little room the opposite side is used, if larger.
+ * [margin] ([topMargin] at the top, to keep clear of the top pills). When the preferred side has
+ * too little room the opposite side is used, if larger.
  */
 internal fun placePopover(
     anchor: IntRect,
@@ -56,9 +57,10 @@ internal fun placePopover(
     side: PopoverSide,
     margin: Int,
     gap: Int,
+    topMargin: Int = margin,
 ): PopoverPlacement {
     fun room(s: PopoverSide): Int = when (s) {
-        PopoverSide.ABOVE -> avoid.top - gap - margin
+        PopoverSide.ABOVE -> avoid.top - gap - topMargin
         PopoverSide.BELOW -> container.height - margin - (avoid.bottom + gap)
         PopoverSide.START -> avoid.left - gap - margin
         PopoverSide.END -> container.width - margin - (avoid.right + gap)
@@ -75,7 +77,7 @@ internal fun placePopover(
     val actual = if (room(side) >= needed || room(side) >= room(opposite(side))) side else opposite(side)
 
     val maxX = (container.width - margin - content.width).coerceAtLeast(margin)
-    val maxY = (container.height - margin - content.height).coerceAtLeast(margin)
+    val maxY = (container.height - margin - content.height).coerceAtLeast(topMargin)
     val centredX = (anchor.left + anchor.right) / 2 - content.width / 2
     val centredY = (anchor.top + anchor.bottom) / 2 - content.height / 2
     val x: Int
@@ -83,19 +85,19 @@ internal fun placePopover(
     when (actual) {
         PopoverSide.ABOVE -> {
             x = centredX.coerceIn(margin, maxX)
-            y = (avoid.top - gap - content.height).coerceIn(margin, maxY)
+            y = (avoid.top - gap - content.height).coerceIn(topMargin, maxY)
         }
         PopoverSide.BELOW -> {
             x = centredX.coerceIn(margin, maxX)
-            y = (avoid.bottom + gap).coerceIn(margin, maxY)
+            y = (avoid.bottom + gap).coerceIn(topMargin, maxY)
         }
         PopoverSide.START -> {
             x = (avoid.left - gap - content.width).coerceIn(margin, maxX)
-            y = centredY.coerceIn(margin, maxY)
+            y = centredY.coerceIn(topMargin, maxY)
         }
         PopoverSide.END -> {
             x = (avoid.right + gap).coerceIn(margin, maxX)
-            y = centredY.coerceIn(margin, maxY)
+            y = centredY.coerceIn(topMargin, maxY)
         }
     }
     val pivotX = (anchor.left + anchor.right) / 2f
@@ -133,6 +135,7 @@ internal fun AnchoredPopover(
     shape: Shape = ChromeDefaults.PopoverShape,
     gap: Dp = 12.dp,
     margin: Dp = ChromeDefaults.Margin,
+    topMargin: Dp = margin,
     onBounds: (Rect?) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
@@ -150,6 +153,7 @@ internal fun AnchoredPopover(
     val density = LocalDensity.current
     val gapPx = with(density) { gap.roundToPx() }
     val marginPx = with(density) { margin.roundToPx() }
+    val topMarginPx = with(density) { topMargin.roundToPx() }
 
     Layout(
         content = {
@@ -173,7 +177,7 @@ internal fun AnchoredPopover(
         val placeable = measurables.first().measure(
             Constraints(
                 maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
-                maxHeight = (height - 2 * marginPx).coerceAtLeast(0),
+                maxHeight = (height - marginPx - topMarginPx).coerceAtLeast(0),
             ),
         )
         layout(width, height) {
@@ -187,6 +191,7 @@ internal fun AnchoredPopover(
                 side = side,
                 margin = marginPx,
                 gap = gapPx,
+                topMargin = topMarginPx,
             )
             origin.x = placement.originX
             origin.y = placement.originY

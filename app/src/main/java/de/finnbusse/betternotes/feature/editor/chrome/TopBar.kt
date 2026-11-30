@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -49,7 +48,6 @@ import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
-import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /**
@@ -92,7 +90,7 @@ internal fun DocumentPill(
                                 .height(44.dp)
                                 .onGloballyPositioned { bounds = it.boundsInRoot() }
                                 .clip(CircleShape)
-                                .background(if (active && others) BnTheme.cardSelected else androidx.compose.ui.graphics.Color.Transparent)
+                                .background(if (active && others) BnTheme.cardSelected else Color.Transparent)
                                 .combinedClickable(
                                     onClickLabel = stringResource(if (active) R.string.action_rename else R.string.editor_tab_switch),
                                     onLongClick = {
@@ -219,43 +217,43 @@ internal fun OverflowMenu(
 ) {
     PopoverMenu {
         BnListGroup {
-            BnListRow(stringResource(R.string.editor_menu_export), icon = R.drawable.ms_ios_share, onClick = actions.onExport)
-            BnListRow(stringResource(R.string.editor_menu_find), icon = R.drawable.ms_search, onClick = actions.onFind)
+            MenuRow(stringResource(R.string.editor_menu_export), icon = R.drawable.ms_ios_share, onClick = actions.onExport)
+            MenuRow(stringResource(R.string.editor_menu_find), icon = R.drawable.ms_search, onClick = actions.onFind)
             if (compact) {
-                BnListRow(stringResource(R.string.editor_audio), icon = R.drawable.ms_mic, onClick = actions.onAudio)
-                BnListRow(stringResource(R.string.editor_pages), icon = R.drawable.ms_grid_view, onClick = actions.onPages)
+                MenuRow(stringResource(R.string.editor_audio), icon = R.drawable.ms_mic, onClick = actions.onAudio)
+                MenuRow(stringResource(R.string.editor_pages), icon = R.drawable.ms_grid_view, onClick = actions.onPages)
             }
         }
         BnListGroup {
             if (paperEditable) {
-                BnListRow(stringResource(R.string.editor_menu_paper_page), icon = R.drawable.ms_description, onClick = actions.onPaperThisPage)
+                MenuRow(stringResource(R.string.editor_menu_paper_page), icon = R.drawable.ms_description, onClick = actions.onPaperThisPage)
             }
             if (paged) {
-                BnListRow(stringResource(R.string.editor_menu_paper_all), icon = R.drawable.ms_docs, onClick = actions.onPaperAllPages)
-                BnListRow(
+                MenuRow(stringResource(R.string.editor_menu_paper_all), icon = R.drawable.ms_docs, onClick = actions.onPaperAllPages)
+                MenuRow(
                     stringResource(R.string.editor_menu_scroll),
                     supporting = stringResource(if (scrollMode == ScrollMode.VERTICAL) R.string.editor_scroll_vertical else R.string.editor_scroll_horizontal),
                     icon = if (scrollMode == ScrollMode.VERTICAL) R.drawable.ms_swap_vert else R.drawable.ms_swap_horiz,
                     onClick = actions.onToggleScrollMode,
                 )
-                BnListRow(
+                MenuRow(
                     stringResource(if (bookmarked) R.string.editor_menu_bookmark_remove else R.string.editor_menu_bookmark_add),
                     icon = if (bookmarked) R.drawable.ms_bookmark_fill else R.drawable.ms_bookmark,
                     onClick = actions.onToggleBookmark,
                 )
             }
-            BnListRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
+            MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }
         BnListGroup {
-            BnListRow(
+            MenuRow(
                 stringResource(R.string.editor_menu_finger),
                 supporting = stringResource(R.string.editor_menu_finger_hint),
                 icon = R.drawable.ms_touch_app,
                 onClick = actions.onToggleFingerDrawing,
                 trailing = { Switch(checked = fingerDrawing, onCheckedChange = null) },
             )
-            BnListRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
-            BnListRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)
+            MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
+            MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)
         }
     }
 }
@@ -312,6 +310,3 @@ internal fun FocusRestoreHandle(onClick: () -> Unit, modifier: Modifier = Modifi
         )
     }
 }
-
-@Composable
-internal fun HorizontalGap(width: Dp = ChromeDefaults.Gap) = Spacer(Modifier.size(width))

@@ -43,7 +43,6 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
-import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 
 /**
@@ -244,15 +243,15 @@ internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreAction
     val hasInk = info.kinds and NativeEngine.KIND_STROKE != 0
     PopoverMenu(width = 264.dp) {
         BnListGroup {
-            BnListRow(stringResource(R.string.editor_selection_front), icon = R.drawable.ms_flip_to_front, onClick = actions.onToFront)
-            BnListRow(stringResource(R.string.editor_selection_back), icon = R.drawable.ms_flip_to_back, onClick = actions.onToBack)
+            MenuRow(stringResource(R.string.editor_selection_front), icon = R.drawable.ms_flip_to_front, onClick = actions.onToFront)
+            MenuRow(stringResource(R.string.editor_selection_back), icon = R.drawable.ms_flip_to_back, onClick = actions.onToBack)
         }
         BnListGroup {
             if (hasInk) {
-                BnListRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_translate, onClick = actions.onConvertToText)
+                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_translate, onClick = actions.onConvertToText)
             }
-            BnListRow(stringResource(R.string.editor_selection_sticker), icon = R.drawable.ms_add_reaction, onClick = actions.onSaveSticker)
-            BnListRow(stringResource(R.string.editor_selection_share), icon = R.drawable.ms_ios_share, onClick = actions.onShareImage)
+            MenuRow(stringResource(R.string.editor_selection_sticker), icon = R.drawable.ms_add_reaction, onClick = actions.onSaveSticker)
+            MenuRow(stringResource(R.string.editor_selection_share), icon = R.drawable.ms_ios_share, onClick = actions.onShareImage)
         }
     }
 }

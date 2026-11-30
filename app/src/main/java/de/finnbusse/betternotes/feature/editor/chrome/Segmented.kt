@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.ui.components.BnIcon
-import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /** One choice of a [ConnectedChoice] group. */
 internal data class Choice<T>(
@@ -34,8 +33,9 @@ internal data class Choice<T>(
 
 /**
  * Single-select connected button group (Material 3 Expressive): the buttons share one row, the
- * selected one takes the ink colour and becomes fully round, and the pressed button widens
- * against its neighbours. Unselected buttons are neutral card-toned.
+ * selected one becomes fully round with a neutral darker tone and an emphasized label, and the
+ * pressed button widens against its neighbours. Selection stays neutral so the ink colour is
+ * left to the one main action of the surface.
  */
 @Composable
 internal fun <T> ConnectedChoice(
@@ -47,10 +47,10 @@ internal fun <T> ConnectedChoice(
     val haptics = rememberChromeHaptics()
     val scheme = MaterialTheme.colorScheme
     val colors = ToggleButtonDefaults.colors(
-        containerColor = BnTheme.card,
-        contentColor = scheme.onSurface,
-        checkedContainerColor = scheme.primary,
-        checkedContentColor = scheme.onPrimary,
+        containerColor = ChromeDefaults.wellColor,
+        contentColor = scheme.onSurfaceVariant,
+        checkedContainerColor = ChromeDefaults.wellSelectedColor,
+        checkedContentColor = scheme.onSurface,
     )
     ButtonGroup(
         overflowIndicator = {},
@@ -88,7 +88,13 @@ internal fun <T> ConnectedChoice(
                             BnIcon(icon, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(choice.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            choice.label,
+                            style = if (checked) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 },
                 menuContent = {},
