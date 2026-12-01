@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::erase::{EraseMode, EraseSession};
 use crate::error::{EngineError, Result};
-use crate::geom::Rect;
+use crate::geom::{Rect, Vec2};
 use crate::model::Brush;
 use crate::page::{lock, Page};
+use crate::select::Clipboard;
 use crate::session::StrokeSession;
 
 struct PageEntry {
@@ -67,6 +69,9 @@ impl<T> SessionTable<T> {
 pub struct Engine {
     pages: Mutex<PageTable>,
     strokes: SessionTable<StrokeSession>,
+    erases: SessionTable<EraseSession>,
+    /// Shared by all pages of the engine.
+    clipboard: Mutex<Arc<Clipboard>>,
     next_handle: AtomicU64,
 }
 
@@ -95,6 +100,8 @@ impl Engine {
         Engine {
             pages: Mutex::new(PageTable::default()),
             strokes: SessionTable::new("stroke"),
+            erases: SessionTable::new("erase"),
+            clipboard: Mutex::new(Arc::new(Clipboard::default())),
             next_handle: AtomicU64::new(1),
         }
     }
@@ -195,6 +202,65 @@ impl Engine {
     /// Discards a stroke.
     pub fn stroke_cancel(&self, stroke: u64) -> Result<()> {
         self.strokes.finish(stroke, |_| ())
+    }
+
+    /// Tries to turn the stroke into a recognised shape; returns the `SHAPE_*` code or 0.
+    pub fn stroke_snap_shape(&self, stroke: u64, allowed_mask: u32) -> Result<i32> {
+        self.strokes.with(stroke, |session| session.snap_shape(allowed_mask))
+    }
+
+    /// Forces the stroke to be the shape `shape` spanned from its first to its latest sample.
+    pub fn stroke_set_shape(&self, stroke: u64, shape: i32) -> Result<()> {
+        self.strokes.with(stroke, |session| session.set_shape(shape))?
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Erase sessions
+    // -----------------------------------------------------------------------------------------
+
+    /// Starts an erase gesture on `page` and returns the session handle.
+    pub fn erase_begin(&self, page: u64, mode: i32, radius: f32, kind_mask: u32) -> Result<u64> {
+        let session = EraseSession::new(self.page(page)?, EraseMode::from_code(i64::from(mode))?, radius, kind_mask)?;
+        let handle = self.new_handle();
+        self.erases.insert(handle, session);
+        Ok(handle)
+    }
+
+    /// Moves the eraser through `n` points; returns the dirty area (empty = nothing erased).
+    pub fn erase_move(&self, erase: u64, points: &[f32], n: usize) -> Result<Rect> {
+        self.erases.with(erase, |session| session.move_to(points, n))?
+    }
+
+    /// Ends an erase gesture; returns whether it erased anything.
+    pub fn erase_end(&self, erase: u64) -> Result<bool> {
+        self.erases.finish(erase, |session| session.end())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Clipboard
+    // -----------------------------------------------------------------------------------------
+
+    /// Copies the selection of `page` to the clipboard. An empty selection leaves the
+    /// clipboard untouched. Returns the number of copied elements.
+    pub fn selection_copy(&self, page: u64) -> Result<usize> {
+        let copied = self.page(page)?.selection_copy();
+        let count = copied.len();
+        if count > 0 {
+            *lock(&self.clipboard) = Arc::new(copied);
+        }
+        Ok(count)
+    }
+
+    /// Number of elements on the clipboard.
+    pub fn clipboard_count(&self) -> usize {
+        lock(&self.clipboard).len()
+    }
+
+    /// Pastes the clipboard into `page` centred on `center`. Returns the number of pasted
+    /// elements and the dirty area.
+    pub fn clipboard_paste(&self, page: u64, center: Vec2, time_ms: i64) -> Result<(usize, Rect)> {
+        let clipboard = lock(&self.clipboard).clone();
+        self.page(page)?.paste(&clipboard, center, time_ms)
     }
 }
 

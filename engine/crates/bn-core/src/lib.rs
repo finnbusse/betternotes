@@ -11,6 +11,7 @@
 //! - [`shapes`]: straightening, shape recognition and construction
 //! - [`erase`]: stroke and pixel erasers
 //! - [`select`]: selection, transforms, clipboard
+//! - [`handwriting`]: grouping strokes into lines of text
 //! - [`hit`]: hit testing
 //! - [`engine`]: handle registry used by the JNI layer
 //! - [`geom`], [`error`]: shared basics
@@ -23,6 +24,7 @@ pub mod engine;
 pub mod erase;
 pub mod error;
 pub mod geom;
+pub mod handwriting;
 pub mod hit;
 pub mod model;
 pub mod page;

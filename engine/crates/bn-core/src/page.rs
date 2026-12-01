@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use crate::error::{EngineError, Result};
 use crate::geom::{Affine, Rect, Vec2};
 use crate::hit;
-use crate::model::{kind, BoxElement, Element, ElementList, Stroke, StrokeData};
+use crate::model::{kind, BoxElement, Element, ElementList, Stroke};
 use crate::storage;
 
 /// Maximum number of undo steps kept per page.
@@ -486,11 +486,6 @@ impl Page {
             dirty.inflate(DIRTY_MARGIN)
         })
     }
-}
-
-/// Builds a stroke element from data whose id is assigned by the page.
-pub(crate) fn stroke_element(data: StrokeData) -> Arc<Element> {
-    Arc::new(Element::Stroke(Stroke::new(data)))
 }
 
 fn push_json_number(out: &mut String, v: f32) {

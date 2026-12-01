@@ -1,16 +1,23 @@
 //! Stroke input sessions: wet ink between `strokeBegin` and `strokeEnd`.
+//!
+//! A session is either *freehand* (the stroke builder produces frozen and tail contours as
+//! samples arrive) or in *shape mode* (the whole stroke is one geometric shape that follows
+//! the pen; it is reported as tail geometry because all of it may still change).
 
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{Rect, Vec2};
-use crate::model::{Brush, Sample, Stroke, StrokeData, WIDTH_RANGE};
+use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, WIDTH_RANGE};
 use crate::page::Page;
-use crate::shapes;
-use crate::stroke::{StrokeBuilder, StrokeStyle};
+use crate::shapes::{self, ShapeDraft};
+use crate::stroke::{self, Outline, StrokeBuilder, StrokeStyle};
 
 /// `strokeBegin` flag: replace a nearly straight stroke by a straight one on `strokeEnd`.
 pub const STROKE_STRAIGHTEN: u32 = 1;
+
+/// Shapes smaller than this (pt) are not committed (a tap with the shape tool).
+const MIN_SHAPE_SIZE: f32 = 0.5;
 
 /// Parses `n` samples of five floats each (`x, y, pressure, tilt, dtMs`), snapping them to the
 /// storage lattice. Samples with a non-finite position are skipped.
@@ -19,6 +26,14 @@ fn parse_samples(data: &[f32], n: usize, what: &str) -> Result<Vec<Sample>> {
         EngineError::arg(format!("{what} holds {} floats, {n} samples need {}", data.len(), n.saturating_mul(5)))
     })?;
     Ok(data[..floats].chunks_exact(5).filter_map(|s| Sample::quantized(s[0], s[1], s[2], s[3], s[4])).collect())
+}
+
+enum Mode {
+    Freehand,
+    /// A recognised shape that follows the pen.
+    Snapped(ShapeDraft),
+    /// A shape of fixed kind spanned from the first to the latest sample.
+    Spanned(ShapeKind),
 }
 
 /// A stroke being drawn.
@@ -30,6 +45,9 @@ pub struct StrokeSession {
     builder: StrokeBuilder,
     /// Number of frozen contours already returned by [`StrokeSession::add`].
     reported: usize,
+    mode: Mode,
+    /// True until the next `add` has told the caller to drop the frozen contours it holds.
+    reset_pending: bool,
 }
 
 impl StrokeSession {
@@ -53,7 +71,50 @@ impl StrokeSession {
             sensitivity: (if sensitivity.is_finite() { sensitivity.clamp(0.0, 1.0) } else { 1.0 } * 255.0).round() / 255.0,
             flags: 0,
         };
-        Ok(StrokeSession { page, argb, flags, created_ms, builder: StrokeBuilder::new(style), reported: 0 })
+        Ok(StrokeSession {
+            page,
+            argb,
+            flags,
+            created_ms,
+            builder: StrokeBuilder::new(style),
+            reported: 0,
+            mode: Mode::Freehand,
+            reset_pending: false,
+        })
+    }
+
+    /// The shape the session currently shows, when it is in shape mode.
+    fn current_shape(&self) -> Option<ShapeMeta> {
+        match &self.mode {
+            Mode::Freehand => None,
+            Mode::Snapped(draft) => Some(draft.shape().clone()),
+            Mode::Spanned(kind) => {
+                let first = self.builder.accepted().first()?.pos();
+                let latest = self.builder.last_sample()?.pos();
+                Some(shapes::spanned_shape(*kind, first, latest))
+            }
+        }
+    }
+
+    fn stroke_data(&self, id: u64, samples: Vec<Sample>, shape: Option<ShapeMeta>) -> StrokeData {
+        let style = self.builder.style();
+        // Shapes are uniform-width polylines; a highlighter shape stays on the highlight layer.
+        let brush = if shape.is_some() && style.brush != Brush::Highlighter { Brush::Shape } else { style.brush };
+        StrokeData {
+            id,
+            brush,
+            argb: self.argb,
+            width: style.width,
+            sensitivity: style.sensitivity,
+            flags: style.flags,
+            created_ms: self.created_ms,
+            samples,
+            shape,
+        }
+    }
+
+    fn shape_data(&self, id: u64, shape: ShapeMeta) -> StrokeData {
+        self.stroke_data(id, shapes::shape_samples(&shape), Some(shape))
     }
 
     /// Feeds `n` samples (and `m` predicted ones) and returns the wet geometry delta
@@ -63,51 +124,84 @@ impl StrokeSession {
         let predicted = parse_samples(predicted, m, "predicted")?;
         for sample in samples {
             self.builder.add(sample);
+            if let Mode::Snapped(draft) = &mut self.mode {
+                draft.follow(sample.pos());
+            }
         }
-        let frozen = self.builder.frozen();
-        let tail = self.builder.tail(&predicted);
-        let new_frozen = frozen.len() - self.reported;
-        let mut out = Vec::with_capacity(3 + 2 * (tail.vertex_count() + 64) + new_frozen * 100);
-        out.extend_from_slice(&[0.0, new_frozen as f32, tail.len() as f32]);
-        frozen.write_wire(self.reported, &mut out);
-        tail.write_wire(0, &mut out);
-        self.reported = frozen.len();
+        let reset = if std::mem::take(&mut self.reset_pending) { 1.0 } else { 0.0 };
+        let mut out = Vec::new();
+        match self.current_shape() {
+            Some(shape) => {
+                // Exactly the contours the committed stroke will have.
+                let contours = stroke::build_contours(&self.shape_data(0, shape));
+                out.extend_from_slice(&[reset, 0.0, contours.len() as f32]);
+                contours.write_wire(0, &mut out);
+            }
+            None => {
+                let frozen = self.builder.frozen();
+                let tail = self.builder.tail(&predicted);
+                out.extend_from_slice(&[reset, (frozen.len() - self.reported) as f32, tail.len() as f32]);
+                frozen.write_wire(self.reported, &mut out);
+                tail.write_wire(0, &mut out);
+                self.reported = frozen.len();
+            }
+        }
         Ok(out)
     }
 
+    /// Tries to recognise the stroke drawn so far as one of the shapes in `allowed_mask`
+    /// (bits `1 << SHAPE_*`). On success the session switches to shape mode and the shape code
+    /// is returned; otherwise 0.
+    pub fn snap_shape(&mut self, allowed_mask: u32) -> i32 {
+        if let Some(shape) = self.current_shape() {
+            return shape.kind as i32; // already a shape
+        }
+        let points: Vec<Vec2> = self.builder.samples().iter().map(Sample::pos).collect();
+        let (Some(shape), Some(pen)) = (shapes::recognize(&points, allowed_mask), points.last()) else {
+            return 0;
+        };
+        let kind = shape.kind;
+        self.mode = Mode::Snapped(ShapeDraft::new(shape, *pen));
+        self.reset_pending = true;
+        kind as i32
+    }
+
+    /// Forces shape mode: the stroke becomes the shape `shape` (a `SHAPE_*` code) spanned from
+    /// its first to its latest sample.
+    pub fn set_shape(&mut self, shape: i32) -> Result<()> {
+        let kind = ShapeKind::from_code(i64::from(shape)).ok_or_else(|| EngineError::arg(format!("unknown shape {shape}")))?;
+        self.mode = Mode::Spanned(kind);
+        self.reset_pending = true;
+        Ok(())
+    }
+
     /// Finishes the stroke and adds it to the page. Returns the new element id and the dirty
-    /// area, or `(0, empty)` when the stroke has no samples.
+    /// area, or `(0, empty)` when there is nothing to add.
     pub fn end(&mut self) -> (u64, Rect) {
         let samples = self.builder.samples();
         if samples.is_empty() {
             return (0, Rect::EMPTY);
         }
-        let style = *self.builder.style();
-        let data = |id: u64, samples: Vec<Sample>| StrokeData {
-            id,
-            brush: style.brush,
-            argb: self.argb,
-            width: style.width,
-            sensitivity: style.sensitivity,
-            flags: style.flags,
-            created_ms: self.created_ms,
-            samples,
-            shape: None,
-        };
-
+        if let Some(shape) = self.current_shape() {
+            let size = Rect::from_points(shapes::shape_polyline(&shape));
+            if size.width().max(size.height()) < MIN_SHAPE_SIZE {
+                return (0, Rect::EMPTY);
+            }
+            return self.page.add_stroke(|id| Stroke::new(self.shape_data(id, shape)));
+        }
         if self.flags & STROKE_STRAIGHTEN != 0 {
             let points: Vec<Vec2> = samples.iter().map(Sample::pos).collect();
-            if let Some((a, b)) = shapes::straighten(&points, style.width) {
+            if let Some((a, b)) = shapes::straighten(&points, self.builder.style().width) {
                 let duration = samples.last().map_or(0.0, |s| s.dt_ms);
                 let ends: Vec<Sample> = [(a, 0.0), (b, duration)]
                     .iter()
                     .filter_map(|&(p, dt)| Sample::quantized(p.x, p.y, 0.5, 0.0, dt))
                     .collect();
-                return self.page.add_stroke(|id| Stroke::new(data(id, ends)));
+                return self.page.add_stroke(|id| Stroke::new(self.stroke_data(id, ends, None)));
             }
         }
         // The committed outline is exactly what the wet stroke showed last.
-        let outline = crate::stroke::Outline::new(self.builder.outline());
-        self.page.add_stroke(|id| Stroke::with_outline(data(id, samples), outline))
+        let outline = Outline::new(self.builder.outline());
+        self.page.add_stroke(|id| Stroke::with_outline(self.stroke_data(id, samples, None), outline))
     }
 }
