@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -24,8 +26,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,7 +54,8 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /**
  * Top-left pill: back, the open documents as tabs (the active one carries the title – tap to
- * rename – and a close button) and "+" to open another document.
+ * rename – and a close button) and "+" to open another document. Tabs slide and fade when one
+ * is opened or closed.
  */
 @Composable
 internal fun DocumentPill(
@@ -68,67 +71,93 @@ internal fun DocumentPill(
     modifier: Modifier = Modifier,
     maxTabWidth: Dp = 180.dp,
 ) {
-    val haptics = rememberChromeHaptics()
     val others = tabs.any { it.docId != activeDocId }
     // The active document is always shown, even before its tab row arrives from the database.
     val entries = if (tabs.any { it.docId == activeDocId }) tabs else tabs + OpenTab(activeDocId, tabs.size, title, DocumentType.NOTEBOOK, 0)
+    val listState = rememberLazyListState()
+    val activeIndex = entries.indexOfFirst { it.docId == activeDocId }
+    LaunchedEffect(activeIndex, entries.size) {
+        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
+    }
     BnFloatingSurface(modifier) {
         Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
             BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
-            Row(
-                Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+            LazyRow(
+                modifier = Modifier.weight(1f, fill = false),
+                state = listState,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                entries.forEach { tab ->
-                    key(tab.docId) {
-                        val active = tab.docId == activeDocId
-                        var bounds by remember { mutableStateOf(Rect.Zero) }
-                        val label = if (active) title.ifBlank { stringResource(R.string.editor_untitled) } else tab.title.ifBlank { stringResource(R.string.editor_untitled) }
-                        Row(
-                            Modifier
-                                .height(44.dp)
-                                .onGloballyPositioned { bounds = it.boundsInRoot() }
-                                .clip(CircleShape)
-                                .background(if (active && others) BnTheme.cardSelected else Color.Transparent)
-                                .combinedClickable(
-                                    onClickLabel = stringResource(if (active) R.string.action_rename else R.string.editor_tab_switch),
-                                    onLongClick = {
-                                        haptics.longPress()
-                                        onTabMenu(tab.docId, bounds)
-                                    },
-                                    onClick = { if (active) onRename() else onSwitch(tab.docId) },
-                                )
-                                .padding(start = 14.dp, end = if (active && others) 2.dp else 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                label,
-                                style = if (active) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = maxTabWidth),
-                            )
-                            AnimatedVisibility(
-                                visible = active && others,
-                                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
-                                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
-                            ) {
-                                BnIconButton(
-                                    R.drawable.ms_close,
-                                    stringResource(R.string.editor_tab_close),
-                                    { onClose(tab.docId) },
-                                    size = 36.dp,
-                                    iconSize = 18.dp,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                items(entries, key = { it.docId }) { tab ->
+                    val active = tab.docId == activeDocId
+                    TabChip(
+                        label = (if (active) title else tab.title).ifBlank { stringResource(R.string.editor_untitled) },
+                        active = active,
+                        closable = active && others,
+                        maxWidth = maxTabWidth,
+                        onClick = { if (active) onRename() else onSwitch(tab.docId) },
+                        onClose = { onClose(tab.docId) },
+                        onMenu = { bounds -> onTabMenu(tab.docId, bounds) },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
             BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_tab_open), onAdd)
+        }
+    }
+}
+
+@Composable
+private fun TabChip(
+    label: String,
+    active: Boolean,
+    closable: Boolean,
+    maxWidth: Dp,
+    onClick: () -> Unit,
+    onClose: () -> Unit,
+    onMenu: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberChromeHaptics()
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    Row(
+        modifier
+            .height(44.dp)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .clip(CircleShape)
+            .background(if (closable) BnTheme.cardSelected else Color.Transparent)
+            .combinedClickable(
+                onClickLabel = stringResource(if (active) R.string.action_rename else R.string.editor_tab_switch),
+                onLongClick = {
+                    haptics.longPress()
+                    onMenu(bounds)
+                },
+                onClick = onClick,
+            )
+            .padding(start = 14.dp, end = if (closable) 2.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = if (active) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+            color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = maxWidth),
+        )
+        AnimatedVisibility(
+            visible = closable,
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
+        ) {
+            BnIconButton(
+                R.drawable.ms_close,
+                stringResource(R.string.editor_tab_close),
+                onClose,
+                size = 36.dp,
+                iconSize = 18.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

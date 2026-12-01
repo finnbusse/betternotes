@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +22,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
@@ -41,10 +43,12 @@ import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
+import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.screenshot
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -278,6 +282,28 @@ class EditorChromeScreenshotTest {
     @Config(qualifiers = Devices.PHONE)
     fun phonePenOptions() = editorShot("editor_phone_pen_options") { popover = ChromePopover.ToolOptions(Tool.PEN) }
 
+    // German copy is longer: check the tightest places with it.
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun germanShapeOptions() = editorShot("editor_de_shape_options", tool = Tool.SHAPE) { popover = ChromePopover.ToolOptions(Tool.SHAPE) }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun germanTextMenu() = editorShot(
+        "editor_de_text_list",
+        dark = true,
+        tool = Tool.TEXT,
+        textEdit = TextEditInfo("p", 1, Rect(420f, 380f, 820f, 460f), list = 1),
+    ) { popover = ChromePopover.TextMenu(TextMenuKind.LIST, Rect(752f, 312f, 796f, 356f)) }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun germanPhoneOverflow() = editorShot("editor_de_phone_overflow") { popover = ChromePopover.Overflow(Rect(708f, 28f, 796f, 116f)) }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun germanPhoneInsert() = editorShot("editor_de_phone_insert", dark = true) { popover = ChromePopover.Insert }
+
     @Test
     @Config(qualifiers = Devices.PHONE)
     fun phoneSelection() = editorShot("editor_phone_selection", tool = Tool.LASSO, selection = SelectionInfo("p", 3, NativeEngine.KIND_STROKE, Rect(200f, 700f, 700f, 900f)))
@@ -340,6 +366,16 @@ class EditorSheetsScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun germanPagesPhone() = sheetShot("sheet_de_pages_phone", dark = true) { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun germanExport() = sheetShot("sheet_de_export", fraction = 0.6f) {
+        ExportContent(ExportStage.Options, ExportFormat.PDF, {}, ExportRange.SELECTION, {}, true, {}, 24, 3, {}, {}, {}, {}, {})
+    }
+
+    @Test
     fun stickers() = sheetShot("sheet_stickers") { StickerSheetContent({}) }
 
     @Test
@@ -359,9 +395,15 @@ class EditorSheetsScreenshotTest {
         DocumentPickerContent(all, setOf(fixture.document.id), {})
     }
 
+    // Inspection mode keeps the wavy indicator still; an endless animation would stall the capture.
     private fun exportShot(name: String, stage: ExportStage, dark: Boolean = false) = sheetShot(name, dark, fraction = 0.6f) {
-        ExportContent(stage, ExportFormat.PDF, {}, ExportRange.ALL, {}, true, {}, 24, 3, {}, {}, {}, {}, {})
+        CompositionLocalProvider(LocalInspectionMode provides true) {
+            ExportContent(stage, ExportFormat.PDF, {}, ExportRange.ALL, {}, true, {}, 24, 3, {}, {}, {}, {}, {})
+        }
     }
+
+    @Test
+    fun exportDone() = exportShot("sheet_export_done", ExportStage.Done(ExportResult.Success(File("Analysis II.pdf"), "application/pdf")))
 
     @Test
     fun exportOptions() = exportShot("sheet_export_options", ExportStage.Options)
@@ -390,7 +432,9 @@ class EditorSheetsScreenshotTest {
                     Column(Modifier.align(Alignment.TopEnd).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FindPanelContent("Ableitung", {}, hits, {}, {}, autoFocus = false)
                         FindPanelContent("Quantenphysik", {}, emptyList(), {}, {}, autoFocus = false)
-                        NoticePill("Handschrift wird gelesen …", busy = true)
+                        CompositionLocalProvider(LocalInspectionMode provides true) {
+                            NoticePill("Handschrift wird gelesen …", busy = true)
+                        }
                     }
                 }
             }
