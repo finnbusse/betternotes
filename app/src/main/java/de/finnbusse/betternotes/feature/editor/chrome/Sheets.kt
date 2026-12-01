@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
+import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,38 +105,14 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
 
 /** Short text input for the document title. */
 @Composable
-internal fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
-    var value by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
-    val focus = remember { FocusRequester() }
-    val valid = value.text.isNotBlank()
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.editor_rename_title), style = MaterialTheme.typography.headlineSmallEmphasized) },
-        text = {
-            TextField(
-                value = value,
-                onValueChange = { value = it },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.editor_rename_hint)) },
-                shape = RoundedCornerShape(16.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = BnTheme.card,
-                    unfocusedContainerColor = BnTheme.card,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (valid) onRename(value.text.trim()) }),
-            )
-        },
-        confirmButton = { PrimaryButton(stringResource(R.string.action_save), { onRename(value.text.trim()) }, enabled = valid) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = BnTheme.floating,
-    )
-}
+internal fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) = BnTextInputDialog(
+    title = stringResource(R.string.editor_rename_title),
+    initial = current,
+    confirmLabel = stringResource(R.string.action_save),
+    onDismiss = onDismiss,
+    onConfirm = onRename,
+    placeholder = stringResource(R.string.editor_rename_hint),
+)
 
 /** Confirmation for destructive actions; the confirm button is the only use of the error colour. */
 @Composable
@@ -144,26 +122,7 @@ internal fun ConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, style = MaterialTheme.typography.headlineSmallEmphasized) },
-        text = { Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) { Text(confirmLabel) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = BnTheme.floating,
-    )
-}
+) = BnConfirmDialog(title, message, confirmLabel, onDismiss, onConfirm, destructive = true)
 
 /** Sheet behind the "+" of the tab strip: recently used documents to open as a tab. */
 @Composable

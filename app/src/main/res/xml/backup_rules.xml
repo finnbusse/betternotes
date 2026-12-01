@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Same reasoning as data_extraction_rules.xml: stay far below the 25 MB quota. -->
 <full-backup-content>
-    <include domain="file" path="docs/" />
     <include domain="file" path="stickers/" />
     <include domain="file" path="datastore/" />
-    <include domain="database" path="betternotes.db" />
 </full-backup-content>

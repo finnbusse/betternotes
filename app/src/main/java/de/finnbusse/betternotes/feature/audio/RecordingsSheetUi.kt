@@ -1,5 +1,9 @@
 package de.finnbusse.betternotes.feature.audio
 
+import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
+import de.finnbusse.betternotes.feature.library.components.LibraryMenu
+import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
+import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import android.Manifest
 import android.app.Activity
@@ -32,19 +36,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -108,8 +107,21 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
         }
     }
 
+    // Without it the recording notification (timer, Stop) is hidden on Android 13+. Asked on its
+    // own, without waiting: recording starts either way.
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     val actions = RecordingsActions(
-        onNewRecording = { if (hasMicPermission(context)) startNow() else dialog = PermissionDialog.Rationale },
+        onNewRecording = {
+            if (hasMicPermission(context)) {
+                if (Build.VERSION.SDK_INT >= 33 && !hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)) {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                startNow()
+            } else {
+                dialog = PermissionDialog.Rationale
+            }
+        },
         onStopRecording = audio::stopRecording,
         onPlay = {
             audio.play(it.id, 0)
@@ -123,42 +135,40 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = BnTheme.pane,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         RecordingsSheetContent(recordings, audioState, docId, actions)
         BnSnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
     }
 
     when (dialog) {
-        PermissionDialog.Rationale -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            icon = { BnIcon(R.drawable.ms_mic_fill, null) },
-            title = { Text(stringResource(R.string.audio_permission_title)) },
-            text = { Text(stringResource(R.string.audio_permission_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    dialog = null
-                    val wanted = buildList {
-                        add(Manifest.permission.RECORD_AUDIO)
-                        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    permissionLauncher.launch(wanted.toTypedArray())
-                }) { Text(stringResource(R.string.audio_permission_continue)) }
+        PermissionDialog.Rationale -> BnConfirmDialog(
+            title = stringResource(R.string.audio_permission_title),
+            message = stringResource(R.string.audio_permission_message),
+            confirmLabel = stringResource(R.string.audio_permission_continue),
+            onDismiss = { dialog = null },
+            onConfirm = {
+                dialog = null
+                val wanted = buildList {
+                    add(Manifest.permission.RECORD_AUDIO)
+                    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                permissionLauncher.launch(wanted.toTypedArray())
             },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.action_cancel)) } },
+            destructive = false,
         )
-        PermissionDialog.Settings -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            icon = { BnIcon(R.drawable.ms_mic, null) },
-            title = { Text(stringResource(R.string.audio_permission_denied_title)) },
-            text = { Text(stringResource(R.string.audio_permission_denied_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    dialog = null
-                    openAppSettings(context)
-                }) { Text(stringResource(R.string.audio_open_settings)) }
+        PermissionDialog.Settings -> BnConfirmDialog(
+            title = stringResource(R.string.audio_permission_denied_title),
+            message = stringResource(R.string.audio_permission_denied_message),
+            confirmLabel = stringResource(R.string.audio_open_settings),
+            onDismiss = { dialog = null },
+            onConfirm = {
+                dialog = null
+                openAppSettings(context)
             },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.action_cancel)) } },
+            destructive = false,
         )
         null -> Unit
     }
@@ -231,19 +241,15 @@ internal fun RecordingsSheetContent(
         )
     }
     deleteTarget?.let { rec ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(stringResource(R.string.audio_delete_title)) },
-            text = { Text(stringResource(R.string.audio_delete_message, rec.title)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        actions.onDelete(rec)
-                        deleteTarget = null
-                    },
-                ) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
+        BnConfirmDialog(
+            title = stringResource(R.string.audio_delete_title),
+            message = stringResource(R.string.audio_delete_message, rec.title),
+            confirmLabel = stringResource(R.string.action_delete),
+            onDismiss = { deleteTarget = null },
+            onConfirm = {
+                actions.onDelete(rec)
+                deleteTarget = null
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -288,36 +294,19 @@ private fun RecordingRow(
                 }
                 Box {
                     BnIconButton(R.drawable.ms_more_vert, stringResource(R.string.audio_more_options), { menu = true })
-                    DropdownMenu(
-                        expanded = menu,
-                        onDismissRequest = { menu = false },
-                        shape = RoundedCornerShape(20.dp),
-                        containerColor = BnTheme.floating,
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_rename)) },
-                            leadingIcon = { BnIcon(R.drawable.ms_edit, null, Modifier.size(20.dp)) },
-                            onClick = {
-                                menu = false
-                                onRename()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_share)) },
-                            leadingIcon = { BnIcon(R.drawable.ms_share, null, Modifier.size(20.dp)) },
-                            onClick = {
-                                menu = false
-                                actions.onShare(rec)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_delete)) },
-                            leadingIcon = { BnIcon(R.drawable.ms_delete, null, Modifier.size(20.dp)) },
-                            onClick = {
-                                menu = false
-                                onDelete()
-                            },
-                        )
+                    LibraryMenu(expanded = menu, onDismiss = { menu = false }) {
+                        LibraryMenuItem(stringResource(R.string.action_rename), R.drawable.ms_edit, {
+                            menu = false
+                            onRename()
+                        })
+                        LibraryMenuItem(stringResource(R.string.action_share), R.drawable.ms_share, {
+                            menu = false
+                            actions.onShare(rec)
+                        })
+                        LibraryMenuItem(stringResource(R.string.action_delete), R.drawable.ms_delete, {
+                            menu = false
+                            onDelete()
+                        }, destructive = true)
                     }
                 }
             }
@@ -326,25 +315,17 @@ private fun RecordingRow(
 }
 
 @Composable
-private fun RenameDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.audio_rename_title)) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(stringResource(R.string.audio_title_label)) },
-                singleLine = true,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
-}
+private fun RenameDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) = BnTextInputDialog(
+    title = stringResource(R.string.audio_rename_title),
+    initial = initial,
+    confirmLabel = stringResource(R.string.action_save),
+    onDismiss = onDismiss,
+    onConfirm = onConfirm,
+    placeholder = stringResource(R.string.audio_title_label),
+)
+
+private fun hasPermission(context: Context, permission: String): Boolean =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 private fun hasMicPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

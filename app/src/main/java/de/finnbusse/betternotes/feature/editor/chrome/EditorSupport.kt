@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.material3.ButtonDefaults
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -172,7 +173,7 @@ internal fun HandwritingModelDialog(
     LaunchedEffect(status) { if (status == HwrModelStatus.READY) currentOnReady() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.editor_hwr_title), style = MaterialTheme.typography.headlineSmallEmphasized) },
+        title = { Text(stringResource(R.string.editor_hwr_title), style = BnTheme.type.headlineSerif) },
         text = {
             Column {
                 Text(
@@ -193,8 +194,9 @@ internal fun HandwritingModelDialog(
                 PrimaryButton(stringResource(if (status == HwrModelStatus.FAILED) R.string.editor_export_retry else R.string.editor_hwr_download), onDownload)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
         shape = RoundedCornerShape(28.dp),
-        containerColor = BnTheme.floating,
+        containerColor = BnTheme.pane,
+        tonalElevation = 0.dp,
     )
 }

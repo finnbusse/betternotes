@@ -1,5 +1,8 @@
 package de.finnbusse.betternotes.feature.library.components
 
+import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
+import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
+import de.finnbusse.betternotes.core.ui.components.BnTextField
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
@@ -375,7 +378,7 @@ fun LibrarySheet(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = LibrarySheetPadding)
                 .padding(bottom = 24.dp),
         ) {
             Text(title, style = BnTheme.type.headlineSerif, color = MaterialTheme.colorScheme.onSurface)
@@ -384,6 +387,9 @@ fun LibrarySheet(
         }
     }
 }
+
+/** Horizontal padding of [LibrarySheet] content. */
+val LibrarySheetPadding = 24.dp
 
 /** Quiet label above a group of controls inside a sheet. */
 @Composable
@@ -396,7 +402,7 @@ fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Borderless text field on a card-toned pill. */
+/** Borderless text field on a card-toned pill (see [BnTextField]). */
 @Composable
 fun LibraryTextField(
     value: TextFieldValue,
@@ -404,37 +410,14 @@ fun LibraryTextField(
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     onDone: (() -> Unit)? = null,
-) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge,
-        placeholder = if (placeholder != null) {
-            { Text(placeholder, style = MaterialTheme.typography.bodyLarge) }
-        } else {
-            null
-        },
-        shape = RoundedCornerShape(16.dp),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = BnTheme.card,
-            unfocusedContainerColor = BnTheme.card,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-        ),
-    )
-}
+) = BnTextField(value, onValueChange, modifier, placeholder, onDone)
 
 /** Remembers a text field value with the whole [initial] text selected, ready to be replaced. */
 @Composable
 fun rememberSelectedText(initial: String): androidx.compose.runtime.MutableState<TextFieldValue> =
     remember(initial) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
 
-/** Short text input (names, titles). The field is focused and its content selected. */
+/** Short text input (names, titles). The field is focused and its content selected (see [BnTextInputDialog]). */
 @Composable
 fun TextInputDialog(
     title: String,
@@ -445,37 +428,9 @@ fun TextInputDialog(
     placeholder: String? = null,
     allowEmpty: Boolean = false,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
-) {
-    var value by rememberSelectedText(initial)
-    val focus = remember { FocusRequester() }
-    val valid = allowEmpty || value.text.isNotBlank()
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = BnTheme.pane,
-        tonalElevation = 0.dp,
-        title = { Text(title, style = BnTheme.type.headlineSerif) },
-        text = {
-            Column {
-                LibraryTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    modifier = Modifier.focusRequester(focus),
-                    placeholder = placeholder,
-                    onDone = { if (valid) onConfirm(value.text.trim()) },
-                )
-                extra?.invoke(this)
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(value.text.trim()) }, enabled = valid, shapes = ButtonDefaults.shapes()) { Text(confirmLabel) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
-    )
-}
+) = BnTextInputDialog(title, initial, confirmLabel, onDismiss, onConfirm, placeholder, allowEmpty, extra)
 
-/** Confirmation for something that cannot be undone. */
+/** Confirmation for something that cannot be undone (see [BnConfirmDialog]). */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -484,26 +439,4 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     destructive: Boolean = true,
-) {
-    val scheme = MaterialTheme.colorScheme
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = BnTheme.pane,
-        tonalElevation = 0.dp,
-        title = { Text(title, style = BnTheme.type.headlineSerif) },
-        text = { Text(message, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                shapes = ButtonDefaults.shapes(),
-                colors = if (destructive) {
-                    ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)
-                } else {
-                    ButtonDefaults.buttonColors()
-                },
-            ) { Text(confirmLabel) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
-    )
-}
+) = BnConfirmDialog(title, message, confirmLabel, onDismiss, onConfirm, destructive)

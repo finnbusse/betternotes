@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.settings
 
+import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
@@ -55,6 +56,9 @@ internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> 
                 onSpecChange = { changed -> update { current -> current.withDefaultPaper(changed) } },
                 modifier = Modifier.fillMaxWidth(),
                 showSize = true,
+                contentPadding = 0.dp,
+                bleed = LibrarySheetPadding,
+                compactHeaders = true,
             )
             FieldLabel(stringResource(R.string.settings_scroll))
             ChoiceRow(
