@@ -1,0 +1,434 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.model.EraserMode
+import de.finnbusse.betternotes.core.model.LaserMode
+import de.finnbusse.betternotes.core.model.LassoMode
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PenStyle
+import de.finnbusse.betternotes.core.model.ShapeKind
+import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
+
+/**
+ * Content of the popover that grows out of the active tool: everything that can be set for
+ * [tool]. All changes go through [onUpdate] immediately – there is no "apply".
+ *
+ * @param initialEditColor palette index to open the colour picker for right away, or null
+ * @param paperColor paper of the current page, so previews show ink on the real background
+ */
+@Composable
+internal fun ToolOptions(
+    tool: Tool,
+    state: ToolState,
+    onUpdate: ((ToolState) -> ToolState) -> Unit,
+    modifier: Modifier = Modifier,
+    initialEditColor: Int? = null,
+    paperColor: Int = PaperColors.WHITE,
+) {
+    var editing by remember(tool, initialEditColor) { mutableStateOf(initialEditColor) }
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = editing,
+        modifier = modifier.widthIn(max = 344.dp).fillMaxWidth(),
+        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
+        label = "toolOptions",
+    ) { index ->
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (index != null && (tool == Tool.PEN || tool == Tool.SHAPE || tool == Tool.HIGHLIGHTER)) {
+                PaletteEditor(tool, index, state, onUpdate, onBack = { editing = null })
+            } else {
+                when (tool) {
+                    Tool.PEN -> PenOptions(state, onUpdate, paperColor, onEdit = { editing = it })
+                    Tool.HIGHLIGHTER -> HighlighterOptions(state, onUpdate, paperColor, onEdit = { editing = it })
+                    Tool.ERASER -> EraserOptions(state, onUpdate)
+                    Tool.LASSO -> LassoOptions(state, onUpdate)
+                    Tool.SHAPE -> ShapeOptions(state, onUpdate, onEdit = { editing = it })
+                    Tool.LASER -> LaserOptions(state, onUpdate)
+                    Tool.TEXT, Tool.PAN -> Unit
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------- pen
+
+@Composable
+private fun PenOptions(
+    state: ToolState,
+    onUpdate: ((ToolState) -> ToolState) -> Unit,
+    paperColor: Int,
+    onEdit: (Int) -> Unit,
+) {
+    ConnectedChoice(
+        choices = listOf(
+            Choice(PenStyle.FOUNTAIN, stringResource(R.string.editor_pen_fountain)),
+            Choice(PenStyle.BALLPOINT, stringResource(R.string.editor_pen_ballpoint)),
+            Choice(PenStyle.FELT, stringResource(R.string.editor_pen_felt)),
+        ),
+        selected = state.penStyle,
+        onSelect = { style -> onUpdate { it.copy(penStyle = style) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    StrokePreview(
+        brush = state.penStyle.previewBrush(),
+        color = state.pen.color,
+        widthPt = state.pen.width,
+        modifier = Modifier.fillMaxWidth().height(72.dp),
+        paperColor = paperColor,
+    )
+    PenWidthSection(state, onUpdate)
+    PenPaletteSection(state, onUpdate, onEdit)
+}
+
+/** Width slider with the three presets; moving the slider while a preset is selected re-defines it. */
+@Composable
+private fun PenWidthSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
+    val haptics = rememberChromeHaptics()
+    val width = state.pen.width
+    Column {
+        SectionLabel(stringResource(R.string.editor_width_label, formatWidth(width))) {
+            state.penWidths.forEach { preset ->
+                WidthDot(
+                    widthPt = preset,
+                    selected = matchingPreset(listOf(preset), width) == 0,
+                    onClick = {
+                        haptics.tick()
+                        onUpdate { it.withPen(it.pen.copy(width = preset)) }
+                    },
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+        }
+        Slider(
+            value = width,
+            onValueChange = { raw ->
+                val value = roundWidth(raw)
+                onUpdate { current ->
+                    val preset = matchingPreset(current.penWidths, current.pen.width)
+                    val widths = if (preset >= 0) current.penWidths.toMutableList().also { it[preset] = value } else current.penWidths
+                    current.withPen(current.pen.copy(width = value)).copy(penWidths = widths)
+                }
+            },
+            valueRange = 0.3f..8f,
+        )
+    }
+}
+
+@Composable
+private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit) {
+    val haptics = rememberChromeHaptics()
+    Column {
+        SectionLabel(stringResource(R.string.editor_color_label))
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            state.penPalette.forEachIndexed { index, color ->
+                val selected = color == state.pen.color
+                ColorSwatch(
+                    color = color,
+                    selected = selected,
+                    onClick = {
+                        haptics.tick()
+                        if (selected) onEdit(index) else onUpdate { it.withPen(it.pen.copy(color = color)) }
+                    },
+                    label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                    dotSize = 28.dp,
+                    width = 48.dp,
+                    height = 48.dp,
+                    editable = true,
+                    onLongClick = { onEdit(index) },
+                )
+            }
+        }
+    }
+}
+
+/** Colour picker page for one palette entry of the pen or the highlighter. */
+@Composable
+private fun PaletteEditor(
+    tool: Tool,
+    index: Int,
+    state: ToolState,
+    onUpdate: ((ToolState) -> ToolState) -> Unit,
+    onBack: () -> Unit,
+) {
+    val highlighter = tool == Tool.HIGHLIGHTER
+    val palette = if (highlighter) state.highlighterPalette else state.penPalette
+    val color = palette.getOrElse(index) { if (highlighter) state.highlighterColor else state.pen.color }
+    val latestColor by rememberUpdatedState(color)
+    val latestUpdate by rememberUpdatedState(onUpdate)
+    // Remember the colour as "recently used" once the user is done with the picker.
+    DisposableEffect(Unit) {
+        onDispose { latestUpdate { it.copy(recentColors = addRecentColor(it.recentColors, latestColor)) } }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
+        Spacer(Modifier.width(4.dp))
+        Text(stringResource(R.string.editor_color_edit), style = MaterialTheme.typography.titleMediumEmphasized)
+    }
+    ColorPicker(
+        color = color,
+        onColorChange = { picked ->
+            onUpdate { current ->
+                if (highlighter) {
+                    val next = current.highlighterPalette.toMutableList().also { if (index in it.indices) it[index] = picked }
+                    current.copy(highlighterPalette = next, highlighterColor = picked)
+                } else {
+                    val next = current.penPalette.toMutableList().also { if (index in it.indices) it[index] = picked }
+                    current.copy(penPalette = next).withPen(current.pen.copy(color = picked))
+                }
+            }
+        },
+        recentColors = state.recentColors,
+    )
+}
+
+// ----------------------------------------------------------------------------------- highlighter
+
+@Composable
+private fun HighlighterOptions(
+    state: ToolState,
+    onUpdate: ((ToolState) -> ToolState) -> Unit,
+    paperColor: Int,
+    onEdit: (Int) -> Unit,
+) {
+    val haptics = rememberChromeHaptics()
+    StrokePreview(
+        brush = PreviewBrush.HIGHLIGHTER,
+        color = state.highlighterColor,
+        widthPt = state.highlighterWidth,
+        modifier = Modifier.fillMaxWidth().height(72.dp),
+        paperColor = paperColor,
+    )
+    Column {
+        SectionLabel(stringResource(R.string.editor_width_label, formatWidth(state.highlighterWidth)))
+        Slider(
+            value = state.highlighterWidth,
+            onValueChange = { value -> onUpdate { it.copy(highlighterWidth = roundWidth(value)) } },
+            valueRange = 6f..30f,
+        )
+    }
+    Column {
+        SectionLabel(stringResource(R.string.editor_color_label))
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            state.highlighterPalette.forEachIndexed { index, color ->
+                val selected = color == state.highlighterColor
+                ColorSwatch(
+                    color = color,
+                    selected = selected,
+                    onClick = {
+                        haptics.tick()
+                        if (selected) onEdit(index) else onUpdate { it.copy(highlighterColor = color) }
+                    },
+                    label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                    dotSize = 28.dp,
+                    width = 48.dp,
+                    height = 48.dp,
+                    editable = true,
+                    onLongClick = { onEdit(index) },
+                )
+            }
+        }
+    }
+    SwitchRow(
+        title = stringResource(R.string.editor_highlighter_straighten),
+        supporting = stringResource(R.string.editor_highlighter_straighten_hint),
+        checked = state.highlighterStraighten,
+        onCheckedChange = { on -> onUpdate { it.copy(highlighterStraighten = on) } },
+    )
+}
+
+// ---------------------------------------------------------------------------------------- eraser
+
+@Composable
+private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
+    ConnectedChoice(
+        choices = listOf(
+            Choice(EraserMode.STROKE, stringResource(R.string.editor_eraser_stroke), R.drawable.ms_stroke_full),
+            Choice(EraserMode.PIXEL, stringResource(R.string.editor_eraser_pixel), R.drawable.ms_stroke_partial),
+        ),
+        selected = state.eraserMode,
+        onSelect = { mode -> onUpdate { it.copy(eraserMode = mode) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Column {
+        val outline = MaterialTheme.colorScheme.onSurface
+        SectionLabel(stringResource(R.string.editor_eraser_size, formatWidth(state.eraserRadius * 2f))) {
+            Canvas(Modifier.size(40.dp)) {
+                val radius = (state.eraserRadius * PreviewScale * density / 2f).coerceIn(2.dp.toPx(), 19.dp.toPx())
+                drawCircle(outline, radius, style = Stroke(1.5.dp.toPx()))
+            }
+        }
+        Slider(
+            value = state.eraserRadius,
+            onValueChange = { value -> onUpdate { it.copy(eraserRadius = roundWidth(value)) } },
+            valueRange = 3f..30f,
+        )
+    }
+    SwitchRow(
+        title = stringResource(R.string.editor_eraser_highlighter_only),
+        supporting = stringResource(R.string.editor_eraser_highlighter_only_hint),
+        checked = state.eraserHighlighterOnly,
+        onCheckedChange = { on -> onUpdate { it.copy(eraserHighlighterOnly = on) } },
+    )
+}
+
+// ----------------------------------------------------------------------------------------- lasso
+
+@Composable
+private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
+    ConnectedChoice(
+        choices = listOf(
+            Choice(LassoMode.FREEFORM, stringResource(R.string.editor_lasso_freeform), R.drawable.ms_lasso_select),
+            Choice(LassoMode.RECTANGLE, stringResource(R.string.editor_lasso_rectangle), R.drawable.ms_select),
+        ),
+        selected = state.lassoMode,
+        onSelect = { mode -> onUpdate { it.copy(lassoMode = mode) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Text(
+        stringResource(R.string.editor_lasso_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+// ----------------------------------------------------------------------------------------- shape
+
+@Composable
+private fun ShapeOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit) {
+    val haptics = rememberChromeHaptics()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ShapeKind.entries.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { kind ->
+                    val selected = state.shapeKind == kind
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor)
+                            .clickable(role = Role.RadioButton) {
+                                haptics.tick()
+                                onUpdate { it.copy(shapeKind = kind) }
+                            }
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        BnIcon(
+                            shapeIcon(kind),
+                            null,
+                            Modifier.size(22.dp),
+                            if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(shapeLabel(kind)),
+                            style = if (selected) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    SwitchRow(
+        title = stringResource(R.string.editor_shape_hold),
+        supporting = stringResource(R.string.editor_shape_hold_hint),
+        checked = state.holdToShape,
+        onCheckedChange = { on -> onUpdate { it.copy(holdToShape = on) } },
+    )
+    PenWidthSection(state, onUpdate)
+    PenPaletteSection(state, onUpdate, onEdit)
+}
+
+// ----------------------------------------------------------------------------------------- laser
+
+@Composable
+private fun LaserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
+    val haptics = rememberChromeHaptics()
+    ConnectedChoice(
+        choices = listOf(
+            Choice(LaserMode.TRAIL, stringResource(R.string.editor_laser_trail), R.drawable.ms_gesture),
+            Choice(LaserMode.DOT, stringResource(R.string.editor_laser_dot), R.drawable.ms_circle, R.drawable.ms_circle_fill),
+        ),
+        selected = state.laserMode,
+        onSelect = { mode -> onUpdate { it.copy(laserMode = mode) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Column {
+        SectionLabel(stringResource(R.string.editor_color_label))
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LaserColors.forEach { color ->
+                ColorSwatch(
+                    color = color,
+                    selected = state.laserColor == color,
+                    onClick = {
+                        haptics.tick()
+                        onUpdate { it.copy(laserColor = color) }
+                    },
+                    label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                    dotSize = 28.dp,
+                    width = 48.dp,
+                    height = 48.dp,
+                )
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.editor_laser_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

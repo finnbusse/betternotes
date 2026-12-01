@@ -1,0 +1,251 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import androidx.emoji2.emojipicker.EmojiPickerView
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.pdf.ImportFailure
+import de.finnbusse.betternotes.feature.pdf.ImportResult
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** Fills offered for sticky notes (soft, readable with dark text). */
+internal val StickyColors = listOf(
+    0xFFFFF1A8.toInt(),
+    0xFFFFD9E1.toInt(),
+    0xFFD9F2DE.toInt(),
+    0xFFD8E8FF.toInt(),
+    0xFFE9DEFA.toInt(),
+    0xFFFFE3C4.toInt(),
+)
+
+/** A text box that starts as a sticky note: coloured fill, generous padding, rounded corners. */
+internal fun stickyNotePayload(color: Int = StickyColors.first()): TextPayload =
+    TextPayload(background = color, cornerRadius = 6f, padding = 12f, color = 0xFF1F1F1F.toInt())
+
+/** An emoji placed as a large one-character text box. */
+internal fun emojiPayload(emoji: String): TextPayload = TextPayload(text = emoji, fontSize = 48f, padding = 2f)
+
+/** Everything the "+" menu can insert. */
+internal class InsertActions(
+    val onPhoto: () -> Unit,
+    val onCamera: () -> Unit,
+    val onSticker: () -> Unit,
+    val onText: () -> Unit,
+    val onSticky: () -> Unit,
+    val onEmoji: () -> Unit,
+    val onPdf: () -> Unit,
+    val onNewPage: () -> Unit,
+)
+
+/** Content of the "+" popover: a calm 4 x 2 grid of neutral tiles. */
+@Composable
+internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InsertTile(R.drawable.ms_image, stringResource(R.string.editor_insert_photo), actions.onPhoto)
+            InsertTile(R.drawable.ms_photo_camera, stringResource(R.string.editor_insert_camera), actions.onCamera)
+            InsertTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
+            InsertTile(R.drawable.ms_sentiment_satisfied, stringResource(R.string.editor_insert_emoji), actions.onEmoji)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InsertTile(R.drawable.ms_text_fields, stringResource(R.string.editor_insert_text), actions.onText)
+            InsertTile(R.drawable.ms_sticky_note_2, stringResource(R.string.editor_insert_sticky), actions.onSticky)
+            InsertTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
+            InsertTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage, enabled = paged)
+        }
+    }
+}
+
+@Composable
+private fun InsertTile(@DrawableRes icon: Int, label: String, onClick: () -> Unit, enabled: Boolean = true) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .size(width = 84.dp, height = 76.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(ChromeDefaults.wellColor)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        BnIcon(icon, null, Modifier.size(22.dp), if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Long-press menu on the canvas: paste and quick inserts at the touched position. */
+@Composable
+internal fun CanvasContextMenu(
+    canPaste: Boolean,
+    onPaste: () -> Unit,
+    onText: () -> Unit,
+    onSticky: () -> Unit,
+    onImage: () -> Unit,
+) {
+    PopoverMenu(width = 232.dp) {
+        BnListGroup {
+            if (canPaste) MenuRow(stringResource(R.string.editor_paste), icon = R.drawable.ms_content_paste, onClick = onPaste)
+            MenuRow(stringResource(R.string.editor_insert_text), icon = R.drawable.ms_text_fields, onClick = onText)
+            MenuRow(stringResource(R.string.editor_insert_sticky), icon = R.drawable.ms_sticky_note_2, onClick = onSticky)
+            MenuRow(stringResource(R.string.editor_insert_photo), icon = R.drawable.ms_image, onClick = onImage)
+        }
+    }
+}
+
+/** System pickers behind the insert menu. [importProgress] is non-null while a PDF is being inserted. */
+@Stable
+internal class InsertLaunchers(
+    val pickPhoto: () -> Unit,
+    val takePhoto: () -> Unit,
+    val pickPdf: () -> Unit,
+    private val progress: () -> Float?,
+) {
+    val importProgress: Float? get() = progress()
+}
+
+/**
+ * Registers the photo picker, the camera and the PDF picker.
+ *
+ * @param onImage a picked or captured image, ready for `EditorController.insertImage`
+ * @param pdfPosition page index at which PDF pages are inserted
+ * @param onMessage user-facing result of a PDF import (success or friendly failure)
+ */
+@Composable
+internal fun rememberInsertLaunchers(
+    docId: String,
+    onImage: (Uri) -> Unit,
+    pdfPosition: () -> Int,
+    onPdfInserted: (firstIndex: Int, count: Int) -> Unit,
+    onMessage: (String) -> Unit,
+): InsertLaunchers {
+    val app = LocalAppContainer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val currentOnImage by rememberUpdatedState(onImage)
+    val currentOnMessage by rememberUpdatedState(onMessage)
+    val currentOnPdfInserted by rememberUpdatedState(onPdfInserted)
+    val currentPosition by rememberUpdatedState(pdfPosition)
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
+    val noCamera = stringResource(R.string.editor_insert_camera_missing)
+    val failures = mapOf(
+        ImportFailure.PASSWORD_PROTECTED to importFailureMessage(ImportFailure.PASSWORD_PROTECTED),
+        ImportFailure.UNREADABLE to importFailureMessage(ImportFailure.UNREADABLE),
+        ImportFailure.IO to importFailureMessage(ImportFailure.IO),
+    )
+
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) currentOnImage(uri)
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val path = cameraFile
+        cameraFile = null
+        if (saved && path != null) {
+            currentOnImage(FileProvider.getUriForFile(context, context.packageName + ".files", File(path)))
+        } else if (path != null) {
+            File(path).delete()
+        }
+    }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val position = currentPosition()
+                progress = 0f
+                val result = app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
+                progress = null
+                when (result) {
+                    is ImportResult.Success -> currentOnPdfInserted(position, result.pageCount)
+                    is ImportResult.Failed -> currentOnMessage(failures.getValue(result.reason))
+                }
+            }
+        }
+    }
+    return remember(photo, camera, pdf) {
+        InsertLaunchers(
+            pickPhoto = { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            takePhoto = {
+                val file = File(app.files.exportsDir, "camera_${System.currentTimeMillis()}.jpg")
+                cameraFile = file.absolutePath
+                try {
+                    camera.launch(FileProvider.getUriForFile(context, context.packageName + ".files", file))
+                } catch (e: ActivityNotFoundException) {
+                    cameraFile = null
+                    currentOnMessage(noCamera)
+                }
+            },
+            pickPdf = { pdf.launch(arrayOf("application/pdf")) },
+            progress = { progress },
+        )
+    }
+}
+
+/** Emoji picker (androidx.emoji2) in a sheet; the picked emoji is placed as a large text box. */
+@Composable
+internal fun EmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val currentOnPick by rememberUpdatedState(onPick)
+    EditorSheet(onDismiss) {
+        SheetHeader(stringResource(R.string.editor_insert_emoji))
+        AndroidView(
+            factory = { context ->
+                EmojiPickerView(context).apply {
+                    emojiGridColumns = 9
+                    setOnEmojiPickedListener { item -> currentOnPick(item.emoji) }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(420.dp).padding(horizontal = 12.dp),
+        )
+        Spacer(Modifier.width(1.dp).height(8.dp))
+    }
+}

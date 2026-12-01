@@ -1,0 +1,520 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.model.EraserMode
+import de.finnbusse.betternotes.core.model.LaserMode
+import de.finnbusse.betternotes.core.model.LassoMode
+import de.finnbusse.betternotes.core.model.PenStyle
+import de.finnbusse.betternotes.core.model.ShapeKind
+import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import java.util.Locale
+
+/** The tools of the floating toolbar in display order. */
+internal val ToolbarTools = listOf(Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.LASSO, Tool.SHAPE, Tool.TEXT, Tool.LASER)
+
+@DrawableRes
+internal fun toolIcon(tool: Tool, penStyle: PenStyle, filled: Boolean): Int = when (tool) {
+    Tool.PEN -> when (penStyle) {
+        PenStyle.FOUNTAIN -> if (filled) R.drawable.ms_stylus_fountain_pen_fill else R.drawable.ms_stylus_fountain_pen
+        PenStyle.BALLPOINT -> if (filled) R.drawable.ms_ink_pen_fill else R.drawable.ms_ink_pen
+        PenStyle.FELT -> if (filled) R.drawable.ms_ink_marker_fill else R.drawable.ms_ink_marker
+    }
+    Tool.HIGHLIGHTER -> if (filled) R.drawable.ms_ink_highlighter_fill else R.drawable.ms_ink_highlighter
+    Tool.ERASER -> if (filled) R.drawable.ms_ink_eraser_fill else R.drawable.ms_ink_eraser
+    Tool.LASSO -> if (filled) R.drawable.ms_lasso_select_fill else R.drawable.ms_lasso_select
+    Tool.SHAPE -> if (filled) R.drawable.ms_shapes_fill else R.drawable.ms_shapes
+    Tool.TEXT -> if (filled) R.drawable.ms_title_fill else R.drawable.ms_title
+    Tool.LASER -> if (filled) R.drawable.ms_stylus_laser_pointer_fill else R.drawable.ms_stylus_laser_pointer
+    Tool.PAN -> if (filled) R.drawable.ms_pan_tool_fill else R.drawable.ms_pan_tool
+}
+
+@StringRes
+internal fun toolLabel(tool: Tool): Int = when (tool) {
+    Tool.PEN -> R.string.editor_tool_pen
+    Tool.HIGHLIGHTER -> R.string.editor_tool_highlighter
+    Tool.ERASER -> R.string.editor_tool_eraser
+    Tool.LASSO -> R.string.editor_tool_lasso
+    Tool.SHAPE -> R.string.editor_tool_shape
+    Tool.TEXT -> R.string.editor_tool_text
+    Tool.LASER -> R.string.editor_tool_laser
+    Tool.PAN -> R.string.editor_tool_pan
+}
+
+@DrawableRes
+internal fun shapeIcon(kind: ShapeKind): Int = when (kind) {
+    ShapeKind.AUTO -> R.drawable.ms_draw_abstract
+    ShapeKind.LINE -> R.drawable.ms_horizontal_rule
+    ShapeKind.ARROW -> R.drawable.ms_north_east
+    ShapeKind.RECTANGLE -> R.drawable.ms_square
+    ShapeKind.ELLIPSE -> R.drawable.ms_circle
+    ShapeKind.TRIANGLE -> R.drawable.ms_change_history
+}
+
+@StringRes
+internal fun shapeLabel(kind: ShapeKind): Int = when (kind) {
+    ShapeKind.AUTO -> R.string.editor_shape_auto
+    ShapeKind.LINE -> R.string.editor_shape_line
+    ShapeKind.ARROW -> R.string.editor_shape_arrow
+    ShapeKind.RECTANGLE -> R.string.editor_shape_rectangle
+    ShapeKind.ELLIPSE -> R.string.editor_shape_ellipse
+    ShapeKind.TRIANGLE -> R.string.editor_shape_triangle
+}
+
+/** Fixed colours offered for the laser pointer. */
+internal val LaserColors = listOf(0xFFFF3B30.toInt(), 0xFF34C759.toInt(), 0xFF0A84FF.toInt())
+
+/** Callbacks of the floating toolbar. */
+internal class ToolbarActions(
+    val onToolTap: (Tool) -> Unit,
+    val onInsert: () -> Unit,
+    val onToggleCollapsed: () -> Unit,
+    val onUpdate: ((ToolState) -> ToolState) -> Unit,
+    /** Open the active tool's options, optionally straight at the colour picker for a palette index. */
+    val onOpenOptions: (editColor: Int?) -> Unit,
+    val onInsertText: (sticky: Boolean) -> Unit,
+    val onActiveToolBounds: (Rect) -> Unit,
+    val onInsertBounds: (Rect) -> Unit,
+)
+
+/**
+ * The floating tool pill of the design specimen: tools as icon buttons (the active one filled on
+ * an ink circle), a hairline, the quick settings of the active tool (colour swatches, width
+ * dots, mode toggles) and the insert button. Lays itself out horizontally or vertically for
+ * [anchor], moves the quick settings into a second pill when one row is too narrow, and shrinks
+ * to the active tool alone when [collapsed].
+ */
+@Composable
+internal fun ToolPill(
+    anchor: ToolbarAnchor,
+    maxWidth: Dp,
+    maxHeight: Dp,
+    toolState: ToolState,
+    collapsed: Boolean,
+    actions: ToolbarActions,
+    modifier: Modifier = Modifier,
+) {
+    val vertical = anchor.isVertical
+    val tool = toolState.active
+    val buttonSize = if (!vertical && maxWidth < 420.dp) 40.dp else ChromeDefaults.ButtonSize
+    val full = stripItems(toolState, compact = false, actions = actions)
+    val compact = stripItems(toolState, compact = true, actions = actions)
+    val toolsLength = ChromeDefaults.PillPadding * 2 + GripLength + (buttonSize + 2.dp) * (ToolbarTools.size + 1) + HairlineLength
+    val fullLength = HairlineLength + StripItemLength(vertical) * full.size
+    val available = if (vertical) maxHeight else maxWidth
+    val single = toolsLength + fullLength <= available
+    // Horizontal: split into two pills when too narrow. Vertical: condense the quick settings.
+    val inline = when {
+        collapsed -> emptyList()
+        single -> full
+        vertical -> compact
+        else -> emptyList()
+    }
+    val detached = if (!collapsed && !single && !vertical) full else emptyList()
+    // Scrolling is only attached when the pill really is too long: a scroll container would
+    // otherwise swallow the drags that move the toolbar.
+    val inlineLength = if (inline.isEmpty()) 0.dp else HairlineLength + StripItemLength(vertical) * inline.size
+    val toolsOverflow = !collapsed && toolsLength + inlineLength > available
+    val stripOverflow = ChromeDefaults.PillPadding * 2 + StripItemLength(false) * detached.size > maxWidth - 24.dp
+
+    val toolsPill = @Composable {
+        BnFloatingSurface {
+            Axis(
+                vertical,
+                Modifier
+                    .padding(ChromeDefaults.PillPadding)
+                    .then(
+                        when {
+                            !toolsOverflow -> Modifier
+                            vertical -> Modifier.heightIn(max = maxHeight - ChromeDefaults.PillPadding * 2).verticalScroll(rememberScrollState())
+                            else -> Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2).horizontalScroll(rememberScrollState())
+                        },
+                    ),
+            ) {
+                Collapsible(!collapsed, vertical) {
+                    Grip(vertical, actions.onToggleCollapsed)
+                }
+                ToolbarTools.forEach { item ->
+                    val active = item == tool
+                    Collapsible(active || !collapsed, vertical) {
+                        BnIconButton(
+                            icon = toolIcon(item, toolState.penStyle, filled = false),
+                            label = if (collapsed) stringResource(R.string.editor_toolbar_expand) else stringResource(toolLabel(item)),
+                            onClick = { if (collapsed) actions.onToggleCollapsed() else actions.onToolTap(item) },
+                            modifier = Modifier
+                                .padding(if (vertical) PaddingVerticalGap else PaddingHorizontalGap)
+                                .then(if (active) Modifier.onGloballyPositioned { actions.onActiveToolBounds(it.boundsInRoot()) } else Modifier),
+                            selected = active,
+                            selectedIcon = toolIcon(item, toolState.penStyle, filled = true),
+                            size = buttonSize,
+                        )
+                    }
+                }
+                Collapsible(inline.isNotEmpty(), vertical) {
+                    Axis(vertical) {
+                        Hairline(vertical)
+                        inline.forEach { StripItemView(it, vertical) }
+                    }
+                }
+                Collapsible(!collapsed, vertical) {
+                    Axis(vertical) {
+                        Hairline(vertical)
+                        BnIconButton(
+                            icon = R.drawable.ms_add,
+                            label = stringResource(R.string.editor_insert),
+                            onClick = actions.onInsert,
+                            modifier = Modifier.onGloballyPositioned { actions.onInsertBounds(it.boundsInRoot()) },
+                            size = buttonSize,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    val stripPill = @Composable {
+        AnimatedVisibility(
+            visible = detached.isNotEmpty(),
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+        ) {
+            // Padding keeps the pill's shadow from being clipped by the size animation.
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                BnFloatingSurface {
+                    Row(
+                        Modifier
+                            .padding(ChromeDefaults.PillPadding)
+                            .then(
+                                if (stripOverflow) {
+                                    Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2 - 24.dp).horizontalScroll(rememberScrollState())
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        detached.forEach { StripItemView(it, vertical = false) }
+                    }
+                }
+            }
+        }
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        // The quick settings sit on the side facing the page.
+        if (anchor == ToolbarAnchor.TOP) {
+            toolsPill()
+            stripPill()
+        } else {
+            stripPill()
+            toolsPill()
+        }
+    }
+}
+
+private val GripLength = 20.dp
+private val HairlineLength = 13.dp
+private val PaddingHorizontalGap = PaddingValues(horizontal = 1.dp)
+private val PaddingVerticalGap = PaddingValues(vertical = 1.dp)
+
+@Suppress("FunctionName")
+private fun StripItemLength(vertical: Boolean): Dp = if (vertical) 44.dp else 40.dp
+
+@Composable
+private fun Axis(vertical: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (vertical) {
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { content() }
+    } else {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) { content() }
+    }
+}
+
+/** Shows or hides a toolbar item along the toolbar's axis with the expressive spatial spring. */
+@Composable
+private fun Collapsible(visible: Boolean, vertical: Boolean, content: @Composable () -> Unit) {
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val enter: EnterTransition = fadeIn(effects) + if (vertical) expandVertically(spatial) else expandHorizontally(spatial)
+    val exit: ExitTransition = fadeOut(effects) + if (vertical) shrinkVertically(spatial) else shrinkHorizontally(spatial)
+    AnimatedVisibility(visible = visible, enter = enter, exit = exit) { content() }
+}
+
+/** Small grip: tells that the pill can be dragged; a tap collapses it. */
+@Composable
+private fun Grip(vertical: Boolean, onClick: () -> Unit) {
+    val label = stringResource(R.string.editor_toolbar_collapse)
+    Box(
+        Modifier
+            .size(if (vertical) 44.dp else GripLength, if (vertical) GripLength else 44.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 18.dp),
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(if (vertical) 18.dp else 4.dp, if (vertical) 4.dp else 18.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
+        )
+    }
+}
+
+// ------------------------------------------------------------------------------------ quick strip
+
+/** One control of the quick settings next to the tools. */
+private sealed interface StripItem {
+    data class Swatch(val color: Int, val selected: Boolean, val editable: Boolean, val onClick: () -> Unit) : StripItem
+    data class Width(val widthPt: Float, val selected: Boolean, val onClick: () -> Unit) : StripItem
+    data class Toggle(
+        @DrawableRes val icon: Int,
+        @DrawableRes val selectedIcon: Int,
+        @StringRes val label: Int,
+        val selected: Boolean,
+        val onClick: () -> Unit,
+    ) : StripItem
+}
+
+/**
+ * Quick settings of the active tool. The [compact] form (vertical toolbar on a short screen)
+ * keeps one control per kind; everything else stays one tap away in the options popover.
+ */
+private fun stripItems(state: ToolState, compact: Boolean, actions: ToolbarActions): List<StripItem> {
+    val update = actions.onUpdate
+    return when (state.active) {
+        Tool.PEN -> {
+            val pen = state.pen
+            val swatches = if (compact) {
+                listOf(StripItem.Swatch(pen.color, selected = true, editable = false) { actions.onOpenOptions(null) })
+            } else {
+                state.penPalette.mapIndexed { index, color ->
+                    val selected = color == pen.color
+                    StripItem.Swatch(color, selected, editable = true) {
+                        if (selected) actions.onOpenOptions(index) else update { it.withPen(it.pen.copy(color = color)) }
+                    }
+                }
+            }
+            val widths = if (compact) {
+                val current = matchingPreset(state.penWidths, pen.width)
+                val next = state.penWidths[(current + 1).mod(state.penWidths.size)]
+                listOf(StripItem.Width(pen.width, selected = true) { update { it.withPen(it.pen.copy(width = next)) } })
+            } else {
+                state.penWidths.map { width ->
+                    StripItem.Width(width, selected = matchingPreset(listOf(width), pen.width) == 0) {
+                        update { it.withPen(it.pen.copy(width = width)) }
+                    }
+                }
+            }
+            swatches + widths
+        }
+        Tool.HIGHLIGHTER -> if (compact) {
+            listOf(StripItem.Swatch(state.highlighterColor, selected = true, editable = false) { actions.onOpenOptions(null) })
+        } else {
+            state.highlighterPalette.mapIndexed { index, color ->
+                val selected = color == state.highlighterColor
+                StripItem.Swatch(color, selected, editable = true) {
+                    if (selected) actions.onOpenOptions(index) else update { it.copy(highlighterColor = color) }
+                }
+            }
+        }
+        Tool.ERASER -> {
+            val stroke = StripItem.Toggle(
+                R.drawable.ms_stroke_full, R.drawable.ms_stroke_full_fill, R.string.editor_eraser_stroke,
+                state.eraserMode == EraserMode.STROKE,
+            ) { update { it.copy(eraserMode = EraserMode.STROKE) } }
+            val pixel = StripItem.Toggle(
+                R.drawable.ms_stroke_partial, R.drawable.ms_stroke_partial_fill, R.string.editor_eraser_pixel,
+                state.eraserMode == EraserMode.PIXEL,
+            ) { update { it.copy(eraserMode = EraserMode.PIXEL) } }
+            val highlighterOnly = StripItem.Toggle(
+                R.drawable.ms_ink_highlighter, R.drawable.ms_ink_highlighter_fill, R.string.editor_eraser_highlighter_only,
+                state.eraserHighlighterOnly,
+            ) { update { it.copy(eraserHighlighterOnly = !it.eraserHighlighterOnly) } }
+            if (compact) {
+                listOf(if (state.eraserMode == EraserMode.STROKE) pixel.copy(selected = false) else stroke.copy(selected = false))
+            } else {
+                listOf(stroke, pixel, highlighterOnly)
+            }
+        }
+        Tool.LASSO -> {
+            val free = StripItem.Toggle(
+                R.drawable.ms_lasso_select, R.drawable.ms_lasso_select_fill, R.string.editor_lasso_freeform,
+                state.lassoMode == LassoMode.FREEFORM,
+            ) { update { it.copy(lassoMode = LassoMode.FREEFORM) } }
+            val rect = StripItem.Toggle(
+                R.drawable.ms_select, R.drawable.ms_select_fill, R.string.editor_lasso_rectangle,
+                state.lassoMode == LassoMode.RECTANGLE,
+            ) { update { it.copy(lassoMode = LassoMode.RECTANGLE) } }
+            if (compact) {
+                listOf(if (state.lassoMode == LassoMode.FREEFORM) rect.copy(selected = false) else free.copy(selected = false))
+            } else {
+                listOf(free, rect)
+            }
+        }
+        Tool.SHAPE -> if (compact) {
+            listOf(
+                StripItem.Toggle(shapeIcon(state.shapeKind), shapeIcon(state.shapeKind), shapeLabel(state.shapeKind), false) {
+                    actions.onOpenOptions(null)
+                },
+            )
+        } else {
+            ShapeKind.entries.map { kind ->
+                StripItem.Toggle(shapeIcon(kind), shapeIcon(kind), shapeLabel(kind), state.shapeKind == kind) {
+                    update { it.copy(shapeKind = kind) }
+                }
+            }
+        }
+        Tool.TEXT -> listOf(
+            StripItem.Toggle(R.drawable.ms_text_fields, R.drawable.ms_text_fields, R.string.editor_insert_text, false) {
+                actions.onInsertText(false)
+            },
+            StripItem.Toggle(R.drawable.ms_sticky_note_2, R.drawable.ms_sticky_note_2, R.string.editor_insert_sticky, false) {
+                actions.onInsertText(true)
+            },
+        )
+        Tool.LASER -> {
+            val colors = if (compact) {
+                listOf(StripItem.Swatch(state.laserColor, selected = true, editable = false) { actions.onOpenOptions(null) })
+            } else {
+                LaserColors.map { color ->
+                    StripItem.Swatch(color, state.laserColor == color, editable = false) { update { it.copy(laserColor = color) } }
+                }
+            }
+            val trail = StripItem.Toggle(
+                R.drawable.ms_gesture, R.drawable.ms_gesture, R.string.editor_laser_trail,
+                state.laserMode == LaserMode.TRAIL,
+            ) { update { it.copy(laserMode = LaserMode.TRAIL) } }
+            val dot = StripItem.Toggle(
+                R.drawable.ms_circle, R.drawable.ms_circle_fill, R.string.editor_laser_dot,
+                state.laserMode == LaserMode.DOT,
+            ) { update { it.copy(laserMode = LaserMode.DOT) } }
+            if (compact) colors else listOf(trail, dot) + colors
+        }
+        Tool.PAN -> emptyList()
+    }
+}
+
+@Composable
+private fun StripItemView(item: StripItem, vertical: Boolean) {
+    val haptics = rememberChromeHaptics()
+    val width = if (vertical) 44.dp else 40.dp
+    val height = 44.dp
+    when (item) {
+        is StripItem.Swatch -> ColorSwatch(
+            color = item.color,
+            selected = item.selected,
+            onClick = {
+                haptics.tick()
+                item.onClick()
+            },
+            label = stringResource(R.string.editor_color_value, colorToHex(item.color)),
+            width = width,
+            height = height,
+            editable = item.editable,
+        )
+        is StripItem.Width -> WidthDot(
+            widthPt = item.widthPt,
+            selected = item.selected,
+            onClick = {
+                haptics.tick()
+                item.onClick()
+            },
+            modifier = Modifier.size(width, height),
+        )
+        is StripItem.Toggle -> QuietToggleButton(
+            icon = item.icon,
+            label = stringResource(item.label),
+            selected = item.selected,
+            onClick = {
+                haptics.tick()
+                item.onClick()
+            },
+            selectedIcon = item.selectedIcon,
+            width = width,
+            height = height,
+        )
+    }
+}
+
+/** A stroke-width preset drawn as a dot of that thickness; the selected one sits on a neutral disc. */
+@Composable
+internal fun WidthDot(
+    widthPt: Float,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = stringResource(R.string.editor_width_value, formatWidth(widthPt))
+    val dotColor = MaterialTheme.colorScheme.onSurface
+    val discColor = ChromeDefaults.wellSelectedColor
+    Box(
+        modifier
+            .semantics { contentDescription = description }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 20.dp),
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(32.dp)) {
+            if (selected) drawCircle(discColor)
+            drawWidthDot(widthPt, dotColor)
+        }
+    }
+}
+
+/** "1,2" / "1.2" – one decimal in the user's locale. */
+internal fun formatWidth(widthPt: Float): String = String.format(Locale.getDefault(), "%.1f", widthPt)

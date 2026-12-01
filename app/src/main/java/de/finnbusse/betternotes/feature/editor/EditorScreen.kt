@@ -1,11 +1,148 @@
 package de.finnbusse.betternotes.feature.editor
 
+import android.graphics.RectF
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.audio.AudioBar
+import de.finnbusse.betternotes.feature.audio.AudioState
+import de.finnbusse.betternotes.feature.audio.RecordingsSheet
 import de.finnbusse.betternotes.feature.editor.canvas.EditorCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.rememberEditorController
+import de.finnbusse.betternotes.feature.editor.chrome.ActionsPill
+import de.finnbusse.betternotes.feature.editor.chrome.AnchoredPopover
+import de.finnbusse.betternotes.feature.editor.chrome.CanvasContextMenu
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
+import de.finnbusse.betternotes.feature.editor.chrome.ChromePopover
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeSheet
+import de.finnbusse.betternotes.feature.editor.chrome.ContextBarLayout
+import de.finnbusse.betternotes.feature.editor.chrome.ContextBarVisibility
+import de.finnbusse.betternotes.feature.editor.chrome.CropBar
+import de.finnbusse.betternotes.feature.editor.chrome.DocumentPickerSheet
+import de.finnbusse.betternotes.feature.editor.chrome.DocumentPill
+import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.EditorShortcut
+import de.finnbusse.betternotes.feature.editor.chrome.EmojiSheet
+import de.finnbusse.betternotes.feature.editor.chrome.ExportSheet
+import de.finnbusse.betternotes.feature.editor.chrome.FindPanel
+import de.finnbusse.betternotes.feature.editor.chrome.FocusRestoreHandle
+import de.finnbusse.betternotes.feature.editor.chrome.HandwritingModelDialog
+import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
+import de.finnbusse.betternotes.feature.editor.chrome.InsertMenu
+import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
+import de.finnbusse.betternotes.feature.editor.chrome.NoticePill
+import de.finnbusse.betternotes.feature.editor.chrome.OverflowActions
+import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
+import de.finnbusse.betternotes.feature.editor.chrome.PageActions
+import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
+import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
+import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
+import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
+import de.finnbusse.betternotes.feature.editor.chrome.PopoverSide
+import de.finnbusse.betternotes.feature.editor.chrome.RenameDialog
+import de.finnbusse.betternotes.feature.editor.chrome.SelectionActions
+import de.finnbusse.betternotes.feature.editor.chrome.SelectionBar
+import de.finnbusse.betternotes.feature.editor.chrome.SelectionMoreActions
+import de.finnbusse.betternotes.feature.editor.chrome.SelectionMoreMenu
+import de.finnbusse.betternotes.feature.editor.chrome.StickerSheet
+import de.finnbusse.betternotes.feature.editor.chrome.TextFormatBar
+import de.finnbusse.betternotes.feature.editor.chrome.TextMenu
+import de.finnbusse.betternotes.feature.editor.chrome.ToolOptions
+import de.finnbusse.betternotes.feature.editor.chrome.ToolPill
+import de.finnbusse.betternotes.feature.editor.chrome.ToolbarActions
+import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDock
+import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDockState
+import de.finnbusse.betternotes.feature.editor.chrome.UserStickers
+import de.finnbusse.betternotes.feature.editor.chrome.emojiPayload
+import de.finnbusse.betternotes.feature.editor.chrome.matchingRegions
+import de.finnbusse.betternotes.feature.editor.chrome.openLink
+import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
+import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
+import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
+import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
+import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
+import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
+import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
+import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
+import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * The editor for one document: canvas plus floating chrome.
@@ -25,7 +162,773 @@ fun EditorScreen(
     modifier: Modifier = Modifier,
 ) {
     val controller = rememberEditorController(docId, initialPageId)
-    Box(modifier.fillMaxSize()) {
-        EditorCanvas(controller, Modifier.fillMaxSize())
+    EditorScaffold(docId, controller, onBack, onSwitchDocument, onOpenInNewWindow, modifier)
+}
+
+/**
+ * The floating chrome around a canvas driven by [controller]. Split from [EditorScreen] so the
+ * chrome can be previewed and screenshot-tested with any controller and a stand-in [canvas].
+ */
+@Composable
+internal fun EditorScaffold(
+    docId: String,
+    controller: EditorController,
+    onBack: () -> Unit,
+    onSwitchDocument: (docId: String) -> Unit,
+    onOpenInNewWindow: (docId: String) -> Unit,
+    modifier: Modifier = Modifier,
+    chrome: EditorChromeState = rememberEditorChromeState(),
+    dockState: ToolbarDockState = rememberToolbarDockState(),
+    canvas: @Composable (Modifier, PaddingValues) -> Unit = { canvasModifier, padding -> EditorCanvas(controller, canvasModifier, padding) },
+) {
+    val app = LocalAppContainer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberChromeHaptics()
+    val snackbar = remember { SnackbarHostState() }
+
+    // ------------------------------------------------------------------ state
+    val controllerDocument by controller.document.collectAsState()
+    val storedDocument by remember(docId) { app.library.observeDocument(docId) }.collectAsState(initial = null)
+    val document = controllerDocument ?: storedDocument
+    val controllerPages by controller.pages.collectAsState()
+    val storedPages by remember(docId) { app.pages.observePages(docId) }.collectAsState(initial = emptyList())
+    val pages = controllerPages.ifEmpty { storedPages }
+    val pageIndex by controller.currentPageIndex.collectAsState()
+    val zoom by controller.zoom.collectAsState()
+    val isDrawing by controller.isDrawing.collectAsState()
+    val toolState by controller.toolState.collectAsState()
+    val canUndo by controller.canUndo.collectAsState()
+    val canRedo by controller.canRedo.collectAsState()
+    val selection by controller.selection.collectAsState()
+    val canPaste by controller.canPaste.collectAsState()
+    val textEdit by controller.textEdit.collectAsState()
+    val cropping by controller.cropping.collectAsState()
+    val settings by app.settings.settings.collectAsState()
+    val tabs by remember { app.library.observeTabs() }.collectAsState(initial = emptyList())
+    val audioState by app.audio.state.collectAsState()
+    val hwrStatus by app.handwriting.status.collectAsState()
+
+    val currentPage = pages.getOrNull(pageIndex)
+    val infinite = document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true
+    val title = document?.title.orEmpty()
+    val pageActions = remember(app, docId) { PageActions(app, docId) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var hwrDialog by remember { mutableStateOf(false) }
+    var recognizing by remember { mutableStateOf(false) }
+    val stylusKnownAtOpen = remember { app.settings.settings.value.stylusSeen }
+
+    // Messages (looked up here because events arrive outside composition).
+    val linkFailed = stringResource(R.string.editor_link_failed)
+    val nothingRecognized = stringResource(R.string.editor_hwr_nothing)
+    val stickerSaved = stringResource(R.string.editor_sticker_saved)
+    val actionFailed = stringResource(R.string.editor_action_failed)
+
+    fun message(text: String) {
+        scope.launch { snackbar.showSnackbar(text) }
+    }
+
+    // ---------------------------------------------------------------- effects
+    LaunchedEffect(docId) { app.library.openTab(docId) }
+    LaunchedEffect(dockState) {
+        // Follow later changes of the stored edge (settings screen, second window), not the initial value.
+        app.settings.settings.map { it.toolbarAnchor }.distinctUntilChanged().drop(1).collect { edge ->
+            if (!dockState.isDragging) dockState.anchor = edge
+        }
+    }
+    LaunchedEffect(audioState, docId) {
+        val playing = audioState as? AudioState.Playing
+        controller.setReplay(
+            playing?.recording?.takeIf { it.docId == docId }?.let {
+                ReplayRange(it.startedAt, it.startedAt + it.durationMs, it.startedAt + playing.positionMs)
+            },
+        )
+    }
+    LaunchedEffect(controller) {
+        controller.events.collect { event ->
+            when (event) {
+                is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
+                is EditorEvent.Message -> message(event.text)
+                is EditorEvent.ContextMenu -> {
+                    haptics.longPress()
+                    chrome.popover = ChromePopover.Context(event.position + origin, event.position, event.onSelection)
+                }
+                is EditorEvent.ReplaySeek -> {
+                    val playing = app.audio.state.value as? AudioState.Playing
+                    if (playing != null && playing.recording.docId == docId) {
+                        app.audio.seekTo((event.timeMs - playing.recording.startedAt).coerceIn(0, playing.recording.durationMs))
+                    } else {
+                        val recording = app.audio.observeRecordings(docId).first()
+                            .firstOrNull { event.timeMs in it.startedAt..(it.startedAt + it.durationMs) }
+                        if (recording != null) app.audio.play(recording.id, event.timeMs - recording.startedAt)
+                    }
+                }
+                EditorEvent.StylusDetected -> if (!stylusKnownAtOpen && !chrome.stylusHintShown) {
+                    chrome.stylusHintShown = true
+                    chrome.stylusHint = true
+                    app.settings.update { it.copy(stylusSeen = true) }
+                }
+            }
+        }
+    }
+    LaunchedEffect(chrome.stylusHint) {
+        if (chrome.stylusHint) {
+            delay(7000)
+            chrome.stylusHint = false
+        }
+    }
+    val view = LocalView.current
+    DisposableEffect(view, settings.keepScreenOn) {
+        view.keepScreenOn = settings.keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.scope.launch(Dispatchers.Main.immediate) { controller.flush() } }
+    DisposableEffect(controller) {
+        onDispose { app.scope.launch(Dispatchers.Main.immediate) { controller.flush() } }
+    }
+    // The chrome steps back the moment the pen goes down and only returns after a short rest,
+    // so it does not flicker between the strokes of a word.
+    val stepBack by produceState(false, isDrawing) {
+        if (isDrawing) {
+            chrome.popover = null
+            value = true
+        } else {
+            delay(500)
+            value = false
+        }
+    }
+
+    // ---------------------------------------------------------------- actions
+    fun convertToText() {
+        if (hwrStatus != HwrModelStatus.READY) {
+            app.handwriting.refreshStatus()
+            hwrDialog = true
+            return
+        }
+        val page = controller.selectionPage() ?: return
+        scope.launch {
+            recognizing = true
+            val text = app.handwriting.recognizeSelection(page)
+            recognizing = false
+            if (text.isNullOrBlank()) message(nothingRecognized) else controller.replaceSelectionWithText(text)
+        }
+    }
+
+    fun closeTab(id: String) {
+        scope.launch {
+            val index = tabs.indexOfFirst { it.docId == id }
+            app.library.closeTab(id)
+            if (id == docId) {
+                val next = tabs.getOrNull(index + 1) ?: tabs.getOrNull(index - 1)
+                if (next != null && next.docId != docId) onSwitchDocument(next.docId) else onBack()
+            }
+        }
+    }
+
+    fun newPage() {
+        scope.launch {
+            val page = pageActions.add(pageIndex + 1)
+            controller.scrollToPage(page.position)
+        }
+    }
+
+    val launchers = rememberInsertLaunchers(
+        docId = docId,
+        onImage = controller::insertImage,
+        pdfPosition = { pageIndex + 1 },
+        onPdfInserted = { first, _ -> controller.scrollToPage(first) },
+        onMessage = ::message,
+    )
+
+    fun shortcut(action: EditorShortcut): Boolean {
+        when (action) {
+            EditorShortcut.ESCAPE -> return when {
+                chrome.dismissTransient() -> true
+                textEdit != null -> {
+                    controller.finishTextEditing()
+                    true
+                }
+                cropping -> {
+                    controller.finishCrop(false)
+                    true
+                }
+                selection != null -> {
+                    controller.clearSelection()
+                    true
+                }
+                chrome.focusMode -> {
+                    chrome.focusMode = false
+                    true
+                }
+                else -> false
+            }
+            EditorShortcut.UNDO -> controller.undo()
+            EditorShortcut.REDO -> controller.redo()
+            EditorShortcut.COPY -> if (selection != null) controller.copySelection() else return false
+            EditorShortcut.CUT -> if (selection != null) controller.cutSelection() else return false
+            EditorShortcut.PASTE -> controller.paste()
+            EditorShortcut.DELETE -> if (selection != null) controller.deleteSelection() else return false
+            EditorShortcut.SELECT_ALL -> controller.selectAllOnCurrentPage()
+            EditorShortcut.DUPLICATE -> if (selection != null) controller.duplicateSelection() else return false
+            EditorShortcut.FIND -> chrome.findOpen = true
+        }
+        return true
+    }
+
+    BackHandler(enabled = chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.focusMode) {
+        shortcut(EditorShortcut.ESCAPE)
+    }
+
+    // ----------------------------------------------------------------- layout
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val imeVisible = WindowInsets.isImeVisible
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val secondaryAlpha by animateFloatAsState(if (stepBack) 0.3f else 1f, effects, label = "secondaryChrome")
+    val toolbarAlpha by animateFloatAsState(if (stepBack) 0.65f else 1f, effects, label = "toolbarChrome")
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(BnTheme.backdrop)
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .focusRequester(focus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val action = shortcutFor(event.key, event.isCtrlPressed, event.isShiftPressed, textEdit != null)
+                action != null && shortcut(action)
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    chrome.onRootPress(down.position + origin)
+                }
+            },
+    ) {
+        val compact = maxWidth < 600.dp
+        val windowWidth = maxWidth
+        val anchor = dockState.effectiveAnchor
+        val topChrome = ChromeDefaults.Margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
+        canvas(
+            Modifier.fillMaxSize(),
+            PaddingValues(
+                start = insets.calculateStartPadding(layoutDirection) + if (anchor == ToolbarAnchor.START) 72.dp else 0.dp,
+                end = insets.calculateEndPadding(layoutDirection) + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
+                top = insets.calculateTopPadding() + topChrome,
+                bottom = insets.calculateBottomPadding() + if (anchor == ToolbarAnchor.BOTTOM) topChrome else ChromeDefaults.Margin,
+            ),
+        )
+
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
+            val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
+            val audioActive = audioState != AudioState.Idle
+            val topReserved = topRow + if (audioActive) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
+            val textEditing = textEdit != null
+            val chromeShown = !chrome.focusMode
+            // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
+            val dockWidth = with(LocalDensity.current) { dockState.size.width.toDp() }
+            val indicatorOnTop = anchor == ToolbarAnchor.BOTTOM && (windowWidth - dockWidth) / 2 < 120.dp
+            val fade = fadeIn(effects) + scaleIn(spatial, initialScale = 0.94f)
+            val fadeAway = fadeOut(effects) + scaleOut(spatial, targetScale = 0.94f)
+
+            // Top row: document pill and actions pill.
+            AnimatedVisibility(chromeShown, Modifier.align(Alignment.TopCenter), enter = fade, exit = fadeAway) {
+                Row(
+                    Modifier.fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        DocumentPill(
+                            title = title,
+                            activeDocId = docId,
+                            tabs = tabs,
+                            onBack = onBack,
+                            onRename = { chrome.renaming = true },
+                            onSwitch = onSwitchDocument,
+                            onClose = ::closeTab,
+                            onTabMenu = { id, bounds -> chrome.popover = ChromePopover.TabMenu(id, bounds) },
+                            onAdd = { chrome.sheet = ChromeSheet.Documents },
+                            maxTabWidth = if (compact) 120.dp else 180.dp,
+                        )
+                    }
+                    Spacer(Modifier.width(ChromeDefaults.Gap))
+                    ActionsPill(
+                        canUndo = canUndo,
+                        canRedo = canRedo,
+                        onUndo = controller::undo,
+                        onRedo = controller::redo,
+                        onAudio = { chrome.sheet = ChromeSheet.Recordings },
+                        onPages = { chrome.sheet = ChromeSheet.Pages },
+                        onOverflow = { chrome.toggle(ChromePopover.Overflow(it)) },
+                        compact = compact,
+                        overflowOpen = chrome.popover is ChromePopover.Overflow,
+                    )
+                }
+            }
+
+            // Second row: audio transport, find panel, running work.
+            if (chromeShown) {
+                AudioBar(docId, Modifier.align(Alignment.TopCenter).padding(top = topRow).graphicsLayer { alpha = secondaryAlpha })
+            }
+            AnimatedVisibility(
+                chrome.findOpen && chromeShown,
+                Modifier.align(Alignment.TopEnd).padding(top = topRow, start = margin, end = margin),
+                enter = fade,
+                exit = fadeAway,
+            ) {
+                FindPanel(
+                    docId = docId,
+                    onClose = { chrome.findOpen = false },
+                    onOpenHit = { hit, query ->
+                        controller.scrollToPage(hit.pageIndex)
+                        val regions = matchingRegions(hit.regions, query).map { RectF(it.l, it.t, it.r, it.b) }
+                        if (regions.isNotEmpty()) controller.flashRegions(hit.pageId, regions)
+                    },
+                )
+            }
+            val notice = when {
+                launchers.importProgress != null -> stringResource(R.string.editor_pdf_importing)
+                recognizing -> stringResource(R.string.editor_hwr_recognizing)
+                else -> null
+            }
+            AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = topReserved), enter = fade, exit = fadeAway) {
+                NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
+            }
+
+            // Page indicator.
+            AnimatedVisibility(
+                chromeShown && pages.isNotEmpty() && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
+                if (indicatorOnTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
+                enter = fade,
+                exit = fadeAway,
+            ) {
+                PageIndicator(
+                    pageIndex = pageIndex,
+                    pageCount = pages.size,
+                    zoom = zoom,
+                    infinite = infinite,
+                    onClick = { if (infinite) controller.zoomToFit() else chrome.sheet = ChromeSheet.Pages },
+                    modifier = Modifier.graphicsLayer { alpha = secondaryAlpha },
+                )
+            }
+
+            // The tool pill.
+            AnimatedVisibility(chromeShown && !(textEditing && imeVisible), enter = fadeIn(effects), exit = fadeOut(effects)) {
+                ToolbarDock(
+                    state = dockState,
+                    onAnchorChange = { edge -> scope.launch { app.settings.update { it.copy(toolbarAnchor = edge) } } },
+                    margin = margin,
+                    topReserved = topReserved,
+                    bottomReserved = margin + if (indicatorOnTop) 0.dp else ChromeDefaults.PillHeight,
+                    modifier = Modifier.graphicsLayer { alpha = toolbarAlpha },
+                    onBounds = { chrome.dockBounds = it },
+                ) { edge, maxWidth, maxHeight ->
+                    ToolPill(
+                        anchor = edge,
+                        maxWidth = maxWidth,
+                        maxHeight = maxHeight,
+                        toolState = toolState,
+                        collapsed = chrome.toolbarCollapsed,
+                        actions = ToolbarActions(
+                            onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
+                            onInsert = chrome::toggleInsert,
+                            onToggleCollapsed = {
+                                chrome.popover = null
+                                chrome.toolbarCollapsed = !chrome.toolbarCollapsed
+                                haptics.toggle(!chrome.toolbarCollapsed)
+                            },
+                            onUpdate = controller::updateTools,
+                            onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
+                            onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
+                            onActiveToolBounds = { chrome.activeToolBounds = it },
+                            onInsertBounds = { chrome.insertBounds = it },
+                        ),
+                    )
+                }
+            }
+
+            // Stylus hint, just above a bottom toolbar.
+            AnimatedVisibility(
+                chrome.stylusHint,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap * 2 + 56.dp),
+                enter = fade,
+                exit = fadeAway,
+            ) {
+                NoticePill(
+                    stringResource(R.string.editor_stylus_hint),
+                    icon = R.drawable.ms_stylus_note,
+                    actionLabel = stringResource(R.string.action_ok),
+                    onAction = { chrome.stylusHint = false },
+                )
+            }
+
+            // Selection / crop bar next to the selection.
+            val shownSelection = rememberLastNonNull(selection)
+            if (shownSelection != null) {
+                ContextBarLayout(shownSelection.bounds.translate(origin), topInset = topRow - margin) {
+                    ContextBarVisibility(selection != null && !shownSelection.transforming && !textEditing && !isDrawing) {
+                        if (cropping) {
+                            CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })
+                        } else {
+                            SelectionBar(
+                                info = shownSelection,
+                                palette = toolState.penPalette,
+                                actions = SelectionActions(
+                                    onRecolor = controller::recolorSelection,
+                                    onScaleWidth = controller::scaleSelectionStrokeWidth,
+                                    onDuplicate = controller::duplicateSelection,
+                                    onCopy = controller::copySelection,
+                                    onCut = controller::cutSelection,
+                                    onDelete = controller::deleteSelection,
+                                    onCrop = controller::startCrop,
+                                    onMore = { chrome.toggle(ChromePopover.SelectionMore(it)) },
+                                ),
+                                moreOpen = chrome.popover is ChromePopover.SelectionMore,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Text format bar: docked above the keyboard, or floating at the box without one.
+            val shownText = rememberLastNonNull(textEdit)
+            if (shownText != null) {
+                val bar = @Composable {
+                    ContextBarVisibility(textEditing) {
+                        TextFormatBar(
+                            info = shownText,
+                            onFormat = controller::applyTextFormat,
+                            onMenu = { kind, bounds -> chrome.toggle(ChromePopover.TextMenu(kind, bounds)) },
+                            onDone = controller::finishTextEditing,
+                        )
+                    }
+                }
+                if (imeVisible) {
+                    Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = margin, vertical = ChromeDefaults.Gap)) { bar() }
+                } else {
+                    ContextBarLayout(shownText.bounds.translate(origin), topInset = topRow - margin) { bar() }
+                }
+            }
+
+            // Focus mode: only this small handle remains.
+            AnimatedVisibility(chrome.focusMode, Modifier.align(Alignment.TopEnd).padding(margin), enter = fade, exit = fadeAway) {
+                FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
+            }
+
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap))
+        }
+
+        // ------------------------------------------------------------- popover
+        val open = chrome.popover
+        val shown = rememberLastNonNull(open)
+        if (shown != null) {
+            val anchorRect = chrome.anchorOf(shown)
+            val fromDock = shown is ChromePopover.ToolOptions || shown == ChromePopover.Insert
+            val side = when {
+                fromDock -> when (dockState.anchor) {
+                    ToolbarAnchor.BOTTOM -> PopoverSide.ABOVE
+                    ToolbarAnchor.TOP -> PopoverSide.BELOW
+                    ToolbarAnchor.START -> PopoverSide.END
+                    ToolbarAnchor.END -> PopoverSide.START
+                }
+                shown is ChromePopover.SelectionMore || shown is ChromePopover.TextMenu -> PopoverSide.ABOVE
+                else -> PopoverSide.BELOW
+            }
+            key(shown::class) {
+                AnchoredPopover(
+                    visible = open != null,
+                    anchor = anchorRect,
+                    side = side,
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                    avoid = if (fromDock) chrome.dockBounds else anchorRect,
+                    topMargin = if (side == PopoverSide.START || side == PopoverSide.END) topChrome else ChromeDefaults.Margin,
+                    onBounds = { chrome.popoverBounds = it },
+                ) {
+                    when (shown) {
+                        is ChromePopover.ToolOptions -> ToolOptions(
+                            tool = shown.tool,
+                            state = toolState,
+                            onUpdate = controller::updateTools,
+                            initialEditColor = shown.editColor,
+                            paperColor = currentPage?.paperColor ?: PaperColors.WHITE,
+                        )
+                        ChromePopover.Insert -> InsertMenu(
+                            actions = InsertActions(
+                                onPhoto = {
+                                    chrome.popover = null
+                                    launchers.pickPhoto()
+                                },
+                                onCamera = {
+                                    chrome.popover = null
+                                    launchers.takePhoto()
+                                },
+                                onSticker = {
+                                    chrome.popover = null
+                                    chrome.sheet = ChromeSheet.Stickers
+                                },
+                                onText = {
+                                    chrome.popover = null
+                                    controller.insertText()
+                                },
+                                onSticky = {
+                                    chrome.popover = null
+                                    controller.insertText(stickyNotePayload())
+                                },
+                                onEmoji = {
+                                    chrome.popover = null
+                                    chrome.sheet = ChromeSheet.Emoji
+                                },
+                                onPdf = {
+                                    chrome.popover = null
+                                    launchers.pickPdf()
+                                },
+                                onNewPage = {
+                                    chrome.popover = null
+                                    newPage()
+                                },
+                            ),
+                            paged = !infinite,
+                        )
+                        is ChromePopover.Context -> CanvasContextMenu(
+                            canPaste = canPaste,
+                            onPaste = {
+                                chrome.popover = null
+                                controller.paste(shown.canvasPosition)
+                            },
+                            onText = {
+                                chrome.popover = null
+                                controller.insertText(TextPayload(), shown.canvasPosition)
+                            },
+                            onSticky = {
+                                chrome.popover = null
+                                controller.insertText(stickyNotePayload(), shown.canvasPosition)
+                            },
+                            onImage = {
+                                chrome.popover = null
+                                launchers.pickPhoto()
+                            },
+                        )
+                        is ChromePopover.Overflow -> OverflowMenu(
+                            actions = OverflowActions(
+                                onExport = {
+                                    chrome.popover = null
+                                    chrome.sheet = ChromeSheet.Export()
+                                },
+                                onFind = {
+                                    chrome.popover = null
+                                    chrome.findOpen = true
+                                },
+                                onAudio = {
+                                    chrome.popover = null
+                                    chrome.sheet = ChromeSheet.Recordings
+                                },
+                                onPages = {
+                                    chrome.popover = null
+                                    chrome.sheet = ChromeSheet.Pages
+                                },
+                                onPaperThisPage = {
+                                    chrome.popover = null
+                                    chrome.sheet = ChromeSheet.Paper(allPages = false)
+                                },
+                                onPaperAllPages = {
+                                    chrome.popover = null
+                                    chrome.sheet = ChromeSheet.Paper(allPages = true)
+                                },
+                                onToggleScrollMode = {
+                                    val next = if (document?.scrollMode == ScrollMode.HORIZONTAL) ScrollMode.VERTICAL else ScrollMode.HORIZONTAL
+                                    scope.launch { app.library.setScrollMode(docId, next) }
+                                },
+                                onZoomToFit = {
+                                    chrome.popover = null
+                                    controller.zoomToFit()
+                                },
+                                onToggleBookmark = {
+                                    currentPage?.let { page -> scope.launch { app.pages.setBookmarked(page.id, !page.bookmarked) } }
+                                },
+                                onToggleFingerDrawing = {
+                                    haptics.toggle(!settings.fingerDrawing)
+                                    scope.launch { app.settings.update { it.copy(fingerDrawing = !it.fingerDrawing) } }
+                                },
+                                onFocusMode = {
+                                    chrome.popover = null
+                                    chrome.focusMode = true
+                                },
+                                onNewWindow = {
+                                    chrome.popover = null
+                                    onOpenInNewWindow(docId)
+                                },
+                            ),
+                            compact = compact,
+                            paged = !infinite,
+                            paperEditable = currentPage?.pdfAsset == null,
+                            scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,
+                            bookmarked = currentPage?.bookmarked == true,
+                            fingerDrawing = settings.fingerDrawing,
+                        )
+                        is ChromePopover.TabMenu -> PopoverMenu(width = 240.dp) {
+                            BnListGroup {
+                                MenuRow(
+                                    stringResource(R.string.editor_tab_close),
+                                    icon = R.drawable.ms_close,
+                                    onClick = {
+                                        chrome.popover = null
+                                        closeTab(shown.docId)
+                                    },
+                                )
+                                MenuRow(
+                                    stringResource(R.string.editor_menu_new_window),
+                                    icon = R.drawable.ms_new_window,
+                                    onClick = {
+                                        chrome.popover = null
+                                        onOpenInNewWindow(shown.docId)
+                                    },
+                                )
+                            }
+                        }
+                        is ChromePopover.SelectionMore -> {
+                            val info = rememberLastNonNull(selection)
+                            if (info != null) {
+                                SelectionMoreMenu(
+                                    info = info,
+                                    actions = SelectionMoreActions(
+                                        onToFront = { controller.reorderSelection(toFront = true) },
+                                        onToBack = { controller.reorderSelection(toFront = false) },
+                                        onConvertToText = {
+                                            chrome.popover = null
+                                            convertToText()
+                                        },
+                                        onSaveSticker = {
+                                            chrome.popover = null
+                                            scope.launch {
+                                                val saved = controller.selectionBitmap(512)?.let { UserStickers(app.files).save(it) }
+                                                message(if (saved != null) stickerSaved else actionFailed)
+                                            }
+                                        },
+                                        onShareImage = {
+                                            chrome.popover = null
+                                            scope.launch {
+                                                val shared = controller.selectionBitmap(2048)?.let { shareBitmap(context, app.files, it) } ?: false
+                                                if (!shared) message(actionFailed)
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                        is ChromePopover.TextMenu -> {
+                            val info = rememberLastNonNull(textEdit)
+                            if (info != null) {
+                                TextMenu(
+                                    kind = shown.kind,
+                                    info = info,
+                                    palette = toolState.penPalette,
+                                    highlights = toolState.highlighterPalette,
+                                    onFormat = controller::applyTextFormat,
+                                    onDismiss = { chrome.popover = null },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------- sheets and dialogs
+    when (val sheet = chrome.sheet) {
+        ChromeSheet.Pages -> PageOverviewSheet(
+            docId = docId,
+            pages = pages,
+            currentIndex = pageIndex,
+            onDismiss = { chrome.sheet = null },
+            onJump = { index ->
+                chrome.sheet = null
+                controller.scrollToPage(index)
+            },
+            onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
+        )
+        is ChromeSheet.Paper -> PaperSheet(
+            pages = pages,
+            currentIndex = pageIndex,
+            allPages = sheet.allPages,
+            onDismiss = { chrome.sheet = null },
+            onApply = { ids, spec, resize, all ->
+                chrome.sheet = null
+                scope.launch {
+                    pageActions.changePaper(ids, spec, resize)
+                    val current = document
+                    if (all && current != null) {
+                        // New pages follow the paper the user just chose for the whole document.
+                        app.library.updateDocument(
+                            (app.library.getDocument(docId) ?: current).copy(
+                                defaultTemplate = spec.template,
+                                defaultPaperColor = spec.paperColor,
+                                defaultSpacing = spec.spacing,
+                                defaultWidth = if (resize) spec.width else current.defaultWidth,
+                                defaultHeight = if (resize) spec.height else current.defaultHeight,
+                            ),
+                        )
+                    }
+                }
+            },
+        )
+        ChromeSheet.Stickers -> StickerSheet(
+            onDismiss = { chrome.sheet = null },
+            onInsert = { asset ->
+                chrome.sheet = null
+                controller.insertSticker(asset)
+            },
+        )
+        ChromeSheet.Emoji -> EmojiSheet(
+            onDismiss = { chrome.sheet = null },
+            onPick = { emoji ->
+                chrome.sheet = null
+                controller.insertText(emojiPayload(emoji))
+            },
+        )
+        is ChromeSheet.Export -> ExportSheet(
+            docId = docId,
+            title = title,
+            currentPageId = currentPage?.id,
+            pageCount = pages.size,
+            selection = sheet.pageIds,
+            onDismiss = { chrome.sheet = null },
+        )
+        ChromeSheet.Recordings -> RecordingsSheet(docId, currentPage?.id, onDismiss = { chrome.sheet = null })
+        ChromeSheet.Documents -> DocumentPickerSheet(
+            openDocIds = tabs.map { it.docId }.toSet(),
+            onDismiss = { chrome.sheet = null },
+            onPick = { id ->
+                chrome.sheet = null
+                if (id != docId) onSwitchDocument(id)
+            },
+        )
+        null -> Unit
+    }
+    if (chrome.renaming) {
+        RenameDialog(
+            current = title,
+            onDismiss = { chrome.renaming = false },
+            onRename = { name ->
+                chrome.renaming = false
+                scope.launch { app.library.renameDocument(docId, name) }
+            },
+        )
+    }
+    if (hwrDialog) {
+        HandwritingModelDialog(
+            status = hwrStatus,
+            onDownload = app.handwriting::downloadModel,
+            onReady = {
+                hwrDialog = false
+                convertToText()
+            },
+            onDismiss = { hwrDialog = false },
+        )
     }
 }
