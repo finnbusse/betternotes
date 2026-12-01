@@ -520,25 +520,3 @@ fn rasteriser_agrees_with_tiny_skia_on_stroke_outlines() {
         assert!(inked > 800 && mean < 1.0 && worst <= 70 && u64::from(outliers) * 200 < inked, "{brush:?}: mean {mean:.2}, worst {worst}, {outliers} outliers of {inked}");
     }
 }
-
-#[test]
-#[ignore = "profiling helper"]
-fn profile_tile_tmp() {
-    let f = fixture("profile");
-    let mut rng = Rng(77);
-    let mut y = 14.0;
-    while y < 256.0 {
-        for samples in handwriting(vec2(4.0, y), 6.0, 20, &mut rng) {
-            if samples.iter().all(|s| s.x < 256.0) {
-                f.draw(Brush::Fountain, 0xFF10_2040, 1.2, &samples);
-            }
-        }
-        y += 15.5;
-    }
-    let vp = Viewport { origin: vec2(0.0, 0.0), scale: 2.0, width: 512, height: 512 };
-    let view = f.page.view();
-    let mut pixels = vec![0u8; vp.byte_len()];
-    for _ in 0..40 {
-        render_tile(&view, Layer::Ink, &vp, 0, &mut pixels).expect("render");
-    }
-}
