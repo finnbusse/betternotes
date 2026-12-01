@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library.trash
 
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -55,7 +56,10 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                 }
             },
         )
-        if (!data.loaded) return@Column
+        if (!data.loaded) {
+            DelayedLoading(Modifier.fillMaxSize())
+            return@Column
+        }
         if (data.trash.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(bottom = 64.dp), contentAlignment = Alignment.Center) {
                 EmptyState(

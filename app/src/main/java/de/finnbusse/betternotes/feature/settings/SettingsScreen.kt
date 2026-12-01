@@ -179,7 +179,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     icon = R.drawable.ms_download,
                     trailing = {
                         when (modelStatus) {
-                            HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp))
+                            HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
                             HwrModelStatus.READY -> TextButton(onClick = vm::deleteModel, shapes = ButtonDefaults.shapes()) {
                                 Text(stringResource(R.string.settings_hwr_delete), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }

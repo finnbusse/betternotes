@@ -197,12 +197,13 @@ internal fun ActionsPill(
                 BnIconButton(R.drawable.ms_mic, stringResource(R.string.editor_audio), onAudio)
                 BnIconButton(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), onPages)
             }
-            BnIconButton(
+            // Neutral disc while open: the ink colour belongs to the active tool.
+            QuietToggleButton(
                 R.drawable.ms_more_vert,
                 stringResource(R.string.action_more),
-                { onOverflow(moreBounds) },
-                Modifier.onGloballyPositioned { moreBounds = it.boundsInRoot() },
                 selected = overflowOpen,
+                onClick = { onOverflow(moreBounds) },
+                modifier = Modifier.onGloballyPositioned { moreBounds = it.boundsInRoot() },
             )
         }
     }

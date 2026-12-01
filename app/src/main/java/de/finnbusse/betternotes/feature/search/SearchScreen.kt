@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.search
 
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -168,7 +169,7 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, modif
                 onDownloadModel = vm::downloadModel,
             )
             // The first results are on their way: show nothing rather than a premature "nothing found".
-            state.groups.isEmpty() && !state.settled -> Box(Modifier.fillMaxSize())
+            state.groups.isEmpty() && !state.settled -> DelayedLoading(Modifier.fillMaxSize())
             state.groups.isEmpty() -> Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
                 EmptyState(
                     icon = R.drawable.ms_search,
@@ -262,7 +263,7 @@ private fun ModelHint(status: HwrModelStatus, onDownload: () -> Unit) {
             icon = R.drawable.ms_draw,
             trailing = {
                 if (status == HwrModelStatus.DOWNLOADING) {
-                    LoadingIndicator(Modifier.size(36.dp))
+                    LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
                 } else {
                     FilledTonalButton(onClick = onDownload, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(if (status == HwrModelStatus.FAILED) R.string.search_model_retry else R.string.search_model_download))

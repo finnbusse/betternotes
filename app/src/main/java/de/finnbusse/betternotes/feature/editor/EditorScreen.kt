@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor
 
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -634,7 +634,7 @@ internal fun EditorScaffold(
                 FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
             }
 
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap))
+            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap))
         }
 
         // ------------------------------------------------------------- popover

@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -10,19 +11,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.ui.theme.BnDimens
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import kotlinx.coroutines.delay
 
 /** Material Symbols icon from `res/drawable/ms_*.xml` (add new ones with `scripts/icon <name>`). */
 @Composable
@@ -45,13 +57,18 @@ fun BnPane(
     Surface(modifier = modifier, shape = RoundedCornerShape(BnDimens.paneRadius), color = color, content = content)
 }
 
-/** Calm empty state: serif headline, one supporting sentence and an optional action. */
+/**
+ * Calm empty state: serif headline, one supporting sentence and an optional action. Under a
+ * sheet header that already shows the serif, pass `MaterialTheme.typography.titleMediumEmphasized`
+ * as [titleStyle] (the serif appears at most once per view).
+ */
 @Composable
 fun EmptyState(
     @DrawableRes icon: Int,
     title: String,
     message: String,
     modifier: Modifier = Modifier,
+    titleStyle: TextStyle = BnTheme.type.headlineSerif,
     action: (@Composable () -> Unit)? = null,
 ) {
     Column(
@@ -59,14 +76,36 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        BnIcon(icon, null, Modifier.size(40.dp), MaterialTheme.colorScheme.primary)
+        // Decoration, not an action: never the ink colour.
+        BnIcon(icon, null, Modifier.size(40.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(20.dp))
-        Text(title, style = BnTheme.type.headlineSerif, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+        Text(title, style = titleStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (action != null) {
             Spacer(Modifier.height(24.dp))
             action()
         }
+    }
+}
+
+/** Shows nothing for the first 300ms, then a neutral [LoadingIndicator] (for content that is still loading). */
+@Composable
+fun DelayedLoading(modifier: Modifier = Modifier) {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(300)
+        show = true
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (show) LoadingIndicator(color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** The app's snackbar: soft 20dp corners, action in the inverse ink colour. */
+@Composable
+fun BnSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(state, modifier) { data ->
+        Snackbar(data, shape = RoundedCornerShape(20.dp), actionColor = MaterialTheme.colorScheme.inversePrimary)
     }
 }

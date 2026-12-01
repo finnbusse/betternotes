@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library.notes
 
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -253,6 +254,8 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                         }
                     }
                 }
+            } else {
+                DelayedLoading(Modifier.fillMaxSize())
             }
         }
 

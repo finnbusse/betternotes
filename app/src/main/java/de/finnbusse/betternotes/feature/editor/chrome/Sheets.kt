@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -190,12 +191,13 @@ internal fun DocumentPickerContent(
     Column(modifier) {
         SheetHeader(stringResource(R.string.editor_documents_title))
         when {
-            documents == null -> Spacer(Modifier.heightIn(min = 160.dp))
+            documents == null -> DelayedLoading(Modifier.fillMaxWidth().heightIn(min = 160.dp))
             documents.isEmpty() -> Box(Modifier.fillMaxWidth(), Alignment.Center) {
                 EmptyState(
                     icon = R.drawable.ms_docs,
                     title = stringResource(R.string.editor_documents_empty_title),
                     message = stringResource(R.string.editor_documents_empty_message),
+                    titleStyle = MaterialTheme.typography.titleMediumEmphasized,
                 )
             }
             else -> LazyColumn(

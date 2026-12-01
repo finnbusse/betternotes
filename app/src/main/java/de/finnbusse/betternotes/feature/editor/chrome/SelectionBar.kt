@@ -164,12 +164,12 @@ internal fun SelectionBar(
                         BnIconButton(R.drawable.ms_content_cut, stringResource(R.string.editor_selection_cut), actions.onCut)
                         BnIconButton(R.drawable.ms_library_add, stringResource(R.string.action_duplicate), actions.onDuplicate)
                         BnIconButton(R.drawable.ms_delete, stringResource(R.string.action_delete), actions.onDelete)
-                        BnIconButton(
+                        QuietToggleButton(
                             R.drawable.ms_more_horiz,
                             stringResource(R.string.action_more),
-                            { actions.onMore(moreBounds) },
-                            Modifier.onGloballyPositioned { moreBounds = it.boundsInRoot() },
                             selected = moreOpen,
+                            onClick = { actions.onMore(moreBounds) },
+                            modifier = Modifier.onGloballyPositioned { moreBounds = it.boundsInRoot() },
                         )
                     }
                     SelectionBarMode.COLOR -> {

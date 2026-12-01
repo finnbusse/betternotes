@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.audio
 
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -41,7 +42,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -126,7 +126,7 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
         containerColor = BnTheme.pane,
     ) {
         RecordingsSheetContent(recordings, audioState, docId, actions)
-        SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
+        BnSnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
     }
 
     when (dialog) {

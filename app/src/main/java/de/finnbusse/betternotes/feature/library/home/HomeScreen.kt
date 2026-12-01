@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library.home
 
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,7 +61,7 @@ import java.time.Instant
 fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = Modifier) {
     val chrome = LocalShellChrome.current
     if (!data.loaded) {
-        Box(modifier.fillMaxSize())
+        DelayedLoading(modifier.fillMaxSize())
         return
     }
     val settings by actions.vm.settings.collectAsStateWithLifecycle()

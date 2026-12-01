@@ -197,13 +197,8 @@ private fun RecordingContent(state: AudioState.Recording, actions: AudioBarActio
         } else {
             BnIconButton(R.drawable.ms_pause, stringResource(R.string.audio_pause_recording), actions.onPauseRecording)
         }
-        BnIconButton(
-            R.drawable.ms_stop,
-            stringResource(R.string.audio_stop_recording),
-            actions.onStopRecording,
-            selected = true,
-            selectedIcon = R.drawable.ms_stop_fill,
-        )
+        // The recording dot already marks the state; Stop stays neutral.
+        BnIconButton(R.drawable.ms_stop_fill, stringResource(R.string.audio_stop_recording), actions.onStopRecording)
     }
 }
 
@@ -236,7 +231,8 @@ private fun LevelMeter(
 ) {
     val smooth by animateFloatAsState(
         amplitude,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        // Follows the voice calmly; no overshoot right above the writing area.
+        MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "level",
     )
     val history = remember {

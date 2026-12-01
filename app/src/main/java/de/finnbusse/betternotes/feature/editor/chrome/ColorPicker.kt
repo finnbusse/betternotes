@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -150,7 +151,8 @@ internal fun ColorPicker(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(Color(color)),
+                    .background(Color(color))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
             )
             Spacer(Modifier.width(12.dp))
             HexField(color = color, onColorChange = onColorChange, modifier = Modifier.weight(1f))
