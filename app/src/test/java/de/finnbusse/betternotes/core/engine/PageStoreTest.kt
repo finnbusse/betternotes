@@ -1,0 +1,160 @@
+package de.finnbusse.betternotes.core.engine
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/** Stands in for the native engine; one handle per open, dirty until saved. */
+private class FakeEngine : PageStore.Engine {
+    private val next = AtomicInteger(1)
+    val opened = ConcurrentHashMap<Long, String>()
+    val closed = ConcurrentHashMap.newKeySet<Long>()
+    val dirty = ConcurrentHashMap.newKeySet<Long>()
+    val saves = AtomicInteger()
+    @Volatile var failSaves = false
+    @Volatile var blockOpen: CountDownLatch? = null
+    @Volatile var blockPathContaining: String = ""
+
+    override fun open(path: String): Long {
+        if (blockPathContaining.isNotEmpty() && path.contains(blockPathContaining)) blockOpen?.await(5, TimeUnit.SECONDS)
+        return next.getAndIncrement().toLong().also { opened[it] = path }
+    }
+
+    override fun close(handle: Long) {
+        closed += handle
+    }
+
+    override fun save(handle: Long): Boolean {
+        saves.incrementAndGet()
+        if (failSaves) throw IllegalStateException("disk full")
+        return dirty.remove(handle)
+    }
+
+    override fun isDirty(handle: Long): Boolean = handle in dirty
+}
+
+@RunWith(AndroidJUnit4::class)
+class PageStoreTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val app: AppContainer = testContainer()
+    private val engine = FakeEngine()
+    private val store = PageStore(
+        app.files, app.db.pageDao(), app.db.documentDao(), scope,
+        engine = engine, retryDelaysMs = listOf(20, 20),
+    )
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        app.db.close()
+    }
+
+    private suspend fun eventually(message: String, condition: () -> Boolean) {
+        withTimeout(5_000) { while (!condition()) delay(10) }
+        assertTrue(message, condition())
+    }
+
+    @Test
+    fun aFailedSaveIsReportedAndTheUnsavedPageIsNotClosed() = runBlocking {
+        val failure = async(start = CoroutineStart.UNDISPATCHED) { store.saveFailed.first() }
+        val page = store.acquire("d1", "p1")
+        engine.dirty += page.handle
+        engine.failSaves = true
+        store.markChanged(page, delayMs = 0)
+        assertEquals(PageSaveFailed("d1", "p1"), withTimeout(5_000) { failure.await() })
+
+        store.release(page)
+        eventually("all retries done") { engine.saves.get() >= 4 }
+        delay(100)
+        assertTrue("the only copy of the ink must not be closed", page.handle !in engine.closed)
+
+        // Storage is free again: the next flush saves and closes it.
+        engine.failSaves = false
+        store.flushAll()
+        assertTrue(page.handle !in engine.dirty)
+        assertTrue(page.handle in engine.closed)
+    }
+
+    @Test
+    fun readingAPageDoesNotBlockOtherPages() = runBlocking {
+        val gate = CountDownLatch(1)
+        engine.blockOpen = gate
+        engine.blockPathContaining = "slow"
+        val reader = thread { store.release(store.acquire("d1", "slow")) }
+        delay(100)
+        // While "slow" is being read, another page can be opened, changed and released.
+        withTimeout(1_000) {
+            val other = store.acquire("d1", "fast")
+            store.markChanged(other, delayMs = 10_000)
+            store.release(other)
+        }
+        gate.countDown()
+        reader.join(5_000)
+        assertEquals(2, engine.opened.size)
+    }
+
+    @Test
+    fun aSecondAcquireOfAPageBeingReadSharesIt() = runBlocking {
+        val gate = CountDownLatch(1)
+        engine.blockOpen = gate
+        engine.blockPathContaining = "p1"
+        var first: EnginePage? = null
+        val reader = thread { first = store.acquire("d1", "p1") }
+        delay(100)
+        var second: EnginePage? = null
+        val waiter = thread { second = store.acquire("d1", "p1") }
+        delay(100)
+        gate.countDown()
+        reader.join(5_000)
+        waiter.join(5_000)
+        assertTrue(first === second)
+        assertEquals(1, engine.opened.size)
+    }
+
+    @Test
+    fun aDiscardedPageIsNeverWrittenAgain() = runBlocking {
+        val page = store.acquire("d1", "p1")
+        engine.dirty += page.handle
+        store.markChanged(page, delayMs = 50)
+        store.discard("p1")
+        store.release(page)
+        eventually("closed") { page.handle in engine.closed }
+        delay(100)
+        assertEquals(0, engine.saves.get())
+    }
+
+    @Test
+    fun invalidateAllSavesClosesAndRereads() = runBlocking {
+        val page = store.acquire("d1", "p1")
+        engine.dirty += page.handle
+        store.invalidateAll()
+        assertEquals(1, engine.saves.get())
+        assertTrue(page.handle in engine.closed)
+        // Calls of the old holder are ignored; the next acquire reads the file again.
+        store.markChanged(page, delayMs = 0)
+        store.release(page)
+        val again = store.acquire("d1", "p1")
+        assertTrue(again !== page)
+        assertEquals(2, engine.opened.size)
+    }
+}

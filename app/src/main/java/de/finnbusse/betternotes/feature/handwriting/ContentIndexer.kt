@@ -156,10 +156,9 @@ class ContentIndexer internal constructor(
                         wake.trySend(Unit)
                     }
                 }
-                launch {
-                    awaitSettings()
-                    watchAvailability()
-                }
+                // Until the stored language is known, the default would mark recognised pages as stale.
+                awaitSettings()
+                launch { watchAvailability() }
                 delay(timing.startDelayMs)
                 while (true) {
                     drain()
