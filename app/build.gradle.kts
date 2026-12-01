@@ -110,6 +110,11 @@ abstract class CargoNdkTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val manifest: RegularFileProperty
 
+    /** Pins the dependency versions that are linked: a `cargo update` alone must rebuild the library. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val lockfile: RegularFileProperty
+
     @get:Input
     abstract val ndkPath: Property<String>
 
@@ -144,6 +149,7 @@ androidComponents {
             description = "Builds the Rust engine for the ${variant.name} variant"
             crates.set(engineDir.dir("crates"))
             manifest.set(engineDir.file("Cargo.toml"))
+            lockfile.set(engineDir.file("Cargo.lock"))
             ndkPath.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
             abis.set(listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
         }
@@ -159,6 +165,7 @@ val cargoHostBuild by tasks.registering(Exec::class) {
     commandLine("cargo", "build", "-p", "bn-jni")
     inputs.dir(engineDir.dir("crates"))
     inputs.file(engineDir.file("Cargo.toml"))
+    inputs.file(engineDir.file("Cargo.lock"))
     outputs.file(engineDir.file("target/debug/libbetternotes_engine.so"))
 }
 

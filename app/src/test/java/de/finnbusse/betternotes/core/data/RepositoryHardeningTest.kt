@@ -50,7 +50,7 @@ class RepositoryHardeningTest {
 
     @Test
     fun duplicateCopiesRecordingsAndPdfText() = runBlocking {
-        val doc = app.library.createDocument(DocumentType.PDF, "Skript")
+        val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Skript")
         val page = app.pages.getFirstPage(doc.id)!!
         app.search.setPageText(doc.id, page.id, SearchKind.PDF, "Fourier Transformation")
         app.files.audioFile(doc.id, "rec.m4a").writeBytes(byteArrayOf(1, 2, 3))
