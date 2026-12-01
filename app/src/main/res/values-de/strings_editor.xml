@@ -80,8 +80,8 @@
     <string name="editor_menu_zoom_fit">An Bildschirm anpassen</string>
     <string name="editor_menu_bookmark_add">Lesezeichen setzen</string>
     <string name="editor_menu_bookmark_remove">Lesezeichen entfernen</string>
-    <string name="editor_menu_finger">Mit dem Finger zeichnen</string>
-    <string name="editor_menu_finger_hint">Aus: Finger verschieben und zoomen</string>
+    <string name="editor_menu_finger">Mit Finger zeichnen</string>
+    <string name="editor_menu_finger_hint">Aus: Finger verschieben die Seite</string>
     <string name="editor_menu_focus">Fokusmodus</string>
     <string name="editor_menu_new_window">In neuem Fenster öffnen</string>
     <string name="editor_focus_exit">Fokusmodus beenden</string>

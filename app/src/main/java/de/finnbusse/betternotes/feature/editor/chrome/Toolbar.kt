@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -158,6 +159,11 @@ internal fun ToolPill(
         else -> emptyList()
     }
     val detached = if (!collapsed && !single && !vertical) full else emptyList()
+    // Scrolling is only attached when the pill really is too long: a scroll container would
+    // otherwise swallow the drags that move the toolbar.
+    val inlineLength = if (inline.isEmpty()) 0.dp else HairlineLength + StripItemLength(vertical) * inline.size
+    val toolsOverflow = !collapsed && toolsLength + inlineLength > available
+    val stripOverflow = ChromeDefaults.PillPadding * 2 + StripItemLength(false) * detached.size > maxWidth - 24.dp
 
     val toolsPill = @Composable {
         BnFloatingSurface {
@@ -166,10 +172,10 @@ internal fun ToolPill(
                 Modifier
                     .padding(ChromeDefaults.PillPadding)
                     .then(
-                        if (vertical) {
-                            Modifier.verticalScroll(rememberScrollState())
-                        } else {
-                            Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2).horizontalScroll(rememberScrollState())
+                        when {
+                            !toolsOverflow -> Modifier
+                            vertical -> Modifier.heightIn(max = maxHeight - ChromeDefaults.PillPadding * 2).verticalScroll(rememberScrollState())
+                            else -> Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2).horizontalScroll(rememberScrollState())
                         },
                     ),
             ) {
@@ -225,8 +231,13 @@ internal fun ToolPill(
                     Row(
                         Modifier
                             .padding(ChromeDefaults.PillPadding)
-                            .widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2 - 24.dp)
-                            .horizontalScroll(rememberScrollState()),
+                            .then(
+                                if (stripOverflow) {
+                                    Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2 - 24.dp).horizontalScroll(rememberScrollState())
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         detached.forEach { StripItemView(it, vertical = false) }

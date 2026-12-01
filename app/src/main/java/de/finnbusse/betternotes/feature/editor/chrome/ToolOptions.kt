@@ -67,7 +67,7 @@ internal fun ToolOptions(
     initialEditColor: Int? = null,
     paperColor: Int = PaperColors.WHITE,
 ) {
-    var editing by remember(tool) { mutableStateOf(initialEditColor) }
+    var editing by remember(tool, initialEditColor) { mutableStateOf(initialEditColor) }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     AnimatedContent(
         targetState = editing,

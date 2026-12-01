@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -261,8 +262,11 @@ internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreAction
 internal fun ContextBarVisibility(visible: Boolean, content: @Composable () -> Unit) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    // Starts hidden so the bar also grows in the first time it is shown.
+    val state = remember { MutableTransitionState(false) }
+    state.targetState = visible
     AnimatedVisibility(
-        visible = visible,
+        visibleState = state,
         enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.9f, transformOrigin = TransformOrigin.Center),
         exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.9f, transformOrigin = TransformOrigin.Center),
     ) { content() }
