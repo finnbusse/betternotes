@@ -1,25 +1,33 @@
 package de.finnbusse.betternotes
 
+import android.app.UiModeManager
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import de.finnbusse.betternotes.app.AppNavHost
 import de.finnbusse.betternotes.app.EditorRoute
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.launch
@@ -35,7 +43,21 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
+            LaunchedEffect(settings.themeMode) { applyNightMode(settings.themeMode) }
             BetterNotesTheme(settings) {
+                // The bar icons and the window background follow the app's resolved theme, not
+                // only the system night mode (the user can force light/dark; uiMode changes do
+                // not recreate the activity).
+                val dark = BnTheme.isDark
+                val backdrop = BnTheme.backdrop.toArgb()
+                DisposableEffect(dark, backdrop) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                        navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    )
+                    window.setBackgroundDrawable(ColorDrawable(backdrop))
+                    onDispose { }
+                }
                 CompositionLocalProvider(LocalAppContainer provides container) {
                     Surface(Modifier.fillMaxSize(), color = BnTheme.backdrop) {
                         val navController = rememberNavController()
@@ -57,6 +79,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Tells the system the app's night mode (Android 12+) so the window background of the next
+     * cold start (drawn before Compose) already matches the chosen theme.
+     */
+    private fun applyNightMode(mode: ThemeMode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val manager = getSystemService(UiModeManager::class.java) ?: return
+        val night = when (mode) {
+            ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+            ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+        }
+        runCatching { manager.setApplicationNightMode(night) }
     }
 
     override fun onNewIntent(intent: Intent) {

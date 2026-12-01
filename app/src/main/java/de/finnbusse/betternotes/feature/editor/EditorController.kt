@@ -13,6 +13,9 @@ import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -128,6 +131,21 @@ open class EditorController {
 
     open fun scrollToPage(index: Int, animate: Boolean = true) {
         mutableCurrentPage.value = index.coerceIn(0, (pages.value.size - 1).coerceAtLeast(0))
+    }
+
+    /**
+     * Scrolls to the page with [pageId] once it is part of [pages]. A page that was just inserted
+     * reaches the controller asynchronously (after the database transaction commits), so scrolling
+     * by index right after the insert would target the old layout. Gives up after [timeoutMs].
+     * Returns true when the page was found.
+     */
+    open suspend fun scrollToPageId(pageId: String, animate: Boolean = true, timeoutMs: Long = 5_000): Boolean {
+        val list = withTimeoutOrNull(timeoutMs) { pages.first { list -> list.any { it.id == pageId } } } ?: return false
+        // The implementation lays the new page out right after publishing the list; let that finish.
+        yield()
+        val index = pages.value.indexOfFirst { it.id == pageId }.takeIf { it >= 0 } ?: list.indexOfFirst { it.id == pageId }
+        scrollToPage(index, animate)
+        return true
     }
 
     open fun setZoom(zoom: Float, animate: Boolean = true) {

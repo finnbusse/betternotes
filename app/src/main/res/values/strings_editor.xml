@@ -215,4 +215,5 @@
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
     </plurals>
+    <string name="editor_menu_finger_no_stylus">Fingers draw until you use a pen</string>
 </resources>

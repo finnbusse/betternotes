@@ -215,4 +215,5 @@
         <item quantity="one">%d ausgewählt</item>
         <item quantity="other">%d ausgewählt</item>
     </plurals>
+    <string name="editor_menu_finger_no_stylus">Finger zeichnen, bis du einen Stift benutzt</string>
 </resources>

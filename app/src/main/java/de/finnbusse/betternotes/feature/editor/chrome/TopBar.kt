@@ -243,6 +243,7 @@ internal fun OverflowMenu(
     scrollMode: ScrollMode,
     bookmarked: Boolean,
     fingerDrawing: Boolean,
+    fingerDrawingLocked: Boolean = false,
 ) {
     PopoverMenu {
         BnListGroup {
@@ -274,12 +275,14 @@ internal fun OverflowMenu(
             MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }
         BnListGroup {
+            // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
+            // show that effective state and keep the switch disabled.
             MenuRow(
                 stringResource(R.string.editor_menu_finger),
-                supporting = stringResource(R.string.editor_menu_finger_hint),
+                supporting = stringResource(if (fingerDrawingLocked) R.string.editor_menu_finger_no_stylus else R.string.editor_menu_finger_hint),
                 icon = R.drawable.ms_touch_app,
-                onClick = actions.onToggleFingerDrawing,
-                trailing = { Switch(checked = fingerDrawing, onCheckedChange = null) },
+                onClick = if (fingerDrawingLocked) null else actions.onToggleFingerDrawing,
+                trailing = { Switch(checked = fingerDrawing || fingerDrawingLocked, onCheckedChange = null, enabled = !fingerDrawingLocked) },
             )
             MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
             MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)

@@ -102,6 +102,16 @@ fun AudioBar(docId: String, modifier: Modifier = Modifier) {
     AudioBarContent(state, docId, actions, modifier)
 }
 
+/**
+ * Whether the audio bar of the editor for [docId] shows anything for this state: always while
+ * recording, during playback only for recordings of that document.
+ */
+internal fun AudioState.barVisibleFor(docId: String): Boolean = when (this) {
+    is AudioState.Recording -> true
+    is AudioState.Playing -> recording.docId == docId
+    AudioState.Idle -> false
+}
+
 /** Stateless audio bar. [levelSeed] pre-fills the level meter history (screenshots). */
 @Composable
 internal fun AudioBarContent(
@@ -111,11 +121,7 @@ internal fun AudioBarContent(
     modifier: Modifier = Modifier,
     levelSeed: List<Float>? = null,
 ) {
-    val shown: AudioState? = when (state) {
-        is AudioState.Recording -> state
-        is AudioState.Playing -> state.takeIf { it.recording.docId == docId }
-        AudioState.Idle -> null
-    }
+    val shown: AudioState? = state.takeIf { it.barVisibleFor(docId) }
     // Keep the last content around so the pill can animate out instead of vanishing.
     var lastRecording by remember { mutableStateOf<AudioState.Recording?>(null) }
     var lastPlaying by remember { mutableStateOf<AudioState.Playing?>(null) }

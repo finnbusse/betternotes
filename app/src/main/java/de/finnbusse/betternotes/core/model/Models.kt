@@ -183,7 +183,8 @@ enum class LibraryLayout { GRID, LIST }
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    /** Wallpaper-tinted accent (Android 12+). Off by default: the out-of-box look is black ink. */
+    val dynamicColor: Boolean = false,
     val accent: AccentColor = AccentColor.INK,
     /** When false only the stylus draws and fingers pan/zoom. Enabled automatically until a stylus is seen. */
     val fingerDrawing: Boolean = false,
@@ -199,6 +200,8 @@ data class AppSettings(
     val toolbarAnchor: ToolbarAnchor = ToolbarAnchor.BOTTOM,
     val defaultTemplate: PaperTemplate = PaperTemplate.RULED,
     val defaultPaperColor: Int = PaperColors.WHITE,
+    /** Line spacing of new notebooks in pt; null = the default spacing of [defaultTemplate]. */
+    val defaultSpacing: Float? = null,
     val defaultPaperSize: PaperSize = PaperSize.A4,
     val defaultLandscape: Boolean = false,
     val defaultScrollMode: ScrollMode = ScrollMode.VERTICAL,
@@ -209,4 +212,27 @@ data class AppSettings(
     val handwritingIndexing: Boolean = true,
     val displayName: String = "",
     val onboardingDone: Boolean = false,
-)
+) {
+    /** The paper new notebooks start with. */
+    fun defaultPageSpec(): PageSpec {
+        val (w, h) = if (defaultLandscape) defaultPaperSize.landscape() else defaultPaperSize.width to defaultPaperSize.height
+        return PageSpec(w, h, defaultTemplate, defaultPaperColor, defaultSpacing ?: defaultTemplate.defaultSpacing)
+    }
+
+    /**
+     * Stores [changed] as the default paper. Sizes that match no [PaperSize] keep the current size;
+     * a new template resets the spacing to that template's default.
+     */
+    fun withDefaultPaper(changed: PageSpec): AppSettings {
+        val landscape = changed.width > changed.height
+        val (w, h) = if (landscape) changed.height to changed.width else changed.width to changed.height
+        val match = PaperSize.entries.firstOrNull { kotlin.math.abs(it.width - w) < 0.5f && kotlin.math.abs(it.height - h) < 0.5f }
+        return copy(
+            defaultTemplate = changed.template,
+            defaultPaperColor = changed.paperColor,
+            defaultSpacing = if (changed.template != defaultTemplate) null else changed.spacing,
+            defaultPaperSize = match ?: defaultPaperSize,
+            defaultLandscape = if (match != null) landscape else defaultLandscape,
+        )
+    }
+}

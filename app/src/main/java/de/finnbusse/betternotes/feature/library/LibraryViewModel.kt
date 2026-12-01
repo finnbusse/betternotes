@@ -98,9 +98,7 @@ class LibraryViewModel(
 
     /** The paper new notebooks start with, taken from the user's defaults. */
     fun defaultSpec(): PageSpec {
-        val s = settings.value
-        val (w, h) = if (s.defaultLandscape) s.defaultPaperSize.landscape() else s.defaultPaperSize.width to s.defaultPaperSize.height
-        return PageSpec(w, h, s.defaultTemplate, s.defaultPaperColor)
+        return settings.value.defaultPageSpec()
     }
 
     fun createNotebook(
