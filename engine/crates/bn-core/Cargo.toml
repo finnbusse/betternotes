@@ -9,7 +9,8 @@ publish.workspace = true
 crc32fast = "1.4"
 im = "15.1"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
-tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 
 [dev-dependencies]
 png = "0.17"
+# Reference rasteriser for cross-checking `raster`.
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }

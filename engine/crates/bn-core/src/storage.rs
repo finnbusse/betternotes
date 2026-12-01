@@ -4,15 +4,18 @@
 //! header  "BNPG" | u16 version | u16 reserved | u32 raw_len | u32 packed_len | u32 crc32(packed)
 //! body    varint next_id | varint element_count | element*
 //! stroke  0 | varint id | u8 brush | u32 argb | f32 width | u8 sensitivity | u8 flags
-//!           | varint created_ms (zigzag) | shape | varint n | n * sample delta
+//!           | varint created_ms (zigzag) | shape | samples
 //! shape   0   or   u8 kind | varint n | n * (f32 x, f32 y)
-//! sample  zigzag varint deltas of the lattice values x, y, pressure, tilt, time
+//! samples varint n | first sample: 5 zigzag varints (lattice x, y, pressure, tilt, time)
+//!           | 5 channels: u8 width (0, 1, 2 or 4) | (n - 1) signed deltas of `width` bytes
 //! box     1 | varint id | u8 kind | 6 * f32 matrix | f32 w | f32 h | varint created_ms (zigzag)
 //!           | varint len | utf-8 payload
 //! ```
 //!
 //! All integers are little endian. Samples are stored on the lattice of [`crate::model::quantum`],
-//! so decoding reproduces the in-memory values bit for bit. Saving is atomic: the file is written
+//! so decoding reproduces the in-memory values bit for bit. The channels of a stroke are stored
+//! as columns of fixed-width deltas: that compresses well and decodes with simple loops, which
+//! is what makes pages with thousands of strokes open in a few milliseconds. Saving is atomic: the file is written
 //! next to the target, synced and renamed over it.
 
 use std::fs::{self, File};
@@ -23,7 +26,7 @@ use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{vec2, Affine};
-use crate::model::{kind, BoxElement, Brush, Element, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
+use crate::model::{kind, quantum, BoxElement, Brush, Element, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
 
 const MAGIC: [u8; 4] = *b"BNPG";
 /// Current file format version.
@@ -31,6 +34,8 @@ pub const FORMAT_VERSION: u16 = 1;
 const HEADER_LEN: usize = 20;
 /// Upper bound of the decompressed body; larger values are treated as corruption.
 const MAX_RAW_LEN: usize = 1 << 30;
+/// Upper bound of the samples of one stroke.
+const MAX_SAMPLES: u64 = 1 << 24;
 
 const TAG_STROKE: u8 = 0;
 const TAG_BOX: u8 = 1;
@@ -139,6 +144,40 @@ impl<'a> Reader<'a> {
         Err(EngineError::corrupt("varint too long"))
     }
 
+    /// Decodes one sample channel: `n - 1` fixed-width deltas following the value `first` of
+    /// the first sample. `store` receives the sample index and the running lattice value.
+    fn channel(&mut self, n: usize, first: i32, mut store: impl FnMut(usize, i32)) -> Result<()> {
+        let width = usize::from(self.u8()?);
+        if !matches!(width, 0 | 1 | 2 | 4) {
+            return Err(EngineError::corrupt("invalid channel width"));
+        }
+        let deltas = self.take((n - 1) * width)?;
+        let mut value = first;
+        store(0, value);
+        match width {
+            0 => (1..n).for_each(|i| store(i, value)),
+            1 => {
+                for (i, d) in deltas.iter().enumerate() {
+                    value = value.wrapping_add(i32::from(*d as i8));
+                    store(i + 1, value);
+                }
+            }
+            2 => {
+                for (i, d) in deltas.chunks_exact(2).enumerate() {
+                    value = value.wrapping_add(i32::from(i16::from_le_bytes([d[0], d[1]])));
+                    store(i + 1, value);
+                }
+            }
+            _ => {
+                for (i, d) in deltas.chunks_exact(4).enumerate() {
+                    value = value.wrapping_add(i32::from_le_bytes([d[0], d[1], d[2], d[3]]));
+                    store(i + 1, value);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn zigzag(&mut self) -> Result<i64> {
         let v = self.varint()?;
         Ok(((v >> 1) as i64) ^ -((v & 1) as i64))
@@ -179,16 +218,39 @@ fn encode_stroke(w: &mut Writer, s: &StrokeData) {
             }
         }
     }
-    w.varint(s.samples.len() as u64);
-    let mut prev = (0i32, 0i32, 0u32, 0u32, 0u32);
-    for sample in &s.samples {
-        let cur = sample.to_lattice();
-        w.zigzag(i64::from(cur.0) - i64::from(prev.0));
-        w.zigzag(i64::from(cur.1) - i64::from(prev.1));
-        w.zigzag(i64::from(cur.2) - i64::from(prev.2));
-        w.zigzag(i64::from(cur.3) - i64::from(prev.3));
-        w.zigzag(i64::from(cur.4) - i64::from(prev.4));
-        prev = cur;
+    encode_samples(w, &s.samples);
+}
+
+fn encode_samples(w: &mut Writer, samples: &[Sample]) {
+    w.varint(samples.len() as u64);
+    if samples.is_empty() {
+        return;
+    }
+    let lattice: Vec<[i32; 5]> = samples
+        .iter()
+        .map(|sample| {
+            let (x, y, pressure, tilt, time) = sample.to_lattice();
+            [x, y, pressure as i32, tilt as i32, time as i32]
+        })
+        .collect();
+    for value in lattice[0] {
+        w.zigzag(i64::from(value));
+    }
+    for channel in 0..5 {
+        let deltas = || lattice.windows(2).map(move |pair| pair[1][channel].wrapping_sub(pair[0][channel]));
+        let (min, max) = deltas().fold((0, 0), |(lo, hi), d| (lo.min(d), hi.max(d)));
+        if (min, max) == (0, 0) {
+            w.u8(0);
+        } else if min >= i32::from(i8::MIN) && max <= i32::from(i8::MAX) {
+            w.u8(1);
+            w.buf.extend(deltas().map(|d| d as i8 as u8));
+        } else if min >= i32::from(i16::MIN) && max <= i32::from(i16::MAX) {
+            w.u8(2);
+            deltas().for_each(|d| w.buf.extend_from_slice(&(d as i16).to_le_bytes()));
+        } else {
+            w.u8(4);
+            deltas().for_each(|d| w.buf.extend_from_slice(&d.to_le_bytes()));
+        }
     }
 }
 
@@ -233,12 +295,28 @@ pub fn encode(elements: &ElementList, next_id: u64) -> Vec<u8> {
 // Decoding
 // ---------------------------------------------------------------------------------------------
 
-fn lattice_i32(value: i64) -> Result<i32> {
-    i32::try_from(value).map_err(|_| EngineError::corrupt("sample out of range"))
-}
-
-fn lattice_u32(value: i64) -> Result<u32> {
-    u32::try_from(value).map_err(|_| EngineError::corrupt("sample out of range"))
+fn decode_samples(r: &mut Reader<'_>) -> Result<Vec<Sample>> {
+    // Every sample costs at least... nothing (all-constant channels), so the count is checked
+    // against a generous absolute limit instead of the remaining bytes.
+    let n = r.varint()?;
+    if n > MAX_SAMPLES {
+        return Err(EngineError::corrupt("implausible sample count"));
+    }
+    let n = n as usize;
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let mut first = [0i32; 5];
+    for value in &mut first {
+        *value = i32::try_from(r.zigzag()?).map_err(|_| EngineError::corrupt("sample out of range"))?;
+    }
+    let mut samples = vec![Sample { x: 0.0, y: 0.0, pressure: 0.0, tilt: 0.0, dt_ms: 0.0 }; n];
+    r.channel(n, first[0], |i, v| samples[i].x = quantum::position(v))?;
+    r.channel(n, first[1], |i, v| samples[i].y = quantum::position(v))?;
+    r.channel(n, first[2], |i, v| samples[i].pressure = quantum::pressure(v.max(0) as u32))?;
+    r.channel(n, first[3], |i, v| samples[i].tilt = quantum::tilt(v.max(0) as u32))?;
+    r.channel(n, first[4], |i, v| samples[i].dt_ms = quantum::time(v.max(0) as u32))?;
+    Ok(samples)
 }
 
 fn decode_stroke(r: &mut Reader<'_>) -> Result<StrokeData> {
@@ -261,25 +339,7 @@ fn decode_stroke(r: &mut Reader<'_>) -> Result<StrokeData> {
             Some(ShapeMeta { kind, points })
         }
     };
-    let n = r.count(5)?;
-    let mut samples = Vec::with_capacity(n);
-    let mut prev = (0i64, 0i64, 0i64, 0i64, 0i64);
-    for _ in 0..n {
-        prev = (
-            prev.0 + r.zigzag()?,
-            prev.1 + r.zigzag()?,
-            prev.2 + r.zigzag()?,
-            prev.3 + r.zigzag()?,
-            prev.4 + r.zigzag()?,
-        );
-        samples.push(Sample::from_lattice(
-            lattice_i32(prev.0)?,
-            lattice_i32(prev.1)?,
-            lattice_u32(prev.2)?,
-            lattice_u32(prev.3)?,
-            lattice_u32(prev.4)?,
-        ));
-    }
+    let samples = decode_samples(r)?;
     Ok(StrokeData { id, brush, argb, width, sensitivity, flags, created_ms, samples, shape })
 }
 

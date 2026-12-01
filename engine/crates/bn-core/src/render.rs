@@ -3,18 +3,17 @@
 //! Rendering is a pure function of an immutable [`PageView`], so any number of tiles can be
 //! rasterised concurrently while the page is being edited. Outlines are cached per stroke in
 //! page units; a tile transforms the contours that intersect it into device space and fills
-//! them with `tiny-skia` (non-zero winding, anti-aliased).
+//! them with the coverage rasteriser of [`crate::raster`] (non-zero winding, anti-aliased).
 //!
-//! Consecutive strokes with the same opaque colour are filled as one path. Their union is what
-//! drawing them one after another would produce, but a single scan conversion is several
-//! times cheaper than hundreds of tiny ones.
-
-use tiny_skia::{FillRule, Paint, PathBuilder, PixmapMut, Transform};
+//! Strokes are filled one after another (source-over). Where the engine itself makes ink
+//! translucent (replay dimming, highlighters in the selection sprite), consecutive strokes of
+//! one colour are united first, so their overlaps do not show.
 
 use crate::error::{EngineError, Result};
 use crate::geom::{Rect, Vec2};
 use crate::model::{Brush, Stroke};
 use crate::page::PageView;
+use crate::raster::Rasterizer;
 use crate::stroke::{Contours, Outline};
 
 /// Render flag: leave out selected elements (`NativeEngine.RENDER_SKIP_SELECTED`).
@@ -105,11 +104,11 @@ fn with_alpha(argb: u32, factor: f32) -> u32 {
 
 /// Accumulates contours of equal colour and fills them into the tile.
 struct Canvas<'a> {
-    pixmap: PixmapMut<'a>,
+    pixels: &'a mut [u8],
+    raster: Rasterizer,
     viewport: Viewport,
     clip: Rect,
-    builder: Option<PathBuilder>,
-    /// Colour of the pending path and whether more strokes may join it.
+    /// Colour of the accumulated coverage and whether more strokes may be united with it.
     pending: Option<(u32, bool)>,
     drew: bool,
 }
@@ -120,72 +119,44 @@ impl<'a> Canvas<'a> {
         viewport.validate(dst.len())?;
         let pixels = &mut dst[..viewport.byte_len()];
         pixels.fill(0);
-        let pixmap = PixmapMut::from_bytes(pixels, viewport.width, viewport.height)
-            .ok_or_else(|| EngineError::arg("invalid tile buffer"))?;
         Ok(Canvas {
-            pixmap,
+            pixels,
+            raster: Rasterizer::new(viewport.width as usize, viewport.height as usize),
             viewport: *viewport,
             clip: viewport.page_rect(),
-            builder: Some(PathBuilder::new()),
             pending: None,
             drew: false,
         })
     }
 
-    /// Adds the contours intersecting the tile. `merge` allows the stroke to share a path with
-    /// neighbours of the same colour (only valid for colours where union equals overdraw).
-    fn add(&mut self, contours: &Contours, contour_bounds: Option<&[Rect]>, argb: u32, merge: bool) {
-        if self.pending != Some((argb, true)) || !merge {
+    /// Adds the contours of one stroke that intersect the tile. With `unite`, the stroke is
+    /// filled as one shape together with adjacent strokes of the same colour.
+    fn add(&mut self, contours: &Contours, contour_bounds: Option<&[Rect]>, argb: u32, unite: bool) {
+        if self.pending != Some((argb, true)) || !unite {
             self.flush();
         }
-        let Some(builder) = self.builder.as_mut() else {
-            return;
-        };
         let (ox, oy, scale) = (self.viewport.origin.x, self.viewport.origin.y, self.viewport.scale);
-        let mut added = false;
         for (index, contour) in contours.iter().enumerate() {
             if contour_bounds.is_some_and(|bounds| !bounds[index].intersects(&self.clip)) {
                 continue;
             }
-            let mut points = contour.chunks_exact(2);
-            if let Some(first) = points.next() {
-                builder.move_to((first[0] - ox) * scale, (first[1] - oy) * scale);
-                for p in points {
-                    builder.line_to((p[0] - ox) * scale, (p[1] - oy) * scale);
-                }
-                builder.close();
-                added = true;
-            }
-        }
-        if added {
-            self.pending = Some((argb, merge));
+            let points = contour.chunks_exact(2).map(|p| ((p[0] - ox) * scale, (p[1] - oy) * scale));
+            self.raster.contour(points);
+            self.pending = Some((argb, unite));
         }
     }
 
-    fn add_outline(&mut self, outline: &Outline, argb: u32, merge: bool) {
+    fn add_outline(&mut self, outline: &Outline, argb: u32, unite: bool) {
         if outline.bounds.intersects(&self.clip) {
-            self.add(&outline.contours, Some(&outline.contour_bounds), argb, merge);
+            self.add(&outline.contours, Some(&outline.contour_bounds), argb, unite);
         }
     }
 
-    /// Fills the pending path.
+    /// Fills the accumulated coverage.
     fn flush(&mut self) {
-        let Some((argb, _)) = self.pending.take() else {
-            return;
-        };
-        let Some(builder) = self.builder.take() else {
-            return;
-        };
-        match builder.finish() {
-            Some(path) => {
-                let mut paint = Paint::default();
-                paint.set_color_rgba8((argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8);
-                paint.anti_alias = true;
-                self.pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
-                self.drew = true;
-                self.builder = Some(path.clear());
-            }
-            None => self.builder = Some(PathBuilder::new()),
+        if let Some((argb, _)) = self.pending.take() {
+            self.raster.fill(self.pixels, argb);
+            self.drew = true;
         }
     }
 
@@ -213,9 +184,10 @@ pub fn render_tile(view: &PageView, layer: Layer, viewport: &Viewport, flags: u3
         // Highlighters are drawn opaque: the app multiplies the tile onto the paper, and
         // overlapping strokes of one colour must not darken.
         let base = if layer == Layer::Highlight { stroke.argb | 0xFF00_0000 } else { stroke.argb };
-        let opaque = base >> 24 == 0xFF;
-        let argb = if view.is_dimmed(element) { with_alpha(base, DIM_ALPHA) } else { base };
-        canvas.add_outline(stroke.outline(), argb, opaque);
+        let dimmed = view.is_dimmed(element);
+        let argb = if dimmed { with_alpha(base, DIM_ALPHA) } else { base };
+        // Dimmed opaque ink is united so the dimming does not reveal overlaps.
+        canvas.add_outline(stroke.outline(), argb, dimmed && base >> 24 == 0xFF);
     }
     Ok(canvas.finish())
 }
@@ -235,12 +207,13 @@ pub fn render_selection(view: &PageView, viewport: &Viewport, dst: &mut [u8]) ->
             if !layer.contains(stroke) || !stroke.bounds().intersects(&canvas.clip) || !view.is_selected(stroke.id) {
                 continue;
             }
-            let (base, opaque) = match layer {
+            let dimmed = view.is_dimmed(element);
+            let (base, unite) = match layer {
                 Layer::Highlight => (with_alpha(stroke.argb | 0xFF00_0000, SELECTION_HIGHLIGHT_ALPHA), true),
-                Layer::Ink => (stroke.argb, stroke.argb >> 24 == 0xFF),
+                Layer::Ink => (stroke.argb, dimmed && stroke.argb >> 24 == 0xFF),
             };
-            let argb = if view.is_dimmed(element) { with_alpha(base, DIM_ALPHA) } else { base };
-            canvas.add_outline(stroke.outline(), argb, opaque);
+            let argb = if dimmed { with_alpha(base, DIM_ALPHA) } else { base };
+            canvas.add_outline(stroke.outline(), argb, unite);
         }
         canvas.flush();
     }

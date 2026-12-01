@@ -5,7 +5,8 @@
 //! - [`storage`]: the `.bnp` page file format
 //! - [`stroke`]: stroke geometry (brush models, smoothing, outlines)
 //! - [`page`]: page state, snapshots, undo history, replay
-//! - [`render`]: tile rasteriser and outline export
+//! - [`raster`]: anti-aliased coverage rasteriser
+//! - [`render`]: tile renderer and outline export
 //! - [`session`]: stroke input sessions (wet ink)
 //! - [`shapes`]: straightening, shape recognition and construction
 //! - [`hit`]: hit testing
@@ -22,6 +23,7 @@ pub mod geom;
 pub mod hit;
 pub mod model;
 pub mod page;
+pub mod raster;
 pub mod render;
 pub mod session;
 pub mod shapes;

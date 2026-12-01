@@ -129,6 +129,41 @@ pub mod quantum {
     pub const POS_LIMIT: f32 = 1_073_741_824.0;
     /// Largest stored time in lattice steps (about 35 minutes).
     pub const TIME_LIMIT: f32 = 16_777_216.0;
+
+    /// All pressure values; a table so every code path produces bit-identical floats cheaply.
+    const PRESSURES: [f32; 1024] = {
+        let mut table = [0.0; 1024];
+        let mut i = 0;
+        while i < table.len() {
+            table[i] = i as f32 / PRESSURE;
+            i += 1;
+        }
+        table
+    };
+
+    /// Position of a lattice step. The scale is a power of two, so this is exact.
+    #[inline]
+    pub fn position(step: i32) -> f32 {
+        step as f32 * (1.0 / POS)
+    }
+
+    /// Pressure of a lattice step (clamped to the valid range).
+    #[inline]
+    pub fn pressure(step: u32) -> f32 {
+        PRESSURES[(step as usize).min(PRESSURES.len() - 1)]
+    }
+
+    /// Tilt of a lattice step (clamped to the valid range).
+    #[inline]
+    pub fn tilt(step: u32) -> f32 {
+        step.min(255) as f32 * (1.0 / TILT)
+    }
+
+    /// Time of a lattice step.
+    #[inline]
+    pub fn time(step: u32) -> f32 {
+        step as f32 * (1.0 / TIME)
+    }
 }
 
 /// One input sample of a stroke.
@@ -184,11 +219,11 @@ impl Sample {
     /// Inverse of [`Sample::to_lattice`].
     pub fn from_lattice(x: i32, y: i32, pressure: u32, tilt: u32, time: u32) -> Sample {
         Sample {
-            x: x as f32 / quantum::POS,
-            y: y as f32 / quantum::POS,
-            pressure: pressure.min(quantum::PRESSURE as u32) as f32 / quantum::PRESSURE,
-            tilt: tilt.min(255) as f32 / quantum::TILT,
-            dt_ms: time as f32 / quantum::TIME,
+            x: quantum::position(x),
+            y: quantum::position(y),
+            pressure: quantum::pressure(pressure),
+            tilt: quantum::tilt(tilt),
+            dt_ms: quantum::time(time),
         }
     }
 

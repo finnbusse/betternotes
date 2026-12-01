@@ -444,3 +444,84 @@ fn bench_tile_and_load() {
     let built: usize = reloaded.view().elements.iter().filter_map(|e| e.as_stroke()).map(|s| s.outline().contours.len()).sum();
     println!("building all 5000 outlines ({built} contours): {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Cross-check against a reference rasteriser
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn rasteriser_agrees_with_tiny_skia_on_stroke_outlines() {
+    let mut rng = Rng(5150);
+    let area = Rect { l: 0.0, t: 0.0, r: 150.0, b: 44.0 };
+    let cases = [(Brush::Fountain, 1.4, 3.0), (Brush::Ballpoint, 3.0, 2.0), (Brush::Highlighter, 8.0, 1.5), (Brush::Felt, 0.8, 5.0)];
+    for (brush, width, scale) in cases {
+        // A whole line of handwriting on a page, self-overlaps and tight curls included.
+        let f = fixture("raster-reference");
+        let mut contours = Contours::new();
+        for samples in handwriting(vec2(6.0, 30.0), 9.0, 10, &mut rng) {
+            contours.extend_from(&f.draw(brush, 0xFF00_0000, width, &samples).1, 0);
+        }
+        let vp = viewport(area, scale);
+        let layer = if brush == Brush::Highlighter { Layer::Highlight } else { Layer::Ink };
+        let mine = f.tile(layer, &vp, 0).1;
+
+        // Reference: the true union, supersampled 4x in each direction on top of tiny-skia's
+        // own anti-aliasing (256 samples per pixel).
+        let oversample = 4usize;
+        let mut builder = tiny_skia::PathBuilder::new();
+        for contour in contours.iter() {
+            for (i, p) in contour.chunks_exact(2).enumerate() {
+                let (x, y) = ((p[0] - area.l) * scale * oversample as f32, (p[1] - area.t) * scale * oversample as f32);
+                if i == 0 {
+                    builder.move_to(x, y);
+                } else {
+                    builder.line_to(x, y);
+                }
+            }
+            builder.close();
+        }
+        let path = builder.finish().expect("path");
+        let (w, h) = (vp.width as usize, vp.height as usize);
+        let mut big = tiny_skia::Pixmap::new((w * oversample) as u32, (h * oversample) as u32).expect("pixmap");
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(0, 0, 0, 255);
+        paint.anti_alias = true;
+        big.fill_path(&path, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+        let reference = |x: usize, y: usize| -> i32 {
+            let mut sum = 0u32;
+            for sy in 0..oversample {
+                let row = (y * oversample + sy) * w * oversample;
+                for sx in 0..oversample {
+                    sum += u32::from(big.data()[(row + x * oversample + sx) * 4 + 3]);
+                }
+            }
+            ((sum + 8) / 16) as i32
+        };
+
+        let (mut total, mut worst, mut inked, mut outliers) = (0u64, 0i32, 0u64, 0u32);
+        for y in 0..h {
+            for x in 0..w {
+                let (got, want) = (i32::from(mine[(y * w + x) * 4 + 3]), reference(x, y));
+                let diff = (got - want).abs();
+                total += diff as u64;
+                worst = worst.max(diff);
+                inked += u64::from(want > 0);
+                outliers += u32::from(diff > 12);
+                if diff > 40 {
+                    let p = vec2(area.l + (x as f32 + 0.5) / scale, area.t + (y as f32 + 0.5) / scale);
+                    let near: Vec<usize> = (0..contours.len()).filter(|&i| contours.contour_bounds(i).inflate(0.5 / scale).contains(p)).collect();
+                    println!("DEBUG outlier at {x},{y}: got {got} want {want}, contours {near:?}");
+                }
+                // No ink outside the union; inside, only pixels with crossing boundaries
+                // may fall short of full coverage.
+                assert!(want != 255 || got >= 185, "{brush:?}: hole where the reference is solid ({got})");
+                assert!(want != 0 || got <= 5, "{brush:?}: ink where the reference is empty ({got})");
+            }
+        }
+        let mean = total as f64 / inked as f64;
+        println!("{brush:?}: mean {mean:.2} over {inked} px, worst {worst}, {outliers} outliers");
+        // Edge pixels agree to within a few levels; the few outliers are pixels in which two
+        // unrelated boundaries cross (see `raster`).
+        assert!(inked > 800 && mean < 1.0 && worst <= 70 && u64::from(outliers) * 200 < inked, "{brush:?}: mean {mean:.2}, worst {worst}, {outliers} outliers of {inked}");
+    }
+}
