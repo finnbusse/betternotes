@@ -183,8 +183,8 @@ enum class LibraryLayout { GRID, LIST }
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** Wallpaper-tinted accent (Android 12+). Off by default: the out-of-box look is black ink. */
-    val dynamicColor: Boolean = false,
+    /** Wallpaper-tinted accent (Android 12+). On by default (product decision). */
+    val dynamicColor: Boolean = true,
     val accent: AccentColor = AccentColor.INK,
     /** When false only the stylus draws and fingers pan/zoom. Enabled automatically until a stylus is seen. */
     val fingerDrawing: Boolean = false,

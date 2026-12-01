@@ -128,7 +128,7 @@ fun brandColorScheme(accent: AccentColor, dark: Boolean): ColorScheme =
 @Composable
 fun BetterNotesTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = false,
+    dynamicColor: Boolean = true,
     accent: AccentColor = AccentColor.INK,
     content: @Composable () -> Unit,
 ) {
