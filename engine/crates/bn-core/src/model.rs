@@ -251,6 +251,9 @@ impl Sample {
 pub const STROKE_CUT_START: u8 = 1;
 /// Stroke flag: the stroke ends at an eraser cut, so no end taper is applied.
 pub const STROKE_CUT_END: u8 = 2;
+/// Stroke flag: the geometry is a uniform-width polyline through the samples (a piece of a
+/// shape that was cut by the eraser).
+pub const STROKE_POLYLINE: u8 = 4;
 
 /// Smallest and largest stroke width the engine stores, in pt.
 pub const WIDTH_RANGE: (f32, f32) = (0.05, 400.0);
@@ -281,7 +284,7 @@ pub struct StrokeData {
 impl StrokeData {
     /// True when the geometry is a uniform-width polyline through the samples.
     pub fn is_polyline(&self) -> bool {
-        self.brush == Brush::Shape || self.shape.is_some()
+        self.brush == Brush::Shape || self.shape.is_some() || self.flags & STROKE_POLYLINE != 0
     }
 
     /// `KIND_STROKE` or `KIND_HIGHLIGHT`.

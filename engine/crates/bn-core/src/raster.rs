@@ -5,6 +5,8 @@
 //! "cover" to the next cell; a prefix sum along the row then yields the exact fraction of every
 //! cell inside the contour. Cost is linear in the number of edge/row crossings plus the swept
 //! cells, with no sorting, and edges get full 8-bit coverage precision in both directions.
+//! The accumulator is 16.16 fixed point: every edge contributes exactly the same total to a row
+//! no matter how it is split between cells, and the sweep is a plain integer prefix sum.
 //!
 //! The contours of a stroke have one orientation and are meant for the non-zero rule, i.e. their
 //! union is wanted. They overlap in a structured way: chunks of a run share a segment, the disc
@@ -27,13 +29,21 @@ const SUBCELLS: usize = 2;
 /// Largest grid (in cells) whose buffers are kept per thread between renders; bigger ones, as
 /// needed for whole-page renders, are released again.
 const MAX_PARKED_CELLS: usize = 1 << 22;
+/// Accumulator value of a fully covered cell.
+const ONE: i32 = 1 << 16;
+
+/// Converts an area fraction to accumulator units.
+#[inline]
+fn fixed(v: f32) -> i32 {
+    (v * ONE as f32) as i32
+}
 
 /// Working memory of a rasteriser. All buffers are in their neutral state between contours
 /// (`acc`, row extents) and between fills (`cover`, fill extents), which is what allows reuse.
 #[derive(Default)]
 struct Buffers {
-    /// Signed-area accumulator, `stride * height` cells.
-    acc: Vec<f32>,
+    /// Signed-area accumulator in units of `1 / ONE`, `stride * height` cells.
+    acc: Vec<i32>,
     /// Union coverage of the contours added since the last fill, `width * height` cells.
     cover: Vec<u8>,
     /// Per row: first and last accumulator cell touched by the current contour.
@@ -87,7 +97,7 @@ impl Rasterizer {
         let stride = width + 2;
         let mut buffers = SCRATCH.with(|scratch| std::mem::take(&mut *scratch.borrow_mut()));
         if buffers.acc.len() < stride * height {
-            buffers.acc.resize(stride * height, 0.0);
+            buffers.acc.resize(stride * height, 0);
         }
         if buffers.cover.len() < width * height {
             buffers.cover.resize(width * height, 0);
@@ -128,7 +138,7 @@ impl Rasterizer {
         if !(min.0.is_finite() && min.1.is_finite() && max.0.is_finite() && max.1.is_finite()) {
             // Edges with non-finite coordinates were skipped, so the winding is not closed.
             // Drop the contour instead of smearing it across the tile.
-            self.buffers.acc[..self.stride * self.height].fill(0.0);
+            self.buffers.acc[..self.stride * self.height].fill(0);
             self.buffers.row_lo[..self.height].fill(u32::MAX);
             self.buffers.row_hi[..self.height].fill(0);
         } else if max.1 > 0.0 && min.1 < h && min.0 < w {
@@ -154,17 +164,17 @@ impl Rasterizer {
             let end = if open_right { self.width } else { (hi + 1).min(self.width) };
             if lo < end {
                 let covered = &mut cover[y * self.width + lo..y * self.width + end];
-                let mut sum = 0.0f32;
+                let mut sum = 0i32;
                 for (cell, covered) in cells[lo..end].iter().zip(covered) {
-                    sum += *cell;
-                    let c = (sum.abs().min(1.0) * 255.0 + 0.5) as u8;
+                    sum = sum.wrapping_add(*cell);
+                    let c = ((sum.unsigned_abs().min(ONE as u32) * 255 + (ONE as u32 >> 1)) >> 16) as u8;
                     *covered = (*covered).max(c);
                 }
                 fill_lo[y] = fill_lo[y].min(lo as u32);
                 fill_hi[y] = fill_hi[y].max(end as u32);
                 self.fill_rows = (self.fill_rows.0.min(y), self.fill_rows.1.max(y + 1));
             }
-            cells[lo..=hi].fill(0.0);
+            cells[lo..=hi].fill(0);
         }
     }
 
@@ -263,11 +273,15 @@ impl Rasterizer {
         // Cells x0i..=last are written below.
         let last = x1i.max(x0i + 1);
         let cells = &mut self.buffers.acc[row * self.stride + x0i..=row * self.stride + last];
+        // The cells of a row always receive exactly `total` in sum, so the winding of a closed
+        // contour cancels no matter how the individual shares are rounded.
+        let total = fixed(d);
         if x1i <= x0i + 1 {
             // The edge stays within one cell column.
             let mid = 0.5 * (x_top + x_bottom) - x0_floor;
-            cells[0] += d - d * mid;
-            cells[1] += d * mid;
+            let next = fixed(d * mid);
+            cells[0] += total - next;
+            cells[1] += next;
         } else {
             let s = 1.0 / (x1 - x0);
             let x0f = x0 - x0_floor;
@@ -275,19 +289,21 @@ impl Rasterizer {
             let x1f = x1 - x1i as f32 + 1.0;
             let am = 0.5 * s * x1f * x1f;
             let n = x1i - x0i;
-            cells[0] += d * a0;
-            if n == 2 {
-                cells[1] += d * (1.0 - a0 - am);
-            } else {
-                let a1 = s * (1.5 - x0f);
-                cells[1] += d * (a1 - a0);
+            let (first, end) = (fixed(d * a0), fixed(d * am));
+            let mut rest = total - first - end;
+            cells[0] += first;
+            cells[n] += end;
+            if n > 2 {
+                let second = fixed(d * (s * (1.5 - x0f) - a0));
+                let step = fixed(d * s);
+                cells[1] += second;
+                rest -= second;
                 for cell in &mut cells[2..n - 1] {
-                    *cell += d * s;
+                    *cell += step;
+                    rest -= step;
                 }
-                let a2 = a1 + (n - 3) as f32 * s;
-                cells[n - 1] += d * (1.0 - a2 - am);
             }
-            cells[n] += d * am;
+            cells[n - 1] += rest;
         }
         let (lo, hi) = (&mut self.buffers.row_lo[row], &mut self.buffers.row_hi[row]);
         *lo = (*lo).min(x0i as u32);

@@ -225,7 +225,7 @@ fn exported_outlines_follow_the_documented_layout() {
     for (layer, colours) in [(Layer::Ink, vec![0xFF11_2233u32, 0xFF44_5566]), (Layer::Highlight, vec![0x80FF_FF00])] {
         let bytes = export_outlines(&view, layer);
         let mut at = 0;
-        let mut u32_at = |at: &mut usize| {
+        let u32_at = |at: &mut usize| {
             let v = u32::from_le_bytes(bytes[*at..*at + 4].try_into().expect("4 bytes"));
             *at += 4;
             v
@@ -507,11 +507,6 @@ fn rasteriser_agrees_with_tiny_skia_on_stroke_outlines() {
                 worst = worst.max(diff);
                 inked += u64::from(want > 0);
                 outliers += u32::from(diff > 12);
-                if diff > 40 {
-                    let p = vec2(area.l + (x as f32 + 0.5) / scale, area.t + (y as f32 + 0.5) / scale);
-                    let near: Vec<usize> = (0..contours.len()).filter(|&i| contours.contour_bounds(i).inflate(0.5 / scale).contains(p)).collect();
-                    println!("DEBUG outlier at {x},{y}: got {got} want {want}, contours {near:?}");
-                }
                 // No ink outside the union; inside, only pixels with crossing boundaries
                 // may fall short of full coverage.
                 assert!(want != 255 || got >= 185, "{brush:?}: hole where the reference is solid ({got})");

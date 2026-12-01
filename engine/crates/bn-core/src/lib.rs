@@ -9,6 +9,8 @@
 //! - [`render`]: tile renderer and outline export
 //! - [`session`]: stroke input sessions (wet ink)
 //! - [`shapes`]: straightening, shape recognition and construction
+//! - [`erase`]: stroke and pixel erasers
+//! - [`select`]: selection, transforms, clipboard
 //! - [`hit`]: hit testing
 //! - [`engine`]: handle registry used by the JNI layer
 //! - [`geom`], [`error`]: shared basics
@@ -18,6 +20,7 @@
 #![warn(missing_docs)]
 
 pub mod engine;
+pub mod erase;
 pub mod error;
 pub mod geom;
 pub mod hit;
@@ -25,6 +28,7 @@ pub mod model;
 pub mod page;
 pub mod raster;
 pub mod render;
+pub mod select;
 pub mod session;
 pub mod shapes;
 pub mod storage;
