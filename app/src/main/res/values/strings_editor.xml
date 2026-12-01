@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Editor chrome: toolbar, tool options, tabs, page overview, insert, selection, export, find. -->
+    <string name="editor_save_failed">Your changes couldn\'t be saved. BetterNotes keeps them and tries again – check the free storage.</string>
     <string name="editor_action_failed">That didn\'t work. Please try again.</string>
     <string name="editor_untitled">Untitled</string>
     <string name="editor_link_failed">This link can\'t be opened.</string>

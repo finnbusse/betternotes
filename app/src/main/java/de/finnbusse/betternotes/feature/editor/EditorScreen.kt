@@ -142,6 +142,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -225,6 +226,7 @@ internal fun EditorScaffold(
     val nothingRecognized = stringResource(R.string.editor_hwr_nothing)
     val stickerSaved = stringResource(R.string.editor_sticker_saved)
     val actionFailed = stringResource(R.string.editor_action_failed)
+    val saveFailed = stringResource(R.string.editor_save_failed)
 
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
@@ -245,6 +247,10 @@ internal fun EditorScaffold(
                 ReplayRange(it.startedAt, it.startedAt + it.durationMs, it.startedAt + playing.positionMs)
             },
         )
+    }
+    LaunchedEffect(docId) {
+        // The content stays in memory and saving is retried; the user should still know.
+        app.pageStore.saveFailed.filter { it.docId == docId }.collect { message(saveFailed) }
     }
     LaunchedEffect(controller) {
         controller.events.collect { event ->

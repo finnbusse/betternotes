@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,7 +64,7 @@ class DefaultPdfImporter internal constructor(
             docId?.let { cleanupDocument(it) }
             ImportResult.Failed(if (e is IOException || e is SecurityException) ImportFailure.IO else ImportFailure.UNREADABLE)
         } finally {
-            prepared?.file?.let { withContext(io) { it.delete() } }
+            prepared?.file?.let { deleteQuietly(it) }
         }
     }
 
@@ -81,7 +82,7 @@ class DefaultPdfImporter internal constructor(
         } catch (e: Exception) {
             ImportResult.Failed(if (e is IOException || e is SecurityException) ImportFailure.IO else ImportFailure.UNREADABLE)
         } finally {
-            prepared?.file?.let { withContext(io) { it.delete() } }
+            prepared?.file?.let { deleteQuietly(it) }
         }
     }
 
@@ -138,7 +139,7 @@ class DefaultPdfImporter internal constructor(
         val created = try {
             app.pages.addPages(docId, position, pdfPages(asset, prepared.info))
         } catch (e: Exception) {
-            withContext(io) { target.delete() }
+            deleteQuietly(target)
             throw e
         }
         onProgress(0.35f)
@@ -170,13 +171,32 @@ class DefaultPdfImporter internal constructor(
         }
     }
 
+    /**
+     * Removes a half-imported document. Runs non-cancellable: after a cancelled import the
+     * coroutine is already cancelled, and Room would not start the deletion otherwise.
+     */
     private suspend fun cleanupDocument(docId: String) {
-        runCatching { app.library.deleteDocumentsPermanently(listOf(docId)) }
+        withContext(NonCancellable) {
+            try {
+                app.library.deleteDocumentsPermanently(listOf(docId))
+            } catch (e: Exception) {
+                // Best effort; the document stays in the library and can be deleted by hand.
+            }
+        }
+    }
+
+    /** Deletes [file] even when the import was cancelled. */
+    private suspend fun deleteQuietly(file: File) {
+        withContext(NonCancellable + io) { file.delete() }
     }
 
     private fun openInput(resolver: ContentResolver, uri: Uri): Pair<InputStream, Long> {
         if (uri.scheme == ContentResolver.SCHEME_FILE || uri.scheme == null) {
-            val file = File(requireNotNull(uri.path) { "uri without path" })
+            val file = File(requireNotNull(uri.path) { "uri without path" }).canonicalFile
+            // Never read the app's own private files on behalf of a caller.
+            val private = listOfNotNull(app.context.dataDir, app.context.filesDir, app.context.cacheDir, app.context.noBackupFilesDir)
+                .map { it.canonicalFile }
+            if (private.any { file.startsWith(it) }) throw SecurityException("private file")
             return file.inputStream() to file.length()
         }
         val size = runCatching {

@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
@@ -97,6 +99,8 @@ class ContentIndexer internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Suspends until the stored settings (and with them the recogniser language) are known. */
     private val awaitSettings: suspend () -> Unit = {},
+    /** Held while a restore replaces the library; no page is indexed meanwhile. */
+    private val restoreLock: Mutex = Mutex(),
 ) {
     constructor(app: AppContainer) : this(
         scope = app.scope,
@@ -113,6 +117,7 @@ class ContentIndexer internal constructor(
             val stored = app.settings.loaded()
             withTimeoutOrNull(5_000) { app.handwriting.language.first { it == stored.handwritingLanguage } }
         },
+        restoreLock = app.restoreLock,
     )
 
     private val started = AtomicBoolean(false)
@@ -226,33 +231,7 @@ class ContentIndexer internal constructor(
 
     private suspend fun indexPage(page: PageEntity, language: String) {
         val outcome = try {
-            val document = documentDao.get(page.docId)
-            if (document == null || document.trashedAt != null || pageDao.get(page.id) == null) {
-                Outcome.RETRY_LATER
-            } else {
-                val withInk = handwritingAvailable()
-                val snapshot = source.read(page.docId, page.id, withInk)
-                search.setPageText(page.docId, page.id, SearchKind.TEXT, extractTypedText(snapshot.textElementsJson))
-                if (!withInk) {
-                    // Remembered on disk, so the page is not read again after the next app start.
-                    searchDao.upsertIndexState(PageIndexStateEntity(page.id, page.docId, page.modifiedAt, PageIndexStateEntity.TEXT_ONLY))
-                    Outcome.TEXT_ONLY
-                } else {
-                    val lines = recognizer.recognize(snapshot.lines)
-                    val stillValid = recognizer.status.value == HwrModelStatus.READY && recognizer.language.value == language
-                    if (!stillValid) {
-                        Outcome.RETRY_LATER
-                    } else {
-                        search.setPageText(
-                            page.docId, page.id, SearchKind.HANDWRITING,
-                            lines.joinToString("\n") { it.text },
-                            WordRegions.toRegionsJson(lines),
-                        )
-                        searchDao.upsertIndexState(PageIndexStateEntity(page.id, page.docId, page.modifiedAt, language))
-                        Outcome.COMPLETE
-                    }
-                }
-            }
+            restoreLock.withLock { indexPageLocked(page, language) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -262,6 +241,37 @@ class ContentIndexer internal constructor(
         when (outcome) {
             Outcome.COMPLETE, Outcome.TEXT_ONLY -> Unit
             Outcome.RETRY_LATER -> skippedThisRound[page.id] = page.modifiedAt
+        }
+    }
+
+    private suspend fun indexPageLocked(page: PageEntity, language: String): Outcome {
+        val document = documentDao.get(page.docId)
+        // A page that changed meanwhile (or was replaced by a restore) is looked at again with its new content.
+        return if (document == null || document.trashedAt != null || pageDao.get(page.id)?.modifiedAt != page.modifiedAt) {
+            Outcome.RETRY_LATER
+        } else {
+            val withInk = handwritingAvailable()
+            val snapshot = source.read(page.docId, page.id, withInk)
+            search.setPageText(page.docId, page.id, SearchKind.TEXT, extractTypedText(snapshot.textElementsJson))
+            if (!withInk) {
+                // Remembered on disk, so the page is not read again after the next app start.
+                searchDao.upsertIndexState(PageIndexStateEntity(page.id, page.docId, page.modifiedAt, PageIndexStateEntity.TEXT_ONLY))
+                Outcome.TEXT_ONLY
+            } else {
+                val lines = recognizer.recognize(snapshot.lines)
+                val stillValid = recognizer.status.value == HwrModelStatus.READY && recognizer.language.value == language
+                if (!stillValid) {
+                    Outcome.RETRY_LATER
+                } else {
+                    search.setPageText(
+                        page.docId, page.id, SearchKind.HANDWRITING,
+                        lines.joinToString("\n") { it.text },
+                        WordRegions.toRegionsJson(lines),
+                    )
+                    searchDao.upsertIndexState(PageIndexStateEntity(page.id, page.docId, page.modifiedAt, language))
+                    Outcome.COMPLETE
+                }
+            }
         }
     }
 

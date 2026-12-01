@@ -21,7 +21,6 @@ import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
-import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -87,8 +86,6 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            // Finish or roll back a restore that was interrupted by a process death.
-            runCatching { BackupManager(app).recoverInterruptedRestore() }
             val expired = LibraryLogic.expiredTrash(library.observeTrash().first(), now())
             if (expired.isNotEmpty()) library.deleteDocumentsPermanently(expired)
         }

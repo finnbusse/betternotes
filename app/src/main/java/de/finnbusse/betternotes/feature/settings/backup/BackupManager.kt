@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ToolState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.DecodeSequenceMode
@@ -29,9 +30,9 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
+import java.util.UUID
 import java.time.format.DateTimeFormatter
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
@@ -96,8 +97,13 @@ class BackupManager(
     @Serializable
     private data class SettingsFile(val app: AppSettings = AppSettings(), val tools: ToolState = ToolState())
 
+    /**
+     * Written before the file trees are swapped. [token] is also written into the database in the
+     * same transaction that replaces the tables, so recovery can tell a committed restore from an
+     * interrupted one even when the backup holds the same ids as the live library.
+     */
     @Serializable
-    private data class Journal(val contentHash: String)
+    private data class Journal(val token: String = "")
 
     /** `BetterNotes-Backup-2026-11-30.zip` */
     fun suggestedFileName(now: Long = System.currentTimeMillis()): String {
@@ -241,7 +247,11 @@ class BackupManager(
      * Replaces the whole library with the backup read from [input] ([totalBytes] = archive size
      * for progress, or -1). On any failure the current library stays exactly as it was.
      */
-    suspend fun restoreFrom(input: InputStream, totalBytes: Long = -1, onProgress: (Float) -> Unit = {}): RestoreResult {
+    suspend fun restoreFrom(input: InputStream, totalBytes: Long = -1, onProgress: (Float) -> Unit = {}): RestoreResult =
+        // One restore per process at a time; recovery (another window) waits or skips meanwhile.
+        app.restoreLock.withLock { restoreLocked(input, totalBytes, onProgress) }
+
+    private suspend fun restoreLocked(input: InputStream, totalBytes: Long, onProgress: (Float) -> Unit): RestoreResult {
         app.pageStore.flushAll()
         return withContext(io) {
             recoverInterruptedRestoreBlocking()
@@ -258,15 +268,13 @@ class BackupManager(
                 }
                 val currentTables = userTables(app.db.openHelper.readableDatabase)
                 val tableFiles = LinkedHashMap<String, File>()
-                val ids = ArrayList<String>()
                 try {
                     for (table in manifest.tables) {
                         if (table !in currentTables) continue
                         val file = File(staging, "$DB_DIR$table.json")
                         if (!file.isFile) throw BackupFormatException(RestoreFailure.CORRUPT)
-                        readRows(file) { row ->
-                            if (table == "documents" || table == "pages") row["id"]?.jsonPrimitive?.content?.let(ids::add)
-                        }
+                        // Parse once now, so a damaged table fails before anything is swapped.
+                        readRows(file) { }
                         tableFiles[table] = file
                     }
                 } catch (e: BackupFormatException) {
@@ -280,13 +288,16 @@ class BackupManager(
                 val stagedStickers = File(staging, "files/stickers").apply { mkdirs() }
                 val docs = app.files.docsRoot
                 val stickers = app.files.stickersDir
-                journalFile.writeText(json.encodeToString(Journal(contentHash(ids))))
+                // Open pages hold the old content and would write it over the restored files.
+                app.pageStore.invalidateAll()
+                val token = UUID.randomUUID().toString()
+                journalFile.writeText(json.encodeToString(Journal(token)))
                 try {
                     move(docs, docsBackup)
                     move(stickers, stickersBackup)
                     move(stagedDocs, docs)
                     move(stagedStickers, stickers)
-                    replaceTables(currentTables, tableFiles)
+                    replaceTables(currentTables, tableFiles, token)
                 } catch (e: Exception) {
                     // A commit that failed half-way must not leave a transaction open on the connection.
                     runCatching { app.db.openHelper.writableDatabase.execSQL("ROLLBACK") }
@@ -316,7 +327,15 @@ class BackupManager(
      * Completes or reverts a restore that was cut short (process death between the file swap and
      * the end of the database transaction). Safe to call at any time.
      */
-    suspend fun recoverInterruptedRestore() = withContext(io) { recoverInterruptedRestoreBlocking() }
+    suspend fun recoverInterruptedRestore() {
+        // A restore running in this process (for example in another window) is not interrupted.
+        if (!app.restoreLock.tryLock()) return
+        try {
+            withContext(io) { recoverInterruptedRestoreBlocking() }
+        } finally {
+            app.restoreLock.unlock()
+        }
+    }
 
     private fun recoverInterruptedRestoreBlocking() {
         val journal = journalFile
@@ -325,10 +344,9 @@ class BackupManager(
             if (stagingDir.exists()) stagingDir.deleteRecursively()
             return
         }
-        val expected = runCatching { json.decodeFromString<Journal>(journal.readText()).contentHash }.getOrNull()
-        val db = app.db.openHelper.readableDatabase
-        val actual = contentHash(readIds(db, "documents") + readIds(db, "pages"))
-        if (expected != null && expected == actual) finishRestore() else rollBackFiles()
+        val token = runCatching { json.decodeFromString<Journal>(journal.readText()).token }.getOrNull().orEmpty()
+        val committed = token.isNotEmpty() && committedToken(app.db.openHelper.readableDatabase) == token && File(filesDir, "docs").isDirectory
+        if (committed) finishRestore() else rollBackFiles()
         stagingDir.deleteRecursively()
     }
 
@@ -355,9 +373,13 @@ class BackupManager(
         journalFile.delete()
     }
 
-    private fun replaceTables(currentTables: List<String>, tableFiles: Map<String, File>) {
+    private fun replaceTables(currentTables: List<String>, tableFiles: Map<String, File>, token: String) {
         app.db.runInTransaction {
             val db = app.db.openHelper.writableDatabase
+            // Commits together with the tables: recovery reads it to decide finish or roll back.
+            db.execSQL("CREATE TABLE IF NOT EXISTS `$MARKER_TABLE` (token TEXT NOT NULL)")
+            db.execSQL("DELETE FROM `$MARKER_TABLE`")
+            db.execSQL("INSERT INTO `$MARKER_TABLE` (token) VALUES (?)", arrayOf<Any>(token))
             // Check foreign keys once at commit, so the insert order does not matter.
             db.execSQL("PRAGMA defer_foreign_keys = ON")
             for (table in currentTables) db.execSQL("DELETE FROM `$table`")
@@ -491,7 +513,7 @@ class BackupManager(
             while (cursor.moveToNext()) virtual += cursor.getString(0)
         }
         return all.filter { name ->
-            name != "android_metadata" && name != "room_master_table" && !name.startsWith("sqlite_") &&
+            name != "android_metadata" && name != "room_master_table" && name != MARKER_TABLE && !name.startsWith("sqlite_") &&
                 virtual.none { name.startsWith("${it}_") }
         }
     }
@@ -508,12 +530,11 @@ class BackupManager(
     private fun countRows(db: SupportSQLiteDatabase, table: String): Int =
         db.query("SELECT COUNT(*) FROM `$table`").use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
-    private fun readIds(db: SupportSQLiteDatabase, table: String): List<String> {
-        val ids = ArrayList<String>()
-        db.query("SELECT id FROM `$table`").use { cursor ->
-            while (cursor.moveToNext()) ids += cursor.getString(0)
-        }
-        return ids
+    /** The token of the last restore whose tables committed, or null. */
+    private fun committedToken(db: SupportSQLiteDatabase): String? {
+        val exists = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '$MARKER_TABLE'").use { it.moveToFirst() }
+        if (!exists) return null
+        return db.query("SELECT token FROM `$MARKER_TABLE` LIMIT 1").use { if (it.moveToFirst()) it.getString(0) else null }
     }
 
     /** Streams all rows of [table] as a JSON array of objects. */
@@ -543,15 +564,6 @@ class BackupManager(
         writer.flush()
     }
 
-    private fun contentHash(ids: List<String>): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        for (id in ids.sorted()) {
-            digest.update(id.toByteArray())
-            digest.update(0)
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     companion object {
         const val APP_ID = "BetterNotes"
         const val FORMAT = 1
@@ -560,5 +572,6 @@ class BackupManager(
         private const val SETTINGS = "settings.json"
         private const val DB_DIR = "db/"
         private const val BLOB = "\$blob"
+        private const val MARKER_TABLE = "restore_marker"
     }
 }

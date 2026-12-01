@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.app
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.LibraryRepository
@@ -22,9 +23,11 @@ import de.finnbusse.betternotes.feature.pdf.DocumentExporter
 import de.finnbusse.betternotes.feature.pdf.PdfImporter
 import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Process-wide object graph (manual dependency injection). Everything is created lazily; feature
@@ -36,7 +39,18 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val context: Context = context.applicationContext
 
     /** Lives as long as the process; default dispatcher. */
-    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope: CoroutineScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, t ->
+            // Background work (saving, indexing, thumbnails) must never take the process down.
+            Log.e("AppContainer", "background task failed", t)
+        },
+    )
+
+    /**
+     * Held for the whole of a library restore. Restore recovery skips while it is held, and
+     * background writers (the content indexer) wait for it, so nothing races the swap.
+     */
+    val restoreLock: Mutex = Mutex()
 
     val db: AppDatabase by lazy { database ?: AppDatabase.create(this.context) }
     val files: DocumentFiles by lazy { DocumentFiles(this.context) }
