@@ -151,9 +151,12 @@ mod tests {
     use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
     use std::sync::Arc;
 
+    /// Decoded stroke: id and `(x, y, tMs)` points.
+    type DecodedStroke = (u64, Vec<(f32, f32, u32)>);
+
     struct Decoded {
         bounds: Rect,
-        strokes: Vec<(u64, Vec<(f32, f32, u32)>)>,
+        strokes: Vec<DecodedStroke>,
     }
 
     fn decode(bytes: &[u8]) -> Vec<Decoded> {

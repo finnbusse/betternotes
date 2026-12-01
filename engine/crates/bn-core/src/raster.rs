@@ -485,7 +485,7 @@ mod tests {
             rect(-40.0, 1.25, 2.5, 3.5),
         ];
         for shape in shapes {
-            let clipped = render(6, 5, &[shape.clone()], 0xFF00_0000);
+            let clipped = render(6, 5, std::slice::from_ref(&shape), 0xFF00_0000);
             let shifted: Vec<(f32, f32)> = shape.iter().map(|p| (p.0 + 50.0, p.1 + 10.0)).collect();
             let wide = render(100, 25, &[shifted], 0xFF00_0000);
             for y in 0..5 {

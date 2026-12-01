@@ -111,7 +111,7 @@ fn incremental_geometry_is_stable_and_equals_committed_geometry() {
             assert_orientation(&wet);
             let committed = build(brush, width, &builder.samples());
             assert_eq!(wet, committed, "{brush:?} round {round}: wet and committed geometry differ");
-            assert!(builder.frozen().len() > 0 || samples.len() < 40, "{brush:?}: long strokes must freeze");
+            assert!(!builder.frozen().is_empty() || samples.len() < 40, "{brush:?}: long strokes must freeze");
         }
     }
 }

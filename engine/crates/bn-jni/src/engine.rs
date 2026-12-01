@@ -116,8 +116,15 @@ fn byte_array(env: &mut JNIEnv<'_>, bytes: &[u8]) -> JniResult<jbyteArray> {
     Ok(env.byte_array_from_slice(bytes).map_err(jni_fail)?.into_raw())
 }
 
-/// The pixel memory of a direct `ByteBuffer` for a tile of the given size.
-fn tile_buffer<'b>(env: &mut JNIEnv<'_>, dst: &'b JByteBuffer<'_>, width: jint, height: jint) -> JniResult<(&'b mut [u8], u32, u32)> {
+/// Runs `draw` on the pixel memory of the direct `ByteBuffer` `dst` for a tile of the given
+/// size. The slice only exists for the duration of the call.
+fn with_tile<R>(
+    env: &mut JNIEnv<'_>,
+    dst: &JByteBuffer<'_>,
+    width: jint,
+    height: jint,
+    draw: impl FnOnce(&mut [u8], u32, u32) -> JniResult<R>,
+) -> JniResult<R> {
     let (w, h) = (count(width, "width")?, count(height, "height")?);
     let needed = w.checked_mul(h).and_then(|n| n.checked_mul(4)).ok_or("tile size overflows")?;
     if dst.is_null() {
@@ -128,11 +135,11 @@ fn tile_buffer<'b>(env: &mut JNIEnv<'_>, dst: &'b JByteBuffer<'_>, width: jint, 
     if address.is_null() || capacity < needed {
         return Err(format!("dst holds {capacity} bytes, {needed} needed for a {w}x{h} tile"));
     }
-    // SAFETY: `address` points to `capacity >= needed` bytes owned by the direct buffer `dst`,
-    // which the caller keeps alive (and does not access) for the duration of this call; the
-    // returned slice borrows `dst` and cannot outlive it.
+    // SAFETY: `address` points to `capacity >= needed` bytes owned by the direct buffer `dst`.
+    // The caller keeps the buffer alive and does not touch it while this native call runs,
+    // and the slice does not outlive this function.
     let pixels = unsafe { std::slice::from_raw_parts_mut(address, needed) };
-    Ok((pixels, w as u32, h as u32))
+    draw(pixels, w as u32, h as u32)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -392,16 +399,18 @@ native!(fn canRedo(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolea
 native!(fn renderTile(env, handle: jlong, layer: jint, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint) -> jint = 0; {
     let view = page(handle)?.view();
     let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
-    let (pixels, width, height) = tile_buffer(env, &dst, width, height)?;
-    let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
-    Ok(jint::from(render::render_tile(&view, layer, &viewport, flags as u32, pixels).map_err(fail)?))
+    with_tile(env, &dst, width, height, |pixels, width, height| {
+        let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+        Ok(jint::from(render::render_tile(&view, layer, &viewport, flags as u32, pixels).map_err(fail)?))
+    })
 });
 
 native!(fn renderSelection(env, handle: jlong, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>) -> jint = 0; {
     let view = page(handle)?.view();
-    let (pixels, width, height) = tile_buffer(env, &dst, width, height)?;
-    let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
-    Ok(jint::from(render::render_selection(&view, &viewport, pixels).map_err(fail)?))
+    with_tile(env, &dst, width, height, |pixels, width, height| {
+        let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+        Ok(jint::from(render::render_selection(&view, &viewport, pixels).map_err(fail)?))
+    })
 });
 
 native!(fn exportOutlines(env, handle: jlong, layer: jint) -> jbyteArray = std::ptr::null_mut(); {
