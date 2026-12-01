@@ -37,6 +37,8 @@ pub mod storage;
 pub mod stroke;
 
 #[cfg(test)]
+mod engine_tests;
+#[cfg(test)]
 mod render_tests;
 #[cfg(test)]
 pub(crate) mod testutil;
