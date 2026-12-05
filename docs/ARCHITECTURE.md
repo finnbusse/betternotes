@@ -109,7 +109,7 @@ Layers the app composites per page, bottom to top:
 1. paper colour + ruling (Kotlin, vector) **or** PDF page raster (Kotlin, `PdfRenderer`)
 2. image elements (Kotlin)
 3. text elements (Kotlin, `StaticLayout`)
-4. `LAYER_HIGHLIGHT` tiles – multiply blend on light paper, screen blend on dark paper
+4. `LAYER_HIGHLIGHT` tiles – multiply blend on light paper, normal blending at 48 % opacity on dark paper (screen would hide dark text under the highlight)
 5. `LAYER_INK` tiles
 6. overlays: wet stroke, selection sprite + handles, eraser cursor, laser pointer, search flashes
 

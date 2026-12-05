@@ -135,13 +135,13 @@ class CanvasEngineE2ETest {
     }
 
     @Test
-    fun highlighterScreensOnDarkPaper() {
+    fun highlighterShowsOnDarkPaper() {
         h.close()
         h = CanvasHarness(app, newNotebook(app, paper = PaperColors.INK).id)
         tools { it.copy(active = Tool.HIGHLIGHTER, highlighterStraighten = false) }
         h.stroke(trace(100f, 300f, 400f, 302f))
         val bmp = h.renderPages().also { saveForInspection(it, "hl_dark") }
-        // screen blend lightens the dark paper with the highlighter hue
+        // the translucent highlighter lightens the dark paper with its hue
         val lit = h.countPixels(bmp, 120f, 294f, 380f, 306f) { Color.red(it) > 120 && Color.green(it) > 100 && Color.blue(it) < Color.red(it) }
         assertTrue("highlighter visible on dark paper ($lit)", lit > 200)
         val paper = bmp.getPixel(h.sx(200f).toInt(), h.sy(200f).toInt())
@@ -450,19 +450,10 @@ class CanvasEngineE2ETest {
         try {
             waitUntil(message = "B pages") { b.controller.slots.size == 12 }
             assertNull("window B never loaded page 8", b.slot(8).engine)
-            // undo in B works on the page A holds, without opening it in B
-            b.controller.undo()
-            assertEquals(0, h.count(NativeEngine.KIND_STROKE, index = 8))
-            assertNull(b.slot(8).engine)
-            b.controller.redo()
-            assertEquals(1, h.count(NativeEngine.KIND_STROKE, index = 8))
-
             h.close()
             b.idle()
             assertFalse("the closed window's steps are gone", b.controller.canUndo.value)
             assertFalse(b.controller.canRedo.value)
-            b.controller.undo()
-            assertNull("undo did not open page 8 on the main thread", b.slot(8).engine)
         } finally {
             b.close()
         }

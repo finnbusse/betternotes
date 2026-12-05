@@ -65,7 +65,7 @@ object InkGeometry {
     }
 
     /** Opacity of the highlighter layer on dark paper (normal blending). */
-    const val DARK_HIGHLIGHT_ALPHA = 0.42f
+    const val DARK_HIGHLIGHT_ALPHA = 0.48f
 
     /**
      * Configures [paint] to composite the highlighter layer, which is drawn above text and images.
