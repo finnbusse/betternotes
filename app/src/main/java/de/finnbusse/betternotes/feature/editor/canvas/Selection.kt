@@ -87,8 +87,21 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     // ------------------------------------------------------------------ engine state
 
+    /** Element ids of the selection as last read from the engine. */
+    private var ids = LongArray(0)
+
+    /**
+     * Another controller changed [ps] (same document in another window): keeps the selection when
+     * the engine still holds exactly it (re-reading its bounds), forgets it otherwise.
+     */
+    fun verify(ps: PageSlot) {
+        val ep = ps.engine ?: return reset()
+        val now = c.engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)
+        if (now.sortedArray().contentEquals(ids.sortedArray()) && now.isNotEmpty()) refresh(ps, announce = false) else reset()
+    }
+
     /** Re-reads the engine selection of [ps] (after select*, paste, duplicate, commits). */
-    fun refresh(ps: PageSlot) {
+    fun refresh(ps: PageSlot, announce: Boolean = true) {
         val ep = ps.engine ?: return reset()
         val k = c.engineCall { NativeEngine.selectionBounds(ep.handle, bounds) } ?: 0
         if (k == 0) {
@@ -99,6 +112,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         slot = ps
         kinds = k
         val ids = c.engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)
+        this.ids = ids
         count = ids.size
         c.setSelectionFlag(ps, true)
         c.refreshBoxes(ps, force = true)
@@ -114,6 +128,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         requestSprite()
         publish()
         c.invalidate()
+        if (announce) SharedPages.publish(SharedPages.Change(ps.id, null, c))
     }
 
     /** Clears the engine selection and the local state. */
@@ -127,6 +142,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         reset()
         c.refreshBoxes(ps, force = true)
+        SharedPages.publish(SharedPages.Change(ps.id, null, c))
     }
 
     /** Forgets the selection without touching the engine (it was already cleared there). */
@@ -139,6 +155,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
             c.refreshBoxes(ps, force = true)
         }
         slot = null
+        ids = LongArray(0)
         kinds = 0
         count = 0
         singleImageId = 0L

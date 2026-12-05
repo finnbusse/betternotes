@@ -108,7 +108,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             canvas.scale(s, s)
             val editing = c.textEditor.editingId
             for (item in ps.boxes) {
-                if (item.element.sel || item.id == editing) continue
+                // boxes selected here are drawn by the selection overlay (a selection made in another window is not)
+                if ((item.element.sel && c.selectionState.slot === ps) || item.id == editing) continue
                 val b = item.bounds
                 if (b[2] < visL || b[0] > visR || b[3] < visT || b[1] > visB) continue
                 c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) SelectionState.DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder)

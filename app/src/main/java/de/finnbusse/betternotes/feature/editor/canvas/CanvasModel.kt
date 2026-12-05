@@ -46,14 +46,22 @@ class History {
     private val undo = ArrayList<Entry>()
     private val redo = ArrayList<Entry>()
 
+    /** Called after every change (several controllers of one document share a history). */
+    val listeners = ArrayList<() -> Unit>()
+
     val canUndo: Boolean get() = undo.isNotEmpty()
     val canRedo: Boolean get() = redo.isNotEmpty()
+
+    private fun changed() {
+        for (l in listeners.toList()) l()
+    }
 
     fun push(pageId: String, steps: Int) {
         if (steps <= 0) return
         undo += Entry(pageId, steps)
         if (undo.size > MAX) undo.removeAt(0)
         redo.clear()
+        changed()
     }
 
     /** Adds steps to the latest entry of [pageId] (grouping), or pushes a new one. */
@@ -62,20 +70,20 @@ class History {
         if (last != null && last.pageId == pageId) {
             undo[undo.size - 1] = Entry(pageId, last.steps + steps)
             redo.clear()
+            changed()
         } else {
             push(pageId, steps)
         }
     }
 
-    fun popUndo(): Entry? = undo.removeLastOrNull()?.also { redo += it }
-    fun popRedo(): Entry? = redo.removeLastOrNull()?.also { undo += it }
+    fun popUndo(): Entry? = undo.removeLastOrNull()?.also { redo += it; changed() }
+    fun popRedo(): Entry? = redo.removeLastOrNull()?.also { undo += it; changed() }
 
     fun pages(): Set<String> = (undo.map { it.pageId } + redo.map { it.pageId }).toSet()
 
     /** Forgets everything about a page (deleted). */
     fun dropPage(pageId: String) {
-        undo.removeAll { it.pageId == pageId }
-        redo.removeAll { it.pageId == pageId }
+        if (undo.removeAll { it.pageId == pageId } or redo.removeAll { it.pageId == pageId }) changed()
     }
 
     private companion object {

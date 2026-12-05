@@ -432,4 +432,49 @@ class CanvasEngineE2ETest {
         h.longPress(300f, 400f)
         assertTrue(events.toString(), events.any { it is EditorEvent.ContextMenu && !it.onSelection })
     }
+
+    // ------------------------------------------------------------------ two windows
+
+    @Test
+    fun twoWindowsOnOneDocumentStayInSync() {
+        val b = CanvasHarness(app, h.docId)
+        try {
+            assertEquals(2, SharedPages.controllerCount(h.docId))
+            // window B has rendered (and cached) the empty page
+            assertEquals(0, b.countPixels(b.renderPages(), 90f, 190f, 330f, 240f) { isDark(it) })
+            h.stroke(trace(100f, 200f, 300f, 220f))
+            assertEquals(1, b.count(NativeEngine.KIND_STROKE))
+            assertTrue("window B shows the stroke drawn in A", b.countPixels(b.renderPages(), 90f, 190f, 330f, 240f) { isDark(it) } > 100)
+            assertTrue(b.controller.canUndo.value)
+
+            // one history for the document: undo anywhere pops the newest step
+            b.stroke(trace(100f, 300f, 300f, 300f))
+            h.controller.undo()
+            assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+            assertEquals(0, b.countPixels(b.renderPages(), 90f, 290f, 330f, 310f) { isDark(it) })
+            b.controller.undo()
+            assertEquals(0, h.count(NativeEngine.KIND_STROKE))
+            assertEquals(0, h.countPixels(h.renderPages(), 90f, 190f, 330f, 240f) { isDark(it) })
+            assertTrue(h.controller.canRedo.value)
+            assertFalse(h.controller.canUndo.value)
+            h.controller.redo()
+            h.controller.redo()
+            assertEquals(2, b.count(NativeEngine.KIND_STROKE))
+            assertTrue(b.countPixels(b.renderPages(), 90f, 290f, 330f, 310f) { isDark(it) } > 100)
+
+            // a selection replaced in the other window is forgotten here
+            lasso(80f, 180f, 340f, 250f)
+            assertEquals(1, h.controller.selection.value?.count)
+            b.controller.selectAllOnCurrentPage()
+            assertEquals(2, b.controller.selection.value?.count)
+            assertNull(h.controller.selection.value)
+            // B moves its selection: A sees the strokes at their new place
+            b.controller.deleteSelection()
+            assertEquals(0, h.count(NativeEngine.KIND_STROKE))
+            assertEquals(0, h.countPixels(h.renderPages(), 90f, 190f, 330f, 310f) { isDark(it) })
+        } finally {
+            b.close()
+        }
+        assertEquals(1, SharedPages.controllerCount(h.docId))
+    }
 }

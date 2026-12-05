@@ -82,7 +82,9 @@ class CanvasEditorController internal constructor(
     internal val animator = ViewportAnimator(viewport)
     internal val tiles = TileCache(this, tileBudget())
     internal val images = ImageCache(context, app.files, imageBudget())
-    internal val history = History()
+    /** Shared with other controllers of the same document (see [SharedPages]). */
+    internal val history: History = SharedPages.attach(this)
+    private val historyListener: () -> Unit = { updateHistoryFlags() }
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
     internal val input = CanvasInput(this)
@@ -116,6 +118,7 @@ class CanvasEditorController internal constructor(
         private set
 
     init {
+        history.listeners += historyListener
         images.onLoaded = { host?.invalidatePages(); host?.invalidateOverlay() }
         tiles.onTileReady = {
             input.checkCommittedWet()
@@ -171,7 +174,20 @@ class CanvasEditorController internal constructor(
             if (groupWithLast) history.extendLast(ps.id, steps) else history.push(ps.id, steps)
             ps.engine?.let { app.pageStore.markChanged(it) }
         }
+        if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this))
         updateHistoryFlags()
+        invalidate()
+    }
+
+    /** Another controller changed a page this controller may show (same document in another window). */
+    internal fun onSharedChange(change: SharedPages.Change) {
+        if (disposed) return
+        val ps = slotsById[change.pageId] ?: return
+        if (ps.engine == null) return
+        change.dirty?.let { d -> tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f) }
+        refreshBoxes(ps, force = true)
+        if (selectionState.slot === ps) selectionState.verify(ps)
+        if (textEditor.editingSlot === ps && ps.boxes.none { it.id == textEditor.editingId }) textEditor.cancel()
         invalidate()
     }
 
@@ -663,8 +679,14 @@ class CanvasEditorController internal constructor(
         textEditor.finish()
         val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
         val ps = slotsById[entry.pageId]
-        val ep = ps?.engine
-        if (ps == null || ep == null) {
+        if (ps == null) {
+            updateHistoryFlags()
+            return
+        }
+        // The page may only be loaded by another window of this document: borrow it.
+        val borrowed = if (ps.engine == null) engineCall { app.pageStore.acquire(docId, ps.id) } else null
+        val ep = ps.engine ?: borrowed
+        if (ep == null) {
             updateHistoryFlags()
             return
         }
@@ -677,6 +699,8 @@ class CanvasEditorController internal constructor(
         if (isDirty(union)) tiles.invalidate(ps.slot, union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
         refreshBoxes(ps, force = true)
         app.pageStore.markChanged(ep)
+        if (borrowed != null) app.pageStore.release(borrowed)
+        SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(union)) union else EVERYWHERE.copyOf(), this))
         updateHistoryFlags()
         invalidate()
         if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
@@ -1013,6 +1037,8 @@ class CanvasEditorController internal constructor(
         }
         tiles.shutdown()
         selectionState.shutdown()
+        history.listeners -= historyListener
+        SharedPages.detach(this)
         images.clear()
         app.pdfSource.release(docId)
         scope.cancel()
@@ -1026,5 +1052,8 @@ class CanvasEditorController internal constructor(
         const val KEEP_AROUND = 5
         const val DUPLICATE_OFFSET = 16f
         const val STICKER_SIZE = 140f
+
+        /** Dirty rect covering a whole page. */
+        val EVERYWHERE = floatArrayOf(-Float.MAX_VALUE / 4, -Float.MAX_VALUE / 4, Float.MAX_VALUE / 4, Float.MAX_VALUE / 4)
     }
 }
