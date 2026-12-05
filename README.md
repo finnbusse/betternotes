@@ -1,7 +1,80 @@
 # BetterNotes
 
-Handwriting-first notes for Android tablets: notebooks, infinite whiteboards, PDF annotation,
-audio-synced notes and full text search – Material 3 Expressive UI on a native Rust
-ink engine.
+Handwriting-first notes for Android tablets: notebooks, infinite whiteboards and PDF annotation
+with audio-synced ink and full text search. Material 3 Expressive UI ("ink & paper") on a native
+Rust ink engine.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DESIGN.md](docs/DESIGN.md).
+## Features
+
+- **Notebooks** with page formats and paper templates (blank, ruled, squared, dotted, Cornell,
+  graph, isometric, music staves – each with or without margin where it applies), paper colours
+  and page management (add, duplicate, reorder, delete, bookmarks).
+- **Whiteboards** on an infinite canvas.
+- **Library** with nested folders, tags, favourites, trash, multi-tab editing and
+  "open in new window" for split screen.
+- **Ink**: fountain pen, ballpoint and felt tip with pressure and tilt, highlighter that stays
+  behind text, stroke and pixel eraser, lasso (move, scale, rotate, recolour, duplicate),
+  shape recognition (hold to snap, or the shape tool), laser pointer, palm rejection.
+- **PDF**: import, annotate, tappable links, export that keeps the original pages, links and
+  outline and adds ink as vectors; PNG export.
+- **Images, stickers and rich text boxes** (sticky notes, lists, formatting).
+- **Audio notes** recorded in the background; ink is linked to the recording by time.
+- **Search** across titles, typed text, PDF text and (with the on-device model downloaded)
+  recognised handwriting.
+- **Backup and restore** of the whole library as one file.
+- English and German.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `app/` | Android app (Kotlin, Jetpack Compose, Room) |
+| `engine/crates/bn-core` | ink engine: model, storage, stroke geometry, tile renderer, editing |
+| `engine/crates/bn-pdf` | PDF toolkit: links, text, export composition |
+| `engine/crates/bn-jni` | JNI surface (`libbetternotes_engine.so`) |
+| `docs/ARCHITECTURE.md` | structure, contracts, conventions |
+| `docs/DESIGN.md` | design language and the rendered reference specimen |
+
+## Building
+
+Requirements: JDK 21, Android SDK (platform 37.2, build-tools 37) and NDK 29.0.14206865, Rust
+with the targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, and
+[`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk). Gradle builds the Rust engine itself.
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+```bash
+cd engine && cargo test --workspace
+```
+
+Unit tests run on the JVM (Robolectric) against a host build of the engine; screenshot tests
+write their images to `app/build/outputs/roborazzi/`.
+
+### Release signing
+
+Create `keystore.properties` in the project root (it is git-ignored, never commit a key):
+
+```properties
+storeFile=signing/your-release.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+Without `keystore.properties` the release build is signed with the debug key. An update can only
+be installed over an existing installation when both were signed with the same key.
+
+## Licences
+
+The bundled fonts Google Sans Flex and Newsreader are licensed under the SIL Open Font License
+(see `licenses/`). Icons are Material Symbols (Apache 2.0).
