@@ -1,12 +1,16 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import de.finnbusse.betternotes.core.engine.EnginePage
+
 /**
  * Coordination between controllers that show the same document at the same time ("open in new
  * window"). `PageStore` hands every controller the same engine page, so content, selection and
  * the engine undo stacks are shared; this object keeps the editor-side state consistent:
  *
  * - one [History] per open document, shared by all its controllers, so undo in either window
- *   always pops the newest step of the document (matching the shared engine stacks);
+ *   always pops the newest step of the document (matching the shared engine stacks). A page's
+ *   engine undo stack lives only while some controller holds the page; when the last holder
+ *   lets go (a window closes), the page's entries leave the shared history as well;
  * - change signals: after a controller mutates a page, every other controller showing that page
  *   invalidates the dirty tiles, re-reads the box elements and re-checks its selection.
  *
@@ -31,11 +35,22 @@ internal object SharedPages {
         return shared.history
     }
 
+    /** Unregisters [c] after it released its pages; drops history entries of pages no one holds any more. */
     fun detach(c: CanvasEditorController) {
         controllers.remove(c)
         val shared = histories[c.docId] ?: return
-        if (--shared.users <= 0) histories.remove(c.docId)
+        if (--shared.users <= 0) {
+            histories.remove(c.docId)
+            return
+        }
+        for (pageId in shared.history.pages()) {
+            if (loadedPage(c.docId, pageId) == null) shared.history.dropPage(pageId)
+        }
     }
+
+    /** The engine page [pageId] of [docId] as held by any live controller, or null when none has it loaded. */
+    fun loadedPage(docId: String, pageId: String): EnginePage? =
+        controllers.firstNotNullOfOrNull { if (it.docId == docId) it.loadedEngine(pageId) else null }
 
     /** Number of live controllers of [docId] (tests, diagnostics). */
     fun controllerCount(docId: String): Int = controllers.count { it.docId == docId }

@@ -64,16 +64,29 @@ object InkGeometry {
         return i
     }
 
+    /** Opacity of the highlighter layer on dark paper (normal blending). */
+    const val DARK_HIGHLIGHT_ALPHA = 0.42f
+
     /**
-     * Configures [paint] to composite the highlighter layer: multiply on light paper, screen on
-     * dark paper (darken on API < 29, where PorterDuff multiply would erase transparent areas).
+     * Configures [paint] to composite the highlighter layer, which is drawn above text and images.
+     * Light paper: multiply (darken on API < 29, where PorterDuff multiply would erase transparent
+     * areas), so dark text under the highlight stays fully legible. Dark paper: normal blending at
+     * [DARK_HIGHLIGHT_ALPHA]; screen would turn dark text under an opaque highlight into the
+     * highlight colour, while a translucent highlight keeps most of the text contrast.
      */
     fun highlighterBlend(paint: Paint, paperColor: Int) {
         val dark = PaperColors.isDark(paperColor)
+        if (dark) {
+            if (Build.VERSION.SDK_INT >= 29) paint.blendMode = null
+            paint.xfermode = null
+            paint.alpha = (DARK_HIGHLIGHT_ALPHA * 255f).toInt()
+            return
+        }
+        paint.alpha = 255
         if (Build.VERSION.SDK_INT >= 29) {
-            paint.blendMode = if (dark) BlendMode.SCREEN else BlendMode.MULTIPLY
+            paint.blendMode = BlendMode.MULTIPLY
         } else {
-            paint.xfermode = PorterDuffXfermode(if (dark) PorterDuff.Mode.SCREEN else PorterDuff.Mode.DARKEN)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DARKEN)
         }
     }
 }

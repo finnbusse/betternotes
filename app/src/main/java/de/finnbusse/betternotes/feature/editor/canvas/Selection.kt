@@ -358,7 +358,11 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 lastSnapped = snapped[0]
             }
             singleTextId != 0L && (handle == SelectionGeometry.LEFT || handle == SelectionGeometry.RIGHT) -> {
-                textWidth = if (handle == SelectionGeometry.RIGHT) max(MIN_TEXT_WIDTH, px - startBounds[0]) else max(MIN_TEXT_WIDTH, startBounds[2] - px)
+                // the width is measured in frame space: after a committed move or rotation the
+                // frame keeps its old page rect and frameM carries the offset
+                Affine.invert(frameM, frameInv)
+                val lx = Affine.mapX(frameInv, px, py)
+                textWidth = if (handle == SelectionGeometry.RIGHT) max(MIN_TEXT_WIDTH, lx - startBounds[0]) else max(MIN_TEXT_WIDTH, startBounds[2] - lx)
             }
             else -> {
                 // scale along the frame's own axes: live = frameM ∘ scale ∘ frameM⁻¹

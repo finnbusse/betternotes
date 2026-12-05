@@ -138,6 +138,28 @@ class CanvasReviewItemsE2ETest {
     }
 
     @Test
+    fun textBoxWidthAfterAMoveFollowsTheFinger() {
+        val id = NativeEngine.elementAdd(h.handle, NativeEngine.KIND_TEXT, floatArrayOf(1f, 0f, 0f, 1f, 150f, 250f), 200f, 30f, ElementJson.encodeToString(TextPayload.serializer(), TextPayload(text = "Width")), 0L)
+        h.controller.refreshBoxes(h.slot(), force = true)
+        h.controller.selectById(h.slot(), id)
+        val sel = h.controller.selectionState
+        // move it 100 pt to the right
+        val cy = (sel.frame[1] + sel.frame[3]) / 2f
+        val cx = (sel.frame[0] + sel.frame[2]) / 2f
+        h.stroke(listOf(Pt(h.sx(cx), h.sy(cy)), Pt(h.sx(cx + 50f), h.sy(cy)), Pt(h.sx(cx + 100f), h.sy(cy))), screen = true, batch = 1)
+        val moved = boxes().single().bounds
+        assertEquals(250f, moved[0], 2f)
+        // pull the right edge handle 20 pt outwards
+        val rx = Affine.mapX(sel.frameM, sel.frame[2], cy)
+        val ry = Affine.mapY(sel.frameM, sel.frame[2], cy)
+        assertEquals(SelectionGeometry.RIGHT, sel.hit(h.sx(rx), h.sy(ry)))
+        h.stroke(listOf(Pt(h.sx(rx), h.sy(ry)), Pt(h.sx(rx + 10f), h.sy(ry)), Pt(h.sx(rx + 20f), h.sy(ry))), screen = true, batch = 1)
+        val box = boxes().single()
+        assertEquals("width follows the finger (${box.element.w})", 220f, box.element.w, 2f)
+        assertEquals(250f, box.bounds[0], 2f)
+    }
+
+    @Test
     fun recolouringAMixedSelectionKeepsCharacterColours() {
         h.stroke(trace(150f, 200f, 250f, 200f))
         val red = 0xFFD9483B.toInt()

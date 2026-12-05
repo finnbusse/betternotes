@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import java.io.File
@@ -434,6 +435,38 @@ class CanvasEngineE2ETest {
     }
 
     // ------------------------------------------------------------------ two windows
+
+    @Test
+    fun closingAWindowDropsUndoStepsOfPagesOnlyItHeld() {
+        runBlocking { repeat(11) { app.pages.addPage(h.docId) } }
+        waitUntil(message = "pages") { h.controller.slots.size == 12 }
+        h.controller.scrollToPage(8, animate = false)
+        waitUntil(message = "page 8 loaded") { h.slot(8).engine != null }
+        h.stroke(trace(100f, 200f, 300f, 220f), index = 8)
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE, index = 8))
+        // window B opens at the first page (no persisted view state)
+        runBlocking { app.library.setViewState(h.docId, 0, null) }
+        val b = CanvasHarness(app, h.docId)
+        try {
+            waitUntil(message = "B pages") { b.controller.slots.size == 12 }
+            assertNull("window B never loaded page 8", b.slot(8).engine)
+            // undo in B works on the page A holds, without opening it in B
+            b.controller.undo()
+            assertEquals(0, h.count(NativeEngine.KIND_STROKE, index = 8))
+            assertNull(b.slot(8).engine)
+            b.controller.redo()
+            assertEquals(1, h.count(NativeEngine.KIND_STROKE, index = 8))
+
+            h.close()
+            b.idle()
+            assertFalse("the closed window's steps are gone", b.controller.canUndo.value)
+            assertFalse(b.controller.canRedo.value)
+            b.controller.undo()
+            assertNull("undo did not open page 8 on the main thread", b.slot(8).engine)
+        } finally {
+            b.close()
+        }
+    }
 
     @Test
     fun twoWindowsOnOneDocumentStayInSync() {

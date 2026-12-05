@@ -94,6 +94,9 @@ class CanvasEditorController internal constructor(
 
     internal val slots = ArrayList<PageSlot>()
     private val slotsById = HashMap<String, PageSlot>()
+
+    /** The engine page of [pageId] while this controller holds it (see [SharedPages.loadedPage]). */
+    internal fun loadedEngine(pageId: String): EnginePage? = if (disposed) null else slotsById[pageId]?.takeUnless { it.closing }?.engine
     private val handleBySlot = ConcurrentHashMap<Int, Long>()
     private val flagsBySlot = ConcurrentHashMap<Int, Int>()
     private val pdfBySlot = ConcurrentHashMap<Int, PageEntity>()
@@ -691,11 +694,14 @@ class CanvasEditorController internal constructor(
             updateHistoryFlags()
             return
         }
-        // The page may only be loaded by another window of this document: borrow it.
-        val borrowed = if (ps.engine == null) engineCall { app.pageStore.acquire(docId, ps.id) } else null
-        val ep = ps.engine ?: borrowed
+        // The page may only be loaded by another window of this document: use its engine page
+        // (held by that window for the duration of this call; never opened from disk here).
+        val ep = ps.engine ?: SharedPages.loadedPage(docId, ps.id)
         if (ep == null) {
+            // no window holds the page, so its engine undo stack is gone: forget it and take the next step
+            history.dropPage(entry.pageId)
             updateHistoryFlags()
+            if (if (undo) history.canUndo else history.canRedo) step(undo)
             return
         }
         if (selectionState.slot != null) selectionState.reset()
@@ -707,7 +713,6 @@ class CanvasEditorController internal constructor(
         if (isDirty(union)) tiles.invalidate(ps.slot, union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
         refreshBoxes(ps, force = true)
         app.pageStore.markChanged(ep)
-        if (borrowed != null) app.pageStore.release(borrowed)
         SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(union)) union else EVERYWHERE.copyOf(), this))
         updateHistoryFlags()
         invalidate()
