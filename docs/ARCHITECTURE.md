@@ -123,7 +123,13 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   (`feature/editor/canvas/EditorCanvas.kt`); the chrome builds `EditorScreen` around them.
 - Engine pages are obtained through `PageStore.acquire/release`; call `PageStore.markChanged`
   after every mutation (debounced save → `PageStore.saved` → thumbnails + search index refresh).
-- Undo/redo is per page in the engine; the controller keeps the document-level order.
+- Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
+  of the same document (open in a second window) share that history and tell each other about
+  changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
+- Engine pixels reach bitmaps only through `render/EnginePixels.copy` (true colours on Android and
+  on the BGRA host graphics used by JVM tests and screenshots).
+- End-to-end tests drive the real canvas and engine with synthetic MotionEvents
+  (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
 - Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus
   button/eraser end; hold-to-shape; two-finger tap = undo, three-finger tap = redo.
 - Audio replay: the chrome forwards `AudioController.state` to `EditorController.setReplay`; the

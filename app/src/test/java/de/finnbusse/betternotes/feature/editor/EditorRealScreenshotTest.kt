@@ -40,8 +40,9 @@ class EditorRealScreenshotTest {
 
     @After
     fun tearDown() {
+        // The composition still collects Room flows until the rule closes the activity: keep the
+        // in-memory database open (it is dropped with the container).
         controller?.dispose()
-        app.db.close()
     }
 
     private fun show(name: String, dark: Boolean, paper: Int) {
