@@ -234,6 +234,28 @@ class CanvasNavigationE2ETest {
         }
     }
 
+    @Test
+    fun quickToolSwitchesNeverFallBackToAnOlderTool() {
+        val seen = mutableListOf<Tool>()
+        h.controller.scope.launch { h.controller.effectiveTool.collect { seen += it } }
+        h.idle()
+        repeat(5) {
+            h.controller.updateTools { it.copy(active = Tool.ERASER) }
+            h.controller.updateTools { it.copy(active = Tool.LASSO) }
+            waitUntil(message = "stored") { app.settings.toolState.value.active == Tool.LASSO }
+            h.advance(50)
+            assertEquals(Tool.LASSO, h.controller.tools.active)
+            // after the switch to the lasso, the eraser never comes back
+            assertFalse(seen.toString(), seen.dropWhile { it != Tool.LASSO }.any { it != Tool.LASSO })
+            seen.clear()
+            h.controller.updateTools { it.copy(active = Tool.PEN) }
+            waitUntil(message = "stored") { app.settings.toolState.value.active == Tool.PEN }
+            h.advance(50)
+            assertFalse(seen.toString(), seen.dropWhile { it != Tool.PEN }.any { it != Tool.PEN })
+            seen.clear()
+        }
+    }
+
     // ------------------------------------------------------------------ F5: many pages
 
     @Test

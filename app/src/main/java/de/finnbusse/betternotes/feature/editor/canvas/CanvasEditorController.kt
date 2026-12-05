@@ -121,6 +121,9 @@ class CanvasEditorController internal constructor(
     internal var overrideTool: Tool? = null
         private set
 
+    /** Tool changes of this controller not yet written to the settings store. */
+    private var toolWrites = 0
+
     init {
         history.listeners += historyListener
         images.onLoaded = { host?.invalidatePages(); host?.invalidateOverlay() }
@@ -131,6 +134,9 @@ class CanvasEditorController internal constructor(
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false
         scope.launch {
             app.settings.toolState.collect {
+                // While this controller's own changes are being written, the stored value lags
+                // behind the local one: applying it would switch back to an older tool for a moment.
+                if (toolWrites > 0) return@collect
                 mutableToolState.value = it
                 mutableEffectiveTool.value = overrideTool ?: it.active
                 input.onToolsChanged()
@@ -696,7 +702,14 @@ class CanvasEditorController internal constructor(
         mutableEffectiveTool.value = overrideTool ?: after.active
         if (before.active != after.active && textEditor.isEditing && after.active != Tool.TEXT) textEditor.finish()
         input.onToolsChanged()
-        scope.launch { app.settings.updateToolState(transform) }
+        toolWrites++
+        scope.launch {
+            try {
+                app.settings.updateToolState(transform)
+            } finally {
+                toolWrites--
+            }
+        }
     }
 
     // ------------------------------------------------------------------ history
