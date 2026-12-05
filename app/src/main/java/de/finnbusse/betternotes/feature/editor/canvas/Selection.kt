@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.ui.geometry.Rect
+import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
@@ -183,7 +184,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 0
             }
             val bmp = if (drawn != 0) {
-                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { buf.rewind(); it.copyPixelsFromBuffer(buf) }
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { EnginePixels.copy(buf, it) }
             } else {
                 null
             }

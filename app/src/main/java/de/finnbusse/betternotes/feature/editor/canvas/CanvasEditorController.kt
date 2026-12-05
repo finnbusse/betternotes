@@ -7,6 +7,7 @@ import android.net.Uri
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
+import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageEntity
@@ -807,8 +808,7 @@ class CanvasEditorController internal constructor(
             val drawn = engineCall { NativeEngine.renderSelection(ep.handle, b[0], b[1], scale, w, h, buf) } ?: 0
             if (drawn != 0) {
                 val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                buf.rewind()
-                ink.copyPixelsFromBuffer(buf)
+                EnginePixels.copy(buf, ink)
                 canvas.setMatrix(null)
                 canvas.drawBitmap(ink, 0f, 0f, null)
                 ink.recycle()

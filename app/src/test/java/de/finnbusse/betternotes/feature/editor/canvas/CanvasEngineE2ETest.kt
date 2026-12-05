@@ -1,6 +1,22 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
+import android.widget.EditText
+import androidx.compose.ui.geometry.Offset
+import de.finnbusse.betternotes.core.model.EraserMode
+import de.finnbusse.betternotes.core.model.LassoMode
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.ShapeKind
+import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.feature.editor.EditorEvent
+import de.finnbusse.betternotes.feature.editor.render.BoxItem
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import java.io.File
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -70,5 +86,350 @@ class CanvasEngineE2ETest {
         // the committed wet stroke is gone once the tiles show it
         h.renderPages()
         assertEquals(0, h.countPixels(h.renderOverlay(), 90f, 190f, 330f, 330f) { Color.alpha(it) > 0 })
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun tools(t: (ToolState) -> ToolState) {
+        h.controller.updateTools(t)
+        h.idle()
+    }
+
+    private fun boxes(): List<BoxItem> = BoxItem.parse(NativeEngine.elementsJson(h.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT))
+
+    private fun selBounds(): FloatArray = FloatArray(4).also { assertTrue(NativeEngine.selectionBounds(h.handle, it) != 0) }
+
+    private fun lasso(l: Float, t: Float, r: Float, b: Float) {
+        tools { it.copy(active = Tool.LASSO, lassoMode = LassoMode.FREEFORM) }
+        h.stroke(trace(l, t, r, t, r, b, l, b, l, t, step = 6f))
+    }
+
+    private fun yellowish(c: Int) = Color.red(c) > 180 && Color.green(c) > 160 && Color.blue(c) < 140 && Color.alpha(c) > 200
+
+    private fun collectEvents(): MutableList<EditorEvent> {
+        val out = mutableListOf<EditorEvent>()
+        h.controller.scope.launch { h.controller.events.collect { out += it } }
+        h.idle()
+        return out
+    }
+
+    private fun editText(): EditText? = (0 until h.view.childCount).map { h.view.getChildAt(it) }.filterIsInstance<EditText>().firstOrNull()
+
+    // ------------------------------------------------------------------ highlighter
+
+    @Test
+    fun highlighterIsItsOwnLayerAndMultipliesOverInkOnLightPaper() {
+        h.stroke(trace(100f, 300f, 400f, 300f))
+        tools { it.copy(active = Tool.HIGHLIGHTER, highlighterStraighten = false) }
+        h.stroke(trace(100f, 300f, 400f, 302f))
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+        assertEquals(1, h.count(NativeEngine.KIND_HIGHLIGHT))
+        val bmp = h.renderPages().also { saveForInspection(it, "hl_light") }
+        assertTrue("highlighter visible", h.countPixels(bmp, 120f, 290f, 380f, 296f) { yellowish(it) } > 200)
+        // multiply: the pen ink under the highlighter stays dark
+        assertTrue("ink under highlighter stays dark", h.countPixels(bmp, 120f, 299f, 380f, 301f) { isDark(it) } > 100)
+        h.controller.undo()
+        assertEquals(0, h.count(NativeEngine.KIND_HIGHLIGHT))
+        assertEquals(0, h.countPixels(h.renderPages(), 120f, 290f, 380f, 296f) { yellowish(it) })
+    }
+
+    @Test
+    fun highlighterScreensOnDarkPaper() {
+        h.close()
+        h = CanvasHarness(app, newNotebook(app, paper = PaperColors.INK).id)
+        tools { it.copy(active = Tool.HIGHLIGHTER, highlighterStraighten = false) }
+        h.stroke(trace(100f, 300f, 400f, 302f))
+        val bmp = h.renderPages().also { saveForInspection(it, "hl_dark") }
+        // screen blend lightens the dark paper with the highlighter hue
+        val lit = h.countPixels(bmp, 120f, 294f, 380f, 306f) { Color.red(it) > 120 && Color.green(it) > 100 && Color.blue(it) < Color.red(it) }
+        assertTrue("highlighter visible on dark paper ($lit)", lit > 200)
+        val paper = bmp.getPixel(h.sx(200f).toInt(), h.sy(200f).toInt())
+        assertTrue("paper stays dark", Color.red(paper) < 40)
+    }
+
+    // ------------------------------------------------------------------ erasers
+
+    @Test
+    fun strokeEraserRemovesWholeStrokesAndIsUndoable() {
+        h.stroke(trace(100f, 200f, 400f, 200f))
+        h.stroke(trace(100f, 330f, 400f, 330f))
+        assertEquals(2, h.count(NativeEngine.KIND_STROKE))
+        tools { it.copy(active = Tool.ERASER, eraserMode = EraserMode.STROKE) }
+        h.stroke(trace(250f, 150f, 250f, 250f))
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+        val bmp = h.renderPages().also { saveForInspection(it, "eraser") }
+        assertEquals(0, h.countPixels(bmp, 100f, 190f, 400f, 210f) { isDark(it) })
+        assertTrue(h.countPixels(bmp, 100f, 320f, 400f, 340f) { isDark(it) } > 100)
+        h.controller.undo()
+        assertEquals(2, h.count(NativeEngine.KIND_STROKE))
+        assertTrue(h.countPixels(h.renderPages(), 100f, 190f, 400f, 210f) { isDark(it) } > 100)
+    }
+
+    @Test
+    fun pixelEraserCutsStrokes() {
+        h.stroke(trace(100f, 300f, 400f, 300f))
+        tools { it.copy(active = Tool.ERASER, eraserMode = EraserMode.PIXEL, eraserRadius = 10f) }
+        h.stroke(trace(250f, 250f, 250f, 350f))
+        assertEquals(2, h.count(NativeEngine.KIND_STROKE))
+        val bmp = h.renderPages()
+        assertEquals(0, h.countPixels(bmp, 244f, 290f, 256f, 310f) { isDark(it) })
+        assertTrue(h.countPixels(bmp, 120f, 290f, 220f, 310f) { isDark(it) } > 50)
+        assertTrue(h.countPixels(bmp, 280f, 290f, 380f, 310f) { isDark(it) } > 50)
+        h.controller.undo()
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+    }
+
+    @Test
+    fun stylusEraserEndAndButtonErase() {
+        h.stroke(trace(100f, 200f, 400f, 200f))
+        h.stroke(trace(100f, 330f, 400f, 330f))
+        h.stroke(trace(250f, 150f, 250f, 250f), kind = PointerKind.ERASER)
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+        h.stroke(trace(250f, 300f, 250f, 360f), button = true)
+        assertEquals(0, h.count(NativeEngine.KIND_STROKE))
+        assertEquals(Tool.PEN, h.controller.effectiveTool.value)
+    }
+
+    // ------------------------------------------------------------------ selection
+
+    @Test
+    fun lassoSelectMoveScaleRotateCommit() {
+        h.stroke(trace(150f, 200f, 250f, 200f, 250f, 260f))
+        lasso(120f, 170f, 290f, 290f)
+        val sel = h.controller.selection.value
+        assertNotNull(sel)
+        assertEquals(1, sel!!.count)
+        val b0 = selBounds()
+        // the selected stroke is skipped by the tiles and drawn by the sprite
+        waitUntil(message = "sprite") { h.countPixels(h.renderOverlay(), 150f, 195f, 250f, 205f) { isDark(it) } > 50 }
+        assertEquals(0, h.countPixels(h.renderPages(), 150f, 195f, 250f, 205f) { isDark(it) })
+
+        // move by dragging the body
+        val cx = (sel.bounds.left + sel.bounds.right) / 2f
+        val cy = (sel.bounds.top + sel.bounds.bottom) / 2f
+        val dx = 100f * h.controller.viewport.scale
+        h.stroke(listOf(Pt(cx, cy), Pt(cx + dx / 3, cy), Pt(cx + 2 * dx / 3, cy), Pt(cx + dx, cy)), screen = true, batch = 1)
+        val b1 = selBounds()
+        assertEquals(b0[0] + 100f, b1[0], 1.5f)
+        assertEquals(b0[1], b1[1], 1.5f)
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+
+        // scale with the bottom-right corner
+        val s1 = h.controller.selection.value!!.bounds
+        val grow = 50f * h.controller.viewport.scale
+        h.stroke(listOf(Pt(s1.right, s1.bottom), Pt(s1.right + grow / 2, s1.bottom + grow / 2), Pt(s1.right + grow, s1.bottom + grow)), screen = true, batch = 1)
+        val b2 = selBounds()
+        assertTrue("scaled (${b2.toList()} vs ${b1.toList()})", b2[2] - b2[0] > b1[2] - b1[0] + 20f)
+
+        // rotate by 90 degrees with the rotate handle
+        val s2 = h.controller.selection.value!!.bounds
+        val ccx = (s2.left + s2.right) / 2f
+        val ccy = (s2.top + s2.bottom) / 2f
+        val r = ccy - (s2.top - 30f * h.controller.density)
+        val arc = (0..12).map { k -> val a = Math.toRadians(-90.0 + 90.0 * k / 12); Pt(ccx + (r * Math.cos(a)).toFloat(), ccy + (r * Math.sin(a)).toFloat()) }
+        h.stroke(arc, screen = true, batch = 1)
+        val b3 = selBounds()
+        // width and height swap
+        assertEquals(b2[3] - b2[1], b3[2] - b3[0], 3f)
+        assertEquals(b2[2] - b2[0], b3[3] - b3[1], 3f)
+
+        // commit: tapping outside clears the selection, the stroke is in the tiles at its new place
+        h.tap(500f, 700f)
+        assertNull(h.controller.selection.value)
+        val bmp = h.renderPages()
+        assertTrue(h.countPixels(bmp, b3[0], b3[1], b3[2], b3[3]) { isDark(it) } > 50)
+        assertEquals(0, h.countPixels(bmp, 150f, 195f, 240f, 205f) { isDark(it) })
+        // every transform is one undo step
+        h.controller.undo(); h.controller.undo(); h.controller.undo()
+        val back = FloatArray(4)
+        NativeEngine.pageContentBounds(h.handle, back)
+        assertEquals(b0[0], back[0], 1.5f)
+        assertEquals(b0[2], back[2], 1.5f)
+    }
+
+    @Test
+    fun recolourDuplicateCopyPasteDelete() {
+        h.stroke(trace(150f, 200f, 250f, 200f))
+        lasso(120f, 170f, 290f, 240f)
+        h.controller.recolorSelection(0xFFD9483B.toInt())
+        h.controller.clearSelection()
+        val bmp = h.renderPages().also { saveForInspection(it, "recolor") }
+        val red = h.countPixels(bmp, 150f, 195f, 250f, 205f) { Color.red(it) > 150 && Color.green(it) < 110 && Color.alpha(it) > 200 }
+        assertTrue("recoloured ($red)", red > 50)
+
+        lasso(120f, 170f, 290f, 240f)
+        h.controller.duplicateSelection()
+        assertEquals(2, h.count(NativeEngine.KIND_STROKE))
+        assertEquals(1, h.controller.selection.value!!.count)
+
+        h.controller.copySelection()
+        assertTrue(h.controller.canPaste.value)
+        h.controller.paste(Offset(h.sx(300f), h.sy(330f)))
+        assertEquals(3, h.count(NativeEngine.KIND_STROKE))
+        val pb = selBounds()
+        assertEquals(330f, (pb[1] + pb[3]) / 2f, 3f)
+        waitUntil(message = "pasted sprite") { h.countPixels(h.renderScreen(), 240f, 320f, 360f, 340f) { Color.alpha(it) > 200 && Color.red(it) > 150 && Color.green(it) < 110 } > 30 }
+
+        h.controller.deleteSelection()
+        assertEquals(2, h.count(NativeEngine.KIND_STROKE))
+        assertNull(h.controller.selection.value)
+        h.controller.undo()
+        assertEquals(3, h.count(NativeEngine.KIND_STROKE))
+    }
+
+    // ------------------------------------------------------------------ shapes
+
+    @Test
+    fun shapeToolDrawsCleanRectangle() {
+        tools { it.copy(active = Tool.SHAPE, shapeKind = ShapeKind.RECTANGLE) }
+        h.stroke(trace(100f, 100f, 180f, 160f, 300f, 250f))
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+        val b = FloatArray(4)
+        assertTrue(NativeEngine.pageContentBounds(h.handle, b))
+        assertEquals(100f, b[0], 3f)
+        assertEquals(100f, b[1], 3f)
+        assertEquals(300f, b[2], 3f)
+        assertEquals(250f, b[3], 3f)
+        val bmp = h.renderPages()
+        // edges are ink, the centre is empty
+        assertTrue(h.countPixels(bmp, 150f, 97f, 250f, 103f) { isDark(it) } > 50)
+        assertTrue(h.countPixels(bmp, 97f, 150f, 103f, 200f) { isDark(it) } > 30)
+        assertEquals(0, h.countPixels(bmp, 130f, 130f, 270f, 220f) { isDark(it) })
+    }
+
+    @Test
+    fun holdToShapeStraightensALine() {
+        val wobbly = (0..60).map { k -> Pt(100f + k * 5f, 300f + if (k % 10 < 5) 5f else -5f) }
+        h.stroke(wobbly, holdMs = 600)
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+        val b = FloatArray(4)
+        NativeEngine.pageContentBounds(h.handle, b)
+        assertTrue("snapped to a straight line (${b.toList()})", b[3] - b[1] < 6f)
+    }
+
+    // ------------------------------------------------------------------ boxes
+
+    @Test
+    fun textBoxAddEditUndo() {
+        tools { it.copy(active = Tool.TEXT) }
+        h.tap(150f, 300f, kind = PointerKind.STYLUS)
+        val et = editText()
+        assertNotNull("editing overlay", et)
+        assertNotNull(h.controller.textEdit.value)
+        et!!.setText("Hello")
+        h.controller.finishTextEditing()
+        h.idle()
+        assertNull(editText())
+        assertEquals(1, h.count(NativeEngine.KIND_TEXT))
+        assertEquals("Hello", boxes().single().text!!.text)
+        val ink = h.countPixels(h.renderPages(), 140f, 270f, 260f, 330f) { isDark(it) }
+        assertTrue("text drawn ($ink)", ink > 20)
+
+        // edit the payload
+        h.tap(170f, 300f, kind = PointerKind.STYLUS)
+        val et2 = editText()
+        assertNotNull(et2)
+        et2!!.setText("Hello world")
+        h.controller.finishTextEditing()
+        assertEquals("Hello world", boxes().single().text!!.text)
+        h.controller.undo()
+        assertEquals("Hello", boxes().single().text!!.text)
+        h.controller.undo()
+        assertEquals(0, h.count(NativeEngine.KIND_TEXT))
+        h.controller.redo()
+        assertEquals("Hello", boxes().single().text!!.text)
+    }
+
+    @Test
+    fun imageAndStickerInsert() {
+        val file = File(app.context.cacheDir, "red.png")
+        val src = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        file.outputStream().use { src.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        h.controller.insertImage(Uri.fromFile(file))
+        waitUntil(message = "image") { h.count(NativeEngine.KIND_IMAGE) == 1 }
+        val sel = h.controller.selection.value
+        assertNotNull(sel)
+        assertTrue(sel!!.singleImageId != 0L)
+        val item = boxes().single()
+        assertEquals(2f, item.element.w / item.element.h, 0.05f)
+        val reds = {
+            val bmp = h.renderScreen()
+            h.countPixels(bmp, item.bounds[0] + 4, item.bounds[1] + 4, item.bounds[2] - 4, item.bounds[3] - 4) { Color.red(it) > 200 && Color.green(it) < 60 }
+        }
+        waitUntil(message = "image pixels") { reds() > 500 }
+        h.controller.clearSelection()
+        waitUntil(message = "image pixels after deselect") { reds() > 500 }
+        h.controller.undo()
+        assertEquals(0, h.count(NativeEngine.KIND_IMAGE))
+
+        h.controller.insertSticker("sticker:arrow_curve")
+        assertEquals(1, h.count(NativeEngine.KIND_IMAGE))
+        val st = boxes().single()
+        assertEquals("sticker:arrow_curve", st.image!!.asset)
+        assertTrue(st.element.w <= CanvasEditorController.STICKER_SIZE + 0.5f)
+    }
+
+    // ------------------------------------------------------------------ input routing
+
+    @Test
+    fun stylusOnlyModeFingerPansAndStylusDraws() {
+        val before = h.controller.viewport.docY(0f)
+        h.stroke(trace(300f, 500f, 300f, 300f), kind = PointerKind.FINGER)
+        assertEquals(0, h.count())
+        assertTrue("finger panned", h.controller.viewport.docY(0f) > before + 50f)
+        h.stroke(trace(100f, 500f, 300f, 500f))
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+    }
+
+    @Test
+    fun fingerDrawsUntilAStylusIsSeen() {
+        configure(app, { it.copy(stylusSeen = false) })
+        h.stroke(trace(100f, 300f, 300f, 300f), kind = PointerKind.FINGER)
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE))
+        h.stroke(trace(100f, 400f, 300f, 400f))
+        waitUntil(message = "stylus seen") { app.settings.settings.value.stylusSeen }
+        h.idle()
+        h.stroke(trace(100f, 500f, 300f, 450f), kind = PointerKind.FINGER)
+        assertEquals(2, h.count(NativeEngine.KIND_STROKE))
+    }
+
+    @Test
+    fun stylusPansWithPanTool() {
+        tools { it.copy(active = Tool.PAN) }
+        val before = h.controller.viewport.docY(0f)
+        h.stroke(trace(300f, 500f, 300f, 300f))
+        assertEquals(0, h.count())
+        assertTrue(h.controller.viewport.docY(0f) > before + 50f)
+    }
+
+    @Test
+    fun twoFingerTapUndoesThreeFingerTapRedoes() {
+        h.stroke(trace(100f, 300f, 300f, 300f))
+        h.multiTap(listOf(400f to 400f, 600f to 400f))
+        assertEquals(0, h.count())
+        h.multiTap(listOf(400f to 400f, 500f to 400f, 600f to 400f))
+        assertEquals(1, h.count())
+    }
+
+    @Test
+    fun palmsAndFingersNearTheStylusAreRejected() {
+        configure(app, { it.copy(fingerDrawing = true) })
+        // a large contact is a palm
+        h.stroke(trace(100f, 300f, 300f, 300f), kind = PointerKind.FINGER, major = 400f)
+        assertEquals(0, h.count())
+        // a finger right after the stylus lifted is the writing hand
+        configure(app, { it.copy(fingerDrawing = false) })
+        h.stroke(trace(100f, 200f, 300f, 200f), gapMs = 50)
+        val before = h.controller.viewport.docY(0f)
+        h.stroke(trace(100f, 500f, 100f, 300f), kind = PointerKind.FINGER)
+        assertEquals(1, h.count())
+        assertEquals(before, h.controller.viewport.docY(0f), 0.01f)
+    }
+
+    @Test
+    fun fingerLongPressOpensContextMenu() {
+        val events = collectEvents()
+        h.longPress(300f, 400f)
+        assertTrue(events.toString(), events.any { it is EditorEvent.ContextMenu && !it.onSelection })
     }
 }

@@ -47,6 +47,19 @@ fun waitUntil(timeoutMs: Long = 10_000, message: String = "condition", condition
     }
 }
 
+/**
+ * Robolectric's native graphics resolve their JNI constants (NIO classes) lazily on first use and
+ * abort the JVM when that first use happens on a worker thread. Call on the main thread before
+ * tile workers or background rasterisation touch bitmaps.
+ */
+fun warmUpNativeGraphics() {
+    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+        copyPixelsFromBuffer(java.nio.ByteBuffer.allocateDirect(4))
+        copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
+        recycle()
+    }
+}
+
 /** Sets settings/tools and waits until the hot flows show them. */
 fun configure(app: AppContainer, settings: (AppSettings) -> AppSettings = { it }, tools: (ToolState) -> ToolState = { it }) {
     runBlocking {
@@ -56,6 +69,7 @@ fun configure(app: AppContainer, settings: (AppSettings) -> AppSettings = { it }
     val wantS = settings(app.settings.settings.value)
     val wantT = tools(app.settings.toolState.value)
     waitUntil(message = "settings") { app.settings.settings.value == wantS && app.settings.toolState.value == wantT }
+    shadowOf(android.os.Looper.getMainLooper()).idle()
 }
 
 /** Neutral defaults for every test (settings may leak between tests through the DataStore singleton). */
@@ -78,6 +92,7 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
     private var clock = SystemClock.uptimeMillis()
 
     init {
+        warmUpNativeGraphics()
         this.activity.setContentView(view)
         waitUntil(message = "page loaded") { view.width > 0 && controller.slots.isNotEmpty() && controller.slots[0].engine != null }
     }
@@ -134,8 +149,13 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         index: Int = 0,
         major: Float = 4f,
         button: Boolean = false,
+        screen: Boolean = false,
+        holdMs: Long = 0,
+        gapMs: Long = 1000,
         during: (() -> Unit)? = null,
     ) {
+        fun sx(x: Float, i: Int) = if (screen) x else this.sx(x, i)
+        fun sy(y: Float, i: Int) = if (screen) y else this.sy(y, i)
         val down = clock + 1
         var t = down
         val buttons = if (button) MotionEvent.BUTTON_STYLUS_PRIMARY else 0
@@ -156,11 +176,16 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
             dispatch(e)
             i += batch
         }
-        during?.invoke()
         val last = pts.last()
+        if (holdMs > 0) {
+            // keep the pen still: one more sample at the same place after the hold time
+            t += holdMs
+            dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, floatArrayOf(sx(last.x, index)), floatArrayOf(sy(last.y, index)), last.pressure, major, buttons))
+        }
+        during?.invoke()
         t += stepMs
         dispatch(obtain(down, t, MotionEvent.ACTION_UP, ids, kinds, floatArrayOf(sx(last.x, index)), floatArrayOf(sy(last.y, index)), 0f, major, buttons))
-        clock = t + 1000
+        clock = t + gapMs
         idle()
     }
 
@@ -258,3 +283,9 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
 
 fun isDark(c: Int) = Color.alpha(c) > 200 && Color.red(c) < 110 && Color.green(c) < 110 && Color.blue(c) < 110
 fun isVisible(c: Int) = Color.alpha(c) > 40
+
+/** Writes [bmp] to `app/build/outputs/e2e/<name>.png` (for looking at failures). */
+fun saveForInspection(bmp: Bitmap, name: String) {
+    val dir = java.io.File("build/outputs/e2e").apply { mkdirs() }
+    java.io.File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+}

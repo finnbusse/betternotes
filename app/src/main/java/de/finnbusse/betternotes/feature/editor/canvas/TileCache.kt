@@ -5,6 +5,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.LongSparseArray
+import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -310,8 +311,7 @@ class TileCache(private val source: TileSource, private val budgetBytes: Long) {
                         val drawn = NativeEngine.renderTile(handle, engineLayer, ox, oy, scale, TileGrid.TILE_PX, TileGrid.TILE_PX, buf, flags)
                         if (drawn != 0) {
                             val bmp = obtainBitmap()
-                            buf.rewind()
-                            bmp.copyPixelsFromBuffer(buf)
+                            EnginePixels.copy(buf, bmp)
                             bitmap = bmp
                         }
                     }
