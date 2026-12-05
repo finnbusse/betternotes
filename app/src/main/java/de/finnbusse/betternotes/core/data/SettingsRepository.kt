@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
@@ -39,6 +40,12 @@ class SettingsRepository(
         .map { decode(it[KEY_TOOLS]) { ToolState() } }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, ToolState())
+
+    /**
+     * The stored settings, read from disk. Unlike [settings], which starts with the defaults until
+     * DataStore has been read, this suspends until the real values are known.
+     */
+    suspend fun loaded(): AppSettings = store.data.map { decode(it[KEY_SETTINGS]) { AppSettings() } }.first()
 
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs ->

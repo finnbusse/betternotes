@@ -102,6 +102,16 @@ fun AudioBar(docId: String, modifier: Modifier = Modifier) {
     AudioBarContent(state, docId, actions, modifier)
 }
 
+/**
+ * Whether the audio bar of the editor for [docId] shows anything for this state: always while
+ * recording, during playback only for recordings of that document.
+ */
+internal fun AudioState.barVisibleFor(docId: String): Boolean = when (this) {
+    is AudioState.Recording -> true
+    is AudioState.Playing -> recording.docId == docId
+    AudioState.Idle -> false
+}
+
 /** Stateless audio bar. [levelSeed] pre-fills the level meter history (screenshots). */
 @Composable
 internal fun AudioBarContent(
@@ -111,11 +121,7 @@ internal fun AudioBarContent(
     modifier: Modifier = Modifier,
     levelSeed: List<Float>? = null,
 ) {
-    val shown: AudioState? = when (state) {
-        is AudioState.Recording -> state
-        is AudioState.Playing -> state.takeIf { it.recording.docId == docId }
-        AudioState.Idle -> null
-    }
+    val shown: AudioState? = state.takeIf { it.barVisibleFor(docId) }
     // Keep the last content around so the pill can animate out instead of vanishing.
     var lastRecording by remember { mutableStateOf<AudioState.Recording?>(null) }
     var lastPlaying by remember { mutableStateOf<AudioState.Playing?>(null) }
@@ -191,13 +197,8 @@ private fun RecordingContent(state: AudioState.Recording, actions: AudioBarActio
         } else {
             BnIconButton(R.drawable.ms_pause, stringResource(R.string.audio_pause_recording), actions.onPauseRecording)
         }
-        BnIconButton(
-            R.drawable.ms_stop,
-            stringResource(R.string.audio_stop_recording),
-            actions.onStopRecording,
-            selected = true,
-            selectedIcon = R.drawable.ms_stop_fill,
-        )
+        // The recording dot already marks the state; Stop stays neutral.
+        BnIconButton(R.drawable.ms_stop_fill, stringResource(R.string.audio_stop_recording), actions.onStopRecording)
     }
 }
 
@@ -230,7 +231,8 @@ private fun LevelMeter(
 ) {
     val smooth by animateFloatAsState(
         amplitude,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        // Follows the voice calmly; no overshoot right above the writing area.
+        MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "level",
     )
     val history = remember {

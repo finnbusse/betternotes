@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Editor chrome: toolbar, tool options, tabs, page overview, insert, selection, export, find. -->
+    <string name="editor_save_failed">Deine Änderungen konnten nicht gespeichert werden. BetterNotes behält sie und versucht es weiter – prüf den freien Speicher.</string>
     <string name="editor_action_failed">Das hat nicht geklappt. Versuch es noch einmal.</string>
     <string name="editor_untitled">Ohne Titel</string>
     <string name="editor_link_failed">Dieser Link lässt sich nicht öffnen.</string>
@@ -215,4 +216,5 @@
         <item quantity="one">%d ausgewählt</item>
         <item quantity="other">%d ausgewählt</item>
     </plurals>
+    <string name="editor_menu_finger_no_stylus">Finger zeichnen, bis du einen Stift benutzt</string>
 </resources>

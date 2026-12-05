@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -156,6 +157,13 @@ interface PageDao {
     @Query("UPDATE pages SET modifiedAt = :now, thumbVersion = thumbVersion + 1 WHERE id = :id")
     suspend fun touch(id: String, now: Long)
 
+    /** Changes only the paper columns (other columns, e.g. position, may change concurrently). */
+    @Query(
+        "UPDATE pages SET template = :template, paperColor = :paperColor, spacing = :spacing, width = :width, " +
+            "height = :height, modifiedAt = :now, thumbVersion = thumbVersion + 1 WHERE id = :id",
+    )
+    suspend fun setPaper(id: String, template: PaperTemplate, paperColor: Int, spacing: Float, width: Float, height: Float, now: Long)
+
     @Query("UPDATE pages SET bookmarked = :bookmarked WHERE id = :id")
     suspend fun setBookmarked(id: String, bookmarked: Boolean)
 
@@ -256,12 +264,33 @@ data class SearchRow(
 
 @Dao
 interface SearchDao {
+    /**
+     * Matches of [match] in documents that are not trashed, only in [docId] when given. The
+     * filters run before the limit, and title hits are kept first, so a busy library cannot push
+     * the hits of the wanted document out of the result.
+     */
     @Query(
         "SELECT doc_id AS docId, page_id AS pageId, kind, regions, " +
             "snippet(search_index, char(2), char(3), '…', -1, 14) AS snippet " +
-            "FROM search_index WHERE search_index MATCH :match LIMIT :limit",
+            "FROM search_index WHERE search_index MATCH :match " +
+            "AND (:docId IS NULL OR doc_id = :docId) " +
+            "AND doc_id IN (SELECT id FROM documents WHERE trashedAt IS NULL) " +
+            "ORDER BY (kind = 'title') DESC LIMIT :limit",
     )
-    suspend fun search(match: String, limit: Int): List<SearchRow>
+    suspend fun search(match: String, docId: String?, limit: Int): List<SearchRow>
+
+    /** Copies the index rows of [kinds] of one page to another page (document duplication). */
+    @Query(
+        "INSERT INTO search_index(doc_id, page_id, kind, text, regions) " +
+            "SELECT :newDocId, :newPageId, kind, text, regions FROM search_index WHERE page_id = :oldPageId AND kind IN (:kinds)",
+    )
+    suspend fun copyPage(oldPageId: String, newDocId: String, newPageId: String, kinds: List<String>)
+
+    @Query("SELECT * FROM page_index_state WHERE docId = :docId")
+    suspend fun getIndexStatesForDocument(docId: String): List<PageIndexStateEntity>
+
+    @Query("DELETE FROM page_index_state WHERE pageId IN (:pageIds)")
+    suspend fun deleteIndexStateForPages(pageIds: List<String>)
 
     @Query("SELECT text FROM search_index WHERE page_id = :pageId AND kind = :kind LIMIT 1")
     suspend fun getText(pageId: String, kind: String): String?
@@ -296,12 +325,17 @@ interface SearchDao {
     @Query("DELETE FROM page_index_state")
     suspend fun clearIndexState()
 
-    /** Pages whose current content was not handwriting-indexed yet (oldest change first). */
+    /**
+     * Pages whose current content was not indexed yet (oldest change first). A state row with
+     * language [PageIndexStateEntity.TEXT_ONLY] means only the typed text was indexed; with [handwriting] such pages
+     * (and pages recognised in another language) are picked up again.
+     */
     @Query(
         "SELECT p.* FROM pages p INNER JOIN documents d ON d.id = p.docId " +
             "LEFT JOIN page_index_state s ON s.pageId = p.id " +
-            "WHERE d.trashedAt IS NULL AND (s.pageId IS NULL OR s.indexedModifiedAt < p.modifiedAt OR s.language != :language) " +
+            "WHERE d.trashedAt IS NULL AND (s.pageId IS NULL OR s.indexedModifiedAt < p.modifiedAt " +
+            "OR (:handwriting AND s.language != :language)) " +
             "ORDER BY p.modifiedAt LIMIT :limit",
     )
-    suspend fun pagesNeedingIndex(language: String, limit: Int): List<PageEntity>
+    suspend fun pagesNeedingIndex(language: String, handwriting: Boolean, limit: Int): List<PageEntity>
 }

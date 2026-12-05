@@ -17,7 +17,6 @@ import de.finnbusse.betternotes.core.model.BoxElement
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.TextPayload
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +29,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
@@ -78,9 +80,10 @@ internal data class IndexerTiming(
  * the text of its text boxes and, when enabled and the model is available, its recognised
  * handwriting. One low-priority worker drains `SearchDao.pagesNeedingIndex` in small batches.
  *
- * Typed text is always indexed. A page counts as handwriting-indexed (`PageIndexStateEntity`) only
- * when recognition really ran, so pages are picked up again once the model arrives, indexing is
- * enabled or the language changes.
+ * Typed text is always indexed. `PageIndexStateEntity` records what was indexed: the recognition
+ * language when recognition really ran, `TEXT_ONLY` otherwise. Text-only pages are picked up again
+ * once the model arrives or indexing is enabled, recognised pages when the language changes, and
+ * nothing is read again after an app start.
  */
 class ContentIndexer internal constructor(
     private val scope: CoroutineScope,
@@ -94,6 +97,10 @@ class ContentIndexer internal constructor(
     private val saved: Flow<PageSaved>,
     private val timing: IndexerTiming = IndexerTiming(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Suspends until the stored settings (and with them the recogniser language) are known. */
+    private val awaitSettings: suspend () -> Unit = {},
+    /** Held while a restore replaces the library; no page is indexed meanwhile. */
+    private val restoreLock: Mutex = Mutex(),
 ) {
     constructor(app: AppContainer) : this(
         scope = app.scope,
@@ -105,22 +112,18 @@ class ContentIndexer internal constructor(
         recognizer = app.handwriting,
         source = EnginePageContentSource(app.pageStore),
         saved = app.pageStore.saved,
+        awaitSettings = {
+            // Until DataStore was read, settings (and the recogniser language) hold the defaults.
+            val stored = app.settings.loaded()
+            withTimeoutOrNull(5_000) { app.handwriting.language.first { it == stored.handwritingLanguage } }
+        },
+        restoreLock = app.restoreLock,
     )
 
     private val started = AtomicBoolean(false)
     private var job: Job? = null
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val lastSaveAt = AtomicLong(Long.MIN_VALUE / 2)
-
-    /** Bumped when handwriting availability or language changes; the worker then forgets [handled]. */
-    private val epoch = AtomicInteger(0)
-    private var seenEpoch = 0
-
-    /**
-     * pageId -> `modifiedAt` of pages whose text was indexed while handwriting recognition was
-     * inactive; they are not looked at again until availability changes. Worker only.
-     */
-    private val handled = HashMap<String, Long>()
 
     /** Pages that failed or could not be finished; skipped for the rest of the current round. Worker only. */
     private val skippedThisRound = HashMap<String, Long>()
@@ -153,6 +156,8 @@ class ContentIndexer internal constructor(
                         wake.trySend(Unit)
                     }
                 }
+                // Until the stored language is known, the default would mark recognised pages as stale.
+                awaitSettings()
                 launch { watchAvailability() }
                 delay(timing.startDelayMs)
                 while (true) {
@@ -170,7 +175,11 @@ class ContentIndexer internal constructor(
 
     private data class Availability(val language: String, val handwriting: Boolean)
 
-    /** Re-indexes when the language changes or handwriting recognition becomes (un)available. */
+    /**
+     * Wakes the worker when the language changes or handwriting recognition becomes (un)available.
+     * No index state is cleared: [SearchDao.pagesNeedingIndex] compares each page's stored
+     * language with the current one, so only pages that really need it are recognised again.
+     */
     private suspend fun watchAvailability() {
         var previous: Availability? = null
         combine(recognizer.language, settings, recognizer.status) { language, s, status ->
@@ -178,34 +187,19 @@ class ContentIndexer internal constructor(
         }.distinctUntilChanged().collect { now ->
             val before = previous
             previous = now
-            if (before != null && before.language != now.language) {
-                try {
-                    searchDao.clearIndexState()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    Log.w(LOG_TAG, "clearing index state failed: ${e.javaClass.simpleName}")
-                }
-            }
-            if (before != null) {
-                epoch.incrementAndGet()
-                wake.trySend(Unit)
-            }
+            if (before != null) wake.trySend(Unit)
         }
     }
 
     private suspend fun drain() {
         skippedThisRound.clear()
         while (true) {
-            if (seenEpoch != epoch.get()) {
-                seenEpoch = epoch.get()
-                handled.clear()
-            }
             awaitQuiet()
             val language = recognizer.language.value
+            val withInk = handwritingAvailable()
             val candidates = try {
-                searchDao.pagesNeedingIndex(language, timing.batchSize + handled.size + skippedThisRound.size)
-                    .filter { handled[it.id] != it.modifiedAt && skippedThisRound[it.id] != it.modifiedAt }
+                searchDao.pagesNeedingIndex(language, withInk, timing.batchSize + skippedThisRound.size)
+                    .filter { skippedThisRound[it.id] != it.modifiedAt }
                     .take(timing.batchSize)
             } catch (e: CancellationException) {
                 throw e
@@ -222,6 +216,9 @@ class ContentIndexer internal constructor(
         }
     }
 
+    private fun handwritingAvailable(): Boolean =
+        settings.value.handwritingIndexing && recognizer.status.value == HwrModelStatus.READY
+
     /** Waits while the user is actively writing (pages keep being saved). */
     private suspend fun awaitQuiet() {
         while (true) {
@@ -233,31 +230,7 @@ class ContentIndexer internal constructor(
 
     private suspend fun indexPage(page: PageEntity, language: String) {
         val outcome = try {
-            val document = documentDao.get(page.docId)
-            if (document == null || document.trashedAt != null || pageDao.get(page.id) == null) {
-                Outcome.RETRY_LATER
-            } else {
-                val withInk = settings.value.handwritingIndexing && recognizer.status.value == HwrModelStatus.READY
-                val snapshot = source.read(page.docId, page.id, withInk)
-                search.setPageText(page.docId, page.id, SearchKind.TEXT, extractTypedText(snapshot.textElementsJson))
-                if (!withInk) {
-                    Outcome.TEXT_ONLY
-                } else {
-                    val lines = recognizer.recognize(snapshot.lines)
-                    val stillValid = recognizer.status.value == HwrModelStatus.READY && recognizer.language.value == language
-                    if (!stillValid) {
-                        Outcome.RETRY_LATER
-                    } else {
-                        search.setPageText(
-                            page.docId, page.id, SearchKind.HANDWRITING,
-                            lines.joinToString("\n") { it.text },
-                            WordRegions.toRegionsJson(lines),
-                        )
-                        searchDao.upsertIndexState(PageIndexStateEntity(page.id, page.docId, page.modifiedAt, language))
-                        Outcome.COMPLETE
-                    }
-                }
-            }
+            restoreLock.withLock { indexPageLocked(page, language) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -265,9 +238,39 @@ class ContentIndexer internal constructor(
             Outcome.RETRY_LATER
         }
         when (outcome) {
-            Outcome.COMPLETE -> Unit
-            Outcome.TEXT_ONLY -> handled[page.id] = page.modifiedAt
+            Outcome.COMPLETE, Outcome.TEXT_ONLY -> Unit
             Outcome.RETRY_LATER -> skippedThisRound[page.id] = page.modifiedAt
+        }
+    }
+
+    private suspend fun indexPageLocked(page: PageEntity, language: String): Outcome {
+        val document = documentDao.get(page.docId)
+        // A page that changed meanwhile (or was replaced by a restore) is looked at again with its new content.
+        return if (document == null || document.trashedAt != null || pageDao.get(page.id)?.modifiedAt != page.modifiedAt) {
+            Outcome.RETRY_LATER
+        } else {
+            val withInk = handwritingAvailable()
+            val snapshot = source.read(page.docId, page.id, withInk)
+            search.setPageText(page.docId, page.id, SearchKind.TEXT, extractTypedText(snapshot.textElementsJson))
+            if (!withInk) {
+                // Remembered on disk, so the page is not read again after the next app start.
+                searchDao.upsertIndexState(PageIndexStateEntity(page.id, page.docId, page.modifiedAt, PageIndexStateEntity.TEXT_ONLY))
+                Outcome.TEXT_ONLY
+            } else {
+                val lines = recognizer.recognize(snapshot.lines)
+                val stillValid = recognizer.status.value == HwrModelStatus.READY && recognizer.language.value == language
+                if (!stillValid) {
+                    Outcome.RETRY_LATER
+                } else {
+                    search.setPageText(
+                        page.docId, page.id, SearchKind.HANDWRITING,
+                        lines.joinToString("\n") { it.text },
+                        WordRegions.toRegionsJson(lines),
+                    )
+                    searchDao.upsertIndexState(PageIndexStateEntity(page.id, page.docId, page.modifiedAt, language))
+                    Outcome.COMPLETE
+                }
+            }
         }
     }
 

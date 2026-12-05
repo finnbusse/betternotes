@@ -44,7 +44,7 @@ class SearchRepository(private val db: AppDatabase) {
      */
     suspend fun search(query: String, docId: String? = null, limit: Int = 200): List<SearchHit> {
         val match = buildMatchQuery(query) ?: return emptyList()
-        val rows = dao.search(match, limit).filter { docId == null || it.docId == docId }
+        val rows = dao.search(match, docId, limit)
         if (rows.isEmpty()) return emptyList()
         val documents = db.documentDao().getMany(rows.map { it.docId }.distinct())
             .filter { it.trashedAt == null }

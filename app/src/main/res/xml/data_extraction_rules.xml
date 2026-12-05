@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cloud backup has a hard 25 MB quota: above it the system uploads nothing at all. The library
+    (PDFs, images, recordings in files/docs and the database that describes them) quickly passes
+    that, and a database without its files would restore broken documents. So the cloud copy only
+    holds the preferences and stickers; the full library travels with device-to-device transfer
+    (no quota) and with the in-app backup (Settings > Backup).
+-->
 <data-extraction-rules>
     <cloud-backup>
-        <include domain="file" path="docs/" />
         <include domain="file" path="stickers/" />
         <include domain="file" path="datastore/" />
-        <include domain="database" path="betternotes.db" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="." />

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.settings
 
+import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
@@ -31,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.AppSettings
-import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
@@ -45,36 +44,21 @@ import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
 import java.util.Date
-import kotlin.math.abs
 
 /** Paper new notebooks start with: the shared paper picker plus the scroll direction. */
 @Composable
 internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit, onDismiss: () -> Unit) {
-    val size = settings.defaultPaperSize
-    val spec = if (settings.defaultLandscape) {
-        PageSpec(size.height, size.width, settings.defaultTemplate, settings.defaultPaperColor)
-    } else {
-        PageSpec(size.width, size.height, settings.defaultTemplate, settings.defaultPaperColor)
-    }
+    val spec = settings.defaultPageSpec()
     LibrarySheet(stringResource(R.string.settings_paper_default), onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             PaperPicker(
                 spec = spec,
-                onSpecChange = { changed ->
-                    update { current ->
-                        val landscape = changed.width > changed.height
-                        val (w, h) = if (landscape) changed.height to changed.width else changed.width to changed.height
-                        val match = PaperSize.entries.firstOrNull { abs(it.width - w) < 0.5f && abs(it.height - h) < 0.5f }
-                        current.copy(
-                            defaultTemplate = changed.template,
-                            defaultPaperColor = changed.paperColor,
-                            defaultPaperSize = match ?: current.defaultPaperSize,
-                            defaultLandscape = if (match != null) landscape else current.defaultLandscape,
-                        )
-                    }
-                },
+                onSpecChange = { changed -> update { current -> current.withDefaultPaper(changed) } },
                 modifier = Modifier.fillMaxWidth(),
                 showSize = true,
+                contentPadding = 0.dp,
+                bleed = LibrarySheetPadding,
+                compactHeaders = true,
             )
             FieldLabel(stringResource(R.string.settings_scroll))
             ChoiceRow(

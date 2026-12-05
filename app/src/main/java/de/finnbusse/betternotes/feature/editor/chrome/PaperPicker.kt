@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -104,6 +106,11 @@ private fun sizeLabel(size: PaperSize): Int = when (size) {
  * Reusable paper chooser: template (with live previews), paper colour, line spacing and – when
  * [showSize] – page format and orientation. Stateless; used by the "new notebook" sheet of the
  * library and by the editor's page settings.
+ *
+ * Built for an edge-to-edge sheet: sections are inset by [contentPadding]. Inside a sheet that
+ * already pads its content (library sheets), pass `contentPadding = 0.dp` and that padding as
+ * [bleed], so the template row still runs to the sheet edges, and `compactHeaders = true` so the
+ * section titles match the sheet's field labels.
  */
 @Composable
 fun PaperPicker(
@@ -111,13 +118,30 @@ fun PaperPicker(
     onSpecChange: (PageSpec) -> Unit,
     modifier: Modifier = Modifier,
     showSize: Boolean = true,
+    contentPadding: Dp = 24.dp,
+    bleed: Dp = 0.dp,
+    compactHeaders: Boolean = false,
 ) {
     val haptics = rememberChromeHaptics()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val header: @Composable (String, Modifier) -> Unit = { text, headerModifier ->
+        if (compactHeaders) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = headerModifier.padding(top = 16.dp, bottom = 6.dp),
+            )
+        } else {
+            BnSectionHeader(text, headerModifier)
+        }
+    }
+    val inset = Modifier.padding(horizontal = contentPadding)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compactHeaders) 0.dp else 16.dp)) {
         Column {
-            BnSectionHeader(stringResource(R.string.editor_paper_template), Modifier.padding(horizontal = 24.dp))
+            header(stringResource(R.string.editor_paper_template), inset)
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
+                modifier = Modifier.bleed(bleed),
+                contentPadding = PaddingValues(horizontal = (contentPadding - 4.dp).coerceAtLeast(0.dp) + bleed),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(PaperTemplate.entries, key = { it.name }) { template ->
@@ -133,8 +157,8 @@ fun PaperPicker(
                 }
             }
         }
-        Column(Modifier.padding(horizontal = 24.dp)) {
-            BnSectionHeader(stringResource(R.string.editor_paper_color))
+        Column(inset) {
+            header(stringResource(R.string.editor_paper_color), Modifier)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 PaperColors.all.forEach { color ->
                     ColorSwatch(
@@ -154,8 +178,8 @@ fun PaperPicker(
         }
         val presets = remember(spec.template) { spacingPresets(spec.template) }
         if (presets.isNotEmpty()) {
-            Column(Modifier.padding(horizontal = 24.dp)) {
-                BnSectionHeader(stringResource(R.string.editor_paper_spacing))
+            Column(inset) {
+                header(stringResource(R.string.editor_paper_spacing), Modifier)
                 val nearest = presets.minByOrNull { abs(it - spec.spacing) } ?: presets.first()
                 ConnectedChoice(
                     choices = presets.map { Choice(it, stringResource(R.string.editor_paper_mm, spacingMillimetres(it))) },
@@ -166,8 +190,8 @@ fun PaperPicker(
             }
         }
         if (showSize) {
-            Column(Modifier.padding(horizontal = 24.dp)) {
-                BnSectionHeader(stringResource(R.string.editor_paper_format))
+            Column(inset) {
+                header(stringResource(R.string.editor_paper_format), Modifier)
                 val current = paperSizeOf(spec)
                 val landscape = spec.width > spec.height
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,6 +224,14 @@ fun PaperPicker(
             }
         }
     }
+}
+
+/** Widens the element by [amount] on both sides, so it runs under the parent's padding to its edges. */
+private fun Modifier.bleed(amount: Dp): Modifier = if (amount <= 0.dp) this else layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) return@layout measurable.measure(constraints).let { layout(it.width, it.height) { it.place(0, 0) } }
+    val extra = amount.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra))
+    layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
 /** A small sheet of paper showing [template] the way the page will look, rendered by the real rasteriser. */

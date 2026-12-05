@@ -10,7 +10,10 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -19,6 +22,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class PdfFeatureTest {
@@ -139,6 +144,44 @@ class PdfFeatureTest {
         }
         val file = File(dir, "fake.pdf").apply { writeText("%PDF-") }
         assertEquals(ImportResult.Failed(ImportFailure.UNREADABLE), DefaultPdfImporter(app, fake).importAsDocument(Uri.fromFile(file), null))
+        assertEquals(0, documentCount(app))
+    }
+
+    @Test
+    fun cancelledImportLeavesNoDocumentAndNoTempFile() = runBlocking {
+        val app = testContainer()
+        val extracting = CountDownLatch(1)
+        val proceed = CountDownLatch(1)
+        val fake = object : PdfToolkit {
+            override fun inspect(path: String) = PdfInfo(pageCount = 40, pages = List(40) { PdfPageSize(100f, 100f) })
+            override fun pageLinks(path: String, pageIndex: Int) = emptyList<PdfLinkEntry>()
+            override fun extractText(path: String, from: Int, to: Int): List<String> {
+                extracting.countDown()
+                proceed.await(5, TimeUnit.SECONDS)
+                return List(to - from) { "text" }
+            }
+            override fun compose(planJson: String) = ""
+        }
+        val file = File(dir, "slow.pdf").apply { writeText("%PDF-") }
+        val job = CoroutineScope(Dispatchers.Default).launch {
+            DefaultPdfImporter(app, fake).importAsDocument(Uri.fromFile(file), null)
+        }
+        assertTrue(extracting.await(5, TimeUnit.SECONDS))
+        // The document exists while its text is being extracted; the user cancels now.
+        assertEquals(1, documentCount(app))
+        job.cancel()
+        proceed.countDown()
+        job.join()
+        assertEquals(0, documentCount(app))
+        assertEquals(0, File(app.context.cacheDir, "pdf-import").listFiles().orEmpty().size)
+        assertTrue(file.isFile)
+    }
+
+    @Test
+    fun privateAppFilesAreNotImported() = runBlocking {
+        val app = testContainer()
+        val inside = PdfFixtures.copy("fixture.pdf", File(app.context.filesDir, "secret").apply { mkdirs() })
+        assertEquals(ImportResult.Failed(ImportFailure.IO), DefaultPdfImporter(app).importAsDocument(Uri.fromFile(inside), null))
         assertEquals(0, documentCount(app))
     }
 

@@ -90,9 +90,12 @@ class PageRepository(
 
     /** Deletes pages and their engine files. A paged document may end up empty; callers decide whether to add a blank page. */
     suspend fun deletePages(docId: String, ids: List<String>) {
+        // An open page must not write its file back after it was deleted (pending or closing save).
+        ids.forEach { pageStore.discard(it) }
         db.withTransaction {
             pages.delete(ids)
             ids.forEach { search.deletePage(it) }
+            search.deleteIndexStateForPages(ids)
             renumber(docId)
             documents.refreshPageCount(docId)
             documents.touch(docId, System.currentTimeMillis())
@@ -139,20 +142,21 @@ class PageRepository(
         height: Float? = null,
     ) {
         val now = System.currentTimeMillis()
-        val current = pages.getMany(ids)
-        pages.update(
-            current.map {
-                it.copy(
+        // Read and write in one transaction, and only the paper columns: a concurrent save
+        // (thumbVersion) or move (position) is neither lost nor overwritten.
+        db.withTransaction {
+            for (it in pages.getMany(ids)) {
+                pages.setPaper(
+                    id = it.id,
                     template = template ?: it.template,
                     paperColor = paperColor ?: it.paperColor,
                     spacing = spacing ?: (if (template != null && template != it.template) template.defaultSpacing else it.spacing),
                     width = width ?: it.width,
                     height = height ?: it.height,
-                    modifiedAt = now,
-                    thumbVersion = it.thumbVersion + 1,
+                    now = now,
                 )
-            },
-        )
+            }
+        }
     }
 
     suspend fun setBookmarked(id: String, bookmarked: Boolean) = pages.setBookmarked(id, bookmarked)

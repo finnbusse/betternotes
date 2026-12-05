@@ -88,6 +88,11 @@
     <string name="library_tags_new">Neuer Tag</string>
     <string name="library_tags_edit">Tag bearbeiten</string>
     <string name="library_tags_delete">Tag löschen</string>
+    <string name="library_tags_delete_title">„%1$s“ löschen?</string>
+    <plurals name="library_tags_delete_message">
+        <item quantity="one">Der Tag wird von %d Dokument entfernt. Das Dokument selbst bleibt erhalten.</item>
+        <item quantity="other">Der Tag wird von %d Dokumenten entfernt. Die Dokumente selbst bleiben erhalten.</item>
+    </plurals>
     <string name="library_tags_empty">Tags bündeln Dokumente über Ordner hinweg. Leg unten deinen ersten an.</string>
     <string name="library_export_title">Exportieren</string>
     <string name="library_export_format">Format</string>

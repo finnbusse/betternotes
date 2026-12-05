@@ -1,0 +1,144 @@
+package de.finnbusse.betternotes.core.ui.components
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+
+/** Borderless single-line text field on a card-toned pill (no outline, no floating label). */
+@Composable
+fun BnTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    onDone: (() -> Unit)? = null,
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge,
+        placeholder = if (placeholder != null) {
+            { Text(placeholder, style = MaterialTheme.typography.bodyLarge) }
+        } else {
+            null
+        },
+        shape = RoundedCornerShape(16.dp),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = BnTheme.card,
+            unfocusedContainerColor = BnTheme.card,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+/** Short text input (names, titles): serif headline on the pane, the field focused with its text selected. */
+@Composable
+fun BnTextInputDialog(
+    title: String,
+    initial: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    placeholder: String? = null,
+    allowEmpty: Boolean = false,
+    extra: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    var value by remember(initial) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val focus = remember { FocusRequester() }
+    val valid = allowEmpty || value.text.isNotBlank()
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = BnTheme.pane,
+        tonalElevation = 0.dp,
+        title = { Text(title, style = BnTheme.type.headlineSerif) },
+        text = {
+            Column {
+                BnTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    modifier = Modifier.focusRequester(focus),
+                    placeholder = placeholder,
+                    onDone = { if (valid) onConfirm(value.text.trim()) },
+                )
+                extra?.invoke(this)
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(value.text.trim()) }, enabled = valid, shapes = ButtonDefaults.shapes()) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/**
+ * Confirmation dialog. [destructive] fills the confirm button with the error colour (the only
+ * place it is used); otherwise it is the ink-filled main action.
+ */
+@Composable
+fun BnConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    destructive: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = BnTheme.pane,
+        tonalElevation = 0.dp,
+        title = { Text(title, style = BnTheme.type.headlineSerif) },
+        text = { Text(message, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shapes = ButtonDefaults.shapes(),
+                colors = if (destructive) {
+                    ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}

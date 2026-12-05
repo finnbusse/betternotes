@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library
 
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,9 +31,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
@@ -218,9 +217,7 @@ internal fun LibraryShell(
                             LibrarySection.SETTINGS -> SettingsScreen()
                         }
                     }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { snackbarData ->
-                        Snackbar(snackbarData, shape = RoundedCornerShape(20.dp), actionColor = MaterialTheme.colorScheme.inversePrimary)
-                    }
+                    BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
                 }
             }
         }

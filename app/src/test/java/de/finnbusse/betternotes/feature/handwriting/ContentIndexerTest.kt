@@ -3,6 +3,8 @@ package de.finnbusse.betternotes.feature.handwriting
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
+import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity.Companion.TEXT_ONLY
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.engine.PageSaved
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -18,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -100,7 +103,7 @@ class ContentIndexerTest {
         eventually(message = "text indexed") { container.search.getPageText("p1", SearchKind.TEXT) != null }
         assertEquals("Einkaufsliste\nMilch", container.search.getPageText("p1", SearchKind.TEXT))
         assertNull(container.search.getPageText("p1", SearchKind.HANDWRITING))
-        assertNull("handwriting must stay pending", db.searchDao().getIndexState("p1"))
+        assertEquals("handwriting must stay pending", TEXT_ONLY, db.searchDao().getIndexState("p1")?.language)
         assertEquals(0, noModel.recognizeCalls.get())
         assertEquals("page without model is not asked for ink", 0, source.inkRequests["p1"]?.get() ?: 0)
         // Pages that cannot be handwriting-indexed yet are not re-read in a loop.
@@ -138,12 +141,12 @@ class ContentIndexerTest {
         lateBackend.texts[0f] = "late words"
         source.snapshots["p1"] = PageSnapshot("[]", listOf(inkLine(0f)))
         ContentIndexer(scope, db.searchDao(), container.search, db.pageDao(), db.documentDao(), settings, r, source, saved, timing).start()
-        eventually(message = "first pass") { source.readCount("p1") >= 1 }
-        assertNull(db.searchDao().getIndexState("p1"))
+        eventually(message = "first pass") { db.searchDao().getIndexState("p1") != null }
+        assertEquals(TEXT_ONLY, db.searchDao().getIndexState("p1")?.language)
 
         lateBackend.downloadedTags += "de-DE"
         r.refreshStatus()
-        eventually(message = "handwriting indexed after model arrived") { db.searchDao().getIndexState("p1") != null }
+        eventually(message = "handwriting indexed after model arrived") { db.searchDao().getIndexState("p1")?.language == "de-DE" }
         assertEquals("late words", container.search.getPageText("p1", SearchKind.HANDWRITING))
     }
 
@@ -156,7 +159,7 @@ class ContentIndexerTest {
         indexer().start()
         eventually(message = "text") { container.search.getPageText("p1", SearchKind.TEXT) == "only text" }
         assertEquals(0, backend.recognizeCalls.get())
-        assertNull(db.searchDao().getIndexState("p1"))
+        assertEquals(TEXT_ONLY, db.searchDao().getIndexState("p1")?.language)
 
         // Enabling it later indexes the page without any edit.
         backend.texts[0f] = "now ink"
@@ -232,6 +235,46 @@ class ContentIndexerTest {
         setLanguage("en-US")
         eventually(message = "en index") { db.searchDao().getIndexState("p1")?.language == "en-US" }
         assertEquals(2, source.inkRequests["p1"]!!.get())
+    }
+
+    @Test
+    fun textOnlyPagesAreNotReadAgainAfterARestart() = runBlocking {
+        val noModel = FakeBackend()
+        val r = HandwritingRecognizer(scope, language, noModel)
+        addDocument("d1", "p1", "p2")
+        val first = ContentIndexer(scope, db.searchDao(), container.search, db.pageDao(), db.documentDao(), settings, r, source, saved, timing)
+        first.start()
+        eventually(message = "both pages") { source.readCount("p1") == 1 && source.readCount("p2") == 1 }
+        eventually(message = "state stored") { db.searchDao().getIndexState("p2") != null }
+        first.stop()
+
+        // Next app start: a new indexer must not open every page again.
+        ContentIndexer(scope, db.searchDao(), container.search, db.pageDao(), db.documentDao(), settings, r, source, saved, timing).start()
+        delay(400)
+        assertEquals(1, source.readCount("p1"))
+        assertEquals(1, source.readCount("p2"))
+    }
+
+    @Test
+    fun coldStartWithAnotherLanguageKeepsTheIndex() = runBlocking {
+        backend.downloadedTags += "en-US"
+        addDocument("d1", "p1")
+        val modified = db.pageDao().get("p1")!!.modifiedAt
+        db.searchDao().upsertIndexState(PageIndexStateEntity("p1", "d1", modified, "en-US"))
+        // DataStore not read yet: the flows still hold the default language.
+        settings.value = settings.value.copy(handwritingLanguage = "de-DE")
+        language.value = "de-DE"
+        awaitReady()
+        ContentIndexer(
+            scope, db.searchDao(), container.search, db.pageDao(), db.documentDao(),
+            settings, recognizer, source, saved, timing,
+            awaitSettings = { language.first { it == "en-US" } },
+        ).start()
+        delay(100)
+        setLanguage("en-US")
+        delay(400)
+        assertEquals("the stored index is still valid", 0, source.readCount("p1"))
+        assertEquals("en-US", db.searchDao().getIndexState("p1")?.language)
     }
 
     @Test

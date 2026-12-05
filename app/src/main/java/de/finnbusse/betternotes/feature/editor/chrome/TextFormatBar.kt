@@ -1,5 +1,11 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.PlainTooltip
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
@@ -134,7 +140,7 @@ internal fun TextFormatBar(
                 activeIcon = R.drawable.ms_sticky_note_2_fill,
             )
             Hairline()
-            BnIconButton(R.drawable.ms_check, stringResource(R.string.action_done), onDone, selected = true)
+            BnIconButton(R.drawable.ms_check, stringResource(R.string.action_done), onDone)
         }
     }
 }
@@ -209,26 +215,33 @@ private fun StyleToggles(info: TextEditInfo, onFormat: (TextFormat) -> Unit) {
             customItem(
                 buttonGroupContent = {
                     val interactionSource = remember { MutableInteractionSource() }
-                    ToggleButton(
-                        checked = style.checked,
-                        onCheckedChange = {
-                            haptics.toggle(it)
-                            onFormat(style.format)
-                        },
-                        modifier = Modifier
-                            .width(44.dp)
-                            .animateWidth(interactionSource)
-                            .semantics { contentDescription = style.label },
-                        shapes = when (index) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            styles.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        colors = colors,
-                        contentPadding = PaddingValues(0.dp),
-                        interactionSource = interactionSource,
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                        tooltip = { PlainTooltip { Text(style.label) } },
+                        state = rememberTooltipState(),
+                        // The width animation must sit on the direct child of the group.
+                        modifier = Modifier.width(44.dp).animateWidth(interactionSource),
                     ) {
-                        BnIcon(style.icon, null, Modifier.size(20.dp))
+                        ToggleButton(
+                            checked = style.checked,
+                            onCheckedChange = {
+                                haptics.toggle(it)
+                                onFormat(style.format)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = style.label },
+                            shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                styles.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
+                            colors = colors,
+                            contentPadding = PaddingValues(0.dp),
+                            interactionSource = interactionSource,
+                        ) {
+                            BnIcon(style.icon, null, Modifier.size(20.dp))
+                        }
                     }
                 },
                 menuContent = {},

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -212,12 +214,13 @@ internal fun StickerSheetContent(onInsert: (assetOrPath: String) -> Unit, modifi
         } else {
             val files = own
             when {
-                files == null -> Box(Modifier.fillMaxWidth().height(240.dp))
+                files == null -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
                 files.isEmpty() -> Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
                     EmptyState(
                         icon = R.drawable.ms_add_reaction,
                         title = stringResource(R.string.editor_stickers_own_empty_title),
                         message = stringResource(R.string.editor_stickers_own_empty_message),
+                        titleStyle = MaterialTheme.typography.titleMediumEmphasized,
                     )
                 }
                 else -> StickerGrid {

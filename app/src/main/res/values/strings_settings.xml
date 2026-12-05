@@ -92,4 +92,5 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_licenses">Open-source licences</string>
     <string name="settings_licenses_text">Fonts and libraries BetterNotes is built with</string>
+    <string name="settings_finger_no_stylus">Fingers draw until you use a pen, then you can choose</string>
 </resources>

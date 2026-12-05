@@ -255,6 +255,7 @@ internal fun PageOverviewContent(
                                 icon = R.drawable.ms_bookmark,
                                 title = stringResource(R.string.editor_pages_no_bookmarks_title),
                                 message = stringResource(R.string.editor_pages_no_bookmarks_message),
+                                titleStyle = MaterialTheme.typography.titleMediumEmphasized,
                             )
                         }
                     } else {

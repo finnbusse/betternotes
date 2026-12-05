@@ -50,6 +50,11 @@ jobs:
       - name: Assemble
         run: ./gradlew :app:assembleDebug
 
+      # The only variant with R8 and resource shrinking: keep rules (JNI, serialization, stickers
+      # looked up by name) are checked here. Falls back to debug signing without a keystore.
+      - name: Assemble release (minified)
+        run: ./gradlew :app:assembleRelease
+
       - uses: actions/upload-artifact@v4
         with:
           name: BetterNotes-debug-apk

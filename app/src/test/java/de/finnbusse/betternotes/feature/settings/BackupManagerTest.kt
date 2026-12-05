@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -211,6 +212,45 @@ class BackupManagerTest {
         assertFalse(File(filesDir, "docs/half-restored.txt").exists())
         assertFalse(File(filesDir, "restore.journal").exists())
         assertFalse(File(filesDir, "docs.bak").exists())
+    }
+
+    @Test
+    fun interruptedRestoreOfTheSameLibraryIsRolledBackAlthoughIdsMatch() = runBlocking {
+        val (mathId, boardId) = seed()
+        val filesDir = app.files.docsRoot.parentFile!!
+        // The backup holds the same ids, so an id hash cannot tell committed from not committed.
+        val ids = (listOf(mathId, boardId) + app.pages.getPages(mathId).map { it.id } + app.pages.getPages(boardId).map { it.id }).sorted()
+        val digest = MessageDigest.getInstance("SHA-256")
+        ids.forEach { digest.update(it.toByteArray()); digest.update(0) }
+        val hash = digest.digest().joinToString("") { "%02x".format(it) }
+        app.files.docsRoot.renameTo(File(filesDir, "docs.bak"))
+        File(filesDir, "docs").mkdirs()
+        File(filesDir, "docs/half-restored.txt").writeText("x")
+        File(filesDir, "restore.journal").writeText("{\"contentHash\":\"$hash\",\"token\":\"t-1\"}")
+
+        backup.recoverInterruptedRestore()
+
+        assertTrue("the previous library is back", app.files.assetFile(mathId, "scan.png").exists())
+        assertFalse(File(filesDir, "docs/half-restored.txt").exists())
+        assertFalse(File(filesDir, "restore.journal").exists())
+    }
+
+    @Test
+    fun recoveryDoesNotTouchARestoreThatIsStillRunning() = runBlocking {
+        seed()
+        val filesDir = app.files.docsRoot.parentFile!!
+        app.files.docsRoot.renameTo(File(filesDir, "docs.bak"))
+        File(filesDir, "docs").mkdirs()
+        File(filesDir, "restore.journal").writeText("{\"token\":\"running\"}")
+        app.restoreLock.lock()
+        try {
+            // A second window starts while the first one restores.
+            BackupManager(app).recoverInterruptedRestore()
+        } finally {
+            app.restoreLock.unlock()
+        }
+        assertTrue(File(filesDir, "docs.bak").exists())
+        assertTrue(File(filesDir, "restore.journal").exists())
     }
 
     @Test

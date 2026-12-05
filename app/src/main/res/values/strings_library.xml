@@ -88,6 +88,11 @@
     <string name="library_tags_new">New tag</string>
     <string name="library_tags_edit">Edit tag</string>
     <string name="library_tags_delete">Delete tag</string>
+    <string name="library_tags_delete_title">Delete “%1$s”?</string>
+    <plurals name="library_tags_delete_message">
+        <item quantity="one">The tag is removed from %d document. The document itself stays.</item>
+        <item quantity="other">The tag is removed from %d documents. The documents themselves stay.</item>
+    </plurals>
     <string name="library_tags_empty">Tags group documents across folders. Create your first one below.</string>
     <string name="library_export_title">Export</string>
     <string name="library_export_format">Format</string>

@@ -381,6 +381,7 @@ private fun TagAssignSheet(ids: Set<String>, data: LibraryData, actions: Library
 private fun TagManagerSheet(data: LibraryData, actions: LibraryActions, onDismiss: () -> Unit) {
     val vm = actions.vm
     var editing by remember { mutableStateOf<TagEntity?>(null) }
+    var deleting by remember { mutableStateOf<TagEntity?>(null) }
     val counts = remember(data.documentTags) {
         val map = HashMap<String, Int>()
         data.documentTags.values.forEach { tags -> tags.forEach { map[it.id] = (map[it.id] ?: 0) + 1 } }
@@ -448,7 +449,8 @@ private fun TagManagerSheet(data: LibraryData, actions: LibraryActions, onDismis
                 Spacer(Modifier.height(8.dp))
                 TextButton(
                     onClick = {
-                        vm.deleteTag(tag.id)
+                        // Removes the tag from every document: confirm first.
+                        deleting = tag
                         editing = null
                     },
                     shapes = ButtonDefaults.shapes(),
@@ -459,6 +461,20 @@ private fun TagManagerSheet(data: LibraryData, actions: LibraryActions, onDismis
                     Text(stringResource(R.string.library_tags_delete))
                 }
             },
+        )
+    }
+    deleting?.let { tag ->
+        val count = counts[tag.id] ?: 0
+        ConfirmDialog(
+            title = stringResource(R.string.library_tags_delete_title, tag.name),
+            message = pluralStringResource(R.plurals.library_tags_delete_message, count, count),
+            confirmLabel = stringResource(R.string.action_delete),
+            onDismiss = { deleting = null },
+            onConfirm = {
+                vm.deleteTag(tag.id)
+                deleting = null
+            },
+            destructive = true,
         )
     }
 }

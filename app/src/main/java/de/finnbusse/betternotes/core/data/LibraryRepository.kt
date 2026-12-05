@@ -208,8 +208,15 @@ class LibraryRepository(
         )
         val sourcePages = pages.getForDocument(id)
         val pageCopies = sourcePages.map { it.copy(id = newId(), docId = copy.id, createdAt = now, modifiedAt = now, thumbVersion = 0) }
+        val pageIdMap = sourcePages.zip(pageCopies).associate { (from, to) -> from.id to to.id }
+        val recordings = db.recordingDao()
+        val recordingCopies = recordings.getForDocument(id).map { rec ->
+            rec.copy(id = newId(), docId = copy.id, pageId = rec.pageId?.let(pageIdMap::get))
+        }
+        val indexStates = search.getIndexStatesForDocument(id)
         withContext(io) {
             files.assetsDir(id).copyRecursively(files.assetsDir(copy.id), overwrite = true)
+            files.audioDir(id).copyRecursively(files.audioDir(copy.id), overwrite = true)
             sourcePages.zip(pageCopies).forEach { (from, to) ->
                 val file = files.pageFile(id, from.id)
                 if (file.exists()) file.copyTo(files.pageFile(copy.id, to.id), overwrite = true)
@@ -220,6 +227,19 @@ class LibraryRepository(
             pages.insert(pageCopies)
             tags.addCrossRefs(tags.getForDocument(id).map { DocumentTagCrossRef(copy.id, it.id) })
             search.replace(copy.id, "", SearchKind.TITLE, copy.title, null)
+            recordingCopies.forEach { recordings.upsert(it) }
+            // PDF text is only written at import time; the content index is copied so the copy is
+            // searchable at once and not recognised again.
+            for ((from, to) in pageIdMap) {
+                search.copyPage(from, copy.id, to, listOf(SearchKind.TEXT, SearchKind.HANDWRITING, SearchKind.PDF))
+            }
+            val sourceModified = sourcePages.associate { it.id to it.modifiedAt }
+            indexStates.forEach { state ->
+                val newPage = pageIdMap[state.pageId] ?: return@forEach
+                // Only an index of the page's current content is still valid for the copy.
+                if (state.indexedModifiedAt < (sourceModified[state.pageId] ?: Long.MAX_VALUE)) return@forEach
+                search.upsertIndexState(state.copy(pageId = newPage, docId = copy.id, indexedModifiedAt = now))
+            }
         }
         return copy.id
     }

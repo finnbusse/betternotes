@@ -197,12 +197,13 @@ internal fun ActionsPill(
                 BnIconButton(R.drawable.ms_mic, stringResource(R.string.editor_audio), onAudio)
                 BnIconButton(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), onPages)
             }
-            BnIconButton(
+            // Neutral disc while open: the ink colour belongs to the active tool.
+            QuietToggleButton(
                 R.drawable.ms_more_vert,
                 stringResource(R.string.action_more),
-                { onOverflow(moreBounds) },
-                Modifier.onGloballyPositioned { moreBounds = it.boundsInRoot() },
                 selected = overflowOpen,
+                onClick = { onOverflow(moreBounds) },
+                modifier = Modifier.onGloballyPositioned { moreBounds = it.boundsInRoot() },
             )
         }
     }
@@ -243,6 +244,7 @@ internal fun OverflowMenu(
     scrollMode: ScrollMode,
     bookmarked: Boolean,
     fingerDrawing: Boolean,
+    fingerDrawingLocked: Boolean = false,
 ) {
     PopoverMenu {
         BnListGroup {
@@ -274,12 +276,14 @@ internal fun OverflowMenu(
             MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }
         BnListGroup {
+            // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
+            // show that effective state and keep the switch disabled.
             MenuRow(
                 stringResource(R.string.editor_menu_finger),
-                supporting = stringResource(R.string.editor_menu_finger_hint),
+                supporting = stringResource(if (fingerDrawingLocked) R.string.editor_menu_finger_no_stylus else R.string.editor_menu_finger_hint),
                 icon = R.drawable.ms_touch_app,
-                onClick = actions.onToggleFingerDrawing,
-                trailing = { Switch(checked = fingerDrawing, onCheckedChange = null) },
+                onClick = if (fingerDrawingLocked) null else actions.onToggleFingerDrawing,
+                trailing = { Switch(checked = fingerDrawing || fingerDrawingLocked, onCheckedChange = null, enabled = !fingerDrawingLocked) },
             )
             MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
             MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor
 
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -77,6 +77,7 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.audio.AudioBar
 import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
+import de.finnbusse.betternotes.feature.audio.barVisibleFor
 import de.finnbusse.betternotes.feature.editor.canvas.EditorCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.rememberEditorController
 import de.finnbusse.betternotes.feature.editor.chrome.ActionsPill
@@ -131,6 +132,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
+import de.finnbusse.betternotes.feature.editor.chrome.replaySeekTarget
 import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
 import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
@@ -140,6 +142,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -223,6 +226,7 @@ internal fun EditorScaffold(
     val nothingRecognized = stringResource(R.string.editor_hwr_nothing)
     val stickerSaved = stringResource(R.string.editor_sticker_saved)
     val actionFailed = stringResource(R.string.editor_action_failed)
+    val saveFailed = stringResource(R.string.editor_save_failed)
 
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
@@ -244,6 +248,10 @@ internal fun EditorScaffold(
             },
         )
     }
+    LaunchedEffect(docId) {
+        // The content stays in memory and saving is retried; the user should still know.
+        app.pageStore.saveFailed.filter { it.docId == docId }.collect { message(saveFailed) }
+    }
     LaunchedEffect(controller) {
         controller.events.collect { event ->
             when (event) {
@@ -254,13 +262,12 @@ internal fun EditorScaffold(
                     chrome.popover = ChromePopover.Context(event.position + origin, event.position, event.onSelection)
                 }
                 is EditorEvent.ReplaySeek -> {
-                    val playing = app.audio.state.value as? AudioState.Playing
-                    if (playing != null && playing.recording.docId == docId) {
-                        app.audio.seekTo((event.timeMs - playing.recording.startedAt).coerceIn(0, playing.recording.durationMs))
-                    } else {
-                        val recording = app.audio.observeRecordings(docId).first()
-                            .firstOrNull { event.timeMs in it.startedAt..(it.startedAt + it.durationMs) }
-                        if (recording != null) app.audio.play(recording.id, event.timeMs - recording.startedAt)
+                    val playing = (app.audio.state.value as? AudioState.Playing)?.recording
+                    val target = replaySeekTarget(playing, event.timeMs, docId) { app.audio.observeRecordings(docId).first() }
+                    when {
+                        target == null -> Unit
+                        target.recording.id == playing?.id -> app.audio.seekTo(target.offsetMs)
+                        else -> app.audio.play(target.recording.id, target.offsetMs)
                     }
                 }
                 EditorEvent.StylusDetected -> if (!stylusKnownAtOpen && !chrome.stylusHintShown) {
@@ -328,7 +335,7 @@ internal fun EditorScaffold(
     fun newPage() {
         scope.launch {
             val page = pageActions.add(pageIndex + 1)
-            controller.scrollToPage(page.position)
+            controller.scrollToPageId(page.id)
         }
     }
 
@@ -336,7 +343,12 @@ internal fun EditorScaffold(
         docId = docId,
         onImage = controller::insertImage,
         pdfPosition = { pageIndex + 1 },
-        onPdfInserted = { first, _ -> controller.scrollToPage(first) },
+        onPdfInserted = { first, _ ->
+            scope.launch {
+                // Scroll once the controller knows the imported pages (they arrive asynchronously).
+                app.pages.getPages(docId).getOrNull(first)?.let { controller.scrollToPageId(it.id) }
+            }
+        },
         onMessage = ::message,
     )
 
@@ -426,10 +438,11 @@ internal fun EditorScaffold(
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
-            val audioActive = audioState != AudioState.Idle
-            val topReserved = topRow + if (audioActive) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
-            val textEditing = textEdit != null
+            // Same rule as the audio bar itself: playback of another document's recording shows nothing.
             val chromeShown = !chrome.focusMode
+            val audioShown = chromeShown && audioState.barVisibleFor(docId)
+            val topReserved = topRow + if (audioShown) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
+            val textEditing = textEdit != null
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
             val dockWidth = with(LocalDensity.current) { dockState.size.width.toDp() }
             val indicatorOnTop = anchor == ToolbarAnchor.BOTTOM && (windowWidth - dockWidth) / 2 < 120.dp
@@ -477,7 +490,8 @@ internal fun EditorScaffold(
             }
             AnimatedVisibility(
                 chrome.findOpen && chromeShown,
-                Modifier.align(Alignment.TopEnd).padding(top = topRow, start = margin, end = margin),
+                // Below the audio bar when one is shown, so the two never overlap.
+                Modifier.align(Alignment.TopEnd).padding(top = topReserved, start = margin, end = margin),
                 enter = fade,
                 exit = fadeAway,
             ) {
@@ -503,7 +517,7 @@ internal fun EditorScaffold(
             // Page indicator.
             AnimatedVisibility(
                 chromeShown && pages.isNotEmpty() && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
-                if (indicatorOnTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
+                if (indicatorOnTop) Modifier.align(Alignment.TopEnd).padding(top = topReserved, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 enter = fade,
                 exit = fadeAway,
             ) {
@@ -620,7 +634,7 @@ internal fun EditorScaffold(
                 FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
             }
 
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap))
+            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap))
         }
 
         // ------------------------------------------------------------- popover
@@ -769,6 +783,7 @@ internal fun EditorScaffold(
                             scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,
                             bookmarked = currentPage?.bookmarked == true,
                             fingerDrawing = settings.fingerDrawing,
+                            fingerDrawingLocked = !settings.stylusSeen,
                         )
                         is ChromePopover.TabMenu -> PopoverMenu(width = 240.dp) {
                             BnListGroup {

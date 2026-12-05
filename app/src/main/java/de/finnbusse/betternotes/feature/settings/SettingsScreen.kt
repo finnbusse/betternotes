@@ -123,7 +123,13 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             }
 
             Group(R.string.settings_input) {
-                SwitchRow(R.string.settings_finger, R.string.settings_finger_text, settings.fingerDrawing) { on -> vm.update { it.copy(fingerDrawing = on) } }
+                // Until a pen has been used fingers always draw; show that and keep the switch disabled.
+                SwitchRow(
+                    R.string.settings_finger,
+                    if (settings.stylusSeen) R.string.settings_finger_text else R.string.settings_finger_no_stylus,
+                    settings.fingerDrawing || !settings.stylusSeen,
+                    enabled = settings.stylusSeen,
+                ) { on -> vm.update { it.copy(fingerDrawing = on) } }
                 SwitchRow(R.string.settings_palm, R.string.settings_palm_text, settings.palmRejection) { on -> vm.update { it.copy(palmRejection = on) } }
                 Block(stringResource(R.string.settings_stylus_button)) {
                     ChoiceRow(
@@ -173,7 +179,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     icon = R.drawable.ms_download,
                     trailing = {
                         when (modelStatus) {
-                            HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp))
+                            HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
                             HwrModelStatus.READY -> TextButton(onClick = vm::deleteModel, shapes = ButtonDefaults.shapes()) {
                                 Text(stringResource(R.string.settings_hwr_delete), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -268,7 +274,7 @@ private fun Group(title: Int, first: Boolean = false, content: @Composable Colum
 }
 
 @Composable
-private fun SwitchRow(headline: Int, supporting: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(headline: Int, supporting: Int, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val haptics = rememberHaptics()
     val toggle = { value: Boolean ->
         haptics.toggle(value)
@@ -277,8 +283,8 @@ private fun SwitchRow(headline: Int, supporting: Int, checked: Boolean, onChange
     BnListRow(
         headline = stringResource(headline),
         supporting = stringResource(supporting),
-        onClick = { toggle(!checked) },
-        trailing = { Switch(checked = checked, onCheckedChange = toggle) },
+        onClick = if (enabled) ({ toggle(!checked) }) else null,
+        trailing = { Switch(checked = checked, onCheckedChange = toggle, enabled = enabled) },
     )
 }
 

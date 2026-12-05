@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library.create
 
+import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -196,8 +197,15 @@ fun NewNotebookSheet(
             PaletteSwatches(cover, { cover = it })
             FieldLabel(stringResource(R.string.library_field_folder))
             FolderField(data, folderId) { folderId = it }
-            FieldLabel(stringResource(R.string.library_field_paper))
-            PaperPicker(spec = spec, onSpecChange = { spec = it }, modifier = Modifier.fillMaxWidth(), showSize = true)
+            PaperPicker(
+                spec = spec,
+                onSpecChange = { spec = it },
+                modifier = Modifier.fillMaxWidth(),
+                showSize = true,
+                contentPadding = 0.dp,
+                bleed = LibrarySheetPadding,
+                compactHeaders = true,
+            )
         }
         Spacer(Modifier.height(20.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
