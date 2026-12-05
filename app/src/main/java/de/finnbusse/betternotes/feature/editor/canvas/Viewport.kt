@@ -107,6 +107,12 @@ class Viewport(var density: Float = 1f) {
     fun txRange(s: Float, out: FloatArray) {
         if (layout.infinite || layout.count == 0) { out[0] = -Float.MAX_VALUE; out[1] = Float.MAX_VALUE; return }
         range(layout.boundsLeft, layout.boundsRight, s, width.toFloat(), padLeft + margin, padRight + margin, out)
+        if (layout.mode == ScrollMode.HORIZONTAL && out[0] < out[1]) {
+            // Paged sideways, the first and last page must be able to sit in the centre like every
+            // other page (they are snap targets, and the centre page is the current page).
+            out[1] = max(out[1], focusX - layout.centerX(0) * s)
+            out[0] = min(out[0], focusX - layout.centerX(layout.count - 1) * s)
+        }
     }
 
     fun tyRange(s: Float, out: FloatArray) {

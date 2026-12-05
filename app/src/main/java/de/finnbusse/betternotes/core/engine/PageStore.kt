@@ -146,6 +146,9 @@ class PageStore(
         return page
     }
 
+    /** True while someone holds page [pageId] (opened or being opened). */
+    fun isOpen(pageId: String): Boolean = synchronized(lock) { entries.containsKey(pageId) }
+
     /** Gives a reference back. The page is saved (if dirty) and closed when no one uses it any more. */
     fun release(page: EnginePage) {
         val close = synchronized(lock) {

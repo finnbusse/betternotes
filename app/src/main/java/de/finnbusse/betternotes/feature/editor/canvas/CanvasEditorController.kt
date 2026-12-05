@@ -121,6 +121,9 @@ class CanvasEditorController internal constructor(
     internal var overrideTool: Tool? = null
         private set
 
+    /** Tool changes of this controller not yet written to the settings store. */
+    private var toolWrites = 0
+
     init {
         history.listeners += historyListener
         images.onLoaded = { host?.invalidatePages(); host?.invalidateOverlay() }
@@ -131,6 +134,9 @@ class CanvasEditorController internal constructor(
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false
         scope.launch {
             app.settings.toolState.collect {
+                // While this controller's own changes are being written, the stored value lags
+                // behind the local one: applying it would switch back to an older tool for a moment.
+                if (toolWrites > 0) return@collect
                 mutableToolState.value = it
                 mutableEffectiveTool.value = overrideTool ?: it.active
                 input.onToolsChanged()
@@ -143,7 +149,8 @@ class CanvasEditorController internal constructor(
             app.library.observeDocument(docId).collect { doc ->
                 val old = mutableDocument.value
                 mutableDocument.value = doc
-                if (doc != null && old != null && old.scrollMode != doc.scrollMode) relayout(keepAnchor = true)
+                // The pages may have been laid out before the document was known (vertical default)
+                if (doc != null && slots.isNotEmpty() && (old == null || old.scrollMode != doc.scrollMode || old.type != doc.type)) relayout(keepAnchor = true)
                 tryRestore()
             }
         }
@@ -308,6 +315,7 @@ class CanvasEditorController internal constructor(
             history.dropPage(ps.id)
             if (selectionState.slot === ps) selectionState.reset()
             if (textEditor.editingSlot === ps) textEditor.cancel()
+            input.onPageGone(ps, failed = false)
             releasePage(ps)
         }
         slots.clear()
@@ -439,7 +447,9 @@ class CanvasEditorController internal constructor(
         if (first > last) { first = vp.centerPage(); last = first }
         val loadFrom = (first - LOAD_AHEAD).coerceAtLeast(0)
         val loadTo = (last + LOAD_AHEAD).coerceAtMost(slots.size - 1)
-        for (i in loadFrom..loadTo) {
+        // visible pages first, then outwards: the page the user looks at (and writes on) opens first
+        val centre = vp.centerPage().coerceIn(loadFrom, loadTo)
+        for (i in (loadFrom..loadTo).sortedBy { kotlin.math.abs(it - centre) + if (it in first..last) 0 else slots.size }) {
             val ps = slots[i]
             if (ps.engine == null && !ps.loading) acquirePage(ps)
         }
@@ -447,17 +457,30 @@ class CanvasEditorController internal constructor(
         for (ps in slots) {
             if (ps.engine == null) continue
             if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
-            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps) continue
+            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps)) continue
             releasePage(ps)
         }
     }
 
+    /** Input arrived on [ps] before its engine page is open: makes sure it is being opened. */
+    internal fun requestPage(ps: PageSlot) {
+        if (disposed || ps.engine != null || ps.loading || slotsById[ps.id] !== ps) return
+        acquirePage(ps)
+    }
+
+    /** Test hook: runs on the loading thread before a page is opened (to simulate slow storage). */
+    @androidx.annotation.VisibleForTesting
+    internal var beforeAcquire: ((pageId: String) -> Unit)? = null
+
     private fun acquirePage(ps: PageSlot) {
         ps.loading = true
         ps.closing = false
-        scope.launch {
+        val hook = beforeAcquire
+        // In the app scope: a page opened after this controller was disposed must still be released.
+        app.scope.launch(Dispatchers.Main) {
             val ep = withContext(Dispatchers.IO) {
                 try {
+                    hook?.invoke(ps.id)
                     app.pageStore.acquire(docId, ps.id)
                 } catch (e: IllegalStateException) {
                     null
@@ -466,7 +489,10 @@ class CanvasEditorController internal constructor(
                 }
             }
             ps.loading = false
-            if (ep == null) return@launch
+            if (ep == null) {
+                if (!disposed) input.onPageGone(ps, failed = true)
+                return@launch
+            }
             if (disposed || ps.closing || slotsById[ps.id] !== ps) {
                 app.pageStore.release(ep)
                 return@launch
@@ -476,6 +502,7 @@ class CanvasEditorController internal constructor(
             replay?.let { r -> engineCall { NativeEngine.replaySet(ep.handle, r.startMs, r.endMs, r.cursorMs, dirty) } }
             refreshBoxes(ps, force = true)
             invalidate()
+            input.onPageReady(ps)
         }
     }
 
@@ -677,7 +704,14 @@ class CanvasEditorController internal constructor(
         mutableEffectiveTool.value = overrideTool ?: after.active
         if (before.active != after.active && textEditor.isEditing && after.active != Tool.TEXT) textEditor.finish()
         input.onToolsChanged()
-        scope.launch { app.settings.updateToolState(transform) }
+        toolWrites++
+        scope.launch {
+            try {
+                app.settings.updateToolState(transform)
+            } finally {
+                toolWrites--
+            }
+        }
     }
 
     // ------------------------------------------------------------------ history
@@ -1046,6 +1080,19 @@ class CanvasEditorController internal constructor(
     internal fun dispose() {
         if (disposed) return
         input.cancelActive()
+        input.flushPending { ps ->
+            val ep = try {
+                app.pageStore.acquire(docId, ps.id)
+            } catch (t: Throwable) {
+                null
+            }
+            if (ep != null) {
+                ps.engine = ep
+                handleBySlot[ps.slot] = ep.handle
+            } else {
+                message(R.string.canvas_page_load_failed)
+            }
+        }
         textEditor.finish()
         val viewState = currentViewState()
         disposed = true
