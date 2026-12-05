@@ -39,7 +39,7 @@ internal class LayerView(context: Context, private val painter: (Canvas) -> Unit
  * overlay when active. Translates MotionEvents into [GestureClassifier] calls.
  */
 @SuppressLint("ViewConstructor")
-internal class CanvasHostView(context: Context, private val controller: CanvasEditorController) : FrameLayout(context), ComponentCallbacks2 {
+internal class CanvasHostView(context: Context, internal val controller: CanvasEditorController) : FrameLayout(context), ComponentCallbacks2 {
     private val pagesView = LayerView(context) { controller.renderer.drawPages(it) }
     private val overlayView = LayerView(context) { controller.renderer.drawOverlay(it) }
     private var velocity: VelocityTracker? = null
