@@ -77,6 +77,9 @@ class TileCache(private val source: TileSource, private val budgetBytes: Long) {
 
     val frameNumber: Long get() = frame
 
+    /** True when no tile render is queued or in flight (results are installed on the main thread). */
+    val isIdle: Boolean get() = synchronized(lock) { queue.size() == 0 && inFlight.isEmpty() }
+
     /** Starts a new frame: requests issued now outrank older ones; recycles quarantined bitmaps. */
     fun beginFrame() {
         frame++

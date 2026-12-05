@@ -85,7 +85,12 @@ internal class CanvasHostView(context: Context, private val controller: CanvasEd
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         velocity = VelocityTracker.obtain()
-        predictor = MotionEventPredictor.newInstance(this)
+        // The predictor needs a display; without one (some embedding contexts) writing works unpredicted.
+        predictor = try {
+            MotionEventPredictor.newInstance(this)
+        } catch (e: RuntimeException) {
+            null
+        }
         controller.input.predictor = predictor
         context.applicationContext.registerComponentCallbacks(this)
         controller.attach(this)
