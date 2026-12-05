@@ -325,6 +325,18 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         }
     }
 
+    /**
+     * The document closes while buffered ink still waits for its page: opens such pages with
+     * [open] (blocking) and writes the ink now instead of losing it. Lasso and text taps are dropped.
+     */
+    fun flushPending(open: (PageSlot) -> Unit) {
+        waiting.removeAll { it.tool == Tool.LASSO || it.tool == Tool.TEXT }
+        for (p in waiting.toList()) if (p.slot.engine == null) open(p.slot)
+        waiting.removeAll { it.slot.engine == null }
+        replayWaiting()
+        waiting.clear()
+    }
+
     /** Replays finished buffered gestures whose page is ready (only while no engine operation is live). */
     private fun replayWaiting() {
         if (op != Op.NONE && op != Op.PENDING && op != Op.TAP && op != Op.LASER) return

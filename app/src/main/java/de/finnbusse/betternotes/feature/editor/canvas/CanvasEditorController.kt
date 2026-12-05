@@ -149,7 +149,8 @@ class CanvasEditorController internal constructor(
             app.library.observeDocument(docId).collect { doc ->
                 val old = mutableDocument.value
                 mutableDocument.value = doc
-                if (doc != null && old != null && old.scrollMode != doc.scrollMode) relayout(keepAnchor = true)
+                // The pages may have been laid out before the document was known (vertical default)
+                if (doc != null && slots.isNotEmpty() && (old == null || old.scrollMode != doc.scrollMode || old.type != doc.type)) relayout(keepAnchor = true)
                 tryRestore()
             }
         }
@@ -475,7 +476,8 @@ class CanvasEditorController internal constructor(
         ps.loading = true
         ps.closing = false
         val hook = beforeAcquire
-        scope.launch {
+        // In the app scope: a page opened after this controller was disposed must still be released.
+        app.scope.launch(Dispatchers.Main) {
             val ep = withContext(Dispatchers.IO) {
                 try {
                     hook?.invoke(ps.id)
@@ -1078,6 +1080,19 @@ class CanvasEditorController internal constructor(
     internal fun dispose() {
         if (disposed) return
         input.cancelActive()
+        input.flushPending { ps ->
+            val ep = try {
+                app.pageStore.acquire(docId, ps.id)
+            } catch (t: Throwable) {
+                null
+            }
+            if (ep != null) {
+                ps.engine = ep
+                handleBySlot[ps.slot] = ep.handle
+            } else {
+                message(R.string.canvas_page_load_failed)
+            }
+        }
         textEditor.finish()
         val viewState = currentViewState()
         disposed = true

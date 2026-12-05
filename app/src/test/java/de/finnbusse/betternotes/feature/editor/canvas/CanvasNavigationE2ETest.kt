@@ -235,6 +235,34 @@ class CanvasNavigationE2ETest {
     }
 
     @Test
+    fun inkWaitingForItsPageIsWrittenWhenTheDocumentCloses() {
+        val doc = notebook(8)
+        open(doc)
+        val gate = CountDownLatch(1)
+        try {
+            h.controller.beforeAcquire = { gate.await(20, TimeUnit.SECONDS) }
+            h.controller.scrollToPage(6, animate = false)
+            h.stroke(trace(120f, 200f, 420f, 220f), index = 6)
+            val pageId = h.slot(6).id
+            assertNull(h.slot(6).engine)
+            h.close()
+            gate.countDown()
+            // the stroke reaches the file; the late page load of the closed window is given back
+            waitUntil(message = "stroke saved") {
+                val ep = app.pageStore.acquire(doc.id, pageId)
+                try {
+                    NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_STROKE) == 1
+                } finally {
+                    app.pageStore.release(ep)
+                }
+            }
+            waitUntil(message = "page closed") { !app.pageStore.isOpen(pageId) }
+        } finally {
+            gate.countDown()
+        }
+    }
+
+    @Test
     fun quickToolSwitchesNeverFallBackToAnOlderTool() {
         val seen = mutableListOf<Tool>()
         h.controller.scope.launch { h.controller.effectiveTool.collect { seen += it } }
@@ -438,8 +466,9 @@ class CanvasNavigationE2ETest {
         val vp = h.controller.viewport
         assertEquals(ScrollMode.HORIZONTAL, vp.layout.mode)
         assertEquals(0, vp.centerPage())
-        // a quick swipe to the left: snaps to page 2
-        h.stroke((0..8).map { Pt(900f - it * 40f, 400f) }, kind = PointerKind.FINGER, screen = true, batch = 1, stepMs = 8)
+        // drag the next page past the middle and let go: it snaps into place. (The fling velocity is
+        // not used here: Robolectric's VelocityTracker reports stale samples depending on test order.)
+        h.stroke((0..12).map { Pt(1000f - it * 50f, 400f) }, kind = PointerKind.FINGER, screen = true, batch = 1, stepMs = 60)
         h.settle()
         assertEquals(1, vp.centerPage())
         assertEquals("page 2 centred", vp.focusX, vp.screenX(vp.layout.centerX(1)), 2f)
