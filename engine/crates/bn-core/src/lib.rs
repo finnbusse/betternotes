@@ -1,4 +1,50 @@
 //! BetterNotes ink engine core.
+//!
+//! Module map:
+//! - [`model`]: samples, strokes, box elements, the persistent element list
+//! - [`storage`]: the `.bnp` page file format
+//! - [`stroke`]: stroke geometry (brush models, smoothing, outlines)
+//! - [`page`]: page state, snapshots, undo history, replay
+//! - [`raster`]: anti-aliased coverage rasteriser
+//! - [`render`]: tile renderer and outline export
+//! - [`session`]: stroke input sessions (wet ink)
+//! - [`shapes`]: straightening, shape recognition and construction
+//! - [`erase`]: stroke and pixel erasers
+//! - [`select`]: selection, transforms, clipboard
+//! - [`handwriting`]: grouping strokes into lines of text
+//! - [`hit`]: hit testing
+//! - [`engine`]: handle registry used by the JNI layer
+//! - [`geom`], [`error`]: shared basics
+//!
+//! Everything is `Send + Sync`; see [`page`] for the concurrency model.
+
+#![warn(missing_docs)]
+
+pub mod engine;
+pub mod erase;
+pub mod error;
+pub mod geom;
+pub mod handwriting;
+pub mod hit;
+pub mod model;
+pub mod page;
+pub mod raster;
+pub mod render;
+pub mod select;
+pub mod session;
+pub mod shapes;
+pub mod storage;
+pub mod stroke;
+
+#[cfg(test)]
+mod engine_tests;
+#[cfg(test)]
+mod render_tests;
+#[cfg(test)]
+pub(crate) mod testutil;
+
+pub use engine::Engine;
+pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
 pub const ABI_VERSION: i32 = 1;

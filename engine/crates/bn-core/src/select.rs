@@ -1,0 +1,577 @@
+//! Selection: picking elements and editing the picked set.
+//!
+//! The selection is a set of element ids kept next to the page content. It is not part of the
+//! undo history; every edit of the selected elements is one undo step.
+
+use std::sync::Arc;
+
+use crate::error::{EngineError, Result};
+use crate::geom::{point_in_polygon, Affine, Rect, Vec2};
+use crate::hit;
+use crate::model::{BoxElement, Element, ElementList, Sample, Stroke, StrokeData, WIDTH_RANGE};
+use crate::page::{Page, PageState, DIRTY_MARGIN};
+use crate::shapes;
+
+/// Share of a stroke that must lie inside a lasso or rectangle for the stroke to be selected.
+const INSIDE_SHARE: f32 = 0.6;
+/// Number of points along a stroke that are tested against the selection area.
+const PROBES: usize = 32;
+
+/// Elements copied from a page, ready to be pasted into any page.
+#[derive(Debug)]
+pub struct Clipboard {
+    elements: Vec<Arc<Element>>,
+    /// Bounds of the ink (sample boxes and element boxes), used to centre a paste.
+    bounds: Rect,
+}
+
+impl Default for Clipboard {
+    fn default() -> Clipboard {
+        Clipboard { elements: Vec::new(), bounds: Rect::EMPTY }
+    }
+}
+
+impl Clipboard {
+    /// Number of elements on the clipboard.
+    pub fn len(&self) -> usize {
+        self.elements.len()
+    }
+
+    /// True when the clipboard holds nothing.
+    pub fn is_empty(&self) -> bool {
+        self.elements.is_empty()
+    }
+}
+
+/// `PROBES` points spread evenly along the centreline of a stroke.
+fn probe_points(stroke: &Stroke) -> Vec<Vec2> {
+    let samples = &stroke.samples;
+    if samples.len() < 2 {
+        return samples.iter().map(Sample::pos).collect();
+    }
+    let lengths: Vec<f32> = samples.windows(2).map(|w| w[0].pos().distance(w[1].pos())).collect();
+    let total: f32 = lengths.iter().sum();
+    if total <= 0.0 {
+        return vec![samples[0].pos()];
+    }
+    let mut points = Vec::with_capacity(PROBES);
+    let (mut segment, mut passed) = (0, 0.0);
+    for i in 0..PROBES {
+        let target = total * i as f32 / (PROBES - 1) as f32;
+        while segment + 1 < lengths.len() && passed + lengths[segment] < target {
+            passed += lengths[segment];
+            segment += 1;
+        }
+        let t = if lengths[segment] > 0.0 { ((target - passed) / lengths[segment]).clamp(0.0, 1.0) } else { 0.0 };
+        points.push(samples[segment].pos().lerp(samples[segment + 1].pos(), t));
+    }
+    points
+}
+
+/// True when the element counts as enclosed by the area described by `inside`.
+fn is_enclosed(element: &Element, inside: &dyn Fn(Vec2) -> bool) -> bool {
+    match element {
+        Element::Stroke(stroke) => {
+            let probes = probe_points(stroke);
+            let hits = probes.iter().filter(|p| inside(**p)).count();
+            !probes.is_empty() && hits as f32 >= INSIDE_SHARE * probes.len() as f32
+        }
+        Element::Box(b) => inside(b.matrix.apply(Vec2 { x: b.w * 0.5, y: b.h * 0.5 })),
+    }
+}
+
+/// Bounds that follow the ink closely: the outline box of a stroke, the box of a box element.
+fn tight_bounds(element: &Element) -> Rect {
+    match element {
+        Element::Stroke(stroke) => stroke.outline().bounds,
+        Element::Box(b) => b.bounds(),
+    }
+}
+
+/// Applies `matrix` to an element, giving the result the id `id` and optionally a new time.
+fn transformed(element: &Element, matrix: &Affine, id: u64, created_ms: Option<i64>) -> Element {
+    match element {
+        Element::Stroke(stroke) => {
+            let source = stroke.data();
+            let shape = source.shape.as_ref().map(|shape| shapes::transform_shape(shape, matrix));
+            let samples = match &shape {
+                // Shapes are regenerated from their description so they stay crisp when scaled.
+                Some(shape) => shapes::shape_samples(shape),
+                None => source
+                    .samples
+                    .iter()
+                    .filter_map(|s| {
+                        let p = matrix.apply(s.pos());
+                        Sample::quantized(p.x, p.y, s.pressure, s.tilt, s.dt_ms)
+                    })
+                    .collect(),
+            };
+            Element::Stroke(Stroke::new(StrokeData {
+                id,
+                width: (source.width * matrix.mean_scale()).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1),
+                created_ms: created_ms.unwrap_or(source.created_ms),
+                samples,
+                shape,
+                ..source.clone()
+            }))
+        }
+        Element::Box(b) => Element::Box(BoxElement {
+            id,
+            matrix: b.matrix.then(matrix),
+            created_ms: created_ms.unwrap_or(b.created_ms),
+            ..b.clone()
+        }),
+    }
+}
+
+impl PageState {
+    /// Selects exactly the elements for which `pick` returns true. Returns their number and
+    /// the dirty area.
+    fn select_where(&mut self, pick: impl Fn(&Element) -> bool) -> (usize, Rect) {
+        let ids: Vec<u64> = self.elements.iter().filter(|e| pick(e)).map(|e| e.id()).collect();
+        let count = ids.len();
+        (count, self.set_selection(ids))
+    }
+
+    /// Replaces every selected element by `edit(element)` (same id) as one undo step. Elements
+    /// for which `edit` returns `None` stay as they are. Returns the dirty area.
+    fn edit_selected(&mut self, edit: impl Fn(&Element) -> Option<Element>) -> Rect {
+        let mut elements = self.elements.clone();
+        let mut dirty = Rect::EMPTY;
+        for (index, element) in self.elements.iter().enumerate() {
+            if !self.is_selected(element.id()) {
+                continue;
+            }
+            if let Some(new) = edit(element) {
+                dirty.extend(&element.bounds());
+                dirty.extend(&new.bounds());
+                elements.set(index, Arc::new(new));
+            }
+        }
+        if dirty.is_empty() {
+            return dirty;
+        }
+        self.commit(elements);
+        dirty.inflate(DIRTY_MARGIN)
+    }
+
+    /// Adds `source` elements, mapped through `matrix`, on top of the page with fresh ids and
+    /// selects them. One undo step.
+    fn add_copies(&mut self, source: &[Arc<Element>], matrix: &Affine, created_ms: Option<i64>) -> (usize, Rect) {
+        if source.is_empty() {
+            return (0, Rect::EMPTY);
+        }
+        let mut elements = self.elements.clone();
+        let mut ids = Vec::with_capacity(source.len());
+        let mut dirty = Rect::EMPTY;
+        for element in source {
+            let id = self.alloc_id();
+            let copy = transformed(element, matrix, id, created_ms);
+            dirty.extend(&copy.bounds());
+            elements.push_back(Arc::new(copy));
+            ids.push(id);
+        }
+        self.commit(elements);
+        dirty = dirty.inflate(DIRTY_MARGIN).union(&self.set_selection(ids));
+        (source.len(), dirty)
+    }
+
+    fn selected(&self) -> Vec<Arc<Element>> {
+        self.elements.iter().filter(|e| self.is_selected(e.id())).cloned().collect()
+    }
+}
+
+impl Page {
+    // -----------------------------------------------------------------------------------------
+    // Picking
+    // -----------------------------------------------------------------------------------------
+
+    /// Selects the elements of `kind_mask` enclosed by the closed polygon: strokes with at
+    /// least 60 % of their length inside, boxes whose centre is inside.
+    pub fn select_lasso(&self, polygon: &[Vec2], kind_mask: u32) -> (usize, Rect) {
+        let area = Rect::from_points(polygon.iter().copied());
+        self.mutate(|state| {
+            state.select_where(|e| {
+                polygon.len() >= 3
+                    && e.kind_bit() & kind_mask != 0
+                    && e.bounds().intersects(&area)
+                    && is_enclosed(e, &|p| point_in_polygon(p, polygon))
+            })
+        })
+    }
+
+    /// Selects the elements of `kind_mask` enclosed by the rectangle (same rule as the lasso).
+    pub fn select_rect(&self, area: Rect, kind_mask: u32) -> (usize, Rect) {
+        self.mutate(|state| {
+            state.select_where(|e| e.kind_bit() & kind_mask != 0 && e.bounds().intersects(&area) && is_enclosed(e, &|p| area.contains(p)))
+        })
+    }
+
+    /// Selects the top-most element of `kind_mask` within `tolerance` of `p`; selects nothing
+    /// when there is none.
+    pub fn select_at(&self, p: Vec2, tolerance: f32, kind_mask: u32) -> (usize, Rect) {
+        self.mutate(|state| {
+            let hit = hit::top_most(&state.elements, p, tolerance, kind_mask).map(|e| e.id());
+            (usize::from(hit.is_some()), state.set_selection(hit.into_iter().collect()))
+        })
+    }
+
+    /// Selects the existing elements among `ids`.
+    pub fn select_ids(&self, ids: &[u64]) -> (usize, Rect) {
+        let mut wanted = ids.to_vec();
+        wanted.sort_unstable();
+        self.mutate(|state| state.select_where(|e| wanted.binary_search(&e.id()).is_ok()))
+    }
+
+    /// Selects every element of `kind_mask`.
+    pub fn select_all(&self, kind_mask: u32) -> (usize, Rect) {
+        self.mutate(|state| state.select_where(|e| e.kind_bit() & kind_mask != 0))
+    }
+
+    /// Clears the selection. Returns the dirty area, empty when nothing was selected.
+    pub fn selection_clear(&self) -> Rect {
+        self.mutate(|state| state.set_selection(Vec::new()))
+    }
+
+    /// Ids of the selected elements in z-order.
+    pub fn selection_ids(&self) -> Vec<u64> {
+        let view = self.view();
+        view.elements.iter().map(|e| e.id()).filter(|id| view.is_selected(*id)).collect()
+    }
+
+    /// Tight bounds of the selection and the mask of selected kinds (0 = nothing selected).
+    pub fn selection_bounds(&self) -> (u32, Rect) {
+        let view = self.view();
+        let mut mask = 0;
+        let mut bounds = Rect::EMPTY;
+        for element in view.elements.iter().filter(|e| view.is_selected(e.id())) {
+            mask |= element.kind_bit();
+            bounds.extend(&tight_bounds(element));
+        }
+        (mask, bounds)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Editing
+    // -----------------------------------------------------------------------------------------
+
+    /// Applies an affine map to the selected elements. Stroke widths scale with the mean scale.
+    pub fn selection_transform(&self, matrix: &Affine) -> Result<Rect> {
+        if !matrix.is_finite() {
+            return Err(EngineError::arg("non-finite transform"));
+        }
+        if matrix.invert().is_none() || *matrix == Affine::IDENTITY {
+            return Ok(Rect::EMPTY); // a collapsed selection could never be recovered
+        }
+        Ok(self.mutate(|state| state.edit_selected(|e| Some(transformed(e, matrix, e.id(), None)))))
+    }
+
+    /// Recolours the selected strokes.
+    pub fn selection_set_color(&self, argb: u32) -> Rect {
+        self.mutate(|state| {
+            state.edit_selected(|e| {
+                let stroke = e.as_stroke().filter(|s| s.argb != argb)?;
+                Some(Element::Stroke(Stroke::new(StrokeData { argb, ..stroke.data().clone() })))
+            })
+        })
+    }
+
+    /// Multiplies the width of the selected strokes by `factor`.
+    pub fn selection_scale_width(&self, factor: f32) -> Result<Rect> {
+        if !(factor.is_finite() && factor > 0.0) {
+            return Err(EngineError::arg(format!("width factor {factor} is not positive")));
+        }
+        Ok(self.mutate(|state| {
+            state.edit_selected(|e| {
+                let stroke = e.as_stroke()?;
+                let width = (stroke.width * factor).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1);
+                (width != stroke.width).then(|| Element::Stroke(Stroke::new(StrokeData { width, ..stroke.data().clone() })))
+            })
+        }))
+    }
+
+    /// Deletes the selected elements.
+    pub fn selection_delete(&self) -> Rect {
+        self.mutate(|state| {
+            let mut dirty = Rect::EMPTY;
+            let kept: ElementList = state
+                .elements
+                .iter()
+                .filter(|e| {
+                    let selected = state.is_selected(e.id());
+                    if selected {
+                        dirty.extend(&e.bounds());
+                    }
+                    !selected
+                })
+                .cloned()
+                .collect();
+            if dirty.is_empty() {
+                return dirty;
+            }
+            state.commit(kept);
+            state.set_selection(Vec::new());
+            dirty.inflate(DIRTY_MARGIN)
+        })
+    }
+
+    /// Duplicates the selection offset by `(dx, dy)`; the copies are placed on top and become
+    /// the selection. Returns their number and the dirty area.
+    pub fn selection_duplicate(&self, dx: f32, dy: f32) -> Result<(usize, Rect)> {
+        if !(dx.is_finite() && dy.is_finite()) {
+            return Err(EngineError::arg("non-finite offset"));
+        }
+        Ok(self.mutate(|state| {
+            let source = state.selected();
+            state.add_copies(&source, &Affine::translation(dx, dy), None)
+        }))
+    }
+
+    /// Moves the selection to the top or the bottom of the z-order, keeping its inner order.
+    pub fn selection_reorder(&self, to_front: bool) -> Rect {
+        self.mutate(|state| {
+            let (selected, others): (Vec<_>, Vec<_>) = state.elements.iter().cloned().partition(|e| state.is_selected(e.id()));
+            let reordered: ElementList =
+                if to_front { others.into_iter().chain(selected.iter().cloned()).collect() } else { selected.iter().cloned().chain(others).collect() };
+            if reordered.iter().zip(state.elements.iter()).all(|(a, b)| Arc::ptr_eq(a, b)) {
+                return Rect::EMPTY;
+            }
+            state.commit(reordered);
+            selected.iter().fold(Rect::EMPTY, |acc, e| acc.union(&e.bounds())).inflate(DIRTY_MARGIN)
+        })
+    }
+
+    /// Copies the selection (in z-order) for a later [`Page::paste`].
+    pub fn selection_copy(&self) -> Clipboard {
+        let view = self.view();
+        let elements: Vec<Arc<Element>> = view.elements.iter().filter(|e| view.is_selected(e.id())).cloned().collect();
+        let bounds = elements.iter().fold(Rect::EMPTY, |acc, e| {
+            acc.union(&match e.as_ref() {
+                Element::Stroke(stroke) => Rect::from_points(stroke.samples.iter().map(Sample::pos)),
+                Element::Box(b) => b.bounds(),
+            })
+        });
+        Clipboard { elements, bounds }
+    }
+
+    /// Pastes the clipboard centred on `center`; the pasted elements get fresh ids, the
+    /// creation time `created_ms` and become the selection.
+    pub fn paste(&self, clipboard: &Clipboard, center: Vec2, created_ms: i64) -> Result<(usize, Rect)> {
+        if !center.is_finite() {
+            return Err(EngineError::arg("non-finite paste position"));
+        }
+        if clipboard.is_empty() {
+            return Ok((0, Rect::EMPTY));
+        }
+        let offset = center - clipboard.bounds.center();
+        Ok(self.mutate(|state| state.add_copies(&clipboard.elements, &Affine::translation(offset.x, offset.y), Some(created_ms))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::vec2;
+    use crate::model::{kind, Brush, ShapeKind};
+    use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_SKIP_SELECTED};
+    use crate::testutil::{line_samples, stroke_data, temp_dir};
+
+    /// Page with three horizontal pen lines (y = 20, 40, 60), a highlighter line (y = 80) and
+    /// an image box at (150..190, 20..50).
+    fn page() -> (Arc<Page>, Vec<u64>) {
+        let page = Page::open(&temp_dir("select").join("p.bnp")).expect("open");
+        let mut ids = Vec::new();
+        for (i, brush) in [Brush::Ballpoint, Brush::Fountain, Brush::Felt, Brush::Highlighter].into_iter().enumerate() {
+            let y = 20.0 + 20.0 * i as f32;
+            let width = if brush == Brush::Highlighter { 8.0 } else { 2.0 };
+            ids.push(page.add_stroke(|id| Stroke::new(stroke_data(id, brush, width, line_samples(vec2(10.0, y), vec2(110.0, y), 1.0)))).0);
+        }
+        ids.push(page.add_box(kind::IMAGE, Affine::translation(150.0, 20.0), 40.0, 30.0, "{}".into(), 77).expect("box"));
+        (page, ids)
+    }
+
+    #[test]
+    fn lasso_needs_most_of_a_stroke_inside() {
+        let (page, ids) = page();
+        // Encloses all of line 0, 70 % of line 1, half of line 2 and the centre of the box.
+        let lasso = [vec2(0.0, 10.0), vec2(200.0, 10.0), vec2(200.0, 30.0), vec2(180.0, 45.0), vec2(80.0, 45.0), vec2(60.0, 70.0), vec2(0.0, 70.0)];
+        let (count, dirty) = page.select_lasso(&lasso, kind::ALL);
+        assert_eq!(count, 3);
+        assert_eq!(page.selection_ids(), vec![ids[0], ids[1], ids[4]]);
+        assert!(dirty.contains(vec2(50.0, 20.0)) && dirty.contains(vec2(170.0, 30.0)) && !dirty.contains(vec2(50.0, 80.0)));
+        // The same lasso restricted to highlighters selects nothing and clears the selection.
+        let (count, dirty) = page.select_lasso(&lasso, kind::HIGHLIGHT);
+        assert_eq!(count, 0);
+        assert!(!dirty.is_empty() && page.selection_ids().is_empty());
+        assert_eq!(page.select_lasso(&lasso[..2], kind::ALL).0, 0, "a degenerate polygon selects nothing");
+        assert!(page.selection_clear().is_empty());
+    }
+
+    #[test]
+    fn rect_tap_ids_all_and_bounds() {
+        let (page, ids) = page();
+        assert_eq!(page.select_rect(Rect { l: 0.0, t: 30.0, r: 120.0, b: 90.0 }, kind::STROKE).0, 2);
+        assert_eq!(page.selection_ids(), ids[1..3]);
+        let (mask, bounds) = page.selection_bounds();
+        assert_eq!(mask, kind::STROKE);
+        assert!(bounds.l > 7.0 && bounds.l < 10.0 && bounds.b > 60.5 && bounds.b < 62.5, "tight bounds {bounds:?}");
+
+        // Tap: top-most within tolerance; a miss selects nothing.
+        assert_eq!(page.select_at(vec2(50.0, 83.0), 1.0, kind::ALL).0, 1);
+        assert_eq!(page.selection_ids(), vec![ids[3]]);
+        assert_eq!(page.selection_bounds().0, kind::HIGHLIGHT);
+        assert_eq!(page.select_at(vec2(50.0, 83.0), 1.0, kind::STROKE).0, 0);
+        assert!(page.selection_ids().is_empty());
+        assert_eq!(page.select_at(vec2(170.0, 30.0), 0.0, kind::ALL).0, 1);
+        assert_eq!(page.selection_bounds(), (kind::IMAGE, Rect { l: 150.0, t: 20.0, r: 190.0, b: 50.0 }));
+
+        assert_eq!(page.select_ids(&[ids[4], 999, ids[0], ids[0]]).0, 2);
+        assert_eq!(page.selection_ids(), vec![ids[0], ids[4]]);
+        assert_eq!(page.select_all(kind::STROKES).0, 4);
+        assert_eq!(page.select_all(kind::ALL).0, 5);
+        assert_eq!(page.selection_bounds().0, kind::STROKE | kind::HIGHLIGHT | kind::IMAGE);
+        assert!(!page.selection_clear().is_empty());
+        assert_eq!(page.selection_bounds(), (0, Rect::EMPTY));
+        assert!(!page.can_redo() && page.revision() == 5, "selecting is not an edit");
+    }
+
+    #[test]
+    fn transform_recolour_and_width() {
+        let (page, ids) = page();
+        page.select_ids(&[ids[0], ids[4]]);
+        // Scale by 2 about the origin and shift.
+        let m = Affine { a: 2.0, b: 0.0, c: 0.0, d: 2.0, tx: 5.0, ty: -10.0 };
+        let dirty = page.selection_transform(&m).expect("transform");
+        assert!(dirty.contains(vec2(10.0, 20.0)) && dirty.contains(vec2(225.0, 30.0)), "old and new areas: {dirty:?}");
+        let view = page.view();
+        let stroke = view.elements[0].as_stroke().expect("stroke");
+        assert_eq!(stroke.id, ids[0]);
+        assert_eq!((stroke.samples[0].pos(), stroke.width), (vec2(25.0, 30.0), 4.0));
+        let b = view.elements[4].as_box().expect("box");
+        assert_eq!(b.matrix.apply(vec2(0.0, 0.0)), vec2(305.0, 30.0));
+        assert_eq!((b.w, b.h), (40.0, 30.0));
+        assert_eq!(page.selection_ids(), vec![ids[0], ids[4]], "the selection survives its own edits");
+
+        assert!(page.selection_transform(&Affine::IDENTITY).expect("identity").is_empty());
+        assert!(page.selection_transform(&Affine { a: 0.0, b: 0.0, c: 0.0, d: 0.0, tx: 0.0, ty: 0.0 }).expect("singular").is_empty());
+        assert!(page.selection_transform(&Affine { a: f32::NAN, ..Affine::IDENTITY }).is_err());
+
+        assert!(!page.selection_set_color(0xFF00_FF00).is_empty());
+        assert!(page.selection_set_color(0xFF00_FF00).is_empty(), "same colour is not a change");
+        assert!(!page.selection_scale_width(0.5).expect("scale").is_empty());
+        assert!(page.selection_scale_width(0.0).is_err());
+        let view = page.view();
+        let stroke = view.elements[0].as_stroke().expect("stroke");
+        assert_eq!((stroke.argb, stroke.width), (0xFF00_FF00, 2.0));
+
+        // Each edit was one undo step.
+        page.undo().expect("width");
+        page.undo().expect("colour");
+        page.undo().expect("transform");
+        let view = page.view();
+        assert_eq!(view.elements[0].as_stroke().expect("stroke").samples[0].pos(), vec2(10.0, 20.0));
+        assert!(page.selection_ids().is_empty(), "undo clears the selection");
+        assert!(page.selection_set_color(0xFF00_0000).is_empty(), "nothing selected, nothing changes");
+    }
+
+    #[test]
+    fn delete_duplicate_reorder() {
+        let (page, ids) = page();
+        page.select_ids(&[ids[1], ids[4]]);
+        let (count, dirty) = page.selection_duplicate(3.0, 100.0).expect("duplicate");
+        assert_eq!(count, 2);
+        assert!(dirty.contains(vec2(50.0, 140.0)));
+        let copies = page.selection_ids();
+        assert_eq!(copies.len(), 2);
+        assert!(copies.iter().all(|id| !ids.contains(id)), "copies have fresh ids and are selected");
+        let view = page.view();
+        assert_eq!(view.elements.len(), 7);
+        let copy = view.elements[5].as_stroke().expect("copies are on top, in order");
+        assert_eq!((copy.samples[0].pos(), copy.brush), (vec2(13.0, 140.0), Brush::Fountain));
+        assert!(page.selection_duplicate(f32::NAN, 0.0).is_err());
+
+        // Send the copies to the back and bring them to the front again.
+        assert!(!page.selection_reorder(false).is_empty());
+        let order: Vec<u64> = page.view().elements.iter().map(|e| e.id()).collect();
+        assert_eq!(order[..2], copies[..]);
+        assert!(page.selection_reorder(false).is_empty(), "already at the back");
+        assert!(!page.selection_reorder(true).is_empty());
+
+        let dirty = page.selection_delete();
+        assert!(dirty.contains(vec2(50.0, 140.0)) && !dirty.contains(vec2(50.0, 20.0)));
+        assert_eq!(page.element_count(kind::ALL), 5);
+        assert!(page.selection_ids().is_empty());
+        assert!(page.selection_delete().is_empty());
+        page.undo().expect("undo delete");
+        assert_eq!(page.element_count(kind::ALL), 7);
+    }
+
+    #[test]
+    fn clipboard_pastes_centred_with_new_ids_and_time() {
+        let (page, ids) = page();
+        page.select_ids(&[ids[0], ids[3]]);
+        let clipboard = page.selection_copy();
+        assert_eq!(clipboard.len(), 2);
+        // Source bounds: x 10..110, y 20..80, centre (60, 50).
+        let other = Page::open(&temp_dir("select-paste").join("q.bnp")).expect("open");
+        let (count, dirty) = other.paste(&clipboard, vec2(300.0, 400.0), 4242).expect("paste");
+        assert_eq!(count, 2);
+        assert!(dirty.contains(vec2(300.0, 370.0)) && dirty.contains(vec2(250.0, 430.0)));
+        let view = other.view();
+        let first = view.elements[0].as_stroke().expect("stroke");
+        assert_eq!((first.samples[0].pos(), first.created_ms, first.brush), (vec2(250.0, 370.0), 4242, Brush::Ballpoint));
+        assert_eq!(other.selection_ids(), vec![1, 2]);
+        assert_eq!(other.selection_bounds().0, kind::STROKE | kind::HIGHLIGHT);
+        other.undo().expect("one step");
+        assert_eq!(other.element_count(kind::ALL), 0);
+        assert_eq!(other.paste(&Clipboard::default(), vec2(0.0, 0.0), 0).expect("empty"), (0, Rect::EMPTY));
+        assert!(other.paste(&clipboard, vec2(f32::NAN, 0.0), 0).is_err());
+    }
+
+    #[test]
+    fn shapes_stay_crisp_when_scaled() {
+        let page = Page::open(&temp_dir("select-shape").join("p.bnp")).expect("open");
+        let meta = crate::model::ShapeMeta { kind: ShapeKind::Ellipse, points: vec![vec2(50.0, 50.0), vec2(60.0, 50.0), vec2(50.0, 55.0)] };
+        let (id, _) = page.add_stroke(|id| {
+            let mut data = stroke_data(id, Brush::Shape, 1.0, shapes::shape_samples(&meta));
+            data.shape = Some(meta.clone());
+            Stroke::new(data)
+        });
+        let before = page.view().elements[0].as_stroke().expect("stroke").samples.len();
+        page.select_ids(&[id]);
+        page.selection_transform(&Affine { a: 20.0, b: 0.0, c: 0.0, d: 20.0, tx: 0.0, ty: 0.0 }).expect("scale");
+        let view = page.view();
+        let stroke = view.elements[0].as_stroke().expect("stroke");
+        assert!(stroke.samples.len() > 2 * before, "a larger ellipse gets more vertices: {} vs {before}", stroke.samples.len());
+        assert_eq!(stroke.shape.as_ref().expect("still a shape").points[0], vec2(1000.0, 1000.0));
+        assert_eq!(stroke.width, 20.0);
+    }
+
+    #[test]
+    fn selection_rendering() {
+        let (page, ids) = page();
+        let vp = Viewport { origin: vec2(0.0, 0.0), scale: 2.0, width: 240, height: 200 };
+        let at = |pixels: &[u8], x: usize, y: usize| -> [u8; 4] { pixels[(y * 240 + x) * 4..][..4].try_into().expect("pixel") };
+        let mut sprite = vec![0xEEu8; vp.byte_len()];
+        assert!(!render_selection(&page.view(), &vp, &mut sprite).expect("render"), "nothing selected");
+        assert!(sprite.iter().all(|&b| b == 0));
+
+        page.select_ids(&[ids[0], ids[3]]);
+        let view = page.view();
+        assert!(render_selection(&view, &vp, &mut sprite).expect("render"));
+        assert_eq!(at(&sprite, 100, 40)[3], 255, "selected pen stroke");
+        assert_eq!(at(&sprite, 100, 80)[3], 0, "unselected stroke is absent");
+        assert_eq!(at(&sprite, 100, 160)[3], 128, "selected highlighter at half opacity");
+
+        let mut ink = vec![0u8; vp.byte_len()];
+        render_tile(&view, Layer::Ink, &vp, RENDER_SKIP_SELECTED, &mut ink).expect("render");
+        assert_eq!((at(&ink, 100, 40)[3], at(&ink, 100, 80)[3]), (0, 255), "selected strokes are skipped");
+        render_tile(&view, Layer::Ink, &vp, 0, &mut ink).expect("render");
+        assert_eq!(at(&ink, 100, 40)[3], 255);
+        let mut highlight = vec![0u8; vp.byte_len()];
+        assert!(!render_tile(&view, Layer::Highlight, &vp, RENDER_SKIP_SELECTED, &mut highlight).expect("render"));
+        assert!(page.elements_json(kind::ALL).contains("\"sel\":false"));
+        page.select_all(kind::IMAGE);
+        assert!(page.elements_json(kind::ALL).contains("\"sel\":true"));
+    }
+}

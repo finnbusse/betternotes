@@ -1,0 +1,261 @@
+//! Grouping of pen strokes into lines of handwriting for recognition.
+//!
+//! Strokes are visited in writing (time) order. Each stroke joins the line whose vertical
+//! band it overlaps best, provided it is horizontally near that line; otherwise it starts a
+//! new line. The band of a line follows the centre and height of its body-sized strokes, so
+//! ascenders, descenders, dots and commas do not blur neighbouring lines together. Lines are
+//! then put into reading order: top to bottom, side-by-side lines left to right.
+
+use crate::geom::Rect;
+use crate::model::{kind, Sample, Stroke};
+use crate::page::PageView;
+
+/// A stroke overlapping a line's band by less than this share of the smaller height does not
+/// belong to the line.
+const MIN_OVERLAP: f32 = 0.4;
+/// Largest horizontal gap between a stroke and its line, in line heights.
+const MAX_GAP: f32 = 3.0;
+/// Strokes lower than this share of the typical height are marks (dots, commas, dashes).
+const MARK_HEIGHT: f32 = 0.4;
+
+struct Line<'a> {
+    strokes: Vec<&'a Stroke>,
+    bounds: Rect,
+    /// Centre and height of the band, averaged over the body-sized strokes.
+    center: f32,
+    height: f32,
+    bodies: u32,
+}
+
+impl Line<'_> {
+    fn band(&self) -> (f32, f32) {
+        (self.center - 0.5 * self.height, self.center + 0.5 * self.height)
+    }
+}
+
+fn ink_bounds(stroke: &Stroke) -> Rect {
+    Rect::from_points(stroke.samples.iter().map(Sample::pos))
+}
+
+/// Groups the pen strokes of the page (or only the selected ones) into lines and encodes them
+/// in the layout documented at `NativeEngine.handwritingLines`.
+pub fn handwriting_lines(view: &PageView, selection_only: bool) -> Vec<u8> {
+    let mut strokes: Vec<(&Stroke, Rect)> = view
+        .elements
+        .iter()
+        .filter_map(|e| e.as_stroke())
+        .filter(|s| s.kind_bit() == kind::STROKE && !s.is_polyline() && !s.samples.is_empty())
+        .filter(|s| !selection_only || view.is_selected(s.id))
+        .map(|s| (s, ink_bounds(s)))
+        .collect();
+    strokes.sort_by_key(|(s, _)| (s.created_ms, s.id));
+
+    // Typical body height: the median stroke height, floored so tiny marks cannot define it.
+    let mut heights: Vec<f32> = strokes.iter().map(|(_, b)| b.height()).collect();
+    heights.sort_by(f32::total_cmp);
+    let typical = heights.get(heights.len() / 2).copied().unwrap_or(0.0).max(4.0);
+
+    let mut lines: Vec<Line> = Vec::new();
+    for &(stroke, bounds) in &strokes {
+        let is_mark = bounds.height() < MARK_HEIGHT * typical;
+        let center = bounds.center().y;
+        let mut best: Option<(usize, f32)> = None;
+        for (index, line) in lines.iter().enumerate() {
+            let (top, bottom) = line.band();
+            let fits = if is_mark {
+                // Marks sit on, above or slightly below the band (i-dots, apostrophes, commas).
+                center >= top - line.height && center <= bottom + 0.35 * line.height
+            } else {
+                let overlap = bounds.b.min(bottom) - bounds.t.max(top);
+                overlap >= MIN_OVERLAP * bounds.height().min(line.height)
+            };
+            let gap = (bounds.l - line.bounds.r).max(line.bounds.l - bounds.r).max(0.0);
+            if !fits || gap > MAX_GAP * line.height.max(typical) {
+                continue;
+            }
+            // Prefer the vertically closest band; the most recent line wins ties.
+            let distance = (center - line.center).abs() + 0.1 * gap;
+            if best.is_none_or(|(_, d)| distance <= d) {
+                best = Some((index, distance));
+            }
+        }
+        match best {
+            Some((index, _)) => {
+                let line = &mut lines[index];
+                line.strokes.push(stroke);
+                line.bounds.extend(&bounds);
+                if !is_mark {
+                    let n = line.bodies as f32;
+                    line.center = (line.center * n + center) / (n + 1.0);
+                    line.height = (line.height * n + bounds.height()) / (n + 1.0);
+                    line.bodies += 1;
+                }
+            }
+            None => lines.push(Line {
+                strokes: vec![stroke],
+                bounds,
+                center,
+                // A line started by a mark gets a provisional body-sized band.
+                height: if is_mark { typical } else { bounds.height() },
+                bodies: u32::from(!is_mark),
+            }),
+        }
+    }
+
+    // Reading order: rows from top to bottom; lines sharing a row (columns) from left to right.
+    lines.sort_by(|a, b| a.center.total_cmp(&b.center));
+    let mut ordered: Vec<Line> = Vec::with_capacity(lines.len());
+    let mut row_start = 0;
+    for line in lines {
+        let same_row = ordered[row_start..].last().is_some_and(|prev: &Line| {
+            let (overlap, smaller) = (prev.band().1.min(line.band().1) - prev.band().0.max(line.band().0), prev.height.min(line.height));
+            overlap > 0.5 * smaller
+        });
+        if !same_row {
+            ordered[row_start..].sort_by(|a, b| a.bounds.l.total_cmp(&b.bounds.l));
+            row_start = ordered.len();
+        }
+        ordered.push(line);
+    }
+    ordered[row_start..].sort_by(|a, b| a.bounds.l.total_cmp(&b.bounds.l));
+
+    let mut out = Vec::new();
+    out.extend_from_slice(&(ordered.len() as u32).to_le_bytes());
+    for line in &ordered {
+        for value in [line.bounds.l, line.bounds.t, line.bounds.r, line.bounds.b] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&(line.strokes.len() as u32).to_le_bytes());
+        let start_ms = line.strokes.first().map_or(0, |s| s.created_ms);
+        for stroke in &line.strokes {
+            out.extend_from_slice(&stroke.id.to_le_bytes());
+            out.extend_from_slice(&(stroke.samples.len() as u32).to_le_bytes());
+            let offset = (stroke.created_ms - start_ms).max(0) as f64;
+            for sample in &stroke.samples {
+                out.extend_from_slice(&sample.x.to_le_bytes());
+                out.extend_from_slice(&sample.y.to_le_bytes());
+                let t = (offset + f64::from(sample.dt_ms)).round().clamp(0.0, f64::from(u32::MAX)) as u32;
+                out.extend_from_slice(&t.to_le_bytes());
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::vec2;
+    use crate::model::{Brush, ShapeKind, ShapeMeta, StrokeData};
+    use crate::page::Page;
+    use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
+    use std::sync::Arc;
+
+    /// Decoded stroke: id and `(x, y, tMs)` points.
+    type DecodedStroke = (u64, Vec<(f32, f32, u32)>);
+
+    struct Decoded {
+        bounds: Rect,
+        strokes: Vec<DecodedStroke>,
+    }
+
+    fn decode(bytes: &[u8]) -> Vec<Decoded> {
+        let mut at = 0;
+        let mut take = |n: usize| {
+            let slice = &bytes[at..at + n];
+            at += n;
+            slice
+        };
+        let u32_of = |b: &[u8]| u32::from_le_bytes(b.try_into().expect("4 bytes"));
+        let f32_of = |b: &[u8]| f32::from_le_bytes(b.try_into().expect("4 bytes"));
+        let mut lines = Vec::new();
+        for _ in 0..u32_of(take(4)) {
+            let bounds = Rect { l: f32_of(take(4)), t: f32_of(take(4)), r: f32_of(take(4)), b: f32_of(take(4)) };
+            let mut strokes = Vec::new();
+            for _ in 0..u32_of(take(4)) {
+                let id = u64::from_le_bytes(take(8).try_into().expect("8 bytes"));
+                let n = u32_of(take(4));
+                strokes.push((id, (0..n).map(|_| (f32_of(take(4)), f32_of(take(4)), u32_of(take(4)))).collect()));
+            }
+            lines.push(Decoded { bounds, strokes });
+        }
+        assert_eq!(at, bytes.len(), "trailing bytes");
+        lines
+    }
+
+    fn add(page: &Page, mut make: impl FnMut(u64) -> StrokeData) -> u64 {
+        page.add_stroke(|id| Stroke::new(make(id))).0
+    }
+
+    fn open(name: &str) -> Arc<Page> {
+        Page::open(&temp_dir(name).join("p.bnp")).expect("open")
+    }
+
+    #[test]
+    fn lines_come_out_in_reading_order_with_strokes_in_writing_order() {
+        let page = open("hw-lines");
+        let mut rng = Rng(8);
+        let mut time = 1_000_000;
+        let mut expected: Vec<Vec<u64>> = vec![Vec::new(); 3];
+        // Written out of order: the middle line first, then the top one, then the bottom one.
+        for line in [1usize, 0, 2] {
+            for samples in handwriting(vec2(40.0, 100.0 + 30.0 * line as f32), 9.0, 14, &mut rng) {
+                time += 700;
+                expected[line].push(add(&page, |id| StrokeData { created_ms: time, ..stroke_data(id, Brush::Fountain, 1.2, samples.clone()) }));
+            }
+        }
+        // A dot added to the top line after everything else, a highlighter and a shape.
+        time += 5_000;
+        let dot = Sample::quantized(60.0, 86.0, 0.5, 0.0, 0.0).expect("finite");
+        let late_dot = add(&page, |id| StrokeData { created_ms: time, ..stroke_data(id, Brush::Fountain, 1.2, vec![dot]) });
+        expected[0].push(late_dot);
+        add(&page, |id| stroke_data(id, Brush::Highlighter, 12.0, line_samples(vec2(40.0, 100.0), vec2(300.0, 100.0), 2.0)));
+        add(&page, |id| StrokeData {
+            shape: Some(ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(40.0, 135.0), vec2(300.0, 135.0)] }),
+            ..stroke_data(id, Brush::Shape, 1.0, line_samples(vec2(40.0, 135.0), vec2(300.0, 135.0), 260.0))
+        });
+
+        let lines = decode(&handwriting_lines(&page.view(), false));
+        let ids: Vec<Vec<u64>> = lines.iter().map(|l| l.strokes.iter().map(|s| s.0).collect()).collect();
+        assert_eq!(ids, expected);
+        for (i, line) in lines.iter().enumerate() {
+            let y = 100.0 + 30.0 * i as f32;
+            assert!(line.bounds.t > y - 22.0 && line.bounds.b < y + 6.0 && line.bounds.l >= 35.0, "line {i}: {:?}", line.bounds);
+            // Times are relative to the first stroke of the line and never decrease per stroke.
+            assert_eq!(line.strokes[0].1[0].2, 0);
+            assert_eq!(line.strokes[1].1[0].2, 700);
+            for (_, points) in &line.strokes {
+                assert!(points.windows(2).all(|w| w[0].2 <= w[1].2));
+            }
+        }
+        assert!(lines[0].strokes.last().expect("dot").1[0].2 > 5_000);
+
+        // Selection only.
+        page.select_ids(&expected[1][..3]);
+        let lines = decode(&handwriting_lines(&page.view(), true));
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].strokes.iter().map(|s| s.0).collect::<Vec<_>>(), expected[1][..3]);
+        page.selection_clear();
+        assert!(decode(&handwriting_lines(&page.view(), true)).is_empty());
+        assert_eq!(handwriting_lines(&open("hw-empty").view(), false), 0u32.to_le_bytes());
+    }
+
+    #[test]
+    fn columns_read_left_to_right() {
+        let page = open("hw-columns");
+        let mut rng = Rng(9);
+        let mut time = 0;
+        // The right column is written before the left one, slightly lower.
+        for (x, y) in [(400.0, 103.0), (40.0, 100.0), (40.0, 160.0)] {
+            for samples in handwriting(vec2(x, y), 9.0, 8, &mut rng) {
+                time += 500;
+                add(&page, |id| StrokeData { created_ms: time, ..stroke_data(id, Brush::Ballpoint, 1.0, samples.clone()) });
+            }
+        }
+        let lines = decode(&handwriting_lines(&page.view(), false));
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].bounds.l < 60.0 && lines[0].bounds.b < 130.0, "top left first");
+        assert!(lines[1].bounds.l > 380.0, "then the right column of the same row");
+        assert!(lines[2].bounds.t > 130.0);
+    }
+}
