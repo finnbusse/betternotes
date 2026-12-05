@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.input.motionprediction.MotionEventPredictor
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.EraserMode
 import de.finnbusse.betternotes.core.model.LaserMode
@@ -38,7 +39,39 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Pointer index lookup and velocity are provided by the host. */
     var velocityProvider: (() -> FloatArray)? = null
 
-    private enum class Op { NONE, STROKE, ERASE, LASSO, LASER, TEXT, TAP }
+    private enum class Op { NONE, STROKE, ERASE, LASSO, LASER, TEXT, TAP, PENDING }
+
+    /**
+     * A gesture that began on a page whose engine page is still being opened (a jump far into a
+     * long notebook, a fast fling). Its samples (page pt) are kept and replayed into the engine
+     * as soon as the page is ready, so no input is lost; until then [path] shows it as wet ink.
+     */
+    private class PendingGesture(val slot: PageSlot, val tool: Tool, val kind: PointerKind, val argb: Int, val width: Float, val highlighter: Boolean) {
+        /** Samples `[x, y, pressure, tilt, dtMs]` in page pt. */
+        var samples = FloatArray(5 * 64)
+        var n = 0
+        val path = Path()
+        var tap = false
+        var endX = 0f
+        var endY = 0f
+
+        fun add(x: Float, y: Float, p: Float, tilt: Float, dt: Float) {
+            if (samples.size < (n + 1) * 5) samples = samples.copyOf(samples.size * 2)
+            val o = n * 5
+            samples[o] = x; samples[o + 1] = y; samples[o + 2] = p; samples[o + 3] = tilt; samples[o + 4] = dt
+            if (n == 0) { path.moveTo(x, y); path.lineTo(x + 0.01f, y) } else path.lineTo(x, y)
+            n++
+        }
+    }
+
+    /** The live gesture while [op] is [Op.PENDING]. */
+    private var pending: PendingGesture? = null
+
+    /** Finished gestures whose page is still loading, in input order. */
+    private val waiting = ArrayList<PendingGesture>()
+    private val pendingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
 
     private var op = Op.NONE
     private var opSlot: PageSlot? = null
@@ -184,7 +217,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.requestFrame()
             return
         }
-        if (ps == null || ps.engine == null) {
+        if (ps == null) {
             op = Op.TAP
             opSlot = null
             return
@@ -193,21 +226,22 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.selectionState.slot != null && tool != Tool.ERASER) c.selectionState.clear()
         val px = c.toPageX(ps, x)
         val py = c.toPageY(ps, y)
-        val ep = ps.engine!!
+        // The page under the pen may still be loading: ask for it first and buffer the input.
+        val ep = ps.engine
+        if (ep == null) c.requestPage(ps)
+        val idx = e?.actionIndex ?: 0
+        val pressure = if (e != null) pressureOf(e, idx, -1) else 0.5f
+        val tilt = if (e != null) tiltOf(e, idx, -1) else 0f
         when (tool) {
-            Tool.PEN, Tool.HIGHLIGHTER, Tool.SHAPE -> beginStroke(ps, tool, ep.handle, px, py, kind)
-            Tool.ERASER -> {
-                val t = c.tools
-                val mask = if (t.eraserHighlighterOnly) NativeEngine.KIND_HIGHLIGHT else NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT
-                val mode = if (t.eraserMode == EraserMode.PIXEL) NativeEngine.ERASE_PIXEL else NativeEngine.ERASE_STROKE
-                erase = c.engineCall { NativeEngine.eraseBegin(ep.handle, mode, t.eraserRadius, mask) } ?: 0L
-                if (erase == 0L) { op = Op.TAP; return }
-                op = Op.ERASE
-                eraseDirty.fill(Float.NaN)
-                hoverX = x; hoverY = y; hoverVisible = true; hoverTool = Tool.ERASER
-                xy[0] = px; xy[1] = py
-                eraseMove(ps, 1)
-                c.setDrawing(true)
+            Tool.PEN, Tool.HIGHLIGHTER, Tool.SHAPE, Tool.ERASER -> {
+                if (tool == Tool.ERASER) { hoverX = x; hoverY = y; hoverVisible = true; hoverTool = Tool.ERASER }
+                if (ep == null) {
+                    beginPending(ps, tool, kind, px, py, pressure, tilt)
+                } else if (tool == Tool.ERASER) {
+                    beginErase(ps, ep.handle, px, py)
+                } else {
+                    beginStroke(ps, tool, ep.handle, px, py, kind, pressure, tilt, 0f)
+                }
             }
             Tool.LASSO -> {
                 op = Op.LASSO
@@ -230,7 +264,158 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         }
     }
 
-    private fun beginStroke(ps: PageSlot, tool: Tool, page: Long, px: Float, py: Float, kind: PointerKind) {
+    private fun beginErase(ps: PageSlot, page: Long, px: Float, py: Float) {
+        val t = c.tools
+        val mask = if (t.eraserHighlighterOnly) NativeEngine.KIND_HIGHLIGHT else NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT
+        val mode = if (t.eraserMode == EraserMode.PIXEL) NativeEngine.ERASE_PIXEL else NativeEngine.ERASE_STROKE
+        erase = c.engineCall { NativeEngine.eraseBegin(page, mode, t.eraserRadius, mask) } ?: 0L
+        if (erase == 0L) { op = Op.TAP; return }
+        op = Op.ERASE
+        eraseDirty.fill(Float.NaN)
+        xy[0] = px; xy[1] = py
+        eraseMove(ps, 1)
+        c.setDrawing(true)
+    }
+
+    private fun endErase(ps: PageSlot?) {
+        val ok = c.engineCall { NativeEngine.eraseEnd(erase) } ?: false
+        erase = 0L
+        if (ok && ps != null) c.applied(ps, eraseDirty, 1)
+    }
+
+    /** Starts buffering a stroke or erase gesture on [ps], whose engine page is not open yet. */
+    private fun beginPending(ps: PageSlot, tool: Tool, kind: PointerKind, px: Float, py: Float, pressure: Float, tilt: Float) {
+        val t = c.tools
+        val hl = tool == Tool.HIGHLIGHTER
+        val p = PendingGesture(ps, tool, kind, if (hl) t.highlighterColor else t.pen.color, if (hl) t.highlighterWidth else t.pen.width, hl)
+        p.add(px, py, pressure, tilt, 0f)
+        pending = p
+        op = Op.PENDING
+        c.setDrawing(true)
+        c.host?.invalidateOverlay()
+    }
+
+    /** True while buffered input waits for [ps] (the page must not be released). */
+    fun holdsPage(ps: PageSlot): Boolean = pending?.slot === ps || waiting.any { it.slot === ps }
+
+    /** The engine page of [ps] is open: replays buffered gestures and continues a live one. */
+    fun onPageReady(ps: PageSlot) {
+        if (ps.engine == null) return
+        replayWaiting()
+        val p = pending
+        if (op == Op.PENDING && p != null && p.slot === ps && waiting.none { it.slot === ps }) {
+            pending = null
+            resume(p)
+        }
+        c.host?.invalidateOverlay()
+    }
+
+    /** [ps] could not be opened or was deleted: its buffered input is gone ([failed]: tell the user). */
+    fun onPageGone(ps: PageSlot, failed: Boolean) {
+        var lost = waiting.removeAll { it.slot === ps }
+        if (pending?.slot === ps) {
+            pending = null
+            // ignore the rest of this gesture
+            op = Op.TAP
+            lost = true
+        }
+        if (lost) {
+            if (failed) c.message(R.string.canvas_page_load_failed)
+            c.host?.invalidateOverlay()
+        }
+    }
+
+    /** Replays finished buffered gestures whose page is ready (only while no engine operation is live). */
+    private fun replayWaiting() {
+        if (op != Op.NONE && op != Op.PENDING && op != Op.TAP && op != Op.LASER) return
+        while (true) {
+            val p = waiting.firstOrNull { it.slot.engine != null } ?: break
+            waiting.remove(p)
+            replayFinished(p)
+        }
+    }
+
+    /** Feeds the buffered samples of [p] into the engine as the live operation. */
+    private fun resume(p: PendingGesture) {
+        val ps = p.slot
+        val ep = ps.engine ?: return
+        val s = p.samples
+        opSlot = ps
+        if (p.tool == Tool.ERASER) {
+            beginErase(ps, ep.handle, s[0], s[1])
+            if (op != Op.ERASE) return
+            var i = 1
+            while (i < p.n) {
+                var k = 0
+                while (k < 64 && i < p.n) { xy[2 * k] = s[i * 5]; xy[2 * k + 1] = s[i * 5 + 1]; k++; i++ }
+                eraseMove(ps, k)
+            }
+            return
+        }
+        beginStroke(ps, p.tool, ep.handle, s[0], s[1], p.kind, s[2], s[3], s[4])
+        if (op != Op.STROKE) return
+        if (shapeFixed != 0) {
+            val slop = classifier.touchSlop / 2 / c.viewport.scale
+            if ((1 until p.n).any { hypot(s[it * 5] - s[0], s[it * 5 + 1] - s[1]) > slop }) {
+                shapeSet = true
+                c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
+            }
+        }
+        var i = 1
+        while (i < p.n) {
+            val k = minOf(64, p.n - i)
+            if (pts.size < k * 5) pts = FloatArray(k * 5)
+            s.copyInto(pts, 0, i * 5, (i + k) * 5)
+            val last = (k - 1) * 5
+            lastPx = pts[last]; lastPy = pts[last + 1]; lastPressure = pts[last + 2]; lastTilt = pts[last + 3]; lastDt = pts[last + 4]
+            feedStroke(k, 0)
+            i += k
+        }
+    }
+
+    /** Replays a whole buffered gesture that ended before its page was ready. */
+    private fun replayFinished(p: PendingGesture) {
+        val savedOp = op
+        val savedSlot = opSlot
+        val savedTool = opTool
+        val savedHold = holdEnabled
+        val ps = p.slot
+        opTool = p.tool
+        when (p.tool) {
+            Tool.ERASER -> {
+                resume(p)
+                if (op == Op.ERASE) endErase(ps)
+            }
+            Tool.LASSO -> {
+                val poly = FloatArray(p.n * 2) { if (it % 2 == 0) p.samples[it / 2 * 5] else p.samples[it / 2 * 5 + 1] }
+                select(ps, poly, p.n, c.toScreenX(ps, p.endX), c.toScreenY(ps, p.endY), p.tap)
+            }
+            Tool.TEXT -> textTap(ps, c.toScreenX(ps, p.endX), c.toScreenY(ps, p.endY))
+            else -> {
+                resume(p)
+                if (op == Op.STROKE) endStroke()
+            }
+        }
+        op = savedOp
+        opSlot = savedSlot
+        opTool = savedTool
+        holdEnabled = savedHold
+        if (savedOp == Op.NONE || savedOp == Op.TAP) c.setDrawing(false)
+        c.host?.invalidateOverlay()
+    }
+
+    /** Queues a gesture that needs no engine until it ends (lasso, text tap) for a page still loading. */
+    private fun queueFinished(ps: PageSlot, tool: Tool, poly: FloatArray, n: Int, x: Float, y: Float, tap: Boolean) {
+        val p = PendingGesture(ps, tool, PointerKind.STYLUS, 0, 0f, false)
+        for (i in 0 until n) p.add(poly[2 * i], poly[2 * i + 1], 0.5f, 0f, 0f)
+        p.tap = tap
+        p.endX = c.toPageX(ps, x)
+        p.endY = c.toPageY(ps, y)
+        waiting += p
+        c.requestPage(ps)
+    }
+
+    private fun beginStroke(ps: PageSlot, tool: Tool, page: Long, px: Float, py: Float, kind: PointerKind, pressure0: Float, tilt0: Float, dt0: Float) {
         val t = c.tools
         val s = c.settings
         val brush: Int
@@ -270,16 +455,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         holdEnabled = tool == Tool.PEN && t.holdToShape
         hold.radius = 6f * c.density
         hold.minTravel = 16f * c.density
-        hold.reset(startX, startY, event?.eventTime ?: 0L)
+        hold.reset(startX, startY, event?.eventTime ?: downTime)
         c.setDrawing(true)
         // first sample
-        val e = event
-        val idx = e?.actionIndex ?: 0
         lastPx = px; lastPy = py
-        lastPressure = if (e != null) pressureOf(e, idx, -1) else 0.5f
-        lastTilt = if (e != null) tiltOf(e, idx, -1) else 0f
-        lastDt = 0f
-        pts[0] = px; pts[1] = py; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = 0f
+        lastPressure = pressure0
+        lastTilt = tilt0
+        lastDt = dt0
+        pts[0] = px; pts[1] = py; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = dt0
         feedStroke(1, 0)
     }
 
@@ -346,6 +529,17 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val vp = c.viewport
                 c.laser.add(vp.docX(x), vp.docY(y), System.currentTimeMillis())
                 c.requestFrame()
+            }
+            Op.PENDING -> {
+                val p = pending ?: return
+                val ps = p.slot
+                for (h in 0 until e.historySize) {
+                    p.add(c.toPageX(ps, e.getHistoricalX(idx, h)), c.toPageY(ps, e.getHistoricalY(idx, h)),
+                        pressureOf(e, idx, h), tiltOf(e, idx, h), (e.getHistoricalEventTime(h) - downTime).toFloat())
+                }
+                p.add(c.toPageX(ps, x), c.toPageY(ps, y), pressureOf(e, idx, -1), tiltOf(e, idx, -1), (e.eventTime - downTime).toFloat())
+                hoverX = x; hoverY = y
+                c.host?.invalidateOverlay()
             }
             else -> Unit
         }
@@ -451,10 +645,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 }
             }
             Op.ERASE -> {
-                val ok = c.engineCall { NativeEngine.eraseEnd(erase) } ?: false
-                erase = 0L
                 hoverVisible = false
-                if (ok && ps != null) c.applied(ps, eraseDirty, 1)
+                endErase(ps)
             }
             Op.LASSO -> if (ps != null) finishLasso(ps, x, y, tap)
             Op.LASER -> {
@@ -462,8 +654,22 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 c.laser.upTime = System.currentTimeMillis()
                 c.requestFrame()
             }
-            Op.TEXT -> if (ps != null && !handleTap(x, y)) textTap(ps, x, y)
+            Op.TEXT -> if (ps != null && !handleTap(x, y)) {
+                if (ps.engine != null) textTap(ps, x, y) else queueFinished(ps, Tool.TEXT, xy, 0, x, y, tap)
+            }
             Op.TAP -> if (tap) handleTap(x, y)
+            Op.PENDING -> {
+                hoverVisible = false
+                val p = pending
+                pending = null
+                // a tap may still open a link; everything else is kept for the page
+                if (p != null && !(tap && handleTap(x, y))) {
+                    p.tap = tap
+                    p.endX = c.toPageX(p.slot, x)
+                    p.endY = c.toPageY(p.slot, y)
+                    waiting += p
+                }
+            }
             Op.NONE -> Unit
         }
         finishOp()
@@ -499,27 +705,32 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun finishLasso(ps: PageSlot, x: Float, y: Float, tap: Boolean) {
-        val ep = ps.engine ?: return
-        val small = lassoN < 3 || boundsDiagonal() * c.viewport.scale < classifier.touchSlop * 2
-        val n = if (tap || small) {
-            c.engineCall { NativeEngine.selectAt(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 6f * c.density / c.viewport.scale, NativeEngine.KIND_ALL, d) } ?: 0
-        } else if (c.tools.lassoMode == LassoMode.RECTANGLE) {
-            val sx = lasso[0]; val sy = lasso[1]
-            val ex = lasso[lassoN * 2 - 2]; val ey = lasso[lassoN * 2 - 1]
-            c.engineCall { NativeEngine.selectRect(ep.handle, min(sx, ex), min(sy, ey), max(sx, ex), max(sy, ey), NativeEngine.KIND_ALL, d) } ?: 0
-        } else {
-            c.engineCall { NativeEngine.selectLasso(ep.handle, lasso.copyOf(lassoN * 2), lassoN, NativeEngine.KIND_ALL, d) } ?: 0
-        }
+        if (ps.engine == null) queueFinished(ps, Tool.LASSO, lasso, lassoN, x, y, tap) else select(ps, lasso, lassoN, x, y, tap)
         lassoN = 0
-        if (c.isDirty(d)) c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-        if (n > 0) c.selectionState.refresh(ps) else if (tap || small) handleTap(x, y)
         c.host?.invalidateOverlay()
     }
 
-    private fun boundsDiagonal(): Float {
+    /** Selects with the lasso polygon [poly] (page pt, [count] points) ending at screen ([x], [y]). */
+    private fun select(ps: PageSlot, poly: FloatArray, count: Int, x: Float, y: Float, tap: Boolean) {
+        val ep = ps.engine ?: return
+        val small = count < 3 || boundsDiagonal(poly, count) * c.viewport.scale < classifier.touchSlop * 2
+        val n = if (tap || small) {
+            c.engineCall { NativeEngine.selectAt(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 6f * c.density / c.viewport.scale, NativeEngine.KIND_ALL, d) } ?: 0
+        } else if (c.tools.lassoMode == LassoMode.RECTANGLE) {
+            val sx = poly[0]; val sy = poly[1]
+            val ex = poly[count * 2 - 2]; val ey = poly[count * 2 - 1]
+            c.engineCall { NativeEngine.selectRect(ep.handle, min(sx, ex), min(sy, ey), max(sx, ex), max(sy, ey), NativeEngine.KIND_ALL, d) } ?: 0
+        } else {
+            c.engineCall { NativeEngine.selectLasso(ep.handle, poly.copyOf(count * 2), count, NativeEngine.KIND_ALL, d) } ?: 0
+        }
+        if (c.isDirty(d)) c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        if (n > 0) c.selectionState.refresh(ps) else if (tap || small) handleTap(x, y)
+    }
+
+    private fun boundsDiagonal(poly: FloatArray, count: Int): Float {
         var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
-        for (i in 0 until lassoN) {
-            l = min(l, lasso[2 * i]); r = max(r, lasso[2 * i]); t = min(t, lasso[2 * i + 1]); b = max(b, lasso[2 * i + 1])
+        for (i in 0 until count) {
+            l = min(l, poly[2 * i]); r = max(r, poly[2 * i]); t = min(t, poly[2 * i + 1]); b = max(b, poly[2 * i + 1])
         }
         return hypot(r - l, b - t)
     }
@@ -536,14 +747,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.host?.removeCallbacks(holdCheck)
         when (op) {
             Op.STROKE -> cancelStroke()
-            Op.ERASE -> {
-                val ok = c.engineCall { NativeEngine.eraseEnd(erase) } ?: false
-                erase = 0L
-                val ps = opSlot
-                if (ok && ps != null) c.applied(ps, eraseDirty, 1)
-            }
+            Op.ERASE -> endErase(opSlot)
             Op.LASSO -> lassoN = 0
             Op.LASER -> c.laser.down = false
+            Op.PENDING -> pending = null
             else -> Unit
         }
         hoverVisible = false
@@ -556,6 +763,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         opSlot = null
         c.setDrawing(false)
         c.setOverrideTool(null)
+        if (waiting.isNotEmpty()) replayWaiting()
     }
 
     /** Aborts whatever is in progress (view detached, undo, document closing). */
@@ -756,6 +964,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val vp = c.viewport
         val s = vp.scale
         for (w in committed) drawWet(canvas, w, s)
+        for (p in waiting) drawPending(canvas, p, s)
+        pending?.let { drawPending(canvas, it, s) }
         wet?.let { drawWet(canvas, it, s) }
         if (op == Op.LASSO && lassoN > 1) drawLasso(canvas)
         drawFlashes(canvas)
@@ -786,6 +996,25 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         canvas.drawPath(w.current, wetPaint)
         canvas.drawPath(w.tail, wetPaint)
         if (layered) canvas.restore()
+        canvas.restore()
+    }
+
+    /** Provisional wet ink of a gesture waiting for its page (a plain polyline at the tool width). */
+    private fun drawPending(canvas: Canvas, p: PendingGesture, s: Float) {
+        if (p.tool != Tool.PEN && p.tool != Tool.HIGHLIGHTER && p.tool != Tool.SHAPE) return
+        val ps = p.slot
+        canvas.save()
+        canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
+        canvas.scale(s, s)
+        if (!ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
+        if (p.highlighter) {
+            InkGeometry.highlighterBlend(blendPaint, ps.entity.paperColor)
+            canvas.saveLayer(null, blendPaint)
+        }
+        pendingPaint.color = p.argb or (0xFF shl 24)
+        pendingPaint.strokeWidth = max(p.width, 1f / s)
+        canvas.drawPath(p.path, pendingPaint)
+        if (p.highlighter) canvas.restore()
         canvas.restore()
     }
 

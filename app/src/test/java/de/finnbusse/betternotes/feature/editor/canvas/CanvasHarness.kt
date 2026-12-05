@@ -221,6 +221,52 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         idle()
     }
 
+    /**
+     * A two-finger pinch around screen point ([cx], [cy]): the fingers start [fromSpan] px apart
+     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`).
+     */
+    fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16) {
+        val down = clock + 1
+        var t = down
+        val ids = intArrayOf(0, 1)
+        val kinds = arrayOf(PointerKind.FINGER, PointerKind.FINGER)
+        fun xs(span: Float) = floatArrayOf(cx - span / 2f, cx + span / 2f)
+        val ys = floatArrayOf(cy, cy)
+        dispatch(obtain(down, t, MotionEvent.ACTION_DOWN, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(cx - fromSpan / 2f), floatArrayOf(cy), 0.5f, 4f))
+        t += 5
+        dispatch(obtain(down, t, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), ids, kinds, xs(fromSpan), ys, 0.5f, 4f))
+        for (k in 1..steps) {
+            t += stepMs
+            dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, xs(fromSpan + (toSpan - fromSpan) * k / steps), ys, 0.5f, 4f))
+        }
+        t += stepMs
+        dispatch(obtain(down, t, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), ids, kinds, xs(toSpan), ys, 0f, 4f))
+        t += 5
+        dispatch(obtain(down, t, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(cx - toSpan / 2f), floatArrayOf(cy), 0f, 4f))
+        clock = t + 1000
+        idle()
+    }
+
+    /** Lets animations (fling, snap, spring back) run to their end. */
+    fun settle() {
+        repeat(200) {
+            advance(16)
+            if (!controller.animator.isRunning) return
+        }
+        fail("animation did not settle")
+    }
+
+    /** Changes the view size like a rotation (configuration change) does. */
+    fun resize(w: Int, h: Int) {
+        view.layoutParams = android.widget.FrameLayout.LayoutParams(w, h)
+        view.requestLayout()
+        repeat(100) {
+            advance(16)
+            if (view.width == w && view.height == h) return
+        }
+        fail("view was not resized (${view.width} x ${view.height})")
+    }
+
     /** Presses a finger at page point and keeps it still until the long press fires, then lifts it. */
     fun longPress(x: Float, y: Float) {
         advance(1000)

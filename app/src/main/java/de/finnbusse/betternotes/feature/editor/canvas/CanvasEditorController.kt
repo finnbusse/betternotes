@@ -308,6 +308,7 @@ class CanvasEditorController internal constructor(
             history.dropPage(ps.id)
             if (selectionState.slot === ps) selectionState.reset()
             if (textEditor.editingSlot === ps) textEditor.cancel()
+            input.onPageGone(ps, failed = false)
             releasePage(ps)
         }
         slots.clear()
@@ -439,7 +440,9 @@ class CanvasEditorController internal constructor(
         if (first > last) { first = vp.centerPage(); last = first }
         val loadFrom = (first - LOAD_AHEAD).coerceAtLeast(0)
         val loadTo = (last + LOAD_AHEAD).coerceAtMost(slots.size - 1)
-        for (i in loadFrom..loadTo) {
+        // visible pages first, then outwards: the page the user looks at (and writes on) opens first
+        val centre = vp.centerPage().coerceIn(loadFrom, loadTo)
+        for (i in (loadFrom..loadTo).sortedBy { kotlin.math.abs(it - centre) + if (it in first..last) 0 else slots.size }) {
             val ps = slots[i]
             if (ps.engine == null && !ps.loading) acquirePage(ps)
         }
@@ -447,17 +450,29 @@ class CanvasEditorController internal constructor(
         for (ps in slots) {
             if (ps.engine == null) continue
             if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
-            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps) continue
+            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps)) continue
             releasePage(ps)
         }
     }
 
+    /** Input arrived on [ps] before its engine page is open: makes sure it is being opened. */
+    internal fun requestPage(ps: PageSlot) {
+        if (disposed || ps.engine != null || ps.loading || slotsById[ps.id] !== ps) return
+        acquirePage(ps)
+    }
+
+    /** Test hook: runs on the loading thread before a page is opened (to simulate slow storage). */
+    @androidx.annotation.VisibleForTesting
+    internal var beforeAcquire: ((pageId: String) -> Unit)? = null
+
     private fun acquirePage(ps: PageSlot) {
         ps.loading = true
         ps.closing = false
+        val hook = beforeAcquire
         scope.launch {
             val ep = withContext(Dispatchers.IO) {
                 try {
+                    hook?.invoke(ps.id)
                     app.pageStore.acquire(docId, ps.id)
                 } catch (e: IllegalStateException) {
                     null
@@ -466,7 +481,10 @@ class CanvasEditorController internal constructor(
                 }
             }
             ps.loading = false
-            if (ep == null) return@launch
+            if (ep == null) {
+                if (!disposed) input.onPageGone(ps, failed = true)
+                return@launch
+            }
             if (disposed || ps.closing || slotsById[ps.id] !== ps) {
                 app.pageStore.release(ep)
                 return@launch
@@ -476,6 +494,7 @@ class CanvasEditorController internal constructor(
             replay?.let { r -> engineCall { NativeEngine.replaySet(ep.handle, r.startMs, r.endMs, r.cursorMs, dirty) } }
             refreshBoxes(ps, force = true)
             invalidate()
+            input.onPageReady(ps)
         }
     }
 
