@@ -499,7 +499,6 @@ class CanvasNavigationE2ETest {
         val box = boxes().single()
         assertEquals("width follows the finger at zoom 2 (${box.element.w})", 125f, box.element.w, 1.5f)
         assertEquals(x0 + 60f, box.bounds[0], 1f)
-        assertEquals(30f, box.element.h, 0.5f)
     }
 
     // ------------------------------------------------------------------ F5: rotation

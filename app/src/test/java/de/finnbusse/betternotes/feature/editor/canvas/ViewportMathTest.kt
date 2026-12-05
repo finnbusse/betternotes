@@ -165,6 +165,21 @@ class ViewportMathTest {
     }
 
     @Test
+    fun horizontalPagingCanCentreTheFirstAndLastPage() {
+        val layout = PageLayout.build(FloatArray(4) { 595f }, FloatArray(4) { 842f }, ScrollMode.HORIZONTAL)
+        val vp = Viewport(1f).apply { setSize(1280, 800); setLayout(layout) }
+        val target = FloatArray(3)
+        for (i in listOf(0, 3)) {
+            vp.pageTarget(i, target)
+            vp.place(target[0], target[1], target[2], vp.focusX, vp.focusY)
+            assertFalse("page $i centred is in range", vp.isOutOfBounds())
+            vp.clampNow()
+            assertEquals(layout.centerX(i), vp.docX(vp.focusX), 0.5f)
+            assertEquals(i, vp.centerPage())
+        }
+    }
+
+    @Test
     fun infiniteLayoutHasNoBounds() {
         val vp = Viewport(2f).apply { setSize(800, 600); setLayout(PageLayout.infinite()) }
         vp.place(vp.baseScale, 0f, 0f, 400f, 300f)
