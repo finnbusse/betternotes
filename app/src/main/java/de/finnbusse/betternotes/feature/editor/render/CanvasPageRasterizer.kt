@@ -127,8 +127,7 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
                 val drawn = NativeEngine.renderTile(ep.handle, layer, x, y, scale, tile, tile, buffer, 0)
                 if (drawn != 0) {
                     val bmp = (if (reuse) bitmap else null) ?: Bitmap.createBitmap(tile, tile, Bitmap.Config.ARGB_8888).also { if (reuse) bitmap = it }
-                    buffer.rewind()
-                    bmp.copyPixelsFromBuffer(buffer)
+                    EnginePixels.copy(buffer, bmp)
                     dst.set(x, y, x + sizePt, y + sizePt)
                     canvas.save()
                     canvas.clipRect(x, y, min(x + sizePt, area.right), min(y + sizePt, area.bottom))

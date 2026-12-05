@@ -1,0 +1,291 @@
+package de.finnbusse.betternotes.feature.editor.canvas
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.ToolState
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.fail
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import java.time.Duration
+
+/** A sample of a synthetic pointer in page coordinates (pt). */
+data class Pt(val x: Float, val y: Float, val pressure: Float = 0.6f)
+
+/** Points about [step] pt apart along the polyline through [corners]. */
+fun trace(vararg corners: Float, step: Float = 3f): List<Pt> {
+    val out = mutableListOf(Pt(corners[0], corners[1]))
+    for (i in 0 until corners.size / 2 - 1) {
+        val x0 = corners[i * 2]; val y0 = corners[i * 2 + 1]; val x1 = corners[i * 2 + 2]; val y1 = corners[i * 2 + 3]
+        val n = maxOf(1, (Math.hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()) / step).toInt())
+        for (s in 1..n) out += Pt(x0 + (x1 - x0) * s / n, y0 + (y1 - y0) * s / n)
+    }
+    return out
+}
+
+/** Waits (idling the main looper) until [condition] holds. */
+fun waitUntil(timeoutMs: Long = 10_000, message: String = "condition", condition: () -> Boolean) {
+    val end = System.currentTimeMillis() + timeoutMs
+    while (!condition()) {
+        shadowOf(Looper.getMainLooper()).idle()
+        if (condition()) return
+        if (System.currentTimeMillis() > end) fail("timed out waiting for $message")
+        Thread.sleep(5)
+    }
+}
+
+/**
+ * Robolectric's native graphics resolve their JNI constants (NIO classes) lazily on first use and
+ * abort the JVM when that first use happens on a worker thread. Call on the main thread before
+ * tile workers or background rasterisation touch bitmaps.
+ */
+fun warmUpNativeGraphics() {
+    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+        copyPixelsFromBuffer(java.nio.ByteBuffer.allocateDirect(4))
+        copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
+        recycle()
+    }
+}
+
+/** Sets settings/tools and waits until the hot flows show them. */
+fun configure(app: AppContainer, settings: (AppSettings) -> AppSettings = { it }, tools: (ToolState) -> ToolState = { it }) {
+    runBlocking {
+        app.settings.update(settings)
+        app.settings.updateToolState(tools)
+    }
+    val wantS = settings(app.settings.settings.value)
+    val wantT = tools(app.settings.toolState.value)
+    waitUntil(message = "settings") { app.settings.settings.value == wantS && app.settings.toolState.value == wantT }
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+}
+
+/** Neutral defaults for every test (settings may leak between tests through the DataStore singleton). */
+fun resetSettings(app: AppContainer, stylusSeen: Boolean = true) =
+    configure(app, { AppSettings(stylusSeen = stylusSeen, dynamicColor = false, hapticFeedback = false, motionPrediction = false) }, { ToolState() })
+
+fun newNotebook(app: AppContainer, paper: Int = 0xFFFFFFFF.toInt(), template: PaperTemplate = PaperTemplate.BLANK): DocumentEntity = runBlocking {
+    app.library.createDocument(DocumentType.NOTEBOOK, "Test", spec = PageSpec(595f, 842f, template, paper))
+}
+
+/**
+ * Hosts the real [CanvasHostView] + [CanvasEditorController] of a document in an activity and
+ * drives it with synthetic MotionEvents. Coordinates of the helpers are page pt of the page at
+ * [pageIndex]; they are converted to view px through the live viewport.
+ */
+internal class CanvasHarness(val app: AppContainer, val docId: String, activity: ComponentActivity? = null) {
+    val activity: ComponentActivity = activity ?: Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    val controller = CanvasEditorController(app, docId, null)
+    val view = CanvasHostView(this.activity, controller)
+    private var clock = SystemClock.uptimeMillis()
+
+    init {
+        warmUpNativeGraphics()
+        this.activity.setContentView(view)
+        waitUntil(message = "page loaded") { view.width > 0 && controller.slots.isNotEmpty() && controller.slots[0].engine != null }
+    }
+
+    fun slot(index: Int = 0): PageSlot = controller.slots[index]
+    val handle: Long get() = slot().engine!!.handle
+
+    fun count(kinds: Int = NativeEngine.KIND_ALL, index: Int = 0): Int = NativeEngine.pageElementCount(slot(index).engine!!.handle, kinds)
+
+    fun sx(px: Float, index: Int = 0) = controller.toScreenX(slot(index), px)
+    fun sy(py: Float, index: Int = 0) = controller.toScreenY(slot(index), py)
+
+    fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** Advances the fake clock (runs delayed callbacks such as long-press ticks). */
+    fun advance(ms: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+        clock = maxOf(clock, SystemClock.uptimeMillis())
+    }
+
+    private fun toolType(kind: PointerKind) = when (kind) {
+        PointerKind.STYLUS -> MotionEvent.TOOL_TYPE_STYLUS
+        PointerKind.ERASER -> MotionEvent.TOOL_TYPE_ERASER
+        PointerKind.MOUSE -> MotionEvent.TOOL_TYPE_MOUSE
+        else -> MotionEvent.TOOL_TYPE_FINGER
+    }
+
+    private fun coords(x: Float, y: Float, pressure: Float, major: Float) = MotionEvent.PointerCoords().apply {
+        this.x = x; this.y = y; this.pressure = pressure; size = 0.05f; touchMajor = major; touchMinor = major
+    }
+
+    private fun obtain(downTime: Long, time: Long, action: Int, ids: IntArray, kinds: Array<PointerKind>, xs: FloatArray, ys: FloatArray, p: Float, major: Float, buttons: Int = 0): MotionEvent {
+        val props = Array(ids.size) { i -> MotionEvent.PointerProperties().apply { id = ids[i]; toolType = toolType(kinds[i]) } }
+        val cs = Array(ids.size) { i -> coords(xs[i], ys[i], p, major) }
+        val stylus = kinds.any { it == PointerKind.STYLUS || it == PointerKind.ERASER }
+        val source = if (stylus) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
+        return MotionEvent.obtain(downTime, time, action, ids.size, props, cs, 0, buttons, 1f, 1f, 0, 0, source, 0)
+    }
+
+    fun dispatch(e: MotionEvent) {
+        view.dispatchTouchEvent(e)
+        e.recycle()
+    }
+
+    /**
+     * A single-pointer gesture through page points [pts]: down, moves in batches of [batch]
+     * samples (all but the last as historical samples), up. [during] runs before the up.
+     */
+    fun stroke(
+        pts: List<Pt>,
+        kind: PointerKind = PointerKind.STYLUS,
+        batch: Int = 4,
+        stepMs: Long = 8,
+        index: Int = 0,
+        major: Float = 4f,
+        button: Boolean = false,
+        screen: Boolean = false,
+        holdMs: Long = 0,
+        gapMs: Long = 1000,
+        during: (() -> Unit)? = null,
+    ) {
+        fun sx(x: Float, i: Int) = if (screen) x else this.sx(x, i)
+        fun sy(y: Float, i: Int) = if (screen) y else this.sy(y, i)
+        val down = clock + 1
+        var t = down
+        val buttons = if (button) MotionEvent.BUTTON_STYLUS_PRIMARY else 0
+        val ids = intArrayOf(0)
+        val kinds = arrayOf(kind)
+        val first = pts.first()
+        dispatch(obtain(down, t, MotionEvent.ACTION_DOWN, ids, kinds, floatArrayOf(sx(first.x, index)), floatArrayOf(sy(first.y, index)), first.pressure, major, buttons))
+        var i = 1
+        while (i < pts.size) {
+            val chunk = pts.subList(i, minOf(pts.size, i + batch))
+            t += stepMs
+            val e = obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, floatArrayOf(sx(chunk[0].x, index)), floatArrayOf(sy(chunk[0].y, index)), chunk[0].pressure, major, buttons)
+            for (k in 1 until chunk.size) {
+                t += stepMs
+                val c = arrayOf(coords(sx(chunk[k].x, index), sy(chunk[k].y, index), chunk[k].pressure, major))
+                e.addBatch(t, c, 0)
+            }
+            dispatch(e)
+            i += batch
+        }
+        val last = pts.last()
+        if (holdMs > 0) {
+            // keep the pen still: one more sample at the same place after the hold time
+            t += holdMs
+            dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, floatArrayOf(sx(last.x, index)), floatArrayOf(sy(last.y, index)), last.pressure, major, buttons))
+        }
+        during?.invoke()
+        t += stepMs
+        dispatch(obtain(down, t, MotionEvent.ACTION_UP, ids, kinds, floatArrayOf(sx(last.x, index)), floatArrayOf(sy(last.y, index)), 0f, major, buttons))
+        clock = t + gapMs
+        idle()
+    }
+
+    /** A short tap of one pointer at page point. */
+    fun tap(x: Float, y: Float, kind: PointerKind = PointerKind.FINGER) {
+        val down = clock + 1
+        dispatch(obtain(down, down, MotionEvent.ACTION_DOWN, intArrayOf(0), arrayOf(kind), floatArrayOf(sx(x)), floatArrayOf(sy(y)), 0.5f, 4f))
+        dispatch(obtain(down, down + 40, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(kind), floatArrayOf(sx(x)), floatArrayOf(sy(y)), 0f, 4f))
+        clock = down + 1000
+        idle()
+    }
+
+    /** Two (or three) fingers down and up quickly at screen px points. */
+    fun multiTap(points: List<Pair<Float, Float>>) {
+        val down = clock + 1
+        var t = down
+        val n = points.size
+        for (k in 0 until n) {
+            val ids = IntArray(k + 1) { it }
+            val kinds = Array(k + 1) { PointerKind.FINGER }
+            val action = if (k == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN or (k shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            dispatch(obtain(down, t, action, ids, kinds, FloatArray(k + 1) { points[it].first }, FloatArray(k + 1) { points[it].second }, 0.5f, 4f))
+            t += 10
+        }
+        for (k in n - 1 downTo 0) {
+            val ids = IntArray(k + 1) { it }
+            val kinds = Array(k + 1) { PointerKind.FINGER }
+            val action = if (k == 0) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP or (k shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            dispatch(obtain(down, t, action, ids, kinds, FloatArray(k + 1) { points[it].first }, FloatArray(k + 1) { points[it].second }, 0f, 4f))
+            t += 10
+        }
+        clock = t + 1000
+        idle()
+    }
+
+    /** Presses a finger at page point and keeps it still until the long press fires, then lifts it. */
+    fun longPress(x: Float, y: Float) {
+        advance(1000)
+        val down = SystemClock.uptimeMillis()
+        dispatch(obtain(down, down, MotionEvent.ACTION_DOWN, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(sx(x)), floatArrayOf(sy(y)), 0.5f, 4f))
+        advance(900)
+        val up = SystemClock.uptimeMillis()
+        dispatch(obtain(down, up, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(sx(x)), floatArrayOf(sy(y)), 0f, 4f))
+        clock = up + 1000
+        idle()
+    }
+
+    /** Renders the pages layer as the screen shows it once every visible tile is rendered. */
+    fun renderPages(): Bitmap {
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        repeat(50) {
+            controller.renderer.drawPages(canvas)
+            if (controller.tiles.isIdle) {
+                // a second pass with no new requests means the frame is complete
+                idle()
+                controller.renderer.drawPages(canvas)
+                if (controller.tiles.isIdle) return bmp
+            }
+            waitUntil(message = "tiles") { controller.tiles.isIdle }
+        }
+        return bmp
+    }
+
+    /** Renders pages and overlay (wet ink, selection) like the screen. */
+    fun renderScreen(): Bitmap {
+        val bmp = renderPages()
+        controller.renderer.drawOverlay(Canvas(bmp))
+        return bmp
+    }
+
+    fun renderOverlay(): Bitmap {
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        controller.renderer.drawOverlay(Canvas(bmp))
+        return bmp
+    }
+
+    /** Number of pixels in the page rect (pt) of [bmp] matching [predicate]. */
+    fun countPixels(bmp: Bitmap, l: Float, t: Float, r: Float, b: Float, index: Int = 0, predicate: (Int) -> Boolean): Int {
+        val x0 = sx(l, index).toInt().coerceIn(0, bmp.width - 1)
+        val x1 = sx(r, index).toInt().coerceIn(0, bmp.width - 1)
+        val y0 = sy(t, index).toInt().coerceIn(0, bmp.height - 1)
+        val y1 = sy(b, index).toInt().coerceIn(0, bmp.height - 1)
+        var n = 0
+        for (y in y0..y1) for (x in x0..x1) if (predicate(bmp.getPixel(x, y))) n++
+        return n
+    }
+
+    fun close() {
+        activity.setContentView(android.view.View(activity))
+        controller.dispose()
+        idle()
+    }
+}
+
+fun isDark(c: Int) = Color.alpha(c) > 200 && Color.red(c) < 110 && Color.green(c) < 110 && Color.blue(c) < 110
+fun isVisible(c: Int) = Color.alpha(c) > 40
+
+/** Writes [bmp] to `app/build/outputs/e2e/<name>.png` (for looking at failures). */
+fun saveForInspection(bmp: Bitmap, name: String) {
+    val dir = java.io.File("build/outputs/e2e").apply { mkdirs() }
+    java.io.File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+}

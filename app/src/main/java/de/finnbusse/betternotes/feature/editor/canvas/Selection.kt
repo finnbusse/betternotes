@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.ui.geometry.Rect
+import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
@@ -39,8 +40,26 @@ internal class SelectionState(private val c: CanvasEditorController) {
     var singleTextId = 0L
         private set
 
+    /** Common colour of the selected strokes (null = none or mixed) and their mean width (pt). */
+    private var strokeColor: Int? = null
+    private var strokeWidth = 0f
+
     /** Transform of the drag in progress (page pt). */
     val live = Affine.identity()
+
+    /**
+     * The selection frame: the rect [frame] in frame space, placed on the page by [frameM]. It
+     * starts as the axis-aligned [bounds]; committed moves and rotations update [frameM] and
+     * committed scales update [frame], so a rotated selection keeps its rotated frame and handles.
+     */
+    val frame = FloatArray(4)
+    val frameM = Affine.identity()
+    private val frameInv = FloatArray(6)
+    private val scaleLocal = Affine.identity()
+    private val frameLive = FloatArray(6)
+    private var keepFrame = false
+    private var startCx = 0f
+    private var startCy = 0f
 
     /** Transforms committed since [sprite] was rendered (so the old sprite stays in place until the new one is ready). */
     private val spriteXform = Affine.identity()
@@ -86,8 +105,26 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     // ------------------------------------------------------------------ engine state
 
+    /** Element ids of the selection as last read from the engine. */
+    private var ids = LongArray(0)
+
+    /**
+     * Another controller changed [ps] (same document in another window): keeps the selection when
+     * the engine still holds exactly it (re-reading its bounds), forgets it otherwise.
+     */
+    fun verify(ps: PageSlot) {
+        val ep = ps.engine ?: return reset()
+        val now = c.engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)
+        if (now.sortedArray().contentEquals(ids.sortedArray()) && now.isNotEmpty()) {
+            keepFrame = true
+            refresh(ps, announce = false)
+        } else {
+            reset()
+        }
+    }
+
     /** Re-reads the engine selection of [ps] (after select*, paste, duplicate, commits). */
-    fun refresh(ps: PageSlot) {
+    fun refresh(ps: PageSlot, announce: Boolean = true) {
         val ep = ps.engine ?: return reset()
         val k = c.engineCall { NativeEngine.selectionBounds(ep.handle, bounds) } ?: 0
         if (k == 0) {
@@ -98,7 +135,18 @@ internal class SelectionState(private val c: CanvasEditorController) {
         slot = ps
         kinds = k
         val ids = c.engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)
+        val sameElements = keepFrame && slot === ps && ids.sortedArray().contentEquals(this.ids.sortedArray())
+        keepFrame = false
+        if (!sameElements || Affine.isIdentity(frameM)) {
+            bounds.copyInto(frame)
+            Affine.identity(frameM)
+        }
+        this.ids = ids
         count = ids.size
+        val style = FloatArray(1)
+        val argb = c.engineCall { NativeEngine.selectionStrokeStyle(ep.handle, style) } ?: 0
+        strokeColor = argb.takeIf { it != 0 }
+        strokeWidth = style[0]
         c.setSelectionFlag(ps, true)
         c.refreshBoxes(ps, force = true)
         singleImageId = 0L
@@ -113,6 +161,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         requestSprite()
         publish()
         c.invalidate()
+        if (announce) SharedPages.publish(SharedPages.Change(ps.id, null, c))
     }
 
     /** Clears the engine selection and the local state. */
@@ -126,6 +175,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         reset()
         c.refreshBoxes(ps, force = true)
+        SharedPages.publish(SharedPages.Change(ps.id, null, c))
     }
 
     /** Forgets the selection without touching the engine (it was already cleared there). */
@@ -138,6 +188,11 @@ internal class SelectionState(private val c: CanvasEditorController) {
             c.refreshBoxes(ps, force = true)
         }
         slot = null
+        ids = LongArray(0)
+        Affine.identity(frameM)
+        keepFrame = false
+        strokeColor = null
+        strokeWidth = 0f
         kinds = 0
         count = 0
         singleImageId = 0L
@@ -183,7 +238,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 0
             }
             val bmp = if (drawn != 0) {
-                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { buf.rewind(); it.copyPixelsFromBuffer(buf) }
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { EnginePixels.copy(buf, it) }
             } else {
                 null
             }
@@ -209,7 +264,8 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     fun publish() {
         val ps = slot ?: return c.publishSelection(null)
-        Affine.mapBounds(live, bounds[0], bounds[1], displayRight(), bounds[3], d)
+        Affine.concat(live, frameM, frameLive)
+        Affine.mapBounds(frameLive, displayLeft(), frame[1], displayRight(), frame[3], d)
         val l = c.toScreenX(ps, d[0])
         val t = c.toScreenY(ps, d[1])
         val r = c.toScreenX(ps, d[2])
@@ -223,13 +279,15 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 transforming = transforming,
                 singleImageId = singleImageId,
                 singleTextId = singleTextId,
+                strokeColor = strokeColor,
+                strokeWidth = strokeWidth,
             ),
         )
     }
 
     /** Right edge shown while a text box width is dragged. */
-    private fun displayRight(): Float = if (transforming && textWidth > 0f && handle == SelectionGeometry.RIGHT) bounds[0] + textWidth else bounds[2]
-    private fun displayLeft(): Float = if (transforming && textWidth > 0f && handle == SelectionGeometry.LEFT) bounds[2] - textWidth else bounds[0]
+    private fun displayRight(): Float = if (transforming && textWidth > 0f && handle == SelectionGeometry.RIGHT) frame[0] + textWidth else frame[2]
+    private fun displayLeft(): Float = if (transforming && textWidth > 0f && handle == SelectionGeometry.LEFT) frame[2] - textWidth else frame[0]
 
     // ------------------------------------------------------------------ interaction
 
@@ -240,13 +298,20 @@ internal class SelectionState(private val c: CanvasEditorController) {
     fun hit(sx: Float, sy: Float): Int {
         val ps = slot ?: return SelectionGeometry.NONE
         if (cropping) return hitCrop(ps, sx, sy)
-        val l = c.toScreenX(ps, bounds[0])
-        val t = c.toScreenY(ps, bounds[1])
-        val r = c.toScreenX(ps, bounds[2])
-        val b = c.toScreenY(ps, bounds[3])
+        // hit-test in the (possibly rotated) frame space, scaled to screen px
+        if (!Affine.invert(frameM, frameInv)) return SelectionGeometry.NONE
+        val k = c.viewport.scale * Affine.meanScale(frameM)
+        val px = c.toPageX(ps, sx)
+        val py = c.toPageY(ps, sy)
+        val x = Affine.mapX(frameInv, px, py) * k
+        val y = Affine.mapY(frameInv, px, py) * k
+        val l = frame[0] * k
+        val t = frame[1] * k
+        val r = frame[2] * k
+        val b = frame[3] * k
         val big = r - l > handleRadius * 3 && b - t > handleRadius * 3
         val textBox = singleTextId != 0L
-        val h = SelectionGeometry.hit(sx, sy, l, t, r, b, handleRadius, rotateOffset, big || textBox, true, 10f * c.density)
+        val h = SelectionGeometry.hit(x, y, l, t, r, b, handleRadius, rotateOffset, big || textBox, true, 10f * c.density)
         if (textBox && (h == SelectionGeometry.TOP || h == SelectionGeometry.BOTTOM)) return SelectionGeometry.BODY
         return h
     }
@@ -257,7 +322,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
         transforming = true
         startX = c.toPageX(ps, sx)
         startY = c.toPageY(ps, sy)
-        bounds.copyInto(startBounds)
+        frame.copyInto(startBounds)
+        startCx = Affine.mapX(frameM, (frame[0] + frame[2]) / 2f, (frame[1] + frame[3]) / 2f)
+        startCy = Affine.mapY(frameM, (frame[0] + frame[2]) / 2f, (frame[1] + frame[3]) / 2f)
         textWidth = 0f
         Affine.identity(live)
         if (cropping) {
@@ -265,7 +332,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
             return
         }
         if (h == SelectionGeometry.ROTATE) {
-            startAngle = SelectionGeometry.angleOf((bounds[0] + bounds[2]) / 2f, (bounds[1] + bounds[3]) / 2f, startX, startY)
+            startAngle = SelectionGeometry.angleOf(startCx, startCy, startX, startY)
             lastSnapped = true
         }
         c.setDrawing(true)
@@ -285,17 +352,27 @@ internal class SelectionState(private val c: CanvasEditorController) {
         when {
             handle == SelectionGeometry.BODY -> Affine.translate(px - startX, py - startY, live)
             handle == SelectionGeometry.ROTATE -> {
-                val angle = SelectionGeometry.rotationAngle(
-                    (startBounds[0] + startBounds[2]) / 2f, (startBounds[1] + startBounds[3]) / 2f, startAngle, px, py, SNAP_DEG, snapped,
-                )
-                Affine.rotate(angle, (startBounds[0] + startBounds[2]) / 2f, (startBounds[1] + startBounds[3]) / 2f, live)
+                val angle = SelectionGeometry.rotationAngle(startCx, startCy, startAngle, px, py, SNAP_DEG, snapped)
+                Affine.rotate(angle, startCx, startCy, live)
                 if (snapped[0] && !lastSnapped) c.haptic()
                 lastSnapped = snapped[0]
             }
             singleTextId != 0L && (handle == SelectionGeometry.LEFT || handle == SelectionGeometry.RIGHT) -> {
-                textWidth = if (handle == SelectionGeometry.RIGHT) max(MIN_TEXT_WIDTH, px - startBounds[0]) else max(MIN_TEXT_WIDTH, startBounds[2] - px)
+                // the width is measured in frame space: after a committed move or rotation the
+                // frame keeps its old page rect and frameM carries the offset
+                Affine.invert(frameM, frameInv)
+                val lx = Affine.mapX(frameInv, px, py)
+                textWidth = if (handle == SelectionGeometry.RIGHT) max(MIN_TEXT_WIDTH, lx - startBounds[0]) else max(MIN_TEXT_WIDTH, startBounds[2] - lx)
             }
-            else -> SelectionGeometry.scaleMatrix(handle, startBounds, px, py, MIN_SIZE, live)
+            else -> {
+                // scale along the frame's own axes: live = frameM ∘ scale ∘ frameM⁻¹
+                Affine.invert(frameM, frameInv)
+                val lx = Affine.mapX(frameInv, px, py)
+                val ly = Affine.mapY(frameInv, px, py)
+                SelectionGeometry.scaleMatrix(handle, startBounds, lx, ly, MIN_SIZE / Affine.meanScale(frameM).coerceAtLeast(1e-3f), scaleLocal)
+                Affine.concat(frameM, scaleLocal, live)
+                Affine.concat(live, frameInv, live)
+            }
         }
         publish()
         c.host?.invalidateOverlay()
@@ -327,6 +404,12 @@ internal class SelectionState(private val c: CanvasEditorController) {
             if (ok) {
                 Affine.concat(committed, spriteXform, spriteXform)
                 Affine.identity(live)
+                if (handle == SelectionGeometry.BODY || handle == SelectionGeometry.ROTATE) {
+                    Affine.concat(committed, frameM, frameM)
+                } else {
+                    Affine.mapBounds(scaleLocal, frame[0], frame[1], frame[2], frame[3], frame)
+                }
+                keepFrame = true
                 c.applied(ps, d, 1)
                 // re-read bounds; keep the moved sprite until the new one is rendered
                 val keepXform = spriteXform.copyOf()
@@ -499,7 +582,8 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val dp = c.density
         val l = displayLeft()
         val r = displayRight()
-        Affine.mapCorners(live, l, bounds[1], r, bounds[3], tmp)
+        Affine.concat(live, frameM, frameLive)
+        Affine.mapCorners(frameLive, l, frame[1], r, frame[3], tmp)
         for (i in 0 until 4) {
             tmp[2 * i] = c.toScreenX(ps, tmp[2 * i])
             tmp[2 * i + 1] = c.toScreenY(ps, tmp[2 * i + 1])

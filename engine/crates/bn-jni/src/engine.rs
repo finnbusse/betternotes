@@ -285,6 +285,15 @@ native!(fn selectionBounds(env, handle: jlong, out: JFloatArray<'l>) -> jint = 0
     Ok(mask as jint)
 });
 
+native!(fn selectionStrokeStyle(env, handle: jlong, out: JFloatArray<'l>) -> jint = 0; {
+    let (argb, width) = match page(handle)?.selection_stroke_style() {
+        Some((color, width)) => (color.unwrap_or(0), width),
+        None => (0, 0.0),
+    };
+    write_floats(env, &out, &[width], "out")?;
+    Ok(argb as jint)
+});
+
 native!(fn selectionTransform(env, handle: jlong, matrix: JFloatArray<'l>, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
     let matrix = read_matrix(env, &matrix)?;
     write_dirty(env, &out_dirty, Rect::EMPTY)?;

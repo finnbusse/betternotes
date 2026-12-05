@@ -57,6 +57,29 @@ class RenderLogicTest {
     }
 
     @Test
+    fun highlighterKeepsTextUnderItLegibleOnEveryPaper() {
+        val yellow = 0xFFFFE14D.toInt()
+        fun diff(a: Int, b: Int) = Math.abs(Color.red(a) - Color.red(b)) + Math.abs(Color.green(a) - Color.green(b)) + Math.abs(Color.blue(a) - Color.blue(b))
+        for (paper in PaperColors.all) {
+            for (text in listOf(0xFF1F1F1F.toInt(), Color.WHITE)) {
+                if (diff(paper, text) < 120) continue
+                // pixel 0 is paper, pixel 1 is a text pixel; the opaque highlighter tile covers both
+                val page = Bitmap.createBitmap(2, 1, Bitmap.Config.ARGB_8888)
+                page.setPixel(0, 0, paper)
+                page.setPixel(1, 0, text)
+                val tile = Bitmap.createBitmap(2, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(yellow) }
+                val paint = android.graphics.Paint().also { InkGeometry.highlighterBlend(it, paper) }
+                Canvas(page).drawBitmap(tile, 0f, 0f, paint)
+                val after = diff(page.getPixel(0, 0), page.getPixel(1, 0))
+                assertTrue(
+                    "paper ${Integer.toHexString(paper)} text ${Integer.toHexString(text)}: contrast ${diff(paper, text)} -> $after",
+                    after >= diff(paper, text) / 2,
+                )
+            }
+        }
+    }
+
+    @Test
     fun adjacentEqualStylesMerge() {
         val sb = SpannableStringBuilder("abcdef")
         SpanEdits.set(sb, 0, 3, SpanEdits.Prop.BOLD, true)

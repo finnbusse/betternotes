@@ -34,6 +34,10 @@ data class SelectionInfo(
     /** Element id when exactly one image / one text box is selected, else 0. */
     val singleImageId: Long = 0,
     val singleTextId: Long = 0,
+    /** Common colour (ARGB) of the selected strokes; null when no stroke is selected or their colours differ. */
+    val strokeColor: Int? = null,
+    /** Mean nominal width (pt) of the selected strokes; 0 when no stroke is selected. */
+    val strokeWidth: Float = 0f,
 )
 
 /** Formatting at the cursor/selection of the text box being edited. */
@@ -55,6 +59,8 @@ data class TextEditInfo(
     val list: Int = 0,
     /** Sticky note fill, 0 = none. */
     val background: Int = 0,
+    /** Text highlight (ARGB) at the cursor/selection; null = none or mixed. */
+    val highlight: Int? = null,
 )
 
 /** A formatting command for the text box being edited (applies to the selection or the typing style). */
@@ -231,7 +237,10 @@ open class EditorController {
     // ------------------------------------------------------------------ insert
 
     /** Imports the image into the document's assets and places it in the viewport centre, selected. */
-    open fun insertImage(uri: Uri) = Unit
+    open fun insertImage(uri: Uri) = insertImage(uri, null)
+
+    /** Like [insertImage], centred on [position] (px, canvas relative; e.g. where a long press opened the context menu) when given. */
+    open fun insertImage(uri: Uri, position: Offset?) = Unit
 
     /** Places a built-in sticker (`"sticker:<id>"`) or a user sticker file (absolute path) in the viewport centre. */
     open fun insertSticker(assetOrPath: String) = Unit
