@@ -215,6 +215,13 @@ object NativeEngine {
     /** Writes the tight bounds of the selection and returns the bit mask of selected kinds (0 = no selection). */
     @JvmStatic external fun selectionBounds(page: Long, out: FloatArray): Int
 
+    /**
+     * Style of the selected strokes (pens, shapes and highlighters): writes their mean nominal
+     * width (pt) to `out[0]` (0 without selected strokes) and returns their common ARGB colour,
+     * or 0 when no stroke is selected or the selected strokes differ in colour.
+     */
+    @JvmStatic external fun selectionStrokeStyle(page: Long, out: FloatArray): Int
+
     /** Applies an affine transform to the selected elements (stroke widths scale with the mean scale). */
     @JvmStatic external fun selectionTransform(page: Long, matrix: FloatArray, outDirty: FloatArray): Boolean
 

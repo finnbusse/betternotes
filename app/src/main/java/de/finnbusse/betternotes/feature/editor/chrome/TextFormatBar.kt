@@ -273,7 +273,7 @@ internal fun TextMenu(
         )
         TextMenuKind.HIGHLIGHT -> SwatchMenu(
             colors = highlights,
-            selected = null,
+            selected = info.highlight,
             onPick = {
                 haptics.tick()
                 onFormat(TextFormat.Highlight(it))

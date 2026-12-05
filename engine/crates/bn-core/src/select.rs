@@ -266,6 +266,25 @@ impl Page {
         Ok(self.mutate(|state| state.edit_selected(|e| Some(transformed(e, matrix, e.id(), None)))))
     }
 
+    /// Style of the selected strokes: `(common colour, mean nominal width)`. The colour is `None`
+    /// when the selected strokes differ in colour; the result is `None` when no stroke is selected.
+    pub fn selection_stroke_style(&self) -> Option<(Option<u32>, f32)> {
+        let view = self.view();
+        let mut color: Option<Option<u32>> = None;
+        let mut sum = 0.0f32;
+        let mut n = 0u32;
+        for stroke in view.elements.iter().filter(|e| view.is_selected(e.id())).filter_map(|e| e.as_stroke()) {
+            color = Some(match color {
+                None => Some(stroke.argb),
+                Some(Some(c)) if c == stroke.argb => Some(c),
+                _ => None,
+            });
+            sum += stroke.width;
+            n += 1;
+        }
+        color.map(|c| (c, sum / n as f32))
+    }
+
     /// Recolours the selected strokes.
     pub fn selection_set_color(&self, argb: u32) -> Rect {
         self.mutate(|state| {
@@ -456,7 +475,9 @@ mod tests {
         assert!(page.selection_transform(&Affine { a: 0.0, b: 0.0, c: 0.0, d: 0.0, tx: 0.0, ty: 0.0 }).expect("singular").is_empty());
         assert!(page.selection_transform(&Affine { a: f32::NAN, ..Affine::IDENTITY }).is_err());
 
+        assert_eq!(page.selection_stroke_style().map(|(c, _)| c.is_some()), Some(true));
         assert!(!page.selection_set_color(0xFF00_FF00).is_empty());
+        assert_eq!(page.selection_stroke_style().and_then(|(c, _)| c), Some(0xFF00_FF00));
         assert!(page.selection_set_color(0xFF00_FF00).is_empty(), "same colour is not a change");
         assert!(!page.selection_scale_width(0.5).expect("scale").is_empty());
         assert!(page.selection_scale_width(0.0).is_err());

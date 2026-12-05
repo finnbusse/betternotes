@@ -339,9 +339,14 @@ internal fun EditorScaffold(
         }
     }
 
+    // Where the context menu was opened when "Image" was chosen there; null = viewport centre.
+    var imagePosition by remember { mutableStateOf<Offset?>(null) }
     val launchers = rememberInsertLaunchers(
         docId = docId,
-        onImage = controller::insertImage,
+        onImage = { uri ->
+            controller.insertImage(uri, imagePosition)
+            imagePosition = null
+        },
         pdfPosition = { pageIndex + 1 },
         onPdfInserted = { first, _ ->
             scope.launch {
@@ -675,10 +680,12 @@ internal fun EditorScaffold(
                             actions = InsertActions(
                                 onPhoto = {
                                     chrome.popover = null
+                                    imagePosition = null
                                     launchers.pickPhoto()
                                 },
                                 onCamera = {
                                     chrome.popover = null
+                                    imagePosition = null
                                     launchers.takePhoto()
                                 },
                                 onSticker = {
@@ -724,6 +731,7 @@ internal fun EditorScaffold(
                             },
                             onImage = {
                                 chrome.popover = null
+                                imagePosition = shown.canvasPosition
                                 launchers.pickPhoto()
                             },
                         )

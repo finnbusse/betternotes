@@ -331,6 +331,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 align = align,
                 list = list,
                 background = base.background,
+                highlight = style.highlight,
             ),
         )
     }

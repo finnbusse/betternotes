@@ -177,7 +177,7 @@ internal fun SelectionBar(
                         palette.forEach { color ->
                             ColorSwatch(
                                 color = color,
-                                selected = false,
+                                selected = color == info.strokeColor,
                                 onClick = {
                                     haptics.tick()
                                     actions.onRecolor(color)
@@ -197,7 +197,11 @@ internal fun SelectionBar(
                             },
                         )
                         Text(
-                            stringResource(R.string.editor_selection_width),
+                            if (info.strokeWidth > 0f) {
+                                stringResource(R.string.editor_width_label, formatWidth(info.strokeWidth))
+                            } else {
+                                stringResource(R.string.editor_selection_width)
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 8.dp),
                         )

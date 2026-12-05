@@ -56,6 +56,17 @@ class BoxItem(val element: BoxElement) {
     internal var cachedBucket = 0
 
     companion object {
+        /**
+         * Parses `NativeEngine.elementsJson`, reusing items of [old] whose element is unchanged
+         * (they keep their cached text layout).
+         */
+        fun update(old: List<BoxItem>, json: String): List<BoxItem> {
+            val elements = runCatching { ElementJson.decodeFromString<List<BoxElement>>(json) }.getOrDefault(emptyList())
+            if (old.isEmpty()) return elements.map(::BoxItem)
+            val byId = old.associateBy { it.id }
+            return elements.map { e -> byId[e.id]?.takeIf { it.element == e } ?: BoxItem(e) }
+        }
+
         /** Parses `NativeEngine.elementsJson`. */
         fun parse(json: String): List<BoxItem> =
             runCatching { ElementJson.decodeFromString<List<BoxElement>>(json) }.getOrDefault(emptyList()).map(::BoxItem)

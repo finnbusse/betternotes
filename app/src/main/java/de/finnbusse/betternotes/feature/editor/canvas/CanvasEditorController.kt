@@ -26,6 +26,7 @@ import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.ReplayRange
 import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.BoxPainter
 import de.finnbusse.betternotes.feature.editor.render.ImageCache
 import de.finnbusse.betternotes.feature.editor.render.RichText
@@ -202,10 +203,16 @@ class CanvasEditorController internal constructor(
         if (!force && rev == ps.boxesRevision) return
         ps.boxesRevision = rev
         val count = engineCall { NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0
-        ps.boxes = if (count == 0) emptyList() else {
-            engineCall { NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) }
-                ?.let { de.finnbusse.betternotes.feature.editor.render.BoxItem.parse(it) } ?: emptyList()
+        if (count == 0) {
+            ps.boxes = emptyList()
+            ps.boxesJson = null
+            return
         }
+        val json = engineCall { NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: return
+        // Most mutations (ink) leave the boxes alone: skip parsing, keep laid-out items.
+        if (json == ps.boxesJson) return
+        ps.boxesJson = json
+        ps.boxes = BoxItem.update(ps.boxes, json)
     }
 
     internal fun setSelectionFlag(ps: PageSlot, selected: Boolean) {
@@ -475,6 +482,7 @@ class CanvasEditorController internal constructor(
         ps.engine = null
         ps.boxes = emptyList()
         ps.boxesRevision = Long.MIN_VALUE
+        ps.boxesJson = null
         ps.pdfPreview = null
         handleBySlot.remove(ps.slot)
         flagsBySlot.remove(ps.slot)
@@ -767,10 +775,15 @@ class CanvasEditorController internal constructor(
         var steps = 0
         if (engineCall { NativeEngine.selectionSetColor(ep.handle, argb, dirty) } == true) steps++
         val d = FloatArray(4).also { dirty.copyInto(it) }
+        // Recolouring only text boxes recolours their text completely; in a mixed selection the
+        // boxes take the colour as their base colour and keep colours set on single characters.
+        val textOnly = selectionState.kinds == NativeEngine.KIND_TEXT
         for (item in ps.boxes) {
             val t = item.text ?: continue
             if (!item.element.sel) continue
-            val payload = ElementJson.encodeToString(TextPayload.serializer(), t.copy(color = argb, spans = t.spans.map { it.copy(color = null) }))
+            val spans = if (textOnly) t.spans.map { it.copy(color = null) } else t.spans
+            if (t.color == argb && spans == t.spans) continue
+            val payload = ElementJson.encodeToString(TextPayload.serializer(), t.copy(color = argb, spans = spans))
             if (engineCall { NativeEngine.elementSetPayload(ep.handle, item.id, payload) } == true) {
                 steps++
                 if (d[0].isNaN()) item.bounds.copyInto(d) else unionInto(d, item.bounds)
@@ -878,14 +891,14 @@ class CanvasEditorController internal constructor(
 
     // ------------------------------------------------------------------ insert API
 
-    override fun insertImage(uri: Uri) {
+    override fun insertImage(uri: Uri, position: Offset?) {
         scope.launch {
             val imported = withContext(Dispatchers.IO) { ImageImport.importUri(context, uri, app.files.assetsDir(docId)) }
             if (imported == null) {
                 message(R.string.canvas_image_import_failed)
                 return@launch
             }
-            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat())
+            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), at = position)
         }
     }
 
@@ -907,10 +920,12 @@ class CanvasEditorController internal constructor(
         }
     }
 
-    /** Adds an image element of source size [w] x [h] centred in the viewport and selects it. */
-    private fun placeImage(payload: ImagePayload, w: Float, h: Float, maxSide: Float = 0f) {
+    /** Adds an image element of source size [w] x [h] centred on [at] (screen px) or in the viewport and selects it. */
+    private fun placeImage(payload: ImagePayload, w: Float, h: Float, maxSide: Float = 0f, at: Offset? = null) {
         val vp = viewport
-        val ps = slotNear(vp.docX(vp.focusX), vp.docY(vp.focusY)) ?: return
+        val sx = at?.x ?: vp.focusX
+        val sy = at?.y ?: vp.focusY
+        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
         val ep = ps.engine ?: return
         val viewW = (vp.width - vp.padLeft - vp.padRight) / vp.scale
         val viewH = (vp.height - vp.padTop - vp.padBottom) / vp.scale
@@ -920,8 +935,8 @@ class CanvasEditorController internal constructor(
         val f = limit / max(w, h)
         val bw = max(1f, w * f)
         val bh = max(1f, h * f)
-        var cx = toPageX(ps, vp.focusX)
-        var cy = toPageY(ps, vp.focusY)
+        var cx = toPageX(ps, sx)
+        var cy = toPageY(ps, sy)
         if (!ps.infinite) {
             cx = cx.coerceIn(bw / 2f, max(bw / 2f, ps.entity.width - bw / 2f))
             cy = cy.coerceIn(bh / 2f, max(bh / 2f, ps.entity.height - bh / 2f))

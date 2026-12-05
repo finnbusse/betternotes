@@ -24,6 +24,9 @@ class PageSlot(var entity: PageEntity, val slot: Int) {
     /** Box elements (images, text) in z-order; refreshed after mutations. */
     var boxes: List<BoxItem> = emptyList()
     var boxesRevision = Long.MIN_VALUE
+
+    /** The `elementsJson` [boxes] were parsed from. */
+    var boxesJson: String? = null
     var hasSelection = false
 
     var links: List<PdfLink>? = null
