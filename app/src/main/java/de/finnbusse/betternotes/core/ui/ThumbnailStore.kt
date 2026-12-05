@@ -53,11 +53,20 @@ class ThumbnailStore(
         }
     }
 
+    /**
+     * Writes the thumbnail atomically (temp file + rename, so a reader never sees a half-written
+     * image) and removes thumbnails of older versions of the page; other widths of the current
+     * version are kept.
+     */
     private fun write(bitmap: Bitmap, file: File, page: PageEntity) {
         runCatching {
-            file.parentFile?.listFiles { f -> f.name.startsWith("${page.id}_") && f != file }?.forEach { it.delete() }
+            val dir = file.parentFile ?: return
+            val current = "${page.id}_${page.thumbVersion}_"
+            dir.listFiles { f -> f.name.startsWith("${page.id}_") && !f.name.startsWith(current) }?.forEach { it.delete() }
             val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-            file.outputStream().use { bitmap.compress(format, 88, it) }
+            val temp = File(dir, ".tmp-${file.name}")
+            temp.outputStream().use { bitmap.compress(format, 88, it) }
+            if (!temp.renameTo(file)) temp.delete()
         }
     }
 }
