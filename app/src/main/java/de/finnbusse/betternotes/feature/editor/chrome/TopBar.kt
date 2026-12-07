@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,7 +36,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -83,7 +91,7 @@ internal fun DocumentPill(
         Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
             BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
             LazyRow(
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).fadingEdges(listState),
                 state = listState,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -106,6 +114,38 @@ internal fun DocumentPill(
         }
     }
 }
+
+/** Narrowest label of a tab; enough for a short word, never a cut-off fragment. */
+private val TabMinWidth = 64.dp
+
+/** Width of the soft fade where the tab strip continues beyond its edge. */
+private val FadeEdge = 28.dp
+
+/**
+ * Fades the content out towards an edge behind which the list continues, so a cut-off tab
+ * reads as "more" instead of as a clipped word.
+ */
+internal fun Modifier.fadingEdges(state: LazyListState): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val edge = FadeEdge.toPx().coerceAtMost(size.width / 3f)
+        if (state.canScrollBackward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = edge),
+                size = Size(edge, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (state.canScrollForward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - edge, endX = size.width),
+                topLeft = Offset(size.width - edge, 0f),
+                size = Size(edge, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
 
 @Composable
 private fun TabChip(
@@ -143,7 +183,8 @@ private fun TabChip(
             color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = maxWidth),
+            // A tab never shrinks to a couple of letters: below this width it rather scrolls.
+            modifier = Modifier.widthIn(min = minOf(TabMinWidth, maxWidth), max = maxWidth),
         )
         AnimatedVisibility(
             visible = closable,
@@ -231,6 +272,7 @@ internal class OverflowActions(
     val onZoomToFit: () -> Unit,
     val onToggleBookmark: () -> Unit,
     val onToggleFingerDrawing: () -> Unit,
+    val onToggleReadMode: () -> Unit,
     val onFocusMode: () -> Unit,
     val onNewWindow: () -> Unit,
 )
@@ -245,6 +287,7 @@ internal fun OverflowMenu(
     bookmarked: Boolean,
     fingerDrawing: Boolean,
     fingerDrawingLocked: Boolean = false,
+    readMode: Boolean = false,
 ) {
     PopoverMenu {
         BnListGroup {
@@ -276,6 +319,13 @@ internal fun OverflowMenu(
             MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }
         BnListGroup {
+            MenuRow(
+                stringResource(R.string.editor_read_mode),
+                supporting = stringResource(R.string.editor_read_mode_hint),
+                icon = R.drawable.ms_auto_stories,
+                onClick = actions.onToggleReadMode,
+                trailing = { Switch(checked = readMode, onCheckedChange = null) },
+            )
             // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
             // show that effective state and keep the switch disabled.
             MenuRow(

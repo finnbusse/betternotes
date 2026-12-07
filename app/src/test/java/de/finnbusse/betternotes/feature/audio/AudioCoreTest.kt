@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -283,6 +284,23 @@ class AudioCoreTest {
         assertEquals(AudioState.Idle, c.state.value)
         assertEquals(1, p.serviceStops)
         assertEquals(1, dao.rows.value.size)
+    }
+
+    @Test
+    fun recorderErrorIsReportedOnceButAUserStopIsNot() = runTest {
+        val p = FakePlatform(this)
+        val c = core(p)
+        val seen = mutableListOf<AudioError>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { c.errors.collect { seen += it } }
+        c.startRecording("doc", null)
+        c.stopRecording()
+        settle()
+        assertTrue(seen.isEmpty())
+        c.startRecording("doc", null)
+        p.recorderError!!.invoke()
+        testScheduler.runCurrent()
+        settle()
+        assertEquals(listOf(AudioError.RECORDING_FAILED), seen)
     }
 
     @Test

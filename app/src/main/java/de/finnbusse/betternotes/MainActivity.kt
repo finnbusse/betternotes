@@ -27,9 +27,11 @@ import androidx.navigation.compose.rememberNavController
 import de.finnbusse.betternotes.app.AppNavHost
 import de.finnbusse.betternotes.app.EditorRoute
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.library.QuickCreate
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = appContainer
+        container.autoBackup.watchAppBackground()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
@@ -65,7 +68,10 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(docId) {
                             if (docId != null) {
                                 container.library.openTab(docId)
-                                navController.navigate(EditorRoute(docId))
+                                navController.navigate(EditorRoute(docId)) {
+                                    popUpTo<EditorRoute> { inclusive = true }
+                                    launchSingleTop = true
+                                }
                                 pendingDocId = null
                             }
                         }
@@ -110,6 +116,14 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         intent.getStringExtra(EXTRA_DOC_ID)?.let { pendingDocId = it }
+        shortcutType(intent.action)?.let { type ->
+            // Consumed once: a recreated activity must not create a second document.
+            intent.action = Intent.ACTION_MAIN
+            lifecycleScope.launch {
+                pendingDocId = runCatching { QuickCreate.create(appContainer, type) }.getOrNull()
+            }
+            return
+        }
         val uri: Uri? = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
@@ -131,5 +145,16 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_DOC_ID = "de.finnbusse.betternotes.DOC_ID"
+
+        /** Launcher shortcut actions (`res/xml/shortcuts.xml`). */
+        const val ACTION_NEW_NOTEBOOK = "de.finnbusse.betternotes.action.NEW_NOTEBOOK"
+        const val ACTION_NEW_WHITEBOARD = "de.finnbusse.betternotes.action.NEW_WHITEBOARD"
+
+        /** The document type a launcher shortcut [action] creates, or null. */
+        fun shortcutType(action: String?): DocumentType? = when (action) {
+            ACTION_NEW_NOTEBOOK -> DocumentType.NOTEBOOK
+            ACTION_NEW_WHITEBOARD -> DocumentType.WHITEBOARD
+            else -> null
+        }
     }
 }

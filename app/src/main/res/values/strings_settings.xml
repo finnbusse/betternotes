@@ -93,4 +93,16 @@
     <string name="settings_licenses">Open-source licences</string>
     <string name="settings_licenses_text">Fonts and libraries BetterNotes is built with</string>
     <string name="settings_finger_no_stylus">Fingers draw until you use a pen, then you can choose</string>
+    <string name="settings_accent_text">Colours the main button, switches and the active tool</string>
+    <string name="settings_accent_dynamic_text">Taken from your wallpaper while dynamic colour is on</string>
+    <string name="settings_accent_preview">Preview</string>
+    <string name="settings_auto_backup">Automatic backup</string>
+    <string name="settings_auto_backup_off">Once a day into a folder you choose; the newest three are kept</string>
+    <string name="settings_auto_backup_running">Backing up…</string>
+    <string name="settings_auto_backup_folder_gone">The folder is no longer available – choose it again</string>
+    <string name="settings_auto_backup_failed">The attempt on %s failed – it will be tried again</string>
+    <string name="settings_auto_backup_last">Last backup: %s</string>
+    <string name="settings_auto_backup_pending">First backup when you next leave the app</string>
+    <string name="settings_auto_backup_folder">Backup folder</string>
+    <string name="settings_auto_backup_folder_none">No folder chosen</string>
 </resources>

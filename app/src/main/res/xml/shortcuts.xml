@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_notebook"
+        android:shortcutId="new_notebook"
+        android:shortcutLongLabel="@string/shortcut_new_notebook"
+        android:shortcutShortLabel="@string/shortcut_new_notebook_short">
+        <intent
+            android:action="de.finnbusse.betternotes.action.NEW_NOTEBOOK"
+            android:targetClass="de.finnbusse.betternotes.MainActivity"
+            android:targetPackage="de.finnbusse.betternotes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_whiteboard"
+        android:shortcutId="new_whiteboard"
+        android:shortcutLongLabel="@string/shortcut_new_whiteboard"
+        android:shortcutShortLabel="@string/shortcut_new_whiteboard_short">
+        <intent
+            android:action="de.finnbusse.betternotes.action.NEW_WHITEBOARD"
+            android:targetClass="de.finnbusse.betternotes.MainActivity"
+            android:targetPackage="de.finnbusse.betternotes" />
+    </shortcut>
+</shortcuts>
