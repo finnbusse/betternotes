@@ -150,6 +150,14 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 | `HandwritingRecognizer`, `ContentIndexer` | `feature/handwriting/Handwriting.kt` | handwriting | chrome, library (settings/search) |
 | `LibraryShell` | `feature/library/LibraryShell.kt` | library | nav |
 
+Additions in 1.1 (all additive, with defaults): `PdfPageSource.outline` (cached PDF bookmarks;
+`tableOfContents` in `feature/pdf/PdfOutline.kt` maps them onto page positions),
+`printPdf` / `PdfPrintAdapter` (`feature/pdf/PdfPrinting.kt`), `AudioController.errors` (a
+recording ended by a recorder failure), `AppContainer.autoBackup` (`AutoBackup`: daily backups
+into a user-chosen folder when the app goes to the background, newest three kept), the editor's
+bridge to the Android clipboard (`feature/editor/chrome/SystemClipboard.kt`, rule `pasteSource`)
+and launcher shortcuts (`res/xml/shortcuts.xml`, handled in `MainActivity` via `QuickCreate`).
+
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only
 constructor argument.
