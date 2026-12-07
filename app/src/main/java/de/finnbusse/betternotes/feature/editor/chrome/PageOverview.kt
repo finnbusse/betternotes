@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,7 +71,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -99,6 +102,7 @@ import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.TocEntry
 import de.finnbusse.betternotes.feature.pdf.currentTocEntry
 import de.finnbusse.betternotes.feature.pdf.tableOfContents
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** [pages] without [ids]; never empty: deleting everything leaves room for one fresh page. */
@@ -236,14 +240,20 @@ internal fun PageOverviewContent(
         when (current) {
             OverviewMode.Grid -> Box {
                 Column {
+                    // On narrow sheets "Contents" is an icon, so the title and the other chips keep their room.
+                    val narrowHeader = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 600.dp.roundToPx() }
                     SheetHeader(stringResource(R.string.editor_pages)) {
                         if (toc.isNotEmpty() && selection == null) {
-                            BnChip(
-                                label = stringResource(R.string.editor_contents),
-                                selected = false,
-                                onClick = { mode = OverviewMode.Contents },
-                                icon = R.drawable.ms_toc,
-                            )
+                            if (narrowHeader) {
+                                BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), { mode = OverviewMode.Contents })
+                            } else {
+                                BnChip(
+                                    label = stringResource(R.string.editor_contents),
+                                    selected = false,
+                                    onClick = { mode = OverviewMode.Contents },
+                                    icon = R.drawable.ms_toc,
+                                )
+                            }
                         }
                         BnChip(
                             label = stringResource(R.string.editor_pages_bookmarks),
@@ -399,7 +409,13 @@ internal fun PageOverviewContent(
 @Composable
 private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit) {
     val current = currentTocEntry(entries, currentIndex)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - 2).coerceAtLeast(0))
+    val listState = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        // Bring the current section into view, but only when it is not visible already.
+        val info = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount > 0 }
+        val shown = info.visibleItemsInfo.any { it.index == current && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+        if (current > 0 && !shown) listState.scrollToItem((current - 2).coerceAtLeast(0))
+    }
     Column {
         Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)

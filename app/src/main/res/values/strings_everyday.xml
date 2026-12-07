@@ -6,7 +6,7 @@
     <string name="editor_print">Print</string>
     <string name="editor_print_unavailable">Printing is not available on this device.</string>
     <string name="editor_read_mode">Read mode</string>
-    <string name="editor_read_mode_hint">Scroll and zoom only – nothing changes the page</string>
+    <string name="editor_read_mode_hint">Only scroll and zoom, nothing changes</string>
     <string name="editor_read_mode_end">End</string>
     <string name="editor_recording_failed">Recording stopped: the microphone failed. What was recorded so far is kept.</string>
 

@@ -6,7 +6,7 @@
     <string name="editor_print">Drucken</string>
     <string name="editor_print_unavailable">Drucken ist auf diesem Gerät nicht verfügbar.</string>
     <string name="editor_read_mode">Lesemodus</string>
-    <string name="editor_read_mode_hint">Nur blättern und zoomen – nichts verändert die Seite</string>
+    <string name="editor_read_mode_hint">Nur blättern und zoomen</string>
     <string name="editor_read_mode_end">Beenden</string>
     <string name="editor_recording_failed">Aufnahme beendet: Das Mikrofon ist ausgefallen. Was bis dahin aufgenommen wurde, bleibt erhalten.</string>
 

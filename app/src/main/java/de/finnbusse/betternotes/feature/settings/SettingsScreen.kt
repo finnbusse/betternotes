@@ -418,11 +418,6 @@ internal fun AutoBackupRows(state: AutoBackupState, onToggle: (Boolean) -> Unit,
             supporting = state.folderName ?: stringResource(R.string.settings_auto_backup_folder_none),
             icon = if (unavailable) R.drawable.ms_folder_off else R.drawable.ms_folder,
             onClick = onChooseFolder,
-            trailing = {
-                TextButton(onClick = onChooseFolder, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(R.string.settings_auto_backup_change))
-                }
-            },
         )
     }
 }

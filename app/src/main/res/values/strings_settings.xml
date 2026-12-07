@@ -105,5 +105,4 @@
     <string name="settings_auto_backup_pending">First backup when you next leave the app</string>
     <string name="settings_auto_backup_folder">Backup folder</string>
     <string name="settings_auto_backup_folder_none">No folder chosen</string>
-    <string name="settings_auto_backup_change">Change</string>
 </resources>

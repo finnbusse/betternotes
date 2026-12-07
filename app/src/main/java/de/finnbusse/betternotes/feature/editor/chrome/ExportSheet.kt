@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
-import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
@@ -202,14 +201,12 @@ internal fun ExportContent(
                         }
                         ConnectedChoice(ranges, range, onRange, Modifier.fillMaxWidth())
                         Spacer(Modifier.height(12.dp))
-                        BnListGroup {
-                            SwitchRow(
-                                title = stringResource(R.string.editor_export_paper),
-                                supporting = stringResource(R.string.editor_export_paper_hint),
-                                checked = includePaper,
-                                onCheckedChange = onIncludePaper,
-                            )
-                        }
+                        SwitchRow(
+                            title = stringResource(R.string.editor_export_paper),
+                            supporting = stringResource(R.string.editor_export_paper_hint),
+                            checked = includePaper,
+                            onCheckedChange = onIncludePaper,
+                        )
                         Spacer(Modifier.height(16.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                             if (onPrint != null) {
