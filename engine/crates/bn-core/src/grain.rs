@@ -369,20 +369,17 @@ impl Shade for Sampler {
 
     #[inline]
     fn at(&mut self, x: usize) -> u32 {
-        // Pixels outside the remembered tile (or without one) are evaluated every time.
-        let slot = if x < self.width { self.cache.get_mut(self.row + x) } else { None };
-        let grain = match slot {
-            Some(&mut known) if known != 0 => u32::from(known),
-            _ => {
-                let grain = self.grain(x);
-                if x < self.width {
-                    if let Some(slot) = self.cache.get_mut(self.row + x) {
-                        *slot = grain as u8;
-                    }
-                }
-                grain
-            }
-        };
+        // Pixels outside the remembered tile (or without one) have no slot and are evaluated
+        // every time.
+        let index = if x < self.width { self.row + x } else { usize::MAX };
+        let known = self.cache.get(index).copied().unwrap_or(0);
+        if known != 0 {
+            return amplified(u32::from(known), self.gain);
+        }
+        let grain = self.grain(x);
+        if let Some(slot) = self.cache.get_mut(index) {
+            *slot = grain as u8;
+        }
         amplified(grain, self.gain)
     }
 }
