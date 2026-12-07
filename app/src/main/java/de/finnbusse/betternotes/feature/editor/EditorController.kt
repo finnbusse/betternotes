@@ -61,6 +61,8 @@ data class TextEditInfo(
     val background: Int = 0,
     /** Text highlight (ARGB) at the cursor/selection; null = none or mixed. */
     val highlight: Int? = null,
+    /** True when the text being edited is page text (flows across pages; no sticky-note fill). */
+    val pageText: Boolean = false,
 )
 
 /** A formatting command for the text box being edited (applies to the selection or the typing style). */
@@ -259,6 +261,24 @@ open class EditorController {
     open fun finishTextEditing() {
         mutableTextEdit.value = null
     }
+
+    // ------------------------------------------------------------------ page text
+
+    protected val mutableHasPageText = MutableStateFlow(false)
+
+    /** True when the page in the viewport centre has page text. */
+    open val hasPageText: StateFlow<Boolean> get() = mutableHasPageText
+
+    /**
+     * Page text ("type a whole page"): starts editing the page text of the page in the viewport
+     * centre, creating it when the page has none (inside the page margins, on the ruling of ruled
+     * paper), or continues it at its end. Text that no longer fits flows on to the next page;
+     * pages are inserted as needed. While it is edited, [textEdit] reports `pageText = true`.
+     */
+    open fun startPageText() = Unit
+
+    /** Removes the page text of the page in the viewport centre (with its continuation on following pages); undoable. */
+    open fun removePageText() = Unit
 
     // ------------------------------------------------------------------ image cropping
 

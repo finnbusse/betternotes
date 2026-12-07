@@ -24,6 +24,10 @@ import kotlin.math.min
 class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
     private val images by lazy { ImageCache(app.context, app.files, 24 * 1024 * 1024) }
 
+    init {
+        TextFonts.install(app.context)
+    }
+
     override suspend fun render(page: PageEntity, widthPx: Int, options: RenderOptions): Bitmap = withContext(Dispatchers.Default) {
         app.pageStore.withPage(page.docId, page.id) { ep ->
             withContext(Dispatchers.Default) {
