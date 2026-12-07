@@ -21,6 +21,12 @@ interface PdfPageSource {
     /** Links of the page (cached). */
     suspend fun links(docId: String, asset: String, pageIndex: Int): List<PdfLink>
 
+    /**
+     * The table of contents (bookmarks) of the PDF [asset] of [docId], with zero-based PDF page
+     * indices; empty when the PDF has none or cannot be read. Cached per asset.
+     */
+    suspend fun outline(docId: String, asset: String): List<PdfOutlineItem> = emptyList()
+
     /** Closes renderers held for [docId] (document closed or deleted). */
     fun release(docId: String)
 }

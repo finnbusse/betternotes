@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
@@ -131,6 +132,9 @@ internal class AudioCore(
 
     private val _state = MutableStateFlow<AudioState>(AudioState.Idle)
     override val state: StateFlow<AudioState> = _state
+
+    private val _errors = MutableSharedFlow<AudioError>(extraBufferCapacity = 8)
+    override val errors: Flow<AudioError> = _errors
 
     private class Session(val docId: String, val pageId: String?)
 
@@ -268,6 +272,7 @@ internal class AudioCore(
         if (segment?.id != segmentId) return
         finishSegment()
         endSession()
+        _errors.tryEmit(AudioError.RECORDING_FAILED)
     }
 
     override fun pauseRecording() {
@@ -280,7 +285,10 @@ internal class AudioCore(
     override fun resumeRecording() {
         val st = _state.value as? AudioState.Recording ?: return
         if (!st.paused || session == null) return
-        if (!platform.hasMicPermission() || !beginSegment()) endSession()
+        if (!platform.hasMicPermission() || !beginSegment()) {
+            endSession()
+            _errors.tryEmit(AudioError.RECORDING_FAILED)
+        }
     }
 
     override fun stopRecording() {
