@@ -186,6 +186,13 @@ open class EditorController {
 
     fun selectTool(tool: Tool) = updateTools { it.copy(active = tool) }
 
+    /**
+     * Read mode: the canvas only scrolls, zooms and follows links. Taps select nothing, double
+     * taps do not open text for editing, there is no context menu, finger taps do not undo and
+     * the stylus (also its button and eraser end) only pans.
+     */
+    open var readOnly: Boolean = false
+
     // ------------------------------------------------------------------ history
 
     protected val mutableCanUndo = MutableStateFlow(false)

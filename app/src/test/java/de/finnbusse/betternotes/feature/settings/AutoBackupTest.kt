@@ -102,4 +102,56 @@ class AutoBackupTest {
         assertFalse(backup.state.value.enabled)
         assertEquals("content://com.example.gone/tree/primary%3ABackups", backup.state.value.folderUri)
     }
+
+    @Test
+    fun halfWrittenArchivesNeverCountAndAreCleanedUp() {
+        val names = listOf(
+            "BetterNotes-Auto-2026-12-01-0900.zip",
+            "BetterNotes-Auto-2026-12-02-0900.zip",
+            "BetterNotes-Auto-2026-12-03-0900.zip",
+            // three interrupted attempts, all newer than the good backups
+            "BetterNotes-Auto-2026-12-04-0900.zip.part",
+            "BetterNotes-Auto-2026-12-04-1000.zip.part",
+            "BetterNotes-Auto-2026-12-04-1100.zip.part",
+            "BetterNotes-Backup-2026-11-30.zip",
+        )
+        assertEquals(
+            listOf("BetterNotes-Auto-2026-12-04-0900.zip.part", "BetterNotes-Auto-2026-12-04-1000.zip.part", "BetterNotes-Auto-2026-12-04-1100.zip.part"),
+            AutoBackupRules.toDelete(names),
+        )
+        val now = java.time.LocalDateTime.of(2026, 12, 7, 15, 30).toInstant(ZoneOffset.UTC).toEpochMilli()
+        assertEquals("BetterNotes-Auto-2026-12-07-1530.zip.part", AutoBackupRules.partialName(now, ZoneOffset.UTC))
+    }
+
+    @Test
+    fun theWholeBackupHoldsTheRestoreLock() = runBlocking {
+        val app = testContainer()
+        val seen = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        val io = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                seen += app.restoreLock.isLocked
+                kotlinx.coroutines.Dispatchers.IO.dispatch(context, block)
+            }
+        }
+        val backup = AutoBackup(app, io)
+        app.library.createDocument(DocumentType.NOTEBOOK, "Mathe")
+        backup.setFolder(Uri.parse("content://com.example.gone/tree/primary%3ABackups"))
+        seen.clear()
+        // a restore is running: no backup, not even an attempt
+        app.restoreLock.lock()
+        assertFalse(backup.runIfDue(now = 5_000_000L))
+        assertEquals(null, backup.state.value.lastAttemptAt)
+        app.restoreLock.unlock()
+        // the restore picker is open: held off
+        backup.holdOff(true)
+        assertFalse(backup.runIfDue(now = 5_000_000L))
+        assertEquals(null, backup.state.value.lastAttemptAt)
+        backup.holdOff(false)
+        // otherwise everything the backup does off the main thread happens under the lock
+        backup.runIfDue(now = 5_000_000L)
+        assertEquals(5_000_000L, backup.state.value.lastAttemptAt)
+        assertTrue(seen.isNotEmpty())
+        assertTrue(seen.toString(), seen.all { it })
+        assertFalse(app.restoreLock.isLocked)
+    }
 }

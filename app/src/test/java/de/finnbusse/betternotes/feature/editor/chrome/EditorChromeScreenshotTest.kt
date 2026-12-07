@@ -23,7 +23,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.or
+import androidx.compose.ui.test.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.activity.ComponentActivity
+import com.github.takahirom.roborazzi.captureRoboImage
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.testing.TestApp
+import org.junit.Assert.assertTrue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.SearchHit
@@ -160,12 +171,31 @@ private fun editorShot(
     cropping: Boolean = false,
     penStyle: PenStyle? = null,
     pageText: Boolean = false,
+    /** A string (text or content description) the image must show, e.g. in the popover under test. */
+    expect: Int? = null,
     chrome: EditorChromeState.() -> Unit = {},
 ) {
     val fixture = EditorFixture()
     val state = EditorChromeState().apply(chrome)
-    screenshot(name, fixture.container, dark) {
-        Editor(fixture, fixture.controller(tool, selection, textEdit, cropping, penStyle, pageText), state, anchor)
+    // Popovers grow in with a spring and are placed from measured anchors: let the clock run
+    // until they have settled, then capture the whole composition.
+    @OptIn(ExperimentalTestApi::class)
+    runAndroidComposeUiTest<ComponentActivity> {
+        setContent {
+            TestApp(fixture.container, dark) {
+                Editor(fixture, fixture.controller(tool, selection, textEdit, cropping, penStyle, pageText), state, anchor)
+            }
+        }
+        repeat(4) {
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+        }
+        if (expect != null) {
+            val label = activity!!.getString(expect)
+            val shown = onAllNodes(hasText(label, substring = false) or hasContentDescription(label), useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue("\"$label\" is shown in $name", shown.isNotEmpty())
+        }
+        onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 }
 
@@ -460,52 +490,53 @@ class EditorChrome11ScreenshotTest {
     private val fontAnchor = Rect(820f, 92f, 864f, 136f)
 
     @Test
-    fun pencilOptions() = editorShot("editor_pencil_options", penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
+    fun pencilOptions() = editorShot("editor_pencil_options", expect = R.string.editor_pen_pencil, penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
 
     @Test
-    fun pencilOptionsDark() = editorShot("editor_pencil_options_dark", dark = true, penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
+    fun pencilOptionsDark() = editorShot("editor_pencil_options_dark", dark = true, expect = R.string.editor_pen_pencil, penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
 
     @Test
-    fun pageTextFormat() = editorShot("editor_page_text_format", tool = Tool.TEXT, textEdit = pageTextEdit)
+    fun pageTextFormat() = editorShot("editor_page_text_format", expect = R.string.editor_text_bold, tool = Tool.TEXT, textEdit = pageTextEdit)
 
     @Test
-    fun pageTextFormatDark() = editorShot("editor_page_text_format_dark", dark = true, tool = Tool.TEXT, textEdit = pageTextEdit)
+    fun pageTextFormatDark() = editorShot("editor_page_text_format_dark", dark = true, expect = R.string.editor_text_bold, tool = Tool.TEXT, textEdit = pageTextEdit)
 
     @Test
-    fun fontMenu() = editorShot("editor_text_fonts", tool = Tool.TEXT, textEdit = pageTextEdit) {
+    fun fontMenu() = editorShot("editor_text_fonts", expect = R.string.editor_text_font_serif, tool = Tool.TEXT, textEdit = pageTextEdit) {
         popover = ChromePopover.TextMenu(TextMenuKind.FONT, fontAnchor)
     }
 
     @Test
-    fun fontMenuDark() = editorShot("editor_text_fonts_dark", dark = true, tool = Tool.TEXT, textEdit = pageTextEdit) {
+    fun fontMenuDark() = editorShot("editor_text_fonts_dark", dark = true, expect = R.string.editor_text_font_serif, tool = Tool.TEXT, textEdit = pageTextEdit) {
         popover = ChromePopover.TextMenu(TextMenuKind.FONT, fontAnchor)
     }
 
     @Test
-    fun insertMenu() = editorShot("editor_insert_menu_11") { popover = ChromePopover.Insert }
+    fun insertMenu() = editorShot("editor_insert_menu_11", expect = R.string.editor_insert_page_text) { popover = ChromePopover.Insert }
 
     @Test
     fun overflowWithPageText() = editorShot("editor_overflow_page_text", pageText = true) { popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f)) }
 
     @Test
     @Config(qualifiers = Devices.PHONE)
-    fun phonePencilOptions() = editorShot("editor_phone_pencil_options", penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
+    fun phonePencilOptions() = editorShot("editor_phone_pencil_options", expect = R.string.editor_pen_pencil, penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
-    fun germanPhonePencilOptionsDark() = editorShot("editor_de_phone_pencil_options_dark", dark = true, penStyle = PenStyle.PENCIL) {
+    fun germanPhonePencilOptionsDark() = editorShot("editor_de_phone_pencil_options_dark", dark = true, expect = R.string.editor_pen_pencil, penStyle = PenStyle.PENCIL) {
         popover = ChromePopover.ToolOptions(Tool.PEN)
     }
 
     @Test
     @Config(qualifiers = Devices.PHONE)
-    fun phonePageTextFormat() = editorShot("editor_phone_page_text_format", tool = Tool.TEXT, textEdit = pageTextEdit.copy(bounds = Rect(40f, 120f, 760f, 900f)))
+    fun phonePageTextFormat() = editorShot("editor_phone_page_text_format", expect = R.string.editor_text_bold, tool = Tool.TEXT, textEdit = pageTextEdit.copy(bounds = Rect(40f, 120f, 760f, 900f)))
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
     fun germanPhoneFontMenuDark() = editorShot(
         "editor_de_phone_text_fonts_dark",
         dark = true,
+        expect = R.string.editor_text_font_serif,
         tool = Tool.TEXT,
         textEdit = pageTextEdit.copy(bounds = Rect(40f, 120f, 760f, 900f)),
     ) { popover = ChromePopover.TextMenu(TextMenuKind.FONT, Rect(500f, 300f, 544f, 344f)) }

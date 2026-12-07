@@ -270,6 +270,7 @@ internal fun EditorScaffold(
         // Another tool was chosen some other way (keyboard, second window): reading is over.
         if (chrome.readMode && toolState.active != Tool.PAN) chrome.toolBeforeReading = null
     }
+    LaunchedEffect(controller, chrome.readMode) { controller.readOnly = chrome.readMode }
     DisposableEffect(controller) {
         onDispose {
             // Leaving the editor while reading must not leave the user with the hand tool next time.
@@ -465,15 +466,19 @@ internal fun EditorScaffold(
                 }
                 else -> false
             }
-            EditorShortcut.UNDO -> controller.undo()
-            EditorShortcut.REDO -> controller.redo()
-            EditorShortcut.COPY -> if (selection != null) copySelection(cut = false) else return false
-            EditorShortcut.CUT -> if (selection != null) copySelection(cut = true) else return false
-            EditorShortcut.PASTE -> return paste(null)
-            EditorShortcut.DELETE -> if (selection != null) controller.deleteSelection() else return false
-            EditorShortcut.SELECT_ALL -> controller.selectAllOnCurrentPage()
-            EditorShortcut.DUPLICATE -> if (selection != null) controller.duplicateSelection() else return false
             EditorShortcut.FIND -> chrome.findOpen = true
+            EditorShortcut.COPY -> if (selection != null) copySelection(cut = false) else return false
+            // Reading changes nothing: only leaving, finding and copying stay.
+            else -> if (chrome.readMode) return false else when (action) {
+                EditorShortcut.UNDO -> controller.undo()
+                EditorShortcut.REDO -> controller.redo()
+                EditorShortcut.CUT -> if (selection != null) copySelection(cut = true) else return false
+                EditorShortcut.PASTE -> return paste(null)
+                EditorShortcut.DELETE -> if (selection != null) controller.deleteSelection() else return false
+                EditorShortcut.SELECT_ALL -> controller.selectAllOnCurrentPage()
+                EditorShortcut.DUPLICATE -> if (selection != null) controller.duplicateSelection() else return false
+                else -> return false
+            }
         }
         return true
     }
@@ -562,8 +567,8 @@ internal fun EditorScaffold(
                     }
                     Spacer(Modifier.width(ChromeDefaults.Gap))
                     ActionsPill(
-                        canUndo = canUndo,
-                        canRedo = canRedo,
+                        canUndo = canUndo && !chrome.readMode,
+                        canRedo = canRedo && !chrome.readMode,
                         onUndo = controller::undo,
                         onRedo = controller::redo,
                         onAudio = { chrome.sheet = ChromeSheet.Recordings },

@@ -165,6 +165,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ claims (selection handles)
 
     override fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean {
+        if (c.readOnly) return false
         val sel = c.selectionState
         if (sel.slot == null) return false
         val tool = if (stylus) c.toolFor(PointerKind.STYLUS, stylusButton) else c.tools.active
@@ -880,6 +881,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             return
         }
         if (handleTap(x, y)) return
+        if (c.readOnly) return
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y))
         if (c.selectionState.slot != null) {
@@ -903,7 +905,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y))
         val ep = ps?.engine
-        if (ps != null && ep != null) {
+        if (ps != null && ep != null && !c.readOnly) {
             val id = c.engineCall { NativeEngine.elementHit(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 2f / vp.scale, NativeEngine.KIND_TEXT) } ?: 0L
             if (id != 0L) {
                 c.selectionState.clear()
@@ -922,11 +924,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onLongPress(x: Float, y: Float, onClaim: Boolean) {
+        if (c.readOnly) return
         c.haptic(strong = true)
         c.emit(EditorEvent.ContextMenu(Offset(x, y), onClaim || c.selectionState.hit(x, y) != SelectionGeometry.NONE))
     }
 
     override fun onMultiFingerTap(fingers: Int) {
+        if (c.readOnly) return
         if (fingers == 2) c.undo() else if (fingers == 3) c.redo()
     }
 

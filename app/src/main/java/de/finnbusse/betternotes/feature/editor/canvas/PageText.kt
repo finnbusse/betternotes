@@ -253,19 +253,11 @@ internal class PageText(private val c: CanvasEditorController) {
         c.textEditor.finish()
         val story = frameOn(centre)?.text?.flow?.story ?: return
         session = Session(story)
-        for (ps in c.slots.toList()) {
-            if (ps.engine == null && !storyMayContinue(ps, story)) continue
-            c.loadNow(ps) ?: continue
-            val item = frameOn(ps, story) ?: continue
+        for ((ps, item) in storyPages(centre, story)) {
             removeFrame(ps, item)
             if (item.text?.flow?.ownsPage == true && isEmptyPage(ps)) deletePage(ps)
         }
         endSession()
-    }
-
-    private fun storyMayContinue(ps: PageSlot, story: String): Boolean {
-        val prev = c.slots.getOrNull(ps.index - 1) ?: return false
-        return prev.engine != null && frameOn(prev, story) != null
     }
 
     // ------------------------------------------------------------------ editor callbacks
@@ -300,9 +292,10 @@ internal class PageText(private val c: CanvasEditorController) {
     /** Font, base size or colour of the edited frame changed: every page of the story follows. */
     fun onBoxStyleChanged(style: TextPayload) {
         val s = session ?: return
-        for (ps in c.slots) {
-            if (ps.engine == null || ps === c.textEditor.editingSlot) continue
-            val item = frameOn(ps, s.story) ?: continue
+        val edited = c.textEditor.editingSlot ?: return
+        // the whole story, also its pages that are not open (else the next reflow would bring the old style back)
+        for ((ps, item) in storyPages(edited, s.story)) {
+            if (ps === edited) continue
             val p = item.text ?: continue
             if (p.font != style.font || p.fontSize != style.fontSize || p.color != style.color) {
                 write(ps, item, p.copy(font = style.font, fontSize = style.fontSize, color = style.color))
@@ -356,6 +349,13 @@ internal class PageText(private val c: CanvasEditorController) {
         return out
     }
 
+    /** Every page of [story] around [ps] (which holds a frame of it), first to last; pages are loaded as needed. */
+    private fun storyPages(ps: PageSlot, story: String): List<Pair<PageSlot, BoxItem>> {
+        var first = ps
+        while (true) first = previous(first, story)?.first ?: break
+        return chain(first, story)
+    }
+
     /** The previous page of the story before [ps], or null. */
     private fun previous(ps: PageSlot, story: String): Pair<PageSlot, BoxItem>? {
         val prev = c.slots.getOrNull(ps.index - 1) ?: return null
@@ -374,32 +374,75 @@ internal class PageText(private val c: CanvasEditorController) {
         val editing = ed.isFlow && ed.editingSlot === start
         val startItem = (if (editing) start.boxes.firstOrNull { it.id == ed.editingId } else null) ?: frameOn(start) ?: return true
         val story = startItem.text?.flow?.story ?: return true
-        val links = chain(start, story).toMutableList()
-        if (links.isEmpty() || links[0].second.id != startItem.id) links.add(0, start to startItem)
         val base = (if (editing) ed.currentPayload() else startItem.text) ?: return true
-        val slices = links.mapIndexed { k, (_, item) -> if (k == 0) base else item.text ?: TextPayload() }
-        val joined = Pagination.joinAll(slices)
-        val last = links.last().first
-        val newGeometry = geometry(last.entity)
-        val result = Pagination.paginate(
-            joined,
-            capacity = { k -> links.getOrNull(k)?.second?.element?.h ?: newGeometry.h },
-            measure = { k, p -> measure(p, links.getOrNull(k)?.second?.element?.w ?: newGeometry.w) },
-        )
-        if (result.slices.size > links.size) {
-            requestPage(last)
-            return false
+        // The following pages of the story, opened only when the flow reaches them.
+        val links = arrayListOf(start to startItem)
+        var chainEnded = false
+        fun link(k: Int): Pair<PageSlot, BoxItem>? {
+            while (links.size <= k && !chainEnded) {
+                val slot = c.slots.getOrNull(links.last().first.index + 1)
+                val item = slot?.takeIf { c.loadNow(it) != null }?.let { frameOn(it, story) }
+                if (slot == null || item == null) chainEnded = true else links += slot to item
+            }
+            return links.getOrNull(k)
+        }
+        // Page by page: pull the text of following pages in while the rest fits, cut where it no
+        // longer does. Stops as soon as a page already holds exactly what flows onto it (the pages
+        // after it are unchanged then), so a pause in typing costs about one page of layout.
+        val slices = ArrayList<TextPayload>()
+        val cuts = ArrayList<Pagination.Cut>()
+        var rest = base
+        var consumed = 1
+        var offset = 0
+        var unchangedFrom = -1
+        while (true) {
+            val k = slices.size
+            val (_, item) = links[k]
+            val measureK = { p: TextPayload -> measure(p, item.element.w) }
+            val hint = (item.text?.text?.length ?: 0) * 3 / 2 + 256
+            var cut = Pagination.cutFor(rest, item.element.h, measureK, hint)
+            while (cut == null) {
+                val next = link(consumed) ?: break
+                rest = Pagination.join(rest, next.second.text ?: TextPayload())
+                consumed++
+                cut = Pagination.cutFor(rest, item.element.h, measureK, hint)
+            }
+            if (cut == null) {
+                slices += rest
+                break
+            }
+            val (a, b) = Pagination.split(rest, cut)
+            slices += a
+            cuts += Pagination.Cut(offset + cut.endA, offset + cut.startB)
+            offset += cut.startB
+            val following = link(k + 1)
+            if (following == null) {
+                // the text runs past the last page of the story: a page has to be inserted first
+                requestPage(links.last().first)
+                return false
+            }
+            if (consumed == k + 2 && following.second.text?.let { sameSlice(it, b) } == true) {
+                unchangedFrom = k + 1
+                break
+            }
+            if (consumed == k + 1) {
+                rest = Pagination.join(b, following.second.text ?: TextPayload())
+                consumed++
+            } else {
+                rest = b
+            }
         }
         val caretStory = caret ?: if (editing) ed.caret() else -1
-        // other pages
-        for (k in 1 until links.size) {
+        // other pages: the new slices, then the pages whose text moved up entirely
+        val written = if (unchangedFrom >= 0) unchangedFrom else consumed
+        for (k in 1 until written) {
             val (ps, item) = links[k]
             val old = item.text ?: continue
-            val slice = result.slices.getOrNull(k) ?: vacant(base)
+            val slice = slices.getOrNull(k) ?: vacant(base)
             write(ps, item, slice.copy(flow = slice.flow?.copy(ownsPage = old.flow?.ownsPage == true), padding = old.padding))
         }
-        val first = result.slices[0]
-        val target = if (caretStory >= 0) Pagination.locate(caretStory, result.cuts, prefer) else null
+        val first = slices[0]
+        val target = if (caretStory >= 0) Pagination.locate(caretStory, cuts, prefer) else null
         if (editing) {
             internal = true
             try {
@@ -411,12 +454,17 @@ internal class PageText(private val c: CanvasEditorController) {
             write(start, startItem, first.copy(flow = first.flow?.copy(ownsPage = startItem.text?.flow?.ownsPage == true)))
         }
         if (target != null && (target.first != 0 || !editing)) {
-            val (ps, _) = links[target.first]
+            val (ps, _) = links.getOrNull(target.first) ?: return true
             val item = frameOn(ps, story) ?: return true
             moveEditor(ps, item.id, target.second)
         }
         return true
     }
+
+    /** True when slice [a] (as stored) holds the same text, formatting and flow position as [b]. */
+    private fun sameSlice(a: TextPayload, b: TextPayload): Boolean =
+        a.text == b.text && a.spans == b.spans && a.paragraphs == b.paragraphs &&
+            a.flow?.joined == b.flow?.joined && (a.flow?.listCarry ?: 0) == (b.flow?.listCarry ?: 0)
 
     private fun vacant(base: TextPayload): TextPayload =
         base.copy(text = "", spans = emptyList(), paragraphs = emptyList(), flow = base.flow?.copy(joined = true, listCarry = 0))
@@ -595,7 +643,13 @@ internal class PageText(private val c: CanvasEditorController) {
             if (ps.engine == null) continue
             val item = frameOn(ps, s.story) ?: continue
             val json = target.frames[ps.id]
-            val payload = if (json != null) runCatching { ElementJson.decodeFromString<TextPayload>(json) }.getOrNull() else item.text?.let { vacant(it) }
+            val payload = when {
+                json != null -> decode(json)
+                // not open when the snapshot was taken: as before the session's first change (a
+                // page the flow inserted had no frame then); pages the session never changed stay
+                ps.id in s.before -> s.before[ps.id]?.let { decode(it.json) } ?: item.text?.let { vacant(it) }
+                else -> null
+            }
             if (payload != null) write(ps, item, payload)
             if (ps.id == target.pageId) {
                 editSlot = ps
@@ -612,6 +666,8 @@ internal class PageText(private val c: CanvasEditorController) {
         return true
     }
 
+    private fun decode(json: String): TextPayload? = runCatching { ElementJson.decodeFromString<TextPayload>(json) }.getOrNull()
+
     // ------------------------------------------------------------------ session end
 
     private fun endSession(at: PageSlot? = null) {
@@ -623,18 +679,17 @@ internal class PageText(private val c: CanvasEditorController) {
                 return
             }
             // drop frames that ended up empty, and the pages the flow inserted for them
+            // (only pages this session changed can have ended up empty)
             val story = s.story
-            var i = at.index
-            while (true) {
-                val ps = c.slots.getOrNull(i) ?: break
-                c.loadNow(ps) ?: break
-                val item = frameOn(ps, story) ?: break
+            val changed = s.before.keys.mapNotNull { c.slot(it) }.filter { it.index >= at.index }.sortedBy { it.index }
+            for (ps in changed) {
+                c.loadNow(ps) ?: continue
+                val item = frameOn(ps, story) ?: continue
                 val p = item.text
                 if (p != null && (Pagination.isVacant(p) || (p.text.isEmpty() && nextHasNoText(ps, story)))) {
                     removeFrame(ps, item)
                     if (p.flow?.ownsPage == true && isEmptyPage(ps)) deletePage(ps)
                 }
-                i++
             }
         }
         finishGroup()

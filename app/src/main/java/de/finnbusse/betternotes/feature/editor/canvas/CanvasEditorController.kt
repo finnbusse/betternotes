@@ -265,7 +265,18 @@ class CanvasEditorController internal constructor(
     }
 
     /** Tool for a pointer: the eraser end and the stylus button override the active tool. */
+    override var readOnly: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                textEditor.finish()
+                if (selectionState.slot != null) selectionState.clear()
+            }
+        }
+
     internal fun toolFor(kind: PointerKind, stylusButton: Boolean): Tool = when {
+        readOnly -> Tool.PAN
         kind == PointerKind.ERASER -> Tool.ERASER
         stylusButton && kind == PointerKind.STYLUS -> when (settings.stylusButtonAction) {
             StylusButtonAction.ERASER -> Tool.ERASER

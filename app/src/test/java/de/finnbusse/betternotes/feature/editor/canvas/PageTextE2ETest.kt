@@ -9,6 +9,8 @@ import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.LassoMode
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.TextFlow
+import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
@@ -120,6 +122,49 @@ class PageTextE2ETest {
             assertTrue("page $i fits (${layout.height} > ${item.element.h})", layout.height <= item.element.h + 0.5f)
             assertEquals("frame of page $i is on its page", ps.id, c.slots[i].id)
         }
+    }
+
+    /**
+     * Writes one page-text story over the first [n] pages (full pages, as the flow leaves them)
+     * and reopens the document on page 1, so the later pages are not open. Returns the story text.
+     */
+    private fun storyOn(n: Int): String {
+        val docId = h.docId
+        h.close()
+        val slices = runBlocking {
+            repeat(n - 1) { app.pages.addPage(docId) }
+            val pages = app.pages.getPages(docId)
+            val g = PageText.geometry(pages[0])
+            val template = TextPayload(
+                fontSize = g.fontSize,
+                padding = 0f,
+                flow = TextFlow(story = "story-$n", pitch = g.pitch, descent = g.descent),
+            )
+            val text = (0 until n * 6).joinToString("\n") { "p$it " + words(70, it) }
+            val result = Pagination.paginate(template.copy(text = text), { g.h }, { _, p -> Pagination.Lines.of(RichText.layout(RichText.toSpannable(p), p, g.w)) })
+            check(result.slices.size > n) { "story too short" }
+            val slices = result.slices.take(n)
+            for ((i, page) in pages.take(n).withIndex()) {
+                app.pageStore.withPage(docId, page.id) { ep ->
+                    NativeEngine.elementAdd(
+                        ep.handle, NativeEngine.KIND_TEXT, floatArrayOf(1f, 0f, 0f, 1f, g.x, g.y), g.w, g.h,
+                        ElementJson.encodeToString(TextPayload.serializer(), slices[i]), 0L,
+                    )
+                    NativeEngine.pageSave(ep.handle)
+                }
+            }
+            app.pageStore.flushAll()
+            slices
+        }
+        h = CanvasHarness(app, docId)
+        waitUntil(message = "pages") { c.slots.size == n }
+        return Pagination.joinAll(slices).text
+    }
+
+    private fun scrollTo(index: Int) {
+        c.scrollToPage(index, animate = false)
+        h.idle()
+        waitUntil(message = "page $index open") { h.idle(); c.slots[index].engine != null }
     }
 
     // ------------------------------------------------------------------ flow
@@ -430,5 +475,129 @@ class PageTextE2ETest {
         // the stored payload carries real bold (rendered with the bundled bold cut)
         assertTrue(frames()[0]!!.spans.any { it.bold && it.start == 0 })
         assertTrue(ElementJson.encodeToString(TextPayload.serializer(), frames()[0]!!).contains("\"flow\""))
+    }
+
+    // ------------------------------------------------------------------ long stories (pages not open)
+
+    @Test
+    fun undoWhileEditingKeepsTheTextOfPagesOpenedLater() {
+        val original = storyOn(8)
+        assertNull("page 6 is not open", c.slots[5].engine)
+        c.pageText.editAt(c.slots[0], frameItem(0).id, 0f, 0f)
+        h.idle()
+        type("Hello ")
+        h.advance(PageText.IDLE_MS + 100)
+        // the rest of the story is opened meanwhile (the flow, scrolling)
+        for (i in 3 until 8) c.loadNow(c.slots[i])
+        h.idle()
+        type("again ")
+        c.undo()
+        h.idle()
+        c.undo()
+        h.idle()
+        finish()
+        waitPages(8)
+        assertEquals(original, story())
+        assertTrue(frames().all { it != null && it.text.isNotEmpty() })
+    }
+
+    @Test
+    fun removingPageTextFromTheLastPageRemovesTheWholeStory() {
+        val original = storyOn(12)
+        scrollTo(11)
+        assertNull("page 1 is not open", c.slots[0].engine)
+        c.removePageText()
+        h.idle()
+        assertTrue(frames().all { it == null })
+        assertFalse(c.hasPageText.value)
+        // one undo step brings all of it back
+        c.undo()
+        h.idle()
+        assertEquals(original, story())
+    }
+
+    @Test
+    fun aFontChangeOnALaterPageReachesTheWholeStoryAndStays() {
+        storyOn(10)
+        scrollTo(9)
+        assertNull("page 1 is not open", c.slots[0].engine)
+        c.pageText.editAt(c.slots[9], frameItem(9).id, 0f, 0f)
+        h.idle()
+        c.applyTextFormat(TextFormat.Font(TextFont.SERIF))
+        h.idle()
+        finish()
+        val after = frames().filterNotNull()
+        assertTrue(after.size >= 10)
+        assertTrue(after.map { it.font }.toString(), after.all { it.font == TextFont.SERIF })
+        // editing page 1 later keeps the story in Serif
+        scrollTo(0)
+        c.pageText.editAt(c.slots[0], frameItem(0).id, 0f, 0f)
+        h.idle()
+        type("x")
+        finish()
+        assertTrue(frames().filterNotNull().all { it.font == TextFont.SERIF })
+    }
+
+    @Test
+    fun aPauseOnAFullPageOpensNoFurtherPages() {
+        storyOn(8)
+        c.pageText.editAt(c.slots[0], frameItem(0).id, 0f, 0f)
+        h.idle()
+        val et = editText()!!
+        // replace a word by one of the same length: nothing has to move
+        et.text.replace(0, 2, "q0")
+        h.advance(PageText.IDLE_MS + 100)
+        assertNull("page 6 stays closed", c.slots[5].engine)
+        finish()
+    }
+
+    // ------------------------------------------------------------------ read mode
+
+    @Test
+    fun readModeOnlyReads() {
+        val events = mutableListOf<EditorEvent>()
+        c.scope.launch { c.events.collect { events += it } }
+        h.idle()
+        c.insertText(TextPayload(text = "Visit https://example.com/notes today"), androidx.compose.ui.geometry.Offset(h.sx(80f), h.sy(300f)))
+        h.idle()
+        c.finishTextEditing()
+        h.idle()
+        val item = c.slots[0].boxes.first { it.text != null }
+        val p = item.text!!
+        val layout = RichText.layout(RichText.toSpannable(p), p, item.element.w)
+        val y = item.m[5] + p.padding + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f
+        val wordX = item.m[4] + p.padding + layout.getPrimaryHorizontal(1)
+        val link = p.text.indexOf("example") + 2
+        val linkLine = layout.getLineForOffset(link)
+        val linkX = item.m[4] + p.padding + layout.getPrimaryHorizontal(link)
+        val linkY = item.m[5] + p.padding + (layout.getLineTop(linkLine) + layout.getLineBottom(linkLine)) / 2f
+        val boxes = { NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_TEXT) }
+        val strokes = { NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_STROKE) }
+        h.stroke(trace(100f, 500f, 300f, 500f))
+        assertEquals(1, strokes())
+        c.readOnly = true
+        // a tap selects nothing, but links still open
+        h.tap(wordX, y)
+        assertNull(c.selection.value)
+        h.tap(linkX, linkY)
+        assertEquals(EditorEvent.OpenUri("https://example.com/notes"), events.filterIsInstance<EditorEvent.OpenUri>().singleOrNull())
+        // a double tap zooms instead of opening the text
+        c.input.onDoubleTap(h.sx(wordX), h.sy(y))
+        h.idle()
+        assertFalse(c.textEditor.isEditing)
+        // no context menu (it offers paste)
+        h.longPress(wordX, y)
+        assertTrue(events.none { it is EditorEvent.ContextMenu })
+        // a two-finger tap does not undo
+        h.multiTap(listOf(400f to 400f, 600f to 400f))
+        assertEquals(1, strokes())
+        // the stylus, its eraser end included, only pans
+        h.stroke(trace(200f, 450f, 200f, 550f), kind = PointerKind.ERASER)
+        assertEquals(1, strokes())
+        assertEquals(1, boxes())
+        // back to writing: the same gestures edit again
+        c.readOnly = false
+        h.multiTap(listOf(400f to 400f, 600f to 400f))
+        assertEquals(0, strokes())
     }
 }

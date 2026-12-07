@@ -92,6 +92,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         if (uri != null) vm.exportBackup(uri)
     }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        vm.holdOffAutoBackup(false)
         if (uri != null) vm.inspectBackup(uri)
     }
     val autoBackup by vm.autoBackup.collectAsStateWithLifecycle()
@@ -221,7 +222,12 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     headline = stringResource(R.string.settings_backup_import),
                     supporting = stringResource(R.string.settings_backup_import_text),
                     icon = R.drawable.ms_unarchive,
-                    onClick = { runCatching { importPicker.launch(arrayOf(BackupManager.MIME_TYPE, "application/octet-stream")) } },
+                    onClick = {
+                        // Opening the picker sends the app to the background: no automatic backup then.
+                        vm.holdOffAutoBackup(true)
+                        runCatching { importPicker.launch(arrayOf(BackupManager.MIME_TYPE, "application/octet-stream")) }
+                            .onFailure { vm.holdOffAutoBackup(false) }
+                    },
                 )
                 AutoBackupRows(
                     state = autoBackup,

@@ -61,6 +61,9 @@ object AutoBackupRules {
     const val PREFIX = "BetterNotes-Auto-"
     private const val SUFFIX = ".zip"
 
+    /** An archive being written carries this suffix until it is complete; only then it is renamed. */
+    const val PARTIAL = ".part"
+
     /**
      * True when a backup should be written now: switched on with a folder, the library changed
      * since the last backup ([fingerprint] differs), the last backup is at least a day old (or the
@@ -80,14 +83,20 @@ object AutoBackupRules {
     fun fileName(now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         PREFIX + DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm").format(Instant.ofEpochMilli(now).atZone(zone)) + SUFFIX
 
+    /** Name of the archive [fileName] while it is being written. */
+    fun partialName(now: Long, zone: ZoneId = ZoneId.systemDefault()): String = fileName(now, zone) + PARTIAL
+
     /**
-     * The automatic backups among [names] that are beyond the newest [keep]. Files the user put
+     * The automatic backups among [names] that are beyond the newest [keep], and every archive an
+     * interrupted backup left half-written (those never count as backups). Files the user put
      * there (manual backups, anything else) are never touched.
      */
-    fun toDelete(names: List<String>, keep: Int = KEEP): List<String> =
-        names.filter { it.startsWith(PREFIX) && it.endsWith(SUFFIX, ignoreCase = true) }
-            .sortedDescending()
-            .drop(keep)
+    fun toDelete(names: List<String>, keep: Int = KEEP): List<String> {
+        val ours = names.filter { it.startsWith(PREFIX) }
+        val partial = ours.filter { it.endsWith(SUFFIX + PARTIAL, ignoreCase = true) }
+        val complete = ours.filter { it.endsWith(SUFFIX, ignoreCase = true) }.sortedDescending()
+        return complete.drop(keep) + partial
+    }
 }
 
 /**
@@ -108,6 +117,17 @@ class AutoBackup(
 
     private val running = Mutex()
     private var watching = false
+
+    @Volatile
+    private var heldOff = false
+
+    /**
+     * Holds automatic backups off (true) while the user picks a backup to restore: opening the
+     * file picker sends the app to the background, which must not start a backup then.
+     */
+    fun holdOff(held: Boolean) {
+        heldOff = held
+    }
 
     /** Starts watching the app going to the background (idempotent; call from the main thread). */
     fun watchAppBackground() {
@@ -156,13 +176,21 @@ class AutoBackup(
 
     /** Writes a backup when one is due. Returns true when one was written. */
     suspend fun runIfDue(now: Long = System.currentTimeMillis()): Boolean {
-        if (!running.tryLock()) return false
+        if (heldOff || !running.tryLock()) return false
         try {
             val current = _state.value
-            if (!current.enabled || current.folderUri == null || app.restoreLock.isLocked) return false
-            val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
-            if (!AutoBackupRules.isDue(current, now, fingerprint)) return false
-            return backUp(Uri.parse(current.folderUri), now, fingerprint)
+            if (!current.enabled || current.folderUri == null) return false
+            // The whole backup holds the restore lock: a restore waits for it (or it skips while
+            // a restore runs), so the archive never mixes two libraries and pages are never
+            // saved and closed at the same time.
+            if (!app.restoreLock.tryLock()) return false
+            try {
+                val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
+                if (!AutoBackupRules.isDue(current, now, fingerprint)) return false
+                return backUp(Uri.parse(current.folderUri), now, fingerprint)
+            } finally {
+                app.restoreLock.unlock()
+            }
         } catch (e: Exception) {
             Log.w(TAG, "automatic backup failed: ${e.javaClass.simpleName}")
             return false
@@ -193,14 +221,18 @@ class AutoBackup(
         } catch (e: IllegalArgumentException) {
             return AutoBackupError.FOLDER_UNAVAILABLE
         }
+        // Written under a temporary name and renamed once complete: a backup cut short (the
+        // process frozen or killed in the background) never looks like a backup and never
+        // pushes a good one out; prune() clears what it left.
         val target = try {
-            DocumentsContract.createDocument(resolver, parent, BackupManager.MIME_TYPE, AutoBackupRules.fileName(now))
+            DocumentsContract.createDocument(resolver, parent, PARTIAL_MIME_TYPE, AutoBackupRules.partialName(now))
         } catch (e: Exception) {
             null
         } ?: return AutoBackupError.FOLDER_UNAVAILABLE
         try {
             val output = resolver.openOutputStream(target, "w") ?: throw java.io.IOException("no stream")
             output.use { BackupManager(app, io).exportTo(it) }
+            DocumentsContract.renameDocument(resolver, target, AutoBackupRules.fileName(now)) ?: throw java.io.IOException("not renamed")
         } catch (e: Exception) {
             runCatching { DocumentsContract.deleteDocument(resolver, target) }
             return if (e is SecurityException) AutoBackupError.FOLDER_UNAVAILABLE else AutoBackupError.WRITE_FAILED
@@ -290,6 +322,9 @@ class AutoBackup(
 
     private companion object {
         const val TAG = "AutoBackup"
+
+        /** Generic type while writing, so providers do not append ".zip" to the temporary name. */
+        const val PARTIAL_MIME_TYPE = "application/octet-stream"
         const val PREFS = "auto_backup"
         const val KEY_ENABLED = "enabled"
         const val KEY_FOLDER = "folder"

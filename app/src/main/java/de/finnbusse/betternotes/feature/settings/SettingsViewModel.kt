@@ -52,6 +52,8 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
 
     fun setAutoBackupEnabled(enabled: Boolean) = app.autoBackup.setEnabled(enabled)
 
+    fun holdOffAutoBackup(held: Boolean) = app.autoBackup.holdOff(held)
+
     fun setAutoBackupFolder(treeUri: Uri) {
         viewModelScope.launch { app.autoBackup.setFolder(treeUri) }
     }

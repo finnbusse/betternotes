@@ -64,21 +64,30 @@ object Pagination {
         return n
     }
 
-    /** `(align, list)` of every paragraph, as [RichText.toSpannable] applies [TextPayload.paragraphs]. */
+    /** Start offsets of the paragraphs of [text]. */
+    private fun paragraphStarts(text: CharSequence): IntArray {
+        val out = IntArray(text.count { it == '\n' } + 1)
+        var n = 1
+        for (i in text.indices) if (text[i] == '\n') out[n++] = i + 1
+        return out
+    }
+
+    /** `(align, list)` of every paragraph, as [RichText.toSpannable] applies [TextPayload.paragraphs]. Linear in the text. */
     fun paragraphFormats(p: TextPayload): Array<IntArray> {
         val text = p.text
-        val out = Array(paragraphCount(text)) { IntArray(2) }
+        val starts = paragraphStarts(text)
+        val out = Array(starts.size) { IntArray(2) }
         for (f in p.paragraphs) {
             val start = f.start.coerceIn(0, text.length)
             val end = f.end.coerceIn(start, text.length)
-            var ps = RichText.paragraphStart(text, start)
-            while (true) {
-                val pe = RichText.paragraphEnd(text, ps)
-                val i = paragraphIndex(text, ps)
+            // the paragraph containing start: the last paragraph start <= start
+            var i = java.util.Arrays.binarySearch(starts, start).let { if (it >= 0) it else -it - 2 }.coerceAtLeast(0)
+            while (i < out.size) {
+                val pe = if (i + 1 < starts.size) starts[i + 1] - 1 else text.length
                 out[i][0] = f.align
                 out[i][1] = f.list
                 if (pe >= end || pe >= text.length) break
-                ps = pe + 1
+                i++
             }
         }
         return out
@@ -187,6 +196,27 @@ object Pagination {
     }
 
     /**
+     * Where [p] has to be cut so that its first part fits [capacity] when laid out by [measure],
+     * or null when all of it fits. Only a prefix of whole paragraphs (starting with about [hint]
+     * characters, growing as needed) is laid out, so the cost follows the page, not the story.
+     * A cut is only taken from a prefix when the line deciding it is not the prefix's last line
+     * (whose height may differ from the same line in the whole text).
+     */
+    fun cutFor(p: TextPayload, capacity: Float, measure: (TextPayload) -> Lines, hint: Int = 3000): Cut? {
+        val text = p.text
+        var limit = hint.coerceAtLeast(64)
+        while (true) {
+            val end = if (limit >= text.length) text.length else RichText.paragraphEnd(text, limit)
+            val whole = end >= text.length
+            val lines = measure(if (whole) p else slice(p, 0, end))
+            val n = fit(lines, capacity)
+            if (n < lines.count && (whole || n < lines.count - 1)) return cutAt(text, lines.starts[n])
+            if (whole) return null
+            limit = end + 1 + limit
+        }
+    }
+
+    /**
      * Breaks [story] into slices that fit [capacity] (pt, per page index) when laid out by
      * [measure] (page index, slice). Every slice holds at least one line. Stops after [maxPages] pages (the rest
      * stays in the last slice).
@@ -198,13 +228,11 @@ object Pagination {
         var base = 0
         while (true) {
             val i = slices.size
-            val lines = measure(i, rest)
-            val n = fit(lines, capacity(i))
-            if (n >= lines.count || i + 1 >= maxPages) {
+            val cut = if (i + 1 >= maxPages) null else cutFor(rest, capacity(i), { measure(i, it) })
+            if (cut == null) {
                 slices += rest
                 break
             }
-            val cut = cutAt(rest.text, lines.starts[n])
             val (a, b) = split(rest, cut)
             slices += a
             cuts += Cut(base + cut.endA, base + cut.startB)
