@@ -293,6 +293,20 @@ internal class PageText(private val c: CanvasEditorController) {
         main.postDelayed(idlePull, IDLE_MS)
     }
 
+    /** Font, base size or colour of the edited frame changed: every page of the story follows. */
+    fun onBoxStyleChanged(style: TextPayload) {
+        val s = session ?: return
+        for (ps in c.slots) {
+            if (ps.engine == null || ps === c.textEditor.editingSlot) continue
+            val item = frameOn(ps, s.story) ?: continue
+            val p = item.text ?: continue
+            if (p.font != style.font || p.fontSize != style.fontSize || p.color != style.color) {
+                write(ps, item, p.copy(font = style.font, fontSize = style.fontSize, color = style.color))
+            }
+        }
+        onTextChanged()
+    }
+
     /** The text editor closed a frame (after committing it). */
     fun onEditorClosed(ps: PageSlot) {
         main.removeCallbacks(overflowCheck)

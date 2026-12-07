@@ -505,7 +505,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 RichText.applyParagraph(text, s, e, null, format.list, base.fontSize)
                 RichText.renumber(text)
             }
-            is TextFormat.Background -> {
+            // page text has no sticky-note fill
+            is TextFormat.Background -> if (base.flow == null) {
                 val sticky = format.argb != 0
                 base = base.copy(
                     background = format.argb,
@@ -515,6 +516,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 applyBoxStyle(et)
                 et.layoutParams = et.layoutParams.apply { width = widthPx() }
             }
+        }
+        if (base.flow != null && (format is TextFormat.Font || format is TextFormat.Color || format is TextFormat.Size)) {
+            // the story shares its font, base size and colour on all pages
+            c.pageText.onBoxStyleChanged(base)
         }
         et.invalidate()
         et.requestLayout()

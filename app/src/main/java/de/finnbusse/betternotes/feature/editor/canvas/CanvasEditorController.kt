@@ -510,6 +510,7 @@ class CanvasEditorController internal constructor(
             if (disposed || ps.closing || slotsById[ps.id] !== ps || ps.engine != null) {
                 // (ps.engine is set when the page was opened synchronously meanwhile, see loadNow)
                 app.pageStore.release(ep)
+                if (!disposed && ps.engine != null && slotsById[ps.id] === ps) pageText.onPageReady(ps)
                 return@launch
             }
             ps.engine = ep
