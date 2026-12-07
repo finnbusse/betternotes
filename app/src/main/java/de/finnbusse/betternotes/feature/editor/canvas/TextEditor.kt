@@ -19,7 +19,10 @@ import android.text.style.UnderlineSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -30,7 +33,9 @@ import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.editor.render.FlowLineSpan
 import de.finnbusse.betternotes.feature.editor.render.FontStyleSpan
+import de.finnbusse.betternotes.feature.editor.render.Pagination
 import de.finnbusse.betternotes.feature.editor.render.ListMarkerSpan
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import kotlin.math.ceil
@@ -152,16 +157,115 @@ internal class TextEditor(private val c: CanvasEditorController) {
         begin(ps, id, isNew = true)
     }
 
-    /** Starts editing the existing text box [id]. */
-    fun edit(ps: PageSlot, id: Long) {
-        if (editingId == id && editingSlot === ps) return
+    /** Starts editing the existing text box [id], with the caret at [caret] (default: the end). */
+    fun edit(ps: PageSlot, id: Long, caret: Int? = null) {
+        if (editingId == id && editingSlot === ps) {
+            if (caret != null) setCaret(caret)
+            return
+        }
         finish()
         c.refreshBoxes(ps)
-        begin(ps, id, isNew = false)
+        begin(ps, id, isNew = false, caret = caret)
+    }
+
+    /** True while page text (a flow frame) is being edited. */
+    val isFlow: Boolean get() = view != null && base.flow != null
+
+    /** The edited text as a payload, or null when not editing. */
+    fun currentPayload(): TextPayload? = view?.let { RichText.toPayload(it.text, base) }
+
+    /** Caret position (selection end) in the edited text. */
+    fun caret(): Int = view?.selectionEnd?.coerceAtLeast(0) ?: 0
+
+    fun setCaret(offset: Int) {
+        val et = view ?: return
+        et.setSelection(offset.coerceIn(0, et.text.length))
+    }
+
+    /**
+     * Replaces the edited text by [payload] (page text reflow), keeping box properties and flow
+     * state of [payload]. Cutting text off the end keeps the input method's state; anything else
+     * re-sets the text. The caret goes to [caret], else stays where it was.
+     */
+    fun replaceContent(payload: TextPayload, caret: Int?) {
+        val et = view ?: return
+        val cur = RichText.toPayload(et.text, base)
+        val oldSel = et.selectionEnd
+        val sameBox = payload.copy(text = "", spans = emptyList(), paragraphs = emptyList()) == cur.copy(text = "", spans = emptyList(), paragraphs = emptyList())
+        if (sameBox && payload.text.length < cur.text.length && cur.text.startsWith(payload.text) &&
+            Pagination.slice(cur, 0, payload.text.length) == payload
+        ) {
+            et.text.delete(payload.text.length, et.text.length)
+        } else if (!(sameBox && cur == payload)) {
+            base = payload
+            applyBoxStyle(et)
+            et.setText(RichText.toSpannable(payload))
+            (c.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(et)
+        }
+        et.setSelection((caret ?: oldSel).coerceIn(0, et.text.length))
+        publish()
+    }
+
+    /** Scrolls so the caret line of the edited text is visible (above the keyboard). */
+    fun revealCaret() {
+        val et = view ?: return
+        val ps = editingSlot ?: return
+        val p = RichText.toPayload(et.text, base)
+        val layout = RichText.layout(RichText.toSpannable(p), p, boxW)
+        val line = layout.getLineForOffset(caret().coerceIn(0, p.text.length))
+        val k = Affine.scaleX(m)
+        val top = c.toScreenY(ps, m[5] + (base.padding + layout.getLineTop(line)) * k)
+        val bottom = c.toScreenY(ps, m[5] + (base.padding + layout.getLineBottom(line)) * k)
+        val vp = c.viewport
+        val margin = 48f * c.density
+        val minY = vp.padTop + margin
+        val maxY = vp.height - imeBottom - margin
+        val dy = when {
+            bottom > maxY -> bottom - maxY + (maxY - minY) * 0.3f
+            top < minY -> top - minY - (maxY - minY) * 0.3f
+            else -> 0f
+        }
+        if (kotlin.math.abs(dy) > 1f) {
+            c.animator.animateTo(vp.scale, vp.docX(vp.focusX), vp.docY(vp.focusY) + dy / vp.scale, vp.focusX, vp.focusY)
+            c.requestFrame()
+        }
+    }
+
+    /** Keys at the boundaries of page text move/join across pages. Returns true when consumed. */
+    private fun onKey(keyCode: Int): Boolean {
+        val et = view ?: return false
+        if (base.flow == null) return false
+        val s = et.selectionStart
+        val e = et.selectionEnd
+        if (s != e) return false
+        val layout = et.layout
+        val handled = when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> s == 0
+            KeyEvent.KEYCODE_DPAD_LEFT -> s == 0
+            KeyEvent.KEYCODE_DPAD_UP -> s == 0 || (layout != null && layout.getLineForOffset(s) == 0)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> s == et.text.length
+            KeyEvent.KEYCODE_DPAD_DOWN -> s == et.text.length || (layout != null && layout.getLineForOffset(s) == layout.lineCount - 1)
+            else -> false
+        }
+        if (!handled) return false
+        val consumed = when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> c.pageText.canJoinBackward()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> c.pageText.canJoinBackward()
+            else -> c.pageText.canMoveForward()
+        }
+        if (!consumed) return false
+        et.post {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DEL -> c.pageText.backspaceAtStart()
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> c.pageText.moveAcross(forward = false)
+                else -> c.pageText.moveAcross(forward = true)
+            }
+        }
+        return true
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun begin(ps: PageSlot, id: Long, isNew: Boolean) {
+    private fun begin(ps: PageSlot, id: Long, isNew: Boolean, caret: Int? = null) {
         val host = c.host ?: return
         val item = ps.boxes.firstOrNull { it.id == id } ?: return
         val payload = item.text ?: return
@@ -182,19 +286,20 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
         et.paintFlags = et.paintFlags or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG
         et.hint = c.context.getString(R.string.canvas_text_hint)
-        et.setLineSpacing(0f, LINE_SPACING)
         et.highlightColor = (c.colors.ink and 0x00FFFFFF) or 0x40000000
         applyBoxStyle(et)
         et.setText(RichText.toSpannable(payload))
+        payload.flow?.let { c.pageText.onBegin(ps, it.story) }
         et.addTextChangedListener(watcher)
         et.listener = { s, e -> onSelectionChanged(s, e) }
+        et.keyHandler = { onKey(it) }
         et.pivotX = 0f
         et.pivotY = 0f
         host.addView(et, FrameLayout.LayoutParams(widthPx(), ViewGroup.LayoutParams.WRAP_CONTENT))
         view = et
         reposition()
         et.requestFocus()
-        et.setSelection(et.text.length)
+        et.setSelection((caret ?: et.text.length).coerceIn(0, et.text.length))
         et.post {
             (c.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(et, InputMethodManager.SHOW_IMPLICIT)
         }
@@ -207,6 +312,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
 
     private fun applyBoxStyle(et: EditText) {
         et.setTextSize(TypedValue.COMPLEX_UNIT_PX, base.fontSize)
+        et.setLineSpacing(0f, RichText.lineSpacing(base))
         et.setTextColor(base.color)
         et.setHintTextColor((base.color and 0x00FFFFFF) or 0x66000000)
         et.typeface = RichText.typeface(base.font)
@@ -224,7 +330,9 @@ internal class TextEditor(private val c: CanvasEditorController) {
     }
 
     private val watcher = object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+            if (base.flow != null) c.pageText.beforeChange()
+        }
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
             val et = view ?: return
             val style = pending
@@ -243,7 +351,12 @@ internal class TextEditor(private val c: CanvasEditorController) {
         }
 
         override fun afterTextChanged(s: Editable?) {
+            val flow = base.flow
+            if (s != null && flow != null && RichText.flowSpan(s) == null) {
+                s.setSpan(FlowLineSpan(flow.pitch, flow.descent, flow.listCarry, flow.joined), 0, s.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            }
             s?.let { RichText.renumber(it) }
+            if (flow != null) c.pageText.onTextChanged()
             view?.post { ensureVisible() }
             publish()
         }
@@ -276,6 +389,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private fun ensureVisible() {
         val et = view ?: return
         val ps = editingSlot ?: return
+        if (base.flow != null) {
+            if (imeBottom > 0) revealCaret()
+            return
+        }
         val vp = c.viewport
         val heightPt = max(boxH, et.height.toFloat())
         val bottom = c.toScreenY(ps, m[5] + heightPt * Affine.scaleX(m))
@@ -333,6 +450,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 list = list,
                 background = base.background,
                 highlight = style.highlight,
+                pageText = base.flow != null,
             ),
         )
     }
@@ -410,6 +528,17 @@ internal class TextEditor(private val c: CanvasEditorController) {
         val ep = ps.engine
         val payload = RichText.toPayload(et.text, base)
         close()
+        if (payload.flow != null) {
+            // page text: the frame keeps its box; emptiness and the undo step are the flow's business
+            var n = 0
+            val json = ElementJson.encodeToString(TextPayload.serializer(), payload)
+            if (ep != null && json != original && c.engineCall { NativeEngine.elementSetPayload(ep.handle, editingIdBefore, json) } == true) n++
+            Affine.mapBounds(m, 0f, 0f, boxW, boxH, d)
+            d[0] -= 2f; d[1] -= 2f; d[2] += 2f; d[3] += 2f
+            c.pageText.recordSteps(ps, d, n)
+            c.pageText.onEditorClosed(ps)
+            return
+        }
         if (ep == null) return
         var steps = if (isNew) 1 else 0
         Affine.mapBounds(m, 0f, 0f, boxW, boxH, d)
@@ -439,7 +568,9 @@ internal class TextEditor(private val c: CanvasEditorController) {
 
     /** Removes the overlay without committing (page removed). */
     fun cancel() {
+        val flow = isFlow
         close()
+        if (flow) c.pageText.onEditorCancelled()
     }
 
     private fun close() {
@@ -461,6 +592,27 @@ internal class TextEditor(private val c: CanvasEditorController) {
         /** Assigned after construction (the super constructor already reports selections). */
         var listener: ((Int, Int) -> Unit)? = null
 
+        /** Gets key presses first (hardware keys and keys sent by the input method); true = consumed. */
+        var keyHandler: ((Int) -> Boolean)? = null
+
+        override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
+            keyHandler?.invoke(keyCode) == true || super.onKeyDown(keyCode, event)
+
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+            val ic = super.onCreateInputConnection(outAttrs) ?: return null
+            return object : InputConnectionWrapper(ic, true) {
+                // soft keyboards delete with this even when there is nothing before the caret
+                override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                    if (beforeLength > 0 && afterLength == 0 && selectionStart == 0 && selectionEnd == 0 &&
+                        keyHandler?.invoke(KeyEvent.KEYCODE_DEL) == true
+                    ) {
+                        return true
+                    }
+                    return super.deleteSurroundingText(beforeLength, afterLength)
+                }
+            }
+        }
+
         override fun onSelectionChanged(selStart: Int, selEnd: Int) {
             super.onSelectionChanged(selStart, selEnd)
             listener?.invoke(selStart, selEnd)
@@ -470,7 +622,6 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private companion object {
         const val DEFAULT_WIDTH = 260f
         const val MIN_WIDTH = 80f
-        const val LINE_SPACING = 1.12f
         const val STICKY_RADIUS = 10f
         const val STICKY_PADDING = 14f
     }

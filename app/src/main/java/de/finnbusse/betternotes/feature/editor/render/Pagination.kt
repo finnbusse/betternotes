@@ -188,17 +188,17 @@ object Pagination {
 
     /**
      * Breaks [story] into slices that fit [capacity] (pt, per page index) when laid out by
-     * [measure]. Every slice holds at least one line. Stops after [maxPages] pages (the rest
+     * [measure] (page index, slice). Every slice holds at least one line. Stops after [maxPages] pages (the rest
      * stays in the last slice).
      */
-    fun paginate(story: TextPayload, capacity: (Int) -> Float, measure: (TextPayload) -> Lines, maxPages: Int = 200): Result {
+    fun paginate(story: TextPayload, capacity: (Int) -> Float, measure: (Int, TextPayload) -> Lines, maxPages: Int = 200): Result {
         val slices = ArrayList<TextPayload>()
         val cuts = ArrayList<Cut>()
         var rest = story
         var base = 0
         while (true) {
             val i = slices.size
-            val lines = measure(rest)
+            val lines = measure(i, rest)
             val n = fit(lines, capacity(i))
             if (n >= lines.count || i + 1 >= maxPages) {
                 slices += rest
