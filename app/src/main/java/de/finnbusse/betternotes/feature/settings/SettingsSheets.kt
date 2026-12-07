@@ -110,6 +110,8 @@ private data class License(val name: String, val license: String, val text: Int?
 private val Licenses = listOf(
     License("Google Sans Flex", "SIL Open Font License 1.1", R.raw.license_ofl_google_sans_flex),
     License("Newsreader", "SIL Open Font License 1.1", R.raw.license_ofl_newsreader),
+    License("Google Sans Code", "SIL Open Font License 1.1", R.raw.license_ofl_google_sans_code),
+    License("Caveat", "SIL Open Font License 1.1", R.raw.license_ofl_caveat),
     License("Material Symbols", "Apache License 2.0"),
     License("Jetpack Compose · Material 3", "Apache License 2.0"),
     License("AndroidX (Activity, Lifecycle, Navigation, Room, DataStore, Window)", "Apache License 2.0"),

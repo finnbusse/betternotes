@@ -21,6 +21,7 @@
     <string name="editor_pen_fountain">Fountain</string>
     <string name="editor_pen_ballpoint">Ballpoint</string>
     <string name="editor_pen_felt">Felt tip</string>
+    <string name="editor_pen_pencil">Pencil</string>
     <string name="editor_width_label">Stroke width · %1$s pt</string>
     <string name="editor_width_value">Stroke width %1$s pt</string>
     <string name="editor_color_label">Colour</string>
@@ -60,6 +61,7 @@
     <string name="editor_insert_sticky">Sticky note</string>
     <string name="editor_insert_pdf">PDF pages</string>
     <string name="editor_insert_page">New page</string>
+    <string name="editor_insert_page_text">Page text</string>
     <string name="editor_tab_close">Close tab</string>
     <string name="editor_tab_open">Open document</string>
     <string name="editor_tab_switch">Switch to this document</string>
@@ -81,6 +83,7 @@
     <string name="editor_menu_zoom_fit">Fit to screen</string>
     <string name="editor_menu_bookmark_add">Bookmark this page</string>
     <string name="editor_menu_bookmark_remove">Remove bookmark</string>
+    <string name="editor_menu_remove_page_text">Remove page text</string>
     <string name="editor_menu_finger">Draw with finger</string>
     <string name="editor_menu_finger_hint">Off: fingers move and zoom</string>
     <string name="editor_menu_focus">Focus mode</string>
@@ -169,10 +172,10 @@
     <string name="editor_text_list_numbers">Numbered</string>
     <string name="editor_text_list_checks">Checklist</string>
     <string name="editor_text_font">Font</string>
-    <string name="editor_text_font_sans">Sans serif</string>
+    <string name="editor_text_font_sans">Sans</string>
     <string name="editor_text_font_serif">Serif</string>
-    <string name="editor_text_font_mono">Monospace</string>
-    <string name="editor_text_font_hand">Handwritten</string>
+    <string name="editor_text_font_mono">Mono</string>
+    <string name="editor_text_font_hand">Handwriting</string>
     <string name="editor_text_note">Note colour</string>
     <string name="editor_text_note_none">No background</string>
     <string name="editor_export_title">Export</string>

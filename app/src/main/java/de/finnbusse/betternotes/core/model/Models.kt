@@ -87,7 +87,18 @@ data class PageSpec(
 enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SHAPE, TEXT, LASER, PAN }
 
 @Serializable
-enum class PenStyle { FOUNTAIN, BALLPOINT, FELT }
+enum class PenStyle {
+    FOUNTAIN, BALLPOINT, FELT, PENCIL;
+
+    /** Colour and width a pen starts with, also for settings saved before the style existed. */
+    val defaultConfig: PenConfig
+        get() = when (this) {
+            FOUNTAIN -> PenConfig(0xFF1B2A4A.toInt(), 1.6f)
+            BALLPOINT -> PenConfig(0xFF1F1F1F.toInt(), 1.2f)
+            FELT -> PenConfig(0xFFD9483B.toInt(), 2.4f)
+            PENCIL -> PenConfig(0xFF3A3A3C.toInt(), 1.4f)
+        }
+}
 
 @Serializable
 enum class EraserMode { STROKE, PIXEL }
@@ -113,11 +124,7 @@ data class PenConfig(val color: Int, val width: Float)
 data class ToolState(
     val active: Tool = Tool.PEN,
     val penStyle: PenStyle = PenStyle.BALLPOINT,
-    val pens: Map<PenStyle, PenConfig> = mapOf(
-        PenStyle.FOUNTAIN to PenConfig(0xFF1B2A4A.toInt(), 1.6f),
-        PenStyle.BALLPOINT to PenConfig(0xFF1F1F1F.toInt(), 1.2f),
-        PenStyle.FELT to PenConfig(0xFFD9483B.toInt(), 2.4f),
-    ),
+    val pens: Map<PenStyle, PenConfig> = PenStyle.entries.associateWith { it.defaultConfig },
     /** Quick colour swatches shown in the floating toolbar for pens and shapes. */
     val penPalette: List<Int> = listOf(
         0xFF1F1F1F.toInt(), 0xFF1B4FD8.toInt(), 0xFFD9483B.toInt(), 0xFF1E8E5A.toInt(), 0xFF8A4FD3.toInt(),
@@ -142,7 +149,7 @@ data class ToolState(
     val laserMode: LaserMode = LaserMode.TRAIL,
     val recentColors: List<Int> = emptyList(),
 ) {
-    val pen: PenConfig get() = pens[penStyle] ?: PenConfig(0xFF1F1F1F.toInt(), 1.2f)
+    val pen: PenConfig get() = pens[penStyle] ?: penStyle.defaultConfig
 
     fun withPen(config: PenConfig): ToolState = copy(pens = pens + (penStyle to config))
 }

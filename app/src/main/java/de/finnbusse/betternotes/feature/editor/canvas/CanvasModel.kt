@@ -131,7 +131,9 @@ class History {
  * are collected into immutable chunk paths (cached by the GPU renderer) so the per-frame cost
  * stays bounded for long strokes; only the newest chunk and the tail change.
  */
-class WetStroke(val slot: PageSlot, val argb: Int, val highlighter: Boolean) {
+class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pencil: Boolean = false) {
+    /** Colour the stroke would be committed with; a pencil's tone (alpha) follows the pressure. */
+    var argb: Int = argb
     val chunks = ArrayList<Path>()
     var current = Path().apply { fillType = Path.FillType.WINDING }
         private set

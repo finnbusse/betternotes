@@ -161,6 +161,7 @@ internal fun MenuRow(
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    headlineStyle: androidx.compose.ui.text.TextStyle? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -180,7 +181,7 @@ internal fun MenuRow(
         Column(Modifier.weight(1f)) {
             Text(
                 headline,
-                style = if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
+                style = headlineStyle ?: if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
                 color = scheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

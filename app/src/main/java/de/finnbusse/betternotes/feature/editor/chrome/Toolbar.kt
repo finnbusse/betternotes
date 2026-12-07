@@ -67,6 +67,7 @@ internal fun toolIcon(tool: Tool, penStyle: PenStyle, filled: Boolean): Int = wh
         PenStyle.FOUNTAIN -> if (filled) R.drawable.ms_stylus_fountain_pen_fill else R.drawable.ms_stylus_fountain_pen
         PenStyle.BALLPOINT -> if (filled) R.drawable.ms_ink_pen_fill else R.drawable.ms_ink_pen
         PenStyle.FELT -> if (filled) R.drawable.ms_ink_marker_fill else R.drawable.ms_ink_marker
+        PenStyle.PENCIL -> if (filled) R.drawable.ms_stylus_pencil_fill else R.drawable.ms_stylus_pencil
     }
     Tool.HIGHLIGHTER -> if (filled) R.drawable.ms_ink_highlighter_fill else R.drawable.ms_ink_highlighter
     Tool.ERASER -> if (filled) R.drawable.ms_ink_eraser_fill else R.drawable.ms_ink_eraser

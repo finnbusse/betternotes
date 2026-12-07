@@ -110,6 +110,7 @@ private fun PenOptions(
             Choice(PenStyle.FOUNTAIN, stringResource(R.string.editor_pen_fountain)),
             Choice(PenStyle.BALLPOINT, stringResource(R.string.editor_pen_ballpoint)),
             Choice(PenStyle.FELT, stringResource(R.string.editor_pen_felt)),
+            Choice(PenStyle.PENCIL, stringResource(R.string.editor_pen_pencil)),
         ),
         selected = state.penStyle,
         onSelect = { style -> onUpdate { it.copy(penStyle = style) } },

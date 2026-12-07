@@ -275,6 +275,7 @@ internal class OverflowActions(
     val onToggleReadMode: () -> Unit,
     val onFocusMode: () -> Unit,
     val onNewWindow: () -> Unit,
+    val onRemovePageText: () -> Unit = {},
 )
 
 @Composable
@@ -288,6 +289,7 @@ internal fun OverflowMenu(
     fingerDrawing: Boolean,
     fingerDrawingLocked: Boolean = false,
     readMode: Boolean = false,
+    pageText: Boolean = false,
 ) {
     PopoverMenu {
         BnListGroup {
@@ -315,6 +317,9 @@ internal fun OverflowMenu(
                     icon = if (bookmarked) R.drawable.ms_bookmark_fill else R.drawable.ms_bookmark,
                     onClick = actions.onToggleBookmark,
                 )
+                if (pageText) {
+                    MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = actions.onRemovePageText)
+                }
             }
             MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }

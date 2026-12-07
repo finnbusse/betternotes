@@ -211,6 +211,7 @@ internal fun EditorScaffold(
     val selection by controller.selection.collectAsState()
     val canPaste by controller.canPaste.collectAsState()
     val textEdit by controller.textEdit.collectAsState()
+    val hasPageText by controller.hasPageText.collectAsState()
     val cropping by controller.cropping.collectAsState()
     val settings by app.settings.settings.collectAsState()
     val tabs by remember { app.library.observeTabs() }.collectAsState(initial = emptyList())
@@ -797,6 +798,10 @@ internal fun EditorScaffold(
                                     chrome.popover = null
                                     controller.insertText()
                                 },
+                                onPageText = {
+                                    chrome.popover = null
+                                    controller.startPageText()
+                                },
                                 onSticky = {
                                     chrome.popover = null
                                     controller.insertText(stickyNotePayload())
@@ -889,6 +894,10 @@ internal fun EditorScaffold(
                                     chrome.popover = null
                                     onOpenInNewWindow(docId)
                                 },
+                                onRemovePageText = {
+                                    chrome.popover = null
+                                    controller.removePageText()
+                                },
                             ),
                             compact = compact,
                             paged = !infinite,
@@ -898,6 +907,7 @@ internal fun EditorScaffold(
                             fingerDrawing = settings.fingerDrawing,
                             fingerDrawingLocked = !settings.stylusSeen,
                             readMode = chrome.readMode,
+                            pageText = hasPageText,
                         )
                         is ChromePopover.TabMenu -> PopoverMenu(width = 240.dp) {
                             BnListGroup {
