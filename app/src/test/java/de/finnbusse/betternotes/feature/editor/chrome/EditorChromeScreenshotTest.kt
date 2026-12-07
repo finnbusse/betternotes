@@ -35,6 +35,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -63,7 +64,11 @@ internal class FakeEditorController(
     selection: SelectionInfo? = null,
     textEdit: TextEditInfo? = null,
     cropping: Boolean = false,
+    penStyle: PenStyle? = null,
+    pageText: Boolean = false,
 ) : EditorController() {
+    override val hasPageText: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(pageText)
+
     init {
         mutableDocument.value = document
         mutablePages.value = pages
@@ -72,7 +77,7 @@ internal class FakeEditorController(
         mutableSelection.value = selection
         mutableTextEdit.value = textEdit
         mutableCropping.value = cropping
-        updateTools { it.copy(active = tool) }
+        updateTools { it.copy(active = tool, penStyle = penStyle ?: it.penStyle) }
     }
 }
 
@@ -103,7 +108,9 @@ internal class EditorFixture(val container: AppContainer = testContainer()) {
         selection: SelectionInfo? = null,
         textEdit: TextEditInfo? = null,
         cropping: Boolean = false,
-    ) = FakeEditorController(document, pages, tool = tool, selection = selection, textEdit = textEdit, cropping = cropping)
+        penStyle: PenStyle? = null,
+        pageText: Boolean = false,
+    ) = FakeEditorController(document, pages, tool = tool, selection = selection, textEdit = textEdit, cropping = cropping, penStyle = penStyle, pageText = pageText)
 }
 
 /** Stand-in for the real canvas: a white ruled page on the backdrop, where the canvas would draw it. */
@@ -151,12 +158,14 @@ private fun editorShot(
     selection: SelectionInfo? = null,
     textEdit: TextEditInfo? = null,
     cropping: Boolean = false,
+    penStyle: PenStyle? = null,
+    pageText: Boolean = false,
     chrome: EditorChromeState.() -> Unit = {},
 ) {
     val fixture = EditorFixture()
     val state = EditorChromeState().apply(chrome)
     screenshot(name, fixture.container, dark) {
-        Editor(fixture, fixture.controller(tool, selection, textEdit, cropping), state, anchor)
+        Editor(fixture, fixture.controller(tool, selection, textEdit, cropping, penStyle, pageText), state, anchor)
     }
 }
 
@@ -440,4 +449,64 @@ class EditorSheetsScreenshotTest {
             }
         }
     }
+}
+
+/** The 1.1 additions to the chrome: pencil, page text and the font previews. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = Devices.TABLET)
+class EditorChrome11ScreenshotTest {
+    private val pageTextEdit = TextEditInfo("p", 1, Rect(120f, 160f, 1100f, 1500f), fontSize = 12f, pageText = true)
+    private val fontAnchor = Rect(752f, 312f, 796f, 356f)
+
+    @Test
+    fun pencilOptions() = editorShot("editor_pencil_options", penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
+
+    @Test
+    fun pencilOptionsDark() = editorShot("editor_pencil_options_dark", dark = true, penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
+
+    @Test
+    fun pageTextFormat() = editorShot("editor_page_text_format", tool = Tool.TEXT, textEdit = pageTextEdit)
+
+    @Test
+    fun pageTextFormatDark() = editorShot("editor_page_text_format_dark", dark = true, tool = Tool.TEXT, textEdit = pageTextEdit)
+
+    @Test
+    fun fontMenu() = editorShot("editor_text_fonts", tool = Tool.TEXT, textEdit = pageTextEdit) {
+        popover = ChromePopover.TextMenu(TextMenuKind.FONT, fontAnchor)
+    }
+
+    @Test
+    fun fontMenuDark() = editorShot("editor_text_fonts_dark", dark = true, tool = Tool.TEXT, textEdit = pageTextEdit) {
+        popover = ChromePopover.TextMenu(TextMenuKind.FONT, fontAnchor)
+    }
+
+    @Test
+    fun insertMenu() = editorShot("editor_insert_menu_11") { popover = ChromePopover.Insert }
+
+    @Test
+    fun overflowWithPageText() = editorShot("editor_overflow_page_text", pageText = true) { popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f)) }
+
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun phonePencilOptions() = editorShot("editor_phone_pencil_options", penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun germanPhonePencilOptionsDark() = editorShot("editor_de_phone_pencil_options_dark", dark = true, penStyle = PenStyle.PENCIL) {
+        popover = ChromePopover.ToolOptions(Tool.PEN)
+    }
+
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun phonePageTextFormat() = editorShot("editor_phone_page_text_format", tool = Tool.TEXT, textEdit = pageTextEdit.copy(bounds = Rect(40f, 120f, 760f, 900f)))
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun germanPhoneFontMenuDark() = editorShot(
+        "editor_de_phone_text_fonts_dark",
+        dark = true,
+        tool = Tool.TEXT,
+        textEdit = pageTextEdit.copy(bounds = Rect(40f, 120f, 760f, 900f)),
+    ) { popover = ChromePopover.TextMenu(TextMenuKind.FONT, Rect(500f, 300f, 544f, 344f)) }
 }

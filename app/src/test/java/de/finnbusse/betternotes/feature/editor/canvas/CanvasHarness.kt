@@ -23,7 +23,7 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
 /** A sample of a synthetic pointer in page coordinates (pt). */
-data class Pt(val x: Float, val y: Float, val pressure: Float = 0.6f)
+data class Pt(val x: Float, val y: Float, val pressure: Float = 0.6f, val tilt: Float = 0f)
 
 /** Points about [step] pt apart along the polyline through [corners]. */
 fun trace(vararg corners: Float, step: Float = 3f): List<Pt> {
@@ -120,13 +120,14 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         else -> MotionEvent.TOOL_TYPE_FINGER
     }
 
-    private fun coords(x: Float, y: Float, pressure: Float, major: Float) = MotionEvent.PointerCoords().apply {
+    private fun coords(x: Float, y: Float, pressure: Float, major: Float, tilt: Float = 0f) = MotionEvent.PointerCoords().apply {
         this.x = x; this.y = y; this.pressure = pressure; size = 0.05f; touchMajor = major; touchMinor = major
+        if (tilt != 0f) setAxisValue(MotionEvent.AXIS_TILT, tilt)
     }
 
-    private fun obtain(downTime: Long, time: Long, action: Int, ids: IntArray, kinds: Array<PointerKind>, xs: FloatArray, ys: FloatArray, p: Float, major: Float, buttons: Int = 0): MotionEvent {
+    private fun obtain(downTime: Long, time: Long, action: Int, ids: IntArray, kinds: Array<PointerKind>, xs: FloatArray, ys: FloatArray, p: Float, major: Float, buttons: Int = 0, tilt: Float = 0f): MotionEvent {
         val props = Array(ids.size) { i -> MotionEvent.PointerProperties().apply { id = ids[i]; toolType = toolType(kinds[i]) } }
-        val cs = Array(ids.size) { i -> coords(xs[i], ys[i], p, major) }
+        val cs = Array(ids.size) { i -> coords(xs[i], ys[i], p, major, tilt) }
         val stylus = kinds.any { it == PointerKind.STYLUS || it == PointerKind.ERASER }
         val source = if (stylus) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
         return MotionEvent.obtain(downTime, time, action, ids.size, props, cs, 0, buttons, 1f, 1f, 0, 0, source, 0)
@@ -162,15 +163,15 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         val ids = intArrayOf(0)
         val kinds = arrayOf(kind)
         val first = pts.first()
-        dispatch(obtain(down, t, MotionEvent.ACTION_DOWN, ids, kinds, floatArrayOf(sx(first.x, index)), floatArrayOf(sy(first.y, index)), first.pressure, major, buttons))
+        dispatch(obtain(down, t, MotionEvent.ACTION_DOWN, ids, kinds, floatArrayOf(sx(first.x, index)), floatArrayOf(sy(first.y, index)), first.pressure, major, buttons, first.tilt))
         var i = 1
         while (i < pts.size) {
             val chunk = pts.subList(i, minOf(pts.size, i + batch))
             t += stepMs
-            val e = obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, floatArrayOf(sx(chunk[0].x, index)), floatArrayOf(sy(chunk[0].y, index)), chunk[0].pressure, major, buttons)
+            val e = obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, floatArrayOf(sx(chunk[0].x, index)), floatArrayOf(sy(chunk[0].y, index)), chunk[0].pressure, major, buttons, chunk[0].tilt)
             for (k in 1 until chunk.size) {
                 t += stepMs
-                val c = arrayOf(coords(sx(chunk[k].x, index), sy(chunk[k].y, index), chunk[k].pressure, major))
+                val c = arrayOf(coords(sx(chunk[k].x, index), sy(chunk[k].y, index), chunk[k].pressure, major, chunk[k].tilt))
                 e.addBatch(t, c, 0)
             }
             dispatch(e)
