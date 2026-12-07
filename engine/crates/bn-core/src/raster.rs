@@ -22,7 +22,9 @@
 //! in the innermost cache, and sweeps are limited to the cells the contour actually touched, so
 //! the work is proportional to the inked area rather than to the tile size.
 //!
-//! Pixels are premultiplied RGBA8888; filling is source-over.
+//! Pixels are premultiplied RGBA8888; filling is source-over. A fill may be *shaded*: a
+//! [`Shade`] scales the coverage of every covered pixel, which is how the paper grain of pencil
+//! strokes enters (see [`crate::grain`]). Shades are evaluated only where there is coverage.
 
 use std::cell::RefCell;
 
@@ -106,6 +108,25 @@ struct Frame {
     /// Accumulator cells per row: the frame width plus two guard cells that absorb writes at
     /// the right edge.
     stride: usize,
+}
+
+/// A per-pixel factor on the coverage of a fill (a texture in device space).
+pub trait Shade {
+    /// Prepares pixel row `y` of the tile; called before [`Shade::at`] for pixels of that row.
+    fn row(&mut self, y: usize);
+    /// Factor in `0..=255` for pixel `x` of the current row.
+    fn at(&self, x: usize) -> u32;
+}
+
+/// The shade of plain fills (never evaluated).
+struct Unshaded;
+
+impl Shade for Unshaded {
+    fn row(&mut self, _y: usize) {}
+
+    fn at(&self, _x: usize) -> u32 {
+        255
+    }
 }
 
 /// Coverage rasteriser for one tile. Usage: [`Rasterizer::contour`] for every contour of a
@@ -372,6 +393,16 @@ impl Rasterizer {
     /// Fills the pending coverage with the non-premultiplied colour `argb` (source-over onto
     /// premultiplied RGBA8888 `dst`) and clears it.
     pub fn fill(&mut self, dst: &mut [u8], argb: u32) {
+        self.fill_pixels(dst, argb, None::<&mut Unshaded>);
+    }
+
+    /// Like [`Rasterizer::fill`], with the coverage of every pixel scaled by `shade`.
+    pub fn fill_shaded(&mut self, dst: &mut [u8], argb: u32, shade: &mut impl Shade) {
+        self.fill_pixels(dst, argb, Some(shade));
+    }
+
+    #[inline(always)]
+    fn fill_pixels<S: Shade>(&mut self, dst: &mut [u8], argb: u32, mut shade: Option<&mut S>) {
         let alpha = argb >> 24;
         let source = [
             div255(((argb >> 16) & 0xFF) * alpha),
@@ -395,14 +426,23 @@ impl Rasterizer {
             let (upper, lower) = cover[top * width..(bottom + 1) * width].split_at_mut(width);
             let cells = upper[lo * SUBCELLS..hi * SUBCELLS].chunks_exact_mut(SUBCELLS).zip(lower[lo * SUBCELLS..hi * SUBCELLS].chunks_exact_mut(SUBCELLS));
             let pixels = dst[(y * out_width + lo) * 4..(y * out_width + hi) * 4].chunks_exact_mut(4);
-            for ((upper, lower), pixel) in cells.zip(pixels) {
+            if let Some(shade) = shade.as_deref_mut() {
+                shade.row(y);
+            }
+            for (x, ((upper, lower), pixel)) in (lo..).zip(cells.zip(pixels)) {
                 let sum = u32::from(upper[0]) + u32::from(upper[1]) + u32::from(lower[0]) + u32::from(lower[1]);
                 if sum == 0 {
                     continue;
                 }
                 upper.fill(0);
                 lower.fill(0);
-                let c = (sum + 2) / 4;
+                let mut c = (sum + 2) / 4;
+                if let Some(shade) = shade.as_deref() {
+                    c = div255(c * shade.at(x));
+                    if c == 0 {
+                        continue;
+                    }
+                }
                 if c == 255 && alpha == 255 {
                     pixel.copy_from_slice(&opaque);
                 } else {

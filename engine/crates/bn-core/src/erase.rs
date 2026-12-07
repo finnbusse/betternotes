@@ -50,7 +50,7 @@ impl Capsule {
 
     /// True when the capsule touches the inked area of the stroke.
     fn touches(&self, stroke: &Stroke) -> bool {
-        let reach = self.radius + stroke.half_width();
+        let reach = self.radius + stroke.ink_radius();
         let reach_sq = reach * reach;
         match stroke.samples.as_slice() {
             [] => false,
@@ -113,7 +113,7 @@ fn erased_interval(p0: Vec2, p1: Vec2, capsule: &Capsule, dist: f32) -> Option<(
 /// Cuts the stroke at the capsule. Returns `None` when the stroke is not affected, otherwise
 /// the remaining pieces (ids are assigned by the caller; `id` is 0).
 fn cut_stroke(stroke: &Stroke, capsule: &Capsule) -> Option<Vec<StrokeData>> {
-    let half = stroke.half_width();
+    let half = stroke.ink_radius();
     let dist = capsule.radius + half.min(0.5 * capsule.radius);
     let samples = &stroke.samples;
     if samples.len() < 2 {

@@ -6,6 +6,7 @@
 //! part of the stroke in its volatile tail.
 
 use super::outliner::CapStyle;
+use super::pencil;
 use crate::geom::{smoothstep, Vec2};
 use crate::model::{Brush, Sample, STROKE_CUT_END, STROKE_CUT_START};
 
@@ -58,6 +59,12 @@ impl BrushModel {
                 CapStyle::Round,
                 Taper { len: 0.7 * width + 0.2, floor: 0.72 },
                 Taper { len: 0.7 * width + 0.2, floor: 0.72 },
+            ),
+            // A pencil lands and lifts softly: slight tapers, never down to a hairline.
+            Brush::Pencil => (
+                CapStyle::Round,
+                Taper { len: 1.0 * width + 0.3, floor: 0.6 },
+                Taper { len: 1.3 * width + 0.4, floor: 0.5 },
             ),
             Brush::Highlighter => (CapStyle::Chisel, Taper::NONE, Taper::NONE),
             Brush::Ballpoint | Brush::Shape => (CapStyle::Round, Taper::NONE, Taper::NONE),
@@ -177,6 +184,7 @@ impl WidthState {
             Brush::Fountain => fountain_pressure(self.pressure) * fountain_speed(self.speed),
             Brush::Ballpoint => 0.85 + 0.3 * self.pressure,
             Brush::Felt => 1.0 + 0.18 * smoothstep(0.25, 1.1, self.tilt),
+            Brush::Pencil => pencil::width_factor(self.pressure, self.tilt),
             Brush::Highlighter | Brush::Shape => 1.0,
         }
     }
@@ -226,14 +234,34 @@ mod tests {
 
     #[test]
     fn radii_stay_within_the_bounds_factor() {
-        for brush in [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Shape] {
-            let max = settled(brush, 1.0, 1.0, 1.5, 1.0);
+        for brush in [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Shape, Brush::Pencil] {
+            let max = settled(brush, 1.0, 1.0, std::f32::consts::FRAC_PI_2, 1.0);
             // Corners of smooth joints reach at most MAX_MITER radii from the centreline.
             let reach = max * crate::stroke::outliner::MAX_MITER;
             assert!(reach <= brush.max_radius_factor(), "{brush:?}: {reach}");
         }
         assert!(settled(Brush::Felt, 1.0, 0.5, 1.2, 100.0) > settled(Brush::Felt, 1.0, 0.5, 0.0, 100.0));
         assert_eq!(settled(Brush::Highlighter, 1.0, 1.0, 1.0, 900.0), 1.0);
+    }
+
+    #[test]
+    fn pencil_follows_pressure_mildly_and_tilt_strongly() {
+        let radius = |pressure: f32, tilt: f32| settled(Brush::Pencil, 1.0, pressure, tilt, 100.0);
+        let (lo, mid, hi) = (radius(0.0, 0.3), radius(0.5, 0.3), radius(1.0, 0.3));
+        assert!((lo - 0.7).abs() < 1e-2 && (mid - 1.0).abs() < 1e-2 && (hi - 1.15).abs() < 1e-2, "{lo} {mid} {hi}");
+        // Writing postures keep the line; a flat pencil shades three times as broad.
+        assert!((radius(0.5, 0.7) - mid).abs() < 1e-3);
+        let (leaning, flat) = (radius(0.5, 1.05), radius(0.5, 1.4));
+        assert!(leaning > 1.6 * mid && leaning < 2.6 * mid && (flat - 3.0 * mid).abs() < 2e-2, "{leaning} {flat}");
+        // Speed does not matter, sensitivity 0 ignores the pressure but not the tilt.
+        assert!((settled(Brush::Pencil, 1.0, 0.5, 0.3, 2000.0) - mid).abs() < 1e-3);
+        assert!((settled(Brush::Pencil, 0.0, 1.0, 0.3, 100.0) - mid).abs() < 1e-2);
+        assert!((settled(Brush::Pencil, 0.0, 1.0, 1.4, 100.0) - flat).abs() < 3e-2);
+        // Slight tapers at both ends.
+        let model = BrushModel::new(Brush::Pencil, 2.0, 0);
+        assert!(model.start.len > 0.0 && model.end.len > 0.0 && model.start.floor >= 0.5 && model.end.floor >= 0.5);
+        assert_eq!(model.cap, CapStyle::Round);
+        assert_eq!(BrushModel::new(Brush::Pencil, 2.0, STROKE_CUT_START | STROKE_CUT_END).full_taper_len(), 0.0);
     }
 
     #[test]
