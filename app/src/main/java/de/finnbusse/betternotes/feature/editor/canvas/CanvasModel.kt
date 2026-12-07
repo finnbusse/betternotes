@@ -44,7 +44,10 @@ class PageSlot(var entity: PageEntity, val slot: Int) {
  * of engine undo steps one user action created on a page (text edits and crops group several).
  */
 class History {
-    class Entry(val pageId: String, val steps: Int)
+    /** One undo step: [steps] engine steps on [pageId], or a page-text [group] spanning pages. */
+    class Entry internal constructor(val pageId: String, val steps: Int, internal val group: FlowGroup?) {
+        constructor(pageId: String, steps: Int) : this(pageId, steps, null)
+    }
 
     private val undo = ArrayList<Entry>()
     private val redo = ArrayList<Entry>()
@@ -67,10 +70,26 @@ class History {
         changed()
     }
 
+    /** Pushes one page-text undo step covering several pages. */
+    internal fun pushGroup(group: FlowGroup) {
+        undo += Entry(group.parts.first().pageId, 0, group)
+        if (undo.size > MAX) undo.removeAt(0)
+        redo.clear()
+        changed()
+    }
+
+    /** A page was re-created under a new id (page-text undo): entries follow it. */
+    internal fun remapPage(old: String, new: String) {
+        for (e in undo + redo) e.group?.parts?.forEach {
+            if (it.pageId == old) it.pageId = new
+            if (it.anchor == old) it.anchor = new
+        }
+    }
+
     /** Adds steps to the latest entry of [pageId] (grouping), or pushes a new one. */
     fun extendLast(pageId: String, steps: Int) {
         val last = undo.lastOrNull()
-        if (last != null && last.pageId == pageId) {
+        if (last != null && last.pageId == pageId && last.group == null) {
             undo[undo.size - 1] = Entry(pageId, last.steps + steps)
             redo.clear()
             changed()
@@ -82,11 +101,24 @@ class History {
     fun popUndo(): Entry? = undo.removeLastOrNull()?.also { redo += it; changed() }
     fun popRedo(): Entry? = redo.removeLastOrNull()?.also { undo += it; changed() }
 
-    fun pages(): Set<String> = (undo.map { it.pageId } + redo.map { it.pageId }).toSet()
+    fun pages(): Set<String> {
+        val out = HashSet<String>()
+        for (e in undo + redo) {
+            val g = e.group
+            if (g == null) out += e.pageId else g.parts.forEach { if (!it.detached) out += it.pageId }
+        }
+        return out
+    }
 
-    /** Forgets everything about a page (deleted). */
+    /**
+     * Forgets everything about a page (deleted). Page-text steps keep their part of the page,
+     * detached from its (gone) engine history: their undo re-creates the page from what they recorded.
+     */
     fun dropPage(pageId: String) {
-        if (undo.removeAll { it.pageId == pageId } or redo.removeAll { it.pageId == pageId }) changed()
+        var changed = false
+        for (e in undo + redo) e.group?.parts?.forEach { if (it.pageId == pageId && !it.detached) { it.detached = true; changed = true } }
+        if (undo.removeAll { it.group == null && it.pageId == pageId } or redo.removeAll { it.group == null && it.pageId == pageId }) changed = true
+        if (changed) changed()
     }
 
     private companion object {
@@ -99,7 +131,9 @@ class History {
  * are collected into immutable chunk paths (cached by the GPU renderer) so the per-frame cost
  * stays bounded for long strokes; only the newest chunk and the tail change.
  */
-class WetStroke(val slot: PageSlot, val argb: Int, val highlighter: Boolean) {
+class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pencil: Boolean = false) {
+    /** Colour the stroke would be committed with; a pencil's tone (alpha) follows the pressure. */
+    var argb: Int = argb
     val chunks = ArrayList<Path>()
     var current = Path().apply { fillType = Path.FillType.WINDING }
         private set

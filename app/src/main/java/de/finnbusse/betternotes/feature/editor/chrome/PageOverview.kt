@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -51,10 +54,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,9 +71,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
@@ -90,6 +99,10 @@ import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import de.finnbusse.betternotes.feature.pdf.TocEntry
+import de.finnbusse.betternotes.feature.pdf.currentTocEntry
+import de.finnbusse.betternotes.feature.pdf.tableOfContents
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** [pages] without [ids]; never empty: deleting everything leaves room for one fresh page. */
@@ -152,6 +165,9 @@ private sealed interface OverviewMode {
     data object Grid : OverviewMode
     data object NewPagePaper : OverviewMode
     data class ChangePaper(val ids: List<String>) : OverviewMode
+
+    /** The table of contents of the PDF pages. */
+    data object Contents : OverviewMode
 }
 
 /**
@@ -182,12 +198,23 @@ internal fun PageOverviewContent(
     onExport: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
     initialSelection: Set<String>? = null,
+    /** The table of contents to show; null = read it from the PDFs behind [pages]. */
+    contents: List<TocEntry>? = null,
+    initialContents: Boolean = false,
 ) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
     val scope = rememberCoroutineScope()
     val haptics = rememberChromeHaptics()
-    var mode by remember { mutableStateOf<OverviewMode>(OverviewMode.Grid) }
+    var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
+    val toc by produceState(contents.orEmpty(), docId, pages, contents) {
+        if (contents != null) {
+            value = contents
+            return@produceState
+        }
+        val assets = pages.mapNotNull { it.pdfAsset }.distinct()
+        value = if (assets.isEmpty()) emptyList() else tableOfContents(assets.associateWith { app.pdfSource.outline(docId, it) }, pages)
+    }
     var selection by remember { mutableStateOf(initialSelection) }
     var bookmarksOnly by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -213,7 +240,21 @@ internal fun PageOverviewContent(
         when (current) {
             OverviewMode.Grid -> Box {
                 Column {
+                    // On narrow sheets "Contents" is an icon, so the title and the other chips keep their room.
+                    val narrowHeader = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 600.dp.roundToPx() }
                     SheetHeader(stringResource(R.string.editor_pages)) {
+                        if (toc.isNotEmpty() && selection == null) {
+                            if (narrowHeader) {
+                                BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), { mode = OverviewMode.Contents })
+                            } else {
+                                BnChip(
+                                    label = stringResource(R.string.editor_contents),
+                                    selected = false,
+                                    onClick = { mode = OverviewMode.Contents },
+                                    icon = R.drawable.ms_toc,
+                                )
+                            }
+                        }
                         BnChip(
                             label = stringResource(R.string.editor_pages_bookmarks),
                             selected = bookmarksOnly,
@@ -301,6 +342,12 @@ internal fun PageOverviewContent(
                     )
                 }
             }
+            OverviewMode.Contents -> ContentsPanel(
+                entries = toc,
+                currentIndex = currentIndex,
+                onBack = { mode = OverviewMode.Grid },
+                onJump = onJump,
+            )
             OverviewMode.NewPagePaper -> {
                 val base = pages.getOrNull(currentIndex) ?: pages.lastOrNull()
                 PaperPanel(
@@ -352,6 +399,56 @@ internal fun PageOverviewContent(
             },
             onDismiss = { confirmDelete = false },
         )
+    }
+}
+
+/**
+ * The table of contents of the document's PDF pages: an indented list, the section of the current
+ * page marked; a tap jumps to the section's page.
+ */
+@Composable
+private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit) {
+    val current = currentTocEntry(entries, currentIndex)
+    val listState = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        // Bring the current section into view, but only when it is not visible already.
+        val info = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount > 0 }
+        val shown = info.visibleItemsInfo.any { it.index == current && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+        if (current > 0 && !shown) listState.scrollToItem((current - 2).coerceAtLeast(0))
+    }
+    Column {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
+            SheetHeader(stringResource(R.string.editor_contents), Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .clip(RoundedCornerShape(20.dp)),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            itemsIndexed(entries) { index, entry ->
+                val pageLabel = stringResource(R.string.editor_contents_page, entry.pageIndex + 1)
+                BnListRow(
+                    headline = entry.title,
+                    modifier = Modifier
+                        .padding(start = (entry.level * 20).dp)
+                        .semantics(mergeDescendants = true) { stateDescription = pageLabel },
+                    selected = index == current,
+                    onClick = { onJump(entry.pageIndex) },
+                    trailing = {
+                        Text(
+                            (entry.pageIndex + 1).toString(),
+                            style = BnTheme.type.numeral.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                            color = if (index == current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+            }
+        }
     }
 }
 

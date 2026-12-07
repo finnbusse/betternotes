@@ -102,6 +102,15 @@ Principles:
   when the pen lifts.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
+- **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
+  that is a function of the page position only (`bn-core/src/grain.rs`: 64 pt period, integer
+  mip pyramid), so tiles, zoom levels and re-renders agree. The tone of a stroke (pressure) is
+  one gain on that grain, stored as the alpha of the stroke colour; the app draws wet pencil with
+  `strokeColor`, `pencilGain` and the `pencilGrain` tile (recipe in the `strokeColor` KDoc;
+  `canvas/WetPencil.kt` implements it, `PencilE2ETest` checks wet against committed ink). Vector
+  PDF export fills pencil outlines flat with the stored alpha. `PenStyle.PENCIL` maps to the
+  brush; `PenStyle.defaultConfig` supplies colour and width for settings saved before a style
+  existed.
 - No callbacks into Java, no Android-only native libraries in `bn-core` (it must build and test
   on the Linux host).
 
@@ -149,6 +158,14 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 | `AudioController`, `AudioBar`, `RecordingsSheet` | `feature/audio/…` | audio | chrome |
 | `HandwritingRecognizer`, `ContentIndexer` | `feature/handwriting/Handwriting.kt` | handwriting | chrome, library (settings/search) |
 | `LibraryShell` | `feature/library/LibraryShell.kt` | library | nav |
+
+Additions in 1.1 (all additive, with defaults): `PdfPageSource.outline` (cached PDF bookmarks;
+`tableOfContents` in `feature/pdf/PdfOutline.kt` maps them onto page positions),
+`printPdf` / `PdfPrintAdapter` (`feature/pdf/PdfPrinting.kt`), `AudioController.errors` (a
+recording ended by a recorder failure), `AppContainer.autoBackup` (`AutoBackup`: daily backups
+into a user-chosen folder when the app goes to the background, newest three kept), the editor's
+bridge to the Android clipboard (`feature/editor/chrome/SystemClipboard.kt`, rule `pasteSource`)
+and launcher shortcuts (`res/xml/shortcuts.xml`, handled in `MainActivity` via `QuickCreate`).
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only

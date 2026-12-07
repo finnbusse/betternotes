@@ -19,19 +19,24 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PenStyle
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** What kind of mark a [StrokePreview] imitates. */
-internal enum class PreviewBrush { FOUNTAIN, BALLPOINT, FELT, HIGHLIGHTER }
+internal enum class PreviewBrush { FOUNTAIN, BALLPOINT, FELT, PENCIL, HIGHLIGHTER }
 
 internal fun PenStyle.previewBrush(): PreviewBrush = when (this) {
     PenStyle.FOUNTAIN -> PreviewBrush.FOUNTAIN
     PenStyle.BALLPOINT -> PreviewBrush.BALLPOINT
     PenStyle.FELT -> PreviewBrush.FELT
+    PenStyle.PENCIL -> PreviewBrush.PENCIL
 }
 
 /** Screen pixels per point of stroke width in previews and width dots (roughly "page at 100 %"). */
@@ -70,6 +75,7 @@ internal fun StrokePreview(
                     Color(color).copy(alpha = 0.94f),
                     style = Stroke(widthPx * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
+                PreviewBrush.PENCIL -> drawPencilStroke(path, color, widthPx, PreviewScale * density)
                 PreviewBrush.HIGHLIGHTER -> drawPath(
                     path,
                     Color(color).copy(alpha = if (PaperColors.isDark(paperColor)) 0.55f else 0.6f),
@@ -127,6 +133,57 @@ private fun DrawScope.drawNibStroke(path: Path, color: Color, widthPx: Float) {
 }
 
 private const val NibAngle = (-Math.PI / 4).toFloat()
+
+/**
+ * Pencil: the line filled opaque in a layer, masked by the engine's paper grain and shown at the
+ * tone of a stroke with neutral pressure, so the preview has the texture of real pencil strokes.
+ * Falls back to a flat translucent line if the engine is unavailable.
+ */
+private fun DrawScope.drawPencilStroke(path: Path, color: Int, widthPx: Float, pxPerPt: Float) {
+    val grain = PencilPreviewGrain.paint(pxPerPt)
+    val rgb = Color(color or (0xFF shl 24))
+    val stroke = Stroke(widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    if (grain == null) {
+        drawPath(path, rgb.copy(alpha = PencilPreviewGrain.TONE), style = stroke)
+        return
+    }
+    drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        native.saveLayer(null, PencilPreviewGrain.layer)
+        drawPath(path, rgb, style = stroke)
+        native.drawPaint(grain)
+        native.restore()
+    }
+}
+
+/** The grain mask of [drawPencilStroke], built once per pixel density. */
+private object PencilPreviewGrain {
+    /** Average opacity of a pencil stroke drawn with neutral pressure (see `NativeEngine.BRUSH_PENCIL`). */
+    const val TONE = 0.62f
+
+    val layer = android.graphics.Paint().apply { alpha = 255 }
+    private var size = 0
+    private var cached: android.graphics.Paint? = null
+
+    fun paint(pxPerPt: Float): android.graphics.Paint? {
+        val want = (NativeEngine.PENCIL_GRAIN_PERIOD * pxPerPt).roundToInt().coerceIn(16, 512)
+        if (want == size) return cached
+        cached = runCatching {
+            val bytes = NativeEngine.pencilGrain(want)
+            val bitmap = android.graphics.Bitmap.createBitmap(want, want, android.graphics.Bitmap.Config.ALPHA_8)
+            bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(bytes))
+            val shader = android.graphics.BitmapShader(bitmap, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+            val scale = NativeEngine.PENCIL_GRAIN_PERIOD * pxPerPt / want
+            shader.setLocalMatrix(android.graphics.Matrix().apply { setScale(scale, scale) })
+            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                this.shader = shader
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            }
+        }.getOrNull()
+        size = want
+        return cached
+    }
+}
 
 /** A filled dot whose diameter stands for a stroke width in pt (used for width presets). */
 internal fun DrawScope.drawWidthDot(widthPt: Float, color: Color, centre: Offset = this.center) {

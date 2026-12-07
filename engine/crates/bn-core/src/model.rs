@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::error::{EngineError, Result};
 use crate::geom::{vec2, Affine, Rect, Vec2};
-use crate::stroke::{self, Outline};
+use crate::stroke::{self, pencil, Outline};
 
 /// Element kind bits (`NativeEngine.KIND_*`).
 pub mod kind {
@@ -37,6 +37,9 @@ pub enum Brush {
     Highlighter = 3,
     /// Uniform-width polyline with round joins, used for geometric shapes.
     Shape = 4,
+    /// Graphite or coloured pencil: width from pressure and tilt, translucent and textured
+    /// with the paper grain (see [`crate::stroke::pencil`]).
+    Pencil = 5,
 }
 
 impl Brush {
@@ -48,6 +51,7 @@ impl Brush {
             2 => Brush::Felt,
             3 => Brush::Highlighter,
             4 => Brush::Shape,
+            5 => Brush::Pencil,
             _ => return Err(EngineError::arg(format!("unknown brush {code}"))),
         })
     }
@@ -61,6 +65,8 @@ impl Brush {
             Brush::Felt => 1.45,
             Brush::Highlighter => 1.5,
             Brush::Shape => 1.25,
+            // Firm pressure (1.15) with the pencil lying flat (3.0), at a mitred corner (1.2).
+            Brush::Pencil => 4.2,
         }
     }
 }
@@ -302,6 +308,22 @@ impl StrokeData {
         self.width * 0.5
     }
 
+    /// True when the stroke is drawn with the paper grain (pencil strokes, shapes included).
+    #[inline]
+    pub fn has_grain(&self) -> bool {
+        self.brush == Brush::Pencil
+    }
+
+    /// Typical distance the ink reaches from the centreline: the nominal half width, for
+    /// freehand pencil strokes scaled by their mean response to pressure and tilt.
+    fn typical_radius(&self) -> f32 {
+        if self.brush == Brush::Pencil && !self.is_polyline() {
+            self.half_width() * pencil::mean_width_factor(&self.samples, self.sensitivity)
+        } else {
+            self.half_width()
+        }
+    }
+
     /// Clamps width and sensitivity to their stored ranges.
     fn sanitize(&mut self) {
         self.width = if self.width.is_finite() { self.width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1) } else { 1.0 };
@@ -315,6 +337,7 @@ impl StrokeData {
 pub struct Stroke {
     data: StrokeData,
     bounds: Rect,
+    ink_radius: f32,
     outline: OnceLock<Arc<Outline>>,
 }
 
@@ -324,7 +347,8 @@ impl Stroke {
         data.sanitize();
         let reach = data.half_width() * data.brush.max_radius_factor() + 0.1;
         let bounds = Rect::from_points(data.samples.iter().map(Sample::pos)).inflate(reach);
-        Stroke { data, bounds, outline: OnceLock::new() }
+        let ink_radius = data.typical_radius();
+        Stroke { data, bounds, ink_radius, outline: OnceLock::new() }
     }
 
     /// Wraps stroke data whose outline is already known (a stroke that was just drawn).
@@ -344,6 +368,13 @@ impl Stroke {
     #[inline]
     pub fn bounds(&self) -> Rect {
         self.bounds
+    }
+
+    /// Distance the ink typically reaches from the centreline, for hit tests and erasers: half
+    /// the nominal width, more for pencil strokes drawn with a flat pencil.
+    #[inline]
+    pub fn ink_radius(&self) -> f32 {
+        self.ink_radius
     }
 
     /// The fill outline, computed and cached on first use.

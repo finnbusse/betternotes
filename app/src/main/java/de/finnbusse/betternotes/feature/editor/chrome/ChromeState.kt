@@ -63,6 +63,10 @@ internal class EditorChromeState {
     var renaming by mutableStateOf(false)
     var stylusHint by mutableStateOf(false)
 
+    /** Read mode: the tool that was active before it began (restored when it ends); null = not reading. */
+    var toolBeforeReading by mutableStateOf<Tool?>(null)
+    val readMode: Boolean get() = toolBeforeReading != null
+
     /** The stylus hint is shown at most once per editor session. */
     var stylusHintShown = false
 

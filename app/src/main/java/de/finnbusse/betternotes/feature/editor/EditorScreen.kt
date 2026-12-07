@@ -74,7 +74,9 @@ import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.audio.AudioBar
+import de.finnbusse.betternotes.feature.audio.AudioError
 import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
 import de.finnbusse.betternotes.feature.audio.barVisibleFor
@@ -109,7 +111,10 @@ import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
+import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverSide
+import de.finnbusse.betternotes.feature.editor.chrome.SystemClipboard
+import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.RenameDialog
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionActions
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionBar
@@ -206,6 +211,7 @@ internal fun EditorScaffold(
     val selection by controller.selection.collectAsState()
     val canPaste by controller.canPaste.collectAsState()
     val textEdit by controller.textEdit.collectAsState()
+    val hasPageText by controller.hasPageText.collectAsState()
     val cropping by controller.cropping.collectAsState()
     val settings by app.settings.settings.collectAsState()
     val tabs by remember { app.library.observeTabs() }.collectAsState(initial = emptyList())
@@ -227,6 +233,7 @@ internal fun EditorScaffold(
     val stickerSaved = stringResource(R.string.editor_sticker_saved)
     val actionFailed = stringResource(R.string.editor_action_failed)
     val saveFailed = stringResource(R.string.editor_save_failed)
+    val recordingFailed = stringResource(R.string.editor_recording_failed)
 
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
@@ -251,6 +258,27 @@ internal fun EditorScaffold(
     LaunchedEffect(docId) {
         // The content stays in memory and saving is retried; the user should still know.
         app.pageStore.saveFailed.filter { it.docId == docId }.collect { message(saveFailed) }
+    }
+    LaunchedEffect(Unit) {
+        app.audio.errors.collect { error ->
+            when (error) {
+                AudioError.RECORDING_FAILED -> message(recordingFailed)
+            }
+        }
+    }
+    LaunchedEffect(toolState.active) {
+        // Another tool was chosen some other way (keyboard, second window): reading is over.
+        if (chrome.readMode && toolState.active != Tool.PAN) chrome.toolBeforeReading = null
+    }
+    LaunchedEffect(controller, chrome.readMode) { controller.readOnly = chrome.readMode }
+    DisposableEffect(controller) {
+        onDispose {
+            // Leaving the editor while reading must not leave the user with the hand tool next time.
+            chrome.toolBeforeReading?.let { previous ->
+                chrome.toolBeforeReading = null
+                app.scope.launch { app.settings.updateToolState { if (it.active == Tool.PAN) it.copy(active = previous) else it } }
+            }
+        }
     }
     LaunchedEffect(controller) {
         controller.events.collect { event ->
@@ -321,6 +349,61 @@ internal fun EditorScaffold(
         }
     }
 
+    fun startReading() {
+        if (chrome.readMode) return
+        chrome.popover = null
+        if (textEdit != null) controller.finishTextEditing()
+        if (cropping) controller.finishCrop(false)
+        controller.clearSelection()
+        chrome.toolBeforeReading = toolState.active
+        controller.selectTool(Tool.PAN)
+        haptics.toggle(true)
+    }
+
+    fun endReading() {
+        val previous = chrome.toolBeforeReading ?: return
+        chrome.toolBeforeReading = null
+        if (controller.toolState.value.active == Tool.PAN) controller.selectTool(previous)
+        haptics.toggle(false)
+    }
+
+    /**
+     * Copies (or cuts) the selection into the engine clipboard and puts a picture of it on the
+     * Android clipboard for other apps. The picture is rendered before a cut removes the content.
+     */
+    fun copySelection(cut: Boolean) {
+        if (selection == null) return
+        if (!cut) {
+            controller.copySelection()
+            SystemClipboard.markEngineCopy()
+        }
+        scope.launch {
+            val picture = runCatching { controller.selectionBitmap(2048) }.getOrNull()
+            if (cut) {
+                controller.cutSelection()
+                SystemClipboard.markEngineCopy()
+            }
+            if (picture != null) SystemClipboard.publishImage(context, app.files, picture)
+        }
+    }
+
+    /** Pastes the newest clipboard content: ink from the engine, or text / an image from other apps. */
+    fun paste(position: Offset?): Boolean = when (pasteSource(controller.canPaste.value, SystemClipboard.engineCopiedAt, SystemClipboard.describe(context))) {
+        PasteSource.ENGINE -> {
+            controller.paste(position)
+            true
+        }
+        PasteSource.SYSTEM_TEXT -> SystemClipboard.text(context)?.let { text ->
+            controller.insertText(TextPayload(text = text), position)
+            true
+        } ?: false
+        PasteSource.SYSTEM_IMAGE -> SystemClipboard.imageUri(context)?.let { uri ->
+            controller.insertImage(uri, position)
+            true
+        } ?: false
+        PasteSource.NONE -> false
+    }
+
     fun closeTab(id: String) {
         scope.launch {
             val index = tabs.indexOfFirst { it.docId == id }
@@ -377,22 +460,30 @@ internal fun EditorScaffold(
                     chrome.focusMode = false
                     true
                 }
+                chrome.readMode -> {
+                    endReading()
+                    true
+                }
                 else -> false
             }
-            EditorShortcut.UNDO -> controller.undo()
-            EditorShortcut.REDO -> controller.redo()
-            EditorShortcut.COPY -> if (selection != null) controller.copySelection() else return false
-            EditorShortcut.CUT -> if (selection != null) controller.cutSelection() else return false
-            EditorShortcut.PASTE -> controller.paste()
-            EditorShortcut.DELETE -> if (selection != null) controller.deleteSelection() else return false
-            EditorShortcut.SELECT_ALL -> controller.selectAllOnCurrentPage()
-            EditorShortcut.DUPLICATE -> if (selection != null) controller.duplicateSelection() else return false
             EditorShortcut.FIND -> chrome.findOpen = true
+            EditorShortcut.COPY -> if (selection != null) copySelection(cut = false) else return false
+            // Reading changes nothing: only leaving, finding and copying stay.
+            else -> if (chrome.readMode) return false else when (action) {
+                EditorShortcut.UNDO -> controller.undo()
+                EditorShortcut.REDO -> controller.redo()
+                EditorShortcut.CUT -> if (selection != null) copySelection(cut = true) else return false
+                EditorShortcut.PASTE -> return paste(null)
+                EditorShortcut.DELETE -> if (selection != null) controller.deleteSelection() else return false
+                EditorShortcut.SELECT_ALL -> controller.selectAllOnCurrentPage()
+                EditorShortcut.DUPLICATE -> if (selection != null) controller.duplicateSelection() else return false
+                else -> return false
+            }
         }
         return true
     }
 
-    BackHandler(enabled = chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.focusMode) {
+    BackHandler(enabled = chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.focusMode || chrome.readMode) {
         shortcut(EditorShortcut.ESCAPE)
     }
 
@@ -476,8 +567,8 @@ internal fun EditorScaffold(
                     }
                     Spacer(Modifier.width(ChromeDefaults.Gap))
                     ActionsPill(
-                        canUndo = canUndo,
-                        canRedo = canRedo,
+                        canUndo = canUndo && !chrome.readMode,
+                        canRedo = canRedo && !chrome.readMode,
                         onUndo = controller::undo,
                         onRedo = controller::redo,
                         onAudio = { chrome.sheet = ChromeSheet.Recordings },
@@ -536,8 +627,8 @@ internal fun EditorScaffold(
                 )
             }
 
-            // The tool pill.
-            AnimatedVisibility(chromeShown && !(textEditing && imeVisible), enter = fadeIn(effects), exit = fadeOut(effects)) {
+            // The tool pill; it steps back entirely while reading.
+            AnimatedVisibility(chromeShown && !(textEditing && imeVisible) && !chrome.readMode, enter = fadeIn(effects), exit = fadeOut(effects)) {
                 ToolbarDock(
                     state = dockState,
                     onAnchorChange = { edge -> scope.launch { app.settings.update { it.copy(toolbarAnchor = edge) } } },
@@ -564,11 +655,28 @@ internal fun EditorScaffold(
                             onUpdate = controller::updateTools,
                             onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
                             onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
+                            onPageText = if (infinite) null else ({ controller.startPageText() }),
                             onActiveToolBounds = { chrome.activeToolBounds = it },
                             onInsertBounds = { chrome.insertBounds = it },
                         ),
                     )
                 }
+            }
+
+            // Read mode: a quiet pill in place of the tool pill, which also ends it.
+            AnimatedVisibility(
+                chrome.readMode && chromeShown,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = margin),
+                enter = fade,
+                exit = fadeAway,
+            ) {
+                NoticePill(
+                    stringResource(R.string.editor_read_mode),
+                    icon = R.drawable.ms_auto_stories,
+                    actionLabel = stringResource(R.string.editor_read_mode_end),
+                    onAction = ::endReading,
+                    modifier = Modifier.graphicsLayer { alpha = secondaryAlpha },
+                )
             }
 
             // Stylus hint, just above a bottom toolbar.
@@ -601,8 +709,8 @@ internal fun EditorScaffold(
                                     onRecolor = controller::recolorSelection,
                                     onScaleWidth = controller::scaleSelectionStrokeWidth,
                                     onDuplicate = controller::duplicateSelection,
-                                    onCopy = controller::copySelection,
-                                    onCut = controller::cutSelection,
+                                    onCopy = { copySelection(cut = false) },
+                                    onCut = { copySelection(cut = true) },
                                     onDelete = controller::deleteSelection,
                                     onCrop = controller::startCrop,
                                     onMore = { chrome.toggle(ChromePopover.SelectionMore(it)) },
@@ -696,6 +804,10 @@ internal fun EditorScaffold(
                                     chrome.popover = null
                                     controller.insertText()
                                 },
+                                onPageText = {
+                                    chrome.popover = null
+                                    controller.startPageText()
+                                },
                                 onSticky = {
                                     chrome.popover = null
                                     controller.insertText(stickyNotePayload())
@@ -716,10 +828,10 @@ internal fun EditorScaffold(
                             paged = !infinite,
                         )
                         is ChromePopover.Context -> CanvasContextMenu(
-                            canPaste = canPaste,
+                            canPaste = canPaste || remember(shown) { SystemClipboard.describe(context) != null },
                             onPaste = {
                                 chrome.popover = null
-                                controller.paste(shown.canvasPosition)
+                                paste(shown.canvasPosition)
                             },
                             onText = {
                                 chrome.popover = null
@@ -776,6 +888,10 @@ internal fun EditorScaffold(
                                     haptics.toggle(!settings.fingerDrawing)
                                     scope.launch { app.settings.update { it.copy(fingerDrawing = !it.fingerDrawing) } }
                                 },
+                                onToggleReadMode = {
+                                    chrome.popover = null
+                                    if (chrome.readMode) endReading() else startReading()
+                                },
                                 onFocusMode = {
                                     chrome.popover = null
                                     chrome.focusMode = true
@@ -783,6 +899,10 @@ internal fun EditorScaffold(
                                 onNewWindow = {
                                     chrome.popover = null
                                     onOpenInNewWindow(docId)
+                                },
+                                onRemovePageText = {
+                                    chrome.popover = null
+                                    controller.removePageText()
                                 },
                             ),
                             compact = compact,
@@ -792,6 +912,8 @@ internal fun EditorScaffold(
                             bookmarked = currentPage?.bookmarked == true,
                             fingerDrawing = settings.fingerDrawing,
                             fingerDrawingLocked = !settings.stylusSeen,
+                            readMode = chrome.readMode,
+                            pageText = hasPageText,
                         )
                         is ChromePopover.TabMenu -> PopoverMenu(width = 240.dp) {
                             BnListGroup {

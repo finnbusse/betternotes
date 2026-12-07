@@ -80,7 +80,8 @@ internal fun <T> ConnectedChoice(
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
                         colors = colors,
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        // four choices share the row on a narrow popover: give the labels the room
+                        contentPadding = PaddingValues(horizontal = if (choices.size >= 4) 4.dp else 10.dp),
                         interactionSource = interactionSource,
                     ) {
                         val icon = if (checked) choice.selectedIcon else choice.icon

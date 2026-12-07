@@ -50,6 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.TextFont
+import de.finnbusse.betternotes.feature.editor.render.TextFonts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
@@ -131,14 +135,17 @@ internal fun TextFormatBar(
                 active = info.list != 0,
             )
             MenuButton(R.drawable.ms_format_size, stringResource(R.string.editor_text_font), TextMenuKind.FONT, onMenu)
-            MenuButton(
-                R.drawable.ms_sticky_note_2,
-                stringResource(R.string.editor_text_note),
-                TextMenuKind.NOTE,
-                onMenu,
-                active = info.background != 0,
-                activeIcon = R.drawable.ms_sticky_note_2_fill,
-            )
+            // page text flows over the paper: a sticky-note background has no meaning there
+            if (!info.pageText) {
+                MenuButton(
+                    R.drawable.ms_sticky_note_2,
+                    stringResource(R.string.editor_text_note),
+                    TextMenuKind.NOTE,
+                    onMenu,
+                    active = info.background != 0,
+                    activeIcon = R.drawable.ms_sticky_note_2_fill,
+                )
+            }
             Hairline()
             BnIconButton(R.drawable.ms_check, stringResource(R.string.action_done), onDone)
         }
@@ -318,6 +325,8 @@ internal fun TextMenu(
             }
         }
         TextMenuKind.FONT -> PopoverMenu(width = 240.dp) {
+            val context = LocalContext.current
+            val base = MaterialTheme.typography.titleMedium
             BnListGroup {
                 listOf(
                     TextFont.SANS to R.string.editor_text_font_sans,
@@ -325,6 +334,11 @@ internal fun TextMenu(
                     TextFont.MONO to R.string.editor_text_font_mono,
                     TextFont.HAND to R.string.editor_text_font_hand,
                 ).forEach { (font, label) ->
+                    // each name is set in its own face, so the menu doubles as a preview
+                    val family = remember(font) {
+                        TextFonts.install(context)
+                        FontFamily(TextFonts.typeface(font))
+                    }
                     MenuRow(
                         stringResource(label),
                         selected = info.font == font,
@@ -332,6 +346,11 @@ internal fun TextMenu(
                             onFormat(TextFormat.Font(font))
                             onDismiss()
                         },
+                        headlineStyle = base.copy(
+                            fontFamily = family,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = if (font == TextFont.HAND) 20.sp else 16.sp,
+                        ),
                     )
                 }
             }

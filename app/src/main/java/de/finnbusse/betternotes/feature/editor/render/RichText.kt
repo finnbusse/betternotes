@@ -14,6 +14,7 @@ import android.text.style.AlignmentSpan
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
+import android.text.style.LineHeightSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
@@ -25,7 +26,7 @@ import de.finnbusse.betternotes.core.model.TextSpan
 import kotlin.math.max
 
 /** Leading marker of a list paragraph: bullet, number or check box (drawn, not part of the text). */
-class ListMarkerSpan(val kind: Int, var number: Int, private val sizePt: Float) : LeadingMarginSpan {
+class ListMarkerSpan(val kind: Int, var number: Int, val sizePt: Float) : LeadingMarginSpan {
     override fun getLeadingMargin(first: Boolean): Int = (sizePt * 1.7f).toInt().coerceAtLeast(1)
 
     override fun drawLeadingMargin(
@@ -36,6 +37,8 @@ class ListMarkerSpan(val kind: Int, var number: Int, private val sizePt: Float) 
         if (spanned.getSpanStart(this) > start) return
         // only on the first line of the paragraph
         if (start > 0 && text[start - 1] != '\n') return
+        // page text: a paragraph continued from the previous page has its marker there
+        if (start == 0 && RichText.flowSpan(spanned)?.joined == true) return
         val oldStyle = p.style
         val oldWidth = p.strokeWidth
         val margin = getLeadingMargin(true)
@@ -73,6 +76,45 @@ class ListMarkerSpan(val kind: Int, var number: Int, private val sizePt: Float) 
 }
 
 /**
+ * Fixed line pitch of page text (flow frames): every line is a whole multiple of [pitch] tall
+ * with its baseline [descent] above the line's bottom, so text sits on the ruling of the paper.
+ * Line positions are rounded from the pitch (layouts work in whole pt), never accumulated, so
+ * line `k` always ends at `round(k * pitch)`. Also carries the list state continued from the
+ * previous page ([carry], [joined]). Covers the whole text.
+ */
+class FlowLineSpan(val pitch: Float, val descent: Float, val carry: Int, val joined: Boolean) : LineHeightSpan.WithDensity {
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) =
+        chooseHeight(text, start, end, spanstartv, lineHeight, fm, null)
+
+    /**
+     * The incoming [fm] is not reliable across layouts (dynamic layouts pass metrics already
+     * changed for earlier lines), so the natural height comes from the base [paint] and the
+     * largest relative size on the line: the canvas and the editing overlay agree line by line.
+     */
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt, paint: TextPaint?) {
+        if (pitch <= 0f) return
+        val top = lineHeight - spanstartv
+        var factor = 1f
+        if (text is Spanned) {
+            for (span in text.getSpans(start, maxOf(start + 1, end), RelativeSizeSpan::class.java)) {
+                if (text.getSpanEnd(span) > start && text.getSpanStart(span) < end) factor = max(factor, span.sizeChange)
+            }
+        }
+        val baseHeight = paint?.let { -it.ascent() + it.descent() } ?: pitch * 0.75f
+        val natural = baseHeight * factor
+        val k = Math.round(top / pitch)
+        val n = max(1, kotlin.math.ceil((natural - 1f) / pitch.toDouble()).toInt())
+        val bottom = Math.round((k + n) * pitch)
+        val h = max(1, bottom - top)
+        val d = Math.round(descent).coerceIn(0, h)
+        fm.descent = d
+        fm.bottom = d
+        fm.ascent = d - h
+        fm.top = d - h
+    }
+}
+
+/**
  * Conversion between [TextPayload] and Android spans, and text layout. Sizes are in pt: text is
  * laid out in page units and scaled by the canvas, with linear/sub-pixel text so the layout is
  * independent of zoom.
@@ -81,12 +123,16 @@ object RichText {
     private const val CHAR_FLAGS = Spanned.SPAN_EXCLUSIVE_INCLUSIVE
     private const val PARA_FLAGS = Spanned.SPAN_INCLUSIVE_INCLUSIVE
 
-    fun typeface(font: TextFont): Typeface = when (font) {
-        TextFont.SANS -> Typeface.SANS_SERIF
-        TextFont.SERIF -> Typeface.SERIF
-        TextFont.MONO -> Typeface.MONOSPACE
-        TextFont.HAND -> Typeface.create("casual", Typeface.NORMAL)
-    }
+    /** Line spacing multiplier of text boxes (page text uses [FlowLineSpan] instead). */
+    const val LINE_SPACING = 1.22f
+
+    /** Line spacing multiplier for [payload]. */
+    fun lineSpacing(payload: TextPayload): Float = if (payload.flow != null) 1f else LINE_SPACING
+
+    fun typeface(font: TextFont): Typeface = TextFonts.typeface(font)
+
+    /** The flow span of page text, or null. */
+    fun flowSpan(sp: Spanned): FlowLineSpan? = sp.getSpans(0, sp.length, FlowLineSpan::class.java).firstOrNull()
 
     fun paint(payload: TextPayload, target: TextPaint = TextPaint()): TextPaint = target.apply {
         flags = Paint.ANTI_ALIAS_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG
@@ -111,13 +157,16 @@ object RichText {
             val end = p.end.coerceIn(start, len)
             applyParagraph(sb, start, end, p.align, p.list, payload.fontSize)
         }
+        payload.flow?.let { f ->
+            sb.setSpan(FlowLineSpan(f.pitch, f.descent, f.listCarry, f.joined), 0, len, PARA_FLAGS)
+        }
         renumber(sb)
         return sb
     }
 
     private fun applyChar(sb: Spannable, s: TextSpan, start: Int, end: Int, base: Float) {
-        if (s.bold) sb.setSpan(StyleSpan(Typeface.BOLD), start, end, CHAR_FLAGS)
-        if (s.italic) sb.setSpan(StyleSpan(Typeface.ITALIC), start, end, CHAR_FLAGS)
+        if (s.bold) sb.setSpan(FontStyleSpan(Typeface.BOLD), start, end, CHAR_FLAGS)
+        if (s.italic) sb.setSpan(FontStyleSpan(Typeface.ITALIC), start, end, CHAR_FLAGS)
         if (s.underline) sb.setSpan(UnderlineSpan(), start, end, CHAR_FLAGS)
         if (s.strike) sb.setSpan(StrikethroughSpan(), start, end, CHAR_FLAGS)
         s.color?.let { sb.setSpan(ForegroundColorSpan(it), start, end, CHAR_FLAGS) }
@@ -132,16 +181,32 @@ object RichText {
         while (true) {
             val pe = paragraphEnd(text, ps)
             if (align != null) {
-                sb.getSpans(ps, pe, AlignmentSpan::class.java).forEach { if (covers(sb, it, ps, pe)) sb.removeSpan(it) }
+                sb.getSpans(ps, pe, AlignmentSpan::class.java).forEach {
+                    if (covers(sb, it, ps, pe)) removeFromParagraph(sb, it, ps, pe) { AlignmentSpan.Standard(it.alignment) }
+                }
                 if (align != 0) sb.setSpan(AlignmentSpan.Standard(alignment(align)), ps, pe, PARA_FLAGS)
             }
             if (list != null) {
-                sb.getSpans(ps, pe, ListMarkerSpan::class.java).forEach { if (covers(sb, it, ps, pe)) sb.removeSpan(it) }
+                sb.getSpans(ps, pe, ListMarkerSpan::class.java).forEach {
+                    if (covers(sb, it, ps, pe)) removeFromParagraph(sb, it, ps, pe) { ListMarkerSpan(it.kind, it.number, it.sizePt) }
+                }
                 if (list != 0) sb.setSpan(ListMarkerSpan(list, 1, base), ps, pe, PARA_FLAGS)
             }
             if (pe >= end || pe >= text.length) break
             ps = pe + 1
         }
+    }
+
+    /**
+     * Removes the paragraph span [span] from the paragraph [ps]..[pe] only: a span that also
+     * covers neighbouring paragraphs (typing Enter extends it) keeps them, as [copy]s.
+     */
+    private fun <T : Any> removeFromParagraph(sb: Spannable, span: T, ps: Int, pe: Int, copy: () -> T) {
+        val ss = sb.getSpanStart(span)
+        val se = sb.getSpanEnd(span)
+        sb.removeSpan(span)
+        if (ss < ps - 1) sb.setSpan(copy(), ss, ps - 1, PARA_FLAGS)
+        if (se > pe + 1) sb.setSpan(copy(), pe + 1, se, PARA_FLAGS)
     }
 
     private fun covers(sb: Spanned, span: Any, ps: Int, pe: Int): Boolean =
@@ -159,16 +224,20 @@ object RichText {
         return i
     }
 
-    /** Recomputes the numbers of consecutive numbered paragraphs. */
+    /**
+     * Recomputes the numbers of consecutive numbered paragraphs. Page text continues the count
+     * of the previous page ([FlowLineSpan.carry]); a continued first paragraph keeps its number.
+     */
     fun renumber(sb: Spanned) {
         val text = sb.toString()
         var ps = 0
-        var counter = 0
+        val flow = flowSpan(sb)
+        var counter = flow?.carry ?: 0
         while (ps <= text.length) {
             val pe = paragraphEnd(text, ps)
             val marker = sb.getSpans(ps, pe, ListMarkerSpan::class.java).firstOrNull { sb.getSpanStart(it) <= ps }
             if (marker != null && marker.kind == 2) {
-                counter++
+                if (!(ps == 0 && flow?.joined == true && counter > 0)) counter++
                 marker.number = counter
             } else {
                 counter = 0
@@ -288,7 +357,7 @@ object RichText {
     fun layout(text: CharSequence, payload: TextPayload, boxWidth: Float, paint: TextPaint = paint(payload)): StaticLayout =
         StaticLayout.Builder.obtain(text, 0, text.length, paint, wrapWidth(payload, boxWidth))
             .setIncludePad(false)
-            .setLineSpacing(0f, 1.12f)
+            .setLineSpacing(0f, lineSpacing(payload))
             .build()
 
     /** Height (pt) the box needs for its text. */

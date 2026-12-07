@@ -30,6 +30,7 @@ import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.BoxPainter
 import de.finnbusse.betternotes.feature.editor.render.ImageCache
 import de.finnbusse.betternotes.feature.editor.render.RichText
+import de.finnbusse.betternotes.feature.editor.render.TextFonts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,6 +89,7 @@ class CanvasEditorController internal constructor(
     private val historyListener: () -> Unit = { updateHistoryFlags() }
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
+    internal val pageText = PageText(this)
     internal val input = CanvasInput(this)
     internal val renderer = CanvasRenderer(this)
     internal val renderLevel: Int get() = renderer.renderLevel
@@ -125,6 +127,7 @@ class CanvasEditorController internal constructor(
     private var toolWrites = 0
 
     init {
+        TextFonts.install(context)
         history.listeners += historyListener
         images.onLoaded = { host?.invalidatePages(); host?.invalidateOverlay() }
         tiles.onTileReady = {
@@ -178,13 +181,17 @@ class CanvasEditorController internal constructor(
      * Bookkeeping after an engine mutation of [ps]: invalidates tiles in [d], refreshes box
      * elements, records [steps] undo steps and schedules the save.
      */
-    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false) {
+    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true) {
         if (isDirty(d)) tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
         refreshBoxes(ps, force = true)
         if (steps > 0) {
-            if (groupWithLast) history.extendLast(ps.id, steps) else history.push(ps.id, steps)
+            // page text records its steps itself (one undo step for all pages of an editing session)
+            if (record) {
+                if (groupWithLast) history.extendLast(ps.id, steps) else history.push(ps.id, steps)
+            }
             ps.engine?.let { app.pageStore.markChanged(it) }
         }
+        if (ps.index == viewport.centerPage()) updatePageTextFlag()
         if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this))
         updateHistoryFlags()
         invalidate()
@@ -203,8 +210,8 @@ class CanvasEditorController internal constructor(
     }
 
     internal fun updateHistoryFlags() {
-        mutableCanUndo.value = history.canUndo
-        mutableCanRedo.value = history.canRedo
+        mutableCanUndo.value = history.canUndo || pageText.canUndoInSession
+        mutableCanRedo.value = history.canRedo || pageText.canRedoInSession
     }
 
     internal fun refreshBoxes(ps: PageSlot, force: Boolean = false) {
@@ -258,7 +265,18 @@ class CanvasEditorController internal constructor(
     }
 
     /** Tool for a pointer: the eraser end and the stylus button override the active tool. */
+    override var readOnly: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                textEditor.finish()
+                if (selectionState.slot != null) selectionState.clear()
+            }
+        }
+
     internal fun toolFor(kind: PointerKind, stylusButton: Boolean): Tool = when {
+        readOnly -> Tool.PAN
         kind == PointerKind.ERASER -> Tool.ERASER
         stylusButton && kind == PointerKind.STYLUS -> when (settings.stylusButtonAction) {
             StylusButtonAction.ERASER -> Tool.ERASER
@@ -322,6 +340,7 @@ class CanvasEditorController internal constructor(
         list.forEachIndexed { i, e -> slotsById[e.id]?.let { it.index = i; slots += it } }
         for (ps in slots) {
             if (ps.entity.pdfAsset != null) pdfBySlot[ps.slot] = ps.entity else pdfBySlot.remove(ps.slot)
+            if (ps.engine == null && !ps.loading && pageText.wants(ps.id)) acquirePage(ps)
         }
         updateHistoryFlags()
         relayout(keepAnchor = true)
@@ -428,7 +447,13 @@ class CanvasEditorController internal constructor(
     internal fun onViewportChanged() {
         if (!viewport.hasSize) return
         mutableZoom.value = viewport.zoom
-        if (viewport.layout.count > 0) mutableCurrentPage.value = viewport.centerPage().coerceIn(0, viewport.layout.count - 1)
+        if (viewport.layout.count > 0) {
+            val page = viewport.centerPage().coerceIn(0, viewport.layout.count - 1)
+            if (page != mutableCurrentPage.value) {
+                mutableCurrentPage.value = page
+                updatePageTextFlag()
+            }
+        }
         ensurePages()
         selectionState.publish()
         textEditor.reposition()
@@ -457,7 +482,7 @@ class CanvasEditorController internal constructor(
         for (ps in slots) {
             if (ps.engine == null) continue
             if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
-            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps)) continue
+            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps)) continue
             releasePage(ps)
         }
     }
@@ -493,8 +518,10 @@ class CanvasEditorController internal constructor(
                 if (!disposed) input.onPageGone(ps, failed = true)
                 return@launch
             }
-            if (disposed || ps.closing || slotsById[ps.id] !== ps) {
+            if (disposed || ps.closing || slotsById[ps.id] !== ps || ps.engine != null) {
+                // (ps.engine is set when the page was opened synchronously meanwhile, see loadNow)
                 app.pageStore.release(ep)
+                if (!disposed && ps.engine != null && slotsById[ps.id] === ps) pageText.onPageReady(ps)
                 return@launch
             }
             ps.engine = ep
@@ -503,7 +530,32 @@ class CanvasEditorController internal constructor(
             refreshBoxes(ps, force = true)
             invalidate()
             input.onPageReady(ps)
+            pageText.onPageReady(ps)
+            if (ps.index == viewport.centerPage()) updatePageTextFlag()
         }
+    }
+
+    /**
+     * The engine page of [ps], opening it synchronously when it is not loaded yet (page text
+     * flowing into pages outside the loaded range). Main thread; null when it cannot be opened.
+     */
+    internal fun loadNow(ps: PageSlot): EnginePage? {
+        ps.engine?.let { return it }
+        if (disposed || slotsById[ps.id] !== ps) return null
+        val ep = try {
+            app.pageStore.acquire(docId, ps.id)
+        } catch (e: IllegalStateException) {
+            null
+        } catch (e: LinkageError) {
+            null
+        } ?: return null
+        ps.closing = false
+        ps.engine = ep
+        handleBySlot[ps.slot] = ep.handle
+        replay?.let { r -> engineCall { NativeEngine.replaySet(ep.handle, r.startMs, r.endMs, r.cursorMs, dirty) } }
+        refreshBoxes(ps, force = true)
+        invalidate()
+        return ep
     }
 
     private fun releasePage(ps: PageSlot) {
@@ -721,8 +773,17 @@ class CanvasEditorController internal constructor(
 
     private fun step(undo: Boolean) {
         if (input.isBusy) input.cancelActive()
+        // while page text is edited, undo/redo step through its typing
+        if (pageText.stepInSession(undo)) return
         textEditor.finish()
         val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
+        entry.group?.let { group ->
+            if (selectionState.slot != null) selectionState.reset()
+            pageText.step(group, undo)
+            updateHistoryFlags()
+            invalidate()
+            return
+        }
         val ps = slotsById[entry.pageId]
         if (ps == null) {
             updateHistoryFlags()
@@ -751,6 +812,21 @@ class CanvasEditorController internal constructor(
         updateHistoryFlags()
         invalidate()
         if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
+    }
+
+    /** Runs [steps] engine undo (or redo) steps on [ps] with all bookkeeping (page text undo). */
+    internal fun engineSteps(ps: PageSlot, undo: Boolean, steps: Int) {
+        val ep = ps.engine ?: return
+        val union = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
+        repeat(steps) {
+            val ok = engineCall { if (undo) NativeEngine.undo(ep.handle, dirty) else NativeEngine.redo(ep.handle, dirty) } ?: false
+            if (ok && isDirty(dirty)) unionInto(union, dirty)
+        }
+        if (isDirty(union)) tiles.invalidate(ps.slot, union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
+        refreshBoxes(ps, force = true)
+        app.pageStore.markChanged(ep)
+        SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(union)) union else EVERYWHERE.copyOf(), this))
+        if (ps.index == viewport.centerPage()) updatePageTextFlag()
     }
 
     internal fun unionInto(acc: FloatArray, d: FloatArray) {
@@ -1005,6 +1081,17 @@ class CanvasEditorController internal constructor(
     // ------------------------------------------------------------------ text editing API
 
     override fun applyTextFormat(format: TextFormat) = textEditor.apply(format)
+
+    // ------------------------------------------------------------------ page text API
+
+    override fun startPageText() = pageText.start()
+
+    override fun removePageText() = pageText.remove()
+
+    private fun updatePageTextFlag() {
+        val ps = slots.getOrNull(viewport.centerPage())
+        mutableHasPageText.value = ps?.engine != null && ps.boxes.any { it.text?.flow != null }
+    }
 
     override fun finishTextEditing() = textEditor.finish()
 

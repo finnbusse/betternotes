@@ -21,6 +21,7 @@
     <string name="editor_pen_fountain">Füller</string>
     <string name="editor_pen_ballpoint">Kuli</string>
     <string name="editor_pen_felt">Filzstift</string>
+    <string name="editor_pen_pencil">Bleistift</string>
     <string name="editor_width_label">Strichstärke · %1$s pt</string>
     <string name="editor_width_value">Strichstärke %1$s pt</string>
     <string name="editor_color_label">Farbe</string>
@@ -60,6 +61,7 @@
     <string name="editor_insert_sticky">Notizzettel</string>
     <string name="editor_insert_pdf">PDF-Seiten</string>
     <string name="editor_insert_page">Neue Seite</string>
+    <string name="editor_insert_page_text">Seitentext</string>
     <string name="editor_tab_close">Tab schließen</string>
     <string name="editor_tab_open">Dokument öffnen</string>
     <string name="editor_tab_switch">Zu diesem Dokument wechseln</string>
@@ -81,6 +83,7 @@
     <string name="editor_menu_zoom_fit">An Bildschirm anpassen</string>
     <string name="editor_menu_bookmark_add">Lesezeichen setzen</string>
     <string name="editor_menu_bookmark_remove">Lesezeichen entfernen</string>
+    <string name="editor_menu_remove_page_text">Seitentext entfernen</string>
     <string name="editor_menu_finger">Mit Finger zeichnen</string>
     <string name="editor_menu_finger_hint">Aus: Finger verschieben die Seite</string>
     <string name="editor_menu_focus">Fokusmodus</string>
@@ -169,9 +172,9 @@
     <string name="editor_text_list_numbers">Nummeriert</string>
     <string name="editor_text_list_checks">Checkliste</string>
     <string name="editor_text_font">Schrift</string>
-    <string name="editor_text_font_sans">Serifenlos</string>
+    <string name="editor_text_font_sans">Sans</string>
     <string name="editor_text_font_serif">Serif</string>
-    <string name="editor_text_font_mono">Monospace</string>
+    <string name="editor_text_font_mono">Mono</string>
     <string name="editor_text_font_hand">Handschrift</string>
     <string name="editor_text_note">Zettelfarbe</string>
     <string name="editor_text_note_none">Kein Hintergrund</string>

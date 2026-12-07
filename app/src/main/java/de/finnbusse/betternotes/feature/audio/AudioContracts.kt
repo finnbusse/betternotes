@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.audio
 
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
 
 sealed interface AudioState {
@@ -26,6 +27,12 @@ sealed interface AudioState {
     ) : AudioState
 }
 
+/** Something that ended a recording although the user did not stop it. */
+enum class AudioError {
+    /** The recorder failed (microphone taken by another app, storage full, …); captured audio is kept when possible. */
+    RECORDING_FAILED,
+}
+
 /**
  * Records and plays the audio notes of documents. One recording or playback at a time for the
  * whole app. Recording continues in a foreground service while the app is in the background.
@@ -33,6 +40,9 @@ sealed interface AudioState {
  */
 interface AudioController {
     val state: StateFlow<AudioState>
+
+    /** Failures the user should be told about, emitted once each (hot; nothing is replayed). */
+    val errors: Flow<AudioError> get() = emptyFlow()
 
     fun observeRecordings(docId: String): Flow<List<RecordingEntity>>
 

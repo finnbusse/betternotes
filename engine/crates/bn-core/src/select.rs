@@ -274,9 +274,11 @@ impl Page {
         let mut sum = 0.0f32;
         let mut n = 0u32;
         for stroke in view.elements.iter().filter(|e| view.is_selected(e.id())).filter_map(|e| e.as_stroke()) {
+            // The alpha of a pencil stroke is its tone, not part of its colour.
+            let argb = if stroke.has_grain() { stroke.argb | 0xFF00_0000 } else { stroke.argb };
             color = Some(match color {
-                None => Some(stroke.argb),
-                Some(Some(c)) if c == stroke.argb => Some(c),
+                None => Some(argb),
+                Some(Some(c)) if c == argb => Some(c),
                 _ => None,
             });
             sum += stroke.width;
@@ -285,12 +287,14 @@ impl Page {
         color.map(|c| (c, sum / n as f32))
     }
 
-    /// Recolours the selected strokes.
+    /// Recolours the selected strokes. Pencil strokes keep their alpha (their tone) and take
+    /// only the red, green and blue of `argb`.
     pub fn selection_set_color(&self, argb: u32) -> Rect {
         self.mutate(|state| {
             state.edit_selected(|e| {
-                let stroke = e.as_stroke().filter(|s| s.argb != argb)?;
-                Some(Element::Stroke(Stroke::new(StrokeData { argb, ..stroke.data().clone() })))
+                let stroke = e.as_stroke()?;
+                let argb = if stroke.has_grain() { (stroke.argb & 0xFF00_0000) | (argb & 0x00FF_FFFF) } else { argb };
+                (stroke.argb != argb).then(|| Element::Stroke(Stroke::new(StrokeData { argb, ..stroke.data().clone() })))
             })
         })
     }

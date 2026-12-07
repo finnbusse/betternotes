@@ -54,6 +54,7 @@ class PdfRendererPageSource internal constructor(
     }
 
     private val linkCache = ConcurrentHashMap<String, List<PdfLink>>()
+    private val outlineCache = ConcurrentHashMap<String, List<PdfOutlineItem>>()
 
     override suspend fun render(docId: String, asset: String, pageIndex: Int, region: RectF, dst: Bitmap): Boolean {
         if (region.width() <= 0f || region.height() <= 0f || dst.isRecycled || !dst.isMutable) return false
@@ -97,8 +98,27 @@ class PdfRendererPageSource internal constructor(
         return links
     }
 
+    override suspend fun outline(docId: String, asset: String): List<PdfOutlineItem> {
+        val cacheKey = key(docId, asset)
+        outlineCache[cacheKey]?.let { return it }
+        val outline = withContext(Dispatchers.IO) {
+            val file = app.files.assetFile(docId, asset)
+            if (!file.isFile) return@withContext null
+            try {
+                toolkit.inspect(file.absolutePath).outline
+            } catch (e: Exception) {
+                emptyList()
+            } catch (e: LinkageError) {
+                emptyList()
+            }
+        } ?: return emptyList()
+        outlineCache[cacheKey] = outline
+        return outline
+    }
+
     override fun release(docId: String) {
         linkCache.keys.removeAll { it.startsWith("$docId/") }
+        outlineCache.keys.removeAll { it.startsWith("$docId/") }
         app.scope.launch(renderThread) {
             val doomed = open.entries.filter { it.value.docId == docId }
             doomed.forEach {

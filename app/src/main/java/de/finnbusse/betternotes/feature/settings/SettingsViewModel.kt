@@ -10,6 +10,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.feature.handwriting.HwrLanguage
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
+import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.BackupManifest
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
@@ -45,6 +46,17 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
 
     /** Bytes used by the library, or null until measured. */
     val storage: StateFlow<Long?> = _storage.asStateFlow()
+
+    /** Automatic backups: folder, switch and the outcome of the last run. */
+    val autoBackup: StateFlow<AutoBackupState> = app.autoBackup.state
+
+    fun setAutoBackupEnabled(enabled: Boolean) = app.autoBackup.setEnabled(enabled)
+
+    fun holdOffAutoBackup(held: Boolean) = app.autoBackup.holdOff(held)
+
+    fun setAutoBackupFolder(treeUri: Uri) {
+        viewModelScope.launch { app.autoBackup.setFolder(treeUri) }
+    }
 
     private val _backup = MutableStateFlow<BackupState>(BackupState.Idle)
     val backup: StateFlow<BackupState> = _backup.asStateFlow()

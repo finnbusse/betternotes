@@ -126,6 +126,14 @@ internal class SelectionState(private val c: CanvasEditorController) {
     /** Re-reads the engine selection of [ps] (after select*, paste, duplicate, commits). */
     fun refresh(ps: PageSlot, announce: Boolean = true) {
         val ep = ps.engine ?: return reset()
+        // page text is part of the page: never selected, moved or lassoed with the ink on it
+        val all = c.engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)
+        val kept = c.pageText.excludeFromSelection(ps, all)
+        if (kept.size != all.size) {
+            val dd = FloatArray(4)
+            if (kept.isEmpty()) c.engineCall { NativeEngine.selectionClear(ep.handle, dd) } else c.engineCall { NativeEngine.selectIds(ep.handle, kept, dd) }
+            c.refreshBoxes(ps, force = true)
+        }
         val k = c.engineCall { NativeEngine.selectionBounds(ep.handle, bounds) } ?: 0
         if (k == 0) {
             reset()

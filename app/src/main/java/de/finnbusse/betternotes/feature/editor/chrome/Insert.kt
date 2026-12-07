@@ -74,26 +74,33 @@ internal class InsertActions(
     val onCamera: () -> Unit,
     val onSticker: () -> Unit,
     val onText: () -> Unit,
+    val onPageText: () -> Unit,
     val onSticky: () -> Unit,
     val onEmoji: () -> Unit,
     val onPdf: () -> Unit,
     val onNewPage: () -> Unit,
 )
 
-/** Content of the "+" popover: a calm 4 x 2 grid of neutral tiles. */
+/**
+ * Content of the "+" popover: a calm 3 x 3 grid of neutral tiles, one row each for pictures and
+ * documents, writing, and the rest.
+ */
 @Composable
 internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InsertTile(R.drawable.ms_image, stringResource(R.string.editor_insert_photo), actions.onPhoto)
             InsertTile(R.drawable.ms_photo_camera, stringResource(R.string.editor_insert_camera), actions.onCamera)
-            InsertTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
-            InsertTile(R.drawable.ms_sentiment_satisfied, stringResource(R.string.editor_insert_emoji), actions.onEmoji)
+            InsertTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InsertTile(R.drawable.ms_text_fields, stringResource(R.string.editor_insert_text), actions.onText)
+            InsertTile(R.drawable.ms_article, stringResource(R.string.editor_insert_page_text), actions.onPageText, enabled = paged)
             InsertTile(R.drawable.ms_sticky_note_2, stringResource(R.string.editor_insert_sticky), actions.onSticky)
-            InsertTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InsertTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
+            InsertTile(R.drawable.ms_sentiment_satisfied, stringResource(R.string.editor_insert_emoji), actions.onEmoji)
             InsertTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage, enabled = paged)
         }
     }

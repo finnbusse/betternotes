@@ -15,6 +15,8 @@ import de.finnbusse.betternotes.core.model.LassoMode
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import de.finnbusse.betternotes.feature.editor.render.TextLinks
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.render.InkGeometry
@@ -131,6 +133,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private val visible = FloatArray(4)
 
     private val wetPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pencil = WetPencil()
     private val layerPaint = Paint()
     private val blendPaint = Paint()
     private val cursor = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -162,6 +165,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ claims (selection handles)
 
     override fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean {
+        if (c.readOnly) return false
         val sel = c.selectionState
         if (sel.slot == null) return false
         val tool = if (stylus) c.toolFor(PointerKind.STYLUS, stylusButton) else c.tools.active
@@ -443,7 +447,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             Tool.SHAPE -> {
                 brush = NativeEngine.BRUSH_SHAPE
-                color = t.pen.color
+                color = InkContrast.forPaper(t.pen.color, PageText.paperOf(ps))
                 width = t.pen.width
             }
             else -> {
@@ -451,8 +455,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                     PenStyle.FOUNTAIN -> NativeEngine.BRUSH_FOUNTAIN
                     PenStyle.BALLPOINT -> NativeEngine.BRUSH_BALLPOINT
                     PenStyle.FELT -> NativeEngine.BRUSH_FELT
+                    PenStyle.PENCIL -> NativeEngine.BRUSH_PENCIL
                 }
-                color = t.pen.color
+                // near-black ink on dark paper (and near-white on light paper) would be invisible
+                color = InkContrast.forPaper(t.pen.color, PageText.paperOf(ps))
                 width = t.pen.width
             }
         }
@@ -460,7 +466,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         stroke = c.engineCall { NativeEngine.strokeBegin(page, brush, color, width, pressure, flags, System.currentTimeMillis()) } ?: 0L
         if (stroke == 0L) { op = Op.TAP; return }
         op = Op.STROKE
-        wet = WetStroke(ps, color, tool == Tool.HIGHLIGHTER)
+        wet = WetStroke(ps, color, tool == Tool.HIGHLIGHTER, brush == NativeEngine.BRUSH_PENCIL)
         shapeFixed = if (tool == Tool.SHAPE) shapeConst(t.shapeKind) else 0
         autoShape = tool == Tool.SHAPE && t.shapeKind == ShapeKind.AUTO
         shapeSet = false
@@ -605,6 +611,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val w = wet ?: return
         val delta = c.engineCall { NativeEngine.strokeAdd(stroke, pts, n, if (m > 0) pred else null, m) } ?: return
         w.apply(delta)
+        if (w.pencil) c.engineCall { NativeEngine.strokeColor(stroke) }?.let { w.argb = it }
         c.host?.invalidateOverlay()
     }
 
@@ -736,7 +743,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.engineCall { NativeEngine.selectLasso(ep.handle, poly.copyOf(count * 2), count, NativeEngine.KIND_ALL, d) } ?: 0
         }
         if (c.isDirty(d)) c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-        if (n > 0) c.selectionState.refresh(ps) else if (tap || small) handleTap(x, y)
+        if (n > 0) c.selectionState.refresh(ps)
+        if (c.selectionState.slot == null && (tap || small)) handleTap(x, y)
     }
 
     private fun boundsDiagonal(poly: FloatArray, count: Int): Float {
@@ -752,7 +760,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val px = c.toPageX(ps, x)
         val py = c.toPageY(ps, y)
         val id = c.engineCall { NativeEngine.elementHit(ep.handle, px, py, 4f / c.viewport.scale, NativeEngine.KIND_TEXT) } ?: 0L
-        if (id != 0L) c.textEditor.edit(ps, id) else c.textEditor.createAt(ps, px, py, TextPayload(color = c.tools.pen.color), centred = false)
+        c.refreshBoxes(ps)
+        when {
+            id != 0L && c.pageText.isFrame(ps, id) -> c.pageText.editAt(ps, id, px, py)
+            id != 0L -> c.textEditor.edit(ps, id)
+            else -> c.textEditor.createAt(ps, px, py, TextPayload(color = InkContrast.forPaper(c.tools.pen.color, PageText.paperOf(ps))), centred = false)
+        }
     }
 
     override fun onDrawCancel() {
@@ -831,6 +844,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             return true
         }
         val ep = ps.engine ?: return false
+        linkAt(ps, ep.handle, px, py)?.let { uri ->
+            c.emit(EditorEvent.OpenUri(uri))
+            return true
+        }
         if (c.replay != null) {
             val id = c.engineCall { NativeEngine.elementHit(ep.handle, px, py, 6f / vp.scale, NativeEngine.KIND_ALL) } ?: 0L
             if (id != 0L) {
@@ -844,12 +861,27 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         return false
     }
 
+    /** The http(s)/mailto URL under page point ([px], [py]) in a text box or page text that is not being edited. */
+    private fun linkAt(ps: PageSlot, page: Long, px: Float, py: Float): String? {
+        val id = c.engineCall { NativeEngine.elementHit(page, px, py, 2f / c.viewport.scale, NativeEngine.KIND_TEXT) } ?: 0L
+        if (id == 0L || id == c.textEditor.editingId) return null
+        c.refreshBoxes(ps)
+        val item = ps.boxes.firstOrNull { it.id == id } ?: return null
+        val p = item.text ?: return null
+        if (TextLinks.find(p.text).isEmpty()) return null
+        val inv = FloatArray(6)
+        if (!Affine.invert(item.m, inv)) return null
+        val layout = c.boxPainter.layoutFor(item, p, item.element.w)
+        return TextLinks.at(layout, p.text, Affine.mapX(inv, px, py) - p.padding, Affine.mapY(inv, px, py) - p.padding)
+    }
+
     override fun onTap(x: Float, y: Float, stylus: Boolean) {
         if (c.textEditor.isEditing) {
             c.textEditor.finish()
             return
         }
         if (handleTap(x, y)) return
+        if (c.readOnly) return
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y))
         if (c.selectionState.slot != null) {
@@ -873,11 +905,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y))
         val ep = ps?.engine
-        if (ps != null && ep != null) {
+        if (ps != null && ep != null && !c.readOnly) {
             val id = c.engineCall { NativeEngine.elementHit(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 2f / vp.scale, NativeEngine.KIND_TEXT) } ?: 0L
             if (id != 0L) {
                 c.selectionState.clear()
-                c.textEditor.edit(ps, id)
+                c.refreshBoxes(ps)
+                if (c.pageText.isFrame(ps, id)) c.pageText.editAt(ps, id, c.toPageX(ps, x), c.toPageY(ps, y)) else c.textEditor.edit(ps, id)
                 return
             }
         }
@@ -891,11 +924,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onLongPress(x: Float, y: Float, onClaim: Boolean) {
+        if (c.readOnly) return
         c.haptic(strong = true)
         c.emit(EditorEvent.ContextMenu(Offset(x, y), onClaim || c.selectionState.hit(x, y) != SelectionGeometry.NONE))
     }
 
     override fun onMultiFingerTap(fingers: Int) {
+        if (c.readOnly) return
         if (fingers == 2) c.undo() else if (fingers == 3) c.redo()
     }
 
@@ -992,6 +1027,11 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
         canvas.scale(s, s)
         if (!ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
+        if (w.pencil) {
+            pencil.draw(canvas, w, s)
+            canvas.restore()
+            return
+        }
         val alpha = (w.argb ushr 24) and 0xFF
         val layered = w.highlighter || alpha < 255
         if (layered) {

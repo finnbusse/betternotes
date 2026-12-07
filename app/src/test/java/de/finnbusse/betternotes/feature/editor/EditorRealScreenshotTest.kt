@@ -7,7 +7,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.app.AppContainer
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
@@ -45,7 +50,7 @@ class EditorRealScreenshotTest {
         controller?.dispose()
     }
 
-    private fun show(name: String, dark: Boolean, paper: Int) {
+    private fun show(name: String, dark: Boolean, paper: Int, pageText: TextFont? = null) {
         warmUpNativeGraphics()
         app = testContainer()
         resetSettings(app)
@@ -53,7 +58,15 @@ class EditorRealScreenshotTest {
             app.library.createDocument(DocumentType.NOTEBOOK, "Thermodynamics", spec = PageSpec(595f, 842f, PaperTemplate.RULED, paper))
         }
         val page = runBlocking { app.pages.getFirstPage(doc.id)!! }
-        RealInk.fill(app, doc.id, page.id)
+        if (pageText != null) {
+            // a little pencil in the margin next to the typed page
+            RealInk.fill(app, doc.id, page.id) {
+                RealInk.scribble(it, NativeEngine.BRUSH_PENCIL, 0xFF3A3A3C.toInt(), 1.4f, 300f, 530f, 254f, seed = 11f)
+                RealInk.scribble(it, NativeEngine.BRUSH_PENCIL, 0xFF3A3A3C.toInt(), 1.4f, 300f, 470f, 274f, amp = 3f, seed = 57f, tilt = 1.3f)
+            }
+        } else {
+            RealInk.fill(app, doc.id, page.id)
+        }
         val c = CanvasEditorController(app, doc.id, null)
         controller = c
         compose.setContent {
@@ -63,6 +76,7 @@ class EditorRealScreenshotTest {
         }
         compose.waitForIdle()
         waitUntil(message = "page") { c.slots.isNotEmpty() && c.slots[0].engine != null && c.host != null && c.viewport.hasSize }
+        if (pageText != null) writePageText(c, pageText)
         // Render every visible tile before capturing (tiles arrive asynchronously).
         val probe = Bitmap.createBitmap(c.viewport.width.toInt().coerceAtLeast(1), c.viewport.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         repeat(20) {
@@ -72,6 +86,58 @@ class EditorRealScreenshotTest {
         }
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
+
+    /**
+     * Page text on the first page in [font] (the font belongs to the whole story), typed through
+     * the editor: a heading-like first line, a paragraph, a bulleted list and a closing line.
+     */
+    private fun writePageText(c: CanvasEditorController, font: TextFont) {
+        c.startPageText()
+        compose.waitForIdle()
+        c.applyTextFormat(TextFormat.Font(font))
+        val et = editText() ?: error("not editing")
+        et.text.insert(0, "${fontName(font)} – the first law\n" +
+            "The change in internal energy of a closed system equals the heat added to it minus the work it does. " +
+            "Energy is neither created nor destroyed; it only changes its form.\n" +
+            "Heat Q > 0 flows into the system\nWork W > 0 is done by the system\n" +
+            "Sign conventions differ between physics and chemistry.")
+        compose.waitForIdle()
+        waitUntil(message = "flow settled") { !c.pageText.busy }
+        c.finishTextEditing()
+        compose.waitForIdle()
+        waitUntil(message = "editing finished") { !c.pageText.busy && c.textEdit.value == null }
+    }
+
+    private fun fontName(font: TextFont) = when (font) {
+        TextFont.SANS -> "Google Sans Flex"
+        TextFont.SERIF -> "Newsreader"
+        TextFont.MONO -> "Google Sans Code"
+        TextFont.HAND -> "Caveat"
+    }
+
+    private fun editText(): EditText? {
+        fun find(v: View): EditText? = when (v) {
+            is EditText -> v
+            is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
+            else -> null
+        }
+        return find(compose.activity.window.decorView)
+    }
+
+    @Test
+    fun pageTextSans() = show("editor_real_page_text_sans", dark = false, paper = PaperColors.WHITE, pageText = TextFont.SANS)
+
+    @Test
+    fun pageTextSerif() = show("editor_real_page_text_serif", dark = false, paper = PaperColors.WHITE, pageText = TextFont.SERIF)
+
+    @Test
+    fun pageTextMono() = show("editor_real_page_text_mono", dark = true, paper = PaperColors.WHITE, pageText = TextFont.MONO)
+
+    @Test
+    fun pageTextHand() = show("editor_real_page_text_hand", dark = false, paper = PaperColors.WHITE, pageText = TextFont.HAND)
+
+    @Test
+    fun pageTextDarkPaper() = show("editor_real_page_text_dark_paper", dark = true, paper = PaperColors.SLATE, pageText = TextFont.SERIF)
 
     @Test
     fun light() = show("editor_real_light", dark = false, paper = PaperColors.WHITE)
