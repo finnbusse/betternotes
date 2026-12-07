@@ -457,7 +457,7 @@ class EditorSheetsScreenshotTest {
 @Config(qualifiers = Devices.TABLET)
 class EditorChrome11ScreenshotTest {
     private val pageTextEdit = TextEditInfo("p", 1, Rect(120f, 160f, 1100f, 1500f), fontSize = 12f, pageText = true)
-    private val fontAnchor = Rect(752f, 312f, 796f, 356f)
+    private val fontAnchor = Rect(820f, 92f, 864f, 136f)
 
     @Test
     fun pencilOptions() = editorShot("editor_pencil_options", penStyle = PenStyle.PENCIL) { popover = ChromePopover.ToolOptions(Tool.PEN) }

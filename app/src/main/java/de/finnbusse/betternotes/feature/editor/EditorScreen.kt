@@ -650,6 +650,7 @@ internal fun EditorScaffold(
                             onUpdate = controller::updateTools,
                             onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
                             onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
+                            onPageText = if (infinite) null else ({ controller.startPageText() }),
                             onActiveToolBounds = { chrome.activeToolBounds = it },
                             onInsertBounds = { chrome.insertBounds = it },
                         ),

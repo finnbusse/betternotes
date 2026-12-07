@@ -124,6 +124,8 @@ internal class ToolbarActions(
     val onInsertText: (sticky: Boolean) -> Unit,
     val onActiveToolBounds: (Rect) -> Unit,
     val onInsertBounds: (Rect) -> Unit,
+    /** Starts or continues page text on the current page; null where there are no pages (whiteboards). */
+    val onPageText: (() -> Unit)? = null,
 )
 
 /**
@@ -416,9 +418,12 @@ private fun stripItems(state: ToolState, compact: Boolean, actions: ToolbarActio
                 }
             }
         }
-        Tool.TEXT -> listOf(
+        Tool.TEXT -> listOfNotNull(
             StripItem.Toggle(R.drawable.ms_text_fields, R.drawable.ms_text_fields, R.string.editor_insert_text, false) {
                 actions.onInsertText(false)
+            },
+            actions.onPageText?.let { onPageText ->
+                StripItem.Toggle(R.drawable.ms_article, R.drawable.ms_article, R.string.editor_insert_page_text, false) { onPageText() }
             },
             StripItem.Toggle(R.drawable.ms_sticky_note_2, R.drawable.ms_sticky_note_2, R.string.editor_insert_sticky, false) {
                 actions.onInsertText(true)

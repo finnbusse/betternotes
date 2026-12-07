@@ -96,7 +96,8 @@ enum class PenStyle {
             FOUNTAIN -> PenConfig(0xFF1B2A4A.toInt(), 1.6f)
             BALLPOINT -> PenConfig(0xFF1F1F1F.toInt(), 1.2f)
             FELT -> PenConfig(0xFFD9483B.toInt(), 2.4f)
-            PENCIL -> PenConfig(0xFF3A3A3C.toInt(), 1.4f)
+            // graphite: the tone comes from the pressure, so the plain ink black of the palette reads as pencil
+            PENCIL -> PenConfig(0xFF1F1F1F.toInt(), 1.4f)
         }
 }
 

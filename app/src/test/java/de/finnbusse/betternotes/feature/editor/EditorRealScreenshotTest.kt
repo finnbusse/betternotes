@@ -50,7 +50,7 @@ class EditorRealScreenshotTest {
         controller?.dispose()
     }
 
-    private fun show(name: String, dark: Boolean, paper: Int, pageText: Boolean = false) {
+    private fun show(name: String, dark: Boolean, paper: Int, pageText: TextFont? = null) {
         warmUpNativeGraphics()
         app = testContainer()
         resetSettings(app)
@@ -58,11 +58,11 @@ class EditorRealScreenshotTest {
             app.library.createDocument(DocumentType.NOTEBOOK, "Thermodynamics", spec = PageSpec(595f, 842f, PaperTemplate.RULED, paper))
         }
         val page = runBlocking { app.pages.getFirstPage(doc.id)!! }
-        if (pageText) {
+        if (pageText != null) {
             // a little pencil in the margin next to the typed page
             RealInk.fill(app, doc.id, page.id) {
-                RealInk.scribble(it, NativeEngine.BRUSH_PENCIL, 0xFF3A3A3C.toInt(), 1.6f, 380f, 540f, 520f, seed = 11f)
-                RealInk.scribble(it, NativeEngine.BRUSH_PENCIL, 0xFF3A3A3C.toInt(), 1.6f, 380f, 500f, 560f, seed = 57f, tilt = 1.3f)
+                RealInk.scribble(it, NativeEngine.BRUSH_PENCIL, 0xFF3A3A3C.toInt(), 1.4f, 300f, 530f, 254f, seed = 11f)
+                RealInk.scribble(it, NativeEngine.BRUSH_PENCIL, 0xFF3A3A3C.toInt(), 1.4f, 300f, 470f, 274f, amp = 3f, seed = 57f, tilt = 1.3f)
             }
         } else {
             RealInk.fill(app, doc.id, page.id)
@@ -76,7 +76,7 @@ class EditorRealScreenshotTest {
         }
         compose.waitForIdle()
         waitUntil(message = "page") { c.slots.isNotEmpty() && c.slots[0].engine != null && c.host != null && c.viewport.hasSize }
-        if (pageText) writePageText(c)
+        if (pageText != null) writePageText(c, pageText)
         // Render every visible tile before capturing (tiles arrive asynchronously).
         val probe = Bitmap.createBitmap(c.viewport.width.toInt().coerceAtLeast(1), c.viewport.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         repeat(20) {
@@ -87,29 +87,32 @@ class EditorRealScreenshotTest {
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    /** Page text on the first page: one paragraph in each of the four fonts, typed through the editor. */
-    private fun writePageText(c: CanvasEditorController) {
+    /**
+     * Page text on the first page in [font] (the font belongs to the whole story), typed through
+     * the editor: a heading-like first line, a paragraph, a bulleted list and a closing line.
+     */
+    private fun writePageText(c: CanvasEditorController, font: TextFont) {
         c.startPageText()
         compose.waitForIdle()
-        val fonts = listOf(
-            TextFont.SANS to "Sans – Google Sans Flex. The first law states that the change in internal energy equals heat added minus work done.",
-            TextFont.SERIF to "Serif – Newsreader. Energy is neither created nor destroyed; it only changes its form.",
-            TextFont.MONO to "Mono – Google Sans Code. dU = δQ − δW",
-            TextFont.HAND to "Handwriting – Caveat. Remember: sign convention for W!",
-        )
-        fonts.forEachIndexed { i, (font, line) ->
-            val et = editText() ?: error("not editing")
-            val start = et.selectionEnd
-            et.text.insert(start, if (i < fonts.lastIndex) line + "\n" else line)
-            et.setSelection(start, start + line.length)
-            c.applyTextFormat(TextFormat.Font(font))
-            et.setSelection(et.text.length)
-            compose.waitForIdle()
-            waitUntil(message = "flow settled") { !c.pageText.busy }
-        }
+        c.applyTextFormat(TextFormat.Font(font))
+        val et = editText() ?: error("not editing")
+        et.text.insert(0, "${fontName(font)} – the first law\n" +
+            "The change in internal energy of a closed system equals the heat added to it minus the work it does. " +
+            "Energy is neither created nor destroyed; it only changes its form.\n" +
+            "Heat Q > 0 flows into the system\nWork W > 0 is done by the system\n" +
+            "Sign conventions differ between physics and chemistry.")
+        compose.waitForIdle()
+        waitUntil(message = "flow settled") { !c.pageText.busy }
         c.finishTextEditing()
         compose.waitForIdle()
         waitUntil(message = "editing finished") { !c.pageText.busy && c.textEdit.value == null }
+    }
+
+    private fun fontName(font: TextFont) = when (font) {
+        TextFont.SANS -> "Google Sans Flex"
+        TextFont.SERIF -> "Newsreader"
+        TextFont.MONO -> "Google Sans Code"
+        TextFont.HAND -> "Caveat"
     }
 
     private fun editText(): EditText? {
@@ -122,10 +125,19 @@ class EditorRealScreenshotTest {
     }
 
     @Test
-    fun pageTextLight() = show("editor_real_page_text", dark = false, paper = PaperColors.WHITE, pageText = true)
+    fun pageTextSans() = show("editor_real_page_text_sans", dark = false, paper = PaperColors.WHITE, pageText = TextFont.SANS)
 
     @Test
-    fun pageTextDarkPaper() = show("editor_real_page_text_dark_paper", dark = true, paper = PaperColors.SLATE, pageText = true)
+    fun pageTextSerif() = show("editor_real_page_text_serif", dark = false, paper = PaperColors.WHITE, pageText = TextFont.SERIF)
+
+    @Test
+    fun pageTextMono() = show("editor_real_page_text_mono", dark = true, paper = PaperColors.WHITE, pageText = TextFont.MONO)
+
+    @Test
+    fun pageTextHand() = show("editor_real_page_text_hand", dark = false, paper = PaperColors.WHITE, pageText = TextFont.HAND)
+
+    @Test
+    fun pageTextDarkPaper() = show("editor_real_page_text_dark_paper", dark = true, paper = PaperColors.SLATE, pageText = TextFont.SERIF)
 
     @Test
     fun light() = show("editor_real_light", dark = false, paper = PaperColors.WHITE)
