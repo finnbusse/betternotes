@@ -76,6 +76,12 @@ pub fn toned(argb: u32, opacity: f32) -> u32 {
     (argb & 0x00FF_FFFF) | (alpha.min(255) << 24)
 }
 
+/// Grain gain a pencil stroke with the colour `argb` is drawn with (`NativeEngine.pencilGain`):
+/// the inverse of the average opacity stored in its alpha, exactly as the renderer applies it.
+pub fn color_gain(argb: u32) -> f32 {
+    grain::gain_for_alpha(argb >> 24) as f32 / grain::GAIN_ONE as f32
+}
+
 /// Mean radius factor over the samples of a committed stroke: how far its ink reaches from
 /// the centreline compared to the nominal half width (used for hit testing and erasing).
 pub fn mean_width_factor(samples: &[Sample], sensitivity: f32) -> f32 {

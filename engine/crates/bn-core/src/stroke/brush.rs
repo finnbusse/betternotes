@@ -60,11 +60,12 @@ impl BrushModel {
                 Taper { len: 0.7 * width + 0.2, floor: 0.72 },
                 Taper { len: 0.7 * width + 0.2, floor: 0.72 },
             ),
-            // A pencil lands and lifts softly: slight tapers, never down to a hairline.
+            // A pencil lands and lifts softly: slight tapers, never down to a hairline. They are
+            // long enough to stay gentle on the broad band of a flat pencil.
             Brush::Pencil => (
                 CapStyle::Round,
-                Taper { len: 1.0 * width + 0.3, floor: 0.6 },
-                Taper { len: 1.3 * width + 0.4, floor: 0.5 },
+                Taper { len: 1.5 * width + 0.3, floor: 0.62 },
+                Taper { len: 2.0 * width + 0.4, floor: 0.52 },
             ),
             Brush::Highlighter => (CapStyle::Chisel, Taper::NONE, Taper::NONE),
             Brush::Ballpoint | Brush::Shape => (CapStyle::Round, Taper::NONE, Taper::NONE),

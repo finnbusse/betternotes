@@ -373,7 +373,7 @@ fn render_test_sheet() {
 // Benchmark
 // ---------------------------------------------------------------------------------------------
 
-fn time_ms(rounds: u32, mut f: impl FnMut()) -> f64 {
+pub(crate) fn time_ms(rounds: u32, mut f: impl FnMut()) -> f64 {
     f();
     let start = std::time::Instant::now();
     for _ in 0..rounds {

@@ -53,7 +53,7 @@ const OCTAVES: usize = 5;
 /// dominate; the coarse ones add the slight unevenness that survives zooming out.
 const OCTAVE_WEIGHTS: [i64; OCTAVES] = [14, 9, 5, 3, 2];
 /// Grain of the average paper before clipping, in 1/255.
-const LEVEL: i64 = 158;
+const LEVEL: i64 = 162;
 /// Standard deviation of the grain before clipping, in 1/255.
 const SPREAD: f64 = 56.0;
 /// Deepest valley: no point of the paper stays completely clean under a pencil.
@@ -374,7 +374,7 @@ mod tests {
         values.iter().map(|&v| f32::from(v)).sum::<f32>() / (255.0 * values.len() as f32)
     }
 
-    /// Transmission at the centre of device pixel `(x, y)` of a viewport.
+    /// Grain at the centre of device pixel `(x, y)` of a viewport.
     fn sample(origin: Vec2, scale: f32, x: usize, y: usize) -> u32 {
         let mut sampler = Sampler::new(origin, scale);
         sampler.row(y);
@@ -388,13 +388,14 @@ mod tests {
             assert_eq!(texels.len(), (BASE >> level) * (BASE >> level));
             assert!((mean(texels) - MEAN).abs() < 0.006, "level {level}: {}", mean(texels));
         }
-        // Mostly inked paper with specks: a good share of the texels is saturated, a few are
-        // deep valleys, none is completely clean, and the fine levels keep their contrast.
+        // Sandy tooth: a broad spread of values, few points that take the lead completely at
+        // neutral gain, few deep valleys, none completely clean; fine levels keep their contrast.
         let base = &pyramid.levels[0];
         let share = |f: &dyn Fn(u8) -> bool| base.iter().filter(|&&v| f(v)).count() as f32 / base.len() as f32;
-        let (full, deep) = (share(&|v| v == 255), share(&|v| v < 128));
-        assert!(full > 0.3 && full < 0.65, "saturated share {full}");
-        assert!(deep > 0.01 && deep < 0.12, "deep share {deep}");
+        let (full, deep, middle) = (share(&|v| v == 255), share(&|v| v < 64), share(&|v| (96..224).contains(&v)));
+        assert!(full > 0.01 && full < 0.1, "saturated share {full}");
+        assert!(deep > 0.005 && deep < 0.08, "deep share {deep}");
+        assert!(middle > 0.6, "middle share {middle}");
         assert!(base.iter().all(|&v| i64::from(v) >= FLOOR));
         let deviation = |texels: &[u8]| {
             let m = mean(texels) * 255.0;
@@ -487,14 +488,22 @@ mod tests {
                 assert_eq!(sample(origin, scale, x, y), u32::from(t[y * size + x]), "size {size} texel {x},{y}");
             }
         }
-        // Seamless: the step across the tile border is no larger than steps inside the tile.
-        let size = 256;
-        let t = tile(size).expect("tile");
-        let step = |a: usize, b: usize| (i32::from(t[a]) - i32::from(t[b])).abs() as f32;
-        let inner: f32 = (0..size).map(|y| step(y * size + 100, y * size + 101)).sum::<f32>() / size as f32;
-        let border: f32 = (0..size).map(|y| step(y * size + size - 1, y * size)).sum::<f32>() / size as f32;
-        let wrap_rows: f32 = (0..size).map(|x| step((size - 1) * size + x, x)).sum::<f32>() / size as f32;
-        assert!(border < 1.3 * inner && wrap_rows < 1.3 * inner, "inner {inner}, border {border}, rows {wrap_rows}");
+        // Seamless: the step from the last column (row) to the first is like the steps between
+        // any two neighbouring columns (rows) inside the tile. (Unrelated neighbours would
+        // differ by about 60, twice the largest step inside.)
+        for size in [256usize, 200] {
+            let t = tile(size).expect("tile");
+            let step = |a: usize, b: usize| (i32::from(t[a]) - i32::from(t[b])).abs() as f32;
+            let columns: Vec<f32> =
+                (0..size).map(|x| (0..size).map(|y| step(y * size + x, y * size + (x + 1) % size)).sum::<f32>() / size as f32).collect();
+            let rows: Vec<f32> =
+                (0..size).map(|y| (0..size).map(|x| step(y * size + x, ((y + 1) % size) * size + x)).sum::<f32>() / size as f32).collect();
+            for steps in [columns, rows] {
+                let (inner, wrap) = (&steps[..size - 1], steps[size - 1]);
+                let (lo, hi) = inner.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &s| (lo.min(s), hi.max(s)));
+                assert!(wrap >= 0.9 * lo && wrap <= 1.1 * hi, "size {size}: step across the border {wrap}, inside {lo}..{hi}");
+            }
+        }
         assert!(tile(0).is_err() && tile(MAX_TILE + 1).is_err());
     }
 

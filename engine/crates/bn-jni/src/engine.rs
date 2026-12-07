@@ -15,6 +15,7 @@ use jni::JNIEnv;
 use bn_core::geom::{vec2, Affine, Rect, Vec2};
 use bn_core::page::{Page, Replay};
 use bn_core::render::{self, Layer, Viewport};
+use bn_core::stroke::pencil;
 use bn_core::{grain, handwriting, Engine, EngineError};
 
 use crate::util::{guard, JniResult};
@@ -436,6 +437,8 @@ native!(fn pencilGrain(env, size: jint) -> jbyteArray = std::ptr::null_mut(); {
     let tile = grain::tile(count(size, "size")?).map_err(fail)?;
     byte_array(env, &tile)
 });
+
+native!(fn pencilGain(_env, argb: jint) -> jfloat = 0.0; { Ok(pencil::color_gain(argb as u32)) });
 
 // ---------------------------------------------------------------------------------------------
 // Audio replay

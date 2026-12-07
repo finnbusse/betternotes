@@ -509,6 +509,69 @@ mod tests {
         assert_eq!(encode(&page.elements, page.next_id), bytes);
     }
 
+    /// A page written by version 1.0 of the app, before the pencil existed: five strokes (one
+    /// per brush of that version, the last one a line shape) and a text box.
+    const PAGE_1_0: &[u8] = include_bytes!("../testdata/page-1.0.bnp");
+
+    #[test]
+    fn pages_written_before_the_pencil_stay_readable() {
+        let page = decode(PAGE_1_0).expect("a 1.0 page decodes");
+        assert_eq!((page.elements.len(), page.next_id), (6, 9));
+        let strokes: Vec<&StrokeData> = page.elements.iter().filter_map(|e| e.as_stroke()).map(|s| s.data()).collect();
+        let brushes = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Shape];
+        assert_eq!(strokes.iter().map(|s| s.brush).collect::<Vec<_>>(), brushes);
+        for (i, stroke) in strokes.iter().enumerate() {
+            assert_eq!((stroke.id, stroke.argb, stroke.width), (1 + i as u64, 0xFF10_2030 + i as u32, 1.0 + i as f32));
+            assert!(!stroke.has_grain());
+        }
+        let (first, last) = (strokes[0].samples[0], strokes[0].samples[112]);
+        assert_eq!(strokes[0].samples.len(), 113);
+        assert_eq!((first.x, first.y, first.tilt, first.dt_ms), (-0.019_531_25, 308.011_72, 0.296_875, 0.0));
+        assert!((first.pressure - 0.084_066_47).abs() < 1e-6 && (last.pressure - 0.427_175).abs() < 1e-6);
+        assert_eq!((last.x, last.y, last.dt_ms), (60.007_813, 311.289_06, 466.625));
+        let line = ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(1.0, 2.0), vec2(30.5, 4.25)] };
+        assert_eq!((strokes[4].shape.as_ref(), strokes[4].samples.len()), (Some(&line), 2));
+        let Some(Element::Box(text)) = page.elements.iter().last().map(Arc::as_ref) else {
+            panic!("the last element is the text box");
+        };
+        let expected = BoxElement {
+            id: 6,
+            kind: kind::TEXT,
+            matrix: Affine { a: 1.0, b: 0.25, c: -0.25, d: 1.0, tx: 100.0, ty: 200.0 },
+            w: 120.0,
+            h: 80.0,
+            payload: "{\"text\":\"legacy\"}".to_owned(),
+            created_ms: 1_700_000_000_123,
+        };
+        assert_eq!(text, &expected);
+        // Saving such a page again without changes writes the same bytes.
+        assert_eq!(encode(&page.elements, page.next_id), PAGE_1_0);
+    }
+
+    #[test]
+    fn pencil_strokes_round_trip() {
+        let mut elements = ElementList::new();
+        for (i, argb) in [0x9E26_2628u32, 0x59C6_2828, 0xE61F_5FBF].into_iter().enumerate() {
+            let mut data = wavy_stroke(i as u64 + 1, Brush::Pencil, 20.0, 40.0 * i as f32, 1.0 + i as f32);
+            data.argb = argb;
+            if i == 2 {
+                data.shape = Some(ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(3.0, 4.0), vec2(80.0, 9.5)] });
+                data.samples.truncate(2);
+            }
+            elements.push_back(Arc::new(Element::Stroke(Stroke::new(data))));
+        }
+        let bytes = encode(&elements, 4);
+        let page = decode(&bytes).expect("decodes");
+        assert_same(&elements, &page.elements);
+        for (i, stroke) in page.elements.iter().filter_map(|e| e.as_stroke()).enumerate() {
+            assert!(stroke.has_grain() && stroke.kind_bit() == kind::STROKE);
+            assert_eq!(stroke.is_polyline(), i == 2, "a pencil shape stays a pencil stroke");
+        }
+        assert_eq!(encode(&page.elements, page.next_id), bytes);
+        // The brush code after the pencil does not exist: such a file is reported as corrupt.
+        assert!(Brush::from_code(5).is_ok_and(|b| b == Brush::Pencil) && Brush::from_code(6).is_err());
+    }
+
     #[test]
     fn stale_next_id_is_repaired() {
         let (elements, _) = sample_page();
