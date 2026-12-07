@@ -102,6 +102,11 @@ Principles:
   when the pen lifts.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
+- **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
+  that is a function of the page position only (`bn-core/src/grain.rs`: 64 pt period, integer
+  mip pyramid), so tiles, zoom levels and re-renders agree. The tone of a stroke (pressure) is
+  one gain on that grain, stored as the alpha of the stroke colour; the app draws wet pencil with
+  `strokeColor`, `pencilGain` and the `pencilGrain` tile (recipe in the `strokeColor` KDoc).
 - No callbacks into Java, no Android-only native libraries in `bn-core` (it must build and test
   on the Linux host).
 

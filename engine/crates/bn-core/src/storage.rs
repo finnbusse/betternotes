@@ -531,7 +531,7 @@ mod tests {
         assert_eq!((last.x, last.y, last.dt_ms), (60.007_813, 311.289_06, 466.625));
         let line = ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(1.0, 2.0), vec2(30.5, 4.25)] };
         assert_eq!((strokes[4].shape.as_ref(), strokes[4].samples.len()), (Some(&line), 2));
-        let Some(Element::Box(text)) = page.elements.iter().last().map(Arc::as_ref) else {
+        let Some(Element::Box(text)) = page.elements.iter().next_back().map(Arc::as_ref) else {
             panic!("the last element is the text box");
         };
         let expected = BoxElement {

@@ -731,7 +731,6 @@ fn render_pencil_sheet() {
         write_png(name, &vp, &rgb);
     }
     assert_eq!(light.page.element_count(kind::STROKE), dark.page.element_count(kind::STROKE));
-    assert!(grain::MEAN > 0.5);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -771,27 +770,31 @@ fn bench_pencil_tiles() {
         println!("{brush:?} writing, {count} strokes ({:.0} % of the tile inked): tile 512x512 @2x {tile:.2} ms, @6x {close:.2} ms", covered * 100.0);
     }
 
-    // Worst case for the grain: the whole tile shaded with 300 broad overlapping strokes.
-    let f = fixture("bench-pencil-shading");
-    let mut rng = Rng(78);
-    let mut count = 0;
-    for layer in 0..3 {
-        for i in 0..100 {
-            let y = 2.56 * i as f32 + 0.9 * layer as f32;
-            let (a, b) = (vec2(-4.0, y), vec2(260.0, y + 3.0 * layer as f32));
-            f.draw(Brush::Pencil, GRAPHITE, 3.0, &ruled(a, b, 0.3 + 0.2 * layer as f32, 1.25, &mut rng));
-            count += 1;
+    // Worst case for the grain: the whole tile shaded with 300 broad overlapping strokes, each
+    // about 9 pt broad and as long as the tile. The same strokes drawn with a translucent
+    // ballpoint of that width show what the fill costs without the grain.
+    for (brush, argb, width, tilt) in [(Brush::Ballpoint, 0x9E26_2628, 8.5, 0.0), (Brush::Pencil, GRAPHITE, 3.0, 1.25)] {
+        let f = fixture("bench-pencil-shading");
+        let mut rng = Rng(78);
+        let mut count = 0;
+        for layer in 0..3 {
+            for i in 0..100 {
+                let y = 2.56 * i as f32 + 0.9 * layer as f32;
+                let (a, b) = (vec2(-4.0, y), vec2(260.0, y + 3.0 * layer as f32));
+                f.draw(brush, argb, width, &ruled(a, b, 0.3 + 0.2 * layer as f32, tilt, &mut rng));
+                count += 1;
+            }
         }
+        let view = f.page.view();
+        let tile = time_ms(100, || {
+            render_tile(&view, Layer::Ink, &vp, 0, &mut pixels).expect("render");
+        });
+        let covered = pixels.chunks_exact(4).filter(|px| px[3] > 0).count() as f32 / (512.0 * 512.0);
+        let close = time_ms(100, || {
+            render_tile(&view, Layer::Ink, &zoomed, 0, &mut pixels).expect("render");
+        });
+        println!("{brush:?} shading, {count} strokes ({:.0} % of the tile inked): tile 512x512 @2x {tile:.2} ms, @6x {close:.2} ms", covered * 100.0);
     }
-    let view = f.page.view();
-    let tile = time_ms(100, || {
-        render_tile(&view, Layer::Ink, &vp, 0, &mut pixels).expect("render");
-    });
-    let covered = pixels.chunks_exact(4).filter(|px| px[3] > 0).count() as f32 / (512.0 * 512.0);
-    let close = time_ms(100, || {
-        render_tile(&view, Layer::Ink, &zoomed, 0, &mut pixels).expect("render");
-    });
-    println!("pencil shading, {count} strokes ({:.0} % of the tile inked): tile 512x512 @2x {tile:.2} ms, @6x {close:.2} ms", covered * 100.0);
     let grain = time_ms(20, || {
         std::hint::black_box(grain::tile(256).expect("tile"));
     });
