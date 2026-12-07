@@ -11,7 +11,7 @@ use crate::geom::{Rect, Vec2};
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, WIDTH_RANGE};
 use crate::page::Page;
 use crate::shapes::{self, ShapeDraft};
-use crate::stroke::{self, Outline, StrokeBuilder, StrokeStyle};
+use crate::stroke::{self, pencil, Outline, StrokeBuilder, StrokeStyle};
 
 /// `strokeBegin` flag: replace a nearly straight stroke by a straight one on `strokeEnd`.
 pub const STROKE_STRAIGHTEN: u32 = 1;
@@ -96,14 +96,25 @@ impl StrokeSession {
         }
     }
 
+    /// The colour the stroke would be committed with right now (`NativeEngine.strokeColor`):
+    /// the colour it was started with, for pencils with their tone applied to the alpha.
+    pub fn color(&self) -> u32 {
+        match self.builder.style().brush {
+            Brush::Pencil => pencil::toned(self.argb, self.builder.opacity()),
+            _ => self.argb,
+        }
+    }
+
     fn stroke_data(&self, id: u64, samples: Vec<Sample>, shape: Option<ShapeMeta>) -> StrokeData {
         let style = self.builder.style();
-        // Shapes are uniform-width polylines; a highlighter shape stays on the highlight layer.
-        let brush = if shape.is_some() && style.brush != Brush::Highlighter { Brush::Shape } else { style.brush };
+        // Shapes are uniform-width polylines. A highlighter shape stays on the highlight layer
+        // and a pencil shape keeps its tone and grain.
+        let keeps_brush = matches!(style.brush, Brush::Highlighter | Brush::Pencil);
+        let brush = if shape.is_some() && !keeps_brush { Brush::Shape } else { style.brush };
         StrokeData {
             id,
             brush,
-            argb: self.argb,
+            argb: self.color(),
             width: style.width,
             sensitivity: style.sensitivity,
             flags: style.flags,

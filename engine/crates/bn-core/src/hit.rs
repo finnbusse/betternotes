@@ -20,7 +20,7 @@ pub fn hits_stroke(stroke: &Stroke, p: Vec2, tolerance: f32) -> bool {
     if !stroke.bounds().inflate(tolerance).contains(p) {
         return false;
     }
-    let reach = stroke.half_width() + tolerance;
+    let reach = stroke.ink_radius() + tolerance;
     stroke_distance_sq(stroke, p) <= reach * reach
 }
 

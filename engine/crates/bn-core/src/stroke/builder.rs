@@ -22,6 +22,7 @@ use super::brush::{decimation_distance, BrushModel, WidthState};
 use super::centerline::{CenterPoint, Centerline, Control};
 use super::contours::{Contours, Outline};
 use super::outliner::{polyline_contours, CapStyle, Outliner};
+use super::pencil::Tone;
 use crate::geom::Vec2;
 use crate::model::{Brush, Sample, StrokeData};
 
@@ -62,6 +63,8 @@ pub struct StrokeBuilder {
     blot_pressure: f32,
     filtered: Vec2,
     width: WidthState,
+    /// Running tone of the stroke (only pencils have one).
+    tone: Tone,
     center: Centerline,
     outliner: Outliner,
     /// Number of centreline points already handed to `outliner` (the frozen frontier).
@@ -84,6 +87,7 @@ impl StrokeBuilder {
             blot_pressure: 0.0,
             filtered: Vec2::ZERO,
             width: WidthState::new(style.brush, style.width, style.sensitivity),
+            tone: Tone::new(style.sensitivity, decimation_distance(style.width)),
             center: Centerline::new(),
             outliner: Outliner::new(model.cap),
             fed: 0,
@@ -118,6 +122,7 @@ impl StrokeBuilder {
             self.filtered.lerp(raw, (d / (d + self.jitter)).max(0.3))
         };
         self.samples.push(sample);
+        self.tone.add(&sample);
         let radius = self.width.radius(&sample);
         self.center.push_control(self.filtered, radius);
         self.freeze();
@@ -203,6 +208,16 @@ impl StrokeBuilder {
             self.center.points[..self.fed].iter().map(|p| (p.p, self.tapered_radius(p, total, 1.0))).collect();
         points.extend(self.tail_points(&[]));
         points
+    }
+
+    /// Opacity the stroke colour is committed with: what the tone of a pencil stroke as drawn
+    /// so far amounts to (see [`super::pencil`]), 1 for every other brush.
+    pub fn opacity(&self) -> f32 {
+        if self.style.brush == Brush::Pencil {
+            self.tone.opacity()
+        } else {
+            1.0
+        }
     }
 
     /// The samples to store for this stroke: everything accepted plus the final pen position.

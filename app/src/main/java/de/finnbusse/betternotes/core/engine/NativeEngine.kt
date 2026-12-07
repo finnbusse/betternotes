@@ -28,7 +28,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 1
+    const val ABI = 2
 
     // Brushes (strokeBegin)
     const val BRUSH_FOUNTAIN = 0
@@ -38,6 +38,41 @@ object NativeEngine {
 
     /** Uniform-width geometric stroke used for recognised shapes and the shape tool. */
     const val BRUSH_SHAPE = 4
+
+    /**
+     * Graphite or coloured pencil. A pen of [LAYER_INK] and [KIND_STROKE] like the others (eraser,
+     * selection, clipboard, undo, replay, export and handwriting recognition treat it as one),
+     * with three differences:
+     * - **Width** follows pressure mildly (0.7x … 1.15x of the nominal width) and tilt strongly:
+     *   writing postures do not broaden the line, a pencil laid flat (tilt above about 75°) draws
+     *   3x as broad. Both ends taper slightly.
+     * - **Texture**: the stroke shows a fine paper grain that is fixed to the page, so it is the
+     *   same in every tile, at every zoom level and after every re-render. Overlaps within one
+     *   stroke do not darken; separate strokes build up like real shading.
+     * - **Tone**: how much lead reaches the paper is one value per stroke, derived from the
+     *   pressure along it (a flat pencil shades lighter). It is stored as the **alpha of the
+     *   stroke colour**: the average opacity of the stroke, about 35 % for a light touch, 62 %
+     *   for neutral pressure (0.5, devices without pressure) and 90 % for a firm stroke, times
+     *   the alpha passed to [strokeBegin]. Pieces left by the pixel eraser, copies and
+     *   transformed strokes keep it. See [strokeColor] for drawing the wet stroke.
+     *
+     * A pencil stroke that becomes a shape ([strokeSnapShape], [strokeSetShape]) stays a pencil
+     * stroke: uniform width, same grain and tone.
+     */
+    const val BRUSH_PENCIL = 5
+
+    /**
+     * Period of the pencil grain in page units (pt): the texture of [pencilGrain] repeats every
+     * 64 pt in both directions, anchored at the page origin.
+     */
+    const val PENCIL_GRAIN_PERIOD = 64f
+
+    /**
+     * Opacity factor of a wet pencil stroke drawn with neutral pressure: its path filled with the
+     * opaque stroke colour and multiplied by the grain tile is exactly the committed stroke.
+     * Strokes drawn lighter or firmer use [pencilGain] of their [strokeColor] instead.
+     */
+    const val PENCIL_WET_ALPHA = 1f
 
     // strokeBegin flags
     /** Replace a roughly straight stroke by a perfectly straight one on [strokeEnd]. */
@@ -168,6 +203,33 @@ object NativeEngine {
      */
     @JvmStatic external fun strokeSetShape(stroke: Long, shape: Int)
 
+    /**
+     * The ARGB colour the stroke would be committed with right now. For every brush except
+     * [BRUSH_PENCIL] this is the colour passed to [strokeBegin]. For a pencil its alpha is the
+     * tone of the stroke as drawn so far (see [BRUSH_PENCIL]); it settles within the first few
+     * points and [strokeEnd] commits exactly the last value, so a wet stroke drawn with it does
+     * not change on pen-up. Query it after every [strokeAdd].
+     *
+     * Drawing a wet pencil stroke so that it matches the committed one (per frame):
+     * 1. `val color = strokeColor(stroke)`, `val gain = pencilGain(color)`.
+     * 2. `saveLayer` with a paint whose colour filter multiplies alpha by `gain`
+     *    (`ColorMatrix` with `scale(1, 1, 1, gain)`; values above 1 saturate, which is intended).
+     *    For `gain <= 1` a plain layer alpha of `gain` is the same.
+     * 3. Fill the frozen and tail contours of [strokeAdd] with the **opaque** RGB of `color`
+     *    (non-zero winding, anti-aliased), as for the other pens.
+     * 4. `drawPaint` with a `BitmapShader` of the `ALPHA_8` grain bitmap ([pencilGrain], `REPEAT`
+     *    in both directions), blend mode `DST_IN`, the shader's local matrix scaling one tile
+     *    to [PENCIL_GRAIN_PERIOD] pt with its corner at the page origin (in view space:
+     *    `scale(PERIOD * viewScale / size)` then `translate(pageOriginOnScreen)`).
+     * 5. `restore`.
+     *
+     * Every pixel then is `coverage * rgb * min(1, gain * grain)`, the formula of the tile
+     * renderer (only the anti-aliased edge pixels of firm strokes can come out marginally more
+     * opaque). A cheaper approximation without texture is to fill the contours with `color` as
+     * it is (its alpha is the average opacity of the textured stroke).
+     */
+    @JvmStatic external fun strokeColor(stroke: Long): Int
+
     /** Finishes the stroke and adds it to the page. Returns the new element id, or 0 when nothing was added. */
     @JvmStatic external fun strokeEnd(stroke: Long, outDirty: FloatArray): Long
 
@@ -218,14 +280,15 @@ object NativeEngine {
     /**
      * Style of the selected strokes (pens, shapes and highlighters): writes their mean nominal
      * width (pt) to `out[0]` (0 without selected strokes) and returns their common ARGB colour,
-     * or 0 when no stroke is selected or the selected strokes differ in colour.
+     * or 0 when no stroke is selected or the selected strokes differ in colour. Pencil strokes
+     * count with their opaque colour: their alpha is their tone, not part of the colour.
      */
     @JvmStatic external fun selectionStrokeStyle(page: Long, out: FloatArray): Int
 
     /** Applies an affine transform to the selected elements (stroke widths scale with the mean scale). */
     @JvmStatic external fun selectionTransform(page: Long, matrix: FloatArray, outDirty: FloatArray): Boolean
 
-    /** Recolours selected strokes (highlighters keep their layer). */
+    /** Recolours selected strokes (highlighters keep their layer; pencil strokes take the RGB of [argb] and keep their tone). */
     @JvmStatic external fun selectionSetColor(page: Long, argb: Int, outDirty: FloatArray): Boolean
 
     /** Multiplies the width of selected strokes by [factor]. */
@@ -271,7 +334,10 @@ object NativeEngine {
      */
     @JvmStatic external fun elementsJson(page: Long, kindMask: Int): String
 
-    /** Top-most element of [kindMask] at the point, or 0. Strokes are hit within their width + [tolerance]. */
+    /**
+     * Top-most element of [kindMask] at the point, or 0. Strokes are hit within their width +
+     * [tolerance] (a pencil stroke within its actual, tilt-dependent width).
+     */
     @JvmStatic external fun elementHit(page: Long, x: Float, y: Float, tolerance: Float, kindMask: Int): Long
 
     /** Creation time of an element (epoch ms), or 0 when unknown. */
@@ -328,8 +394,40 @@ object NativeEngine {
      * Vector outlines of every stroke of [layer] in z-order for PDF export and crisp printing.
      * Little endian: `u32 strokeCount`, then per stroke `u32 argb, u32 contourCount`, per contour
      * `u32 n` followed by `n * (f32 x, f32 y)`. Fill with the non-zero winding rule.
+     *
+     * `argb` is not premultiplied and its alpha must be honoured. Pencil strokes
+     * ([BRUSH_PENCIL]) are exported as their outline with their stored colour, whose alpha is
+     * the average opacity of the stroke (about `0x59` light … `0x9E` neutral … `0xE6` firm):
+     * a flat translucent fill as dark as the textured stroke, without the grain. Fill each
+     * stroke as one path so that overlaps within a stroke do not darken; separate strokes
+     * blend source-over like on screen.
      */
     @JvmStatic external fun exportOutlines(page: Long, layer: Int): ByteArray
+
+    /**
+     * The paper grain of pencil strokes as a seamlessly tileable texture: `size * size` bytes,
+     * row-major, one alpha value per texel (the layout of `Bitmap.Config.ALPHA_8`). One tile
+     * covers [PENCIL_GRAIN_PERIOD] x [PENCIL_GRAIN_PERIOD] pt of the page with its top-left
+     * corner at the page origin, and repeats in both directions. A value is the share of lead
+     * that point of the paper takes from a pencil drawn with neutral pressure (255 = all of it).
+     *
+     * The tile is exactly what the tile renderer shows at `size / PENCIL_GRAIN_PERIOD` device
+     * pixels per pt, so `size = round(PENCIL_GRAIN_PERIOD * scale)` reproduces the committed
+     * tiles at the current zoom. 256 (the native resolution, a quarter of a pt per texel) with
+     * bilinear filtering is a good tile from about 3 px/pt upwards; request a smaller one for
+     * zoomed-out views, where a minified 256 px tile would shimmer. Deterministic: the same
+     * bytes on every device and in every process.
+     * @param size edge length in texels, 1..2048
+     */
+    @JvmStatic external fun pencilGrain(size: Int): ByteArray
+
+    /**
+     * The factor on the grain with which a pencil stroke of colour [argb] is rendered:
+     * `opacity = min(1, pencilGain * grain)`. 1 at neutral pressure ([PENCIL_WET_ALPHA]), about
+     * 0.55 for the lightest and 1.8 for the firmest stroke. It only depends on the alpha of
+     * [argb] (see [BRUSH_PENCIL]) and is the exact value the tile renderer uses.
+     */
+    @JvmStatic external fun pencilGain(argb: Int): Float
 
     // ---------------------------------------------------------------------------------------
     // Audio replay
@@ -351,7 +449,8 @@ object NativeEngine {
      * Pen strokes grouped into lines of handwriting (reading order) for recognition.
      * Little endian: `u32 lineCount`; per line `f32 l, t, r, b`, `u32 strokeCount`; per stroke
      * `u64 id, u32 n` followed by `n * (f32 x, f32 y, u32 tMs)` where `tMs` is relative to the
-     * first stroke of the line. Shapes and highlighters are skipped.
+     * first stroke of the line. Shapes and highlighters are skipped; pencil strokes are
+     * handwriting like the other pens.
      */
     @JvmStatic external fun handwritingLines(page: Long, selectionOnly: Boolean): ByteArray
 }

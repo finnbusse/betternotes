@@ -6,6 +6,7 @@
 //! - [`stroke`]: stroke geometry (brush models, smoothing, outlines)
 //! - [`page`]: page state, snapshots, undo history, replay
 //! - [`raster`]: anti-aliased coverage rasteriser
+//! - [`grain`]: paper grain of pencil strokes
 //! - [`render`]: tile renderer and outline export
 //! - [`session`]: stroke input sessions (wet ink)
 //! - [`shapes`]: straightening, shape recognition and construction
@@ -24,6 +25,7 @@ pub mod engine;
 pub mod erase;
 pub mod error;
 pub mod geom;
+pub mod grain;
 pub mod handwriting;
 pub mod hit;
 pub mod model;
@@ -39,6 +41,8 @@ pub mod stroke;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
+mod pencil_tests;
+#[cfg(test)]
 mod render_tests;
 #[cfg(test)]
 pub(crate) mod testutil;
@@ -47,4 +51,4 @@ pub use engine::Engine;
 pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
-pub const ABI_VERSION: i32 = 1;
+pub const ABI_VERSION: i32 = 2;

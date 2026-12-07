@@ -194,6 +194,11 @@ impl Engine {
         self.strokes.with(stroke, |session| session.add(points, n, predicted, m))?
     }
 
+    /// The colour the stroke would be committed with right now (`NativeEngine.strokeColor`).
+    pub fn stroke_color(&self, stroke: u64) -> Result<u32> {
+        self.strokes.with(stroke, |session| session.color())
+    }
+
     /// Finishes a stroke; returns the new element id (0 when nothing was added) and the dirty area.
     pub fn stroke_end(&self, stroke: u64) -> Result<(u64, Rect)> {
         self.strokes.finish(stroke, |session| session.end())

@@ -503,6 +503,121 @@ class EngineJniTest {
     }
 
     @Test
+    fun pencilStrokesHaveGrainAndTone() {
+        val page = open()
+        val graphite = 0xFF262628.toInt()
+        // A broad band drawn with neutral pressure (a device without pressure information).
+        val band = samples(trace(10f, 30f, 118f, 30f))
+        val stroke = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_PENCIL, graphite, 12f, 1f, 0, 1_000)
+        checkWire(NativeEngine.strokeAdd(stroke, band, band.size / 5, null, 0))
+        val wet = NativeEngine.strokeColor(stroke)
+        val tone = wet ushr 24
+        assertEquals("the tone goes into the alpha only", graphite and 0xFFFFFF, wet and 0xFFFFFF)
+        assertTrue("neutral pressure leaves about 62 % of the lead: $tone", tone in 152..164)
+        assertEquals(NativeEngine.PENCIL_WET_ALPHA, NativeEngine.pencilGain(wet), 0.02f)
+        assertTrue(NativeEngine.strokeEnd(stroke, dirty) > 0)
+        assertEquals(1, NativeEngine.pageElementCount(page, NativeEngine.KIND_STROKE))
+        assertEquals(0, NativeEngine.pageElementCount(page, NativeEngine.KIND_HIGHLIGHT))
+
+        // Light and firm strokes: the tone follows the pressure, the gain the tone.
+        fun wetColour(pressure: Float): Int {
+            val session = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_PENCIL, graphite, 12f, 1f, 0, 1_000)
+            val pressed = band.copyOf().also { for (i in 2 until it.size step 5) it[i] = pressure }
+            NativeEngine.strokeAdd(session, pressed, pressed.size / 5, null, 0)
+            return NativeEngine.strokeColor(session).also { NativeEngine.strokeCancel(session) }
+        }
+        val (light, firm) = wetColour(0f) to wetColour(1f)
+        assertTrue("light ${light ushr 24}, firm ${firm ushr 24}", (light ushr 24) in 80..98 && (firm ushr 24) in 220..238)
+        assertTrue(NativeEngine.pencilGain(light) in 0.5f..0.6f && NativeEngine.pencilGain(firm) in 1.65f..1.95f)
+        assertEquals(0f, NativeEngine.pencilGain(0x00262628), 0f)
+        assertEquals("only the alpha counts", NativeEngine.pencilGain(wet), NativeEngine.pencilGain((tone shl 24) or 0x1F5FBF), 0f)
+        val felt = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_FELT, 0x80ABCDEF.toInt(), 2f, 1f, 0, 0)
+        assertEquals("other pens keep their colour", 0x80ABCDEF.toInt(), NativeEngine.strokeColor(felt))
+        NativeEngine.strokeCancel(felt)
+
+        // The grain tile: seamless, deterministic, with the documented mean and no clean spots.
+        for (size in intArrayOf(256, 200, 64)) {
+            val grain = NativeEngine.pencilGrain(size)
+            assertEquals(size * size, grain.size)
+            val values = IntArray(grain.size) { grain[it].toInt() and 0xFF }
+            assertTrue("size $size: ${values.min()}..${values.max()}", values.min() >= 30 && values.max() > 200)
+            assertEquals(0.62, values.average() / 255.0, 0.02)
+            // Mean step between neighbouring columns/rows; the last entry is the step across the border.
+            fun steps(columns: Boolean) = DoubleArray(size) { i ->
+                (0 until size).sumOf { j ->
+                    val (a, b) = if (columns) (j * size + i) to (j * size + (i + 1) % size) else (i * size + j) to (((i + 1) % size) * size + j)
+                    Math.abs(values[a] - values[b])
+                } / size.toDouble()
+            }
+            for (step in listOf(steps(true), steps(false))) {
+                val inside = step.copyOfRange(0, size - 1)
+                assertTrue("size $size: seam ${step.last()}, inside ${inside.min()}..${inside.max()}", step.last() in 0.9 * inside.min()..1.1 * inside.max())
+            }
+        }
+        val grain = NativeEngine.pencilGrain(256)
+        assertArrayEquals(grain, NativeEngine.pencilGrain(256))
+
+        // The committed stroke is on the ink layer and is exactly "outline x min(1, gain x grain)":
+        // at 4 px/pt a tile pixel is one texel of the 256 px grain tile.
+        val (drew, ink) = tile(page, NativeEngine.LAYER_INK, w = 512, h = 256, scale = 4f)
+        assertEquals(1, drew)
+        assertEquals(0, tile(page, NativeEngine.LAYER_HIGHLIGHT).first)
+        val gain = Math.round(NativeEngine.pencilGain(wet) * 256)
+        val opacities = mutableListOf<Int>()
+        for (y in 104..136 step 4) {
+            for (x in 130..370 step 7) {
+                val pixel = ink.pixel(x, y, 512)
+                val alpha = (pixel and 0xFF).toInt()
+                assertEquals("pixel $x,$y", minOf(255, ((grain[(y % 256) * 256 + x % 256].toInt() and 0xFF) * gain) shr 8), alpha)
+                assertEquals("premultiplied red", 0x26 * alpha / 255.0, (pixel ushr 24).toDouble(), 1.0)
+                opacities += alpha
+            }
+        }
+        assertTrue("a texture, not a flat fill", opacities.distinct().size > 60)
+        assertEquals("the stored alpha is the average opacity", tone / 255.0, opacities.average() / 255.0, 0.04)
+        assertEquals("nothing outside the band", 0L, ink.pixel(240, 220, 512))
+
+        // The grain belongs to the page: a neighbouring tile continues it, a reopened page shows it again.
+        val right = ByteBuffer.allocateDirect(128 * 256 * 4)
+        assertEquals(1, NativeEngine.renderTile(page, NativeEngine.LAYER_INK, 64f, 0f, 4f, 128, 256, right, 0))
+        for (y in 100..140 step 3) {
+            for (x in 0 until 112 step 5) assertEquals("pixel $x,$y", ink.pixel(x + 256, y, 512), right.pixel(x, y, 128))
+        }
+        assertTrue(NativeEngine.pageSave(page))
+        File(dir, "page.bnp").copyTo(File(dir, "copy.bnp"))
+        val (_, reopened) = tile(open("copy.bnp"), NativeEngine.LAYER_INK, w = 512, h = 256, scale = 4f)
+        assertArrayEquals(bytes(ink), bytes(reopened))
+
+        // Vector export carries the stored colour; selection reports the colour without the tone,
+        // and recolouring keeps the tone.
+        fun exportedColour() = ByteBuffer.wrap(NativeEngine.exportOutlines(page, NativeEngine.LAYER_INK)).order(ByteOrder.LITTLE_ENDIAN).let {
+            assertEquals(1, it.int)
+            it.int
+        }
+        assertEquals(wet, exportedColour())
+        assertEquals(1, NativeEngine.selectAt(page, 60f, 34f, 1f, NativeEngine.KIND_STROKE, dirty))
+        val style = FloatArray(1)
+        assertEquals(graphite, NativeEngine.selectionStrokeStyle(page, style))
+        assertEquals(12f, style[0], 0f)
+        assertTrue(NativeEngine.selectionSetColor(page, 0x40C62828, dirty))
+        assertEquals((tone shl 24) or 0xC62828, exportedColour())
+        assertEquals(0xFFC62828.toInt(), NativeEngine.selectionStrokeStyle(page, style))
+
+        // Erasers treat it as a pen stroke.
+        val erase = NativeEngine.eraseBegin(page, NativeEngine.ERASE_PIXEL, 4f, NativeEngine.KIND_STROKE)
+        assertTrue(NativeEngine.eraseMove(erase, floatArrayOf(60f, 30f), 1, dirty))
+        assertTrue(NativeEngine.eraseEnd(erase))
+        assertEquals(2, NativeEngine.pageElementCount(page, NativeEngine.KIND_STROKE))
+        assertTrue(NativeEngine.undo(page, dirty))
+        assertEquals(1, NativeEngine.pageElementCount(page, NativeEngine.KIND_STROKE))
+
+        assertThrows(IllegalStateException::class.java) { NativeEngine.pencilGrain(0) }
+        assertThrows(IllegalStateException::class.java) { NativeEngine.pencilGrain(-1) }
+        assertThrows(IllegalStateException::class.java) { NativeEngine.pencilGrain(4096) }
+        assertThrows(IllegalStateException::class.java) { NativeEngine.strokeColor(stroke) }
+    }
+
+    @Test
     fun programmingErrorsBecomeExceptions() {
         val page = open()
         val bogus = page + 1_000_000

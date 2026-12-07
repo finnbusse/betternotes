@@ -15,7 +15,8 @@ use jni::JNIEnv;
 use bn_core::geom::{vec2, Affine, Rect, Vec2};
 use bn_core::page::{Page, Replay};
 use bn_core::render::{self, Layer, Viewport};
-use bn_core::{handwriting, Engine, EngineError};
+use bn_core::stroke::pencil;
+use bn_core::{grain, handwriting, Engine, EngineError};
 
 use crate::util::{guard, JniResult};
 
@@ -198,6 +199,10 @@ native!(fn strokeSnapShape(_env, stroke: jlong, allowed_mask: jint) -> jint = 0;
 
 native!(fn strokeSetShape(_env, stroke: jlong, shape: jint) -> () = (); {
     engine().stroke_set_shape(stroke as u64, shape).map_err(fail)
+});
+
+native!(fn strokeColor(_env, stroke: jlong) -> jint = 0; {
+    Ok(engine().stroke_color(stroke as u64).map_err(fail)? as jint)
 });
 
 native!(fn strokeEnd(env, stroke: jlong, out_dirty: JFloatArray<'l>) -> jlong = 0; {
@@ -427,6 +432,13 @@ native!(fn exportOutlines(env, handle: jlong, layer: jint) -> jbyteArray = std::
     let bytes = render::export_outlines(&page(handle)?.view(), layer);
     byte_array(env, &bytes)
 });
+
+native!(fn pencilGrain(env, size: jint) -> jbyteArray = std::ptr::null_mut(); {
+    let tile = grain::tile(count(size, "size")?).map_err(fail)?;
+    byte_array(env, &tile)
+});
+
+native!(fn pencilGain(_env, argb: jint) -> jfloat = 0.0; { Ok(pencil::color_gain(argb as u32)) });
 
 // ---------------------------------------------------------------------------------------------
 // Audio replay

@@ -9,7 +9,7 @@ use crate::testutil::{curve, draw, glyph, handwriting, line_samples, stroke_data
 /// Slack of raster comparisons in pt: the half diagonal of a pixel at 6 px/pt plus the
 /// geometric tolerance of joins.
 const SLACK: f32 = 0.2;
-const FREEHAND: [Brush; 4] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter];
+const FREEHAND: [Brush; 5] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Pencil];
 
 fn style(brush: Brush, width: f32) -> StrokeStyle {
     StrokeStyle { brush, width, sensitivity: 1.0, flags: 0 }
@@ -255,6 +255,24 @@ fn brush_characters() {
     assert!(ratio > 1.2 && ratio < 1.45, "{ratio}");
     assert_eq!(thickness(Brush::Highlighter, 1.0), thickness(Brush::Highlighter, 0.0));
 
+    // The pencil lands and lifts softly, reacts mildly to pressure and strongly to tilt.
+    let pencil = build(Brush::Pencil, width, &line);
+    let (start, middle_pencil, end) = (half_thickness(&pencil, 0.2), half_thickness(&pencil, 40.0), half_thickness(&pencil, 79.8));
+    assert!((middle_pencil - 2.0).abs() < 0.03, "{middle_pencil}");
+    assert!(start > 0.55 * middle_pencil && start < 0.85 * middle_pencil, "soft start: {start} {middle_pencil}");
+    assert!(end > 0.45 * middle_pencil && end < 0.8 * middle_pencil, "soft end: {end} {middle_pencil}");
+    let ratio = thickness(Brush::Pencil, 1.0) / thickness(Brush::Pencil, 0.0);
+    assert!(ratio > 1.55 && ratio < 1.75, "{ratio}");
+    // The broadest point of the centreline: a flat pencil draws three times as broad, writing
+    // postures do not broaden the line.
+    let broadest = |tilt: f32| {
+        let mut builder = StrokeBuilder::new(style(Brush::Pencil, width));
+        line.iter().for_each(|s| builder.add(Sample { tilt, ..*s }));
+        builder.centerline().iter().map(|point| point.1).fold(0.0, f32::max)
+    };
+    assert!((broadest(1.4) - 6.0).abs() < 0.02 && (broadest(0.6) - 2.0).abs() < 0.02, "{} {}", broadest(1.4), broadest(0.6));
+    assert!(broadest(1.0) > 2.8 && broadest(1.0) < 5.0, "{}", broadest(1.0));
+
     // Eraser cuts suppress the tapers.
     let cut = build_contours(&StrokeData {
         flags: crate::model::STROKE_CUT_START | crate::model::STROKE_CUT_END,
@@ -285,6 +303,15 @@ fn outlines_stay_within_conservative_bounds_and_vertex_counts_are_sane() {
         let per_pt = vertices as f32 / length;
         println!("{brush:?}: {per_stroke} vertices per stroke, {per_pt:.1} per pt of stroke length");
         assert!(per_stroke < 300 && per_pt < 9.0, "{brush:?}: {per_stroke} vertices per stroke, {per_pt:.1} per pt");
+    }
+    // A firmly pressed pencil lying flat draws more than three times as broad; the bounds
+    // allow for that.
+    for samples in &strokes {
+        let flat: Vec<Sample> = samples.iter().map(|s| Sample { pressure: 1.0, tilt: 1.5, ..*s }).collect();
+        let stroke = Stroke::new(stroke_data(1, Brush::Pencil, 1.6, flat));
+        let (tight, loose) = (stroke.outline().bounds, stroke.bounds());
+        assert!(tight.l >= loose.l && tight.t >= loose.t && tight.r <= loose.r && tight.b <= loose.b, "flat pencil: {tight:?} exceeds {loose:?}");
+        assert!(tight.width() > loose.width() - 2.0 * 4.2 * 0.8 - 0.1, "and are not wasteful: {tight:?} in {loose:?}");
     }
 }
 

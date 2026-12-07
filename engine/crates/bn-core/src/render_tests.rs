@@ -273,7 +273,7 @@ fn composite(page: &Page, vp: &Viewport) -> Vec<u8> {
     rgb
 }
 
-fn write_png(name: &str, vp: &Viewport, rgb: &[u8]) {
+pub(crate) fn write_png(name: &str, vp: &Viewport, rgb: &[u8]) {
     let path = out_dir().join(name);
     let file = std::io::BufWriter::new(std::fs::File::create(&path).expect("create png"));
     let mut encoder = png::Encoder::new(file, vp.width, vp.height);
@@ -373,7 +373,7 @@ fn render_test_sheet() {
 // Benchmark
 // ---------------------------------------------------------------------------------------------
 
-fn time_ms(rounds: u32, mut f: impl FnMut()) -> f64 {
+pub(crate) fn time_ms(rounds: u32, mut f: impl FnMut()) -> f64 {
     f();
     let start = std::time::Instant::now();
     for _ in 0..rounds {
