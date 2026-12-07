@@ -189,7 +189,9 @@ impl<'a> Canvas<'a> {
         };
         if paint.grain {
             let viewport = self.viewport;
-            let grain = self.grain.get_or_insert_with(|| grain::Sampler::new(viewport.origin, viewport.scale));
+            let grain = self.grain.get_or_insert_with(|| {
+                grain::Sampler::for_tile(viewport.origin, viewport.scale, viewport.width as usize, viewport.height as usize)
+            });
             grain.set_gain(grain::gain_for_alpha(paint.argb >> 24));
             self.raster.fill_shaded(self.pixels, paint.argb | 0xFF00_0000, grain);
         } else {

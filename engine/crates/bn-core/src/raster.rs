@@ -115,7 +115,7 @@ pub trait Shade {
     /// Prepares pixel row `y` of the tile; called before [`Shade::at`] for pixels of that row.
     fn row(&mut self, y: usize);
     /// Factor in `0..=255` for pixel `x` of the current row.
-    fn at(&self, x: usize) -> u32;
+    fn at(&mut self, x: usize) -> u32;
 }
 
 /// The shade of plain fills (never evaluated).
@@ -124,7 +124,7 @@ struct Unshaded;
 impl Shade for Unshaded {
     fn row(&mut self, _y: usize) {}
 
-    fn at(&self, _x: usize) -> u32 {
+    fn at(&mut self, _x: usize) -> u32 {
         255
     }
 }
@@ -437,7 +437,7 @@ impl Rasterizer {
                 upper.fill(0);
                 lower.fill(0);
                 let mut c = (sum + 2) / 4;
-                if let Some(shade) = shade.as_deref() {
+                if let Some(shade) = shade.as_deref_mut() {
                     c = div255(c * shade.at(x));
                     if c == 0 {
                         continue;

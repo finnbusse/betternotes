@@ -531,7 +531,9 @@ class EngineJniTest {
         assertTrue(NativeEngine.pencilGain(light) in 0.5f..0.6f && NativeEngine.pencilGain(firm) in 1.65f..1.95f)
         assertEquals(0f, NativeEngine.pencilGain(0x00262628), 0f)
         assertEquals("only the alpha counts", NativeEngine.pencilGain(wet), NativeEngine.pencilGain((tone shl 24) or 0x1F5FBF), 0f)
-        assertEquals("other pens keep their colour", 0x80ABCDEF.toInt(), NativeEngine.strokeBegin(page, NativeEngine.BRUSH_FELT, 0x80ABCDEF.toInt(), 2f, 1f, 0, 0).let { NativeEngine.strokeColor(it).also { _ -> NativeEngine.strokeCancel(it) } })
+        val felt = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_FELT, 0x80ABCDEF.toInt(), 2f, 1f, 0, 0)
+        assertEquals("other pens keep their colour", 0x80ABCDEF.toInt(), NativeEngine.strokeColor(felt))
+        NativeEngine.strokeCancel(felt)
 
         // The grain tile: seamless, deterministic, with the documented mean and no clean spots.
         for (size in intArrayOf(256, 200, 64)) {

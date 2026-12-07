@@ -61,6 +61,8 @@ const FLOOR: i64 = 36;
 
 /// Fractional bits of texture coordinates.
 const COORD_BITS: u32 = 32;
+/// Largest tile (in pixels) whose grain a [`Sampler`] remembers.
+const MAX_CACHED_PIXELS: usize = 2048 * 2048;
 
 /// The texture pyramid, built on first use.
 struct Pyramid {
@@ -294,7 +296,7 @@ impl LevelView {
 /// stroke of the current gain.
 ///
 /// Usage: [`Shade::row`] once per pixel row, then [`Shade::at`] for the pixels of that row.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Sampler {
     fine: LevelView,
     coarse: LevelView,
@@ -302,6 +304,12 @@ pub struct Sampler {
     blend: u32,
     /// Gain of the stroke being filled, in 1/[`GAIN_ONE`].
     gain: u32,
+    /// Grain of the tile pixels evaluated so far, `width` per row (0 = not yet; the grain itself
+    /// is never 0). Strokes that overlap, as in shading, look the grain of a pixel up once.
+    cache: Vec<u8>,
+    width: usize,
+    /// Offset of the current row in `cache`.
+    row: usize,
 }
 
 impl Sampler {
@@ -319,7 +327,28 @@ impl Sampler {
         let blend = if level + 1 < LEVELS { ((ratio - 1.0).clamp(0.0, 1.0) * 256.0) as u32 } else { 0 };
         let fine = LevelView::new(level, origin, scale);
         let coarse = if blend > 0 { LevelView::new(level + 1, origin, scale) } else { fine };
-        Sampler { fine, coarse, blend: blend.min(256), gain: GAIN_ONE }
+        Sampler { fine, coarse, blend: blend.min(256), gain: GAIN_ONE, cache: Vec::new(), width: 0, row: 0 }
+    }
+
+    /// Like [`Sampler::new`] for a tile of `width` x `height` pixels that several strokes are
+    /// filled into: the grain of a pixel is evaluated once and remembered for the next stroke.
+    pub fn for_tile(origin: Vec2, scale: f32, width: usize, height: usize) -> Sampler {
+        let mut sampler = Sampler::new(origin, scale);
+        if let Some(pixels) = width.checked_mul(height).filter(|&n| n <= MAX_CACHED_PIXELS) {
+            sampler.cache = vec![0; pixels];
+            sampler.width = width;
+        }
+        sampler
+    }
+
+    /// Grain in 1/255 of pixel `x` of the current row.
+    #[inline]
+    fn grain(&self, x: usize) -> u32 {
+        if self.blend == 0 {
+            (self.fine.at(x) + 128) >> 8
+        } else {
+            (self.fine.at(x) * (256 - self.blend) + self.coarse.at(x) * self.blend + (1 << 15)) >> 16
+        }
     }
 
     /// Sets the gain (in 1/[`GAIN_ONE`]) of the stroke filled next; a new sampler has gain 1.
@@ -335,14 +364,24 @@ impl Shade for Sampler {
         if self.blend > 0 {
             self.coarse.set_row(y);
         }
+        self.row = y * self.width;
     }
 
     #[inline]
-    fn at(&self, x: usize) -> u32 {
-        let grain = if self.blend == 0 {
-            (self.fine.at(x) + 128) >> 8
-        } else {
-            (self.fine.at(x) * (256 - self.blend) + self.coarse.at(x) * self.blend + (1 << 15)) >> 16
+    fn at(&mut self, x: usize) -> u32 {
+        // Pixels outside the remembered tile (or without one) are evaluated every time.
+        let slot = if x < self.width { self.cache.get_mut(self.row + x) } else { None };
+        let grain = match slot {
+            Some(&mut known) if known != 0 => u32::from(known),
+            _ => {
+                let grain = self.grain(x);
+                if x < self.width {
+                    if let Some(slot) = self.cache.get_mut(self.row + x) {
+                        *slot = grain as u8;
+                    }
+                }
+                grain
+            }
         };
         amplified(grain, self.gain)
     }

@@ -61,7 +61,10 @@ object NativeEngine {
      */
     const val BRUSH_PENCIL = 5
 
-    /** Period of the pencil grain in page units (pt): the texture of [pencilGrain] repeats every 64 pt, anchored at the page origin. */
+    /**
+     * Period of the pencil grain in page units (pt): the texture of [pencilGrain] repeats every
+     * 64 pt in both directions, anchored at the page origin.
+     */
     const val PENCIL_GRAIN_PERIOD = 64f
 
     /**
@@ -221,8 +224,9 @@ object NativeEngine {
      * 5. `restore`.
      *
      * Every pixel then is `coverage * rgb * min(1, gain * grain)`, the formula of the tile
-     * renderer. A cheaper approximation without texture is to fill the contours with `color`
-     * as it is (its alpha is the average opacity of the textured stroke).
+     * renderer (only the anti-aliased edge pixels of firm strokes can come out marginally more
+     * opaque). A cheaper approximation without texture is to fill the contours with `color` as
+     * it is (its alpha is the average opacity of the textured stroke).
      */
     @JvmStatic external fun strokeColor(stroke: Long): Int
 
@@ -330,7 +334,10 @@ object NativeEngine {
      */
     @JvmStatic external fun elementsJson(page: Long, kindMask: Int): String
 
-    /** Top-most element of [kindMask] at the point, or 0. Strokes are hit within their width + [tolerance] (a pencil stroke within its actual, tilt-dependent width). */
+    /**
+     * Top-most element of [kindMask] at the point, or 0. Strokes are hit within their width +
+     * [tolerance] (a pencil stroke within its actual, tilt-dependent width).
+     */
     @JvmStatic external fun elementHit(page: Long, x: Float, y: Float, tolerance: Float, kindMask: Int): Long
 
     /** Creation time of an element (epoch ms), or 0 when unknown. */
@@ -404,11 +411,12 @@ object NativeEngine {
      * corner at the page origin, and repeats in both directions. A value is the share of lead
      * that point of the paper takes from a pencil drawn with neutral pressure (255 = all of it).
      *
-     * The tile is exactly what the tile renderer uses at `size / PENCIL_GRAIN_PERIOD` pixels per
-     * pt, so `size = round(PENCIL_GRAIN_PERIOD * scale)` gives a pixel-exact wet stroke at the
-     * current zoom; 256 (the native resolution, a quarter of a pt per texel) with bilinear
-     * filtering is a good tile for every zoom from 100 % upwards, smaller tiles suit zoomed-out
-     * views. Deterministic: the same bytes on every device and in every process.
+     * The tile is exactly what the tile renderer shows at `size / PENCIL_GRAIN_PERIOD` device
+     * pixels per pt, so `size = round(PENCIL_GRAIN_PERIOD * scale)` reproduces the committed
+     * tiles at the current zoom. 256 (the native resolution, a quarter of a pt per texel) with
+     * bilinear filtering is a good tile from about 3 px/pt upwards; request a smaller one for
+     * zoomed-out views, where a minified 256 px tile would shimmer. Deterministic: the same
+     * bytes on every device and in every process.
      * @param size edge length in texels, 1..2048
      */
     @JvmStatic external fun pencilGrain(size: Int): ByteArray
