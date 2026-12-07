@@ -95,7 +95,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             }
             if (ps.links == null) requestLinks(ps)
         } else {
-            paper.draw(canvas, e.template, e.spacing, e.paperColor, ps.clipW, ps.clipH, visL, visT, visR, visB, s)
+            paper.draw(canvas, e.template, e.spacing, e.paperColor, ps.clipW, ps.clipH, visL, visT, visR, visB, s, density = c.density)
         }
         canvas.restore()
         if (pdf && TileGrid.levelScale(renderLevel) > previewScale(ps) * 1.2f) {

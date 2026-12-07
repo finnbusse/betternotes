@@ -85,6 +85,7 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
                 canvas, page.template, page.spacing, page.paperColor,
                 if (page.isInfinite) 0f else page.width, if (page.isInfinite) 0f else page.height,
                 area.left, area.top, area.right, area.bottom, scale,
+                adaptive = bitmapCanvas, // vector output (PDF) has no pixel grid to adapt to
             )
         }
         // 2./3. images and text
