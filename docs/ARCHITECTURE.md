@@ -106,7 +106,11 @@ Principles:
   that is a function of the page position only (`bn-core/src/grain.rs`: 64 pt period, integer
   mip pyramid), so tiles, zoom levels and re-renders agree. The tone of a stroke (pressure) is
   one gain on that grain, stored as the alpha of the stroke colour; the app draws wet pencil with
-  `strokeColor`, `pencilGain` and the `pencilGrain` tile (recipe in the `strokeColor` KDoc).
+  `strokeColor`, `pencilGain` and the `pencilGrain` tile (recipe in the `strokeColor` KDoc;
+  `canvas/WetPencil.kt` implements it, `PencilE2ETest` checks wet against committed ink). Vector
+  PDF export fills pencil outlines flat with the stored alpha. `PenStyle.PENCIL` maps to the
+  brush; `PenStyle.defaultConfig` supplies colour and width for settings saved before a style
+  existed.
 - No callbacks into Java, no Android-only native libraries in `bn-core` (it must build and test
   on the Linux host).
 
