@@ -26,7 +26,7 @@ import de.finnbusse.betternotes.core.model.TextSpan
 import kotlin.math.max
 
 /** Leading marker of a list paragraph: bullet, number or check box (drawn, not part of the text). */
-class ListMarkerSpan(val kind: Int, var number: Int, private val sizePt: Float) : LeadingMarginSpan {
+class ListMarkerSpan(val kind: Int, var number: Int, val sizePt: Float) : LeadingMarginSpan {
     override fun getLeadingMargin(first: Boolean): Int = (sizePt * 1.7f).toInt().coerceAtLeast(1)
 
     override fun drawLeadingMargin(
@@ -82,13 +82,28 @@ class ListMarkerSpan(val kind: Int, var number: Int, private val sizePt: Float) 
  * line `k` always ends at `round(k * pitch)`. Also carries the list state continued from the
  * previous page ([carry], [joined]). Covers the whole text.
  */
-class FlowLineSpan(val pitch: Float, val descent: Float, val carry: Int, val joined: Boolean) : LineHeightSpan {
-    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
+class FlowLineSpan(val pitch: Float, val descent: Float, val carry: Int, val joined: Boolean) : LineHeightSpan.WithDensity {
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) =
+        chooseHeight(text, start, end, spanstartv, lineHeight, fm, null)
+
+    /**
+     * The incoming [fm] is not reliable across layouts (dynamic layouts pass metrics already
+     * changed for earlier lines), so the natural height comes from the base [paint] and the
+     * largest relative size on the line: the canvas and the editing overlay agree line by line.
+     */
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt, paint: TextPaint?) {
         if (pitch <= 0f) return
         val top = lineHeight - spanstartv
-        val natural = fm.descent - fm.ascent
+        var factor = 1f
+        if (text is Spanned) {
+            for (span in text.getSpans(start, maxOf(start + 1, end), RelativeSizeSpan::class.java)) {
+                if (text.getSpanEnd(span) > start && text.getSpanStart(span) < end) factor = max(factor, span.sizeChange)
+            }
+        }
+        val baseHeight = paint?.let { -it.ascent() + it.descent() } ?: pitch * 0.75f
+        val natural = baseHeight * factor
         val k = Math.round(top / pitch)
-        val n = max(1, kotlin.math.ceil((natural - 1) / pitch.toDouble()).toInt())
+        val n = max(1, kotlin.math.ceil((natural - 1f) / pitch.toDouble()).toInt())
         val bottom = Math.round((k + n) * pitch)
         val h = max(1, bottom - top)
         val d = Math.round(descent).coerceIn(0, h)
@@ -166,16 +181,32 @@ object RichText {
         while (true) {
             val pe = paragraphEnd(text, ps)
             if (align != null) {
-                sb.getSpans(ps, pe, AlignmentSpan::class.java).forEach { if (covers(sb, it, ps, pe)) sb.removeSpan(it) }
+                sb.getSpans(ps, pe, AlignmentSpan::class.java).forEach {
+                    if (covers(sb, it, ps, pe)) removeFromParagraph(sb, it, ps, pe) { AlignmentSpan.Standard(it.alignment) }
+                }
                 if (align != 0) sb.setSpan(AlignmentSpan.Standard(alignment(align)), ps, pe, PARA_FLAGS)
             }
             if (list != null) {
-                sb.getSpans(ps, pe, ListMarkerSpan::class.java).forEach { if (covers(sb, it, ps, pe)) sb.removeSpan(it) }
+                sb.getSpans(ps, pe, ListMarkerSpan::class.java).forEach {
+                    if (covers(sb, it, ps, pe)) removeFromParagraph(sb, it, ps, pe) { ListMarkerSpan(it.kind, it.number, it.sizePt) }
+                }
                 if (list != 0) sb.setSpan(ListMarkerSpan(list, 1, base), ps, pe, PARA_FLAGS)
             }
             if (pe >= end || pe >= text.length) break
             ps = pe + 1
         }
+    }
+
+    /**
+     * Removes the paragraph span [span] from the paragraph [ps]..[pe] only: a span that also
+     * covers neighbouring paragraphs (typing Enter extends it) keeps them, as [copy]s.
+     */
+    private fun <T : Any> removeFromParagraph(sb: Spannable, span: T, ps: Int, pe: Int, copy: () -> T) {
+        val ss = sb.getSpanStart(span)
+        val se = sb.getSpanEnd(span)
+        sb.removeSpan(span)
+        if (ss < ps - 1) sb.setSpan(copy(), ss, ps - 1, PARA_FLAGS)
+        if (se > pe + 1) sb.setSpan(copy(), pe + 1, se, PARA_FLAGS)
     }
 
     private fun covers(sb: Spanned, span: Any, ps: Int, pe: Int): Boolean =

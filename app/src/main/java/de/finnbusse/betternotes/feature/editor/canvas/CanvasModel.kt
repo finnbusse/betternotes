@@ -80,7 +80,10 @@ class History {
 
     /** A page was re-created under a new id (page-text undo): entries follow it. */
     internal fun remapPage(old: String, new: String) {
-        for (e in undo + redo) e.group?.parts?.forEach { if (it.pageId == old) it.pageId = new }
+        for (e in undo + redo) e.group?.parts?.forEach {
+            if (it.pageId == old) it.pageId = new
+            if (it.anchor == old) it.anchor = new
+        }
     }
 
     /** Adds steps to the latest entry of [pageId] (grouping), or pushes a new one. */

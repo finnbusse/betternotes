@@ -75,7 +75,7 @@ class PageTextE2ETest {
         }
     }
 
-    private fun waitingForPage(): Boolean = c.pages.value.any { p -> c.pageText.wants(p.id) } ||
+    private fun waitingForPage(): Boolean = c.pageText.busy || c.pages.value.any { p -> c.pageText.wants(p.id) } ||
         c.slots.any { it.engine == null && c.pageText.wants(it.id) }
 
     /** Page-text frames per page (null where a page has none); loads every page. */
@@ -172,16 +172,24 @@ class PageTextE2ETest {
         h.advance(PageText.IDLE_MS + 100)
         finish()
         val expected = longText.substring(0, 80) + longText.substring(first.length)
-        assertTrue("pages removed (${pageCount()})", pageCount() < 3)
+        waitPages(2)
         assertEquals(expected, story())
         assertSlicesFit()
-        // deleting everything removes the page text and all inserted pages
+        // clearing page 1: what was on page 2 moves up, the inserted page goes away
+        val rest = expected.substring(frames()[0]!!.text.length)
         c.pageText.editAt(c.slots[0], frameItem(0).id, 0f, 0f)
         h.idle()
         editText()!!.text.clear()
         finish()
         waitPages(1)
+        assertEquals(rest, story())
+        // and clearing that too leaves no empty frame behind
+        c.pageText.editAt(c.slots[0], frameItem(0).id, 0f, 0f)
+        h.idle()
+        editText()!!.text.clear()
+        finish()
         assertNull(frames()[0])
+        assertFalse(c.hasPageText.value)
     }
 
     @Test
@@ -236,7 +244,7 @@ class PageTextE2ETest {
         val n1 = Pagination.listNumbers(p1).filter { it > 0 }
         val n2 = Pagination.listNumbers(p2).filter { it > 0 }
         assertEquals((1..n1.size).toList(), n1)
-        assertEquals((n1.size + 1..lines + 4).toList(), n2)
+        assertEquals("p2=${p2.text} ${p2.paragraphs} carry=${p2.flow}", (n1.size + 1..lines + 4).toList(), n2)
         assertEquals(n1.size, p2.flow!!.listCarry)
         val markers = RichText.toSpannable(p2).let { sp -> sp.getSpans(0, sp.length, ListMarkerSpan::class.java).map { it.number }.sorted() }
         assertEquals(n2, markers)
@@ -292,14 +300,20 @@ class PageTextE2ETest {
         h.idle()
         h.stroke(trace(100f, 400f, 300f, 420f), index = 1)
         assertEquals(1, h.count(NativeEngine.KIND_STROKE, index = 1))
-        c.pageText.editAt(c.slots[0], frameItem(0).id, 0f, 0f)
+        // removing the page text: page 3 (only text) is gone, page 2 keeps its ink but loses its frame
+        c.scrollToPage(0, animate = false)
         h.idle()
-        editText()!!.text.delete(40, editText()!!.text.length)
-        finish()
-        // page 3 (only text) is gone, page 2 keeps its ink but loses its frame
+        c.removePageText()
         waitPages(2)
         val f = frames()
+        assertNull(f[0])
         assertNull(f[1])
+        assertEquals(1, h.count(NativeEngine.KIND_STROKE, index = 1))
+        // undo brings the removed page and every frame back, the ink is untouched
+        c.undo()
+        waitPages(3)
+        waitUntil(message = "frames restored") { frames().all { it != null } }
+        assertEquals(longText, story())
         assertEquals(1, h.count(NativeEngine.KIND_STROKE, index = 1))
     }
 
@@ -353,14 +367,14 @@ class PageTextE2ETest {
         assertTrue(PaperColors.isDark(PaperColors.INK))
         val p = frames()[0]!!
         assertFalse("text colour contrasts", PaperColors.isDark(p.color))
-        h.stroke(trace(100f, 400f, 300f, 400f))
+        h.stroke(trace(100f, 200f, 300f, 200f))
         val bmp = h.renderPages().also { saveForInspection(it, "pagetext_dark") }
-        val light = h.countPixels(bmp, 100f, 395f, 300f, 405f) { Color.red(it) > 170 && Color.green(it) > 170 }
+        val light = h.countPixels(bmp, 100f, 195f, 300f, 205f) { Color.red(it) > 170 && Color.green(it) > 170 }
         assertTrue("black ink is drawn light on dark paper ($light)", light > 100)
         // coloured ink stays as chosen
         configure(app, tools = { it.copy(pens = it.pens + (it.penStyle to it.pen.copy(color = 0xFFD9483B.toInt()))) })
-        h.stroke(trace(100f, 500f, 300f, 500f))
-        val red = h.countPixels(h.renderPages(), 100f, 495f, 300f, 505f) { Color.red(it) > 150 && Color.green(it) < 110 }
+        h.stroke(trace(100f, 280f, 300f, 280f))
+        val red = h.countPixels(h.renderPages(), 100f, 275f, 300f, 285f) { Color.red(it) > 150 && Color.green(it) < 110 }
         assertTrue("red stays red ($red)", red > 100)
     }
 

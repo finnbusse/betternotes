@@ -40,7 +40,7 @@ internal class FlowPart(
     /** The page is owned by the flow (inserted for page text): it may be deleted when it holds nothing. */
     val ownsPage: Boolean,
     /** Previous page at record time (where a re-created page goes). */
-    val anchor: String?,
+    var anchor: String?,
     val spec: PageSpec,
     val position: Int,
 ) {
@@ -90,6 +90,7 @@ internal class PageText(private val c: CanvasEditorController) {
 
     /** Pages re-created by undo/redo waiting for their frame: page id → frame. */
     private val recreating = HashMap<String, Pair<FrameRecord, FlowPart>>()
+    private var recreatingJobs = 0
 
     private val overflowCheck = Runnable { checkOverflow() }
     private val idlePull = Runnable {
@@ -107,6 +108,9 @@ internal class PageText(private val c: CanvasEditorController) {
 
     /** True when page [id] is awaited by page text (inserted for the flow or re-created by undo). */
     fun wants(id: String): Boolean = session?.pendingPage == id || recreating.containsKey(id)
+
+    /** True while a page is being inserted or re-created for page text (the flow continues once it is there). */
+    val busy: Boolean get() = session?.let { it.pendingPage != null || it.pendingAfter != null } == true || recreating.isNotEmpty() || recreatingJobs > 0
 
     val canUndoInSession: Boolean get() = isEditing && session?.undo?.isNotEmpty() == true
     val canRedoInSession: Boolean get() = isEditing && session?.redo?.isNotEmpty() == true
@@ -668,11 +672,12 @@ internal class PageText(private val c: CanvasEditorController) {
     /** Undoes or redoes [group] (one page-text editing session). */
     fun step(group: FlowGroup, undo: Boolean) {
         val parts = if (undo) group.parts.asReversed() else group.parts
+        val missing = ArrayList<Pair<FlowPart, FrameRecord>>()
         for (part in parts) {
             val target = if (undo) part.before else part.after
             val ps = c.slot(part.pageId)
             if (ps == null) {
-                if (target != null) recreate(part, target)
+                if (target != null) missing += part to target
                 continue
             }
             if (c.loadNow(ps) == null) continue
@@ -686,6 +691,7 @@ internal class PageText(private val c: CanvasEditorController) {
                 deletePage(ps)
             }
         }
+        if (missing.isNotEmpty()) recreate(missing.sortedBy { it.first.position })
     }
 
     /** Sets the story frame of [ps] to [record] (or removes it) directly, outside any undo step. */
@@ -703,10 +709,22 @@ internal class PageText(private val c: CanvasEditorController) {
         ps.engine?.let { c.app.pageStore.markChanged(it) }
     }
 
-    private fun recreate(part: FlowPart, record: FrameRecord) {
-        val anchorIndex = part.anchor?.let { c.slot(it)?.index }
-        val position = if (anchorIndex != null) anchorIndex + 1 else part.position
+    /** Re-creates deleted pages of a group with their frames, front to back (one after the other, so each finds its anchor). */
+    private fun recreate(pages: List<Pair<FlowPart, FrameRecord>>) {
+        recreatingJobs++
         c.scope.launch {
+            try {
+                recreateNow(pages)
+            } finally {
+                recreatingJobs--
+            }
+        }
+    }
+
+    private suspend fun recreateNow(pages: List<Pair<FlowPart, FrameRecord>>) {
+        for ((part, record) in pages) {
+            val anchorIndex = part.anchor?.let { id -> c.app.pages.getPages(c.docId).indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+            val position = if (anchorIndex != null) anchorIndex + 1 else part.position
             val page = c.app.pages.addPage(c.docId, position, part.spec)
             c.history.remapPage(part.pageId, page.id)
             recreating[page.id] = record to part
