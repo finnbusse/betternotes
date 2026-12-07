@@ -272,6 +272,7 @@ internal class OverflowActions(
     val onZoomToFit: () -> Unit,
     val onToggleBookmark: () -> Unit,
     val onToggleFingerDrawing: () -> Unit,
+    val onToggleReadMode: () -> Unit,
     val onFocusMode: () -> Unit,
     val onNewWindow: () -> Unit,
 )
@@ -286,6 +287,7 @@ internal fun OverflowMenu(
     bookmarked: Boolean,
     fingerDrawing: Boolean,
     fingerDrawingLocked: Boolean = false,
+    readMode: Boolean = false,
 ) {
     PopoverMenu {
         BnListGroup {
@@ -317,6 +319,13 @@ internal fun OverflowMenu(
             MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }
         BnListGroup {
+            MenuRow(
+                stringResource(R.string.editor_read_mode),
+                supporting = stringResource(R.string.editor_read_mode_hint),
+                icon = R.drawable.ms_auto_stories,
+                onClick = actions.onToggleReadMode,
+                trailing = { Switch(checked = readMode, onCheckedChange = null) },
+            )
             // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
             // show that effective state and keep the switch disabled.
             MenuRow(

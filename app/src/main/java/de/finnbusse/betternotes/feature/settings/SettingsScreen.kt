@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.settings
 
+import android.net.Uri
 import android.os.Build
+import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,6 +68,8 @@ import de.finnbusse.betternotes.feature.library.components.Swatch
 import de.finnbusse.betternotes.feature.library.components.TextInputDialog
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
+import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
+import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlin.math.roundToInt
 
@@ -90,6 +94,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.inspectBackup(uri)
     }
+    val autoBackup by vm.autoBackup.collectAsStateWithLifecycle()
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.setAutoBackupFolder(uri)
+    }
+    val chooseFolder = { runCatching { folderPicker.launch(autoBackup.folderUri?.let(Uri::parse)) } }
     LaunchedEffect(Unit) { vm.refresh() }
 
     Column(modifier.fillMaxSize()) {
@@ -214,6 +223,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     icon = R.drawable.ms_unarchive,
                     onClick = { runCatching { importPicker.launch(arrayOf(BackupManager.MIME_TYPE, "application/octet-stream")) } },
                 )
+                AutoBackupRows(
+                    state = autoBackup,
+                    onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
+                    onChooseFolder = { chooseFolder() },
+                )
                 BnListRow(
                     headline = stringResource(R.string.settings_storage),
                     supporting = storage?.let { stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it)) }
@@ -290,7 +304,7 @@ private fun SwitchRow(headline: Int, supporting: Int, checked: Boolean, enabled:
 
 /** A row of the group that carries a label and a control below it. */
 @Composable
-private fun Block(label: String, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun Block(label: String, trailing: String? = null, supporting: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -301,6 +315,10 @@ private fun Block(label: String, trailing: String? = null, content: @Composable 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             if (trailing != null) Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (supporting != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(10.dp))
         content()
@@ -316,12 +334,19 @@ private fun PressureBlock(value: Float, onChange: (Float) -> Unit) {
     }
 }
 
-/** Accent swatches with a small live preview of the resulting look. */
+/**
+ * Accent swatches with a small live preview of the resulting look. A line says what the accent
+ * colours and, while dynamic colour decides it, why the swatches cannot be chosen.
+ */
 @Composable
-private fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (AccentColor) -> Unit) {
+internal fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (AccentColor) -> Unit) {
     val dark = BnTheme.isDark
     val haptics = rememberHaptics()
-    Block(stringResource(R.string.settings_accent), trailing = if (enabled) null else stringResource(R.string.settings_accent_dynamic)) {
+    Block(
+        stringResource(R.string.settings_accent),
+        trailing = stringResource(accent(settings, enabled)),
+        supporting = stringResource(if (enabled) R.string.settings_accent_text else R.string.settings_accent_dynamic_text),
+    ) {
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -346,11 +371,59 @@ private fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (Acce
             val preview = if (enabled) brandColorScheme(settings.accent, dark) else MaterialTheme.colorScheme
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.height(32.dp).background(preview.primary, CircleShape).padding(horizontal = 14.dp), Alignment.Center) {
-                    Text(stringResource(accent(settings, enabled)), style = MaterialTheme.typography.labelLarge, color = preview.onPrimary)
+                    Text(stringResource(R.string.settings_accent_preview), style = MaterialTheme.typography.labelLarge, color = preview.onPrimary)
                 }
                 MaterialTheme(colorScheme = preview) { Switch(checked = true, onCheckedChange = null) }
             }
         }
+    }
+}
+
+/**
+ * Settings › Data: the switch for automatic backups with the outcome of the last one, and the
+ * folder they go to. A folder that became unavailable shows quietly, with the way to fix it.
+ */
+@Composable
+internal fun AutoBackupRows(state: AutoBackupState, onToggle: (Boolean) -> Unit, onChooseFolder: () -> Unit) {
+    val haptics = rememberHaptics()
+    val context = LocalContext.current
+    val toggle = { value: Boolean ->
+        haptics.toggle(value)
+        onToggle(value)
+    }
+    fun date(time: Long): String = DateUtils.formatDateTime(
+        context,
+        time,
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+    )
+    val status = when {
+        !state.enabled -> stringResource(R.string.settings_auto_backup_off)
+        state.running -> stringResource(R.string.settings_auto_backup_running)
+        state.lastError == AutoBackupError.FOLDER_UNAVAILABLE -> stringResource(R.string.settings_auto_backup_folder_gone)
+        state.lastError == AutoBackupError.WRITE_FAILED -> stringResource(R.string.settings_auto_backup_failed, date(state.lastAttemptAt ?: 0L))
+        state.lastSuccessAt != null -> stringResource(R.string.settings_auto_backup_last, date(state.lastSuccessAt))
+        else -> stringResource(R.string.settings_auto_backup_pending)
+    }
+    BnListRow(
+        headline = stringResource(R.string.settings_auto_backup),
+        supporting = status,
+        icon = R.drawable.ms_history,
+        onClick = { toggle(!state.enabled) },
+        trailing = { Switch(checked = state.enabled, onCheckedChange = toggle) },
+    )
+    if (state.enabled) {
+        val unavailable = state.lastError == AutoBackupError.FOLDER_UNAVAILABLE
+        BnListRow(
+            headline = stringResource(R.string.settings_auto_backup_folder),
+            supporting = state.folderName ?: stringResource(R.string.settings_auto_backup_folder_none),
+            icon = if (unavailable) R.drawable.ms_folder_off else R.drawable.ms_folder,
+            onClick = onChooseFolder,
+            trailing = {
+                TextButton(onClick = onChooseFolder, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.settings_auto_backup_change))
+                }
+            },
+        )
     }
 }
 

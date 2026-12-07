@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everyday features around the editor chrome (1.1): contents, print, read mode, clipboard, shortcuts. -->
+<resources>
+    <string name="editor_contents">Contents</string>
+    <string name="editor_contents_page">Page %d</string>
+    <string name="editor_print">Print</string>
+    <string name="editor_print_unavailable">Printing is not available on this device.</string>
+    <string name="editor_read_mode">Read mode</string>
+    <string name="editor_read_mode_hint">Scroll and zoom only – nothing changes the page</string>
+    <string name="editor_read_mode_end">End</string>
+    <string name="editor_recording_failed">Recording stopped: the microphone failed. What was recorded so far is kept.</string>
+
+    <string name="shortcut_new_notebook">New notebook</string>
+    <string name="shortcut_new_notebook_short">Notebook</string>
+    <string name="shortcut_new_whiteboard">New whiteboard</string>
+    <string name="shortcut_new_whiteboard_short">Whiteboard</string>
+</resources>

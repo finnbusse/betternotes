@@ -93,4 +93,17 @@
     <string name="settings_licenses">Open-Source-Lizenzen</string>
     <string name="settings_licenses_text">Schriften und Bibliotheken, mit denen BetterNotes gebaut ist</string>
     <string name="settings_finger_no_stylus">Finger zeichnen, bis du einen Stift benutzt – dann kannst du wählen</string>
+    <string name="settings_accent_text">Färbt die Hauptschaltfläche, Schalter und das aktive Werkzeug</string>
+    <string name="settings_accent_dynamic_text">Kommt vom Hintergrundbild, solange dynamische Farben an sind</string>
+    <string name="settings_accent_preview">Vorschau</string>
+    <string name="settings_auto_backup">Automatisches Backup</string>
+    <string name="settings_auto_backup_off">Einmal täglich in einen Ordner deiner Wahl; die neuesten drei bleiben erhalten</string>
+    <string name="settings_auto_backup_running">Backup läuft …</string>
+    <string name="settings_auto_backup_folder_gone">Der Ordner ist nicht mehr erreichbar – wähle ihn neu</string>
+    <string name="settings_auto_backup_failed">Der Versuch am %s ist fehlgeschlagen – er wird wiederholt</string>
+    <string name="settings_auto_backup_last">Letztes Backup: %s</string>
+    <string name="settings_auto_backup_pending">Das erste Backup entsteht, sobald du die App verlässt</string>
+    <string name="settings_auto_backup_folder">Backup-Ordner</string>
+    <string name="settings_auto_backup_folder_none">Kein Ordner gewählt</string>
+    <string name="settings_auto_backup_change">Ändern</string>
 </resources>

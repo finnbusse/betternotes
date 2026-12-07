@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +42,7 @@ import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
+import de.finnbusse.betternotes.feature.pdf.printPdf
 import kotlinx.coroutines.launch
 
 /** Which pages an export covers. */
@@ -82,6 +84,7 @@ internal fun ExportSheet(
     var range by remember { mutableStateOf(if (selection.isNullOrEmpty()) ExportRange.ALL else ExportRange.SELECTION) }
     var includePaper by remember { mutableStateOf(true) }
     val done = stage as? ExportStage.Done
+    val printUnavailable = stringResource(R.string.editor_print_unavailable)
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(done?.result?.mimeType ?: "application/pdf")) { uri ->
         val result = (stage as? ExportStage.Done)?.result
         if (uri != null && result != null) {
@@ -125,6 +128,23 @@ internal fun ExportSheet(
             },
             onRetry = { stage = ExportStage.Options },
             onDone = onDismiss,
+            onPrint = {
+                scope.launch {
+                    stage = ExportStage.Running(0f)
+                    // Printing always goes through a PDF, whatever format is chosen for sharing.
+                    val request = ExportRequest(docId, exportPageIds(range, currentPageId, selection), ExportFormat.PDF, includePaper)
+                    stage = when (val result = runCatching { app.exporter.export(request) { stage = ExportStage.Running(it) } }.getOrNull()) {
+                        is ExportResult.Success -> if (printPdf(context, result.file, title)) {
+                            onDismiss()
+                            ExportStage.Options
+                        } else {
+                            ExportStage.Failed(printUnavailable)
+                        }
+                        is ExportResult.Failed -> ExportStage.Failed(result.message)
+                        null -> ExportStage.Failed(null)
+                    }
+                }
+            },
         )
     }
 }
@@ -146,6 +166,8 @@ internal fun ExportContent(
     onRetry: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Prints the chosen pages through the system dialog; null hides "Print". */
+    onPrint: (() -> Unit)? = null,
 ) {
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Column(modifier) {
@@ -189,7 +211,14 @@ internal fun ExportContent(
                             )
                         }
                         Spacer(Modifier.height(16.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                            if (onPrint != null) {
+                                FilledTonalButton(onClick = onPrint, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                    BnIcon(R.drawable.ms_print, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.editor_print), maxLines = 1)
+                                }
+                            }
                             PrimaryButton(stringResource(R.string.editor_export_start), onExport)
                         }
                     }

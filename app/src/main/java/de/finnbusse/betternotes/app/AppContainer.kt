@@ -23,6 +23,7 @@ import de.finnbusse.betternotes.feature.pdf.DocumentExporter
 import de.finnbusse.betternotes.feature.pdf.PdfImporter
 import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
+import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val audio: AudioController by lazy { DefaultAudioController(this) }
     val handwriting: HandwritingRecognizer by lazy { HandwritingRecognizer(this) }
     val indexer: ContentIndexer by lazy { ContentIndexer(this) }
+
+    /** Automatic backups into a user-chosen folder (Settings › Data). */
+    val autoBackup: AutoBackup by lazy { AutoBackup(this) }
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }
