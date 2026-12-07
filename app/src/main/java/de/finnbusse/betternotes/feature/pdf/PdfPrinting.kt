@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 import java.util.concurrent.Executors
 
 /**
@@ -72,7 +71,9 @@ class PdfPrintAdapter internal constructor(
                     }
                 }
                 callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                // Anything that goes wrong (the file vanished, the descriptor was closed, …) must end
+                // the request, or the print dialog waits forever.
                 callback.onWriteFailed(e.message)
             }
         }

@@ -8,7 +8,6 @@
     <string name="settings_dynamic">Dynamic colour</string>
     <string name="settings_dynamic_text">The accent follows your wallpaper; surfaces stay neutral</string>
     <string name="settings_accent">Accent colour</string>
-    <string name="settings_accent_dynamic">Set by dynamic colour</string>
     <string name="settings_accent_wallpaper">Wallpaper</string>
     <string name="settings_accent_ink">Ink</string>
     <string name="settings_accent_clay">Clay</string>

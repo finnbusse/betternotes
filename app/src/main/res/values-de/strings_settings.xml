@@ -8,7 +8,6 @@
     <string name="settings_dynamic">Dynamische Farben</string>
     <string name="settings_dynamic_text">Der Akzent folgt deinem Hintergrundbild, Flächen bleiben neutral</string>
     <string name="settings_accent">Akzentfarbe</string>
-    <string name="settings_accent_dynamic">Durch dynamische Farben bestimmt</string>
     <string name="settings_accent_wallpaper">Hintergrund</string>
     <string name="settings_accent_ink">Tinte</string>
     <string name="settings_accent_clay">Ton</string>

@@ -16,8 +16,8 @@ const val MAX_TOC_LEVEL = 4
  *
  * Pages may have been reordered, deleted or mixed with other pages since the import, so an
  * outline item points at the page that now shows its PDF page. When that page was deleted the
- * entry points at the next remaining page of the same PDF; when nothing of the section is left
- * the entry is dropped. Several PDFs inserted into one document contribute their outlines in the
+ * entry points at the next remaining page of its section (up to the next heading on the same or a
+ * higher level); when nothing of the section is left the entry is dropped. Several PDFs inserted into one document contribute their outlines in the
  * order they first appear. Pure, for tests.
  */
 fun tableOfContents(outlines: Map<String, List<PdfOutlineItem>>, pages: List<PageEntity>): List<TocEntry> {
@@ -28,10 +28,15 @@ fun tableOfContents(outlines: Map<String, List<PdfOutlineItem>>, pages: List<Pag
         pages.forEachIndexed { index, page ->
             if (page.pdfAsset == asset) positions.putIfAbsent(page.pdfPageIndex, index)
         }
-        outlines[asset].orEmpty().mapNotNull { item ->
+        val items = outlines[asset].orEmpty()
+        items.withIndex().mapNotNull { (i, item) ->
             val title = item.title.trim()
             if (title.isEmpty()) return@mapNotNull null
-            val target = positions[item.page] ?: positions.tailMap(item.page).values.firstOrNull() ?: return@mapNotNull null
+            // The section runs up to the next heading on the same or a higher level; a heading that
+            // shares its page with the next one still owns that page.
+            val next = items.asSequence().drop(i + 1).firstOrNull { it.level <= item.level }?.page ?: Int.MAX_VALUE
+            val end = maxOf(next, item.page + 1)
+            val target = positions[item.page] ?: positions.subMap(item.page, end).values.firstOrNull() ?: return@mapNotNull null
             TocEntry(title, item.level.coerceIn(0, MAX_TOC_LEVEL), target)
         }
     }

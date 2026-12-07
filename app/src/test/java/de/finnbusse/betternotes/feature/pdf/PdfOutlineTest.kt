@@ -41,6 +41,23 @@ class PdfOutlineTest {
     }
 
     @Test
+    fun aSectionWithNoPagesLeftIsDropped() {
+        // Chapter 2 (PDF pages 2-3, with a subsection) was deleted completely; chapter 3 starts at 4.
+        val outline = listOf(item("Chapter 1", 0), item("Chapter 2", 2), item("2.1", 3, 1), item("Chapter 3", 4), item("3.1", 4, 1))
+        val pages = listOf(page(0, "a.pdf", 0), page(1, "a.pdf", 1), page(2, "a.pdf", 4), page(3, "a.pdf", 5))
+        assertEquals(
+            listOf(TocEntry("Chapter 1", 0, 0), TocEntry("Chapter 3", 0, 2), TocEntry("3.1", 1, 2)),
+            tableOfContents(mapOf("a.pdf" to outline), pages),
+        )
+        // A chapter that only lost its first pages starts at what is left of it.
+        val partly = listOf(page(0, "a.pdf", 0), page(1, "a.pdf", 3), page(2, "a.pdf", 4))
+        assertEquals(
+            listOf(TocEntry("Chapter 1", 0, 0), TocEntry("Chapter 2", 0, 1), TocEntry("2.1", 1, 1), TocEntry("Chapter 3", 0, 2), TocEntry("3.1", 1, 2)),
+            tableOfContents(mapOf("a.pdf" to outline), partly),
+        )
+    }
+
+    @Test
     fun severalPdfsBlankTitlesAndDeepLevels() {
         val pages = listOf(page(0, "b.pdf", 0), page(1, "a.pdf", 0), page(2, "b.pdf", 1))
         val toc = tableOfContents(
