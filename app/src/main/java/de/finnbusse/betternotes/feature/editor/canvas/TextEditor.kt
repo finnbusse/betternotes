@@ -30,6 +30,7 @@ import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.editor.render.FontStyleSpan
 import de.finnbusse.betternotes.feature.editor.render.ListMarkerSpan
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import kotlin.math.ceil
@@ -51,7 +52,7 @@ internal object SpanEdits {
     }
 
     private fun copyOf(span: Any): Any = when (span) {
-        is StyleSpan -> StyleSpan(span.style)
+        is StyleSpan -> FontStyleSpan(span.style)
         is UnderlineSpan -> UnderlineSpan()
         is StrikethroughSpan -> StrikethroughSpan()
         is ForegroundColorSpan -> ForegroundColorSpan(span.foregroundColor)
@@ -78,8 +79,8 @@ internal object SpanEdits {
         }
         if (value == null) return
         val span: Any = when (prop) {
-            Prop.BOLD -> StyleSpan(Typeface.BOLD)
-            Prop.ITALIC -> StyleSpan(Typeface.ITALIC)
+            Prop.BOLD -> FontStyleSpan(Typeface.BOLD)
+            Prop.ITALIC -> FontStyleSpan(Typeface.ITALIC)
             Prop.UNDERLINE -> UnderlineSpan()
             Prop.STRIKE -> StrikethroughSpan()
             Prop.COLOR -> ForegroundColorSpan(value as Int)

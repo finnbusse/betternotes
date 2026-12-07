@@ -85,6 +85,28 @@ data class TextPayload(
     val background: Int = 0,
     val cornerRadius: Float = 0f,
     val padding: Float = 6f,
+    /** Set on page text ("flow frames", see [TextFlow]); null for ordinary text boxes. */
+    val flow: TextFlow? = null,
+)
+
+/**
+ * Page text: a text element that fills its page like a page of a word processor. The text of a
+ * *story* runs through the frames of consecutive pages; each frame holds its page's slice.
+ */
+@Serializable
+data class TextFlow(
+    /** Story id, shared by all frames of one running text. */
+    val story: String,
+    /** Fixed line pitch (pt): the ruling distance on ruled paper. */
+    val pitch: Float,
+    /** Distance of the baseline above the bottom of its line (pt); 0 = on the ruling. */
+    val descent: Float = 0f,
+    /** The first paragraph continues the last paragraph of the previous page ("continues previous page"). */
+    val joined: Boolean = false,
+    /** Number of the numbered-list item running into this page from the previous one (0 = none). */
+    val listCarry: Int = 0,
+    /** The page was inserted by the flow; it is removed again when it ends up empty. */
+    val ownsPage: Boolean = false,
 )
 
 /** One entry of `NativeEngine.elementsJson`. */
