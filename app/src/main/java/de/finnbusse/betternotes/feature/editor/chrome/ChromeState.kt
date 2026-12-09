@@ -41,7 +41,6 @@ internal sealed interface ChromeSheet {
     data object Pages : ChromeSheet
     data class Paper(val allPages: Boolean) : ChromeSheet
     data object Stickers : ChromeSheet
-    data object Emoji : ChromeSheet
 
     /** [pageIds] = selection made in the page overview, null = let the user choose all/current. */
     data class Export(val pageIds: List<String>? = null) : ChromeSheet

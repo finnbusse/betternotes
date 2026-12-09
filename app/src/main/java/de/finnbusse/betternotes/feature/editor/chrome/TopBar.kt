@@ -216,6 +216,7 @@ internal fun ActionsPill(
     compact: Boolean,
     modifier: Modifier = Modifier,
     overflowOpen: Boolean = false,
+    pagesOpen: Boolean = false,
 ) {
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     BnFloatingSurface(modifier) {
@@ -236,7 +237,8 @@ internal fun ActionsPill(
             )
             if (!compact) {
                 BnIconButton(R.drawable.ms_mic, stringResource(R.string.editor_audio), onAudio)
-                BnIconButton(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), onPages)
+                // Neutral disc while the page panel is open, like the overflow button.
+                QuietToggleButton(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), selected = pagesOpen, onClick = onPages)
             }
             // Neutral disc while open: the ink colour belongs to the active tool.
             QuietToggleButton(

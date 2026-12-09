@@ -98,7 +98,6 @@ import de.finnbusse.betternotes.feature.editor.chrome.DocumentPickerSheet
 import de.finnbusse.betternotes.feature.editor.chrome.DocumentPill
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorShortcut
-import de.finnbusse.betternotes.feature.editor.chrome.EmojiSheet
 import de.finnbusse.betternotes.feature.editor.chrome.ExportSheet
 import de.finnbusse.betternotes.feature.editor.chrome.FindPanel
 import de.finnbusse.betternotes.feature.editor.chrome.FocusRestoreHandle
@@ -593,6 +592,7 @@ internal fun EditorScaffold(
                         onOverflow = { chrome.toggle(ChromePopover.Overflow(it)) },
                         compact = compact,
                         overflowOpen = chrome.popover is ChromePopover.Overflow,
+                        pagesOpen = pagePanelOpen,
                     )
                 }
             }
@@ -1071,13 +1071,6 @@ internal fun EditorScaffold(
                 controller.insertSticker(asset)
             },
             onEmoji = { emoji ->
-                chrome.sheet = null
-                controller.insertText(emojiPayload(emoji))
-            },
-        )
-        ChromeSheet.Emoji -> EmojiSheet(
-            onDismiss = { chrome.sheet = null },
-            onPick = { emoji ->
                 chrome.sheet = null
                 controller.insertText(emojiPayload(emoji))
             },

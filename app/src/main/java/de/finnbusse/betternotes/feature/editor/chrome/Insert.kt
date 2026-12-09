@@ -345,16 +345,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** Emoji picker (androidx.emoji2) in a sheet; the picked emoji is placed as a large text box. */
-@Composable
-internal fun EmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    EditorSheet(onDismiss) {
-        SheetHeader(stringResource(R.string.editor_insert_emoji))
-        EmojiPicker(onPick)
-        Spacer(Modifier.width(1.dp).height(8.dp))
-    }
-}
-
 /** The emoji grid (androidx.emoji2), also the "Emoji" tab of the sticker sheet. */
 @Composable
 internal fun EmojiPicker(onPick: (String) -> Unit, modifier: Modifier = Modifier) {
