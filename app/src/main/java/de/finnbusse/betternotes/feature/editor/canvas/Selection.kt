@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -68,6 +69,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private var spriteScale = 0f
     private var spriteGen = 0
     private var spriteBuffer: ByteBuffer? = null
+
+    /** The paper the sprite was (or is being) rendered for: lifted ink looks like the ink in the tiles. */
+    private var spritePaper = InkContrast.AS_STORED
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "bn-selection").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
 
@@ -219,6 +223,8 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     private fun requestSprite() {
         val ps = slot ?: return
+        val paper = PageText.paperOf(ps)
+        spritePaper = paper
         val ep = ps.engine ?: return
         if (kinds and (NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT) == 0) {
             sprite = null
@@ -234,12 +240,13 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val w = ceil((r - l) * scale).toInt().coerceIn(1, MAX_SPRITE_PX.toInt())
         val h = ceil((b - t) * scale).toInt().coerceIn(1, MAX_SPRITE_PX.toInt())
         val handleValue = ep.handle
+        val flags = InkContrast.renderFlags(paper)
         executor.execute {
             val need = w * h * 4
             val buf = spriteBuffer?.takeIf { it.capacity() >= need } ?: ByteBuffer.allocateDirect(need).order(ByteOrder.nativeOrder()).also { spriteBuffer = it }
             buf.clear()
             val drawn = try {
-                NativeEngine.renderSelection(handleValue, l, t, scale, w, h, buf)
+                NativeEngine.renderSelectionOn(handleValue, l, t, scale, w, h, buf, flags)
             } catch (e: IllegalStateException) {
                 0
             } catch (e: LinkageError) {
@@ -571,6 +578,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         Affine.toMatrix(live, matrix, m9)
         canvas.concat(matrix)
+        // the page got a different paper under the selection: its ink is shown for that paper
+        val paper = PageText.paperOf(ps)
+        if (paper != spritePaper && !transforming) requestSprite()
         sprite?.let { bmp ->
             canvas.save()
             Affine.toMatrix(spriteXform, matrix, m9)
@@ -580,7 +590,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         for (item in ps.boxes) {
             if (!item.element.sel || item.id == c.textEditor.editingId) continue
-            c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder)
+            c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, paper = paper)
         }
         canvas.restore()
         drawChrome(canvas, ps)

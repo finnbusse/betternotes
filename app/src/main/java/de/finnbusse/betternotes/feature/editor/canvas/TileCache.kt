@@ -39,7 +39,11 @@ interface TileSource {
     /** Engine handle of the page in [slot], or 0 when it is not loaded / closing. */
     fun engineHandle(slot: Int): Long
 
-    /** Render flags for the ink layers of [slot] (e.g. `RENDER_SKIP_SELECTED`). */
+    /**
+     * Render flags for the ink layers of [slot]: `RENDER_SKIP_SELECTED` while it has a selection,
+     * and the paper its ink is shown on (`InkContrast.renderFlags`), so neutral ink stays
+     * readable when the page gets a different paper.
+     */
     fun renderFlags(slot: Int): Int
 
     /** Renders the PDF background region (pt) of [slot] into [dst]; false when the page has none or failed. */
@@ -367,7 +371,10 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
         tile.ready = true
         tile.revision = revision
         tile.flags = flags
-        tile.stale = tile.invalidation != invalidation
+        // Rendered for another paper than the page has by now (the paper changed while the tile
+        // was on its way): show it until the tile for the new paper arrives.
+        val otherPaper = TileGrid.layerOf(key) != TileGrid.LAYER_PDF && (flags xor source.renderFlags(slot)) and PAPER_FLAGS != 0
+        tile.stale = tile.invalidation != invalidation || otherPaper
         if (bytes > budgetBytes) evict()
         onTileReady?.invoke()
     }
@@ -401,5 +408,8 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     companion object {
         val WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         const val POOL_MAX = 24
+
+        /** The render flag bits that name the paper (`NativeEngine.RENDER_PAPER` and its colour). */
+        private const val PAPER_FLAGS = NativeEngine.RENDER_SKIP_SELECTED.inv()
     }
 }

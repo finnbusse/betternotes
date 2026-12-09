@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
+import android.text.SpanWatcher
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -12,6 +13,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.AlignmentSpan
 import android.text.style.BackgroundColorSpan
+import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
@@ -19,14 +21,64 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
+import android.text.style.UpdateAppearance
 import de.finnbusse.betternotes.core.model.ParagraphFormat
 import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.TextSpan
 import kotlin.math.max
 
+/**
+ * Shows the text it covers readable on its [paper] without changing what is stored: every run
+ * is drawn in `InkContrast.shown(its colour, paper)`, where the colour is the box's text colour
+ * or that of a colour span, and a text marker under the run counts as its paper. The colour
+ * spans keep the stored colours, so converting the text back to a payload yields the stored
+ * payload, and another paper shows the text as it was.
+ *
+ * It covers the whole text and has to be applied after the colour and marker spans, which is why
+ * it re-attaches itself whenever one of those is added (formatting while editing); it also hands
+ * itself to the list markers, which are drawn with the paint of the layout. [paper] may change
+ * at any time (the next draw uses it); [InkContrast.AS_STORED] switches the span off.
+ */
+class InkContrastSpan(@JvmField var paper: Int = InkContrast.AS_STORED) : CharacterStyle(), UpdateAppearance, SpanWatcher {
+    private var attaching = false
+
+    /** The colour text of the stored colour [argb] is drawn with (no marker under it). */
+    fun shown(argb: Int): Int = InkContrast.shown(argb, paper)
+
+    override fun updateDrawState(tp: TextPaint) {
+        val paper = paper
+        if (paper == InkContrast.AS_STORED) return
+        val shown = InkContrast.forPaper(tp.color, InkContrast.under(tp.bgColor, paper))
+        if (shown != tp.color) tp.color = shown
+    }
+
+    /** Covers all of [text] as its last character style and takes care of its list markers. */
+    fun attach(text: Spannable) {
+        attaching = true
+        text.removeSpan(this)
+        text.setSpan(this, 0, text.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        attaching = false
+        for (marker in text.getSpans(0, text.length, ListMarkerSpan::class.java)) marker.contrast = this
+    }
+
+    override fun onSpanAdded(text: Spannable, what: Any, start: Int, end: Int) {
+        if (attaching || what === this) return
+        if (what is ListMarkerSpan) what.contrast = this
+        // only these change what this span reads (colour and marker); composing text does not
+        if (what is ForegroundColorSpan || what is BackgroundColorSpan) attach(text)
+    }
+
+    override fun onSpanRemoved(text: Spannable, what: Any, start: Int, end: Int) = Unit
+
+    override fun onSpanChanged(text: Spannable, what: Any, ostart: Int, oend: Int, nstart: Int, nend: Int) = Unit
+}
+
 /** Leading marker of a list paragraph: bullet, number or check box (drawn, not part of the text). */
 class ListMarkerSpan(val kind: Int, var number: Int, val sizePt: Float) : LeadingMarginSpan {
+    /** Set by the [InkContrastSpan] of the text: the marker is drawn as readable as the text. */
+    internal var contrast: InkContrastSpan? = null
+
     override fun getLeadingMargin(first: Boolean): Int = (sizePt * 1.7f).toInt().coerceAtLeast(1)
 
     override fun drawLeadingMargin(
@@ -41,6 +93,8 @@ class ListMarkerSpan(val kind: Int, var number: Int, val sizePt: Float) : Leadin
         if (start == 0 && RichText.flowSpan(spanned)?.joined == true) return
         val oldStyle = p.style
         val oldWidth = p.strokeWidth
+        val oldColor = p.color
+        contrast?.let { p.color = it.shown(oldColor) }
         val margin = getLeadingMargin(true)
         val cx = x + dir * margin * 0.42f
         val fm = p.fontMetrics
@@ -72,6 +126,7 @@ class ListMarkerSpan(val kind: Int, var number: Int, val sizePt: Float) : Leadin
         }
         p.style = oldStyle
         p.strokeWidth = oldWidth
+        if (p.color != oldColor) p.color = oldColor
     }
 }
 
@@ -141,8 +196,11 @@ object RichText {
         typeface = typeface(payload.font)
     }
 
-    /** Builds a spannable for display and editing. */
-    fun toSpannable(payload: TextPayload): SpannableStringBuilder {
+    /**
+     * Builds a spannable for display and editing. Colours are the stored ones; with [contrast]
+     * the text is *drawn* readable on the paper of that span (see [InkContrastSpan]).
+     */
+    fun toSpannable(payload: TextPayload, contrast: InkContrastSpan? = null): SpannableStringBuilder {
         val text = payload.text
         val sb = SpannableStringBuilder(text)
         val len = text.length
@@ -161,6 +219,7 @@ object RichText {
             sb.setSpan(FlowLineSpan(f.pitch, f.descent, f.listCarry, f.joined), 0, len, PARA_FLAGS)
         }
         renumber(sb)
+        contrast?.attach(sb)
         return sb
     }
 
