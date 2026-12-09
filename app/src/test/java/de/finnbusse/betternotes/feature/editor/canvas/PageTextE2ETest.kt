@@ -551,6 +551,74 @@ class PageTextE2ETest {
         finish()
     }
 
+    // ------------------------------------------------------------------ review fixes
+
+    @Test
+    fun leavingAPageDuringThePauseStillPullsItsLinesBack() {
+        val text = storyOn(3)
+        c.pageText.editAt(c.slots[0], frameItem(0).id, 0f, 0f)
+        h.idle()
+        val et = editText()!!
+        // delete a few lines on page 1, then leave it with the arrow key before the pause is over
+        et.text.delete(0, 400)
+        h.idle()
+        val short = et.text.length
+        et.setSelection(et.text.length)
+        et.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
+        h.idle()
+        h.advance(PageText.IDLE_MS + 100)
+        assertTrue("page 1 pulled its lines back (${frames()[0]!!.text.length} > $short)", frames()[0]!!.text.length > short)
+        // the caret is where it was: behind the text that was at the end of page 1
+        assertEquals(0, c.textEditor.editingSlot?.index)
+        assertEquals(short, editText()!!.selectionEnd)
+        finish()
+        assertEquals(text.substring(400), story())
+        assertSlicesFit()
+    }
+
+    /** Page 1 ends with [a], page 2 continues the same paragraph with [b] (opened on page 2). */
+    private fun joinedPages(a: String, b: String) {
+        val docId = h.docId
+        h.close()
+        runBlocking {
+            val pages = app.pages.getPages(docId).let { if (it.size < 2) { app.pages.addPage(docId); app.pages.getPages(docId) } else it }
+            val g = PageText.geometry(pages[0])
+            val flow = TextFlow(story = "joined", pitch = g.pitch, descent = g.descent)
+            val template = TextPayload(fontSize = g.fontSize, padding = 0f, flow = flow)
+            for ((i, page) in pages.take(2).withIndex()) {
+                val payload = if (i == 0) template.copy(text = a) else template.copy(text = b, flow = flow.copy(joined = true, ownsPage = true))
+                app.pageStore.withPage(docId, page.id) { ep ->
+                    NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_TEXT).let { json ->
+                        BoxItem.parse(json).forEach { NativeEngine.elementRemove(ep.handle, it.id, FloatArray(4)) }
+                    }
+                    NativeEngine.elementAdd(
+                        ep.handle, NativeEngine.KIND_TEXT, floatArrayOf(1f, 0f, 0f, 1f, g.x, g.y), g.w, g.h,
+                        ElementJson.encodeToString(TextPayload.serializer(), payload), 0L,
+                    )
+                    NativeEngine.pageSave(ep.handle)
+                }
+            }
+            app.pageStore.flushAll()
+        }
+        h = CanvasHarness(app, docId)
+        waitUntil(message = "pages") { c.slots.size == 2 }
+        scrollTo(1)
+        c.pageText.editAt(c.slots[1], frameItem(1).id, 0f, 0f)
+        h.idle()
+        editText()!!.setSelection(0)
+    }
+
+    @Test
+    fun backspaceAtTheStartOfAContinuationDeletesAWholeEmoji() {
+        for (emoji in listOf("\uD83C\uDDE9\uD83C\uDDEA", "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67")) {
+            joinedPages("Hallo $emoji", "Welt")
+            editText()!!.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL))
+            h.idle()
+            finish()
+            assertEquals("Hallo Welt", story())
+        }
+    }
+
     // ------------------------------------------------------------------ read mode
 
     @Test

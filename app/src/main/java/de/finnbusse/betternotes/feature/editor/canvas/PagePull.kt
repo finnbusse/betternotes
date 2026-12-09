@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.core.model.ScrollMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -164,20 +165,16 @@ internal class PagePull(private val c: CanvasEditorController) {
         val look = if (phase == Phase.ADDING) 1f else armedLook.value.coerceIn(0f, 1.2f)
         val armed = look.coerceIn(0f, 1f)
         // grows with the pull; a small pop while it settles into the release state
-        val radius = RADIUS_DP * d * (0.72f + 0.28f * p) * (1f + 0.08f * sin(PI.toFloat() * armed) + 0.4f * max(0f, look - 1f))
-        val cx: Float
-        val cy: Float
-        if (vertical) {
-            cx = vp.screenX(l.centerX(last))
-            val edge = vp.screenY(l.bottom(last))
-            val open = vp.height - vp.padBottom - edge
-            cy = edge + max(radius + GAP_DP * d, open / 2f)
-        } else {
-            cy = vp.focusY
-            val edge = vp.screenX(l.right(last))
-            val open = vp.width - vp.padRight - edge
-            cx = edge + max(radius + GAP_DP * d, open / 2f)
-        }
+        val vertical = vertical
+        // the space the pull revealed between the last page and the chrome-covered edge
+        val edge = if (vertical) vp.screenY(l.bottom(last)) else vp.screenX(l.right(last))
+        val open = if (vertical) vp.height - vp.padBottom - edge else vp.width - vp.padRight - edge
+        // grows with the pull (never wider than the gap); a small pop while it settles into the release state
+        val full = RADIUS_DP * d * (0.72f + 0.28f * p) * (1f + 0.08f * sin(PI.toFloat() * armed) + 0.4f * max(0f, look - 1f))
+        val radius = min(full, open / 2f - GAP_DP * d / 2f)
+        if (radius < 6f * d) return
+        val cx = if (vertical) vp.screenX(l.centerX(last)) else edge + open / 2f
+        val cy = if (vertical) edge + open / 2f else vp.focusY
         val alpha = (p * 2.5f).coerceIn(0f, 1f)
         // disc: the floating surface, turning ink in the release state
         fill.color = blend(colors.pullSurface, colors.ink, armed)
@@ -191,7 +188,7 @@ internal class PagePull(private val c: CanvasEditorController) {
         if (stroke.alpha > 0) canvas.drawCircle(cx, cy, radius - d / 2f, stroke)
         // progress ring: fills as the pull approaches the threshold
         if (armed < 1f) {
-            val ringR = radius - 4.5f * d
+            val ringR = radius - 1.75f * d
             stroke.strokeWidth = 2f * d
             stroke.color = colors.pullContent
             stroke.alpha = (255 * alpha * (1f - armed)).toInt()
@@ -199,7 +196,7 @@ internal class PagePull(private val c: CanvasEditorController) {
             canvas.drawArc(oval, -90f, 360f * p, false, stroke)
         }
         // plus
-        val arm = PLUS_DP * d * (0.72f + 0.28f * p) / 2f
+        val arm = radius * 0.36f
         stroke.strokeWidth = 2f * d
         stroke.color = blend(colors.pullContent, colors.onInk, armed)
         stroke.alpha = (255 * alpha).toInt()
@@ -227,7 +224,6 @@ internal class PagePull(private val c: CanvasEditorController) {
         /** Finger travel beyond the end that adds a page on release. */
         const val THRESHOLD_DP = 96f
         const val RADIUS_DP = 20f
-        const val PLUS_DP = 16f
         const val GAP_DP = 10f
         const val HYSTERESIS_DP = 12f
         const val BACK_OUT_DP = 24f
