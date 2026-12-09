@@ -334,9 +334,10 @@ open class EditorController {
     open val events: SharedFlow<EditorEvent> get() = mutableEvents
 
     /**
-     * Called by the canvas when a touch or the pen goes down on it, before the event is handled
-     * (no allocation; main thread). The split view uses it to make the pane touched last the
-     * active one without swallowing the touch.
+     * Called by the canvas when it accepts a contact as input (the pen goes down, or a finger
+     * becomes a tap, stroke or pan; never a palm or a resting hand), before the input is handled
+     * (no allocation; main thread). The split view uses it to make the pane used last the active
+     * one without swallowing the input.
      */
     var onTouchDown: (() -> Unit)? = null
 

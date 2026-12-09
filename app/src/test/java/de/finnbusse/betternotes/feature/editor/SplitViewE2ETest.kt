@@ -193,6 +193,65 @@ class SplitViewE2ETest {
         assertEquals(0, count(right()))
     }
 
+    /** A contact of [tool] at window point ([x], [y]) moving [dx] to the side, sent to the window. */
+    private fun contact(x: Float, y: Float, dx: Float, tool: Int, touchMajor: Float = 4f) {
+        val down = SystemClock.uptimeMillis()
+        var t = down
+        val source = if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
+        fun event(action: Int, px: Float): MotionEvent {
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = tool })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = px; this.y = y; pressure = 0.5f; size = 0.05f; this.touchMajor = touchMajor; touchMinor = touchMajor })
+            return MotionEvent.obtain(down, t, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, source, 0)
+        }
+        val window = compose.activity.window.decorView
+        fun send(e: MotionEvent) {
+            window.dispatchTouchEvent(e)
+            e.recycle()
+        }
+        send(event(MotionEvent.ACTION_DOWN, x))
+        for (i in 1..10) {
+            t += 8
+            send(event(MotionEvent.ACTION_MOVE, x + dx * i / 10f))
+        }
+        t += 8
+        send(event(MotionEvent.ACTION_UP, x + dx))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aPalmOnTheOtherPaneLeavesTheActivePaneAlone() {
+        setUp()
+        val split = SplitViewState(b.id, secondActive = true)
+        show(split)
+        val l = left()
+        val loc = IntArray(2).also(l::getLocationInWindow)
+        // A resting hand: a wide finger contact on the left pane.
+        contact(loc[0] + l.width * 0.5f, loc[1] + l.height * 0.5f, 30f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 400f)
+        assertTrue(split.secondActive)
+        // The pen there makes the left pane the active one.
+        contact(loc[0] + l.width * 0.5f, loc[1] + l.height * 0.5f, 60f, MotionEvent.TOOL_TYPE_STYLUS)
+        assertFalse(split.secondActive)
+    }
+
+    @Test
+    fun thePenWritesUpToTheDividerAndNeverMovesIt() {
+        setUp()
+        val split = SplitViewState(b.id, secondActive = true)
+        show(split)
+        val l = left()
+        val loc = IntArray(2).also(l::getLocationInWindow)
+        val dp = compose.activity.resources.displayMetrics.density
+        // 4 dp inside the left pane's inner edge, away from the handle: the canvas gets the pen.
+        contact(loc[0] + l.width - 4 * dp, loc[1] + l.height * 0.2f, -80f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        assertFalse(split.secondActive)
+        // A pen stroke across the handle does not move the divider.
+        val handle = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInWindow.center
+        contact(handle.x, handle.y, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        assertEquals(0.5f, split.fraction, 0.001f)
+        assertEquals(b.id, split.secondDocId)
+    }
+
     @Test
     fun theDividerSnapsAndClosesTheSplitAtAnEdge() {
         setUp()
@@ -417,4 +476,37 @@ class SplitViewNarrowTest {
     @Test
     @Config(qualifiers = Devices.TABLET_PORTRAIT)
     fun portraitTabletBelowTheExpandedWidth() = check()
+
+    /** Turned to portrait while writing in the right pane: that notebook stays on screen. */
+    @Test
+    @Config(qualifiers = Devices.TABLET_PORTRAIT)
+    fun narrowingKeepsTheActiveNotebookOnScreen() {
+        warmUpNativeGraphics()
+        val app = testContainer()
+        resetSettings(app)
+        val a = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Mechanik", spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE)) }
+        val b = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Vokabeln", spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE)) }
+        val split = SplitViewState(b.id, secondActive = true)
+        compose.setContent {
+            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
+        }
+        compose.waitForIdle()
+        waitUntil(message = "canvas") { countCanvases() == 1 }
+        compose.waitForIdle()
+        assertEquals(listOf(b.id), canvasDocs())
+        assertEquals(0, SharedPages.controllerCount(a.id))
+        // The split is kept for a wide window again.
+        assertEquals(b.id, split.secondDocId)
+        assertTrue(split.secondActive)
+    }
+
+    private fun canvasDocs(): List<String> {
+        val out = ArrayList<String>()
+        fun find(v: View) {
+            if (v is CanvasHostView) out += v.controller.docId
+            if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))
+        }
+        find(compose.activity.window.decorView)
+        return out
+    }
 }

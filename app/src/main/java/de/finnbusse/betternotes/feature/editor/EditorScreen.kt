@@ -184,25 +184,31 @@ fun EditorScreen(
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Two documents side by side only on wide windows; on narrower ones the split waits.
         val wide = maxWidth >= SplitDefaults.MinWindowWidth
-        val primary = rememberEditorController(docId, initialPageId)
+        // Narrower while the second pane was the active one: that notebook stays on screen, alone
+        // (the split is kept and comes back on a wide window).
+        val shownId = split.secondDocId?.takeIf { !wide && split.secondActive } ?: docId
+        val primary = key(shownId) { rememberEditorController(shownId, initialPageId.takeIf { shownId == docId }) }
         val secondId = split.secondDocId.takeIf { wide }
         val second = if (secondId != null) key(secondId) { rememberEditorController(secondId) } else null
         val secondActive = second != null && split.secondActive
 
         fun activate(toSecond: Boolean) {
             if (split.secondActive == toSecond) return
-            val leaving = (if (toSecond) primary else second) ?: return
+            // On a narrow window the one pane shows the active document; it is the one left.
+            val leaving = (if (wide && !toSecond) second else primary) ?: return
             // Only the active pane has a selection or a text box being edited.
             if (leaving.textEdit.value != null) leaving.finishTextEditing()
             if (leaving.cropping.value) leaving.finishCrop(false)
             if (leaving.selection.value != null) leaving.clearSelection()
             split.secondActive = toSecond
         }
-        // A touch or the pen in the other pane makes it the active one; the canvas handles the
-        // same event right away, so nothing is lost.
+        // Input the canvas accepts (the pen, a finger's tap, stroke or pan; never a palm) in the
+        // other pane makes it the active one; the canvas handles it right away, so nothing is lost.
         DisposableEffect(primary, second) {
-            primary.onTouchDown = { activate(false) }
-            second?.onTouchDown = { activate(true) }
+            if (second != null) {
+                primary.onTouchDown = { activate(false) }
+                second.onTouchDown = { activate(true) }
+            }
             onDispose {
                 primary.onTouchDown = null
                 second?.onTouchDown = null
@@ -226,7 +232,8 @@ fun EditorScreen(
         // A tab chosen while two documents are shown: one already in a pane becomes the active
         // pane; another one replaces the active pane's document.
         val switch: (String) -> Unit = { id ->
-            val showing = wide && split.isOpen
+            // On a narrow window the same rules pick which of the two documents the one pane shows.
+            val showing = split.isOpen
             when {
                 showing && split.secondActive && id == docId -> activate(false)
                 showing && !split.secondActive && id == split.secondDocId -> activate(true)
@@ -235,7 +242,7 @@ fun EditorScreen(
             }
         }
         EditorScaffold(
-            docId = if (secondActive) secondId!! else docId,
+            docId = if (secondActive) secondId!! else shownId,
             controller = if (secondActive) second!! else primary,
             onBack = {
                 split.close()

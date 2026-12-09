@@ -3,9 +3,10 @@ package de.finnbusse.betternotes.feature.editor
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
@@ -30,6 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -103,6 +108,9 @@ internal object SplitDefaults {
 
     /** Width of the area that grabs the divider. */
     val Grab = 32.dp
+
+    /** Height of the grip around the handle; above and below it only the gap takes input. */
+    val GrabHeight = 72.dp
 }
 
 /** What happens when the divider is let go. */
@@ -161,34 +169,56 @@ internal fun SplitPanes(
             PaddingValues(end = padding.calculateEndPadding(direction), top = top, bottom = bottom),
         )
 
-        // The divider: a small handle in the gap, dragged to resize or to an edge to close.
+        // The divider: a small handle in the gap, dragged with a finger to resize or to an edge to
+        // close. It takes input only in the gap itself and in a short area around the handle, and
+        // never from the pen: writing near the inner edge of a pane reaches the canvas.
         var drag by remember { mutableStateOf<Float?>(null) }
         val shown = drag ?: state.fraction
         val widthPx = with(density) { width.toPx() }
-        val dragState = rememberDraggableState { delta ->
-            val dx = if (direction == LayoutDirection.Rtl) -delta else delta
-            drag = ((drag ?: state.fraction) + dx / widthPx).coerceIn(0f, 1f)
+        val settle by rememberUpdatedState(onSettle)
+        val rtl = direction == LayoutDirection.Rtl
+        val dividerInput = Modifier.pointerInput(widthPx, rtl) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (down.type != PointerType.Touch && down.type != PointerType.Mouse) return@awaitEachGesture
+                fun moveBy(delta: Float) {
+                    val dx = if (rtl) -delta else delta
+                    drag = ((drag ?: state.fraction) + dx / widthPx).coerceIn(0f, 1f)
+                }
+                val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                    change.consume()
+                    drag = state.fraction
+                    moveBy(over)
+                } ?: return@awaitEachGesture
+                horizontalDrag(slop.id) { change ->
+                    moveBy(change.positionChange().x)
+                    change.consume()
+                }
+                val released = drag ?: state.fraction
+                drag = null
+                settle(splitSettle(released))
+            }
         }
         val handleHeight by animateDpAsState(if (drag != null) 56.dp else 40.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "splitHandle")
         val handleAlpha by animateFloatAsState(if (drag != null) 1f else 0.7f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "splitHandleAlpha")
         val description = stringResource(R.string.editor_split_divider)
+        // The gap between the panes, full height (covers no canvas).
         Box(
             Modifier
-                .offset(x = width * shown - SplitDefaults.Grab / 2)
-                .width(SplitDefaults.Grab)
+                .offset(x = width * shown - SplitDefaults.Gap / 2)
+                .width(SplitDefaults.Gap)
                 .fillMaxHeight()
+                .then(dividerInput),
+        )
+        // A wider grip around the visible handle only.
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = width * shown - SplitDefaults.Grab / 2)
+                .size(SplitDefaults.Grab, SplitDefaults.GrabHeight)
                 .testTag(SPLIT_DIVIDER_TAG)
                 .semantics { contentDescription = description }
-                .draggable(
-                    state = dragState,
-                    orientation = Orientation.Horizontal,
-                    onDragStarted = { drag = state.fraction },
-                    onDragStopped = {
-                        val released = drag ?: state.fraction
-                        drag = null
-                        onSettle(splitSettle(released))
-                    },
-                ),
+                .then(dividerInput),
             contentAlignment = Alignment.Center,
         ) {
             Box(
