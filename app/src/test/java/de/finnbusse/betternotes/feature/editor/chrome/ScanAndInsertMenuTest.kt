@@ -1,0 +1,226 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runAndroidComposeUiTest
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.EditorScaffold
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
+import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
+import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.feature.pdf.PdfFixtures
+import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.TestApp
+import de.finnbusse.betternotes.testing.screenshot
+import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A scanner that "scans" [pdf] at once (or is unavailable), standing in for the ML Kit scanner. */
+private class FakeScanner(private val pdf: Uri?, private val available: Boolean = true) : WorksheetScanner {
+    var started = 0
+    override fun isAvailable(context: Context) = available
+    override fun start(activity: Activity, launch: (IntentSenderRequest) -> Unit, onPdf: (Uri) -> Unit, onFailed: () -> Unit) {
+        started++
+        if (pdf != null) onPdf(pdf) else onFailed()
+    }
+    override fun pdfOf(result: ActivityResult): Uri? = null
+}
+
+/** Scanning a worksheet through the real editor (fake scanner, real PDF import and canvas). */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = Devices.TABLET)
+class ScanInsertTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private var controller: CanvasEditorController? = null
+
+    @After
+    fun tearDown() {
+        controller?.dispose()
+    }
+
+    @Test
+    fun aScanIsInsertedAsPdfPagesAfterTheCurrentPageAndTheEditorGoesThere() {
+        warmUpNativeGraphics()
+        val app = testContainer()
+        resetSettings(app)
+        val doc = runBlocking {
+            app.library.createDocument(DocumentType.NOTEBOOK, "Physik", spec = PageSpec(595f, 842f, PaperTemplate.RULED, 0xFFFFFFFF.toInt()))
+                .also { d -> repeat(2) { app.pages.addPage(d.id) } }
+        }
+        val before = runBlocking { app.pages.getPages(doc.id) }
+        val scanner = FakeScanner(Uri.fromFile(PdfFixtures.copy("fixture.pdf")))
+        val c = CanvasEditorController(app, doc.id, before[0].id)
+        controller = c
+        val chrome = EditorChromeState().apply { popover = ChromePopover.Insert }
+        compose.setContent {
+            TestApp(app) {
+                CompositionLocalProvider(LocalWorksheetScanner provides scanner) {
+                    EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                }
+            }
+        }
+        compose.waitForIdle()
+        waitUntil(message = "canvas") { c.slots.size == 3 && c.viewport.hasSize }
+        assertEquals(0, c.currentPageIndex.value)
+        compose.onNode(hasText(compose.activity.getString(R.string.canvas_insert_scan))).performClick()
+        compose.waitForIdle()
+        assertEquals(1, scanner.started)
+        assertNull("the menu closed", chrome.popover)
+        // the four scanned pages follow the current page; the notebook's own pages keep their order
+        waitUntil(message = "scanned pages") { compose.waitForIdle(); runBlocking { app.pages.getPages(doc.id).size } == 7 }
+        val after = runBlocking { app.pages.getPages(doc.id) }
+        assertEquals(before[0].id, after[0].id)
+        assertEquals(listOf(0, 1, 2, 3), after.subList(1, 5).map { it.pdfPageIndex })
+        assertTrue(after.subList(1, 5).all { it.pdfAsset != null })
+        assertEquals(listOf(before[1].id, before[2].id), after.subList(5, 7).map { it.id })
+        // and the editor shows the first scanned page
+        waitUntil(message = "first scanned page") { compose.waitForIdle(); c.currentPageIndex.value == 1 && !c.animator.isRunning }
+    }
+
+    @Test
+    fun withoutPlayServicesThereIsNoScanEntry() {
+        val app = testContainer()
+        val fixture = EditorFixture(app)
+        val chrome = EditorChromeState().apply { popover = ChromePopover.Insert }
+        compose.setContent {
+            TestApp(app) {
+                CompositionLocalProvider(LocalWorksheetScanner provides FakeScanner(null, available = false)) {
+                    EditorScaffold(fixture.document.id, fixture.controller(), onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText(R.string.editor_insert_camera).isNotEmpty())
+        assertTrue(compose.onAllNodesWithText(R.string.canvas_insert_scan).isEmpty())
+    }
+
+    private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, ComponentActivity>.onAllNodesWithText(res: Int) =
+        onAllNodes(hasText(activity.getString(res)), useUnmergedTree = true).fetchSemanticsNodes()
+
+    @Test
+    fun theRealScannerIsHiddenWithoutPlayServices() {
+        // Robolectric has no Google Play services: the entry must not show up there
+        assertNotNull(compose.activity)
+        assertEquals(false, MlKitWorksheetScanner.isAvailable(compose.activity))
+    }
+}
+
+/** The "+" menu with Scan next to Camera, and emoji in the sticker sheet. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = Devices.TABLET)
+class InsertMenuScreenshotTest {
+    private fun menuShot(name: String, dark: Boolean = false, scanner: Boolean = true) {
+        val fixture = EditorFixture()
+        val state = EditorChromeState().apply { popover = ChromePopover.Insert }
+        @OptIn(ExperimentalTestApi::class)
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent {
+                TestApp(fixture.container, dark) {
+                    CompositionLocalProvider(LocalWorksheetScanner provides FakeScanner(null, available = scanner)) {
+                        EditorScaffold(
+                            docId = fixture.document.id,
+                            controller = fixture.controller(),
+                            onBack = {},
+                            onSwitchDocument = {},
+                            onOpenInNewWindow = {},
+                            chrome = state,
+                            dockState = ToolbarDockState(ToolbarAnchor.BOTTOM),
+                            canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },
+                        )
+                    }
+                }
+            }
+            repeat(4) {
+                mainClock.advanceTimeBy(500)
+                waitForIdle()
+            }
+            val scan = activity!!.getString(R.string.canvas_insert_scan)
+            assertEquals(scanner, onAllNodes(hasText(scan), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+        }
+    }
+
+    @Test
+    fun tablet() = menuShot("editor_insert_menu_scan")
+
+    @Test
+    fun tabletDark() = menuShot("editor_insert_menu_scan_dark", dark = true)
+
+    @Test
+    fun tabletWithoutScanner() = menuShot("editor_insert_menu_no_scanner", scanner = false)
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun germanTablet() = menuShot("editor_de_insert_menu_scan")
+
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun phone() = menuShot("editor_phone_insert_menu_scan")
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun germanPhone() = menuShot("editor_de_phone_insert_menu_scan", dark = true)
+
+    @Test
+    fun stickerSheetWithEmoji() {
+        val container = testContainer()
+        screenshot("sheet_stickers_emoji", container) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), Alignment.BottomCenter) {
+                Box(
+                    Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.86f)
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .background(BnTheme.pane)
+                        .padding(top = 20.dp),
+                ) { StickerSheetContent({}, initialCategory = EmojiTab, onEmoji = {}) }
+            }
+        }
+    }
+}
