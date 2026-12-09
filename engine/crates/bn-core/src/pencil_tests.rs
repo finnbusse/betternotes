@@ -343,7 +343,7 @@ fn replay_dims_pencil_and_the_selection_sprite_shows_it() {
     // tile without the selection shows the rest.
     assert_eq!(f.page.select_ids(&[lead]).0, 1);
     let mut sprite = vec![0u8; vp.byte_len()];
-    assert!(render_selection(&f.page.view(), &vp, &mut sprite).expect("sprite"));
+    assert!(render_selection(&f.page.view(), &vp, 0, &mut sprite).expect("sprite"));
     let (_, rest) = f.tile(Layer::Ink, &vp, RENDER_SKIP_SELECTED);
     assert!(sprite.iter().zip(&rest).zip(&normal).all(|((&s, &r), &n)| (s == n && r == 0) || (r == n && s == 0)));
     assert!(mean_alpha(&sprite, &vp, inside) == full && mean_alpha(&rest, &vp, inside) == 0.0);

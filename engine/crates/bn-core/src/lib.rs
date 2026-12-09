@@ -41,6 +41,8 @@ pub mod stroke;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
+mod paper_tests;
+#[cfg(test)]
 mod pencil_tests;
 #[cfg(test)]
 mod render_tests;
@@ -53,4 +55,4 @@ pub use engine::Engine;
 pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
-pub const ABI_VERSION: i32 = 3;
+pub const ABI_VERSION: i32 = 4;

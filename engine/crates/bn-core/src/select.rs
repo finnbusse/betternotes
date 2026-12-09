@@ -578,12 +578,12 @@ mod tests {
         let vp = Viewport { origin: vec2(0.0, 0.0), scale: 2.0, width: 240, height: 200 };
         let at = |pixels: &[u8], x: usize, y: usize| -> [u8; 4] { pixels[(y * 240 + x) * 4..][..4].try_into().expect("pixel") };
         let mut sprite = vec![0xEEu8; vp.byte_len()];
-        assert!(!render_selection(&page.view(), &vp, &mut sprite).expect("render"), "nothing selected");
+        assert!(!render_selection(&page.view(), &vp, 0, &mut sprite).expect("render"), "nothing selected");
         assert!(sprite.iter().all(|&b| b == 0));
 
         page.select_ids(&[ids[0], ids[3]]);
         let view = page.view();
-        assert!(render_selection(&view, &vp, &mut sprite).expect("render"));
+        assert!(render_selection(&view, &vp, 0, &mut sprite).expect("render"));
         assert_eq!(at(&sprite, 100, 40)[3], 255, "selected pen stroke");
         assert_eq!(at(&sprite, 100, 80)[3], 0, "unselected stroke is absent");
         assert_eq!(at(&sprite, 100, 160)[3], 128, "selected highlighter at half opacity");
