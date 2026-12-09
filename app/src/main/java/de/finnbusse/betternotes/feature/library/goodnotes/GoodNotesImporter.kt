@@ -74,7 +74,10 @@ internal class GoodNotesImporter(
         val pending = ledger.pending
         if (pending.isEmpty()) return
         withContext(NonCancellable) {
-            runCatching { library.deleteDocumentsPermanently(pending) }
+            // Never touch a document the user has opened since (it could hold their notes, should
+            // the ledger have missed that its import finished).
+            val unfinished = pending.filter { id -> library.getDocument(id)?.let { it.lastOpenedAt == null } == true }
+            runCatching { if (unfinished.isNotEmpty()) library.deleteDocumentsPermanently(unfinished) }
             withContext(io) {
                 runCatching { ledger.clearPending(pending) }
                 staging.listFiles()?.forEach { it.delete() }
@@ -182,7 +185,9 @@ internal class GoodNotesImporter(
             is ImportResult.Success -> {
                 val time = entry.modifiedAt?.takeIf { it in 1..System.currentTimeMillis() }
                 if (time != null) library.setDocumentTimes(result.docId, time, time)
-                withContext(NonCancellable + io) { ledger.complete(ImportLedger.key(entry), result.docId) }
+                // The document is complete either way; a ledger that cannot be written only means
+                // a later run may import this file again.
+                withContext(NonCancellable + io) { runCatching { ledger.complete(ImportLedger.key(entry), result.docId) } }
                 tally.imported++
             }
             is ImportResult.Failed -> {

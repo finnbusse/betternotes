@@ -253,9 +253,14 @@ class GoodNotesImportTest {
         val kept = app.library.createDocument(DocumentType.NOTEBOOK, "Eigenes")
         val ledger = ImportLedger(File(app.context.filesDir, GoodNotesImporter.LEDGER_FILE))
         ledger.addPending(half.id)
+        // Opened by the user since: never deleted, whatever the ledger says.
+        val opened = app.library.createDocument(DocumentType.PDF, "Geöffnet")
+        app.library.markOpened(opened.id)
+        ledger.addPending(opened.id)
 
         importer().recoverInterrupted()
         assertNull(app.library.getDocument(half.id))
+        assertEquals(opened.id, app.library.getDocument(opened.id)?.id)
         assertEquals(kept.id, app.library.getDocument(kept.id)?.id)
         assertTrue(ImportLedger(File(app.context.filesDir, GoodNotesImporter.LEDGER_FILE)).pending.isEmpty())
     }
