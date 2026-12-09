@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import android.icu.text.BreakIterator
 import android.os.Handler
 import android.os.Looper
 import de.finnbusse.betternotes.core.data.db.PageEntity
@@ -93,7 +94,10 @@ internal class PageText(private val c: CanvasEditorController) {
     private var recreatingJobs = 0
 
     private val overflowCheck = Runnable { checkOverflow() }
+    /** True while the pause pull-back of the edited frame is due (text changed, [idlePull] not yet run). */
+    private var pullDue = false
     private val idlePull = Runnable {
+        pullDue = false
         session?.burst = false
         if (c.textEditor.isFlow) reflow(c.textEditor.editingSlot ?: return@Runnable, null, 0)
     }
@@ -287,6 +291,7 @@ internal class PageText(private val c: CanvasEditorController) {
         main.post(overflowCheck)
         main.removeCallbacks(idlePull)
         main.postDelayed(idlePull, IDLE_MS)
+        pullDue = true
     }
 
     /** Font, base size or colour of the edited frame changed: every page of the story follows. */
@@ -308,6 +313,7 @@ internal class PageText(private val c: CanvasEditorController) {
     fun onEditorClosed(ps: PageSlot) {
         main.removeCallbacks(overflowCheck)
         main.removeCallbacks(idlePull)
+        pullDue = false
         if (switching) return
         endSession(ps)
     }
@@ -316,6 +322,7 @@ internal class PageText(private val c: CanvasEditorController) {
     fun onEditorCancelled() {
         main.removeCallbacks(overflowCheck)
         main.removeCallbacks(idlePull)
+        pullDue = false
         if (!switching) finishGroup()
     }
 
@@ -552,7 +559,8 @@ internal class PageText(private val c: CanvasEditorController) {
         val newPrev: TextPayload
         val newCur: TextPayload
         if (cur.flow?.joined == true && prevPayload.text.isNotEmpty()) {
-            val cut = prevPayload.text.length - Character.charCount(prevPayload.text.codePointBefore(prevPayload.text.length))
+            // one user-perceived character: a flag or a family emoji goes as a whole
+            val cut = lastGraphemeStart(prevPayload.text)
             newPrev = Pagination.slice(prevPayload, 0, cut)
             newCur = cur
         } else {
@@ -566,6 +574,13 @@ internal class PageText(private val c: CanvasEditorController) {
         reflow(prev, newPrev.text.length, 1)
         if (!c.textEditor.isEditing) frameOn(prev, story)?.let { c.textEditor.edit(prev, it.id, newPrev.text.length) }
         return true
+    }
+
+    private fun lastGraphemeStart(text: String): Int {
+        val it = BreakIterator.getCharacterInstance()
+        it.setText(text)
+        val start = it.preceding(text.length)
+        return if (start == BreakIterator.DONE) 0 else start
     }
 
     /** True when the edited frame continues the story of a previous page. */
@@ -593,6 +608,7 @@ internal class PageText(private val c: CanvasEditorController) {
         val ps = ed.editingSlot ?: return false
         val item = ps.boxes.firstOrNull { it.id == ed.editingId } ?: return false
         val story = item.text?.flow?.story ?: return false
+        if (pullDue && pullBackBeforeLeaving(ps, story, forward)) return true
         if (forward) {
             val next = c.slots.getOrNull(ps.index + 1) ?: return false
             if (c.loadNow(next) == null) return false
@@ -604,6 +620,45 @@ internal class PageText(private val c: CanvasEditorController) {
             moveEditor(prev, prevItem.id, prevItem.text?.text?.length ?: 0)
         }
         return true
+    }
+
+    /**
+     * The caret leaves [ps] while its pause pull-back is still due: the frame is committed and
+     * [ps] reflowed now (no frame is edited meanwhile, so no typed text can be overwritten).
+     * Returns true when the caret stays on [ps] (moving forward, the text that followed the caret
+     * was pulled onto [ps]); otherwise no frame is edited and the caller moves on.
+     */
+    private fun pullBackBeforeLeaving(ps: PageSlot, story: String, forward: Boolean): Boolean {
+        main.removeCallbacks(idlePull)
+        pullDue = false
+        session?.burst = false
+        val ed = c.textEditor
+        val before = ed.currentPayload()?.text?.length ?: return false
+        switching = true
+        try {
+            ed.finish()
+        } finally {
+            switching = false
+        }
+        c.refreshBoxes(ps, force = true)
+        reflow(ps, null, 0)
+        c.refreshBoxes(ps, force = true)
+        val now = frameOn(ps, story) ?: return false
+        val stays = forward && (now.text?.text?.length ?: 0) > before
+        if (stays || !forward && previous(ps, story) == null || forward && !canContinueAfter(ps, story)) {
+            // the caret stays where it was, now in front of the text pulled back
+            ed.edit(ps, now.id, before)
+            ed.revealCaret()
+            return true
+        }
+        return false
+    }
+
+    private fun canContinueAfter(ps: PageSlot, story: String): Boolean {
+        val next = c.slots.getOrNull(ps.index + 1) ?: return false
+        if (c.loadNow(next) == null) return false
+        val item = frameOn(next, story)?.text ?: return false
+        return !Pagination.isVacant(item)
     }
 
     // ------------------------------------------------------------------ in-session undo

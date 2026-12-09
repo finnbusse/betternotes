@@ -1,8 +1,13 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -11,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.emoji2.emojipicker.EmojiPickerView
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.TextPayload
@@ -48,6 +60,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -68,7 +81,10 @@ internal fun stickyNotePayload(color: Int = StickyColors.first()): TextPayload =
 /** An emoji placed as a large one-character text box. */
 internal fun emojiPayload(emoji: String): TextPayload = TextPayload(text = emoji, fontSize = 48f, padding = 2f)
 
-/** Everything the "+" menu can insert. */
+/**
+ * Everything the "+" menu can insert. Emoji live in the sticker sheet (a tab next to the
+ * stickers). [onScan] is null when Google Play services cannot provide the document scanner.
+ */
 internal class InsertActions(
     val onPhoto: () -> Unit,
     val onCamera: () -> Unit,
@@ -76,22 +92,23 @@ internal class InsertActions(
     val onText: () -> Unit,
     val onPageText: () -> Unit,
     val onSticky: () -> Unit,
-    val onEmoji: () -> Unit,
     val onPdf: () -> Unit,
     val onNewPage: () -> Unit,
+    val onScan: (() -> Unit)? = null,
 )
 
 /**
- * Content of the "+" popover: a calm 3 x 3 grid of neutral tiles, one row each for pictures and
- * documents, writing, and the rest.
+ * Content of the "+" popover: a calm 3 x 3 grid of neutral tiles, one row each for pictures
+ * (photo, camera, scan), writing, and the rest. Without the scanner the first row holds two
+ * wider tiles, so the grid stays a complete rectangle.
  */
 @Composable
 internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.padding(12.dp).width(InsertGridWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InsertTile(R.drawable.ms_image, stringResource(R.string.editor_insert_photo), actions.onPhoto)
             InsertTile(R.drawable.ms_photo_camera, stringResource(R.string.editor_insert_camera), actions.onCamera)
-            InsertTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
+            actions.onScan?.let { InsertTile(R.drawable.ms_document_scanner, stringResource(R.string.canvas_insert_scan), it, enabled = paged) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InsertTile(R.drawable.ms_text_fields, stringResource(R.string.editor_insert_text), actions.onText)
@@ -100,18 +117,22 @@ internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifi
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InsertTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
-            InsertTile(R.drawable.ms_sentiment_satisfied, stringResource(R.string.editor_insert_emoji), actions.onEmoji)
+            InsertTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
             InsertTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage, enabled = paged)
         }
     }
 }
 
+/** Three 84 dp tiles and their two gaps. */
+private val InsertGridWidth = 84.dp * 3 + 8.dp * 2
+
 @Composable
-private fun InsertTile(@DrawableRes icon: Int, label: String, onClick: () -> Unit, enabled: Boolean = true) {
+private fun RowScope.InsertTile(@DrawableRes icon: Int, label: String, onClick: () -> Unit, enabled: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier
-            .size(width = 84.dp, height = 76.dp)
+            .weight(1f)
+            .height(76.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(ChromeDefaults.wellColor)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -158,9 +179,58 @@ internal class InsertLaunchers(
     val takePhoto: () -> Unit,
     val pickPdf: () -> Unit,
     private val progress: () -> Float?,
+    /** Scans a worksheet into PDF pages; null when the scanner is not available on this device. */
+    val scan: (() -> Unit)? = null,
 ) {
     val importProgress: Float? get() = progress()
 }
+
+/**
+ * Scans worksheets with the camera and hands back one PDF. The real one is the ML Kit document
+ * scanner from Google Play services; tests provide a fake through [LocalWorksheetScanner].
+ */
+internal interface WorksheetScanner {
+    /** False when this device cannot provide the scanner (no or outdated Google Play services). */
+    fun isAvailable(context: Context): Boolean
+
+    /**
+     * Starts a scan from [activity]. The scanner's UI is launched through [launch]; a scanner
+     * that needs no UI may deliver its PDF to [onPdf] directly. [onFailed] reports that it could
+     * not be started.
+     */
+    fun start(activity: Activity, launch: (IntentSenderRequest) -> Unit, onPdf: (Uri) -> Unit, onFailed: () -> Unit)
+
+    /** The scanned PDF in the result of the launched UI, or null (cancelled, nothing scanned). */
+    fun pdfOf(result: ActivityResult): Uri?
+}
+
+/** The ML Kit document scanner: full mode (with cleanup filters), gallery import, up to 20 pages, as a PDF. */
+internal object MlKitWorksheetScanner : WorksheetScanner {
+    private const val PAGE_LIMIT = 20
+
+    override fun isAvailable(context: Context): Boolean =
+        runCatching { GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS }.getOrDefault(false)
+
+    override fun start(activity: Activity, launch: (IntentSenderRequest) -> Unit, onPdf: (Uri) -> Unit, onFailed: () -> Unit) {
+        val options = GmsDocumentScannerOptions.Builder()
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .setGalleryImportAllowed(true)
+            .setPageLimit(PAGE_LIMIT)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+            .build()
+        GmsDocumentScanning.getClient(options).getStartScanIntent(activity)
+            .addOnSuccessListener { sender -> launch(IntentSenderRequest.Builder(sender).build()) }
+            .addOnFailureListener { onFailed() }
+    }
+
+    override fun pdfOf(result: ActivityResult): Uri? {
+        if (result.resultCode != Activity.RESULT_OK) return null
+        return GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pdf?.uri
+    }
+}
+
+/** The worksheet scanner the insert menu uses (the ML Kit scanner; tests replace it). */
+internal val LocalWorksheetScanner = staticCompositionLocalOf<WorksheetScanner> { MlKitWorksheetScanner }
 
 /**
  * Registers the photo picker, the camera and the PDF picker.
@@ -205,21 +275,31 @@ internal fun rememberInsertLaunchers(
             File(path).delete()
         }
     }
-    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val position = currentPosition()
-                progress = 0f
-                val result = app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
-                progress = null
-                when (result) {
-                    is ImportResult.Success -> currentOnPdfInserted(position, result.pageCount)
-                    is ImportResult.Failed -> currentOnMessage(failures.getValue(result.reason))
-                }
+    // PDF pages (picked or scanned) go in after the current page through the PDF import
+    fun insertPdf(uri: Uri) {
+        if (progress != null) return
+        // on the main thread whatever dispatcher the composition uses: the result moves the editor
+        scope.launch(Dispatchers.Main.immediate) {
+            val position = currentPosition()
+            progress = 0f
+            val result = app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
+            progress = null
+            when (result) {
+                is ImportResult.Success -> currentOnPdfInserted(position, result.pageCount)
+                is ImportResult.Failed -> currentOnMessage(failures.getValue(result.reason))
             }
         }
     }
-    return remember(photo, camera, pdf) {
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) insertPdf(uri)
+    }
+    val scanner = LocalWorksheetScanner.current
+    val scanAvailable = remember(scanner) { scanner.isAvailable(context) }
+    val noScanner = stringResource(R.string.canvas_scan_failed)
+    val scanned = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        scanner.pdfOf(result)?.let { insertPdf(it) }
+    }
+    return remember(photo, camera, pdf, scanned, scanAvailable) {
         InsertLaunchers(
             pickPhoto = { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             takePhoto = {
@@ -234,25 +314,58 @@ internal fun rememberInsertLaunchers(
             },
             pickPdf = { pdf.launch(arrayOf("application/pdf")) },
             progress = { progress },
+            scan = if (!scanAvailable) null else {
+                {
+                    val activity = context.findActivity()
+                    if (activity == null) {
+                        currentOnMessage(noScanner)
+                    } else {
+                        scanner.start(
+                            activity,
+                            launch = { request ->
+                                try {
+                                    scanned.launch(request)
+                                } catch (e: ActivityNotFoundException) {
+                                    currentOnMessage(noScanner)
+                                }
+                            },
+                            onPdf = { insertPdf(it) },
+                            onFailed = { currentOnMessage(noScanner) },
+                        )
+                    }
+                }
+            },
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** Emoji picker (androidx.emoji2) in a sheet; the picked emoji is placed as a large text box. */
 @Composable
 internal fun EmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val currentOnPick by rememberUpdatedState(onPick)
     EditorSheet(onDismiss) {
         SheetHeader(stringResource(R.string.editor_insert_emoji))
-        AndroidView(
-            factory = { context ->
-                EmojiPickerView(context).apply {
-                    emojiGridColumns = 9
-                    setOnEmojiPickedListener { item -> currentOnPick(item.emoji) }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(420.dp).padding(horizontal = 12.dp),
-        )
+        EmojiPicker(onPick)
         Spacer(Modifier.width(1.dp).height(8.dp))
     }
+}
+
+/** The emoji grid (androidx.emoji2), also the "Emoji" tab of the sticker sheet. */
+@Composable
+internal fun EmojiPicker(onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+    val currentOnPick by rememberUpdatedState(onPick)
+    AndroidView(
+        factory = { context ->
+            EmojiPickerView(context).apply {
+                emojiGridColumns = 9
+                setOnEmojiPickedListener { item -> currentOnPick(item.emoji) }
+            }
+        },
+        modifier = modifier.fillMaxWidth().height(420.dp).padding(horizontal = 12.dp),
+    )
 }

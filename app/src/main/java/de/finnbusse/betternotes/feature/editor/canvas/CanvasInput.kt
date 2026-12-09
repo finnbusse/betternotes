@@ -148,6 +148,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     val isBusy: Boolean get() = op != Op.NONE
 
+    /** "Pull for a new page" at the end of the document. */
+    internal val pull = PagePull(c)
+
     // ------------------------------------------------------------------ settings
 
     fun onToolsChanged() {
@@ -937,6 +940,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ pan / zoom
 
     override fun onPanBegin() {
+        val wasMoving = c.animator.isRunning
+        // GestureClassifier enters PAN before calling here for a one-finger drag; a stylus pan or a
+        // second finger arrives in another state
+        pull.begin(finger = classifier.state == GestureClassifier.State.PAN, wasMoving = wasMoving)
         c.animator.stop()
         isGesturing = true
         rawScale = c.viewport.scale
@@ -950,6 +957,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             vp.zoomTo(vp.resistScale(rawScale), focusX, focusY)
         }
         vp.panBy(dx, dy)
+        pull.move(dx, dy, single = !isPinching && classifier.state == GestureClassifier.State.PAN)
         lastFocusX = focusX
         lastFocusY = focusY
         c.onViewportChanged()
@@ -963,6 +971,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         isGesturing = false
         isPinching = false
         val vp = c.viewport
+        if (pull.end(release = fling)) {
+            // a page is being added: the view stays and then glides to it
+            c.animator.stop()
+            c.onViewportSettled()
+            return
+        }
         val v = if (fling && !wasPinching) velocityProvider?.invoke() else null
         if (vp.scale < vp.minScale || vp.scale > vp.maxScale) {
             c.animator.springBack(lastFocusX, lastFocusY)

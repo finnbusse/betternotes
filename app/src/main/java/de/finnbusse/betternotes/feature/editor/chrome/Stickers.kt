@@ -170,18 +170,29 @@ internal class UserStickers(private val files: DocumentFiles) {
     }
 }
 
-/** Sticker sheet: built-in categories plus the user's own stickers (with delete). */
+/**
+ * Sticker sheet: built-in categories, emoji (when [onEmoji] is given; placed as a large text box)
+ * and the user's own stickers (with delete).
+ */
 @Composable
-internal fun StickerSheet(onDismiss: () -> Unit, onInsert: (assetOrPath: String) -> Unit) {
-    EditorSheet(onDismiss) { StickerSheetContent(onInsert) }
+internal fun StickerSheet(onDismiss: () -> Unit, onInsert: (assetOrPath: String) -> Unit, onEmoji: ((String) -> Unit)? = null) {
+    EditorSheet(onDismiss) { StickerSheetContent(onInsert, onEmoji = onEmoji) }
 }
 
+/** Index of the emoji tab in [StickerSheetContent] (after the user's own stickers at `categories.size`). */
+internal val EmojiTab: Int get() = StickerCatalog.categories.size + 1
+
 @Composable
-internal fun StickerSheetContent(onInsert: (assetOrPath: String) -> Unit, modifier: Modifier = Modifier, initialCategory: Int = 0) {
+internal fun StickerSheetContent(
+    onInsert: (assetOrPath: String) -> Unit,
+    modifier: Modifier = Modifier,
+    initialCategory: Int = 0,
+    onEmoji: ((String) -> Unit)? = null,
+) {
     val app = LocalAppContainer.current
     val store = remember(app) { UserStickers(app.files) }
     val scope = rememberCoroutineScope()
-    // Index into the built-in categories; categories.size = the user's own stickers.
+    // Index into the built-in categories; categories.size = the user's own stickers, EmojiTab = emoji.
     var category by remember { mutableStateOf(initialCategory) }
     var editing by remember { mutableStateOf(false) }
     var own by remember { mutableStateOf<List<File>?>(null) }
@@ -200,9 +211,14 @@ internal fun StickerSheetContent(onInsert: (assetOrPath: String) -> Unit, modifi
             StickerCatalog.categories.forEachIndexed { index, item ->
                 BnChip(stringResource(item.title), selected = category == index, onClick = { category = index })
             }
+            if (onEmoji != null) {
+                BnChip(stringResource(R.string.editor_insert_emoji), selected = category == EmojiTab, onClick = { category = EmojiTab })
+            }
             BnChip(stringResource(R.string.editor_stickers_own), selected = category == ownIndex, onClick = { category = ownIndex })
         }
-        if (category < ownIndex) {
+        if (category == EmojiTab && onEmoji != null) {
+            EmojiPicker(onEmoji, Modifier.padding(top = 8.dp, bottom = 16.dp))
+        } else if (category < ownIndex) {
             val stickers = StickerCatalog.categories[category].stickers
             StickerGrid {
                 items(stickers, key = { it.id }) { sticker ->

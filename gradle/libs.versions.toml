@@ -16,6 +16,7 @@ window = "1.5.1"
 motionprediction = "1.0.1"
 graphicsShapes = "1.1.0"
 mlkitInk = "19.0.0"
+mlkitDocumentScanner = "16.0.0"
 materialKolor = "5.0.1"
 emojiPicker = "1.7.0"
 robolectric = "4.18.1"
@@ -60,6 +61,7 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 androidx-emoji2-emojipicker = { module = "androidx.emoji2:emoji2-emojipicker", version.ref = "emojiPicker" }
 mlkit-digital-ink = { module = "com.google.mlkit:digital-ink-recognition", version.ref = "mlkitInk" }
+mlkit-document-scanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "mlkitDocumentScanner" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

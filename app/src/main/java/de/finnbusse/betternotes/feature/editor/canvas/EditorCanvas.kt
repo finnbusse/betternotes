@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -57,6 +58,12 @@ fun EditorCanvas(
         handleFill = (if (dark) scheme.onSurface else scheme.surfaceContainerLowest).toArgb(),
         flash = scheme.tertiary.copy(alpha = 0.32f).toArgb(),
         placeholder = scheme.onSurface.copy(alpha = 0.06f).toArgb(),
+        // the pull indicator wears the floating chrome (like the page indicator next to it)
+        pullSurface = BnTheme.floating.toArgb(),
+        pullOutline = scheme.outlineVariant.copy(alpha = if (dark) 0.7f else 0.55f).toArgb(),
+        pullContent = scheme.onSurface.toArgb(),
+        pullShadow = Color.Black.copy(alpha = if (dark) 0.5f else 0.22f).toArgb(),
+        onInk = scheme.onPrimary.toArgb(),
     )
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current

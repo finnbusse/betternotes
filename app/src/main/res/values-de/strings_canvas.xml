@@ -4,4 +4,7 @@
     <string name="canvas_text_hint">Schreib etwas</string>
     <string name="canvas_image_import_failed">Dieses Bild konnte nicht eingefügt werden.</string>
     <string name="canvas_page_load_failed">Diese Seite konnte nicht geöffnet werden. Was du gerade darauf geschrieben hast, wurde nicht gespeichert.</string>
+    <string name="canvas_pull_failed">Die neue Seite konnte nicht angelegt werden. Es wurde nichts verändert.</string>
+    <string name="canvas_insert_scan">Scannen</string>
+    <string name="canvas_scan_failed">Der Scanner konnte nicht gestartet werden.</string>
 </resources>
