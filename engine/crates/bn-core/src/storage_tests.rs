@@ -425,6 +425,10 @@ fn a_failed_save_loses_nothing_and_can_be_repeated() {
     assert_eq!(fs::read(previous_path(&path)).expect("read"), saved);
 }
 
+/// What an interrupted save left behind: a description, the extra files (name suffix and
+/// content) and the number of strokes the page must show afterwards.
+type InterruptedSave = (&'static str, Vec<(String, Vec<u8>)>, usize);
+
 #[test]
 fn a_save_interrupted_at_any_point_leaves_a_complete_page_file() {
     // What a killed process or a power cut can leave behind, for each step of `storage::save`:
@@ -433,7 +437,7 @@ fn a_save_interrupted_at_any_point_leaves_a_complete_page_file() {
     // replaced by one rename, so it is always the complete old or the complete new content.
     let (old, new) = (file(3), file(4));
     let temp = |path: &Path, tail: &str| path.with_file_name(format!("p.bnp{tail}"));
-    let cases: Vec<(&str, Vec<(String, Vec<u8>)>, usize)> = vec![
+    let cases: Vec<InterruptedSave> = vec![
         ("killed while writing the temporary file", vec![(format!("{TEMP_SUFFIX}77-0"), new[..new.len() / 2].to_vec())], 3),
         ("killed after syncing the temporary file", vec![(format!("{TEMP_SUFFIX}77-0"), new.clone())], 3),
         (
