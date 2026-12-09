@@ -68,6 +68,59 @@ class DefaultPdfImporter internal constructor(
         }
     }
 
+    /**
+     * Imports a PDF that the caller already copied into [staged] (a file in the app's cache that
+     * this call takes over: it is moved into the document's assets or deleted). Used by bulk
+     * imports, which stream files out of archives. [onCreated] runs right after the document row
+     * exists and before its pages are added, so a caller can remember a document that a killed
+     * process would leave unfinished. A failed or cancelled import removes the document again.
+     */
+    suspend fun importStagedFile(
+        staged: File,
+        title: String,
+        folderId: String?,
+        onCreated: suspend (docId: String) -> Unit = {},
+        onProgress: (Float) -> Unit = {},
+    ): ImportResult {
+        var docId: String? = null
+        return try {
+            val info = withContext(io) {
+                try {
+                    toolkit.inspect(staged.absolutePath)
+                } catch (e: IllegalStateException) {
+                    throw ImportException(ImportFailure.UNREADABLE)
+                }
+            }
+            when {
+                info.encrypted -> throw ImportException(ImportFailure.PASSWORD_PROTECTED)
+                info.pageCount <= 0 || info.pages.size != info.pageCount -> throw ImportException(ImportFailure.UNREADABLE)
+            }
+            onProgress(0.3f)
+            val first = info.pages.first()
+            val doc = app.library.createDocument(
+                type = DocumentType.PDF,
+                title = title.trim().ifEmpty { "PDF" },
+                folderId = folderId,
+                spec = PageSpec(first.w, first.h, PaperTemplate.BLANK, WHITE),
+            )
+            docId = doc.id
+            onCreated(doc.id)
+            val created = addPdfPages(doc.id, 0, Prepared(staged, info, null), onProgress)
+            ImportResult.Success(doc.id, created.size)
+        } catch (e: ImportException) {
+            docId?.let { cleanupDocument(it) }
+            ImportResult.Failed(e.reason)
+        } catch (e: CancellationException) {
+            docId?.let { cleanupDocument(it) }
+            throw e
+        } catch (e: Exception) {
+            docId?.let { cleanupDocument(it) }
+            ImportResult.Failed(if (e is IOException || e is SecurityException) ImportFailure.IO else ImportFailure.UNREADABLE)
+        } finally {
+            deleteQuietly(staged)
+        }
+    }
+
     override suspend fun insertIntoDocument(docId: String, position: Int, uri: Uri, onProgress: (Float) -> Unit): ImportResult {
         if (app.library.getDocument(docId) == null) return ImportResult.Failed(ImportFailure.IO)
         var prepared: Prepared? = null
