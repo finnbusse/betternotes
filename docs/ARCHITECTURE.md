@@ -83,9 +83,38 @@ feature-specific persistence (recordings) uses its DAO directly.
   Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
-- Files: see `core/data/DocumentFiles.kt`.
+- Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
+  generation (`.prev`) and damaged files it set aside (`.damaged-<time>`); what is guaranteed
+  about all of this is written down in `docs/DATA-SAFETY.md`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore.
+
+### Database schema changes
+
+The schema version is `AppDatabase.VERSION` (1 since 1.0). The user's library lives in this
+database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reasoning):
+
+1. **No destructive fallback, ever.** `fallbackToDestructiveMigration*` must not appear in
+   `app/src/main` (`DatabaseSafetyTest.thereIsNoDestructiveFallbackInTheSources`). A database
+   the app cannot migrate is left untouched and opening fails.
+2. **Prefer additive changes** (a new table, a new column with a default). Adding DAO queries
+   changes nothing in the schema. Queries of the data-safety code live in `SafetyDao`, so the
+   other DAOs and the fakes tests keep of them stay as they are.
+3. **A schema change consists of:** the new version with its exported schema
+   (`app/schemas/…/<version>.json`, committed); a `Migration` from every released schema to the
+   new one, registered in `AppDatabase.create`; the golden library of every released version
+   passing `UpgradeTest` through that migration; and `BackupManager` restoring archives with an
+   older `dbVersion` (today `validate` refuses them, so the restore half of `UpgradeTest` fails
+   until that is written).
+4. **A copy before every upgrade.** `AppDatabase.create` calls `DatabaseSafety.copyBeforeUpgrade`
+   before Room sees a database of an older schema: the database files go to
+   `no_backup/db-safety/v<old>-<date>/`, the last two copies are kept. If the copy cannot be
+   made the database is not opened. A database SQLite reports as corrupt is copied the same way
+   before the framework replaces it (`DatabaseSafety.OpenHelperFactory`).
+5. **Older apps and newer data.** An app never opens a database of a higher schema version, and
+   `BackupManager` refuses archives with a higher `dbVersion` or `format`.
+6. `BackupManager` keeps a table `restore_marker` in the same database file that is not a Room
+   entity; migrations leave it alone.
 
 ## 4. Engine (Rust)
 
@@ -166,6 +195,25 @@ recording ended by a recorder failure), `AppContainer.autoBackup` (`AutoBackup`:
 into a user-chosen folder when the app goes to the background, newest three kept), the editor's
 bridge to the Android clipboard (`feature/editor/chrome/SystemClipboard.kt`, rule `pasteSource`)
 and launcher shortcuts (`res/xml/shortcuts.xml`, handled in `MainActivity` via `QuickCreate`).
+
+Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive, no UI):
+
+- `NativeEngine` (ABI 3): `pageHealth`, `pageResetDamaged`, `pageFileCheck`, the `HEALTH_*` and
+  `FILE_*` constants. A page whose file cannot be read opens empty and read-only; the engine
+  ignores changes to it (`strokeBegin`/`eraseBegin` throw, `elementAdd` returns 0, `pageSave`
+  writes nothing).
+- `PageStore`: `EnginePage.health` / `.readOnly` (`PageHealth`), `acquire(…, allowReadOnly)`
+  (throws `PageUnreadableException` for an unreadable page unless asked for it),
+  `resetDamagedPage`, `flush`/`flushAll` returning whether everything is on disk,
+  `unsavedPageCount`, `hasUnsavedChanges`, `isDocumentOpen`, `discardDocument`. Saves that fail
+  are retried for as long as the process lives.
+- `AppContainer.integrity` (`IntegrityEvents`: `events`, `pending`, `acknowledge`) carries
+  `IntegrityEvent`s with ready sentences (`strings_safety.xml`); `AppContainer.libraryCheck`
+  (`LibraryCheck.report`) holds the result of the start-up check of database against files.
+- `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)`: deletes from the trash only
+  what is still in the trash and not open.
+- `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`.
+- `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only

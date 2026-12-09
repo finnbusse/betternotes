@@ -117,6 +117,22 @@ class PageStoreTest {
     }
 
     @Test
+    fun changesThatKeepComingDoNotPutTheSaveOffForEver() = runBlocking {
+        val eager = PageStore(app.files, app.db.pageDao(), app.db.documentDao(), scope, engine = engine, maxSaveDelayMs = 150)
+        val page = eager.acquire("d1", "p1")
+        engine.dirty += page.handle
+        // A stroke every 20 ms, each asking for a save 10 s after it: without the upper bound nothing is ever written.
+        val started = System.nanoTime()
+        while (engine.saves.get() == 0 && System.nanoTime() - started < 3_000_000_000) {
+            eager.markChanged(page, delayMs = 10_000)
+            delay(20)
+        }
+        assertTrue("saved while changes kept coming", engine.saves.get() >= 1)
+        assertTrue("and not before the bound", System.nanoTime() - started >= 100_000_000)
+        eager.release(page)
+    }
+
+    @Test
     fun flushAllWaitsForAPageThatWasReleasedAMomentAgo() = runBlocking {
         val page = store.acquire("d1", "p1")
         engine.dirty += page.handle

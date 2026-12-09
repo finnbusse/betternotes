@@ -1,0 +1,364 @@
+# Data safety
+
+What BetterNotes guarantees about the user's notes, what enforces each guarantee and which test
+proves it. Written for version 1.2; keep it true when you change anything that writes to disk.
+
+The rule behind everything here: **a note that was saved once is never lost, damaged or replaced
+by something emptier**, whatever happens (crash, update, full storage, damaged file, a new
+feature). Where that cannot be guaranteed, this document says so in section 12.
+
+Tests named below live in
+`engine/crates/bn-core/src/storage_tests.rs` (Rust),
+`app/src/test/java/de/finnbusse/betternotes/core/data/DataSafetyTest.kt`,
+`…/core/data/db/DatabaseSafetyTest.kt`, `…/core/engine/PageStoreTest.kt` and
+`…/UpgradeTest.kt`.
+
+## 1. Where the notes are
+
+| What | Where | Written by | Lost = |
+| --- | --- | --- | --- |
+| Page content (ink, text, image placement) | `files/docs/<doc>/pages/<page>.bnp` | engine (`storage.rs`) through `PageStore` | the page |
+| Previous generation of a page | `…/<page>.bnp.prev` | engine, on every save | nothing (safety net) |
+| Damaged page files that were set aside | `…/<page>.bnp.damaged-<unix ms>` | engine | nothing (kept for a repair) |
+| A save in progress | `…/<page>.bnp.tmp-<pid>-<n>` | engine | nothing |
+| Library: folders, documents, page list, tags, tabs, recordings, search index | `databases/betternotes.db` (Room, WAL) | repositories | the structure of the library |
+| Images and imported PDF files | `files/docs/<doc>/assets/` | canvas, PDF importer | the image / PDF background |
+| Recordings | `files/docs/<doc>/audio/` | audio | the recording |
+| Stickers | `files/stickers/` | chrome | the sticker |
+| Settings and tool state | `files/datastore/settings.preferences_pb` | `SettingsRepository` | a few choices |
+| Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | re-creatable | nothing |
+| Database safety copies | `no_backup/db-safety/` | `DatabaseSafety` | nothing (safety net) |
+
+## 2. Page files
+
+### Format and integrity
+
+Format version 1, unchanged since 1.0: a 20 byte header (`"BNPG"`, version, reserved, unpacked
+length, packed length, CRC-32 of the packed body) followed by an LZ4 block.
+
+- Every bit of a page file is accounted for: magic, version, reserved bytes, both lengths, the
+  checksum of the body and the size after unpacking are checked before anything is believed.
+  A flipped bit or a cut-off file is detected, never read as a different page.
+  *Test:* `every_single_bit_flip_and_every_truncation_is_detected`,
+  `a_damaged_length_field_cannot_cause_a_huge_allocation`.
+- 1.2 did **not** introduce a new format version. The checksum that makes damage detectable has
+  been in the format since 1.0; a new version would have made every page written by 1.2
+  unreadable for 1.0 and 1.1 without adding safety. The encoder of 1.2 is byte-identical to the
+  one of 1.0/1.1 for the same content. *Test:* `format_versions_are_told_apart`,
+  `pages_of_every_released_version_open_healthy_and_are_kept_when_saved`.
+- Files written by 1.0 and 1.1 stay readable for ever: the decoder of format 1 is never removed
+  or narrowed. `engine/crates/bn-core/testdata/page-1.0.bnp` and `page-1.1.bnp` were written by
+  those versions' own engines and must keep opening. *Test:*
+  `pages_of_every_released_version_open_healthy_and_are_kept_when_saved`, `UpgradeTest`.
+
+### Saving (`storage::save`)
+
+1. The new content is written to a temporary file next to the page file and synced. Storage
+   full: the save fails here and nothing else has happened.
+2. The current page file is read and verified. Intact: it is copied to `<page>.bnp.prev`
+   (best effort). Not verifiable: it is renamed to `<page>.bnp.damaged-<time>`, and if that
+   fails the save fails. Written by a newer format version: the save fails; such a file is
+   never replaced.
+3. The temporary file is renamed over the page file and the directory is synced.
+
+At every instant the page file is either the complete old or the complete new file.
+*Tests:* `a_save_interrupted_at_any_point_leaves_a_complete_page_file`,
+`every_save_keeps_the_file_it_replaces`, `a_save_never_overwrites_a_file_it_cannot_verify`,
+`a_failed_save_loses_nothing_and_can_be_repeated`.
+
+The previous generation is a copy, not a hard link (Android forbids hard links to apps) and not
+a rename (the page file must never be absent). It is the state before the *last save*, so it
+protects against a damaged file, not against a mistake the user made minutes ago; that is what
+undo and backups are for.
+
+### Opening (`storage::open`) and what the user sees
+
+| On disk | Page opens as | Disk afterwards |
+| --- | --- | --- |
+| Intact page file, or none at all (page never written) | normal (`PageHealth.OK`) | unchanged |
+| Page file damaged or gone, previous generation intact | previous generation, writable (`RESTORED`) | damaged file renamed to `.damaged-<time>`, page file rewritten from the previous generation |
+| Page file damaged, no readable previous generation | empty and **read-only** (`DAMAGED`) | unchanged |
+| Page file written by a newer version, or intact but with content this version does not understand | empty and **read-only** (`NEWER_VERSION`) | unchanged |
+| I/O error while reading | opening fails with an error | unchanged |
+
+- An unreadable page is never an empty page that can be written on: the engine itself ignores
+  every change to a read-only page and never saves it, whatever the caller does.
+  `PageStore.acquire` throws `PageUnreadableException` unless the caller asks for the read-only
+  page (`allowReadOnly = true`), so code that does not know about damage (export, thumbnails,
+  indexer) treats it as "could not be opened" instead of exporting or indexing an empty page.
+- A damaged file is never deleted and never overwritten. The only way to write on a `DAMAGED`
+  page again is the user's explicit decision (`PageStore.resetDamagedPage`); even then the
+  files are only renamed to `.damaged-<time>`.
+- *Tests:* `a_damaged_page_file_is_set_aside_and_the_previous_generation_takes_over`,
+  `a_missing_page_file_is_restored_from_the_previous_generation`,
+  `an_unreadable_page_opens_read_only_and_nothing_on_disk_changes`,
+  `a_missing_page_file_with_an_unreadable_previous_generation_is_not_an_empty_page`,
+  `giving_up_on_a_damaged_page_keeps_its_files`,
+  `a_file_of_a_newer_engine_is_read_only_and_never_replaced`;
+  `DataSafetyTest.aDamagedPageFileIsReplacedByItsPreviousGenerationAndKept`,
+  `…anUnreadablePageIsNeverAnEmptyWritablePageAndItsFileIsNeverOverwritten`,
+  `…aPageOfANewerAppVersionIsReadOnlyAndCannotBeStartedOver`.
+
+## 3. Nothing in memory is lost silently
+
+### When pages are written
+
+- `PageStore.SAVE_DEBOUNCE_MS` (1.2 s) after the last change of a page, and at the latest
+  `PageStore.SAVE_MAX_WAIT_MS` (5 s) after a change was made, even while the user keeps writing
+  without a pause. *Test:* `PageStoreTest.changesThatKeepComingDoNotPutTheSaveOffForEver`.
+- At once (`PageStore.flushAll`) when: an activity stops (`MainActivity.onStop`, the editor's
+  `ON_STOP`, which also commits a text box that is being edited), the system reports low memory
+  or that the app left the screen (`BetterNotesApp.onTrimMemory` / `onLowMemory`), before a
+  document is duplicated, moved to the trash, exported, backed up or restored over, and when a
+  document is opened in a second window.
+- When the last user of a page lets go of it (`PageStore.release`).
+
+`flushAll()` returns `true` only when everything that was in memory is on disk, including pages
+that were released a moment earlier. *Test:*
+`PageStoreTest.flushAllWaitsForAPageThatWasReleasedAMomentAgo`.
+
+### What a killed process loses (`kill -9`, crash, battery pulled)
+
+Exactly this, and nothing older:
+
+- on each open page, the changes of the last **5 seconds plus the time one save takes** at
+  most; after the pen has rested for 1.2 seconds, nothing;
+- a stroke that is still being drawn (it reaches the page at pen-up);
+- text in a text box that is still open for editing, back to the moment the box was opened
+  (the editor hands it to the engine when the box is left or the app goes to the background).
+
+A save that was running when the process died leaves the previous complete page file (and
+perhaps a `.tmp-` file, removed by the next save of that page). After power loss the same
+holds as far as the device honours `fsync`: file content and the rename are synced.
+
+### When saving fails (storage full, I/O error)
+
+- The page stays dirty in memory; nothing on disk is touched.
+- Saving is repeated after 2 s, 5 s, 15 s, 30 s, 60 s and then every 60 s for as long as the
+  process lives, also after the editor was closed: a page whose save fails is kept open in the
+  engine instead of being closed with unsaved ink. Every `flushAll` tries as well.
+- The user is told once per episode (`IntegrityEvent.SaveFailing`, `PageStore.saveFailed`) and
+  again when the page is safe (`IntegrityEvent.SaveRecovered`).
+- Duplicating a page or document whose latest changes are not on disk is refused (returns
+  null) instead of producing a copy that silently misses them.
+- *Tests:* `DataSafetyTest.aSaveThatFailsKeepsTheInkInMemoryIsReportedAndSucceedsLater`,
+  `PageStoreTest.aFailedSaveIsReportedAndTheUnsavedPageIsNotClosed`,
+  `PageStoreTest.aFailedSaveOfAnOpenPageIsRetriedUntilItSucceedsWithoutAnotherChange`.
+
+What is still lost: if the process dies while saving keeps failing, the unsaved changes of that
+episode die with it. The user was told before.
+
+## 4. Database
+
+- Every change that touches more than one row runs in one Room transaction; SQLite in WAL mode
+  survives process death and power loss with either all or nothing of a transaction.
+- **Schema changes** follow `docs/ARCHITECTURE.md`, "Database schema changes": no destructive
+  fallback, a tested migration per released version, a golden library of the release before.
+  *Tests:* `DatabaseSafetyTest.thereIsNoDestructiveFallbackInTheSources`,
+  `…theSchemaOfEveryDatabaseVersionIsExported`, `UpgradeTest`.
+- **Before an older schema is opened** the database files are copied to
+  `no_backup/db-safety/v<old>-<date>/`; the last two copies are kept. If the copy cannot be
+  made, the database is not opened (the app fails to start until there is space) rather than
+  migrated without it. *Tests:* `DatabaseSafetyTest.aDatabaseOfAnOlderSchemaIsCopiedBeforeItIsOpened`,
+  `…onlyTheLastTwoCopiesAreKept`, `…aDatabaseOfTheCurrentSchemaOrNoDatabaseNeedsNoCopy`.
+- **A database of a newer schema** (an older app on newer data) is not opened and not touched:
+  opening fails. *Test:* `…aDatabaseOfANewerSchemaIsNotOpenedAndStaysUntouched`.
+- **A database SQLite cannot read at all.** Android's reaction is to delete the file and start
+  empty. Before that happens the file is copied to `no_backup/db-safety/damaged-<date>/`, and
+  `IntegrityEvent.DatabaseReplaced` is reported. The page files of all documents stay where
+  they are (the library check lists them as folders without a document); restoring a backup
+  brings the library back. *Test:* `…aCorruptDatabaseIsCopiedBeforeTheFrameworkReplacesIt`.
+
+### Database and files together
+
+Rows and files cannot change in one atomic step, so every operation is ordered so that an
+interruption leaves something harmless:
+
+| Operation | Order | Interrupted in between |
+| --- | --- | --- |
+| New page / document | row first; the file appears with the first save | a page without a file is an empty page |
+| Save | file first, then `modifiedAt`/thumbnail version of the row | content is safe; the thumbnail refreshes with the next save |
+| Delete page / document for good | rows first (one transaction), files afterwards | files without rows: invisible, kept, counted by the library check |
+| Duplicate | files first, rows afterwards (one transaction) | files without rows, as above |
+| PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
+| Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start |
+
+### Library check at start-up (`LibraryCheck`, `AppContainer.libraryCheck`)
+
+Once per process, in the background, after restore recovery: every page file gets a header and
+size test; files changed in the last 14 days (300 at most) are read and verified completely.
+It also looks for PDF files and recordings the database refers to and that are gone, and for
+folders and page files without rows. **It reports and never repairs or deletes**
+(`IntegrityReport`, `IntegrityEvent.LibraryCheck`, `IntegrityEvent.StorageLow` below 50 MB).
+*Tests:* `DataSafetyTest.theLibraryCheckReportsWhatIsWrongAndChangesNothing`,
+`…aHealthyLibraryPassesTheCheckSilently`.
+
+## 5. Other files
+
+- **Settings.** DataStore writes a new file and renames it. A settings file that cannot be
+  parsed is replaced by the defaults instead of failing every read from then on; settings are
+  not notes. *Test:* `DatabaseSafetyTest.aSettingsFileThatCannotBeParsedFallsBackToTheDefaults`.
+- **Thumbnails** are written to a temporary file and renamed; they are a cache and are rebuilt.
+- **Images, stickers, recordings** are written directly by their features (section 12).
+
+## 6. Trash
+
+- Moving a document to the trash changes one column (`trashedAt`) and closes its tab. No file
+  and no row is deleted; restoring it sets the column back.
+- **Deletion is final in exactly these cases:** the user chooses "delete for ever" on a
+  document in the trash, the user empties the trash, a page is deleted in the page overview
+  (pages do not go through the trash), and the automatic clean-up of the library screen, which
+  removes documents that have been in the trash for more than 30 days
+  (`LibraryLogic.TRASH_RETENTION_DAYS`) each time the library opens. A failed PDF import also
+  removes the half-made document it created itself.
+- `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)` is the safe way to delete from
+  the trash: inside one transaction it deletes only what is in the trash at that moment and was
+  put there at or before `trashedBefore`, and it skips documents with a page open anywhere. A
+  document restored a moment earlier is kept; one that is being restored at the same time is
+  either kept or was already gone, never restored and then deleted. `emptyTrash()` uses it.
+  *Test:* `DataSafetyTest.theTrashKeepsEverythingAndDeletingFromItNeverHitsARestoredOrOpenDocument`.
+- A deleted page takes its previous generation and set-aside files with it.
+  *Test:* `DataSafetyTest.aPageTheUserDeletesTakesItsOtherGenerationsWithIt`.
+
+## 7. Failure matrix
+
+| | Process death | Power loss | Storage full / I/O error | Damaged file | App update | Older backup restored |
+| --- | --- | --- | --- | --- | --- | --- |
+| Page files | old or new complete file; loss window of section 3 | same, as far as `fsync` holds | save fails, page stays in memory, retried, user told | restored from previous generation or read-only; file kept | format 1 read for ever; `UpgradeTest` | page files of 1.0/1.1 archives open (`UpgradeTest`) |
+| Database | transaction all or nothing | same (WAL) | the write fails, the transaction rolls back | copied, then replaced empty; user told | copy before migration; no destructive fallback | tables replaced in one transaction; archives of a newer schema are refused |
+| Assets, recordings, stickers | section 12 | section 12 | the feature reports the failure | missing ones are found by the library check | untouched (hashes compared in `UpgradeTest`) | replaced with the archive's files |
+| Thumbnails | rebuilt | rebuilt | rebuilt later | rebuilt | rebuilt | cleared and rebuilt |
+| Settings | old or new file | same | write fails, old file stays | defaults | unknown fields ignored, missing ones default | replaced with the archive's settings |
+| Import | section 4 table | same | importer removes its half-made document | unreadable PDF is refused before anything is created | n/a | n/a |
+| Backup export | incomplete archive at the destination; library untouched | same | export reports failure | n/a | n/a | n/a |
+| Restore | finished or rolled back at next start | same | rolled back, old library stays | archive refused before anything is swapped | n/a | replaces the whole library with the archive's state |
+| Trash | one-column change, atomic | same | nothing changes | n/a | untouched | as in the archive |
+
+## 8. Updates and old versions
+
+- **Updating to 1.2.** Nothing is converted. 1.2 reads the page files, database (schema 1) and
+  settings of 1.0 and 1.1 as they are. `UpgradeTest` (release gate) starts the current app on
+  the app data those versions wrote and compares every document, page, element count, text,
+  tag, folder, trash entry, tab, recording, search result, setting and file with what the old
+  version saw; pages are rendered, written on, saved and read back.
+- **What 1.2 adds on disk:** `.prev`, `.damaged-<time>` and `.tmp-` files next to page files,
+  and `no_backup/db-safety/`. Page files themselves are byte-compatible.
+- **1.0 or 1.1 on data written by 1.2** (a backup of 1.2 restored into an old version, or an
+  old APK installed over kept data): they read 1.2's page files normally and ignore the extra
+  files. Verified in their sources: a page file they cannot read (unknown brush, higher format
+  version) makes `pageOpen` fail, the editor shows "This page could not be opened" and never
+  writes it; they do not open unreadable files as empty pages. They know no previous
+  generation: a page 1.2 would restore from `.prev` is "could not be opened" for them. A page
+  on which the user chose to start over in 1.2 is an ordinary empty page for them too. Old
+  versions delete only `<page>.bnp` when a page is deleted; the extra files stay until the
+  document is deleted.
+- **Backup marker.** Because of the data-safety work **no marker has to be raised**:
+  `BackupManager.FORMAT` stays 1 and the database schema stays 1. Raise `BackupManager.FORMAT`
+  when another change of a release writes page content that older versions cannot read (a new
+  brush code, element kind or payload they would refuse), so that older versions refuse the
+  archive as "newer version" instead of restoring a library with pages they cannot open. A
+  schema change is caught without a marker: archives carry `dbVersion` and older versions
+  refuse a higher one.
+- **Old archives in new versions.** `BackupManager.validate` refuses an archive whose
+  `dbVersion` is lower than the app's. The first schema change therefore has to teach restore
+  to migrate old tables; `UpgradeTest.theBackupOfVersion…RestoresTheSameLibrary` fails until
+  it does.
+
+## 9. What survives what
+
+| Event | Notes (page files, database, assets, recordings) | Settings, stickers |
+| --- | --- | --- |
+| App update | kept | kept |
+| Uninstall, "keep app data" ticked (Android 10 or newer offers it because of `android:hasFragileUserData="true"`) | kept; back after reinstalling | kept |
+| Uninstall without keeping data, or "clear storage" | **gone**; only an in-app backup brings them back | back from the cloud backup when it is switched on |
+| Move to a new device, Android 12 or newer | transferred (`data_extraction_rules.xml`, device transfer: all files and the database) | transferred |
+| Move to a new device, Android 11 or older | **not transferred** (the old rules carry what the cloud backup carries); use the in-app backup | transferred |
+| Google cloud backup and restore | **not included** (25 MB quota; a database without its files would restore broken documents) | included |
+| Factory reset, lost or broken device | **gone** unless an in-app backup lies somewhere else (Settings › Backup, automatic backups into a chosen folder) | back from the cloud backup when it is switched on |
+
+Database safety copies and thumbnails are in no backup and no transfer.
+*Test:* `DatabaseSafetyTest.theSystemAsksBeforeItDeletesTheNotesOnUninstall`.
+
+## 10. Telling the user (`AppContainer.integrity`)
+
+The data layer reports `IntegrityEvent`s; no UI is part of this layer. `integrity.events` is the
+live stream, `integrity.pending` holds what was reported and not yet acknowledged (the start-up
+check runs before any screen exists). Every event carries `messageRes`, a ready sentence from
+`strings_safety.xml` (English and German):
+
+| Event | Meaning |
+| --- | --- |
+| `PageRestored(docId, pageId)` | the page shows its previous generation; the damaged file was kept |
+| `PageDamaged(docId, pageId)` | the page cannot be read; it opens empty and read-only |
+| `PageFromNewerVersion(docId, pageId)` | written by a newer app; read-only until the app is updated |
+| `SaveFailing(docId, pageId, storageFull)` | saving fails; content is kept in memory and retried |
+| `SaveRecovered(docId, pageId)` | that page is on disk now |
+| `StorageLow(freeBytes)` | less than 50 MB free |
+| `DatabaseReplaced` | the database was unreadable; a copy was kept, the library starts empty |
+| `LibraryCheck(report)` | the start-up check found damaged pages or missing files |
+
+## 11. Golden libraries (release gate)
+
+`app/src/test/resources/golden/<version>/` holds a small real library (below 500 KB) written by
+that version's own code: `databases/`, `files/` (docs, stickers, datastore), the backup archive
+that version exported (`backup.zip`) and `expected.json`, what that version saw in its own
+library. The folders for 1.0 (`ffa6a4e`) and 1.1 (`65be446`) were produced by checking out the
+release in a temporary worktree and running a throw-away test there that built the library
+through that version's repositories, engine, PDF importer and `BackupManager`.
+
+Before the first change after a release:
+
+1. Check out the release in a temporary worktree (`git worktree add <dir> <tag or commit>`).
+2. Copy `docs/golden/GoldenGenTest.kt` (the generator that wrote the existing folders, kept
+   outside the source sets so it is never compiled here) to
+   `app/src/test/java/de/finnbusse/betternotes/` of that worktree, extend it with content the
+   release added, and run `scripts/gw :app:testDebugUnitTest --tests '*GoldenGenTest*'` there.
+   It builds the library with that release's own code and writes `app/build/golden/`.
+3. Copy `app/build/golden/` to `app/src/test/resources/golden/<version>/` here, add the version
+   to `UpgradeTest.TESTED_VERSIONS` and give it its two test methods.
+4. Remove the worktree (`git worktree remove --force <dir>`). Never regenerate or edit an
+   existing folder: it is the record of what that version really wrote.
+
+`UpgradeTest.everyReleasedVersionHasAGoldenLibrary` fails when the folder of the release
+before the version under development is missing.
+
+## 12. Known gaps
+
+Plain statements of what is not guaranteed today.
+
+- **Both generations damaged.** If a page file and its previous generation are unreadable, the
+  page is lost for the app (the files are kept). Only a backup helps.
+- **A bit flip in the version field** of a page file makes the file look "newer" instead of
+  "damaged"; it is then read-only and not restored from its previous generation
+  automatically. Nothing is lost, but the user is told to update.
+- **An I/O error while reading** a page file makes opening fail (the editor shows that the page
+  could not be opened); it is not treated as damage because it may pass.
+- **The previous generation is best effort on full storage:** if the copy fails, the save still
+  goes on and `.prev` stays one generation older.
+- **Set-aside files are never cleaned up.** `.damaged-<time>` files and folders without a
+  document row stay until the document is deleted. They are counted by the library check;
+  there is no screen to inspect or remove them.
+- **An unreadable database starts the app with an empty library.** The pages are still on disk
+  and a copy of the database is kept, but there is no built-in way to rebuild the library from
+  them; the user needs a backup.
+- **Image, sticker and recording files are written in place** by their features, without a
+  temporary file and sync. Power loss right after inserting an image can leave an empty image
+  file while the page refers to it. A recording that is running when the process dies may
+  leave an audio file without an entry.
+- **Text in a text box that is being edited** is only as safe as the editor makes it (section 3).
+- **Automatic emptying of the trash** depends on the device clock (a clock set a month ahead
+  makes everything in the trash look expired) and, like "delete for ever" in the library,
+  still calls `deleteDocumentsPermanently`, which does not re-check that the document is in
+  the trash and closed. `deleteTrashedDocuments` exists for both.
+- **Restoring a backup replaces the whole library.** What was newer than the archive is gone
+  once the restore has finished; no copy of the replaced library is kept.
+- **The backup archive** contains every file below `files/docs`, including `.prev` and
+  `.damaged-` files (larger archives) and, if a page is saved during the export, possibly a
+  `.tmp-` file that disappears before it is read, which makes the export fail. The export does
+  not look at the result of `flushAll()`: when a save is failing, the archive silently holds
+  that page's last saved state.
+- **The search index of old libraries** is compared right after opening; the content indexer
+  is not run by `UpgradeTest`.
+- **PDF backgrounds** cannot be rendered in unit tests (no platform PDF renderer), so
+  `UpgradeTest` proves that the PDF file is unchanged and that pages draw their own content,
+  not that the background appears.

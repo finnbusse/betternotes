@@ -101,9 +101,10 @@ data class PageSaveFailed(val docId: String, val pageId: String)
  * the main thread) never wait for another thread's [acquire].
  *
  * ## Nothing in memory is lost silently
- * - Every change is on disk [SAVE_DEBOUNCE_MS] after the last [markChanged] at the latest, and at
- *   once on [flush]/[flushAll] (app in the background, low memory, export, duplicate, trash,
- *   backup). What a killed process can lose is the ink of that window, never an older state.
+ * - Every change is on disk [SAVE_DEBOUNCE_MS] after the last [markChanged] of its page, at the
+ *   latest [SAVE_MAX_WAIT_MS] after it was made, and at once on [flush]/[flushAll] (app in the
+ *   background, low memory, export, duplicate, trash, backup). What a killed process can lose
+ *   is the ink of that window, never an older state.
  * - A save that fails keeps the page dirty in memory and is repeated with growing pauses
  *   ([retryDelaysMs], then the last value for ever) for as long as the process lives, also after
  *   the page was released. [saveFailed] and [IntegrityEvent.SaveFailing] tell the UI once per
@@ -131,6 +132,8 @@ class PageStore(
     private val retryDelaysMs: List<Long> = listOf(2_000, 5_000, 15_000, 30_000, 60_000),
     /** Where damage and failing saves are reported for the user. */
     private val integrity: IntegrityEvents? = null,
+    /** A change waits at most this long for its save, however many changes follow it. */
+    private val maxSaveDelayMs: Long = SAVE_MAX_WAIT_MS,
 ) {
     /** The engine calls the store makes; an interface so tests can run without the native library. */
     interface Engine {
@@ -178,6 +181,12 @@ class PageStore(
 
     /** Page ids whose last save failed; [saveFailed] fires once per failure episode. */
     private val failing = HashSet<String>()
+
+    /**
+     * When the oldest change of a page that is not on disk yet was made (monotonic milliseconds),
+     * by page id. Bounds how long changes that keep coming can put a save off.
+     */
+    private val unsavedSince = HashMap<String, Long>()
 
     /** Page ids whose damage was reported already (once per process, not once per open). */
     private val reported = HashSet<String>()
@@ -334,16 +343,21 @@ class PageStore(
     }
 
     /**
-     * Call after every mutation of [page]; schedules a debounced save [delayMs] after the last
-     * call. If that save fails it is repeated with growing pauses until it succeeds.
+     * Call after every mutation of [page]; schedules a save [delayMs] after the last call, but
+     * no later than [SAVE_MAX_WAIT_MS] after the first change that is not on disk yet, so writing
+     * without a pause does not put the save off for ever. If the save fails it is repeated with
+     * growing pauses until it succeeds.
      */
     fun markChanged(page: EnginePage, delayMs: Long = SAVE_DEBOUNCE_MS) {
         synchronized(lock) {
             val entry = entries[page.pageId] ?: return
             if (entry.page !== page || page.discarded) return
+            val now = System.nanoTime() / 1_000_000
+            val since = unsavedSince.getOrPut(page.pageId) { now }
+            val wait = minOf(delayMs, (since + maxSaveDelayMs - now).coerceAtLeast(0))
             entry.saveJob?.cancel()
             entry.saveJob = scope.launch(io) {
-                delay(delayMs)
+                delay(wait)
                 var attempt = 0
                 while (!saveNow(page) && stillDirty(page)) delay(retryDelay(attempt++))
             }
@@ -369,6 +383,7 @@ class PageStore(
             // A page that is just being closed is closed by its own job; it only must not save.
             closing.filter { it.pageId == pageId }.forEach { it.discarded = true }
             failing.remove(pageId)
+            unsavedSince.remove(pageId)
         }
     }
 
@@ -396,6 +411,7 @@ class PageStore(
             entries.clear()
             unsaved.clear()
             failing.clear()
+            unsavedSince.clear()
             // Pages that are just being closed are closed by their own job; they only must not save.
             closing.forEach { it.discarded = true }
             open.onEach { it.discarded = true }
@@ -535,7 +551,10 @@ class PageStore(
             onSaveFailed(page, t)
             return false
         }
-        val recovered = synchronized(lock) { failing.remove(page.pageId) }
+        val recovered = synchronized(lock) {
+            unsavedSince.remove(page.pageId)
+            failing.remove(page.pageId)
+        }
         if (recovered) integrity?.report(IntegrityEvent.SaveRecovered(page.docId, page.pageId))
         if (written) {
             val now = System.currentTimeMillis()
@@ -566,11 +585,15 @@ class PageStore(
     companion object {
         private const val TAG = "PageStore"
 
-        /**
-         * A change is written this long after the last change of its page. Together with the
-         * time one save takes (a few milliseconds) this bounds what a killed process can lose.
-         */
+        /** A change is written this long after the last change of its page. */
         const val SAVE_DEBOUNCE_MS = 1200L
+
+        /**
+         * A change is written at the latest this long after it was made, also while further
+         * changes keep coming. Together with the time one save takes this bounds what a killed
+         * process can lose (`docs/DATA-SAFETY.md`, "What a killed process loses").
+         */
+        const val SAVE_MAX_WAIT_MS = 5000L
 
         /** Below this much free space a failed save is reported as "storage full". */
         private const val STORAGE_FULL_BYTES = 2L * 1024 * 1024

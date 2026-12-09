@@ -160,7 +160,6 @@ class LibraryCheck(
                 // Damaged or gone: the engine falls back on the previous generation when the page is opened.
                 else -> when (if (previous != null) check(previous, true) else NativeEngine.FILE_MISSING) {
                     NativeEngine.FILE_VALID -> restorable += ref
-                    NativeEngine.FILE_NEWER -> newer += ref
                     // No previous generation next to a missing page file: an empty page, or one the user started over.
                     NativeEngine.FILE_MISSING -> if (state == NativeEngine.FILE_DAMAGED) damaged += ref
                     else -> damaged += ref
