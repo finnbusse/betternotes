@@ -73,7 +73,7 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, FOLDER_BACKUP, SERVER_BACKUP }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -96,6 +96,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         if (uri != null) vm.inspectBackup(uri)
     }
     val autoBackup by vm.autoBackup.collectAsStateWithLifecycle()
+    val serverBackup by app.serverBackup.status.collectAsStateWithLifecycle()
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.setAutoBackupFolder(uri)
     }
@@ -229,10 +230,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                             .onFailure { vm.holdOffAutoBackup(false) }
                     },
                 )
-                AutoBackupRows(
-                    state = autoBackup,
-                    onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
-                    onChooseFolder = { chooseFolder() },
+                BackupDestinationRows(
+                    folder = autoBackup,
+                    server = serverBackup,
+                    onFolder = { sheet = SettingsSheet.FOLDER_BACKUP },
+                    onServer = { sheet = SettingsSheet.SERVER_BACKUP },
                 )
                 BnListRow(
                     headline = stringResource(R.string.settings_storage),
@@ -262,6 +264,12 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
         SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
         SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
+        SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
+            state = autoBackup,
+            onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
+            onChooseFolder = { chooseFolder() },
+        ) { sheet = null }
+        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet { sheet = null }
         null -> Unit
     }
     if (editingName) {

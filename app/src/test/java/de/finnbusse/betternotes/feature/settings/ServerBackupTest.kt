@@ -278,16 +278,23 @@ class ServerBackupTest {
         val dumpB = dump()
         val fileB = exportFile()
 
-        var n = 0
-        while (true) {
+        // How many requests the whole sync from A to B takes.
+        server.restore(serverA)
+        stateFile.writeBytes(stateA)
+        freshBackupObject()
+        val start = server.requests
+        assertEquals(SyncOutcome.Done, sync())
+        val total = server.requests - start
+
+        for (n in 0 until total) {
             server.restore(serverA)
             stateFile.writeBytes(stateA)
             freshBackupObject()
             server.failAfter = server.requests + n
             val outcome = sync()
             server.failAfter = null
-            if (outcome == SyncOutcome.Done) break
-            assertTrue("run $n: $outcome", outcome is SyncOutcome.Failed)
+            // Only the clean-up after the index may fail without failing the sync.
+            assertTrue("run $n: $outcome", outcome is SyncOutcome.Failed || outcome == SyncOutcome.Done)
             val stateAfterFailure = stateFile.readBytes()
 
             // Whatever is on the server restores to exactly A or exactly B.
@@ -304,9 +311,8 @@ class ServerBackupTest {
             assertEquals("resume after $n", SyncOutcome.Done, sync())
             assertNull(restoreFromServer())
             assertEquals("resume after $n", dumpB, dump())
-            n++
         }
-        assertTrue("the sync took $n requests", n > 8)
+        assertTrue("the sync took $total requests", total > 8)
     }
 
     private fun freshBackupObject() {

@@ -178,23 +178,7 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
                 onConfirm = { vm.restoreBackup(current.uri) },
             )
         }
-        is BackupState.Restored -> AlertDialog(
-            onDismissRequest = {},
-            shape = RoundedCornerShape(28.dp),
-            containerColor = BnTheme.pane,
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.settings_restore_done_title), style = BnTheme.type.headlineSerif) },
-            text = {
-                Text(
-                    stringResource(R.string.settings_restore_done_text),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                Button(onClick = { restartApp(context) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_restore_restart)) }
-            },
-        )
+        is BackupState.Restored -> RestoredDialog()
         is BackupState.RestoreFailed -> InfoDialog(
             title = R.string.settings_restore_failed_title,
             message = stringResource(
@@ -208,6 +192,29 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
             onDismiss = vm::dismissBackup,
         )
     }
+}
+
+/** The library was replaced: the app restarts so every cache starts from the restored data. */
+@Composable
+internal fun RestoredDialog() {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = {},
+        shape = RoundedCornerShape(28.dp),
+        containerColor = BnTheme.pane,
+        tonalElevation = 0.dp,
+        title = { Text(stringResource(R.string.settings_restore_done_title), style = BnTheme.type.headlineSerif) },
+        text = {
+            Text(
+                stringResource(R.string.settings_restore_done_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Button(onClick = { restartApp(context) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_restore_restart)) }
+        },
+    )
 }
 
 @Composable
