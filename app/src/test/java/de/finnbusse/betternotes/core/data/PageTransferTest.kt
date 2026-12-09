@@ -178,6 +178,63 @@ class PageTransferTest {
         }
     }
 
+    /** Flips one byte in the body of [file]: length, header and modification time stay. */
+    private fun flipBodyByte(file: java.io.File) {
+        val bytes = file.readBytes()
+        val at = bytes.size * 3 / 4
+        bytes[at] = (bytes[at].toInt() xor 0x10).toByte()
+        val modified = file.lastModified()
+        file.writeBytes(bytes)
+        file.setLastModified(modified)
+        assertEquals(NativeEngine.FILE_DAMAGED, NativeEngine.pageFileCheck(file.path, true))
+    }
+
+    @Test
+    fun aDamagedPageMovesWithItsGoodPreviousGeneration() = runBlocking {
+        val (source, sourcePages) = notebook("Physik")
+        val (target, _) = notebook("Mathe", 1)
+        val page = decorate(source, sourcePages[0])
+        val file = app.files.pageFile(source, page.id)
+        val previous = app.files.previousPageFile(source, page.id)
+        file.copyTo(previous, overwrite = true)
+        val good = previous.readBytes()
+        flipBodyByte(file)
+
+        val transfer = app.pages.transferPages(source, listOf(page.id), target, move = true)
+        val moved = transfer.pageIds.single()
+        val movedPrevious = app.files.previousPageFile(target, moved)
+        assertTrue(movedPrevious.isFile)
+        assertTrue(good.contentEquals(movedPrevious.readBytes()))
+        // Opening the moved page brings the ink back from that generation.
+        val opened = NativeEngine.pageOpen(app.files.pageFile(target, moved).absolutePath)
+        try {
+            assertTrue(NativeEngine.pageElementCount(opened, NativeEngine.KIND_STROKE) > 0)
+        } finally {
+            NativeEngine.pageClose(opened)
+        }
+        assertFalse(file.exists())
+        assertFalse(previous.exists())
+    }
+
+    @Test
+    fun aDamagedPageWithoutAGoodGenerationIsNotMoved() = runBlocking {
+        val (source, sourcePages) = notebook("Physik")
+        val (target, _) = notebook("Mathe", 1)
+        val page = decorate(source, sourcePages[0])
+        val file = app.files.pageFile(source, page.id)
+        flipBodyByte(file)
+        val damaged = file.readBytes()
+        try {
+            app.pages.transferPages(source, listOf(page.id), target, move = true)
+            fail("a damaged page was moved")
+        } catch (e: IllegalStateException) {
+            // expected
+        }
+        assertEquals(3, app.pages.getPages(source).size)
+        assertEquals(1, app.pages.getPages(target).size)
+        assertTrue(damaged.contentEquals(file.readBytes()))
+    }
+
     @Test
     fun whiteboardsAndSameDocumentAreRefused() = runBlocking {
         val (source, pages) = notebook("Physik", 2)

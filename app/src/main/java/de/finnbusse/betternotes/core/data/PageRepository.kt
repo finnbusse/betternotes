@@ -255,6 +255,11 @@ class PageRepository(
         require(moving.isNotEmpty()) { "no pages" }
         // Never copy (or, for a move, delete) pages whose latest ink is only in memory.
         check(moving.all { pageStore.flush(it.id) }) { "the latest changes could not be saved" }
+        // Nor pages whose files this version cannot carry over whole: a newer app's page, or a
+        // damaged page with no intact previous generation.
+        withContext(io) {
+            for (page in moving) check(transferable(files.pageFile(sourceDocId, page.id), files.previousPageFile(sourceDocId, page.id))) { "page ${page.id} cannot be transferred" }
+        }
 
         val now = System.currentTimeMillis()
         val newIds = moving.associate { it.id to newId() }
@@ -311,19 +316,26 @@ class PageRepository(
             written.clear()
             transferFault?.invoke(TransferStep.COMMITTED)
             if (move) {
-                // A stroke finished in the last moments still reaches the moved page.
-                if (moving.all { pageStore.flush(it.id) }) {
-                    withContext(io) {
-                        moving.forEach { page ->
-                            val from = files.pageFile(sourceDocId, page.id)
-                            val to = files.pageFile(targetDocId, newIds.getValue(page.id))
-                            if (from.exists() && (from.length() != to.length() || from.lastModified() > to.lastModified())) runCatching { atomicCopy(from, to) }
+                // A stroke finished in the last moments still reaches the moved page. A page whose
+                // newest state could not be saved or copied keeps its source files on disk.
+                val keep = HashSet<String>()
+                val flushed = moving.filter { pageStore.flush(it.id) }.mapTo(HashSet()) { it.id }
+                withContext(io) {
+                    moving.forEach { page ->
+                        if (page.id !in flushed) {
+                            keep += page.id
+                            return@forEach
+                        }
+                        val from = files.pageFile(sourceDocId, page.id)
+                        val to = files.pageFile(targetDocId, newIds.getValue(page.id))
+                        if (from.exists() && (from.length() != to.length() || from.lastModified() > to.lastModified())) {
+                            if (runCatching { atomicCopy(from, to) }.isFailure) keep += page.id
                         }
                     }
                 }
                 moving.forEach { pageStore.discard(it.id) }
                 withContext(io) {
-                    moving.forEach { page ->
+                    moving.filter { it.id !in keep }.forEach { page ->
                         files.pageFile(sourceDocId, page.id).delete()
                         files.previousPageFile(sourceDocId, page.id).delete()
                         files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(page.id + "_") }?.forEach { it.delete() }
@@ -368,16 +380,30 @@ class PageRepository(
         }
     }
 
-    /** Copies page files (temp file + rename), the assets they use and their thumbnails into [targetDocId]. */
+    /**
+     * Copies page files with their previous generation (each durable on disk: temp file, sync,
+     * rename, folder sync), the assets they use and their thumbnails into [targetDocId].
+     */
     private fun copyPageFiles(moving: List<PageEntity>, targetDocId: String, newIds: Map<String, String>, written: MutableList<File>) {
         val assets = mutableSetOf<String>()
         for (page in moving) {
+            val newId = newIds.getValue(page.id)
+            // The previous generation travels too: when the page file is damaged it is the good copy.
+            val previous = files.previousPageFile(page.docId, page.id)
+            if (previous.exists()) {
+                val to = files.previousPageFile(targetDocId, newId)
+                written += to
+                atomicCopy(previous, to)
+            }
             val from = files.pageFile(page.docId, page.id)
             if (from.exists()) {
-                val to = files.pageFile(targetDocId, newIds.getValue(page.id))
+                val to = files.pageFile(targetDocId, newId)
                 written += to
                 atomicCopy(from, to)
-                assets += imageAssetsOf(to)
+            }
+            // Images of both generations (only intact files are opened: opening a damaged one repairs it on disk).
+            for (copy in listOf(files.pageFile(targetDocId, newId), files.previousPageFile(targetDocId, newId))) {
+                if (copy.isFile && NativeEngine.pageFileCheck(copy.path, true) == NativeEngine.FILE_VALID) assets += imageAssetsOf(copy)
             }
             page.pdfAsset?.let { assets += it }
         }
@@ -399,12 +425,52 @@ class PageRepository(
         }
     }
 
+    /**
+     * Copies [from] to [to] so that after a power loss [to] is either absent or complete: the
+     * bytes are forced to disk before the rename, and the rename itself before returning. Only
+     * then may the caller commit a database change that relies on it (and delete the source).
+     */
     private fun atomicCopy(from: File, to: File) {
-        val temp = File(to.parentFile, ".${to.name}.part")
-        from.copyTo(temp, overwrite = true)
+        val dir = to.parentFile!!
+        dir.mkdirs()
+        val temp = File(dir, ".${to.name}.part")
+        try {
+            from.inputStream().use { input ->
+                java.io.FileOutputStream(temp).use { output ->
+                    input.copyTo(output, 64 * 1024)
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
+        } catch (e: java.io.IOException) {
+            temp.delete()
+            throw e
+        }
         if (!temp.renameTo(to)) {
             temp.delete()
             throw java.io.IOException("could not write ${to.name}")
+        }
+        syncDirectory(dir)
+    }
+
+    private fun syncDirectory(dir: File) {
+        // Makes the rename durable; a file system that cannot sync folders already orders it.
+        runCatching { java.nio.channels.FileChannel.open(dir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) } }
+    }
+
+    /** True when the page [page] (with its previous generation [previous]) can be moved or copied. */
+    private fun transferable(page: File, previous: File): Boolean {
+        if (!page.exists()) return true
+        val result = try {
+            NativeEngine.pageFileCheck(page.path, true)
+        } catch (e: LinkageError) {
+            return true
+        }
+        return when (result) {
+            NativeEngine.FILE_NEWER -> false
+            NativeEngine.FILE_DAMAGED, NativeEngine.FILE_UNREADABLE ->
+                previous.exists() && NativeEngine.pageFileCheck(previous.path, true) == NativeEngine.FILE_VALID
+            else -> true
         }
     }
 

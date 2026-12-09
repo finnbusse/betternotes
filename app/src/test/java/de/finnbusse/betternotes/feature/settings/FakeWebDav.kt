@@ -80,6 +80,12 @@ class FakeWebDav(private val user: String = "anna", var password: String = "S3cr
             )
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
+            // The JDK server always sends its own Date; the server's clock is moved here instead.
+            .addNetworkInterceptor { chain ->
+                val response = chain.proceed(chain.request())
+                val date = java.time.Instant.ofEpochMilli(System.currentTimeMillis() + clockOffset).atZone(java.time.ZoneOffset.UTC)
+                response.newBuilder().header("Date", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(date)).build()
+            }
             .build()
     }
 
@@ -101,10 +107,6 @@ class FakeWebDav(private val user: String = "anna", var password: String = "S3cr
         val method = exchange.requestMethod
         val body = exchange.requestBody.readBytes()
         synchronized(this) { log += "$method $path"; requests++ }
-        exchange.responseHeaders.set(
-            "Date",
-            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.Instant.ofEpochMilli(System.currentTimeMillis() + clockOffset).atZone(java.time.ZoneOffset.UTC)),
-        )
         val auth = exchange.requestHeaders.getFirst("Authorization")
         val expected = "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray())
         if (auth != expected) return reply(exchange, 401)
