@@ -158,15 +158,13 @@ internal fun SplitPanes(
         val direction = LocalLayoutDirection.current
         val density = LocalDensity.current
         val (firstWidth, secondStart) = splitGeometry(width, state.fraction)
-        val top = padding.calculateTopPadding()
-        val bottom = padding.calculateBottomPadding()
-        first(
-            Modifier.width(firstWidth).fillMaxHeight().clipToBounds(),
-            PaddingValues(start = padding.calculateStartPadding(direction), top = top, bottom = bottom),
-        )
+        // Read lazily (at layout), so an animated end padding does not recompose the panes.
+        val firstPadding = remember(padding) { PanePadding(padding, first = true) }
+        val secondPadding = remember(padding) { PanePadding(padding, first = false) }
+        first(Modifier.width(firstWidth).fillMaxHeight().clipToBounds(), firstPadding)
         second(
             Modifier.offset(x = secondStart).width(width - secondStart).fillMaxHeight().clipToBounds(),
-            PaddingValues(end = padding.calculateEndPadding(direction), top = top, bottom = bottom),
+            secondPadding,
         )
 
         // The divider: a small handle in the gap, dragged with a finger to resize or to an edge to
@@ -232,3 +230,18 @@ internal fun SplitPanes(
 }
 
 internal const val SPLIT_DIVIDER_TAG = "split-divider"
+
+/** The part of the editor's [whole] padding one pane takes: the first its start, the second its end. */
+private class PanePadding(private val whole: PaddingValues, private val first: Boolean) : PaddingValues {
+    private fun keepsLeft(direction: LayoutDirection) = first == (direction == LayoutDirection.Ltr)
+
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+        if (keepsLeft(layoutDirection)) whole.calculateLeftPadding(layoutDirection) else 0.dp
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+        if (keepsLeft(layoutDirection)) 0.dp else whole.calculateRightPadding(layoutDirection)
+
+    override fun calculateTopPadding(): Dp = whole.calculateTopPadding()
+
+    override fun calculateBottomPadding(): Dp = whole.calculateBottomPadding()
+}

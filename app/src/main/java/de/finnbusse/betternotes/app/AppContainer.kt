@@ -16,6 +16,7 @@ import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.ui.ThumbnailStore
 import de.finnbusse.betternotes.feature.audio.AudioController
 import de.finnbusse.betternotes.feature.audio.DefaultAudioController
+import de.finnbusse.betternotes.feature.editor.chrome.MlKitWorksheetScanner
 import de.finnbusse.betternotes.feature.editor.render.CanvasPageRasterizer
 import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
 import de.finnbusse.betternotes.feature.handwriting.ContentIndexer
@@ -30,8 +31,10 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -79,6 +82,14 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
 
     val pdfSource: PdfPageSource by lazy { PdfRendererPageSource(this) }
     val pdfImporter: PdfImporter by lazy { DefaultPdfImporter(this) }
+
+    /**
+     * Whether Google Play services can provide the document scanner. Asked once per process and
+     * off the main thread (the answer takes a binder call), the first time the editor wants it.
+     */
+    val documentScannerAvailable: Deferred<Boolean> by lazy {
+        scope.async(Dispatchers.IO) { MlKitWorksheetScanner.isAvailable(this@AppContainer.context) }
+    }
     val exporter: DocumentExporter by lazy { DefaultDocumentExporter(this) }
     val rasterizer: PageRasterizer by lazy { CanvasPageRasterizer(this) }
     val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer) }

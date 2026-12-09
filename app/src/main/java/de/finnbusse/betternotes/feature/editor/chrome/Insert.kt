@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -61,6 +63,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -275,15 +278,26 @@ internal fun rememberInsertLaunchers(
             File(path).delete()
         }
     }
-    // PDF pages (picked or scanned) go in after the current page through the PDF import
-    fun insertPdf(uri: Uri) {
-        if (progress != null) return
+    val importing = stringResource(R.string.editor_pdf_importing)
+    // PDF pages (picked or scanned) go in after the current page through the PDF import. The
+    // scanner's own PDF is a temporary file: it goes once its pages are in (or could not be).
+    fun insertPdf(uri: Uri, scanned: Boolean = false) {
+        if (progress != null) {
+            // one import at a time: say so rather than dropping the pages silently
+            if (scanned) discardScan(app, context, uri)
+            currentOnMessage(importing)
+            return
+        }
         // on the main thread whatever dispatcher the composition uses: the result moves the editor
         scope.launch(Dispatchers.Main.immediate) {
             val position = currentPosition()
             progress = 0f
-            val result = app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
-            progress = null
+            val result = try {
+                app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
+            } finally {
+                progress = null
+                if (scanned) discardScan(app, context, uri)
+            }
             when (result) {
                 is ImportResult.Success -> currentOnPdfInserted(position, result.pageCount)
                 is ImportResult.Failed -> currentOnMessage(failures.getValue(result.reason))
@@ -294,10 +308,14 @@ internal fun rememberInsertLaunchers(
         if (uri != null) insertPdf(uri)
     }
     val scanner = LocalWorksheetScanner.current
-    val scanAvailable = remember(scanner) { scanner.isAvailable(context) }
+    // Asking Google Play services takes a binder call: never on the main thread while composing.
+    // The scan tile shows once the answer is known (and yes).
+    val scanAvailable by produceState(false, scanner) {
+        value = if (scanner === MlKitWorksheetScanner) app.documentScannerAvailable.await() else scanner.isAvailable(context)
+    }
     val noScanner = stringResource(R.string.canvas_scan_failed)
     val scanned = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        scanner.pdfOf(result)?.let { insertPdf(it) }
+        scanner.pdfOf(result)?.let { insertPdf(it, scanned = true) }
     }
     return remember(photo, camera, pdf, scanned, scanAvailable) {
         InsertLaunchers(
@@ -329,13 +347,29 @@ internal fun rememberInsertLaunchers(
                                     currentOnMessage(noScanner)
                                 }
                             },
-                            onPdf = { insertPdf(it) },
+                            onPdf = { insertPdf(it, scanned = true) },
                             onFailed = { currentOnMessage(noScanner) },
                         )
                     }
                 }
             },
         )
+    }
+}
+
+/**
+ * Deletes the scanner's PDF at [uri] once it is no longer needed, but only a file inside the
+ * app's cache: whatever else a scanner might hand back is not ours to delete.
+ */
+internal fun discardScan(app: AppContainer, context: Context, uri: Uri): Job? {
+    if (uri.scheme != "file") return null
+    val path = uri.path ?: return null
+    return app.scope.launch(Dispatchers.IO) {
+        runCatching {
+            val cache = context.cacheDir.canonicalFile
+            val file = File(path).canonicalFile
+            if (file.isFile && file.toPath().startsWith(cache.toPath()) && file != cache) file.delete()
+        }
     }
 }
 

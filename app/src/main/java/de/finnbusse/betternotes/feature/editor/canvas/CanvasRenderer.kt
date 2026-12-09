@@ -45,7 +45,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         tiles.beginFrame()
         canvas.drawColor(c.colors.backdrop)
         if (!vp.hasSize || c.slots.isEmpty()) return
-        if (!levelInitialised || (!c.input.isPinching && !c.animator.isRunning)) {
+        if (!levelInitialised || (!c.input.isPinching && !c.animator.isRunning && !c.paddingMoving)) {
             val level = TileGrid.levelFor(vp.scale)
             if (level != renderLevel && levelInitialised) tiles.dropOtherLevels(level)
             renderLevel = level
