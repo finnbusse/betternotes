@@ -8,20 +8,27 @@ Rust ink engine.
 
 - **Notebooks** with page formats and paper templates (blank, ruled, squared, dotted, Cornell,
   graph, isometric, music staves – each with or without margin where it applies), paper colours
-  and page management (add, duplicate, reorder, delete, bookmarks).
+  and page management (add, duplicate, reorder, delete, bookmarks, move or copy pages to another
+  notebook) in a page panel beside the page; pull past the last page for a new one.
 - **Whiteboards** on an infinite canvas.
-- **Library** with nested folders, tags, favourites, trash, multi-tab editing and
-  "open in new window" for split screen.
+- **Library** with nested folders (drag notebooks into them), tags, favourites, trash, multi-tab
+  editing and "open in new window" for split screen.
 - **Ink**: fountain pen, ballpoint and felt tip with pressure and tilt, highlighter that stays
   behind text, stroke and pixel eraser, lasso (move, scale, rotate, recolour, duplicate),
   shape recognition (hold to snap, or the shape tool), laser pointer, palm rejection.
 - **PDF**: import, annotate, tappable links, export that keeps the original pages, links and
   outline and adds ink as vectors; PNG export.
-- **Images, stickers and rich text boxes** (sticky notes, lists, formatting).
+- **Images, stickers, emoji and rich text boxes** (sticky notes, lists, formatting); scan
+  worksheets with the camera straight into the notebook.
 - **Audio notes** recorded in the background; ink is linked to the recording by time.
 - **Search** across titles, typed text, PDF text and (with the on-device model downloaded)
   recognised handwriting.
-- **Backup and restore** of the whole library as one file.
+- **Backup and restore** of the whole library as one file, automatically into a folder or to a
+  WebDAV server (IServ, Nextcloud), incrementally and safe against interruption.
+- **Import from GoodNotes** (its PDF export, as a zip or a folder, with the folder structure).
+- **Data safety**: pages are written atomically with their previous version kept, damaged files
+  are detected, kept and restored from the previous version, failing saves are retried and
+  reported (`docs/DATA-SAFETY.md`).
 - English and German.
 
 ## Project layout

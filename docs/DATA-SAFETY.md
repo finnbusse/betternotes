@@ -281,7 +281,11 @@ Database safety copies and thumbnails are in no backup and no transfer.
 
 ## 10. Telling the user (`AppContainer.integrity`)
 
-The data layer reports `IntegrityEvent`s; no UI is part of this layer. `integrity.events` is the
+The data layer reports `IntegrityEvent`s; the screens show them with `IntegrityNotices`
+(`core/ui/components/IntegrityNotices.kt`): the editor the events of its document and low
+storage (a damaged page also gets "Start over" and a quiet sentence drawn on the page, and
+drawing on it repeats the notice instead of changing anything), the library everything not
+about a single page. `integrity.events` is the
 live stream, `integrity.pending` holds what was reported and not yet acknowledged (the start-up
 check runs before any screen exists). Every event carries `messageRes`, a ready sentence from
 `strings_safety.xml` (English and German):
@@ -347,16 +351,18 @@ Plain statements of what is not guaranteed today.
   leave an audio file without an entry.
 - **Text in a text box that is being edited** is only as safe as the editor makes it (section 3).
 - **Automatic emptying of the trash** depends on the device clock (a clock set a month ahead
-  makes everything in the trash look expired) and, like "delete for ever" in the library,
-  still calls `deleteDocumentsPermanently`, which does not re-check that the document is in
-  the trash and closed. `deleteTrashedDocuments` exists for both.
+  makes everything in the trash look expired). It and "delete for ever" go through
+  `deleteTrashedDocuments`, which re-checks in one transaction that each document is still in
+  the trash (for the purge: trashed before the retention limit) and not open.
 - **Restoring a backup replaces the whole library.** What was newer than the archive is gone
   once the restore has finished; no copy of the replaced library is kept.
-- **The backup archive** contains every file below `files/docs`, including `.prev` and
-  `.damaged-` files (larger archives) and, if a page is saved during the export, possibly a
-  `.tmp-` file that disappears before it is read, which makes the export fail. The export does
-  not look at the result of `flushAll()`: when a save is failing, the archive silently holds
-  that page's last saved state.
+- **The backup archive** (folder and server backup, `BackupFiles`) leaves out `.tmp-` and
+  `.part` leftovers and set-aside `.damaged-` files, and carries `.prev` only for a page whose
+  file is not readable. When a save is failing, the file export still writes the last saved
+  state of that page and says so in its result dialog; the server backup keeps the server's
+  copy of such a document (and of a document with a damaged page file) until it is whole again.
+  The automatic folder backup writes the last saved state without a notice (the failing save
+  itself is reported).
 - **The search index of old libraries** is compared right after opening; the content indexer
   is not run by `UpgradeTest`.
 - **PDF backgrounds** cannot be rendered in unit tests (no platform PDF renderer), so

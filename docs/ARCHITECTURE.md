@@ -196,7 +196,7 @@ into a user-chosen folder when the app goes to the background, newest three kept
 bridge to the Android clipboard (`feature/editor/chrome/SystemClipboard.kt`, rule `pasteSource`)
 and launcher shortcuts (`res/xml/shortcuts.xml`, handled in `MainActivity` via `QuickCreate`).
 
-Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive, no UI):
+Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 
 - `NativeEngine` (ABI 3): `pageHealth`, `pageResetDamaged`, `pageFileCheck`, the `HEALTH_*` and
   `FILE_*` constants. A page whose file cannot be read opens empty and read-only; the engine
@@ -214,6 +214,45 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive, no UI):
   what is still in the trash and not open.
 - `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`.
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
+- UI: `IntegrityNotices` (`core/ui/components/IntegrityNotices.kt`) shows pending events as
+  calm snackbars: the editor takes the events of its document (with "Start over" for a damaged
+  page, `EditorController.startOverOnDamagedPage`) and low storage, the library everything not
+  about a single page. The canvas opens pages with `allowReadOnly = true`, draws
+  `ReadOnlyPageNotice` on a read-only page and turns drawing tools on it into the notice.
+  Thumbnails draw such a page as its paper (`RenderOptions.allowReadOnly`); exports refuse it
+  (`pdf_export_error_damaged`). The trash (delete for ever, 30-day purge) goes through
+  `deleteTrashedDocuments`.
+- Backups: `BackupFiles` (`feature/settings/backup/BackupFiles.kt`) picks the files of an archive
+  for the folder and the server backup alike: no temp/`.part` files, no set-aside
+  `.damaged-<ms>` files, `.bnp.prev` only when the page file itself is not readable.
+  `BackupManager.exportTo` returns whether everything was saved first (the export dialog says
+  so). The server backup holds back a document whose ink is not on disk yet or that has a
+  damaged page file, keeping the copy the server already has. `BackupManager.FORMAT` and
+  `RemoteIndex.FORMAT` stay 1: 1.2 writes page files, tables and settings that 1.0 and 1.1 read
+  (the page format is unchanged, new settings keys are ignored by `ignoreUnknownKeys`).
+
+Other additions in 1.2 (all additive, with defaults):
+
+- Page panel (`feature/editor/chrome/PagePanel.kt`): the page overview as a side panel on
+  windows of 600 dp and wider; EditorScreen only needs `rememberPagePanelLayout(open,
+  windowWidth).space` (added to the canvas end padding and the chrome box) and
+  `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded`, `ChromeState.pagePanelOpen`.
+- Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied
+  first, one transaction, source files deleted last; refuses pages whose latest ink cannot be
+  saved), `NotebookPicker` (`feature/editor/chrome/NotebookPicker.kt`).
+- Pull for a new page (`feature/editor/canvas/PagePull.kt`): the rubber band at the end of a
+  notebook turns into a pull that calls `PageRepository.addPage`.
+- Scan (`WorksheetScanner` / `LocalWorksheetScanner` in `feature/editor/chrome/Insert.kt`): the
+  ML Kit document scanner, its PDF inserted through the PDF-pages import path. Emoji live in
+  the sticker sheet.
+- GoodNotes import (`feature/library/goodnotes/`): `GoodNotesImportSheet(onDismiss)` (library
+  create menu, first-run start screen, Settings › Data), `GoodNotesImport.of(app)` running in
+  `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile`; drag into folders
+  (`feature/library/LibraryDrag.kt`, `LibraryDragState`).
+- Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
+  `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
+  Nextcloud), incremental per-document archives in the backup format, an index written last.
+  `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only
