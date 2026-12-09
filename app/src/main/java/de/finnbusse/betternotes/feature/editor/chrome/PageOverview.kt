@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -16,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +36,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -44,6 +49,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Switch
@@ -71,6 +79,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -78,6 +87,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
@@ -86,7 +97,11 @@ import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.data.PageRepository
+import de.finnbusse.betternotes.core.data.PageTransfer
+import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.ui.PageThumbnail
 import de.finnbusse.betternotes.core.ui.components.BnChip
@@ -102,6 +117,7 @@ import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.TocEntry
 import de.finnbusse.betternotes.feature.pdf.currentTocEntry
 import de.finnbusse.betternotes.feature.pdf.tableOfContents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -150,7 +166,67 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
 
     suspend fun importPdf(position: Int, uri: Uri, onProgress: (Float) -> Unit): ImportResult =
         app.pdfImporter.insertIntoDocument(docId, position, uri, onProgress)
+
+    /** Moves or copies [ids] (in their order) to the end of [targetDocId]. */
+    suspend fun transfer(ids: List<String>, targetDocId: String, move: Boolean): PageTransfer =
+        app.pages.transferPages(docId, ids, targetDocId, move)
 }
+
+/**
+ * Shows [message] about a finished transfer with an undo action; undoing a move brings the pages
+ * back to their old places, undoing a copy removes the copies.
+ */
+internal suspend fun offerTransferUndo(
+    snackbar: SnackbarHostState,
+    pages: PageRepository,
+    transfer: PageTransfer,
+    message: String,
+    undoLabel: String,
+    failedMessage: String,
+) {
+    snackbar.currentSnackbarData?.dismiss()
+    val result = snackbar.showSnackbar(message, actionLabel = undoLabel, duration = SnackbarDuration.Long)
+    if (result != SnackbarResult.ActionPerformed) return
+    try {
+        pages.undoTransfer(transfer)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        snackbar.showSnackbar(failedMessage)
+    }
+}
+
+/** How the overview is presented. */
+internal sealed interface OverviewLayout {
+    /** The bottom sheet of narrow windows. */
+    data object Sheet : OverviewLayout
+
+    /** The side panel of wide windows: a narrow strip of thumbnails, or a grid when [expanded]. */
+    data class Panel(val expanded: Boolean, val onToggleExpanded: () -> Unit) : OverviewLayout
+}
+
+/** One action on the selected pages. */
+internal class SelectionAction(@DrawableRes val icon: Int, val label: String, val onClick: () -> Unit)
+
+/** Splits [actions] into those shown as buttons in [slots] places and those behind a "more" button. */
+internal fun <T> splitForSlots(actions: List<T>, slots: Int): Pair<List<T>, List<T>> {
+    if (actions.size <= slots) return actions to emptyList()
+    val inline = (slots - 1).coerceAtLeast(0)
+    return actions.take(inline) to actions.drop(inline)
+}
+
+/** The range of grid items that are completely visible, or null before the first layout. */
+internal fun fullyVisibleItems(info: LazyGridLayoutInfo): IntRange? {
+    val end = info.viewportEndOffset - info.afterContentPadding
+    val start = info.viewportStartOffset + info.beforeContentPadding
+    val items = info.visibleItemsInfo.filter { it.offset.y >= start - 1 && it.offset.y + it.size.height <= end + 1 }
+    if (items.isEmpty()) return null
+    return items.first().index..items.last().index
+}
+
+/** Where the overview scrolls so the current item [index] can be seen; null = it already is (or there is none). */
+internal fun currentItemScrollTarget(index: Int, fullyVisible: IntRange?): Int? =
+    if (index < 0 || (fullyVisible != null && index in fullyVisible)) null else index
 
 @Composable
 internal fun importFailureMessage(reason: ImportFailure): String = stringResource(
@@ -183,9 +259,10 @@ internal fun PageOverviewSheet(
     onDismiss: () -> Unit,
     onJump: (Int) -> Unit,
     onExport: (List<String>) -> Unit,
+    onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
 ) {
     EditorSheet(onDismiss) {
-        PageOverviewContent(docId, pages, currentIndex, onJump, onExport)
+        PageOverviewContent(docId, pages, currentIndex, onJump, onExport, onTransferred = onTransferred)
     }
 }
 
@@ -201,11 +278,18 @@ internal fun PageOverviewContent(
     /** The table of contents to show; null = read it from the PDFs behind [pages]. */
     contents: List<TocEntry>? = null,
     initialContents: Boolean = false,
+    layout: OverviewLayout = OverviewLayout.Sheet,
+    /** Pages were moved or copied to another notebook; the message describes it. */
+    onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
+    /** The current view needs more width than the narrow panel (paper chooser, contents). */
+    onNeedsRoom: (Boolean) -> Unit = {},
 ) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
     val scope = rememberCoroutineScope()
     val haptics = rememberChromeHaptics()
+    val resources = LocalContext.current.resources
+    val panel = layout as? OverviewLayout.Panel
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -215,11 +299,16 @@ internal fun PageOverviewContent(
         val assets = pages.mapNotNull { it.pdfAsset }.distinct()
         value = if (assets.isEmpty()) emptyList() else tableOfContents(assets.associateWith { app.pdfSource.outline(docId, it) }, pages)
     }
+    val documentType by produceState<DocumentType?>(null, docId) { value = app.library.getDocument(docId)?.type }
     var selection by remember { mutableStateOf(initialSelection) }
     var bookmarksOnly by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var importProgress by remember { mutableStateOf<Float?>(null) }
     var importError by remember { mutableStateOf<ImportFailure?>(null) }
+    /** Pages waiting for a target notebook, and whether they are moved (else copied). */
+    var picking by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
+    var transferring by remember { mutableStateOf(false) }
+    var transferFailed by remember { mutableStateOf(false) }
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -230,6 +319,74 @@ internal fun PageOverviewContent(
             }
         }
     }
+    LaunchedEffect(mode) { onNeedsRoom(mode != OverviewMode.Grid) }
+    if (panel != null) {
+        // The panel stays open: back first leaves the inner views and the selection.
+        BackHandler(enabled = mode != OverviewMode.Grid || selection != null) {
+            if (mode != OverviewMode.Grid) mode = OverviewMode.Grid else selection = null
+        }
+    }
+
+    fun transfer(target: DocumentEntity) {
+        val (ids, move) = picking ?: return
+        picking = null
+        if (transferring) return
+        transferring = true
+        transferFailed = false
+        scope.launch {
+            try {
+                // In document order, whatever order they were selected in.
+                val ordered = pages.filter { it.id in ids }.map { it.id }
+                val transfer = actions.transfer(ordered, target.id, move)
+                selection = null
+                haptics.confirm()
+                val title = target.title.ifBlank { resources.getString(R.string.editor_untitled) }
+                val plural = if (move) R.plurals.editor_pages_moved else R.plurals.editor_pages_copied
+                onTransferred(transfer, resources.getQuantityString(plural, ordered.size, ordered.size, title))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                transferFailed = true
+            } finally {
+                transferring = false
+            }
+        }
+    }
+
+    val selected = selection.orEmpty()
+    val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
+    val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
+    val selectionActions = buildList {
+        add(SelectionAction(R.drawable.ms_content_copy, stringResource(R.string.action_duplicate)) {
+            scope.launch {
+                actions.duplicate(selected.toList())
+                selection = null
+            }
+        })
+        add(
+            SelectionAction(
+                if (allBookmarked) R.drawable.ms_bookmark_fill else R.drawable.ms_bookmark,
+                stringResource(if (allBookmarked) R.string.editor_menu_bookmark_remove else R.string.editor_menu_bookmark_add),
+            ) { scope.launch { actions.setBookmarked(selected.toList(), !allBookmarked) } },
+        )
+        add(SelectionAction(R.drawable.ms_delete, stringResource(R.string.action_delete)) { confirmDelete = true })
+        add(SelectionAction(R.drawable.ms_ios_share, stringResource(R.string.editor_menu_export)) { onExport(pages.filter { it.id in selected }.map { it.id }) })
+        add(SelectionAction(R.drawable.ms_description, stringResource(R.string.editor_pages_paper)) { mode = OverviewMode.ChangePaper(selected.toList()) })
+        if (canTransfer) {
+            add(SelectionAction(R.drawable.ms_drive_file_move, stringResource(R.string.editor_pages_move_to)) { picking = selected.toList() to true })
+            add(SelectionAction(R.drawable.ms_folder_copy, stringResource(R.string.editor_pages_copy_to)) { picking = selected.toList() to false })
+        }
+    }
+    val actionsEnabled = selected.isNotEmpty() && !transferring
+    val addBlank = {
+        scope.launch {
+            val page = actions.add(pages.size)
+            haptics.confirm()
+            onJump(page.position)
+        }
+        Unit
+    }
+
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     AnimatedContent(
         targetState = mode,
@@ -240,53 +397,74 @@ internal fun PageOverviewContent(
         when (current) {
             OverviewMode.Grid -> Box {
                 Column {
-                    // On narrow sheets "Contents" is an icon, so the title and the other chips keep their room.
-                    val narrowHeader = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 600.dp.roundToPx() }
-                    SheetHeader(stringResource(R.string.editor_pages)) {
-                        if (toc.isNotEmpty() && selection == null) {
-                            if (narrowHeader) {
-                                BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), { mode = OverviewMode.Contents })
+                    if (panel != null) {
+                        PanelHeader(
+                            title = if (selection != null) {
+                                pluralStringResource(R.plurals.editor_pages_selected, selected.size, selected.size)
                             } else {
-                                BnChip(
-                                    label = stringResource(R.string.editor_contents),
-                                    selected = false,
-                                    onClick = { mode = OverviewMode.Contents },
-                                    icon = R.drawable.ms_toc,
-                                )
-                            }
-                        }
-                        BnChip(
-                            label = stringResource(R.string.editor_pages_bookmarks),
-                            selected = bookmarksOnly,
-                            onClick = { bookmarksOnly = !bookmarksOnly },
-                            icon = R.drawable.ms_bookmark,
-                        )
-                        BnChip(
-                            label = stringResource(R.string.editor_pages_select),
-                            selected = selection != null,
-                            onClick = { selection = if (selection == null) emptySet() else null },
-                        )
-                        if (selection == null) AddPageButton(
-                            onAddBlank = {
-                                scope.launch {
-                                    val page = actions.add(pages.size)
-                                    haptics.confirm()
-                                    onJump(page.position)
-                                }
+                                stringResource(R.string.editor_pages)
                             },
+                            expanded = panel.expanded,
+                            onToggleExpanded = panel.onToggleExpanded,
+                        )
+                        PanelTools(
+                            selecting = selection != null,
+                            onToggleSelect = { selection = if (selection == null) emptySet() else null },
+                            bookmarksOnly = bookmarksOnly,
+                            onToggleBookmarks = { bookmarksOnly = !bookmarksOnly },
+                            onContents = if (toc.isNotEmpty()) ({ mode = OverviewMode.Contents }) else null,
+                            onAddBlank = addBlank,
                             onPickPaper = { mode = OverviewMode.NewPagePaper },
                             onImportPdf = { pickPdf.launch(arrayOf("application/pdf")) },
+                            selectionActions = selectionActions,
+                            actionsEnabled = actionsEnabled,
                         )
+                    } else {
+                        // On narrow sheets "Contents" is an icon, so the title and the other chips keep their room.
+                        val narrowHeader = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 600.dp.roundToPx() }
+                        SheetHeader(stringResource(R.string.editor_pages)) {
+                            if (toc.isNotEmpty() && selection == null) {
+                                if (narrowHeader) {
+                                    BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), { mode = OverviewMode.Contents })
+                                } else {
+                                    BnChip(
+                                        label = stringResource(R.string.editor_contents),
+                                        selected = false,
+                                        onClick = { mode = OverviewMode.Contents },
+                                        icon = R.drawable.ms_toc,
+                                    )
+                                }
+                            }
+                            BnChip(
+                                label = stringResource(R.string.editor_pages_bookmarks),
+                                selected = bookmarksOnly,
+                                onClick = { bookmarksOnly = !bookmarksOnly },
+                                icon = R.drawable.ms_bookmark,
+                            )
+                            BnChip(
+                                label = stringResource(R.string.editor_pages_select),
+                                selected = selection != null,
+                                onClick = { selection = if (selection == null) emptySet() else null },
+                            )
+                            if (selection == null) AddPageButton(
+                                onAddBlank = addBlank,
+                                onPickPaper = { mode = OverviewMode.NewPagePaper },
+                                onImportPdf = { pickPdf.launch(arrayOf("application/pdf")) },
+                            )
+                        }
                     }
+                    val messagePadding = Modifier.padding(horizontal = if (panel != null) 16.dp else 24.dp, vertical = 8.dp)
                     importProgress?.let { progress ->
-                        ProgressLine(stringResource(R.string.editor_pdf_importing), progress, Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                        ProgressLine(stringResource(R.string.editor_pdf_importing), progress, messagePadding)
                     }
-                    importError?.let { reason ->
+                    val error = importError?.let { importFailureMessage(it) }
+                        ?: if (transferFailed) stringResource(R.string.editor_pages_transfer_failed) else null
+                    error?.let {
                         Text(
-                            importFailureMessage(reason),
+                            it,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            modifier = messagePadding,
                         )
                     }
                     val shown = if (bookmarksOnly) pages.filter { it.bookmarked } else pages
@@ -306,40 +484,40 @@ internal fun PageOverviewContent(
                             selection = selection,
                             reorderEnabled = !bookmarksOnly && selection == null,
                             filtered = bookmarksOnly,
+                            columns = when {
+                                panel == null -> GridCells.Adaptive(136.dp)
+                                panel.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
+                                else -> GridCells.Fixed(1)
+                            },
+                            contentPadding = if (panel != null) {
+                                PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
+                            } else {
+                                PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp)
+                            },
+                            compact = panel != null,
                             onTap = { page ->
-                                val selected = selection
-                                if (selected == null) {
+                                val current = selection
+                                if (current == null) {
                                     onJump(page.position)
                                 } else {
                                     haptics.tick()
-                                    selection = if (page.id in selected) selected - page.id else selected + page.id
+                                    selection = if (page.id in current) current - page.id else current + page.id
                                 }
                             },
                             onMove = { from, to -> scope.launch { actions.move(from, to) } },
                         )
                     }
                 }
-                val selected = selection.orEmpty()
-                AnimatedVisibility(
-                    visible = selection != null,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-                    enter = fadeIn(effects) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.9f),
-                    exit = fadeOut(effects) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.9f),
-                ) {
-                    SelectionActionsPill(
-                        count = selected.size,
-                        allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked },
-                        onDuplicate = {
-                            scope.launch {
-                                actions.duplicate(selected.toList())
-                                selection = null
-                            }
-                        },
-                        onBookmark = { bookmark -> scope.launch { actions.setBookmarked(selected.toList(), bookmark) } },
-                        onPaper = { mode = OverviewMode.ChangePaper(selected.toList()) },
-                        onExport = { onExport(pages.filter { it.id in selected }.map { it.id }) },
-                        onDelete = { confirmDelete = true },
-                    )
+                if (panel == null) {
+                    AnimatedVisibility(
+                        visible = selection != null,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                        enter = fadeIn(effects) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.9f),
+                        exit = fadeOut(effects) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.9f),
+                    ) {
+                        val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 600.dp.roundToPx() }
+                        SelectionActionsPill(count = selected.size, actions = selectionActions, slots = if (wide) 7 else 5, enabled = actionsEnabled)
+                    }
                 }
             }
             OverviewMode.Contents -> ContentsPanel(
@@ -399,6 +577,147 @@ internal fun PageOverviewContent(
             },
             onDismiss = { confirmDelete = false },
         )
+    }
+    picking?.let { (ids, move) ->
+        NotebookPickerDialog(
+            count = ids.size,
+            move = move,
+            excludeDocId = docId,
+            onDismiss = { picking = null },
+            onPick = ::transfer,
+        )
+    }
+}
+
+/** Header of the side panel: the title (or the size of the selection) and the density switch. */
+@Composable
+private fun PanelHeader(title: String, expanded: Boolean, onToggleExpanded: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = BnTheme.type.headlineSerif,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        BnIconButton(
+            if (expanded) R.drawable.ms_view_agenda else R.drawable.ms_grid_view,
+            stringResource(if (expanded) R.string.editor_pages_panel_strip else R.string.editor_pages_panel_grid),
+            onToggleExpanded,
+        )
+    }
+}
+
+/**
+ * Tools of the side panel in one row of icon buttons: add, bookmark filter, select, contents.
+ * While selecting, the select button stays (it ends the selection) and the actions on the
+ * selection follow; those that do not fit wait behind "more".
+ */
+@Composable
+private fun PanelTools(
+    selecting: Boolean,
+    onToggleSelect: () -> Unit,
+    bookmarksOnly: Boolean,
+    onToggleBookmarks: () -> Unit,
+    onContents: (() -> Unit)?,
+    onAddBlank: () -> Unit,
+    onPickPaper: () -> Unit,
+    onImportPdf: () -> Unit,
+    selectionActions: List<SelectionAction>,
+    actionsEnabled: Boolean,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
+        val slots = (maxWidth / ChromeDefaults.ButtonSize).toInt().coerceAtLeast(2)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!selecting) AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
+            if (!selecting) {
+                BnIconButton(
+                    R.drawable.ms_bookmark,
+                    stringResource(R.string.editor_pages_bookmarks),
+                    onToggleBookmarks,
+                    selected = bookmarksOnly,
+                    selectedIcon = R.drawable.ms_bookmark_fill,
+                )
+            }
+            BnIconButton(
+                R.drawable.ms_checklist,
+                stringResource(R.string.editor_pages_select),
+                onToggleSelect,
+                selected = selecting,
+                selectedIcon = R.drawable.ms_checklist_fill,
+            )
+            if (selecting) {
+                SelectionActionButtons(selectionActions, slots - 1, actionsEnabled)
+            } else if (onContents != null) {
+                BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents)
+            }
+        }
+    }
+}
+
+/** "Add page" of the panel: one icon button whose menu offers a blank page, a chosen paper or PDF pages. */
+@Composable
+private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImportPdf: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_pages_add), { menuOpen = true })
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = BnTheme.floating,
+        ) {
+            MenuItem(R.drawable.ms_add, stringResource(R.string.editor_pages_blank)) {
+                menuOpen = false
+                onAddBlank()
+            }
+            MenuItem(R.drawable.ms_description, stringResource(R.string.editor_pages_add_paper)) {
+                menuOpen = false
+                onPickPaper()
+            }
+            MenuItem(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_pages_add_pdf)) {
+                menuOpen = false
+                onImportPdf()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        onClick = onClick,
+        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp)) },
+    )
+}
+
+/** [actions] as icon buttons in [slots] places; the rest are offered in the menu of a "more" button. */
+@Composable
+private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, enabled: Boolean) {
+    val (inline, rest) = splitForSlots(actions, slots)
+    inline.forEach { BnIconButton(it.icon, it.label, it.onClick, enabled = enabled) }
+    if (rest.isNotEmpty()) {
+        var open by remember { mutableStateOf(false) }
+        Box {
+            BnIconButton(R.drawable.ms_more_vert, stringResource(R.string.action_more), { open = true }, enabled = enabled)
+            DropdownMenu(
+                expanded = open && enabled,
+                onDismissRequest = { open = false },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = BnTheme.floating,
+            ) {
+                rest.forEach { action ->
+                    MenuItem(action.icon, action.label) {
+                        open = false
+                        action.onClick()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -524,16 +843,7 @@ private fun AddPageButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImp
 }
 
 @Composable
-private fun SelectionActionsPill(
-    count: Int,
-    allBookmarked: Boolean,
-    onDuplicate: () -> Unit,
-    onBookmark: (Boolean) -> Unit,
-    onPaper: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val enabled = count > 0
+private fun SelectionActionsPill(count: Int, actions: List<SelectionAction>, slots: Int, enabled: Boolean) {
     BnFloatingSurface {
         Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -541,16 +851,7 @@ private fun SelectionActionsPill(
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.padding(horizontal = 14.dp),
             )
-            BnIconButton(R.drawable.ms_content_copy, stringResource(R.string.action_duplicate), onDuplicate, enabled = enabled)
-            BnIconButton(
-                if (allBookmarked) R.drawable.ms_bookmark_fill else R.drawable.ms_bookmark,
-                stringResource(if (allBookmarked) R.string.editor_menu_bookmark_remove else R.string.editor_menu_bookmark_add),
-                { onBookmark(!allBookmarked) },
-                enabled = enabled,
-            )
-            BnIconButton(R.drawable.ms_description, stringResource(R.string.editor_pages_paper), onPaper, enabled = enabled)
-            BnIconButton(R.drawable.ms_ios_share, stringResource(R.string.editor_menu_export), onExport, enabled = enabled)
-            BnIconButton(R.drawable.ms_delete, stringResource(R.string.action_delete), onDelete, enabled = enabled)
+            SelectionActionButtons(actions, slots, enabled)
         }
     }
 }
@@ -633,6 +934,9 @@ private fun PageGrid(
     selection: Set<String>?,
     reorderEnabled: Boolean,
     filtered: Boolean,
+    columns: GridCells,
+    contentPadding: PaddingValues,
+    compact: Boolean,
     onTap: (PageEntity) -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
 ) {
@@ -650,11 +954,14 @@ private fun PageGrid(
     val currentOnMove by rememberUpdatedState(onMove)
     val enabled by rememberUpdatedState(reorderEnabled)
     LaunchedEffect(currentPageId) {
-        val index = pages.indexOfFirst { it.id == currentPageId }
-        if (index > 0) gridState.scrollToItem(index)
+        // Keep the current page in view as the document scrolls; jumps are instant, also in long notebooks.
+        val info = snapshotFlow { gridState.layoutInfo }.first { it.totalItemsCount > 0 }
+        if (reorder.draggingIndex != null) return@LaunchedEffect
+        val index = order.indexOfFirst { it.id == currentPageId }
+        currentItemScrollTarget(index, fullyVisibleItems(info))?.let { gridState.scrollToItem(it) }
     }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(136.dp),
+        columns = columns,
         state = gridState,
         modifier = Modifier
             .fillMaxWidth()
@@ -686,9 +993,9 @@ private fun PageGrid(
                     },
                 )
             },
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
         itemsIndexed(order, key = { _, page -> page.id }) { index, page ->
             val dragging = reorder.draggingIndex == index

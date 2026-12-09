@@ -108,7 +108,11 @@ import de.finnbusse.betternotes.feature.editor.chrome.OverflowActions
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
+import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
+import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
+import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
+import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
@@ -483,6 +487,13 @@ internal fun EditorScaffold(
         return true
     }
 
+    // Page overview panel: closed by back once nothing above it wants back (registered first, so it yields).
+    BackHandler(enabled = chrome.pagePanelOpen) { chrome.pagePanelOpen = false }
+    val undoLabel = stringResource(R.string.action_undo)
+    fun announceTransfer(transfer: PageTransfer, text: String) {
+        scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
+    }
+
     BackHandler(enabled = chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.focusMode || chrome.readMode) {
         shortcut(EditorShortcut.ESCAPE)
     }
@@ -520,18 +531,20 @@ internal fun EditorScaffold(
         val compact = maxWidth < 600.dp
         val windowWidth = maxWidth
         val anchor = dockState.effectiveAnchor
+        val pagePanelOpen = chrome.pagePanelOpen && !compact && !chrome.focusMode
+        val pagePanel = rememberPagePanelLayout(pagePanelOpen, windowWidth)
         val topChrome = ChromeDefaults.Margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
         canvas(
             Modifier.fillMaxSize(),
             PaddingValues(
                 start = insets.calculateStartPadding(layoutDirection) + if (anchor == ToolbarAnchor.START) 72.dp else 0.dp,
-                end = insets.calculateEndPadding(layoutDirection) + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
+                end = insets.calculateEndPadding(layoutDirection) + pagePanel.space + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
                 top = insets.calculateTopPadding() + topChrome,
                 bottom = insets.calculateBottomPadding() + if (anchor == ToolbarAnchor.BOTTOM) topChrome else ChromeDefaults.Margin,
             ),
         )
 
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.fillMaxSize().padding(end = pagePanel.space).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
             // Same rule as the audio bar itself: playback of another document's recording shows nothing.
@@ -572,7 +585,7 @@ internal fun EditorScaffold(
                         onUndo = controller::undo,
                         onRedo = controller::redo,
                         onAudio = { chrome.sheet = ChromeSheet.Recordings },
-                        onPages = { chrome.sheet = ChromeSheet.Pages },
+                        onPages = { if (compact) chrome.sheet = ChromeSheet.Pages else chrome.pagePanelOpen = !chrome.pagePanelOpen },
                         onOverflow = { chrome.toggle(ChromePopover.Overflow(it)) },
                         compact = compact,
                         overflowOpen = chrome.popover is ChromePopover.Overflow,
@@ -622,7 +635,13 @@ internal fun EditorScaffold(
                     pageCount = pages.size,
                     zoom = zoom,
                     infinite = infinite,
-                    onClick = { if (infinite) controller.zoomToFit() else chrome.sheet = ChromeSheet.Pages },
+                    onClick = {
+                        when {
+                            infinite -> controller.zoomToFit()
+                            compact -> chrome.sheet = ChromeSheet.Pages
+                            else -> chrome.pagePanelOpen = !chrome.pagePanelOpen
+                        }
+                    },
                     modifier = Modifier.graphicsLayer { alpha = secondaryAlpha },
                 )
             }
@@ -750,6 +769,19 @@ internal fun EditorScaffold(
             BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap))
         }
 
+        // Page overview as a side panel on wide windows; the chrome above keeps clear of it.
+        PageOverviewPanel(
+            layout = pagePanel,
+            open = pagePanelOpen,
+            docId = docId,
+            pages = pages,
+            currentIndex = pageIndex,
+            onClose = { chrome.pagePanelOpen = false },
+            onJump = { index -> controller.scrollToPage(index) },
+            onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
+            onTransferred = ::announceTransfer,
+        )
+
         // ------------------------------------------------------------- popover
         val open = chrome.popover
         val shown = rememberLastNonNull(open)
@@ -863,7 +895,7 @@ internal fun EditorScaffold(
                                 },
                                 onPages = {
                                     chrome.popover = null
-                                    chrome.sheet = ChromeSheet.Pages
+                                    if (compact) chrome.sheet = ChromeSheet.Pages else chrome.pagePanelOpen = true
                                 },
                                 onPaperThisPage = {
                                     chrome.popover = null
@@ -996,6 +1028,10 @@ internal fun EditorScaffold(
                 controller.scrollToPage(index)
             },
             onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
+            onTransferred = { transfer, text ->
+                chrome.sheet = null
+                announceTransfer(transfer, text)
+            },
         )
         is ChromeSheet.Paper -> PaperSheet(
             pages = pages,
