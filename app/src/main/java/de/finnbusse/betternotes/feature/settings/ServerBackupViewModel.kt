@@ -1,0 +1,193 @@
+package de.finnbusse.betternotes.feature.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.feature.settings.backup.BackupManifest
+import de.finnbusse.betternotes.feature.settings.backup.ConnectionResult
+import de.finnbusse.betternotes.feature.settings.backup.IServ
+import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
+import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
+import de.finnbusse.betternotes.feature.settings.backup.ServerConfig
+import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** "Test connection" / "Save" in the account form. */
+sealed interface ConnectionTestState {
+    data object Idle : ConnectionTestState
+    data object Testing : ConnectionTestState
+    data class Result(val problem: ServerProblem?) : ConnectionTestState
+}
+
+/** Restore from the server: list, confirmation, progress, outcome. */
+sealed interface ServerRestoreState {
+    data object Loading : ServerRestoreState
+    data class Failed(val problem: ServerProblem) : ServerRestoreState
+    data class Ready(val remote: RemoteBackup) : ServerRestoreState
+    data class Confirm(val remote: RemoteBackup) : ServerRestoreState
+    data class Restoring(val progress: Float, val cancellable: Boolean) : ServerRestoreState
+    data class Restored(val manifest: BackupManifest) : ServerRestoreState
+    data class RestoreFailed(val problem: ServerProblem, val remote: RemoteBackup) : ServerRestoreState
+
+    /** A notebook was chosen: current or previous version as a copy. */
+    data class PickVersion(val remote: RemoteBackup, val document: RemoteDocument) : ServerRestoreState
+    data class CopyRunning(val remote: RemoteBackup) : ServerRestoreState
+    data class CopyDone(val remote: RemoteBackup, val title: String) : ServerRestoreState
+    data class CopyFailed(val remote: RemoteBackup, val problem: ServerProblem) : ServerRestoreState
+}
+
+/** The server backup's sheet: settings, account form and restore. */
+class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
+    private val server = app.serverBackup
+    val status: StateFlow<ServerBackupStatus> = server.status
+
+    private val _test = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
+    val test: StateFlow<ConnectionTestState> = _test.asStateFlow()
+
+    private val _restore = MutableStateFlow<ServerRestoreState>(ServerRestoreState.Loading)
+    val restore: StateFlow<ServerRestoreState> = _restore.asStateFlow()
+    private var restoreJob: Job? = null
+
+    fun setEnabled(enabled: Boolean) = server.setEnabled(enabled)
+    fun setWifiOnly(wifiOnly: Boolean) = server.setWifiOnly(wifiOnly)
+    fun backUpNow() = server.backUpNow()
+    fun signOut() = server.signOut()
+
+    fun takeOver() {
+        viewModelScope.launch {
+            if (server.takeOver() == null) server.backUpNow()
+        }
+    }
+
+    fun resetTest() {
+        _test.value = ConnectionTestState.Idle
+    }
+
+    /**
+     * Tests the account and, with [save], stores it when the server answered (or is only
+     * unreachable right now). [onSaved] runs after storing.
+     */
+    fun testAccount(form: AccountForm, save: Boolean, onSaved: () -> Unit = {}) {
+        if (_test.value == ConnectionTestState.Testing) return
+        _test.value = ConnectionTestState.Testing
+        viewModelScope.launch {
+            val password = form.password.takeIf { it.isNotEmpty() }
+            val result: ConnectionResult = server.testConnection(
+                address = form.address,
+                user = form.user,
+                password = password,
+                folder = form.effectiveFolder,
+                iservDomain = form.domain.takeIf { form.iserv },
+            )
+            _test.value = ConnectionTestState.Result(result.problem)
+            if (save && (result.problem == null || result.problem.transient)) {
+                val address = if (form.iserv) result.address else form.address
+                server.saveAccount(address, form.user, form.effectiveFolder, password)
+                _test.value = ConnectionTestState.Idle
+                onSaved()
+            }
+        }
+    }
+
+    fun loadRemote() {
+        _restore.value = ServerRestoreState.Loading
+        viewModelScope.launch {
+            val result = server.loadRemote()
+            _restore.value = result.fold({ ServerRestoreState.Ready(it) }, { ServerRestoreState.Failed(server.problemOf(it)) })
+        }
+    }
+
+    fun confirmRestore(remote: RemoteBackup) {
+        _restore.value = ServerRestoreState.Confirm(remote)
+    }
+
+    fun backToList(remote: RemoteBackup) {
+        _restore.value = ServerRestoreState.Ready(remote)
+    }
+
+    fun restoreAll(remote: RemoteBackup) {
+        _restore.value = ServerRestoreState.Restoring(0f, cancellable = true)
+        restoreJob = viewModelScope.launch {
+            var cancellable = true
+            val problem = server.restoreAll(
+                remote,
+                onProgress = { _restore.value = ServerRestoreState.Restoring(it, cancellable) },
+                onSwapping = { cancellable = false },
+            )
+            _restore.value = if (problem == null) {
+                ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.documents.size))
+            } else {
+                ServerRestoreState.RestoreFailed(problem, remote)
+            }
+        }
+    }
+
+    /** Stops a restore that is still downloading; the library stays as it is. */
+    fun cancelRestore(remote: RemoteBackup?) {
+        val state = _restore.value
+        if (state is ServerRestoreState.Restoring && !state.cancellable) return
+        restoreJob?.cancel()
+        restoreJob = null
+        if (remote != null) _restore.value = ServerRestoreState.Ready(remote) else loadRemote()
+    }
+
+    fun pickVersion(remote: RemoteBackup, document: RemoteDocument) {
+        _restore.value = ServerRestoreState.PickVersion(remote, document)
+    }
+
+    fun restoreCopy(remote: RemoteBackup, document: RemoteDocument, previous: Boolean) {
+        _restore.value = ServerRestoreState.CopyRunning(remote)
+        viewModelScope.launch {
+            val result = server.restoreCopy(document, previous)
+            _restore.value = result.fold(
+                { ServerRestoreState.CopyDone(remote, document.title) },
+                { ServerRestoreState.CopyFailed(remote, server.problemOf(it)) },
+            )
+        }
+    }
+
+    companion object {
+        fun factory(app: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { ServerBackupViewModel(app) }
+        }
+    }
+}
+
+/** What the account form holds. */
+data class AccountForm(
+    val iserv: Boolean = true,
+    val domain: String = "",
+    val address: String = "",
+    val user: String = "",
+    val password: String = "",
+    val folder: String = ServerConfig.DEFAULT_FOLDER,
+) {
+    /** IServ keeps the user's own files in "Files". */
+    val effectiveFolder: String get() = if (iserv) "${IServ.FILES}/${ServerConfig.DEFAULT_FOLDER}" else folder
+
+    val complete: Boolean get() = user.isNotBlank() && (if (iserv) domain.isNotBlank() else address.isNotBlank())
+
+    companion object {
+        /** The form for a stored configuration (IServ when it lives in "Files/…"). */
+        fun of(config: ServerConfig): AccountForm {
+            if (!config.configured) return AccountForm()
+            val iserv = config.folder.startsWith(IServ.FILES + "/")
+            val host = config.address.removePrefix("https://").substringBefore('/')
+            return AccountForm(
+                iserv = iserv,
+                domain = if (iserv) host.removePrefix("webdav.") else "",
+                address = config.address,
+                user = config.user,
+                folder = config.folder,
+            )
+        }
+    }
+}

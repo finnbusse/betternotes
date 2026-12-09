@@ -27,6 +27,7 @@ import de.finnbusse.betternotes.feature.pdf.PdfImporter
 import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +88,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
 
     /** Automatic backups into a user-chosen folder (Settings › Data). */
     val autoBackup: AutoBackup by lazy { AutoBackup(this) }
+
+    /** Incremental backups to a WebDAV server (Settings › Data). */
+    val serverBackup: ServerBackup by lazy { ServerBackup(this) }
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }
