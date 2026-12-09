@@ -12,7 +12,8 @@ Rust ink engine.
   notebook) in a page panel beside the page; pull past the last page for a new one.
 - **Whiteboards** on an infinite canvas.
 - **Library** with nested folders (drag notebooks into them), tags, favourites, trash, multi-tab
-  editing and "open in new window" for split screen.
+  editing, two notebooks side by side inside the editor on tablets, and "open in new window" for
+  the system's split screen.
 - **Ink**: fountain pen, ballpoint and felt tip with pressure and tilt, highlighter that stays
   behind text, stroke and pixel eraser, lasso (move, scale, rotate, recolour, duplicate),
   shape recognition (hold to snap, or the shape tool), laser pointer, palm rejection.

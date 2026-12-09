@@ -249,6 +249,16 @@ Other additions in 1.2 (all additive, with defaults):
   create menu, first-run start screen, Settings › Data), `GoodNotesImport.of(app)` running in
   `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile`; drag into folders
   (`feature/library/LibraryDrag.kt`, `LibraryDragState`).
+- Split view (`feature/editor/SplitView.kt`): two documents side by side inside the editor on
+  windows of 840 dp and wider. `SplitViewState` (second document, divider fraction, active pane)
+  is hoisted in `AppNavHost` with `rememberSaveable`, so it survives tab switches, rotation and
+  process death, and ends when the library is shown. `EditorScreen` creates one controller per
+  pane and hands `EditorScaffold` the active one (the pane touched last) plus a `SplitHost`; the
+  chrome exists once and acts on the active pane. `EditorController.onTouchDown` (called by the
+  canvas before it handles a down event) switches the active pane without swallowing the touch.
+  The same document in both panes uses the shared pages of `SharedPages`; all live canvases share
+  one tile budget (`SharedPages.TILE_BUDGET`, `TileCache.budgetBytes`).
+  `EditorController.cutSelectionWithPicture` cuts exactly what was selected when asked.
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
   `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
