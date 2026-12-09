@@ -220,4 +220,36 @@
         <item quantity="other">%d selected</item>
     </plurals>
     <string name="editor_menu_finger_no_stylus">Fingers draw until you use a pen</string>
+    <string name="editor_pages_blank">Blank page</string>
+    <string name="editor_pages_panel_grid">Show as grid</string>
+    <string name="editor_pages_panel_strip">Show as strip</string>
+    <string name="editor_pages_move_to">Move to notebook…</string>
+    <string name="editor_pages_copy_to">Copy to notebook…</string>
+    <string name="editor_pages_picker_search">Search notebooks</string>
+    <string name="editor_pages_picker_recent">Recently opened</string>
+    <string name="editor_pages_picker_library">Library</string>
+    <string name="editor_pages_picker_empty_title">No other notebook yet</string>
+    <string name="editor_pages_picker_empty_message">Create one in the library, then you can move pages there.</string>
+    <string name="editor_pages_picker_no_match">No notebook matches</string>
+    <string name="editor_pages_transfer_failed">The pages could not be transferred. Nothing was changed.</string>
+    <plurals name="editor_pages_move_title">
+        <item quantity="one">Move %d page to</item>
+        <item quantity="other">Move %d pages to</item>
+    </plurals>
+    <plurals name="editor_pages_copy_title">
+        <item quantity="one">Copy %d page to</item>
+        <item quantity="other">Copy %d pages to</item>
+    </plurals>
+    <plurals name="editor_pages_moved">
+        <item quantity="one">%1$d page moved to “%2$s”</item>
+        <item quantity="other">%1$d pages moved to “%2$s”</item>
+    </plurals>
+    <plurals name="editor_pages_copied">
+        <item quantity="one">%1$d page copied to “%2$s”</item>
+        <item quantity="other">%1$d pages copied to “%2$s”</item>
+    </plurals>
+    <plurals name="editor_pages_picker_notebooks">
+        <item quantity="one">%d notebook</item>
+        <item quantity="other">%d notebooks</item>
+    </plurals>
 </resources>

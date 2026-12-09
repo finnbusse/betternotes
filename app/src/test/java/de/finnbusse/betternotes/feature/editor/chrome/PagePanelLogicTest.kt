@@ -1,0 +1,117 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.data.db.FolderEntity
+import de.finnbusse.betternotes.core.model.DocumentType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PagePanelLogicTest {
+    private fun doc(id: String, title: String, folder: String? = null, opened: Long? = null, type: DocumentType = DocumentType.NOTEBOOK, trashed: Boolean = false) =
+        DocumentEntity(
+            id = id,
+            folderId = folder,
+            type = type,
+            title = title,
+            coverColor = 0,
+            createdAt = 0,
+            modifiedAt = 0,
+            lastOpenedAt = opened,
+            trashedAt = if (trashed) 1L else null,
+        )
+
+    private fun folder(id: String, name: String, parent: String? = null) = FolderEntity(id, parent, name, 0, 0, 0)
+
+    private val folders = listOf(folder("school", "Schule"), folder("physics", "Physik", parent = "school"), folder("empty", "Leer"))
+    private val documents = listOf(
+        doc("current", "Analysis II", opened = 50),
+        doc("bio", "Biologie LK", opened = 40),
+        doc("board", "Ideen", opened = 60, type = DocumentType.WHITEBOARD),
+        doc("mech", "Mechanik", folder = "physics", opened = 30),
+        doc("optics", "Optik", folder = "physics"),
+        doc("latin", "Latein", folder = "school"),
+        doc("old", "Altes Heft", trashed = true, opened = 70),
+        doc("diary", "Tagebuch"),
+    )
+
+    @Test
+    fun rootShowsRecentsThenFoldersAndNotebooks() {
+        val entries = notebookPickerEntries(documents, folders, excludeDocId = "current", query = "", folderId = null)
+        assertEquals(
+            listOf(
+                PickerEntry.Section(recent = true),
+                PickerEntry.Notebook(documents[1], null, recent = true),
+                PickerEntry.Notebook(documents[3], "Physik", recent = true),
+                PickerEntry.Section(recent = false),
+                PickerEntry.Folder(folders[0], 3),
+                PickerEntry.Notebook(documents[1], null),
+                PickerEntry.Notebook(documents[7], null),
+            ),
+            entries,
+        )
+        // Keys must be unique for the lazy list, also when a notebook is both recent and in the root.
+        assertEquals(entries.size, entries.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun foldersOpenWithAWayUpAndHideEmptyOnes() {
+        val school = notebookPickerEntries(documents, folders, "current", "", "school")
+        assertEquals(listOf(PickerEntry.Up(folders[0]), PickerEntry.Folder(folders[1], 2), PickerEntry.Notebook(documents[5], null)), school)
+        val physics = notebookPickerEntries(documents, folders, "current", "", "physics")
+        assertEquals(listOf("Mechanik", "Optik"), physics.filterIsInstance<PickerEntry.Notebook>().map { it.document.title })
+    }
+
+    @Test
+    fun searchFindsNotebooksEverywhereButNeverWhiteboardsTrashOrTheSource() {
+        val hits = notebookPickerEntries(documents, folders, "current", " i ", null).filterIsInstance<PickerEntry.Notebook>().map { it.document.id }
+        assertEquals(listOf("bio", "mech", "optics", "latin"), hits.filter { it != "diary" })
+        assertFalse("board" in hits)
+        assertFalse("old" in hits)
+        assertFalse("current" in notebookPickerEntries(documents, folders, "current", "Analysis", null).map { it.key.substringAfter('-') })
+        assertTrue(notebookPickerEntries(documents, folders, "current", "Chemie", null).isEmpty())
+    }
+
+    @Test
+    fun withoutRecentsThereAreNoSections() {
+        val entries = notebookPickerEntries(documents.map { it.copy(lastOpenedAt = null) }, folders, "current", "", null)
+        assertTrue(entries.none { it is PickerEntry.Section })
+    }
+
+    @Test
+    fun selectionActionsBeyondTheSlotsGoBehindMore() {
+        val actions = listOf("duplicate", "bookmark", "delete", "export", "paper", "move", "copy")
+        assertEquals(actions to emptyList<String>(), splitForSlots(actions, 7))
+        assertEquals(actions.take(4) to actions.drop(4), splitForSlots(actions, 5))
+        assertEquals(actions.take(2) to actions.drop(2), splitForSlots(actions, 3))
+        assertEquals(emptyList<String>() to actions, splitForSlots(actions, 1))
+    }
+
+    @Test
+    fun currentPageScrollsIntoViewOnlyWhenHidden() {
+        assertNull(currentItemScrollTarget(12, 10..15))
+        assertEquals(40, currentItemScrollTarget(40, 10..15))
+        assertEquals(3, currentItemScrollTarget(3, 10..15))
+        assertEquals(499, currentItemScrollTarget(499, null))
+        assertNull(currentItemScrollTarget(-1, null))
+    }
+
+    @Test
+    fun panelWidthLeavesRoomForThePage() {
+        assertEquals(PagePanelDefaults.NarrowWidth, pagePanelWidth(expanded = false, windowWidth = 1280.dp))
+        assertEquals(PagePanelDefaults.ExpandedWidth, pagePanelWidth(expanded = true, windowWidth = 1280.dp))
+        assertEquals(288.dp, pagePanelWidth(expanded = true, windowWidth = 640.dp))
+        assertTrue(pagePanelWidth(expanded = true, windowWidth = 400.dp) >= PagePanelDefaults.NarrowWidth)
+    }
+
+    @Test
+    fun swipeTowardsTheEdgeCloses() {
+        assertTrue(swipeCloses(offsetPx = 100f, widthPx = 300f, velocity = 0f))
+        assertFalse(swipeCloses(offsetPx = 40f, widthPx = 300f, velocity = 0f))
+        assertTrue(swipeCloses(offsetPx = 20f, widthPx = 300f, velocity = 2000f))
+        assertFalse(swipeCloses(offsetPx = 0f, widthPx = 300f, velocity = 2000f))
+    }
+}
