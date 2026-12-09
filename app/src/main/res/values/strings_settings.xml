@@ -137,8 +137,14 @@
     <string name="settings_server_problem_permission">You are not allowed to write into this folder</string>
     <string name="settings_server_problem_quota">Your storage on the server is full</string>
     <string name="settings_server_problem_locked">The folder is locked on the server – it will be tried again</string>
-    <string name="settings_server_problem_other_device">Another device backs up into this folder. Nothing was overwritten.</string>
+    <string name="settings_server_problem_other_device">Another device backs up into this folder. Nothing was overwritten. If this device continues, the other device’s notebooks stay on the server.</string>
     <string name="settings_server_problem_empty">Your library is empty, so the backup on the server was left as it is</string>
+    <string name="settings_server_problem_many_missing">Many notebooks that are on the server are missing here, so nothing on the server was changed. If you deleted them, back up anyway: they stay restorable on the server for 30 days.</string>
+    <string name="settings_server_allow_missing">Back up anyway</string>
+    <plurals name="settings_server_held_back">
+        <item quantity="one">%d notebook could not be backed up yet. It will be tried again.</item>
+        <item quantity="other">%d notebooks could not be backed up yet. They will be tried again.</item>
+    </plurals>
     <string name="settings_server_problem_storage">The library could not be read, or this device\'s storage is full</string>
     <string name="settings_server_problem_no_backup">There is no backup in this folder yet</string>
     <string name="settings_server_problem_damaged">The backup on the server is incomplete or from a newer app version</string>

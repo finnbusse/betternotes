@@ -12,7 +12,7 @@ import java.io.File
  * - Damaged page files that were set aside (`<page>.bnp.damaged-<ms>`) stay on the device only;
  *   they cannot be read by any version.
  * - The previous generation of a page (`<page>.bnp.prev`) is archived only when the page file
- *   itself is not readable as a current page file (missing, damaged, truncated). Then it is the
+ *   itself does not pass the engine's full check (missing, damaged anywhere, truncated). Then it is the
  *   best copy there is, and a restore lets the engine take it over exactly as on this device.
  *   For a healthy page it would only double the archive.
  */
@@ -36,27 +36,27 @@ internal object BackupFiles {
     }
 
     /**
-     * True when the page file at [page] can be read by this version (header and size; the
-     * checksum of the body is checked when the page is opened).
+     * True when the page file at [page] can be read by this version, body checksum included: a
+     * bit flip inside the body keeps the file's length and header, and only the full check sees it.
      */
     fun isReadable(page: File): Boolean {
         if (!page.isFile) return false
         return try {
-            NativeEngine.pageFileCheck(page.path, false) == NativeEngine.FILE_VALID
+            check(page) == NativeEngine.FILE_VALID
         } catch (e: LinkageError) {
             true // no engine (cannot happen in the app): archive as before
         }
     }
 
     /**
-     * True when the page file at [page] exists but is damaged, truncated or cannot be read at
-     * all. Such a document is not uploaded over the good copy a server may still hold. (A file
-     * of a newer app version is real content and is not counted.)
+     * True when the page file at [page] exists but is damaged (anywhere, body included), truncated
+     * or cannot be read at all. Such a document is not uploaded over the good copy a server may
+     * still hold. (A file of a newer app version is real content and is not counted.)
      */
     fun isDamagedPage(page: File): Boolean {
         if (!page.isFile) return false
         return try {
-            when (NativeEngine.pageFileCheck(page.path, false)) {
+            when (check(page)) {
                 NativeEngine.FILE_DAMAGED, NativeEngine.FILE_UNREADABLE -> true
                 else -> false
             }
@@ -64,4 +64,11 @@ internal object BackupFiles {
             false
         }
     }
+
+    /**
+     * Not cached: flash damage changes neither length nor modification time, so a result from an
+     * earlier backup says nothing about the bytes now. Backups run in the background, off any
+     * drawing path, and read these files anyway.
+     */
+    private fun check(page: File): Int = NativeEngine.pageFileCheck(page.path, true)
 }

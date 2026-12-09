@@ -378,6 +378,8 @@ class BackupManager(
                     return@withContext RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
                 }
                 finishRestore()
+                // Notebooks on the server that the restored library lacks were not deleted here.
+                runCatching { app.serverBackup.onLibraryReplaced() }
                 onProgress(0.95f)
 
                 // 3. Preferences travel with the backup.

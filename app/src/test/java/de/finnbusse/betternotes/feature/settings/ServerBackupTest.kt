@@ -146,6 +146,8 @@ class ServerBackupTest {
         backup.restoreAll(remote, onProgress = {})
     }
 
+    private val DAY = 24L * 60 * 60 * 1000
+
     private fun puts(prefix: String) = server.log.count { it.startsWith("PUT $prefix") }
 
     // ----------------------------------------------------------------------------- tests
@@ -198,11 +200,40 @@ class ServerBackupTest {
         // A broken save left an empty file: the good copy on the server must stay.
         app.files.pageFile(ids[0], page.id).writeBytes(ByteArray(0))
         server.log.clear()
-        assertEquals(SyncOutcome.Done, sync())
+        // The sync is not reported as complete: that notebook's server copy is older.
+        assertEquals(SyncOutcome.Partial(1), sync())
         assertEquals(0, puts("$root/docs/"))
         val after = index().documents.first { it.id == ids[0] }
         assertEquals(before.archive, after.archive)
         assertEquals(before.fingerprint, after.fingerprint)
+        assertEquals(1, backup.status.value.heldBack)
+        // The next background sync is not skipped as "nothing changed".
+        assertTrue(backup.libraryChanged())
+    }
+
+    @Test
+    fun aBitFlipInThePageBodyKeepsTheGoodCopies() {
+        val ids = seed()
+        sync()
+        val before = index().documents.first { it.id == ids[0] }
+        val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
+        val file = app.files.pageFile(ids[0], page.id)
+        val previous = app.files.previousPageFile(ids[0], page.id)
+        file.copyTo(previous, overwrite = true)
+        // Flash damage inside the body: same length, same header, same modification time.
+        val bytes = file.readBytes()
+        val at = bytes.size * 3 / 4
+        bytes[at] = (bytes[at].toInt() xor 0x10).toByte()
+        val modified = file.lastModified()
+        file.writeBytes(bytes)
+        file.setLastModified(modified)
+        assertEquals(NativeEngine.FILE_DAMAGED, NativeEngine.pageFileCheck(file.path, true))
+
+        // Backups carry the intact previous generation, and the server copy is not replaced.
+        assertTrue(BackupFiles.belongs(previous))
+        assertTrue(BackupFiles.isDamagedPage(file))
+        assertEquals(SyncOutcome.Partial(1), sync())
+        assertEquals(before.archive, index().documents.first { it.id == ids[0] }.archive)
     }
 
     @Test
@@ -242,15 +273,63 @@ class ServerBackupTest {
     }
 
     @Test
-    fun permanentlyDeletedNotebooksLeaveTheServer() {
+    fun permanentlyDeletedNotebooksLeaveTheServerOnlyAfterTheRetentionTime() {
         val ids = seed()
         sync()
         val gone = index().documents.first { it.id == ids[2] }
         runBlocking { app.library.deleteDocumentsPermanently(listOf(ids[2])) }
         assertEquals(SyncOutcome.Done, sync())
+        // Marked as deleted, still restorable as a copy, left out of a full restore.
+        val marked = index().documents.first { it.id == ids[2] }
+        assertTrue(marked.deleted)
+        assertNotNull(marked.deletedAt)
+        assertEquals(2, index().liveDocuments.size)
+        assertTrue(server.files.containsKey("$root/docs/${gone.archive}"))
+
+        // The server's clock decides, not the device's.
+        server.clockOffset = 29L * DAY
+        assertEquals(SyncOutcome.Done, sync())
+        assertTrue(server.files.containsKey("$root/docs/${gone.archive}"))
+        server.clockOffset = 31L * DAY
+        assertEquals(SyncOutcome.Done, sync())
         assertTrue(index().documents.none { it.id == ids[2] })
         assertFalse(server.files.containsKey("$root/docs/${gone.archive}"))
         assertEquals(2, server.list("$root/docs").size)
+    }
+
+    @Test
+    fun aLibraryThatLostMostNotebooksAsksBeforeTouchingTheServer() {
+        seed()
+        sync()
+        val before = server.snapshot()
+        // The database was found damaged and the app started empty; the user writes one new note.
+        freshApp()
+        runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Neu") }
+        assertEquals(SyncOutcome.Failed(ServerProblem.MANY_MISSING), sync())
+        assertEquals(before.first.keys, server.files.keys)
+        assertEquals(ServerProblem.MANY_MISSING, backup.status.value.problem)
+
+        // Only when the user confirms are they marked deleted, and even then their archives stay.
+        backup.allowMissing()
+        assertEquals(SyncOutcome.Done, sync())
+        val index = index()
+        assertEquals(1, index.liveDocuments.size)
+        assertEquals(3, index.documents.count { it.deleted })
+        assertTrue(index.documents.all { server.files.containsKey("$root/docs/${it.archive}") })
+    }
+
+    @Test
+    fun restoringAnOlderBackupKeepsNewerNotebooksOnTheServer() {
+        val ids = seed()
+        val older = exportFile()
+        val newer = runBlocking { (1..2).map { app.library.createDocument(DocumentType.NOTEBOOK, "Später $it").id } }
+        assertEquals(SyncOutcome.Done, sync())
+        val result = runBlocking { BackupManager(app).restoreFrom(ByteArrayInputStream(older), older.size.toLong()) }
+        assertTrue(result is RestoreResult.Success)
+        assertEquals(SyncOutcome.Done, sync())
+        val index = index()
+        assertEquals((ids + newer).sorted(), index.liveDocuments.map { it.id }.sorted())
+        assertTrue(index.documents.all { server.files.containsKey("$root/docs/${it.archive}") })
     }
 
     @Test
@@ -270,6 +349,24 @@ class ServerBackupTest {
         assertNull(runBlocking { backup.takeOver() })
         assertEquals(SyncOutcome.Done, sync())
         assertEquals(4, index().documents.size)
+    }
+
+    @Test
+    fun takingOverKeepsTheOtherDevicesNotebooks() {
+        seed()
+        sync()
+        // The other device has a notebook this one never had.
+        val theirs = index().documents.first().copy(id = "their-notebook", title = "Vokabeln", archive = "their-notebook-abc.zip")
+        server.files["$root/docs/${theirs.archive}"] = server.files.getValue("$root/docs/" + index().documents.first().archive)
+        val foreign = index().copy(writeId = "other-write", deviceId = "other-device", documents = index().documents + theirs)
+        server.files["$root/index.json"] = Json.encodeToString(RemoteIndex.serializer(), foreign).toByteArray()
+        assertEquals(SyncOutcome.Failed(ServerProblem.OTHER_DEVICE), sync())
+        assertNull(runBlocking { backup.takeOver() })
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(SyncOutcome.Done, sync())
+        val kept = index().documents.first { it.id == theirs.id }
+        assertFalse(kept.deleted)
+        assertTrue(server.files.containsKey("$root/docs/${theirs.archive}"))
     }
 
     @Test

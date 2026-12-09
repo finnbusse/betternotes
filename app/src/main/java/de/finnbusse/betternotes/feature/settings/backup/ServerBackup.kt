@@ -42,6 +42,12 @@ sealed interface SyncOutcome {
     /** The server now holds the current library. */
     data object Done : SyncOutcome
 
+    /**
+     * The server holds the library except [heldBack] notebooks whose files could not be read or
+     * saved completely; their older server copy stays and they are tried again.
+     */
+    data class Partial(val heldBack: Int) : SyncOutcome
+
     /** Switched off, not set up, or another sync is running. */
     data object Skipped : SyncOutcome
 
@@ -67,6 +73,12 @@ data class RemoteBackup(val index: RemoteIndex)
  * written after all archives, and only then are archives nobody refers to any more deleted. A
  * sync cut short at any point therefore leaves the previous index with all its archives intact.
  * Each changed document keeps its previous archive as one extra generation.
+ *
+ * A notebook that disappears from this device is never removed from the server in the same sync:
+ * it stays in the index as deleted, with its archives, for [TOMBSTONE_RETENTION_MS] measured by
+ * the server's clock. Notebooks this device never had (another device's, before a take-over or
+ * restore) are carried over unchanged. When many notebooks disappear at once, nothing is changed
+ * until the user confirms ([ServerProblem.MANY_MISSING]).
  *
  * Never blocks the main thread and never throws; the outcome is in [status].
  */
@@ -122,9 +134,9 @@ class ServerBackup(
     }
 
     /**
-     * After [ServerProblem.OTHER_DEVICE]: this device takes over the folder; its next sync
-     * replaces what the other device wrote there (its archives are kept as the previous generation
-     * where a notebook exists on both).
+     * After [ServerProblem.OTHER_DEVICE]: this device takes over the folder. Its next sync merges:
+     * notebooks only the other device has stay on the server unchanged; where a notebook exists on
+     * both, this device's copy becomes current and the other one the previous generation.
      */
     suspend fun takeOver(): ServerProblem? = withContext(io) {
         val config = loadConfig()
@@ -137,6 +149,15 @@ class ServerBackup(
             ServerProblem.of(e.failure)
         }
     }
+
+    /** After [ServerProblem.MANY_MISSING]: the user confirms the missing notebooks are meant to go. */
+    fun allowMissing() = updateState { it.copy(allowMissing = true, lastProblem = null) }
+
+    /**
+     * The library was replaced by a restore: notebooks the server holds but the restored library
+     * lacks were not deleted by the user, so they are carried over instead of being marked deleted.
+     */
+    fun onLibraryReplaced() = updateState { it.copy(knownDocs = emptySet()) }
 
     /** The app went to the background: queue a sync when switched on and the library changed. */
     fun onAppBackground() {
@@ -218,19 +239,22 @@ class ServerBackup(
             val client = client(config) ?: return fail(ServerProblem.PASSWORD_NEEDED, now)
             _status.update { it.copy(running = true, progress = null) }
             val quick = withContext(io) { runCatching { app.autoBackup.fingerprint() }.getOrNull() }
-            val stats = withContext(io) { syncBlocking(client, config) }
+            val result = withContext(io) { syncBlocking(client, config) }
                 ?: return SyncOutcome.Busy
+            val stats = result.index
             updateState {
                 it.copy(
                     lastSuccessAt = now,
                     lastAttemptAt = now,
                     lastProblem = null,
-                    libraryFingerprint = quick,
-                    documents = stats.documents.size,
+                    // Held-back notebooks are still to do: the next background sync must not skip them.
+                    libraryFingerprint = if (result.heldBack == 0) quick else null,
+                    documents = stats.liveDocuments.size,
                     bytes = stats.size,
+                    heldBack = result.heldBack,
                 )
             }
-            return SyncOutcome.Done
+            return if (result.heldBack == 0) SyncOutcome.Done else SyncOutcome.Partial(result.heldBack)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: SyncProblem) {
@@ -256,8 +280,10 @@ class ServerBackup(
 
     private class Busy : Exception()
 
+    private class SyncResult(val index: RemoteIndex, val heldBack: Int)
+
     /** The sync itself; returns the index written, or null when a restore got in the way. */
-    private suspend fun syncBlocking(client: WebDavClient, config: ServerConfig): RemoteIndex? {
+    private suspend fun syncBlocking(client: WebDavClient, config: ServerConfig): SyncResult? {
         var state = loadState()
         if (state.target != config.target) {
             state = state.copy(target = config.target, uploaded = emptyMap(), indexWriteId = null)
@@ -279,7 +305,18 @@ class ServerBackup(
             return null
         }
         state = loadState()
-        if (plan.documents.isEmpty() && remote != null && remote.documents.isNotEmpty()) throw SyncProblem(ServerProblem.EMPTY_LIBRARY)
+        if (plan.documents.isEmpty() && remote != null && remote.liveDocuments.isNotEmpty()) throw SyncProblem(ServerProblem.EMPTY_LIBRARY)
+
+        // Notebooks this device had and no longer has. Many at once is more likely a damaged
+        // database or an old backup restored than the user's wish: ask before marking them.
+        val localIds = plan.documents.mapTo(HashSet()) { it.id }
+        val known = state.knownDocs
+            ?: if (remote != null && remote.deviceId == state.deviceId) remote.documents.mapTo(HashSet()) { it.id } else emptySet()
+        val live = remote?.liveDocuments.orEmpty()
+        val missing = live.count { it.id !in localIds && it.id in known }
+        if (!state.allowMissing && missing >= 2 && (missing * 2 > live.size || missing >= MANY_MISSING_ABSOLUTE)) {
+            throw SyncProblem(ServerProblem.MANY_MISSING)
+        }
 
         val remoteDocs = remote?.documents.orEmpty().associateBy { it.id }
         val existing = client.list(docsPath).orEmpty().associate { it.name to it.size }
@@ -287,7 +324,9 @@ class ServerBackup(
 
         // A document whose latest ink is not on disk yet, or with a page file that cannot be
         // read, keeps the copy the server already holds; it is uploaded once it is whole again.
-        val changed = plan.documents.filter { remoteDocs[it.id]?.fingerprint != it.fingerprint && !(it.id in remoteDocs && holdBack(it.id)) }
+        val outdated = plan.documents.filter { remoteDocs[it.id]?.fingerprint != it.fingerprint }
+        val held = outdated.filter { it.id in remoteDocs && holdBack(it.id) }.mapTo(HashSet()) { it.id }
+        val changed = outdated.filter { it.id !in held }
         val libraryChanged = remote?.library?.fingerprint != plan.libraryFingerprint
         val steps = (changed.size + (if (libraryChanged) 1 else 0)).coerceAtLeast(1)
         var step = 0
@@ -316,11 +355,12 @@ class ServerBackup(
         currentCoroutineContext().ensureActive()
         val latest = readIndex(client, root)
         if (latest?.writeId != remote?.writeId) throw SyncProblem(ServerProblem.OTHER_DEVICE)
-        val documents = plan.documents.map { doc ->
+        val serverNow = client.serverTime
+        val local = plan.documents.map { doc ->
             val before = remoteDocs[doc.id]
             val now = written[doc.id]
             if (now == null) {
-                before!!.copy(title = doc.title, type = doc.type, folderId = doc.folderId, trashed = doc.trashed, modifiedAt = doc.modifiedAt)
+                before!!.copy(title = doc.title, type = doc.type, folderId = doc.folderId, trashed = doc.trashed, modifiedAt = doc.modifiedAt, deleted = false, deletedAt = null)
             } else {
                 val previous = if (before != null && before.archive != now.archive) before else null
                 RemoteDocument(
@@ -339,6 +379,20 @@ class ServerBackup(
                 )
             }
         }
+        // What the server has and this device lacks: kept. Deleted here: marked, and only dropped
+        // once the server's clock says the retention time is over (never in the sync that marks it).
+        val elsewhere = remote?.documents.orEmpty().filter { it.id !in localIds }.mapNotNull { doc ->
+            when {
+                doc.deleted -> when {
+                    doc.deletedAt == null -> doc.copy(deletedAt = serverNow)
+                    serverNow != null && serverNow - doc.deletedAt >= TOMBSTONE_RETENTION_MS -> null
+                    else -> doc
+                }
+                doc.id in known -> doc.copy(deleted = true, deletedAt = serverNow)
+                else -> doc
+            }
+        }
+        val documents = local + elsewhere
         val libraryEntry = if (libraryChanged && remote != null && remote.library.archive.isNotEmpty() && remote.library.archive != library.archive) {
             library.copy(previous = remote.library.archive, previousSize = remote.library.size)
         } else if (libraryChanged) {
@@ -361,7 +415,7 @@ class ServerBackup(
         val indexFile = File(work, INDEX).apply { writeText(json.encodeToString(index)) }
         client.put(root + INDEX_PART, indexFile)
         client.move(root + INDEX_PART, root + INDEX, overwrite = true)
-        updateState { it.copy(indexWriteId = index.writeId) }
+        updateState { it.copy(indexWriteId = index.writeId, knownDocs = localIds, allowMissing = false) }
 
         // 3. Clean up: archives no index refers to any more, and leftovers of interrupted runs.
         val keepDocs = documents.flatMap { listOfNotNull(it.archive, it.previous) }.toSet()
@@ -373,7 +427,7 @@ class ServerBackup(
             }.forEach { client.delete(root + it.name) }
         }
         updateState { it.copy(uploaded = it.uploaded.filterKeys { name -> name in keepDocs || name in keepRoot }) }
-        return index
+        return SyncResult(index, held.size)
     }
 
     private fun isOurs(name: String) = name.endsWith(ZIP) || name.endsWith(ZIP + PART)
@@ -597,6 +651,8 @@ class ServerBackup(
                                 indexWriteId = index.writeId,
                                 uploaded = (index.documents.map { d -> d.archive to d.size } + (index.library.archive to index.library.size)).toMap(),
                                 libraryFingerprint = null,
+                                knownDocs = index.liveDocuments.mapTo(HashSet()) { d -> d.id },
+                                allowMissing = false,
                                 lastProblem = null,
                             )
                         }
@@ -662,7 +718,7 @@ class ServerBackup(
                             // Every table of this app version; tables no archive holds are written empty.
                             allTables += (parsed.tables + manager.userTables(app.db.openHelper.readableDatabase)).distinct()
                             out.putNextEntry(ZipEntry(BackupManager.MANIFEST))
-                            out.write(json.encodeToString(parsed.copy(documents = index.documents.size, createdAt = index.createdAt, tables = allTables)).toByteArray())
+                            out.write(json.encodeToString(parsed.copy(documents = index.liveDocuments.size, createdAt = index.createdAt, tables = allTables)).toByteArray())
                             out.closeEntry()
                         }
                         manifest == null -> throw SyncProblem(ServerProblem.DAMAGED)
@@ -682,7 +738,7 @@ class ServerBackup(
                 done += index.library.size
                 onProgress(done.toFloat() / total)
 
-                for (doc in index.documents) {
+                for (doc in index.liveDocuments) {
                     currentCoroutineContext().ensureActive()
                     val file = File(work, "doc$ZIP")
                     download(client, root + DOCS + doc.archive, file, doc.size)
@@ -987,6 +1043,7 @@ class ServerBackup(
         problem = state.lastProblem,
         documents = state.documents,
         bytes = state.bytes,
+        heldBack = state.heldBack,
     )
 
     /** Writes [text] to a temporary file and renames it: the old content survives a crash or a full disk. */
@@ -1057,6 +1114,12 @@ class ServerBackup(
         const val ZIP = ".zip"
         const val LIBRARY_PREFIX = "library-"
         const val PROBE = ".betternotes-check"
+
+        /** How long a notebook deleted on this device stays restorable on the server (server time). */
+        const val TOMBSTONE_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
+
+        /** This many notebooks missing at once always needs the user's confirmation. */
+        const val MANY_MISSING_ABSOLUTE = 10
 
         /** View state that changes by just opening a notebook; it travels with the next real change. */
         val VOLATILE_COLUMNS = setOf("lastOpenedAt", "viewState", "lastPageIndex")

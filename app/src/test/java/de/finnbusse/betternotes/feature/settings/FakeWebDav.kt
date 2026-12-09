@@ -42,6 +42,9 @@ class FakeWebDav(private val user: String = "anna", var password: String = "S3cr
     var forbidWrites = false
     var locked = false
 
+    /** Added to the server's clock (its Date header): lets tests move server time forward. */
+    var clockOffset = 0L
+
     /** Paths that answer PROPFIND with a plain web page (no WebDAV there). */
     val plainPages = HashSet<String>()
 
@@ -98,6 +101,10 @@ class FakeWebDav(private val user: String = "anna", var password: String = "S3cr
         val method = exchange.requestMethod
         val body = exchange.requestBody.readBytes()
         synchronized(this) { log += "$method $path"; requests++ }
+        exchange.responseHeaders.set(
+            "Date",
+            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.Instant.ofEpochMilli(System.currentTimeMillis() + clockOffset).atZone(java.time.ZoneOffset.UTC)),
+        )
         val auth = exchange.requestHeaders.getFirst("Authorization")
         val expected = "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray())
         if (auth != expected) return reply(exchange, 401)

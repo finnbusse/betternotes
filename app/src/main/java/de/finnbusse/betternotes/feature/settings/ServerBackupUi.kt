@@ -93,6 +93,7 @@ internal fun serverBackupStatus(status: ServerBackupStatus): String = when {
     status.passwordUnreadable -> stringResource(R.string.settings_server_problem_password)
     !status.config.enabled -> stringResource(R.string.settings_backup_off)
     status.problem != null -> stringResource(problemText(status.problem))
+    status.heldBack > 0 -> pluralStringResource(R.plurals.settings_server_held_back, status.heldBack, status.heldBack)
     status.lastSuccessAt != null -> stringResource(R.string.settings_server_last, dateTime(status.lastSuccessAt))
     else -> stringResource(R.string.settings_server_pending)
 }
@@ -110,6 +111,7 @@ internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.LOCKED -> R.string.settings_server_problem_locked
     ServerProblem.OTHER_DEVICE -> R.string.settings_server_problem_other_device
     ServerProblem.EMPTY_LIBRARY -> R.string.settings_server_problem_empty
+    ServerProblem.MANY_MISSING -> R.string.settings_server_problem_many_missing
     ServerProblem.LOCAL_STORAGE -> R.string.settings_server_problem_storage
     ServerProblem.NO_BACKUP -> R.string.settings_server_problem_no_backup
     ServerProblem.DAMAGED -> R.string.settings_server_problem_damaged
@@ -202,7 +204,7 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
                         vm.loadRemote()
                         page = ServerPage.RESTORE
                     },
-                    onTakeOver = vm::takeOver,
+                    onResolve = vm::resolve,
                 )
                 ServerPage.ACCOUNT -> ServerAccountForm(
                     form = form,
@@ -264,7 +266,7 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
 
     when (val current = restore) {
         is ServerRestoreState.Confirm -> if (page == ServerPage.RESTORE) {
-            val count = current.remote.index.documents.size
+            val count = current.remote.index.liveDocuments.size
             ConfirmDialog(
                 title = stringResource(R.string.settings_restore_confirm_title),
                 message = stringResource(
@@ -295,7 +297,8 @@ internal fun ServerOverview(
     onWifiOnly: (Boolean) -> Unit,
     onAccount: () -> Unit,
     onRestore: () -> Unit,
-    onTakeOver: () -> Unit,
+    /** The action that answers [ServerBackupStatus.problem] (take over the folder, confirm missing notebooks). */
+    onResolve: () -> Unit,
 ) {
     val haptics = rememberHaptics()
     val context = LocalContext.current
@@ -346,9 +349,14 @@ internal fun ServerOverview(
             onClick = onRestore,
         )
     }
-    if (status.problem == ServerProblem.OTHER_DEVICE && status.config.enabled) {
+    val resolve = when (status.problem) {
+        ServerProblem.OTHER_DEVICE -> R.string.settings_server_take_over
+        ServerProblem.MANY_MISSING -> R.string.settings_server_allow_missing
+        else -> null
+    }
+    if (resolve != null && status.config.enabled) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onTakeOver, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_server_take_over)) }
+        TextButton(onClick = onResolve, shapes = ButtonDefaults.shapes()) { Text(stringResource(resolve)) }
     }
 }
 
@@ -473,7 +481,7 @@ internal fun ServerRestoreContent(
         is ServerRestoreState.Restored -> Unit
         else -> if (remote != null) {
             val index = remote.index
-            val count = index.documents.size
+            val count = index.liveDocuments.size
             when (state) {
                 is ServerRestoreState.RestoreFailed -> Message(stringResource(R.string.settings_server_restore_failed, stringResource(problemText(state.problem))), error = true)
                 is ServerRestoreState.CopyDone -> Message(stringResource(R.string.settings_server_copy_done, stringResource(R.string.settings_server_copy_title, state.title)))

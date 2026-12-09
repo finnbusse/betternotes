@@ -22,6 +22,12 @@ enum class ServerProblem {
     /** The library here is empty while the server holds notebooks; the server copy is kept. */
     EMPTY_LIBRARY,
 
+    /**
+     * Many notebooks the server holds are suddenly missing here (a damaged database, an older
+     * backup restored): nothing was changed on the server until the user confirms.
+     */
+    MANY_MISSING,
+
     /** Local storage could not be read or written (full disk). */
     LOCAL_STORAGE,
 
@@ -108,6 +114,14 @@ data class RemoteDocument(
     val previous: String? = null,
     val previousSize: Long = 0,
     val previousModifiedAt: Long? = null,
+    /**
+     * The notebook was in this device's library and is gone from it (deleted, or lost). Its
+     * archives stay on the server for [ServerBackup.TOMBSTONE_RETENTION_MS] of server time, so it
+     * can still be restored as a copy; a full restore leaves it out.
+     */
+    val deleted: Boolean = false,
+    /** Server time (its Date header) when [deleted] was first seen; null while unknown. */
+    val deletedAt: Long? = null,
 )
 
 /**
@@ -130,8 +144,11 @@ data class RemoteIndex(
     val tags: List<RemoteTag> = emptyList(),
     val documents: List<RemoteDocument> = emptyList(),
 ) {
-    /** Bytes of the current generation. */
-    val size: Long get() = library.size + documents.sumOf { it.size }
+    /** The notebooks a full restore brings back (not those deleted on the device that wrote it). */
+    val liveDocuments: List<RemoteDocument> get() = documents.filter { !it.deleted }
+
+    /** Bytes of the current generation of what a full restore brings back. */
+    val size: Long get() = library.size + liveDocuments.sumOf { it.size }
 
     companion object {
         const val FORMAT = 1
@@ -159,6 +176,16 @@ data class SyncState(
     val fileHashes: Map<String, String> = emptyMap(),
     val documents: Int = 0,
     val bytes: Long = 0,
+    /**
+     * Ids of the notebooks this device had at its last sync. Only these become tombstones when
+     * they disappear here; notebooks the server got from elsewhere (another device before a
+     * take-over, a library replaced by a restore) are carried over unchanged. Null: unknown yet.
+     */
+    val knownDocs: Set<String>? = null,
+    /** The user confirmed that many missing notebooks are meant to go (see [ServerProblem.MANY_MISSING]). */
+    val allowMissing: Boolean = false,
+    /** Notebooks the last sync could not upload (unsaved ink, a damaged page); they are retried. */
+    val heldBack: Int = 0,
 )
 
 /** What the settings show about the server backup. */
@@ -173,6 +200,8 @@ data class ServerBackupStatus(
     val progress: Float? = null,
     val documents: Int = 0,
     val bytes: Long = 0,
+    /** Notebooks whose server copy is older than the notebook (see [SyncState.heldBack]). */
+    val heldBack: Int = 0,
 )
 
 /** Result of "Test connection". [address] is the address that answered (IServ: the working form). */

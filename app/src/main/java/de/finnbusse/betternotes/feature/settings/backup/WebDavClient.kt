@@ -189,6 +189,11 @@ class WebDavClient(
         execute("DELETE", url(path, collection), null, emptyMap(), accept = { it in 200..299 || it == 404 }) { }
     }
 
+    /** The server's clock (the Date header of its last answer), or null when it sent none. */
+    @Volatile
+    var serverTime: Long? = null
+        private set
+
     private inline fun <T> execute(
         method: String,
         url: HttpUrl,
@@ -215,6 +220,7 @@ class WebDavClient(
             }
             response.use {
                 val code = response.code
+                response.header("Date")?.let(::parseHttpDate)?.let { serverTime = it }
                 if (code in REDIRECTS) {
                     val location = response.header("Location")?.let { target.resolve(it) }
                     if (location == null || location.host != base.host || location.scheme != "https" || location.port != base.port) {

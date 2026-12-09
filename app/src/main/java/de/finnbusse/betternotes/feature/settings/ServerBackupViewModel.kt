@@ -61,9 +61,17 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
     fun backUpNow() = server.backUpNow()
     fun signOut() = server.signOut()
 
-    fun takeOver() {
-        viewModelScope.launch {
-            if (server.takeOver() == null) server.backUpNow()
+    /** Answers the problem the server backup reports: take over the folder, or confirm missing notebooks. */
+    fun resolve() {
+        when (server.status.value.problem) {
+            ServerProblem.OTHER_DEVICE -> viewModelScope.launch {
+                if (server.takeOver() == null) server.backUpNow()
+            }
+            ServerProblem.MANY_MISSING -> {
+                server.allowMissing()
+                server.backUpNow()
+            }
+            else -> Unit
         }
     }
 
@@ -123,7 +131,7 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
                 onSwapping = { cancellable = false },
             )
             _restore.value = if (problem == null) {
-                ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.documents.size))
+                ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.liveDocuments.size))
             } else {
                 ServerRestoreState.RestoreFailed(problem, remote)
             }
