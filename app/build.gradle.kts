@@ -217,6 +217,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.material.kolor)
     implementation(libs.mlkit.digital.ink)
+    implementation(libs.mlkit.document.scanner)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

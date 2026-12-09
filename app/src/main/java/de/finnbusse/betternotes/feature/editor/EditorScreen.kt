@@ -812,10 +812,6 @@ internal fun EditorScaffold(
                                     chrome.popover = null
                                     controller.insertText(stickyNotePayload())
                                 },
-                                onEmoji = {
-                                    chrome.popover = null
-                                    chrome.sheet = ChromeSheet.Emoji
-                                },
                                 onPdf = {
                                     chrome.popover = null
                                     launchers.pickPdf()
@@ -823,6 +819,12 @@ internal fun EditorScaffold(
                                 onNewPage = {
                                     chrome.popover = null
                                     newPage()
+                                },
+                                onScan = launchers.scan?.let { scan ->
+                                    {
+                                        chrome.popover = null
+                                        scan()
+                                    }
                                 },
                             ),
                             paged = !infinite,
@@ -1027,6 +1029,10 @@ internal fun EditorScaffold(
             onInsert = { asset ->
                 chrome.sheet = null
                 controller.insertSticker(asset)
+            },
+            onEmoji = { emoji ->
+                chrome.sheet = null
+                controller.insertText(emojiPayload(emoji))
             },
         )
         ChromeSheet.Emoji -> EmojiSheet(
