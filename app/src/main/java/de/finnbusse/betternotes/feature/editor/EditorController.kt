@@ -234,6 +234,20 @@ open class EditorController {
         deleteSelection()
     }
 
+    /**
+     * Cuts what is selected right now and returns a picture of it (longest side ≤ [maxSizePx])
+     * for other apps, or null when none could be made. The content goes to the clipboard at once;
+     * while the picture is being rendered the selection may change, but exactly the elements
+     * that were selected at the call are removed.
+     */
+    open suspend fun cutSelectionWithPicture(maxSizePx: Int): Bitmap? {
+        if (selection.value == null) return null
+        copySelection()
+        val picture = selectionBitmap(maxSizePx)
+        deleteSelection()
+        return picture
+    }
+
     /** Pastes the clipboard at [position] (px, canvas relative) or at the viewport centre. */
     open fun paste(position: Offset? = null) = Unit
     open fun recolorSelection(argb: Int) = Unit
@@ -318,6 +332,13 @@ open class EditorController {
 
     protected val mutableEvents = MutableSharedFlow<EditorEvent>(extraBufferCapacity = 16)
     open val events: SharedFlow<EditorEvent> get() = mutableEvents
+
+    /**
+     * Called by the canvas when a touch or the pen goes down on it, before the event is handled
+     * (no allocation; main thread). The split view uses it to make the pane touched last the
+     * active one without swallowing the touch.
+     */
+    var onTouchDown: (() -> Unit)? = null
 
     /** Writes pending changes to disk (called when the editor stops). */
     open suspend fun flush() = Unit

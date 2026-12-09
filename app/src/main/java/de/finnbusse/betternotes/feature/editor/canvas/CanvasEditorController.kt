@@ -90,7 +90,7 @@ class CanvasEditorController internal constructor(
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val viewport = Viewport(density)
     internal val animator = ViewportAnimator(viewport)
-    internal val tiles = TileCache(this, tileBudget())
+    internal val tiles = TileCache(this, SharedPages.TILE_BUDGET)
     internal val images = ImageCache(context, app.files, imageBudget())
     /** Shared with other controllers of the same document (see [SharedPages]). */
     internal val history: History = SharedPages.attach(this)
@@ -904,6 +904,28 @@ class CanvasEditorController internal constructor(
         deleteSelection()
     }
 
+    override suspend fun cutSelectionWithPicture(maxSizePx: Int): Bitmap? {
+        val ps = selectionState.slot ?: return null
+        val ep = ps.engine ?: return null
+        // What the user asked to cut: on the clipboard now, its ids kept for the removal.
+        val ids = engineCall { NativeEngine.selectionIds(ep.handle) } ?: return null
+        if (ids.isEmpty()) return null
+        copySelection()
+        val picture = runCatching { selectionBitmap(maxSizePx) }.getOrNull()
+        if (disposed || ps.engine !== ep) return picture
+        val current = if (selectionState.slot === ps) engineCall { NativeEngine.selectionIds(ep.handle) } else null
+        if (current == null || !current.sortedArray().contentEquals(ids.sortedArray())) {
+            // The selection changed while the picture was made: select the cut elements again.
+            selectionState.clear()
+            val n = engineCall { NativeEngine.selectIds(ep.handle, ids, dirty) } ?: 0
+            if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
+            if (n == 0) return picture
+            selectionState.refresh(ps)
+        }
+        deleteSelection()
+        return picture
+    }
+
     override fun paste(position: Offset?) {
         val vp = viewport
         val sx = position?.x ?: vp.focusX
@@ -1232,7 +1254,6 @@ class CanvasEditorController internal constructor(
         scope.cancel()
     }
 
-    private fun tileBudget(): Long = (Runtime.getRuntime().maxMemory() / 4).coerceIn(48L shl 20, 192L shl 20)
     private fun imageBudget(): Int = (Runtime.getRuntime().maxMemory() / 10).coerceIn(16L shl 20, 96L shl 20).toInt()
 
     internal companion object {

@@ -278,6 +278,8 @@ internal class OverflowActions(
     val onFocusMode: () -> Unit,
     val onNewWindow: () -> Unit,
     val onRemovePageText: () -> Unit = {},
+    /** Opens the choice of a second notebook beside this one, or closes the split; null = not offered (narrow windows). */
+    val onSplit: (() -> Unit)? = null,
 )
 
 @Composable
@@ -292,6 +294,7 @@ internal fun OverflowMenu(
     fingerDrawingLocked: Boolean = false,
     readMode: Boolean = false,
     pageText: Boolean = false,
+    splitOpen: Boolean = false,
 ) {
     PopoverMenu {
         BnListGroup {
@@ -344,6 +347,13 @@ internal fun OverflowMenu(
             )
             MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
             MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)
+            actions.onSplit?.let { onSplit ->
+                MenuRow(
+                    stringResource(if (splitOpen) R.string.editor_split_close else R.string.editor_split_choose),
+                    icon = if (splitOpen) R.drawable.ms_crop_landscape else R.drawable.ms_splitscreen_right,
+                    onClick = onSplit,
+                )
+            }
         }
     }
 }

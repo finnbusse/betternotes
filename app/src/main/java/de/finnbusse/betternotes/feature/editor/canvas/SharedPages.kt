@@ -27,9 +27,19 @@ internal object SharedPages {
     private val controllers = ArrayList<CanvasEditorController>()
     private val histories = HashMap<String, SharedHistory>()
 
+    /** Bytes of tiles all canvases on screen keep together; each live controller gets its share. */
+    val TILE_BUDGET: Long = (Runtime.getRuntime().maxMemory() / 4).coerceIn(48L shl 20, 192L shl 20)
+
+    private fun shareTileBudget() {
+        if (controllers.isEmpty()) return
+        val share = TILE_BUDGET / controllers.size
+        for (c in controllers) c.tiles.budgetBytes = share
+    }
+
     /** Registers [c] and returns the history of its document. */
     fun attach(c: CanvasEditorController): History {
         controllers += c
+        shareTileBudget()
         val shared = histories.getOrPut(c.docId) { SharedHistory(History()) }
         shared.users++
         return shared.history
@@ -38,6 +48,7 @@ internal object SharedPages {
     /** Unregisters [c] after it released its pages; drops history entries of pages no one holds any more. */
     fun detach(c: CanvasEditorController) {
         controllers.remove(c)
+        shareTileBudget()
         val shared = histories[c.docId] ?: return
         if (--shared.users <= 0) {
             histories.remove(c.docId)

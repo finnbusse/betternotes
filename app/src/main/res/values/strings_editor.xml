@@ -251,4 +251,11 @@
         <item quantity="one">%d notebook</item>
         <item quantity="other">%d notebooks</item>
     </plurals>
+
+    <!-- Split view: two notebooks side by side -->
+    <string name="editor_pages_picker_tabs">Open tabs</string>
+    <string name="editor_split_open">Open side by side</string>
+    <string name="editor_split_choose">Side by side…</string>
+    <string name="editor_split_close">Close split</string>
+    <string name="editor_split_divider">Divider between the notebooks</string>
 </resources>

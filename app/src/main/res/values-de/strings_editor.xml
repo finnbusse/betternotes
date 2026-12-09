@@ -251,4 +251,11 @@
         <item quantity="one">%d Heft</item>
         <item quantity="other">%d Hefte</item>
     </plurals>
+
+    <!-- Split view: two notebooks side by side -->
+    <string name="editor_pages_picker_tabs">Offene Tabs</string>
+    <string name="editor_split_open">Nebeneinander öffnen</string>
+    <string name="editor_split_choose">Nebeneinander …</string>
+    <string name="editor_split_close">Teilung beenden</string>
+    <string name="editor_split_divider">Trennlinie zwischen den Notizbüchern</string>
 </resources>

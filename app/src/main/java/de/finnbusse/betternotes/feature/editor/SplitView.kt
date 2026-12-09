@@ -1,0 +1,204 @@
+package de.finnbusse.betternotes.feature.editor
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.R
+import kotlin.math.abs
+
+/**
+ * Two documents side by side inside the editor (tablets): which document the second pane shows,
+ * where the divider is and which pane was touched last. The first pane always shows the
+ * editor's own document. Saved with the instance state (rotation, process death).
+ */
+@Stable
+class SplitViewState(secondDocId: String? = null, fraction: Float = 0.5f, secondActive: Boolean = false) {
+    /** Document of the second (end) pane; null = no split. */
+    var secondDocId by mutableStateOf(secondDocId)
+        private set
+
+    /** Share of the width the first pane takes (one of [SplitDefaults.SNAPS]). */
+    var fraction by mutableFloatStateOf(fraction)
+        private set
+
+    /** True when the second pane is the active one (top bar, toolbar and sheets act on it). */
+    var secondActive by mutableStateOf(secondActive)
+        internal set
+
+    val isOpen: Boolean get() = secondDocId != null
+
+    /** Shows [docId] in the second pane and makes it the active one. */
+    fun open(docId: String) {
+        secondDocId = docId
+        secondActive = true
+    }
+
+    /** Back to one pane (the divider returns to the middle for next time). */
+    fun close() {
+        secondDocId = null
+        secondActive = false
+        fraction = 0.5f
+    }
+
+    internal fun settleAt(snap: Float) {
+        fraction = snap
+    }
+
+    companion object {
+        val Saver: Saver<SplitViewState, Any> = listSaver(
+            save = { listOf(it.secondDocId.orEmpty(), it.fraction, it.secondActive) },
+            restore = { SplitViewState((it[0] as String).ifEmpty { null }, it[1] as Float, it[2] as Boolean) },
+        )
+    }
+}
+
+internal object SplitDefaults {
+    /** Narrowest window that offers the split (the expanded width class). */
+    val MinWindowWidth = 840.dp
+
+    /** Where the divider rests: a third, half, two thirds of the width. */
+    val SNAPS = floatArrayOf(1f / 3f, 0.5f, 2f / 3f)
+
+    /** Released this close to an edge (share of the width), the divider closes the split. */
+    const val CLOSE_EDGE = 0.15f
+
+    /** Gap between the panes; the handle sits in it. */
+    val Gap = 12.dp
+
+    /** Width of the area that grabs the divider. */
+    val Grab = 32.dp
+}
+
+/** What happens when the divider is let go. */
+internal sealed interface SplitSettle {
+    /** The divider rests at [fraction]. */
+    data class Snap(val fraction: Float) : SplitSettle
+
+    /** Dragged to the end edge: the first pane stays alone. */
+    data object KeepFirst : SplitSettle
+
+    /** Dragged to the start edge: the second pane's document stays alone. */
+    data object KeepSecond : SplitSettle
+}
+
+/** Where a divider released at [fraction] (share of the width, start = 0) settles. */
+internal fun splitSettle(fraction: Float): SplitSettle = when {
+    fraction < SplitDefaults.CLOSE_EDGE -> SplitSettle.KeepSecond
+    fraction > 1f - SplitDefaults.CLOSE_EDGE -> SplitSettle.KeepFirst
+    else -> SplitSettle.Snap(SplitDefaults.SNAPS.minBy { abs(it - fraction) })
+}
+
+/** Width of the first pane and start of the second in a window [width] wide with the divider at [fraction]. */
+internal fun splitGeometry(width: Dp, fraction: Float): Pair<Dp, Dp> {
+    val center = width * fraction
+    return (center - SplitDefaults.Gap / 2) to (center + SplitDefaults.Gap / 2)
+}
+
+/**
+ * The two canvases of the split view with the divider between them. [padding] is the editor's
+ * content padding for the whole window: the first pane takes its start, the second its end.
+ * While the divider is dragged only its handle moves; the panes take the new widths once it is
+ * let go ([onSettle]), so the canvases are not re-laid out on every frame.
+ */
+@Composable
+internal fun SplitPanes(
+    state: SplitViewState,
+    padding: PaddingValues,
+    onSettle: (SplitSettle) -> Unit,
+    first: @Composable (Modifier, PaddingValues) -> Unit,
+    second: @Composable (Modifier, PaddingValues) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val width = maxWidth
+        val direction = LocalLayoutDirection.current
+        val density = LocalDensity.current
+        val (firstWidth, secondStart) = splitGeometry(width, state.fraction)
+        val top = padding.calculateTopPadding()
+        val bottom = padding.calculateBottomPadding()
+        first(
+            Modifier.width(firstWidth).fillMaxHeight().clipToBounds(),
+            PaddingValues(start = padding.calculateStartPadding(direction), top = top, bottom = bottom),
+        )
+        second(
+            Modifier.offset(x = secondStart).width(width - secondStart).fillMaxHeight().clipToBounds(),
+            PaddingValues(end = padding.calculateEndPadding(direction), top = top, bottom = bottom),
+        )
+
+        // The divider: a small handle in the gap, dragged to resize or to an edge to close.
+        var drag by remember { mutableStateOf<Float?>(null) }
+        val shown = drag ?: state.fraction
+        val widthPx = with(density) { width.toPx() }
+        val dragState = rememberDraggableState { delta ->
+            val dx = if (direction == LayoutDirection.Rtl) -delta else delta
+            drag = ((drag ?: state.fraction) + dx / widthPx).coerceIn(0f, 1f)
+        }
+        val handleHeight by animateDpAsState(if (drag != null) 56.dp else 40.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "splitHandle")
+        val handleAlpha by animateFloatAsState(if (drag != null) 1f else 0.7f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "splitHandleAlpha")
+        val description = stringResource(R.string.editor_split_divider)
+        Box(
+            Modifier
+                .offset(x = width * shown - SplitDefaults.Grab / 2)
+                .width(SplitDefaults.Grab)
+                .fillMaxHeight()
+                .testTag(SPLIT_DIVIDER_TAG)
+                .semantics { contentDescription = description }
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStarted = { drag = state.fraction },
+                    onDragStopped = {
+                        val released = drag ?: state.fraction
+                        drag = null
+                        onSettle(splitSettle(released))
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(width = 4.dp, height = handleHeight)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f * handleAlpha)),
+            )
+        }
+    }
+}
+
+internal const val SPLIT_DIVIDER_TAG = "split-divider"

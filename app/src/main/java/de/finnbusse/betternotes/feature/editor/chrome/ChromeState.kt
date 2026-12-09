@@ -46,6 +46,9 @@ internal sealed interface ChromeSheet {
     data class Export(val pageIds: List<String>? = null) : ChromeSheet
     data object Recordings : ChromeSheet
     data object Documents : ChromeSheet
+
+    /** Choose the notebook for the second pane of the split view. */
+    data object SideBySide : ChromeSheet
 }
 
 /**

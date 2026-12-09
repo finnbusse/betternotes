@@ -40,7 +40,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +69,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -109,6 +113,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.NoticePill
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowActions
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
+import de.finnbusse.betternotes.feature.editor.chrome.NotebookPickerDialog
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
@@ -149,6 +154,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -173,10 +179,103 @@ fun EditorScreen(
     onSwitchDocument: (docId: String) -> Unit,
     onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
+    split: SplitViewState = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() },
 ) {
-    val controller = rememberEditorController(docId, initialPageId)
-    EditorScaffold(docId, controller, onBack, onSwitchDocument, onOpenInNewWindow, modifier)
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // Two documents side by side only on wide windows; on narrower ones the split waits.
+        val wide = maxWidth >= SplitDefaults.MinWindowWidth
+        val primary = rememberEditorController(docId, initialPageId)
+        val secondId = split.secondDocId.takeIf { wide }
+        val second = if (secondId != null) key(secondId) { rememberEditorController(secondId) } else null
+        val secondActive = second != null && split.secondActive
+
+        fun activate(toSecond: Boolean) {
+            if (split.secondActive == toSecond) return
+            val leaving = (if (toSecond) primary else second) ?: return
+            // Only the active pane has a selection or a text box being edited.
+            if (leaving.textEdit.value != null) leaving.finishTextEditing()
+            if (leaving.cropping.value) leaving.finishCrop(false)
+            if (leaving.selection.value != null) leaving.clearSelection()
+            split.secondActive = toSecond
+        }
+        // A touch or the pen in the other pane makes it the active one; the canvas handles the
+        // same event right away, so nothing is lost.
+        DisposableEffect(primary, second) {
+            primary.onTouchDown = { activate(false) }
+            second?.onTouchDown = { activate(true) }
+            onDispose {
+                primary.onTouchDown = null
+                second?.onTouchDown = null
+            }
+        }
+
+        val panes = remember(primary, second, docId, secondId) {
+            if (second != null && secondId != null) listOf(SplitPane(docId, primary), SplitPane(secondId, second)) else null
+        }
+        val host = if (!wide) {
+            null
+        } else {
+            SplitHost(
+                state = split,
+                panes = panes,
+                onOpen = { id -> split.open(id) },
+                onClose = { split.close() },
+                onActivate = ::activate,
+            )
+        }
+        val switch: (String) -> Unit = { id -> if (wide && split.isOpen && split.secondActive) split.open(id) else onSwitchDocument(id) }
+        EditorScaffold(
+            docId = if (secondActive) secondId!! else docId,
+            controller = if (secondActive) second!! else primary,
+            onBack = {
+                split.close()
+                onBack()
+            },
+            onSwitchDocument = switch,
+            onOpenInNewWindow = onOpenInNewWindow,
+            split = host,
+            canvas = { canvasModifier, padding ->
+                if (second == null) {
+                    EditorCanvas(primary, canvasModifier, padding)
+                } else {
+                    SplitPanes(
+                        state = split,
+                        padding = padding,
+                        onSettle = { settle ->
+                            when (settle) {
+                                is SplitSettle.Snap -> split.settleAt(settle.fraction)
+                                SplitSettle.KeepFirst -> split.close()
+                                SplitSettle.KeepSecond -> {
+                                    val stays = secondId
+                                    split.close()
+                                    if (stays != null && stays != docId) onSwitchDocument(stays)
+                                }
+                            }
+                        },
+                        first = { m, p -> EditorCanvas(primary, m, p) },
+                        second = { m, p -> EditorCanvas(second, m, p) },
+                        modifier = canvasModifier,
+                    )
+                }
+            },
+        )
+    }
 }
+
+/** One pane of the split view: its document and controller. */
+internal class SplitPane(val docId: String, val controller: EditorController)
+
+/**
+ * What the chrome needs of the split view: [panes] (first, second) while two documents are shown,
+ * null otherwise. Present only on windows wide enough for a split.
+ */
+internal class SplitHost(
+    val state: SplitViewState,
+    val panes: List<SplitPane>?,
+    val onOpen: (docId: String) -> Unit,
+    val onClose: () -> Unit,
+    val onActivate: (second: Boolean) -> Unit,
+)
 
 /**
  * The floating chrome around a canvas driven by [controller]. Split from [EditorScreen] so the
@@ -192,6 +291,7 @@ internal fun EditorScaffold(
     modifier: Modifier = Modifier,
     chrome: EditorChromeState = rememberEditorChromeState(),
     dockState: ToolbarDockState = rememberToolbarDockState(),
+    split: SplitHost? = null,
     canvas: @Composable (Modifier, PaddingValues) -> Unit = { canvasModifier, padding -> EditorCanvas(controller, canvasModifier, padding) },
 ) {
     val app = LocalAppContainer.current
@@ -231,6 +331,31 @@ internal fun EditorScaffold(
     var hwrDialog by remember { mutableStateOf(false) }
     var recognizing by remember { mutableStateOf(false) }
     val stylusKnownAtOpen = remember { app.settings.settings.value.stylusSeen }
+    // Every document on screen: one, or the two panes of the split view (the active one is [controller]).
+    val splitPanes = split?.panes
+    val panes = remember(splitPanes, docId, controller) { splitPanes ?: listOf(SplitPane(docId, controller)) }
+    val secondActive = splitPanes != null && splitPanes[1].controller === controller
+    var rootWidth by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    /** Where [pane]'s canvas starts in the root (its events and geometry are relative to it). */
+    fun originOf(pane: SplitPane): Offset {
+        if (splitPanes == null || rootWidth == 0) return origin
+        val width = with(density) { rootWidth.toDp() }
+        val (firstWidth, secondStart) = splitGeometry(width, split?.state?.fraction ?: 0.5f)
+        val second = pane === splitPanes[1]
+        val start = with(density) {
+            when {
+                !rtl -> if (second) secondStart.toPx() else 0f
+                second -> 0f
+                else -> (width - firstWidth).toPx()
+            }
+        }
+        return origin + Offset(start, 0f)
+    }
+    val currentController by rememberUpdatedState(controller)
+    val canvasOrigin = panes.firstOrNull { it.controller === controller }?.let(::originOf) ?: origin
 
     // Messages (looked up here because events arrive outside composition).
     val linkFailed = stringResource(R.string.editor_link_failed)
@@ -251,20 +376,22 @@ internal fun EditorScaffold(
             if (!dockState.isDragging) dockState.anchor = edge
         }
     }
-    LaunchedEffect(audioState, docId) {
+    LaunchedEffect(audioState, panes) {
         val playing = audioState as? AudioState.Playing
-        controller.setReplay(
-            playing?.recording?.takeIf { it.docId == docId }?.let {
-                ReplayRange(it.startedAt, it.startedAt + it.durationMs, it.startedAt + playing.positionMs)
-            },
-        )
+        for (pane in panes) {
+            pane.controller.setReplay(
+                playing?.recording?.takeIf { it.docId == pane.docId }?.let {
+                    ReplayRange(it.startedAt, it.startedAt + it.durationMs, it.startedAt + playing.positionMs)
+                },
+            )
+        }
     }
     // Damaged or restored pages and failing saves of this document (the content stays in memory
     // and saving is retried; the user should still know), and storage running out.
     IntegrityNotices(
         snackbar,
-        accepts = { it.isAbout(docId) || it is IntegrityEvent.StorageLow },
-        onStartOver = { controller.startOverOnDamagedPage(it.pageId) },
+        accepts = { event -> event is IntegrityEvent.StorageLow || panes.any { event.isAbout(it.docId) } },
+        onStartOver = { event -> (panes.firstOrNull { it.docId == event.docId }?.controller ?: controller).startOverOnDamagedPage(event.pageId) },
     )
     LaunchedEffect(Unit) {
         app.audio.errors.collect { error ->
@@ -277,8 +404,8 @@ internal fun EditorScaffold(
         // Another tool was chosen some other way (keyboard, second window): reading is over.
         if (chrome.readMode && toolState.active != Tool.PAN) chrome.toolBeforeReading = null
     }
-    LaunchedEffect(controller, chrome.readMode) { controller.readOnly = chrome.readMode }
-    DisposableEffect(controller) {
+    LaunchedEffect(panes, chrome.readMode) { panes.forEach { it.controller.readOnly = chrome.readMode } }
+    DisposableEffect(Unit) {
         onDispose {
             // Leaving the editor while reading must not leave the user with the hand tool next time.
             chrome.toolBeforeReading?.let { previous ->
@@ -287,18 +414,19 @@ internal fun EditorScaffold(
             }
         }
     }
-    LaunchedEffect(controller) {
-        controller.events.collect { event ->
+    LaunchedEffect(panes) {
+      for (pane in panes) launch {
+        pane.controller.events.collect { event ->
             when (event) {
                 is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                 is EditorEvent.Message -> message(event.text)
-                is EditorEvent.ContextMenu -> {
+                is EditorEvent.ContextMenu -> if (pane.controller === currentController) {
                     haptics.longPress()
-                    chrome.popover = ChromePopover.Context(event.position + origin, event.position, event.onSelection)
+                    chrome.popover = ChromePopover.Context(event.position + originOf(pane), event.position, event.onSelection)
                 }
                 is EditorEvent.ReplaySeek -> {
                     val playing = (app.audio.state.value as? AudioState.Playing)?.recording
-                    val target = replaySeekTarget(playing, event.timeMs, docId) { app.audio.observeRecordings(docId).first() }
+                    val target = replaySeekTarget(playing, event.timeMs, pane.docId) { app.audio.observeRecordings(pane.docId).first() }
                     when {
                         target == null -> Unit
                         target.recording.id == playing?.id -> app.audio.seekTo(target.offsetMs)
@@ -312,6 +440,7 @@ internal fun EditorScaffold(
                 }
             }
         }
+      }
     }
     LaunchedEffect(chrome.stylusHint) {
         if (chrome.stylusHint) {
@@ -324,7 +453,7 @@ internal fun EditorScaffold(
         view.keepScreenOn = settings.keepScreenOn
         onDispose { view.keepScreenOn = false }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.scope.launch(Dispatchers.Main.immediate) { controller.flush() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.scope.launch(Dispatchers.Main.immediate) { panes.forEach { it.controller.flush() } } }
     DisposableEffect(controller) {
         onDispose { app.scope.launch(Dispatchers.Main.immediate) { controller.flush() } }
     }
@@ -380,15 +509,17 @@ internal fun EditorScaffold(
      */
     fun copySelection(cut: Boolean) {
         if (selection == null) return
+        val target = controller
         if (!cut) {
-            controller.copySelection()
+            target.copySelection()
             SystemClipboard.markEngineCopy()
         }
-        scope.launch {
-            val picture = runCatching { controller.selectionBitmap(2048) }.getOrNull()
-            if (cut) {
-                controller.cutSelection()
-                SystemClipboard.markEngineCopy()
+        // Undispatched: a cut takes what is selected at this moment, before anything else can change it.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val picture = if (cut) {
+                runCatching { target.cutSelectionWithPicture(2048) }.getOrNull().also { SystemClipboard.markEngineCopy() }
+            } else {
+                runCatching { target.selectionBitmap(2048) }.getOrNull()
             }
             if (picture != null) SystemClipboard.publishImage(context, app.files, picture)
         }
@@ -412,6 +543,20 @@ internal fun EditorScaffold(
     }
 
     fun closeTab(id: String) {
+        if (splitPanes != null && (id == splitPanes[0].docId || id == splitPanes[1].docId)) {
+            // A document shown in a pane: the other pane stays, alone.
+            val first = splitPanes[0].docId
+            val second = splitPanes[1].docId
+            split?.onClose()
+            if (id != first || second != first) {
+                scope.launch {
+                    app.library.closeTab(id)
+                    if (id == first) onSwitchDocument(second)
+                }
+                return
+            }
+            // The same document in both panes: closing its tab leaves it as before.
+        }
         scope.launch {
             val index = tabs.indexOfFirst { it.docId == id }
             app.library.closeTab(id)
@@ -516,7 +661,10 @@ internal fun EditorScaffold(
         modifier
             .fillMaxSize()
             .background(BnTheme.backdrop)
-            .onGloballyPositioned { origin = it.positionInRoot() }
+            .onGloballyPositioned {
+                origin = it.positionInRoot()
+                rootWidth = it.size.width
+            }
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -552,7 +700,9 @@ internal fun EditorScaffold(
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
             // Same rule as the audio bar itself: playback of another document's recording shows nothing.
             val chromeShown = !chrome.focusMode
-            val audioShown = chromeShown && audioState.barVisibleFor(docId)
+            // In the split view the bar of a recording or playback in either pane stays.
+            val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
+            val audioShown = chromeShown && audioState.barVisibleFor(audioDoc)
             val topReserved = topRow + if (audioShown) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
             val textEditing = textEdit != null
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
@@ -599,7 +749,7 @@ internal fun EditorScaffold(
 
             // Second row: audio transport, find panel, running work.
             if (chromeShown) {
-                AudioBar(docId, Modifier.align(Alignment.TopCenter).padding(top = topRow).graphicsLayer { alpha = secondaryAlpha })
+                AudioBar(audioDoc, Modifier.align(Alignment.TopCenter).padding(top = topRow).graphicsLayer { alpha = secondaryAlpha })
             }
             AnimatedVisibility(
                 chrome.findOpen && chromeShown,
@@ -627,9 +777,39 @@ internal fun EditorScaffold(
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
             }
 
-            // Page indicator.
+            // Page indicator; in the split view one per pane, in the pane's outer corner.
+            if (splitPanes != null) {
+                splitPanes.forEachIndexed { index, pane ->
+                    val second = index == 1
+                    val alignment = when {
+                        indicatorOnTop && second -> Alignment.TopEnd
+                        indicatorOnTop -> Alignment.TopStart
+                        second -> Alignment.BottomEnd
+                        else -> Alignment.BottomStart
+                    }
+                    AnimatedVisibility(
+                        chromeShown && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen && second),
+                        if (indicatorOnTop) Modifier.align(alignment).padding(top = topReserved, start = margin, end = margin) else Modifier.align(alignment).padding(margin),
+                        enter = fade,
+                        exit = fadeAway,
+                    ) {
+                        PanePageIndicator(
+                            controller = pane.controller,
+                            active = second == secondActive,
+                            onClick = { infinitePane ->
+                                split?.onActivate(second)
+                                when {
+                                    infinitePane -> pane.controller.zoomToFit()
+                                    else -> chrome.pagePanelOpen = !chrome.pagePanelOpen
+                                }
+                            },
+                            modifier = Modifier.graphicsLayer { alpha = secondaryAlpha },
+                        )
+                    }
+                }
+            }
             AnimatedVisibility(
-                chromeShown && pages.isNotEmpty() && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
+                splitPanes == null && chromeShown && pages.isNotEmpty() && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
                 if (indicatorOnTop) Modifier.align(Alignment.TopEnd).padding(top = topReserved, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 enter = fade,
                 exit = fadeAway,
@@ -720,7 +900,7 @@ internal fun EditorScaffold(
             // Selection / crop bar next to the selection.
             val shownSelection = rememberLastNonNull(selection)
             if (shownSelection != null) {
-                ContextBarLayout(shownSelection.bounds.translate(origin), topInset = topRow - margin) {
+                ContextBarLayout(shownSelection.bounds.translate(canvasOrigin), topInset = topRow - margin) {
                     ContextBarVisibility(selection != null && !shownSelection.transforming && !textEditing && !isDrawing) {
                         if (cropping) {
                             CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })
@@ -761,7 +941,7 @@ internal fun EditorScaffold(
                 if (imeVisible) {
                     Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = margin, vertical = ChromeDefaults.Gap)) { bar() }
                 } else {
-                    ContextBarLayout(shownText.bounds.translate(origin), topInset = topRow - margin) { bar() }
+                    ContextBarLayout(shownText.bounds.translate(canvasOrigin), topInset = topRow - margin) { bar() }
                 }
             }
 
@@ -942,7 +1122,14 @@ internal fun EditorScaffold(
                                     chrome.popover = null
                                     controller.removePageText()
                                 },
+                                onSplit = split?.let { host ->
+                                    {
+                                        chrome.popover = null
+                                        if (host.panes != null) host.onClose() else chrome.sheet = ChromeSheet.SideBySide
+                                    }
+                                },
                             ),
+                            splitOpen = splitPanes != null,
                             compact = compact,
                             paged = !infinite,
                             paperEditable = currentPage?.pdfAsset == null,
@@ -971,6 +1158,27 @@ internal fun EditorScaffold(
                                         onOpenInNewWindow(shown.docId)
                                     },
                                 )
+                                if (split != null) {
+                                    if (splitPanes != null) {
+                                        MenuRow(
+                                            stringResource(R.string.editor_split_close),
+                                            icon = R.drawable.ms_crop_landscape,
+                                            onClick = {
+                                                chrome.popover = null
+                                                split.onClose()
+                                            },
+                                        )
+                                    } else {
+                                        MenuRow(
+                                            stringResource(R.string.editor_split_open),
+                                            icon = R.drawable.ms_splitscreen_right,
+                                            onClick = {
+                                                chrome.popover = null
+                                                split.onOpen(shown.docId)
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                         is ChromePopover.SelectionMore -> {
@@ -1084,6 +1292,19 @@ internal fun EditorScaffold(
             onDismiss = { chrome.sheet = null },
         )
         ChromeSheet.Recordings -> RecordingsSheet(docId, currentPage?.id, onDismiss = { chrome.sheet = null })
+        ChromeSheet.SideBySide -> NotebookPickerDialog(
+            count = 0,
+            move = false,
+            excludeDocId = "",
+            onDismiss = { chrome.sheet = null },
+            onPick = { picked ->
+                chrome.sheet = null
+                split?.onOpen(picked.id)
+            },
+            title = stringResource(R.string.editor_split_open),
+            openTabs = tabs.map { it.docId }.filter { it != docId },
+            whiteboards = true,
+        )
         ChromeSheet.Documents -> DocumentPickerSheet(
             openDocIds = tabs.map { it.docId }.toSet(),
             onDismiss = { chrome.sheet = null },
@@ -1115,4 +1336,32 @@ internal fun EditorScaffold(
             onDismiss = { hwrDialog = false },
         )
     }
+}
+
+/**
+ * The page indicator of one pane of the split view: its own page and zoom. The inactive pane's
+ * indicator steps back, which is all that marks the active pane.
+ */
+@Composable
+private fun PanePageIndicator(
+    controller: EditorController,
+    active: Boolean,
+    onClick: (infinite: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val document by controller.document.collectAsState()
+    val pages by controller.pages.collectAsState()
+    val pageIndex by controller.currentPageIndex.collectAsState()
+    val zoom by controller.zoom.collectAsState()
+    val alpha by animateFloatAsState(if (active) 1f else 0.45f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "paneIndicator")
+    if (pages.isEmpty()) return
+    val infinite = document?.type == DocumentType.WHITEBOARD || pages.getOrNull(pageIndex)?.isInfinite == true
+    PageIndicator(
+        pageIndex = pageIndex,
+        pageCount = pages.size,
+        zoom = zoom,
+        infinite = infinite,
+        onClick = { onClick(infinite) },
+        modifier = modifier.graphicsLayer { this.alpha = alpha },
+    )
 }

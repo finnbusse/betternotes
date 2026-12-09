@@ -53,7 +53,17 @@ interface TileSource {
  * recently drawn tiles are evicted beyond a byte budget. Released bitmaps are quarantined for a
  * few frames before reuse so the render thread never sees them change mid-frame.
  */
-class TileCache(private val source: TileSource, private val budgetBytes: Long) {
+class TileCache(private val source: TileSource, budgetBytes: Long) {
+    /**
+     * Bytes of tile bitmaps this cache keeps at most. Canvases shown at the same time (split
+     * view, second window) share one budget and are given their part of it (main thread).
+     */
+    var budgetBytes: Long = budgetBytes
+        set(value) {
+            field = value
+            if (bytes > value && !shutdown) evict()
+        }
+
     private val tiles = LongSparseArray<Tile>()
     private val main = Handler(Looper.getMainLooper())
     private val lock = Object()

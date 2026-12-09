@@ -56,9 +56,9 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 internal sealed interface PickerEntry {
     val key: String
 
-    /** Quiet title above a group of rows. */
-    data class Section(val recent: Boolean) : PickerEntry {
-        override val key get() = "section-$recent"
+    /** Quiet title above a group of rows: recently opened (or the open [tabs]), or the library. */
+    data class Section(val recent: Boolean, val tabs: Boolean = false) : PickerEntry {
+        override val key get() = "section-$recent-$tabs"
     }
 
     /** Leaves [folder] for its parent. */
@@ -77,14 +77,16 @@ internal sealed interface PickerEntry {
     }
 }
 
-/** Documents that can take pages: paged, not in the trash, not [excludeDocId]. */
-internal fun pageTargets(documents: List<DocumentEntity>, excludeDocId: String): List<DocumentEntity> =
-    documents.filter { it.trashedAt == null && it.type != DocumentType.WHITEBOARD && it.id != excludeDocId }
+/** Documents that can take pages: paged (or any with [whiteboards]), not in the trash, not [excludeDocId]. */
+internal fun pageTargets(documents: List<DocumentEntity>, excludeDocId: String, whiteboards: Boolean = false): List<DocumentEntity> =
+    documents.filter { it.trashedAt == null && (whiteboards || it.type != DocumentType.WHITEBOARD) && it.id != excludeDocId }
 
 /**
  * The rows of the notebook picker. With a [query]: every matching notebook, recently opened first.
  * At the library root: the recently opened notebooks, then the folders and notebooks of the root.
  * Inside [folderId]: a way up, its sub folders and notebooks. Folders without targets are left out.
+ * With [openTabs] (document ids in tab order) the open tabs take the place of the recent ones;
+ * [whiteboards] lists whiteboards too (for showing a document, not for taking pages).
  */
 internal fun notebookPickerEntries(
     documents: List<DocumentEntity>,
@@ -93,8 +95,10 @@ internal fun notebookPickerEntries(
     query: String,
     folderId: String?,
     recentLimit: Int = 4,
+    openTabs: List<String> = emptyList(),
+    whiteboards: Boolean = false,
 ): List<PickerEntry> {
-    val targets = pageTargets(documents, excludeDocId)
+    val targets = pageTargets(documents, excludeDocId, whiteboards)
     val byId = folders.associateBy { it.id }
     val recency = compareByDescending<DocumentEntity> { it.lastOpenedAt ?: 0L }.thenByDescending { it.modifiedAt }
     val needle = query.trim()
@@ -118,9 +122,11 @@ internal fun notebookPickerEntries(
     if (here != null) {
         result += PickerEntry.Up(here)
     } else {
-        val recents = targets.filter { it.lastOpenedAt != null }.sortedWith(recency).take(recentLimit)
+        val byDoc = targets.associateBy { it.id }
+        val tabs = openTabs.mapNotNull { byDoc[it] }
+        val recents = tabs.ifEmpty { targets.filter { it.lastOpenedAt != null }.sortedWith(recency).take(recentLimit) }
         if (recents.isNotEmpty()) {
-            result += PickerEntry.Section(recent = true)
+            result += PickerEntry.Section(recent = true, tabs = tabs.isNotEmpty())
             recents.forEach { result += PickerEntry.Notebook(it, it.folderId?.let { id -> byId[id]?.name }, recent = true) }
             result += PickerEntry.Section(recent = false)
         }
@@ -143,12 +149,15 @@ internal fun NotebookPickerDialog(
     excludeDocId: String,
     onDismiss: () -> Unit,
     onPick: (DocumentEntity) -> Unit,
+    title: String? = null,
+    openTabs: List<String> = emptyList(),
+    whiteboards: Boolean = false,
 ) {
     val library = LocalAppContainer.current.library
     val documents by remember(library) { library.observeDocuments() }.collectAsState(initial = null)
     val folders by remember(library) { library.observeFolders() }.collectAsState(initial = null)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        NotebookPicker(count, move, documents, folders.orEmpty(), excludeDocId, onDismiss, onPick)
+        NotebookPicker(count, move, documents, folders.orEmpty(), excludeDocId, onDismiss, onPick, title = title, openTabs = openTabs, whiteboards = whiteboards)
     }
 }
 
@@ -162,6 +171,9 @@ internal fun NotebookPicker(
     onDismiss: () -> Unit,
     onPick: (DocumentEntity) -> Unit,
     modifier: Modifier = Modifier,
+    title: String? = null,
+    openTabs: List<String> = emptyList(),
+    whiteboards: Boolean = false,
 ) {
     var query by remember { mutableStateOf(TextFieldValue("")) }
     var folderId by remember { mutableStateOf<String?>(null) }
@@ -173,7 +185,7 @@ internal fun NotebookPicker(
     ) {
         Column(Modifier.padding(top = 20.dp)) {
             SheetHeader(
-                pluralStringResource(if (move) R.plurals.editor_pages_move_title else R.plurals.editor_pages_copy_title, count, count),
+                title ?: pluralStringResource(if (move) R.plurals.editor_pages_move_title else R.plurals.editor_pages_copy_title, count, count),
             )
             BnTextField(
                 value = query,
@@ -181,8 +193,8 @@ internal fun NotebookPicker(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 placeholder = stringResource(R.string.editor_pages_picker_search),
             )
-            val entries = remember(documents, folders, excludeDocId, query.text, folderId) {
-                documents?.let { notebookPickerEntries(it, folders, excludeDocId, query.text, folderId) }
+            val entries = remember(documents, folders, excludeDocId, query.text, folderId, openTabs, whiteboards) {
+                documents?.let { notebookPickerEntries(it, folders, excludeDocId, query.text, folderId, openTabs = openTabs, whiteboards = whiteboards) }
             }
             Box(Modifier.weight(1f, fill = false)) {
                 when {
@@ -211,7 +223,13 @@ internal fun NotebookPicker(
                         items(entries, key = { it.key }) { entry ->
                             when (entry) {
                                 is PickerEntry.Section -> Text(
-                                    stringResource(if (entry.recent) R.string.editor_pages_picker_recent else R.string.editor_pages_picker_library),
+                                    stringResource(
+                                        when {
+                                            entry.tabs -> R.string.editor_pages_picker_tabs
+                                            entry.recent -> R.string.editor_pages_picker_recent
+                                            else -> R.string.editor_pages_picker_library
+                                        },
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 6.dp),
@@ -228,7 +246,7 @@ internal fun NotebookPicker(
                                 ) { BnIcon(R.drawable.ms_folder, null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
                                 is PickerEntry.Notebook -> {
                                     val doc = entry.document
-                                    val pages = pluralStringResource(R.plurals.page_count, doc.pageCount, doc.pageCount)
+                                    val pages = if (doc.type == DocumentType.WHITEBOARD) stringResource(R.string.type_whiteboard) else pluralStringResource(R.plurals.page_count, doc.pageCount, doc.pageCount)
                                     PickerRow(
                                         headline = doc.title.ifBlank { stringResource(R.string.editor_untitled) },
                                         supporting = entry.folderName?.let { "$it · $pages" } ?: pages,

@@ -127,6 +127,7 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         val cl = input.classifier
         val action = e.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
+            controller.onTouchDown?.invoke()
             velocity?.clear()
             val type = e.getToolType(0)
             if (Build.VERSION.SDK_INT >= 30 && (type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER)) {
