@@ -641,10 +641,24 @@ class EngineJniTest {
         assertThrows(IllegalStateException::class.java) { NativeEngine.renderTile(page, 0, 0f, 0f, 1f, 8, 8, ByteBuffer.allocate(256), 0) }
         assertThrows(IllegalStateException::class.java) { NativeEngine.renderTile(page, 0, 0f, 0f, 0f, 8, 8, ByteBuffer.allocateDirect(256), 0) }
 
-        // A corrupt file is an error, not a crash, and does not leave a handle behind.
-        val broken = File(dir, "broken.bnp").apply { writeBytes(ByteArray(64) { it.toByte() }) }
-        val error = assertThrows(IllegalStateException::class.java) { NativeEngine.pageOpen(broken.path) }
-        assertTrue(error.message.orEmpty().contains("page file"))
+        // A corrupt file is not a crash and never an empty page one can write on. Since ABI 3 it
+        // opens read-only instead of failing to open (PageStore.acquire still refuses it by
+        // default): nothing can be changed, nothing is saved, the file stays as it is.
+        val garbage = ByteArray(64) { it.toByte() }
+        val broken = File(dir, "broken.bnp").apply { writeBytes(garbage) }
+        val damaged = NativeEngine.pageOpen(broken.path)
+        assertEquals(NativeEngine.HEALTH_DAMAGED, NativeEngine.pageHealth(damaged))
+        assertEquals(0, NativeEngine.pageElementCount(damaged, NativeEngine.KIND_ALL))
+        val refused = assertThrows(IllegalStateException::class.java) {
+            NativeEngine.strokeBegin(damaged, NativeEngine.BRUSH_BALLPOINT, 0xFF000000.toInt(), 1f, 1f, 0, 0L)
+        }
+        assertTrue(refused.message.orEmpty().contains("read-only"))
+        assertTrue("a read-only page writes nothing", !NativeEngine.pageSave(damaged))
+        NativeEngine.pageClose(damaged)
+        assertTrue("the unreadable file is untouched", garbage.contentEquals(broken.readBytes()))
+        assertEquals(listOf("broken.bnp"), dir.list().orEmpty().filter { it.startsWith("broken") })
+        assertEquals(NativeEngine.FILE_DAMAGED, NativeEngine.pageFileCheck(broken.path, true))
+        assertEquals(NativeEngine.HEALTH_OK, NativeEngine.pageHealth(page))
         // The engine still works afterwards.
         assertEquals(1, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
     }

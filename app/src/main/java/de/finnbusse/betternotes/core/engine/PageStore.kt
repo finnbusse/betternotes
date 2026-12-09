@@ -354,7 +354,9 @@ class PageStore(
             if (entry.page !== page || page.discarded) return
             val now = System.nanoTime() / 1_000_000
             val since = unsavedSince.getOrPut(page.pageId) { now }
-            val wait = minOf(delayMs, (since + maxSaveDelayMs - now).coerceAtLeast(0))
+            // While saving fails, every further change waits its normal time again; the upper
+            // bound would otherwise turn each stroke into an immediate attempt that fails.
+            val wait = if (page.pageId in failing) delayMs else minOf(delayMs, (since + maxSaveDelayMs - now).coerceAtLeast(0))
             entry.saveJob?.cancel()
             entry.saveJob = scope.launch(io) {
                 delay(wait)
