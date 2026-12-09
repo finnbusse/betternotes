@@ -100,6 +100,8 @@ class PageRepository(
             documents.refreshPageCount(docId)
             documents.touch(docId, System.currentTimeMillis())
         }
+        // A page that was released a moment ago has finished closing before its files go.
+        pageStore.awaitClosed()
         // With the page go its previous generation and whatever else the engine kept for it.
         withContext(io) { ids.forEach { files.deletePageFiles(docId, it) } }
     }

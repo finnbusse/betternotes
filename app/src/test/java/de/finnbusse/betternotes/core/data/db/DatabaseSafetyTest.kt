@@ -1,0 +1,181 @@
+package de.finnbusse.betternotes.core.data.db
+
+import android.app.Application
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.SettingsRepository
+import de.finnbusse.betternotes.core.data.settingsCorruptionHandler
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.ThemeMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * The database is never changed, replaced or dropped without a copy
+ * (`docs/ARCHITECTURE.md`, "Database schema changes").
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class)
+class DatabaseSafetyTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val dbFile: File get() = context.getDatabasePath(AppDatabase.NAME)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    /** A database file as an app with schema [version] left it, holding one row. */
+    private fun databaseOfVersion(version: Int, title: String = "Analysis II") {
+        dbFile.parentFile!!.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL("CREATE TABLE IF NOT EXISTS notes (title TEXT NOT NULL)")
+            db.execSQL("INSERT INTO notes (title) VALUES (?)", arrayOf(title))
+            db.version = version
+        }
+    }
+
+    private fun titlesIn(file: File): List<String> =
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT title FROM notes", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList() }
+        }
+
+    @Test
+    fun aDatabaseOfAnOlderSchemaIsCopiedBeforeItIsOpened() {
+        databaseOfVersion(3)
+        assertEquals(3, DatabaseSafety.storedVersion(dbFile))
+
+        val copy = DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4, now = 1_760_000_000_000)
+        assertNotNull(copy)
+        assertTrue(copy!!.name.startsWith("v3-"))
+        assertEquals(listOf("Analysis II"), titlesIn(File(copy, AppDatabase.NAME)))
+        assertTrue("outside what cloud backup and device transfer carry", copy.path.startsWith(context.noBackupFilesDir.path))
+    }
+
+    @Test
+    fun onlyTheLastTwoCopiesAreKept() {
+        databaseOfVersion(3)
+        val copies = (1..4).map { DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4, now = 1_760_000_000_000 + it * 86_400_000L)!! }
+        assertEquals(copies.takeLast(DatabaseSafety.KEEP).map { it.name }, DatabaseSafety.copies(context).map { it.name })
+        // The same second twice (two starts in a row) does not overwrite a copy.
+        val again = DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4, now = 1_760_000_000_000 + 4 * 86_400_000L)!!
+        assertFalse(again.name == copies.last().name)
+    }
+
+    @Test
+    fun aDatabaseOfTheCurrentSchemaOrNoDatabaseNeedsNoCopy() {
+        assertNull(DatabaseSafety.storedVersion(dbFile))
+        assertNull(DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4))
+        databaseOfVersion(4)
+        assertNull(DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4))
+        assertTrue(DatabaseSafety.copies(context).isEmpty())
+    }
+
+    @Test
+    fun openingTheLibraryDatabaseOfTheCurrentSchemaMakesNoCopy() {
+        // The hook in AppDatabase.create with the schema version the app really has: nothing to copy.
+        val db = AppDatabase.create(context)
+        runBlocking { db.safetyDao().getDocumentIds() }
+        db.close()
+        assertEquals(AppDatabase.VERSION, DatabaseSafety.storedVersion(dbFile))
+        assertTrue(DatabaseSafety.copies(context).isEmpty())
+        AppDatabase.create(context).close()
+        assertTrue(DatabaseSafety.copies(context).isEmpty())
+    }
+
+    @Test
+    fun aDatabaseOfANewerSchemaIsNotOpenedAndStaysUntouched() {
+        val newer = AppDatabase.VERSION + 98
+        databaseOfVersion(newer)
+
+        val db = AppDatabase.create(context)
+        assertThrows(IllegalStateException::class.java) { runBlocking { db.safetyDao().getDocumentIds() } }
+        runCatching { db.close() }
+
+        // No destructive fallback: the newer database is still there, with its version and its rows.
+        assertEquals(newer, DatabaseSafety.storedVersion(dbFile))
+        assertEquals(listOf("Analysis II"), titlesIn(dbFile))
+        assertTrue("and nothing was copied or replaced", DatabaseSafety.copies(context).isEmpty())
+    }
+
+    @Test
+    fun aCorruptDatabaseIsCopiedBeforeTheFrameworkReplacesIt() {
+        dbFile.parentFile!!.mkdirs()
+        val garbage = ByteArray(8192) { (it * 31 % 251).toByte() }
+        dbFile.writeBytes(garbage)
+        assertEquals(-1, DatabaseSafety.storedVersion(dbFile))
+
+        var reported: File? = null
+        var calls = 0
+        val db = AppDatabase.create(context) { copy ->
+            reported = copy
+            calls++
+        }
+        // SQLite's handler removes the unreadable file; whether this first use then fails or starts
+        // with an empty database depends on the platform. Either way the old bytes must still exist.
+        runCatching { runBlocking { db.safetyDao().getDocumentIds() } }
+        runCatching { db.close() }
+
+        assertTrue("the app is told", calls >= 1)
+        assertNotNull(reported)
+        assertTrue(reported!!.name.startsWith("damaged-"))
+        assertArrayEquals(garbage, File(reported, AppDatabase.NAME).readBytes())
+    }
+
+    @Test
+    fun thereIsNoDestructiveFallbackInTheSources() {
+        val sources = File("src/main/java")
+        assertTrue("run from the app module", sources.isDirectory)
+        val offenders = sources.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { file -> file.readLines().any { line -> "fallbackToDestructive" in line && !line.trim().startsWith("*") && !line.trim().startsWith("//") } }
+            .map { it.path }
+            .toList()
+        assertEquals("a destructive migration fallback deletes the user's library; write a Migration instead", emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun theSchemaOfEveryDatabaseVersionIsExported() {
+        // Room writes one file per version; migrations are tested against them.
+        val dir = File("schemas/${AppDatabase::class.java.name}")
+        for (version in 1..AppDatabase.VERSION) assertTrue("schema $version is missing", File(dir, "$version.json").isFile)
+    }
+
+    @Test
+    fun theSystemAsksBeforeItDeletesTheNotesOnUninstall() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertTrue(Regex("""android:hasFragileUserData\s*=\s*"true"""").containsMatchIn(manifest))
+    }
+
+    @Test
+    fun aSettingsFileThatCannotBeParsedFallsBackToTheDefaults() = runBlocking {
+        val file = File(context.filesDir, "datastore/broken.preferences_pb")
+        file.parentFile!!.mkdirs()
+        file.writeBytes(ByteArray(64) { 0xFF.toByte() })
+        val store = PreferenceDataStoreFactory.create(corruptionHandler = settingsCorruptionHandler, scope = scope) { file }
+        val settings = SettingsRepository(store, scope)
+
+        assertEquals(AppSettings(), settings.loaded())
+        settings.update { it.copy(themeMode = ThemeMode.DARK) }
+        assertEquals("and can be written again", ThemeMode.DARK, settings.loaded().themeMode)
+    }
+}

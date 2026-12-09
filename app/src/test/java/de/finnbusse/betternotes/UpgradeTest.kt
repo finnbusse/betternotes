@@ -1,0 +1,406 @@
+package de.finnbusse.betternotes
+
+import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.SettingsRepository
+import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.db.DatabaseSafety
+import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.engine.PageHealth
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.BoxElement
+import de.finnbusse.betternotes.core.model.ElementJson
+import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.feature.editor.render.RenderOptions
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
+import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.RealInk
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.security.MessageDigest
+import kotlin.math.abs
+
+/**
+ * Release gate: the current app opens the library of every released version without losing
+ * anything, and restores every released version's backup archive into the same library.
+ *
+ * `src/test/resources/golden/<version>/` holds what that version itself wrote (its own code built
+ * the library, see `docs/DATA-SAFETY.md`, "Golden libraries"): the app data as it lay on disk
+ * (`databases/`, `files/`), the backup archive it exported (`backup.zip`) and what it saw in its
+ * own library (`expected.json`). This test puts the app data in place, starts the current app on
+ * it and compares what the current app sees with `expected.json`, field by field.
+ *
+ * A new release adds its folder here before the next version is developed; nothing in an existing
+ * folder is ever regenerated or edited.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+// A plain Application: the app must not start on an empty library before the old one is in place.
+@Config(application = Application::class, qualifiers = Devices.TABLET)
+class UpgradeTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val containers = ArrayList<AppContainer>()
+
+    @After
+    fun tearDown() {
+        containers.forEach {
+            it.scope.cancel()
+            runCatching { it.db.close() }
+        }
+    }
+
+    @Test fun theLibraryOfVersion10IsCompleteInTheCurrentApp() = upgradeInPlace("1.0")
+    @Test fun theLibraryOfVersion11IsCompleteInTheCurrentApp() = upgradeInPlace("1.1")
+    @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
+    @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
+
+    /** Fails when a golden library exists without a test above, or when the last release has none. */
+    @Test
+    fun everyReleasedVersionHasAGoldenLibrary() {
+        val present = File(goldenRoot()).list().orEmpty().sorted()
+        assertEquals("every folder in golden/ needs its two tests in this class", TESTED_VERSIONS, present)
+        for (version in present) {
+            val dir = golden(version)
+            for (name in listOf("expected.json", "backup.zip", "databases/${AppDatabase.NAME}", "files/docs")) {
+                assertTrue("golden/$version/$name is missing", File(dir, name).exists())
+            }
+            val size = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            assertTrue("golden/$version is $size bytes; keep it below 500 KB", size < 500_000)
+            val expected = expected(version)
+            assertTrue(expected["appVersion"]!!.jsonPrimitive.content.startsWith("$version."))
+            // A golden library that holds nothing would make the gate pass for nothing.
+            val documents = expected["documents"]!!.jsonArray.map { it.jsonObject }
+            val pages = documents.flatMap { it["pages"]!!.jsonArray }.map { it.jsonObject }
+            assertTrue(documents.size >= 4 && documents.any { it["trashed"]!!.jsonPrimitive.content == "true" })
+            assertTrue(documents.map { it["type"]!!.jsonPrimitive.content }.toSet().containsAll(listOf("NOTEBOOK", "WHITEBOARD", "PDF")))
+            assertTrue(pages.sumOf { it["strokes"]!!.jsonPrimitive.content.toInt() } >= 10 && pages.sumOf { it["textBoxes"]!!.jsonPrimitive.content.toInt() } >= 4)
+            assertTrue(expected["folders"]!!.jsonArray.size >= 2 && expected["tags"]!!.jsonArray.size >= 2 && expected["tabs"]!!.jsonArray.isNotEmpty())
+            assertTrue(documents.any { it["recordings"]!!.jsonArray.isNotEmpty() })
+            assertTrue(expected["search"]!!.jsonArray.count { it.jsonObject["hits"]!!.jsonArray.isNotEmpty() } >= 5)
+        }
+        // The release before the version under development must be here: 1.2.x needs golden/1.1.
+        val (major, minor) = Regex("""^(\d+)\.(\d+)""").find(BuildConfig.VERSION_NAME)!!.destructured.toList().map { it.toInt() }
+        if (minor > 0) assertTrue("add the golden library of $major.${minor - 1} (docs/DATA-SAFETY.md)", "$major.${minor - 1}" in present)
+        for (m in 0 until minor) assertTrue("golden library of $major.$m was removed", "$major.$m" in present)
+    }
+
+    // ------------------------------------------------------------------------- the two gates
+
+    private fun upgradeInPlace(version: String) = runBlocking {
+        val golden = golden(version)
+        val expected = expected(version)
+
+        // The device as the old version left it.
+        val databases = context.getDatabasePath(AppDatabase.NAME).parentFile!!
+        File(golden, "databases").copyRecursively(databases, overwrite = true)
+        File(golden, "files").copyRecursively(context.filesDir, overwrite = true)
+        val untouched = fileHashes(File(context.filesDir, "docs")) + fileHashes(File(context.filesDir, "stickers"))
+
+        // What BetterNotesApp.onCreate does.
+        val app = AppContainer(context).also(containers::add)
+        BackupManager(app).recoverInterruptedRestore()
+        val report = app.libraryCheck.run()
+
+        assertFalse("the library check of the current app finds nothing wrong: $report", report.hasProblems)
+        assertTrue(report.restorablePages.isEmpty() && report.orphanDocumentDirs.isEmpty() && report.orphanPageFiles == 0)
+        assertTrue(app.integrity.pending.value.isEmpty())
+        assertTrue("same schema: no safety copy, nothing migrated", DatabaseSafety.copies(context).isEmpty())
+
+        val settings = SettingsRepository(
+            PreferenceDataStoreFactory.create(scope = app.scope) { File(context.filesDir, "datastore/settings.preferences_pb") },
+            app.scope,
+        )
+        assertSameLibrary(expected, app, settings.loaded(), withTimeout(10_000) { settings.toolState.first { it != ToolState() } })
+        assertEquals("opening and reading the library changes no file", untouched, fileHashes(File(context.filesDir, "docs")) + fileHashes(File(context.filesDir, "stickers")))
+
+        assertEveryPageRenders(app, expected)
+        assertPagesCanBeWrittenAndReopened(app, expected)
+    }
+
+    private fun restoreBackup(version: String) = runBlocking {
+        val expected = expected(version)
+        val archive = File(golden(version), "backup.zip")
+        val app = AppContainer(context).also(containers::add)
+        try {
+            assertTrue(app.db.safetyDao().getDocumentIds().isEmpty())
+            val result = BackupManager(app).restoreFrom(archive.inputStream(), archive.length())
+            assertTrue("restore of the $version archive: $result", result is RestoreResult.Success)
+
+            val tools = withTimeout(10_000) { app.settings.toolState.first { it.active.name == expectedTools(expected)["active"]!!.jsonPrimitive.content } }
+            assertSameLibrary(expected, app, app.settings.loaded(), tools)
+            assertFalse(app.libraryCheck.run().hasProblems)
+            assertEveryPageRenders(app, expected)
+        } finally {
+            // The settings store is one per process; leave it as other tests expect it.
+            app.settings.update { AppSettings() }
+            app.settings.updateToolState { ToolState() }
+        }
+    }
+
+    // --------------------------------------------------------------------------- comparisons
+
+    private val problems = ArrayList<String>()
+
+    private fun check(what: String, expected: Any?, actual: Any?) {
+        if (expected != actual) problems += "$what: expected <$expected> but the current app has <$actual>"
+    }
+
+    /** Everything the old version saw in its library is what the current app sees. */
+    private suspend fun assertSameLibrary(expected: JsonObject, app: AppContainer, settings: AppSettings, tools: ToolState) {
+        problems.clear()
+        val actual = describe(app)
+
+        check("folders", expected["folders"], actual["folders"])
+        check("tags", expected["tags"], actual["tags"])
+        check("open tabs", expected["tabs"], actual["tabs"])
+        check("search results", expected["search"], actual["search"])
+
+        val wantDocs = expected["documents"]!!.jsonArray.associateBy { it.jsonObject["id"]!!.jsonPrimitive.content }
+        val haveDocs = actual["documents"]!!.jsonArray.associateBy { it.jsonObject["id"]!!.jsonPrimitive.content }
+        check("documents", wantDocs.keys, haveDocs.keys)
+        for ((id, want) in wantDocs) {
+            val have = haveDocs[id]?.jsonObject ?: continue
+            val title = want.jsonObject["title"]!!.jsonPrimitive.content
+            for ((key, value) in want.jsonObject) {
+                if (key == "pages") continue
+                check("document \"$title\" $key", value, have[key])
+            }
+            val wantPages = want.jsonObject["pages"]!!.jsonArray
+            val havePages = have["pages"]!!.jsonArray
+            check("document \"$title\" pages", wantPages.map { it.jsonObject["id"] }, havePages.map { it.jsonObject["id"] })
+            for ((index, wantPage) in wantPages.withIndex()) {
+                val havePage = havePages.getOrNull(index)?.jsonObject ?: continue
+                for ((key, value) in wantPage.jsonObject) {
+                    val same = if (key == "bounds") sameNumbers(value, havePage[key], tolerance = 0.5f) else value == havePage[key]
+                    if (!same) problems += "document \"$title\" page ${index + 1} $key: expected <$value> but the current app has <${havePage[key]}>"
+                }
+            }
+        }
+
+        val wantSettings = expected["settings"]!!.jsonObject
+        check("settings", wantSettings, buildJsonObject {
+            put("themeMode", settings.themeMode.name); put("displayName", settings.displayName)
+            put("handwritingLanguage", settings.handwritingLanguage); put("keepScreenOn", settings.keepScreenOn)
+            put("onboardingDone", settings.onboardingDone); put("pressureSensitivity", settings.pressureSensitivity)
+            put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen)
+        })
+        // The tool state may have gained fields since; everything the old version stored must still be there.
+        val haveTools = toolJson.encodeToJsonElement(ToolState.serializer(), tools)
+        missingIn(haveTools, expectedTools(expected), "tool state")
+
+        val root = context.filesDir
+        for ((path, hash) in expected["files"]!!.jsonObject) {
+            val file = File(root, path)
+            check("file $path", hash.jsonPrimitive.content, if (file.isFile) sha(file) else null)
+        }
+        assertTrue("the current app does not see the library the old version wrote:\n" + problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    private val toolJson = Json { encodeDefaults = true }
+    private fun expectedTools(expected: JsonObject): JsonObject = Json.parseToJsonElement(expected["toolState"]!!.jsonPrimitive.content).jsonObject
+
+    /** Records every value of [want] that [have] does not hold (objects are compared key by key). */
+    private fun missingIn(have: JsonElement?, want: JsonElement, path: String) {
+        if (want is JsonObject && have is JsonObject) {
+            for ((key, value) in want) missingIn(have[key], value, "$path.$key")
+        } else if (want != have) {
+            problems += "$path: expected <$want> but the current app has <$have>"
+        }
+    }
+
+    private fun sameNumbers(a: JsonElement?, b: JsonElement?, tolerance: Float): Boolean {
+        if (a !is JsonArray || b !is JsonArray || a.size != b.size) return a == b
+        return a.indices.all { i ->
+            val x = a[i].jsonPrimitive.floatOrNull
+            val y = b[i].jsonPrimitive.floatOrNull
+            x != null && y != null && abs(x - y) <= tolerance
+        }
+    }
+
+    /** The library as the current app sees it, in the shape of `expected.json`. */
+    private suspend fun describe(app: AppContainer): JsonObject = buildJsonObject {
+        val folders = app.db.folderDao().getAll()
+        put("folders", buildJsonArray {
+            for (f in folders.sortedBy { it.name }) add(buildJsonObject {
+                put("id", f.id); put("name", f.name); put("parent", folders.firstOrNull { it.id == f.parentId }?.name); put("colorIndex", f.colorIndex)
+            })
+        })
+        put("tags", buildJsonArray {
+            for (t in app.library.observeTags().first().sortedBy { it.name }) add(buildJsonObject { put("id", t.id); put("name", t.name); put("colorIndex", t.colorIndex) })
+        })
+        put("documents", buildJsonArray {
+            for (id in app.db.safetyDao().getDocumentIds()) {
+                val doc = app.library.getDocument(id)!!
+                add(buildJsonObject {
+                    put("id", doc.id); put("title", doc.title); put("type", doc.type.name)
+                    put("folder", folders.firstOrNull { it.id == doc.folderId }?.name)
+                    put("favorite", doc.favorite); put("trashed", doc.trashedAt != null); put("coverColor", doc.coverColor)
+                    put("pageCount", doc.pageCount); put("scrollMode", doc.scrollMode.name); put("lastPageIndex", doc.lastPageIndex)
+                    put("createdAt", doc.createdAt)
+                    put("tags", JsonArray(app.db.tagDao().getForDocument(doc.id).map { it.name }.sorted().map(::JsonPrimitive)))
+                    put("pages", buildJsonArray {
+                        for (page in app.pages.getPages(doc.id)) add(buildJsonObject {
+                            put("id", page.id); put("position", page.position); put("width", page.width); put("height", page.height)
+                            put("template", page.template.name); put("paperColor", page.paperColor); put("spacing", page.spacing)
+                            put("pdfAsset", page.pdfAsset); put("pdfPageIndex", page.pdfPageIndex); put("bookmarked", page.bookmarked)
+                            app.pageStore.withPage(doc.id, page.id) { ep ->
+                                assertEquals("page file of \"${doc.title}\"", PageHealth.OK, ep.health)
+                                put("strokes", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_STROKE))
+                                put("highlights", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_HIGHLIGHT))
+                                put("images", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_IMAGE))
+                                put("textBoxes", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_TEXT))
+                                val bounds = FloatArray(4)
+                                val has = NativeEngine.pageContentBounds(ep.handle, bounds)
+                                put("bounds", JsonArray((if (has) bounds.toList() else emptyList()).map(::JsonPrimitive)))
+                                val boxes = ElementJson.decodeFromString(ListSerializer(BoxElement.serializer()), NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_TEXT))
+                                val payloads = boxes.map { ElementJson.decodeFromString(TextPayload.serializer(), it.payload) }
+                                put("texts", JsonArray(payloads.map { JsonPrimitive(it.text) }))
+                                put("textPayloads", JsonArray(boxes.map { JsonPrimitive(it.payload) }))
+                            }
+                            put("fileSha256", app.files.pageFile(doc.id, page.id).takeIf { it.isFile }?.let(::sha))
+                            put("searchText", app.search.getPageText(page.id, SearchKind.TEXT))
+                            put("searchInk", app.search.getPageText(page.id, SearchKind.HANDWRITING))
+                            put("searchPdf", app.search.getPageText(page.id, SearchKind.PDF))
+                        })
+                    })
+                    put("recordings", buildJsonArray {
+                        for (r in app.db.recordingDao().getForDocument(doc.id)) add(buildJsonObject {
+                            put("id", r.id); put("pageId", r.pageId); put("title", r.title); put("fileName", r.fileName)
+                            put("startedAt", r.startedAt); put("durationMs", r.durationMs); put("sizeBytes", r.sizeBytes)
+                        })
+                    })
+                })
+            }
+        })
+        put("tabs", JsonArray(app.db.tabDao().getAll().sortedBy { it.position }.map { JsonPrimitive(it.docId) }))
+        put("search", buildJsonArray {
+            for (query in SEARCHES) add(buildJsonObject {
+                put("query", query)
+                put("hits", JsonArray(app.search.search(query).map { "${it.document.id}|${it.pageId}|${it.kind}" }.sorted().map(::JsonPrimitive)))
+            })
+        })
+    }
+
+    /** Every page with content draws something; every page draws without failing. */
+    private suspend fun assertEveryPageRenders(app: AppContainer, expected: JsonObject) {
+        for (doc in expected["documents"]!!.jsonArray) {
+            val title = doc.jsonObject["title"]!!.jsonPrimitive.content
+            val wanted = doc.jsonObject["pages"]!!.jsonArray.associateBy { it.jsonObject["id"]!!.jsonPrimitive.content }
+            for (page in app.pages.getPages(doc.jsonObject["id"]!!.jsonPrimitive.content)) {
+                val want = wanted.getValue(page.id).jsonObject
+                val elements = listOf("strokes", "highlights", "images", "textBoxes").sumOf { want[it]!!.jsonPrimitive.content.toInt() }
+                // The platform's PDF renderer does not exist in unit tests; PDF pages are drawn without it.
+                val full = app.rasterizer.render(page, 300, RenderOptions(pdfBackground = false))
+                assertTrue(full.width == 300 && full.height > 0)
+                full.recycle()
+                if (elements == 0) continue
+                // Without paper and PDF only the page's own content is drawn, on transparent.
+                val content = app.rasterizer.render(page, 300, RenderOptions(paper = false, pdfBackground = false))
+                assertTrue("\"$title\" page ${page.position + 1} has $elements elements and renders empty", content.hasInk())
+                content.recycle()
+            }
+        }
+    }
+
+    private fun Bitmap.hasInk(): Boolean {
+        val pixels = IntArray(width * height)
+        getPixels(pixels, 0, width, 0, 0, width, height)
+        return pixels.any { it ushr 24 != 0 }
+    }
+
+    /**
+     * Writing on an old page and saving it keeps everything that was on it, keeps the old file
+     * as the previous generation, and what is on disk afterwards reads back with the new stroke.
+     */
+    private suspend fun assertPagesCanBeWrittenAndReopened(app: AppContainer, expected: JsonObject) {
+        for (doc in expected["documents"]!!.jsonArray) {
+            val docId = doc.jsonObject["id"]!!.jsonPrimitive.content
+            for (want in doc.jsonObject["pages"]!!.jsonArray.map { it.jsonObject }) {
+                val oldHash = (want["fileSha256"] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content ?: continue
+                val pageId = want["id"]!!.jsonPrimitive.content
+                val strokes = want["strokes"]!!.jsonPrimitive.content.toInt()
+                RealInk.fill(app, docId, pageId) { RealInk.scribble(it, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 40f, 200f, 60f) }
+                withTimeout(10_000) { app.pageStore.awaitClosed() }
+
+                val file = app.files.pageFile(docId, pageId)
+                assertEquals(NativeEngine.FILE_VALID, NativeEngine.pageFileCheck(file.absolutePath, true))
+                assertEquals("the old version's file is kept as the previous generation", oldHash, sha(app.files.previousPageFile(docId, pageId)))
+                assertTrue(app.files.pageFiles(docId, pageId).none { DocumentFiles.DAMAGED_MARKER in it.name })
+
+                // A fresh read from disk, not the page that is still in memory.
+                val copy = File(context.cacheDir, "reread-$pageId.bnp")
+                file.copyTo(copy, overwrite = true)
+                val handle = NativeEngine.pageOpen(copy.absolutePath)
+                try {
+                    assertEquals(NativeEngine.HEALTH_OK, NativeEngine.pageHealth(handle))
+                    assertEquals(strokes + 1, NativeEngine.pageElementCount(handle, NativeEngine.KIND_STROKE))
+                    for (kind in listOf("highlights" to NativeEngine.KIND_HIGHLIGHT, "images" to NativeEngine.KIND_IMAGE, "textBoxes" to NativeEngine.KIND_TEXT)) {
+                        assertEquals(kind.first, want[kind.first]!!.jsonPrimitive.content.toInt(), NativeEngine.pageElementCount(handle, kind.second))
+                    }
+                    val boxes = ElementJson.decodeFromString(ListSerializer(BoxElement.serializer()), NativeEngine.elementsJson(handle, NativeEngine.KIND_TEXT))
+                    assertEquals(want["textPayloads"], JsonArray(boxes.map { JsonPrimitive(it.payload) }))
+                } finally {
+                    NativeEngine.pageClose(handle)
+                    copy.delete()
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------- helpers
+
+    private fun goldenRoot(): String {
+        val fromSources = File("src/test/resources/golden")
+        if (fromSources.isDirectory) return fromSources.path
+        return File(javaClass.classLoader!!.getResource("golden/1.0/expected.json")!!.toURI()).parentFile!!.parentFile!!.path
+    }
+
+    private fun golden(version: String): File = File(goldenRoot(), version).also { assertTrue("no golden library for $version", it.isDirectory) }
+    private fun expected(version: String): JsonObject = Json.parseToJsonElement(File(golden(version), "expected.json").readText()).jsonObject
+
+    private fun sha(file: File): String = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+    private fun fileHashes(root: File): Map<String, String> =
+        root.walkTopDown().filter { it.isFile }.associate { it.relativeTo(root.parentFile!!).invariantSeparatorsPath to sha(it) }
+
+    private companion object {
+        /** The versions with a golden library; each has its two tests above. */
+        val TESTED_VERSIONS = listOf("1.0", "1.1")
+
+        /** The queries `expected.json` holds results for. */
+        val SEARCHES = listOf("Analysis", "Hauptsatz", "Entropie", "Ableitung", "Kerning", "Wetterstation", "Randnotiz", "Verworfene", "Fluss", "Schluss", "nirgendwo")
+    }
+}

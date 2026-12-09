@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,6 +92,37 @@ class PageStoreTest {
         // Storage is free again: the next flush saves and closes it.
         engine.failSaves = false
         store.flushAll()
+        assertTrue(page.handle !in engine.dirty)
+        assertTrue(page.handle in engine.closed)
+    }
+
+    @Test
+    fun aFailedSaveOfAnOpenPageIsRetriedUntilItSucceedsWithoutAnotherChange() = runBlocking {
+        val page = store.acquire("d1", "p1")
+        engine.dirty += page.handle
+        engine.failSaves = true
+        store.markChanged(page, delayMs = 0)
+        // Nobody touches the page again; the store keeps trying on its own, for longer than its list of pauses.
+        eventually("retried") { engine.saves.get() >= 5 }
+        assertTrue(store.hasUnsavedChanges("d1"))
+        assertEquals(1, store.unsavedPageCount())
+        assertFalse(store.flushAll())
+
+        engine.failSaves = false
+        eventually("saved by the next retry") { page.handle !in engine.dirty }
+        assertFalse(store.hasUnsavedChanges("d1"))
+        assertTrue(store.flushAll())
+        assertTrue("an open page stays open", page.handle !in engine.closed)
+        store.release(page)
+    }
+
+    @Test
+    fun flushAllWaitsForAPageThatWasReleasedAMomentAgo() = runBlocking {
+        val page = store.acquire("d1", "p1")
+        engine.dirty += page.handle
+        store.release(page)
+        // The page is in nobody's hands while its last save runs; "everything is on disk" must include it.
+        assertTrue(store.flushAll())
         assertTrue(page.handle !in engine.dirty)
         assertTrue(page.handle in engine.closed)
     }

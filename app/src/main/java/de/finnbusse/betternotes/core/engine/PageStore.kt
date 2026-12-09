@@ -170,6 +170,12 @@ class PageStore(
     /** Pages whose save kept failing when they were released; kept open so their content is not lost. */
     private val unsaved = HashMap<String, EnginePage>()
 
+    /**
+     * Pages nobody holds any more whose last save and close are still running. They are neither
+     * in [entries] nor in [unsaved] yet, so [flush] and [flushAll] wait for them ([awaitClosed]).
+     */
+    private val closing = HashSet<EnginePage>()
+
     /** Page ids whose last save failed; [saveFailed] fires once per failure episode. */
     private val failing = HashSet<String>()
 
@@ -265,7 +271,7 @@ class PageStore(
 
     /** True while a page of [docId] is open or still holds changes that could not be saved. */
     fun isDocumentOpen(docId: String): Boolean = synchronized(lock) {
-        entries.values.any { it.page?.docId == docId } || unsaved.values.any { it.docId == docId }
+        entries.values.any { it.page?.docId == docId } || unsaved.values.any { it.docId == docId } || closing.any { it.docId == docId }
     }
 
     /**
@@ -310,9 +316,21 @@ class PageStore(
             if (entry.refs > 0) return
             entry.saveJob?.cancel()
             entries.remove(page.pageId)
+            closing += page
             true
         }
-        if (close) scope.launch(io) { closeWhenSaved(page) }
+        if (close) {
+            // Also runs when the scope is gone and the block never starts.
+            scope.launch(io) { closeWhenSaved(page) }.invokeOnCompletion { synchronized(lock) { closing -= page } }
+        }
+    }
+
+    /**
+     * Waits until every page that was released has been saved and closed, or parked because its
+     * save failed. Afterwards the files on disk are what [acquire] reads next.
+     */
+    internal suspend fun awaitClosed() {
+        while (synchronized(lock) { closing.isNotEmpty() }) delay(2)
     }
 
     /**
@@ -348,6 +366,8 @@ class PageStore(
                 stale.discarded = true
                 runCatching { engine.close(stale.handle) }
             }
+            // A page that is just being closed is closed by its own job; it only must not save.
+            closing.filter { it.pageId == pageId }.forEach { it.discarded = true }
             failing.remove(pageId)
         }
     }
@@ -355,8 +375,7 @@ class PageStore(
     /** [discard] for every open page of [docId] (the document is being deleted for good). */
     fun discardDocument(docId: String) {
         val ids = synchronized(lock) {
-            entries.values.mapNotNull { it.page }.filter { it.docId == docId }.map { it.pageId } +
-                unsaved.values.filter { it.docId == docId }.map { it.pageId }
+            (entries.values.mapNotNull { it.page } + unsaved.values + closing).filter { it.docId == docId }.map { it.pageId }.distinct()
         }
         ids.forEach(::discard)
     }
@@ -377,9 +396,12 @@ class PageStore(
             entries.clear()
             unsaved.clear()
             failing.clear()
+            // Pages that are just being closed are closed by their own job; they only must not save.
+            closing.forEach { it.discarded = true }
             open.onEach { it.discarded = true }
         }
         withContext(io) { pages.forEach { runCatching { engine.close(it.handle) } } }
+        awaitClosed()
     }
 
     /**
@@ -387,8 +409,11 @@ class PageStore(
      * changes that could not be written (it stays dirty and is retried).
      */
     suspend fun flush(pageId: String): Boolean {
-        val page = synchronized(lock) { entries[pageId]?.page ?: unsaved[pageId] } ?: return true
-        return withContext(io) { saveNow(page) }
+        val open = synchronized(lock) { entries[pageId]?.page }
+        if (open != null) return withContext(io) { saveNow(open) }
+        if (synchronized(lock) { closing.any { it.pageId == pageId } }) awaitClosed()
+        val parked = synchronized(lock) { unsaved[pageId] } ?: return true
+        return withContext(io) { saveNow(parked) }
     }
 
     /**
@@ -399,10 +424,13 @@ class PageStore(
      * files now (a backup) gets the state of that page's last successful save.
      */
     suspend fun flushAll(): Boolean {
-        val (pages, pending) = synchronized(lock) { entries.values.mapNotNull { it.page } to unsaved.values.toList() }
+        val pages = synchronized(lock) { entries.values.mapNotNull { it.page } }
         return withContext(io) {
             var complete = true
             pages.forEach { if (!saveNow(it)) complete = false }
+            // Pages released a moment ago are saved by their own job; it ends closed or parked.
+            awaitClosed()
+            val pending = synchronized(lock) { unsaved.values.toList() }
             pending.forEach { page ->
                 if (saveNow(page)) {
                     val close = synchronized(lock) { unsaved.remove(page.pageId) === page }
@@ -417,13 +445,13 @@ class PageStore(
 
     /** True while a page of [docId] holds changes that are not on disk (dirty or waiting for a retry). */
     fun hasUnsavedChanges(docId: String): Boolean {
-        val pages = synchronized(lock) { (entries.values.mapNotNull { it.page } + unsaved.values).filter { it.docId == docId } }
+        val pages = synchronized(lock) { (entries.values.mapNotNull { it.page } + unsaved.values + closing).filter { it.docId == docId } }
         return pages.any { !it.discarded && runCatching { engine.isDirty(it.handle) }.getOrDefault(false) }
     }
 
     /** Number of pages that hold changes which are not on disk yet (dirty or waiting for a retry). */
     fun unsavedPageCount(): Int {
-        val pages = synchronized(lock) { (entries.values.mapNotNull { it.page } + unsaved.values).distinctBy { it.handle } }
+        val pages = synchronized(lock) { (entries.values.mapNotNull { it.page } + unsaved.values + closing).distinctBy { it.handle } }
         return pages.count { !it.discarded && runCatching { engine.isDirty(it.handle) }.getOrDefault(false) }
     }
 
@@ -456,11 +484,13 @@ class PageStore(
         }
         if (saved) {
             runCatching { engine.close(page.handle) }
+            synchronized(lock) { closing -= page }
             return
         }
         // Never drop unsaved ink: park the handle. A page parked earlier under the same id shares
         // the engine page (same file); its reference is given back, the content stays.
         val parked = synchronized(lock) {
+            closing -= page
             if (page.discarded) {
                 false
             } else {

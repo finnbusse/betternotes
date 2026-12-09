@@ -206,6 +206,7 @@ class LibraryRepository(
             }
             ids.chunked(SQL_CHUNK).forEach { documents.delete(it) }
         }
+        pageStore.awaitClosed()
         withContext(io) { ids.forEach(files::deleteDocument) }
     }
 
@@ -222,7 +223,7 @@ class LibraryRepository(
     suspend fun deleteTrashedDocuments(ids: List<String>, trashedBefore: Long = Long.MAX_VALUE): List<String> {
         val doomed = db.withTransaction {
             val trashed = ids.distinct().chunked(SQL_CHUNK)
-                .flatMap { documents.getTrashedIds(it, trashedBefore) }
+                .flatMap { db.safetyDao().getTrashedIds(it, trashedBefore) }
                 .filterNot(pageStore::isDocumentOpen)
             trashed.forEach {
                 search.deleteDocument(it)
@@ -232,6 +233,7 @@ class LibraryRepository(
             trashed
         }
         doomed.forEach(pageStore::discardDocument)
+        pageStore.awaitClosed()
         withContext(io) { doomed.forEach(files::deleteDocument) }
         return doomed
     }

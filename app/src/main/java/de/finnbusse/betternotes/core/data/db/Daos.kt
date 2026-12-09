@@ -76,13 +76,6 @@ interface DocumentDao {
     @Query("SELECT * FROM documents WHERE trashedAt IS NOT NULL")
     suspend fun getTrashed(): List<DocumentEntity>
 
-    /** Those of [ids] that are in the trash now and were put there at or before [trashedBefore]. */
-    @Query("SELECT id FROM documents WHERE id IN (:ids) AND trashedAt IS NOT NULL AND trashedAt <= :trashedBefore")
-    suspend fun getTrashedIds(ids: List<String>, trashedBefore: Long): List<String>
-
-    @Query("SELECT id FROM documents")
-    suspend fun getAllIds(): List<String>
-
     @Insert
     suspend fun insert(document: DocumentEntity)
 
@@ -177,13 +170,7 @@ interface PageDao {
     @Query("SELECT COUNT(*) FROM pages WHERE docId = :docId")
     suspend fun count(docId: String): Int
 
-    /** Every page with what the library check needs to find its files. */
-    @Query("SELECT id, docId, pdfAsset FROM pages")
-    suspend fun getAllFileRefs(): List<PageFileRef>
 }
-
-/** A page and the files it refers to (see `LibraryCheck`). */
-data class PageFileRef(val id: String, val docId: String, val pdfAsset: String?)
 
 @Dao
 interface TagDao {
@@ -259,9 +246,6 @@ interface RecordingDao {
 
     @Query("SELECT * FROM recordings WHERE id = :id")
     suspend fun get(id: String): RecordingEntity?
-
-    @Query("SELECT * FROM recordings")
-    suspend fun getAll(): List<RecordingEntity>
 
     @Upsert
     suspend fun upsert(recording: RecordingEntity)
@@ -355,4 +339,28 @@ interface SearchDao {
             "ORDER BY p.modifiedAt LIMIT :limit",
     )
     suspend fun pagesNeedingIndex(language: String, handwriting: Boolean, limit: Int): List<PageEntity>
+}
+
+/** A page and the files it refers to (see `LibraryCheck`). */
+data class PageFileRef(val id: String, val docId: String, val pdfAsset: String?)
+
+/**
+ * Queries of the data-safety code (`LibraryCheck`, the trash). A DAO of its own so the other
+ * DAOs, and the fakes tests keep of them, stay as they are. It adds no table.
+ */
+@Dao
+interface SafetyDao {
+    @Query("SELECT id FROM documents")
+    suspend fun getDocumentIds(): List<String>
+
+    /** Those of [ids] that are in the trash now and were put there at or before [trashedBefore]. */
+    @Query("SELECT id FROM documents WHERE id IN (:ids) AND trashedAt IS NOT NULL AND trashedAt <= :trashedBefore")
+    suspend fun getTrashedIds(ids: List<String>, trashedBefore: Long): List<String>
+
+    /** Every page with what the library check needs to find its files. */
+    @Query("SELECT id, docId, pdfAsset FROM pages")
+    suspend fun getPageFileRefs(): List<PageFileRef>
+
+    @Query("SELECT * FROM recordings")
+    suspend fun getRecordings(): List<RecordingEntity>
 }

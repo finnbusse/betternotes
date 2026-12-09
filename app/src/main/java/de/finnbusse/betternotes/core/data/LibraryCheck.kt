@@ -101,9 +101,9 @@ class LibraryCheck(
     }
 
     private suspend fun inspect(): IntegrityReport {
-        val docIds = db.documentDao().getAllIds().toSet()
-        val pageRows = db.pageDao().getAllFileRefs()
-        val recordings = db.recordingDao().getAll()
+        val docIds = db.safetyDao().getDocumentIds().toSet()
+        val pageRows = db.safetyDao().getPageFileRefs()
+        val recordings = db.safetyDao().getRecordings()
         val started = now()
 
         // One directory listing per document; the page files of each page id.

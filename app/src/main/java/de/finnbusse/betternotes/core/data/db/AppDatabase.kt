@@ -28,6 +28,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tabDao(): TabDao
     abstract fun recordingDao(): RecordingDao
     abstract fun searchDao(): SearchDao
+    abstract fun safetyDao(): SafetyDao
 
     companion object {
         const val NAME = "betternotes.db"
