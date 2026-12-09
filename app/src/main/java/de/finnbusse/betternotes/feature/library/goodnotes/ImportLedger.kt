@@ -54,10 +54,10 @@ internal class ImportLedger(private val file: File) {
         }
     }
 
-    /** Key of a source file: its path inside the export and its size. */
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
 
+        /** Key of a source file: its path inside the export and its size. */
         fun key(entry: SourceEntry): String = entry.key + "|" + entry.size
     }
 }
