@@ -37,7 +37,8 @@ internal data class SourceEntry(
 /** The whole export cannot be read (not a zip, archive too large, folder gone). */
 internal class SourceException(val reason: SourceProblem, cause: Throwable? = null) : IOException(reason.name, cause)
 
-internal enum class SourceProblem { UNREADABLE, TOO_MANY_ENTRIES }
+/** Why a whole export could not be read. */
+enum class SourceProblem { UNREADABLE, TOO_MANY_ENTRIES }
 
 /**
  * A GoodNotes export: the zip of "Export All" or the PDF backup folder. Files are listed first
