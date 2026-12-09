@@ -404,6 +404,7 @@ internal fun PageOverviewContent(
                             } else {
                                 stringResource(R.string.editor_pages)
                             },
+                            selecting = selection != null,
                             expanded = panel.expanded,
                             onToggleExpanded = panel.onToggleExpanded,
                         )
@@ -591,14 +592,15 @@ internal fun PageOverviewContent(
 
 /** Header of the side panel: the title (or the size of the selection) and the density switch. */
 @Composable
-private fun PanelHeader(title: String, expanded: Boolean, onToggleExpanded: () -> Unit) {
+private fun PanelHeader(title: String, selecting: Boolean, expanded: Boolean, onToggleExpanded: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             title,
-            style = BnTheme.type.headlineSerif,
+            // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
+            style = if (selecting) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

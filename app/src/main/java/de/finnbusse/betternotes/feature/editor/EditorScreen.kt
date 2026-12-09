@@ -554,7 +554,7 @@ internal fun EditorScaffold(
             val textEditing = textEdit != null
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
             val dockWidth = with(LocalDensity.current) { dockState.size.width.toDp() }
-            val indicatorOnTop = anchor == ToolbarAnchor.BOTTOM && (windowWidth - dockWidth) / 2 < 120.dp
+            val indicatorOnTop = anchor == ToolbarAnchor.BOTTOM && (windowWidth - pagePanel.space - dockWidth) / 2 < 120.dp
             val fade = fadeIn(effects) + scaleIn(spatial, initialScale = 0.94f)
             val fadeAway = fadeOut(effects) + scaleOut(spatial, targetScale = 0.94f)
 
