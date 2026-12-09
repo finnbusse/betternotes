@@ -191,6 +191,8 @@ fun BnListRow(
     @DrawableRes selectedIcon: Int? = icon,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
+    /** Lines of [supporting] before it is cut; a sentence that must be read whole passes more. */
+    supportingMaxLines: Int = 2,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -222,7 +224,7 @@ fun BnListRow(
                     supporting,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = supportingMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

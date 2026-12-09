@@ -151,7 +151,7 @@
     <string name="settings_server_problem_server">Der Server hat einen Fehler gemeldet – es wird erneut versucht</string>
 
     <string name="settings_server_kind_iserv">IServ</string>
-    <string name="settings_server_kind_webdav">Anderer WebDAV-Server</string>
+    <string name="settings_server_kind_webdav">WebDAV</string>
     <string name="settings_server_domain">Domain deiner Schule</string>
     <string name="settings_server_domain_hint">z. B. meine-schule.de</string>
     <string name="settings_server_address">Adresse</string>
@@ -167,6 +167,10 @@
     <string name="settings_server_password_note">Das Passwort wird nur auf diesem Gerät verschlüsselt gespeichert und ist nie Teil eines Backups.</string>
 
     <string name="settings_server_restore_loading">Der Server wird abgefragt …</string>
+    <plurals name="settings_server_notebook_count">
+        <item quantity="one">%1$d Notizbuch</item>
+        <item quantity="other">%1$d Notizbücher</item>
+    </plurals>
     <string name="settings_server_restore_summary">Backup vom %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Alles wiederherstellen</string>
     <string name="settings_server_restore_notebooks">Notizbücher</string>

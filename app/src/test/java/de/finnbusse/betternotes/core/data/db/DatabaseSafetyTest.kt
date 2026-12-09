@@ -132,7 +132,7 @@ class DatabaseSafetyTest {
         dbFile.parentFile!!.mkdirs()
         val open = SQLiteDatabase.openOrCreateDatabase(source, null)
         open.enableWriteAheadLogging()
-        open.execSQL("PRAGMA wal_autocheckpoint=0")
+        open.rawQuery("PRAGMA wal_autocheckpoint=0", null).use { it.moveToFirst() }
         open.execSQL("CREATE TABLE notes (title TEXT NOT NULL)")
         open.execSQL("INSERT INTO notes (title) VALUES ('Analysis II')")
         open.version = 3

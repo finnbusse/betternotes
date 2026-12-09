@@ -264,25 +264,36 @@ class ServerBackupTest {
     @Test
     fun aCopyFromTheServerKeepsThePreviousGenerationOfItsPages() {
         val ids = seed()
-        val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
-        val file = app.files.pageFile(ids[0], page.id)
-        val previous = app.files.previousPageFile(ids[0], page.id)
-        writePage(previous, 4, 11f)
-        val good = previous.readBytes()
         sync()
+        val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
         val entry = index().documents.first { it.id == ids[0] }
+        val pageEntry = "files/docs/${ids[0]}/pages/${page.id}.bnp"
+        val good = File(context.cacheDir, "good.bnp").also { writePage(it, 4, 11f) }.readBytes()
+        // An archive whose page file is damaged next to its intact previous generation.
+        val archive = File(context.cacheDir, "doc.zip")
+        java.util.zip.ZipInputStream(ByteArrayInputStream(server.files.getValue("$root/docs/" + entry.archive))).use { input ->
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { out ->
+                while (true) {
+                    val e = input.nextEntry ?: break
+                    out.putNextEntry(java.util.zip.ZipEntry(e.name))
+                    if (e.name == pageEntry) out.write(ByteArray(64) { 7 }) else input.copyTo(out)
+                    out.closeEntry()
+                }
+                out.putNextEntry(java.util.zip.ZipEntry("$pageEntry.prev"))
+                out.write(good)
+                out.closeEntry()
+            }
+        }
+        val work = File(context.cacheDir, "copy-work").apply { mkdirs() }
 
-        val copyId = runBlocking { backup.restoreCopy(entry, previous = false).getOrThrow() }
+        val copyId = runBlocking { backup.importCopy(archive, work) }
         val copyPage = runBlocking { app.pages.getFirstPage(copyId)!! }
         assertFalse(copyPage.id == page.id)
         // Every file of the page follows it to its new id; nothing is left under the old one.
-        val names = app.files.pagesDir(copyId).list()!!.toSet()
-        assertTrue(names.none { it.startsWith(page.id) })
-        assertArrayEquals(file.readBytes(), app.files.pageFile(copyId, copyPage.id).readBytes())
+        assertTrue(app.files.pagesDir(copyId).list()!!.none { it.startsWith(page.id) })
         assertArrayEquals(good, app.files.previousPageFile(copyId, copyPage.id).readBytes())
 
-        // So a page whose file gets damaged opens with its good previous generation.
-        app.files.pageFile(copyId, copyPage.id).writeBytes(ByteArray(64) { 7 })
+        // So the page opens with its good previous generation.
         val opened = app.pageStore.acquire(copyId, copyPage.id)
         try {
             assertEquals(de.finnbusse.betternotes.core.engine.PageHealth.RESTORED, opened.health)

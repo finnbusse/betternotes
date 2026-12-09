@@ -98,6 +98,11 @@ internal fun serverBackupStatus(status: ServerBackupStatus): String = when {
     else -> stringResource(R.string.settings_server_pending)
 }
 
+/** True when [serverBackupStatus] is a sentence about a problem: it is then shown in full, never cut. */
+internal fun serverStatusIsProblem(status: ServerBackupStatus): Boolean =
+    status.config.configured && !status.running &&
+        (status.passwordUnreadable || (status.config.enabled && (status.problem != null || status.heldBack > 0)))
+
 internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.PASSWORD_NEEDED -> R.string.settings_server_problem_password
     ServerProblem.WRONG_PASSWORD -> R.string.settings_server_problem_wrong_password
@@ -132,6 +137,7 @@ internal fun BackupDestinationRows(folder: AutoBackupState, server: ServerBackup
     BnListRow(
         headline = stringResource(R.string.settings_server_backup),
         supporting = serverBackupStatus(server),
+        supportingMaxLines = if (serverStatusIsProblem(server)) Int.MAX_VALUE else 2,
         icon = if (serverTrouble) R.drawable.ms_cloud_off else R.drawable.ms_dns,
         onClick = onServer,
     )
@@ -311,6 +317,7 @@ internal fun ServerOverview(
         BnListRow(
             headline = stringResource(R.string.settings_server_auto),
             supporting = serverBackupStatus(status),
+            supportingMaxLines = if (serverStatusIsProblem(status)) Int.MAX_VALUE else 2,
             onClick = { toggle(!status.config.enabled) },
             trailing = { Switch(checked = status.config.enabled, onCheckedChange = toggle) },
         )
@@ -339,7 +346,7 @@ internal fun ServerOverview(
             supporting = if (status.documents > 0) {
                 stringResource(
                     R.string.settings_server_summary,
-                    pluralStringResource(R.plurals.library_document_count, status.documents, status.documents),
+                    pluralStringResource(R.plurals.settings_server_notebook_count, status.documents, status.documents),
                     Formatter.formatShortFileSize(context, status.bytes),
                 )
             } else {
@@ -495,7 +502,7 @@ internal fun ServerRestoreContent(
                     supporting = stringResource(
                         R.string.settings_server_restore_summary,
                         dateTime(index.createdAt),
-                        pluralStringResource(R.plurals.library_document_count, count, count),
+                        pluralStringResource(R.plurals.settings_server_notebook_count, count, count),
                         Formatter.formatShortFileSize(context, index.size),
                     ),
                     icon = R.drawable.ms_cloud_download,
