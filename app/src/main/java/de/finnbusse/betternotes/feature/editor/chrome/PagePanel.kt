@@ -89,7 +89,8 @@ internal class PagePanelLayout(
             needsRoomState.value = value
         }
 
-    val space: Dp get() = (width + ChromeDefaults.Margin) * reveal
+    // never negative: the spring may swing a little past closed
+    val space: Dp get() = ((width + ChromeDefaults.Margin) * reveal).coerceAtLeast(0.dp)
 
     // Derived, so the panel is not recomposed on every frame of its slide.
     private val visibleState = derivedStateOf { revealState.value > 0f }

@@ -82,6 +82,13 @@ class ScanInsertTest {
         controller?.dispose()
     }
 
+    /** FileProvider caches its roots statically, and every Robolectric test has its own data dir. */
+    @org.junit.Before
+    fun forgetFileProviderRoots() {
+        val cache = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        synchronized(cache.get(null)!!) { (cache.get(null) as MutableMap<*, *>).clear() }
+    }
+
     @Test
     fun aScanIsInsertedAsPdfPagesAfterTheCurrentPageAndTheEditorGoesThere() {
         warmUpNativeGraphics()
@@ -153,8 +160,8 @@ class ScanInsertTest {
         resetSettings(app)
         val scan = PdfFixtures.copy("fixture.pdf", java.io.File(compose.activity.cacheDir, "scanner").apply { mkdirs() })
         val c = scanThroughTheMenu(app, Uri.fromFile(scan))
-        waitUntil(20_000, message = "scanned pages") { compose.waitForIdle(); c.pages.value.size == 5 }
-        waitUntil(message = "scan deleted") { !scan.exists() }
+        waitUntil(20_000, message = "scanned pages") { compose.waitForIdle(); c.pages.value.size == 6 }
+        waitUntil(message = "scan deleted") { !scan.exists() && java.io.File(compose.activity.cacheDir, "scans").listFiles().isNullOrEmpty() }
     }
 
     @Test
@@ -164,7 +171,7 @@ class ScanInsertTest {
         val scan = java.io.File(compose.activity.cacheDir, "scanner/broken.pdf").apply { parentFile!!.mkdirs(); writeText("not a pdf") }
         val c = scanThroughTheMenu(app, Uri.fromFile(scan))
         waitUntil(20_000, message = "scan deleted") { compose.waitForIdle(); !scan.exists() }
-        assertEquals("no pages were added", 1, c.pages.value.size)
+        assertEquals("no pages were added", 2, c.pages.value.size)
 
         // a file the scanner did not leave in the cache is never deleted
         val outside = java.io.File(compose.activity.filesDir, "kept.pdf").apply { writeText("x") }

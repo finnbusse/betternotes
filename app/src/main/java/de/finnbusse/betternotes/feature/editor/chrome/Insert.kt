@@ -65,6 +65,7 @@ import de.finnbusse.betternotes.feature.pdf.ImportResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Fills offered for sticky notes (soft, readable with dark text). */
@@ -292,11 +293,21 @@ internal fun rememberInsertLaunchers(
         scope.launch(Dispatchers.Main.immediate) {
             val position = currentPosition()
             progress = 0f
+            var scan: File? = null
             val result = try {
-                app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
+                // The import never reads the app's private files by path: a scan the scanner left
+                // in the cache is handed over through the app's own FileProvider instead.
+                val source = if (!scanned) uri else withContext(Dispatchers.IO) {
+                    scanCacheFile(context, uri)?.let { file ->
+                        val shared = shareableScan(context, file)
+                        scan = shared ?: file
+                        shared?.let { FileProvider.getUriForFile(context, context.packageName + ".files", it) }
+                    } ?: uri
+                }
+                app.pdfImporter.insertIntoDocument(docId, position, source) { progress = it }
             } finally {
                 progress = null
-                if (scanned) discardScan(app, context, uri)
+                scan?.let { discardScanFile(app, it) }
             }
             when (result) {
                 is ImportResult.Success -> currentOnPdfInserted(position, result.pageCount)
@@ -362,15 +373,28 @@ internal fun rememberInsertLaunchers(
  * app's cache: whatever else a scanner might hand back is not ours to delete.
  */
 internal fun discardScan(app: AppContainer, context: Context, uri: Uri): Job? {
+    if (uri.scheme != "file" || uri.path == null) return null
+    return app.scope.launch(Dispatchers.IO) { scanCacheFile(context, uri)?.delete() }
+}
+
+private fun discardScanFile(app: AppContainer, file: File) {
+    app.scope.launch(Dispatchers.IO) { file.delete() }
+}
+
+/** The file at a `file:` [uri] when it lies inside the app's cache (where the scanner writes), else null. Disk access. */
+private fun scanCacheFile(context: Context, uri: Uri): File? = runCatching {
     if (uri.scheme != "file") return null
-    val path = uri.path ?: return null
-    return app.scope.launch(Dispatchers.IO) {
-        runCatching {
-            val cache = context.cacheDir.canonicalFile
-            val file = File(path).canonicalFile
-            if (file.isFile && file.toPath().startsWith(cache.toPath()) && file != cache) file.delete()
-        }
-    }
+    val cache = context.cacheDir.canonicalFile
+    val file = File(uri.path ?: return null).canonicalFile
+    file.takeIf { it.isFile && it != cache && it.toPath().startsWith(cache.toPath()) }
+}.getOrNull()
+
+/** Moves a scan into the cache folder the FileProvider shares (`scans/`); null when it cannot be moved. Disk access. */
+private fun shareableScan(context: Context, file: File): File? {
+    val dir = File(context.cacheDir, "scans").apply { mkdirs() }
+    if (file.parentFile?.canonicalFile == dir.canonicalFile) return file
+    val target = File(dir, file.name)
+    return target.takeIf { file.renameTo(it) }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
