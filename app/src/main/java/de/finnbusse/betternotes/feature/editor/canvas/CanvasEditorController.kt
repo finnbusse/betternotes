@@ -442,11 +442,15 @@ class CanvasEditorController internal constructor(
         if (vp.padLeft == l && vp.padTop == t && vp.padRight == r && vp.padBottom == b) return
         val zoom = vp.zoom
         val keep = restored && vp.hasSize
+        // what is in the middle of the free area now stays in the middle of the new free area
+        // (a side panel opening, the split view's divider moving)
+        val dx = vp.docX(vp.focusX)
+        val dy = vp.docY(vp.height / 2f)
         vp.padLeft = l; vp.padTop = t; vp.padRight = r; vp.padBottom = b
         if (keep) {
-            // keep the zoom relative to the new fit width; translation stays where it was
+            // keep the zoom relative to the new fit width
             val s = vp.baseScale * zoom
-            vp.zoomTo(s, vp.width / 2f, vp.height / 2f)
+            vp.place(s, dx, dy, vp.focusX, vp.height / 2f)
             onViewportChanged()
         }
     }
