@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -263,6 +264,20 @@ class LibraryScreenshotTest {
     fun settings() {
         show(seeded(), section(LibrarySection.SETTINGS))
         capture("library_settings")
+    }
+
+    @Test
+    fun settingsData() {
+        show(seeded(), section(LibrarySection.SETTINGS))
+        compose.onNodeWithText("Aus GoodNotes importieren").performScrollTo()
+        capture("library_settings_data")
+    }
+
+    @Test
+    fun settingsDataDark() {
+        show(seeded(), section(LibrarySection.SETTINGS), dark = true)
+        compose.onNodeWithText("Aus GoodNotes importieren").performScrollTo()
+        capture("library_settings_data_dark")
     }
 
     @Test

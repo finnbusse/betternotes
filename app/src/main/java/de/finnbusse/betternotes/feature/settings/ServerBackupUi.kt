@@ -130,7 +130,7 @@ internal fun BackupDestinationRows(folder: AutoBackupState, server: ServerBackup
     BnListRow(
         headline = stringResource(R.string.settings_server_backup),
         supporting = serverBackupStatus(server),
-        icon = if (serverTrouble) R.drawable.ms_cloud_off else R.drawable.ms_cloud_upload,
+        icon = if (serverTrouble) R.drawable.ms_cloud_off else R.drawable.ms_dns,
         onClick = onServer,
     )
 }
