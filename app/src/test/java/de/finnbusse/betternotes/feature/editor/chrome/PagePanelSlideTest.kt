@@ -35,6 +35,7 @@ class PagePanelSlideTest {
     @Test
     fun openingThePanelDoesNotRecomposeTheEditorOnEveryFrame() {
         val fixture = EditorFixture()
+        kotlinx.coroutines.runBlocking { fixture.container.settings.update { it.copy(pagePanelExpanded = false) } }
         val chrome = EditorChromeState()
         var canvasCompositions = 0
         var endPadding = 0.dp
