@@ -236,6 +236,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         // The page under the pen may still be loading: ask for it first and buffer the input.
         val ep = ps.engine
         if (ep == null) c.requestPage(ps)
+        if (ep != null && ep.readOnly && tool != Tool.PAN) {
+            // A damaged page (or one of a newer app version) accepts no change: say why instead.
+            op = Op.TAP
+            c.readOnlyPageTouched(ps)
+            return
+        }
         val idx = e?.actionIndex ?: 0
         val pressure = if (e != null) pressureOf(e, idx, -1) else 0.5f
         val tilt = if (e != null) tiltOf(e, idx, -1) else 0f

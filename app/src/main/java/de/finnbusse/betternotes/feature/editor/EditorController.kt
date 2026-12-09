@@ -168,6 +168,13 @@ open class EditorController {
     /** Briefly highlights areas of a page (search hits); rects are page coordinates in pt. */
     open fun flashRegions(pageId: String, regions: List<RectF>) = Unit
 
+    /**
+     * The user gives up on a damaged page that cannot be read (`PageHealth.DAMAGED`) and starts
+     * over on it: its files are set aside (kept) and the page becomes an empty writable page.
+     * Returns false when that is not possible (see `PageStore.resetDamagedPage`).
+     */
+    open suspend fun startOverOnDamagedPage(pageId: String): Boolean = false
+
     // ------------------------------------------------------------------ tools
 
     protected val mutableToolState = MutableStateFlow(ToolState())

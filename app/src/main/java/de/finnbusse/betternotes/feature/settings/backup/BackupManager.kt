@@ -124,30 +124,38 @@ class BackupManager(
 
     // ------------------------------------------------------------------- export
 
-    /** Writes a backup to [destination]. Returns false when writing failed. */
-    suspend fun export(destination: Uri, onProgress: (Float) -> Unit = {}): Boolean = withContext(io) {
+    /**
+     * Writes a backup to [destination]. Returns null when writing failed, otherwise whether every
+     * change was saved before (see [exportTo]).
+     */
+    suspend fun export(destination: Uri, onProgress: (Float) -> Unit = {}): Boolean? = withContext(io) {
         try {
-            val output = app.context.contentResolver.openOutputStream(destination, "wt") ?: return@withContext false
+            val output = app.context.contentResolver.openOutputStream(destination, "wt") ?: return@withContext null
             output.use { exportTo(it, onProgress) }
-            true
         } catch (e: IOException) {
-            false
+            null
         } catch (e: SecurityException) {
-            false
+            null
         } catch (e: IllegalStateException) {
-            false
+            null
         }
     }
 
     /** Writes the backup archive to [output] (not closed). */
-    suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}) {
-        app.pageStore.flushAll()
+    /**
+     * Writes the backup archive to [output] (not closed). Returns false when some changes could
+     * not be saved first (`PageStore.flushAll`): the archive is complete and consistent, but
+     * holds those pages as they were last saved.
+     */
+    suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}): Boolean {
+        val allSaved = app.pageStore.flushAll()
         withContext(io) {
             val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir).flatMap { (name, root) ->
-                root.walkTopDown().filter { it.isFile }.map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }.toList()
+                BackupFiles.select(root).map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }
             }
             writeArchive(output, ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = files, settings = true), onProgress = onProgress)
         }
+        return allSaved
     }
 
     /** Which rows of a table go into an archive: `SELECT * FROM t WHERE [where]` (null = all rows). */

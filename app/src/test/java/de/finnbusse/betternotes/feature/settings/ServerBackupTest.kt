@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
@@ -113,7 +114,8 @@ class ServerBackupTest {
         }
         for (dir in listOf("docs", "stickers")) {
             val base = File(context.filesDir, dir)
-            base.walkTopDown().filter { it.isFile }.forEach { file ->
+            // What a backup carries: the previous generation of a healthy page stays on the device.
+            base.walkTopDown().filter { it.isFile && BackupFiles.belongs(it) }.forEach { file ->
                 result["file:$dir/${file.relativeTo(base).invariantSeparatorsPath}"] = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
             }
         }

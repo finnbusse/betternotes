@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.engine.PageHealth
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
@@ -512,7 +514,8 @@ class CanvasEditorController internal constructor(
             val ep = withContext(Dispatchers.IO) {
                 try {
                     hook?.invoke(ps.id)
-                    app.pageStore.acquire(docId, ps.id)
+                    // A damaged page opens read-only: shown with a notice, refusing every change.
+                    app.pageStore.acquire(docId, ps.id, allowReadOnly = true)
                 } catch (e: IllegalStateException) {
                     null
                 } catch (e: LinkageError) {
@@ -549,7 +552,7 @@ class CanvasEditorController internal constructor(
         ps.engine?.let { return it }
         if (disposed || slotsById[ps.id] !== ps) return null
         val ep = try {
-            app.pageStore.acquire(docId, ps.id)
+            app.pageStore.acquire(docId, ps.id, allowReadOnly = true)
         } catch (e: IllegalStateException) {
             null
         } catch (e: LinkageError) {
@@ -747,6 +750,27 @@ class CanvasEditorController internal constructor(
         val cx = if (l.mode == ScrollMode.VERTICAL) l.centerX(i) else l.centerX(i)
         val cy = if (l.mode == ScrollMode.VERTICAL) vp.docY(vp.focusY) else l.centerY(i)
         moveTo(s, cx, cy, animate)
+    }
+
+    override suspend fun startOverOnDamagedPage(pageId: String): Boolean {
+        val reset = app.pageStore.resetDamagedPage(docId, pageId)
+        if (reset && !disposed) {
+            slotsById[pageId]?.let { ps -> tiles.dropPage(ps.slot) {} }
+            invalidate()
+        }
+        return reset
+    }
+
+    /** A drawing tool touched [ps], whose page cannot be changed (damaged or from a newer app version). */
+    internal fun readOnlyPageTouched(ps: PageSlot) {
+        val ep = ps.engine ?: return
+        val event = when (ep.health) {
+            PageHealth.DAMAGED -> IntegrityEvent.PageDamaged(docId, ps.id)
+            PageHealth.NEWER_VERSION -> IntegrityEvent.PageFromNewerVersion(docId, ps.id)
+            else -> return
+        }
+        // Shown by the editor's integrity notices (again, when the first notice was dismissed).
+        app.integrity.report(event)
     }
 
     override fun flashRegions(pageId: String, regions: List<RectF>) {

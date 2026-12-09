@@ -70,6 +70,7 @@
     <string name="settings_backup_restoring_text">The backup is checked first; your library is only replaced once everything is complete.</string>
     <string name="settings_backup_done_title">Backup saved</string>
     <string name="settings_backup_done_text">Keep the file somewhere safe, for example in your cloud storage.</string>
+    <string name="settings_backup_done_unsaved_text">Keep the file somewhere safe. Your latest changes on some pages could not be saved yet, so the backup holds those pages as they were last saved.</string>
     <string name="settings_backup_failed_title">Backup failed</string>
     <string name="settings_backup_failed_text">The file could not be written. Check the free storage at the chosen location.</string>
     <string name="settings_restore_confirm_title">Replace your library?</string>

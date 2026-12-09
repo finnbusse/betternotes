@@ -24,7 +24,8 @@ import kotlinx.coroutines.launch
 sealed interface BackupState {
     data object Idle : BackupState
     data class Exporting(val progress: Float) : BackupState
-    data object Exported : BackupState
+    /** [allSaved] = false: some changes could not be saved first; their pages are in the backup as last saved. */
+    data class Exported(val allSaved: Boolean = true) : BackupState
     data object ExportFailed : BackupState
 
     /** A backup file was chosen; waiting for the user to confirm replacing the library. */
@@ -86,8 +87,8 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
         if (_backup.value is BackupState.Exporting || _backup.value is BackupState.Restoring) return
         _backup.value = BackupState.Exporting(0f)
         viewModelScope.launch {
-            val ok = backupManager.export(destination) { _backup.value = BackupState.Exporting(it) }
-            _backup.value = if (ok) BackupState.Exported else BackupState.ExportFailed
+            val allSaved = backupManager.export(destination) { _backup.value = BackupState.Exporting(it) }
+            _backup.value = if (allSaved != null) BackupState.Exported(allSaved) else BackupState.ExportFailed
         }
     }
 

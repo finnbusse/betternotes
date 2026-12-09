@@ -162,7 +162,11 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
         BackupState.Idle -> Unit
         is BackupState.Exporting -> ProgressSheet(R.string.settings_backup_exporting, R.string.settings_backup_exporting_text, current.progress)
         is BackupState.Restoring -> ProgressSheet(R.string.settings_backup_restoring, R.string.settings_backup_restoring_text, current.progress)
-        BackupState.Exported -> InfoDialog(R.string.settings_backup_done_title, stringResource(R.string.settings_backup_done_text), vm::dismissBackup)
+        is BackupState.Exported -> InfoDialog(
+            R.string.settings_backup_done_title,
+            stringResource(if (current.allSaved) R.string.settings_backup_done_text else R.string.settings_backup_done_unsaved_text),
+            vm::dismissBackup,
+        )
         BackupState.ExportFailed -> InfoDialog(R.string.settings_backup_failed_title, stringResource(R.string.settings_backup_failed_text), vm::dismissBackup)
         is BackupState.Confirm -> {
             val date = remember(current) { DateFormat.getMediumDateFormat(context).format(Date(current.manifest.createdAt)) }

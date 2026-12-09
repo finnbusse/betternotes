@@ -153,9 +153,12 @@ object LibraryLogic {
 
     /** Ids of trashed documents whose retention period is over. */
     fun expiredTrash(trash: List<DocumentEntity>, now: Long, retentionDays: Int = TRASH_RETENTION_DAYS): List<String> {
-        val limit = now - retentionDays * DAY_MS
+        val limit = trashLimit(now, retentionDays)
         return trash.filter { (it.trashedAt ?: Long.MAX_VALUE) < limit }.map { it.id }
     }
+
+    /** Documents trashed before this time are past their retention period. */
+    fun trashLimit(now: Long, retentionDays: Int = TRASH_RETENTION_DAYS): Long = now - retentionDays * DAY_MS
 
     /** Full days left before a trashed document is deleted for good (never negative). */
     fun trashDaysLeft(trashedAt: Long, now: Long, retentionDays: Int = TRASH_RETENTION_DAYS): Int {

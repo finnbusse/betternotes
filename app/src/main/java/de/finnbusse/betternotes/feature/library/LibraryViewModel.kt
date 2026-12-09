@@ -86,8 +86,10 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            val expired = LibraryLogic.expiredTrash(library.observeTrash().first(), now())
-            if (expired.isNotEmpty()) library.deleteDocumentsPermanently(expired)
+            val now = now()
+            val expired = LibraryLogic.expiredTrash(library.observeTrash().first(), now)
+            // Re-checked in one transaction: still trashed, trashed before the limit, not open.
+            if (expired.isNotEmpty()) library.deleteTrashedDocuments(expired, trashedBefore = LibraryLogic.trashLimit(now))
         }
     }
 
@@ -186,8 +188,8 @@ class LibraryViewModel(
 
     fun deleteForever(ids: Collection<String>) = launch {
         if (ids.isEmpty()) return@launch
-        library.deleteDocumentsPermanently(ids.toList())
-        eventChannel.send(LibraryEvent.DeletedForever(ids.size))
+        val deleted = library.deleteTrashedDocuments(ids.toList())
+        if (deleted.isNotEmpty()) eventChannel.send(LibraryEvent.DeletedForever(deleted.size))
     }
 
     fun emptyTrash() = launch {

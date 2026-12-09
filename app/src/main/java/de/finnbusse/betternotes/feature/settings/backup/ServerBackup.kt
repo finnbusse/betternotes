@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Base64
 import android.util.Log
 import de.finnbusse.betternotes.BuildConfig
+import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import kotlinx.coroutines.CoroutineDispatcher
@@ -284,7 +285,9 @@ class ServerBackup(
         val existing = client.list(docsPath).orEmpty().associate { it.name to it.size }
         val existingRoot = client.list(root).orEmpty().associate { it.name to it.size }
 
-        val changed = plan.documents.filter { remoteDocs[it.id]?.fingerprint != it.fingerprint }
+        // A document whose latest ink is not on disk yet, or with a page file that cannot be
+        // read, keeps the copy the server already holds; it is uploaded once it is whole again.
+        val changed = plan.documents.filter { remoteDocs[it.id]?.fingerprint != it.fingerprint && !(it.id in remoteDocs && holdBack(it.id)) }
         val libraryChanged = remote?.library?.fingerprint != plan.libraryFingerprint
         val steps = (changed.size + (if (libraryChanged) 1 else 0)).coerceAtLeast(1)
         var step = 0
@@ -527,12 +530,23 @@ class ServerBackup(
     private fun documentFiles(docId: String): List<Pair<String, File>> {
         val dir = File(app.files.docsRoot, docId)
         if (!dir.isDirectory) return emptyList()
-        return dir.walkTopDown().filter { it.isFile }.map { "files/docs/$docId/${it.relativeTo(dir).invariantSeparatorsPath}" to it }.sortedBy { it.first }.toList()
+        return BackupFiles.select(dir).map { "files/docs/$docId/${it.relativeTo(dir).invariantSeparatorsPath}" to it }.sortedBy { it.first }
+    }
+
+    /**
+     * True when [docId] must not replace its server copy now: changes of an open page could not
+     * be saved (the files hold an older state), or a page file is damaged (it would push the
+     * last good copy out).
+     */
+    private fun holdBack(docId: String): Boolean {
+        if (app.pageStore.hasUnsavedChanges(docId)) return true
+        val pages = File(File(app.files.docsRoot, docId), "pages")
+        return pages.listFiles { f -> f.name.endsWith(DocumentFiles.PAGE_EXTENSION) }.orEmpty().any(BackupFiles::isDamagedPage)
     }
 
     private fun libraryFiles(): List<Pair<String, File>> {
         val dir = app.files.stickersDir
-        return dir.walkTopDown().filter { it.isFile }.map { "files/stickers/${it.relativeTo(dir).invariantSeparatorsPath}" to it }.sortedBy { it.first }.toList()
+        return BackupFiles.select(dir).map { "files/stickers/${it.relativeTo(dir).invariantSeparatorsPath}" to it }.sortedBy { it.first }
     }
 
     // ------------------------------------------------------------------ restore
