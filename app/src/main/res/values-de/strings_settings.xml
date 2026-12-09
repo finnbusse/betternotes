@@ -168,8 +168,8 @@
 
     <string name="settings_server_restore_loading">Der Server wird abgefragt …</string>
     <plurals name="settings_server_notebook_count">
-        <item quantity="one">%1$d Notizbuch</item>
-        <item quantity="other">%1$d Notizbücher</item>
+        <item quantity="one">%1$d\u00A0Notizbuch</item>
+        <item quantity="other">%1$d\u00A0Notizbücher</item>
     </plurals>
     <string name="settings_server_restore_summary">Backup vom %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Alles wiederherstellen</string>
