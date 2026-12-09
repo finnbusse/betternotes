@@ -68,28 +68,39 @@ internal fun GoodNotesImportSheet(import: GoodNotesImport, onDismiss: () -> Unit
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) import.importFolder(uri)
     }
-    val close = {
-        // Closing a summary acknowledges it; a running import goes on in the background.
-        import.dismiss()
-        onDismiss()
-    }
-    val title = when (val current = state) {
+    GoodNotesImportSheetLayout(
+        state = state,
+        onPickZip = { runCatching { zipPicker.launch(ZIP_TYPES) } },
+        onPickFolder = { runCatching { folderPicker.launch(null) } },
+        onCancel = import::cancel,
+        onClose = {
+            // Closing a summary acknowledges it; a running import goes on in the background.
+            import.dismiss()
+            onDismiss()
+        },
+    )
+}
+
+/** The sheet for a given [state] (screenshots render every state through this). */
+@Composable
+internal fun GoodNotesImportSheetLayout(
+    state: GoodNotesImportState,
+    onPickZip: () -> Unit,
+    onPickFolder: () -> Unit,
+    onCancel: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val title = when (state) {
         GoodNotesImportState.Idle -> R.string.library_goodnotes_entry
         is GoodNotesImportState.Running -> R.string.library_goodnotes_running_title
         is GoodNotesImportState.Finished -> when {
-            current.problem != null -> R.string.library_goodnotes_problem_title
-            current.cancelled -> R.string.library_goodnotes_cancelled_title
+            state.problem != null -> R.string.library_goodnotes_problem_title
+            state.cancelled -> R.string.library_goodnotes_cancelled_title
             else -> R.string.library_goodnotes_done_title
         }
     }
-    LibrarySheet(stringResource(title), onDismiss = close) {
-        GoodNotesImportContent(
-            state = state,
-            onPickZip = { runCatching { zipPicker.launch(ZIP_TYPES) } },
-            onPickFolder = { runCatching { folderPicker.launch(null) } },
-            onCancel = import::cancel,
-            onClose = close,
-        )
+    LibrarySheet(stringResource(title), onDismiss = onClose) {
+        GoodNotesImportContent(state, onPickZip, onPickFolder, onCancel, onClose)
     }
 }
 
