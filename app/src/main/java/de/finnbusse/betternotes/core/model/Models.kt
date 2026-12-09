@@ -206,6 +206,8 @@ data class AppSettings(
     val hapticFeedback: Boolean = true,
     val keepScreenOn: Boolean = false,
     val toolbarAnchor: ToolbarAnchor = ToolbarAnchor.BOTTOM,
+    /** The page overview side panel shows a grid instead of the narrow strip of thumbnails. */
+    val pagePanelExpanded: Boolean = false,
     val defaultTemplate: PaperTemplate = PaperTemplate.RULED,
     val defaultPaperColor: Int = PaperColors.WHITE,
     /** Line spacing of new notebooks in pt; null = the default spacing of [defaultTemplate]. */

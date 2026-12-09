@@ -220,4 +220,36 @@
         <item quantity="other">%d ausgewählt</item>
     </plurals>
     <string name="editor_menu_finger_no_stylus">Finger zeichnen, bis du einen Stift benutzt</string>
+    <string name="editor_pages_blank">Leere Seite</string>
+    <string name="editor_pages_panel_grid">Als Raster zeigen</string>
+    <string name="editor_pages_panel_strip">Als Leiste zeigen</string>
+    <string name="editor_pages_move_to">In anderes Heft verschieben …</string>
+    <string name="editor_pages_copy_to">In anderes Heft kopieren …</string>
+    <string name="editor_pages_picker_search">Hefte suchen</string>
+    <string name="editor_pages_picker_recent">Zuletzt geöffnet</string>
+    <string name="editor_pages_picker_library">Bibliothek</string>
+    <string name="editor_pages_picker_empty_title">Noch kein anderes Heft</string>
+    <string name="editor_pages_picker_empty_message">Leg eins in der Bibliothek an, dann kannst du Seiten dorthin verschieben.</string>
+    <string name="editor_pages_picker_no_match">Kein Heft passt</string>
+    <string name="editor_pages_transfer_failed">Die Seiten konnten nicht übertragen werden. Es wurde nichts verändert.</string>
+    <plurals name="editor_pages_move_title">
+        <item quantity="one">%d Seite verschieben nach</item>
+        <item quantity="other">%d Seiten verschieben nach</item>
+    </plurals>
+    <plurals name="editor_pages_copy_title">
+        <item quantity="one">%d Seite kopieren nach</item>
+        <item quantity="other">%d Seiten kopieren nach</item>
+    </plurals>
+    <plurals name="editor_pages_moved">
+        <item quantity="one">%1$d Seite nach „%2$s“ verschoben</item>
+        <item quantity="other">%1$d Seiten nach „%2$s“ verschoben</item>
+    </plurals>
+    <plurals name="editor_pages_copied">
+        <item quantity="one">%1$d Seite nach „%2$s“ kopiert</item>
+        <item quantity="other">%1$d Seiten nach „%2$s“ kopiert</item>
+    </plurals>
+    <plurals name="editor_pages_picker_notebooks">
+        <item quantity="one">%d Heft</item>
+        <item quantity="other">%d Hefte</item>
+    </plurals>
 </resources>

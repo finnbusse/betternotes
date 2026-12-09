@@ -63,6 +63,9 @@ internal class EditorChromeState {
     var renaming by mutableStateOf(false)
     var stylusHint by mutableStateOf(false)
 
+    /** The page overview as a side panel (wide windows; narrow ones use [ChromeSheet.Pages]). */
+    var pagePanelOpen by mutableStateOf(false)
+
     /** Read mode: the tool that was active before it began (restored when it ends); null = not reading. */
     var toolBeforeReading by mutableStateOf<Tool?>(null)
     val readMode: Boolean get() = toolBeforeReading != null
