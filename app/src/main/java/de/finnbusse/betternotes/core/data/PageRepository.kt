@@ -3,19 +3,69 @@ package de.finnbusse.betternotes.core.data
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
+import de.finnbusse.betternotes.core.model.BoxElement
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.ElementJson
+import de.finnbusse.betternotes.core.model.ImagePayload
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import java.io.File
 
 /** Background of a new page taken from a PDF asset of the document. */
 data class PdfBackground(val asset: String, val pageIndex: Int)
 
 /** Description of a page to insert. */
 data class NewPage(val spec: PageSpec, val pdf: PdfBackground? = null)
+
+/** Pages copied or moved into another document by [PageRepository.transferPages]; enough to undo it. */
+data class PageTransfer(
+    val sourceDocId: String,
+    val targetDocId: String,
+    /** Ids of the pages in the target, in their order. */
+    val pageIds: List<String>,
+    /** Positions the pages had in the source, same order as [pageIds]. */
+    val sourcePositions: List<Int>,
+    /** Blank page added to the source because the move emptied it. */
+    val placeholderPageId: String?,
+    val moved: Boolean,
+)
+
+/** Points of [PageRepository.transferPages] where tests inject failures. */
+internal enum class TransferStep { FILES_COPIED, IN_TRANSACTION, COMMITTED }
+
+/**
+ * Order of a document after pages return to their old positions: [others] keep their order and
+ * each placed page (id to old position) is inserted at its position, lowest position first.
+ */
+internal fun restoredOrder(others: List<String>, placed: List<Pair<String, Int>>): List<String> {
+    val list = others.toMutableList()
+    placed.sortedBy { it.second }.forEach { (id, position) -> list.add(position.coerceIn(0, list.size), id) }
+    return list
+}
+
+/** Names of the image assets (not built-in stickers) placed on the engine page in [file]. */
+internal fun imageAssetsOf(file: File): Set<String> {
+    if (!file.isFile) return emptySet()
+    val handle = NativeEngine.pageOpen(file.absolutePath)
+    try {
+        val json = NativeEngine.elementsJson(handle, NativeEngine.KIND_IMAGE)
+        return ElementJson.decodeFromString(ListSerializer(BoxElement.serializer()), json).mapNotNullTo(mutableSetOf()) { element ->
+            runCatching { ElementJson.decodeFromString(ImagePayload.serializer(), element.payload) }.getOrNull()
+                ?.takeUnless { it.isBuiltInSticker }?.asset
+        }
+    } finally {
+        NativeEngine.pageClose(handle)
+    }
+}
 
 /**
  * Page management of paged documents: insert, delete, duplicate, reorder and re-template.
@@ -160,6 +210,184 @@ class PageRepository(
     }
 
     suspend fun setBookmarked(id: String, bookmarked: Boolean) = pages.setBookmarked(id, bookmarked)
+
+    // ------------------------------------------------------------ pages between documents
+
+    /** Test hook: called at each [TransferStep]; throwing simulates a crash at that point. */
+    internal var transferFault: ((TransferStep) -> Unit)? = null
+
+    /**
+     * Copies ([move] = false) or moves the pages [ids] of [sourceDocId] to [targetDocId], inserted
+     * at [position] (clamped; default = append) in their current order, with everything on them:
+     * ink, images, text, the PDF background (its asset is copied), bookmark, search index and
+     * thumbnails. Whiteboards can be neither source nor target.
+     *
+     * Crash safety: the pages get new ids. Their files (and assets) are written to the target
+     * first; one database transaction then inserts the target rows and – for a move – deletes the
+     * source rows; only after that are the source files removed. Whatever fails, every page lives
+     * in exactly one document (before the commit: the source, files left in the target are
+     * removed; after it: the target, at worst with stale source files on disk).
+     *
+     * A move that empties the source leaves it one blank page. Unsaved ink is saved first.
+     *
+     * @throws IllegalArgumentException for a transfer that is not allowed
+     */
+    suspend fun transferPages(
+        sourceDocId: String,
+        ids: List<String>,
+        targetDocId: String,
+        move: Boolean,
+        position: Int = Int.MAX_VALUE,
+    ): PageTransfer {
+        require(sourceDocId != targetDocId) { "source and target are the same document" }
+        val source = documents.get(sourceDocId)
+        val target = documents.get(targetDocId)
+        require(source != null && target != null && target.trashedAt == null) { "document missing" }
+        require(source.type != DocumentType.WHITEBOARD && target.type != DocumentType.WHITEBOARD) { "whiteboards keep their page" }
+        val moving = pages.getForDocument(sourceDocId).filter { it.id in ids }
+        require(moving.isNotEmpty()) { "no pages" }
+        moving.forEach { pageStore.flush(it.id) }
+
+        val now = System.currentTimeMillis()
+        val newIds = moving.associate { it.id to newId() }
+        val written = mutableListOf<File>()
+        try {
+            withContext(io) { copyPageFiles(moving, targetDocId, newIds, written) }
+            // Ink drawn while the files were copied is saved and copied again.
+            moving.forEach { pageStore.flush(it.id) }
+            withContext(io) {
+                moving.forEach { page ->
+                    val from = files.pageFile(sourceDocId, page.id)
+                    val to = files.pageFile(targetDocId, newIds.getValue(page.id))
+                    if (from.exists() && (from.length() != to.length() || from.lastModified() > to.lastModified())) atomicCopy(from, to)
+                }
+            }
+            transferFault?.invoke(TransferStep.FILES_COPIED)
+            val indexStates = search.getIndexStatesForDocument(sourceDocId).associateBy { it.pageId }
+            val result = db.withTransaction {
+                val at = position.coerceIn(0, pages.count(targetDocId))
+                pages.shift(targetDocId, at, moving.size)
+                val copies = moving.mapIndexed { index, page ->
+                    page.copy(id = newIds.getValue(page.id), docId = targetDocId, position = at + index, createdAt = now, modifiedAt = now)
+                }
+                pages.insert(copies)
+                for (page in moving) {
+                    val newPage = newIds.getValue(page.id)
+                    search.copyPage(page.id, targetDocId, newPage, listOf(SearchKind.TEXT, SearchKind.HANDWRITING, SearchKind.PDF))
+                    val state = indexStates[page.id]
+                    // Only an index of the page's current content is still valid for the copy.
+                    if (state != null && state.indexedModifiedAt >= page.modifiedAt) {
+                        search.upsertIndexState(state.copy(pageId = newPage, docId = targetDocId, indexedModifiedAt = now))
+                    }
+                }
+                var placeholder: String? = null
+                if (move) {
+                    val old = moving.map { it.id }
+                    pages.delete(old)
+                    old.forEach { search.deletePage(it) }
+                    search.deleteIndexStateForPages(old)
+                    renumber(sourceDocId)
+                    if (pages.count(sourceDocId) == 0) {
+                        val spec = PageSpec(source.defaultWidth, source.defaultHeight, source.defaultTemplate, source.defaultPaperColor, source.defaultSpacing)
+                        placeholder = newId()
+                        pages.insert(listOf(PageEntity(placeholder, sourceDocId, 0, spec.width, spec.height, spec.template, spec.paperColor, spec.spacing, createdAt = now, modifiedAt = now)))
+                    }
+                    documents.refreshPageCount(sourceDocId)
+                    documents.touch(sourceDocId, now)
+                }
+                documents.refreshPageCount(targetDocId)
+                documents.touch(targetDocId, now)
+                transferFault?.invoke(TransferStep.IN_TRANSACTION)
+                PageTransfer(sourceDocId, targetDocId, copies.map { it.id }, moving.map { it.position }, placeholder, move)
+            }
+            written.clear()
+            transferFault?.invoke(TransferStep.COMMITTED)
+            if (move) {
+                moving.forEach { pageStore.discard(it.id) }
+                withContext(io) {
+                    moving.forEach { page ->
+                        files.pageFile(sourceDocId, page.id).delete()
+                        files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(page.id + "_") }?.forEach { it.delete() }
+                    }
+                }
+            }
+            return result
+        } finally {
+            // Not committed: the target never knew these files.
+            if (written.isNotEmpty()) withContext(NonCancellable + io) { written.forEach { it.delete() } }
+        }
+    }
+
+    /**
+     * Takes back a move made by [transferPages]: the pages return to their old positions in the
+     * source and a blank page added in their place goes again (unless something was written on
+     * it). A copy is taken back by deleting the copies.
+     */
+    suspend fun undoTransfer(transfer: PageTransfer) {
+        val present = pages.getForDocument(transfer.targetDocId).map { it.id }.toSet()
+        val ids = transfer.pageIds.filter { it in present }
+        if (ids.isEmpty()) return
+        if (!transfer.moved) {
+            val remaining = pages.count(transfer.targetDocId) - ids.size
+            deletePages(transfer.targetDocId, ids)
+            if (remaining <= 0) addPage(transfer.targetDocId, 0)
+            return
+        }
+        val positions = transfer.pageIds.zip(transfer.sourcePositions).toMap()
+        val back = transferPages(transfer.targetDocId, ids, transfer.sourceDocId, move = true)
+        val placeholder = transfer.placeholderPageId
+        if (placeholder != null && pages.get(placeholder)?.docId == transfer.sourceDocId) {
+            val file = files.pageFile(transfer.sourceDocId, placeholder)
+            if (!withContext(io) { file.exists() } && !pageStore.isOpen(placeholder)) deletePages(transfer.sourceDocId, listOf(placeholder))
+        }
+        db.withTransaction {
+            val current = pages.getForDocument(transfer.sourceDocId).map { it.id }
+            val returned = back.pageIds.toSet()
+            val placed = back.pageIds.zip(ids.map { positions.getValue(it) })
+            restoredOrder(current.filter { it !in returned }, placed).forEachIndexed { index, id -> pages.setPosition(id, index) }
+            documents.touch(transfer.sourceDocId, System.currentTimeMillis())
+        }
+    }
+
+    /** Copies page files (temp file + rename), the assets they use and their thumbnails into [targetDocId]. */
+    private fun copyPageFiles(moving: List<PageEntity>, targetDocId: String, newIds: Map<String, String>, written: MutableList<File>) {
+        val assets = mutableSetOf<String>()
+        for (page in moving) {
+            val from = files.pageFile(page.docId, page.id)
+            if (from.exists()) {
+                val to = files.pageFile(targetDocId, newIds.getValue(page.id))
+                written += to
+                atomicCopy(from, to)
+                assets += imageAssetsOf(to)
+            }
+            page.pdfAsset?.let { assets += it }
+        }
+        val sourceDocId = moving.first().docId
+        for (name in assets) {
+            val from = files.assetFile(sourceDocId, name)
+            val to = files.assetFile(targetDocId, name)
+            // Asset names are unique (random), so an existing file is the same asset.
+            if (from.isFile && !to.exists()) {
+                written += to
+                atomicCopy(from, to)
+            }
+        }
+        for (page in moving) {
+            val prefix = page.id + "_"
+            files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(prefix) }?.forEach { thumb ->
+                runCatching { thumb.copyTo(File(files.thumbsDir(targetDocId), newIds.getValue(page.id) + "_" + thumb.name.removePrefix(prefix)), overwrite = true) }
+            }
+        }
+    }
+
+    private fun atomicCopy(from: File, to: File) {
+        val temp = File(to.parentFile, ".${to.name}.part")
+        from.copyTo(temp, overwrite = true)
+        if (!temp.renameTo(to)) {
+            temp.delete()
+            throw java.io.IOException("could not write ${to.name}")
+        }
+    }
 
     private suspend fun renumber(docId: String) {
         pages.getForDocument(docId).forEachIndexed { index, page ->
