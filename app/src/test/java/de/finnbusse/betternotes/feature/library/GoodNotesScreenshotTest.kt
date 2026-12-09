@@ -251,7 +251,8 @@ class GoodNotesScreenshotTest {
             }
         }
         capture("library_drag")
-        card.performTouchInput { up() }
+        // The floating label shows the title too; the card comes first in the tree.
+        compose.onAllNodesWithText("Biologie LK").onFirst().performTouchInput { up() }
         settle()
         val inUni = runBlocking { container.library.observeDocumentsInFolder(ids.uni).first() }.map { it.title }
         assertEquals(true, "Biologie LK" in inUni)

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -169,14 +170,20 @@ fun Modifier.folderDropTarget(state: LibraryDragState?, folderId: String): Modif
 }
 
 /**
- * Starts a drag after a long press followed by a move beyond the touch slop. A long press
- * without moving is left to the element's own long-click handling (context menu), and taps and
- * scrolling never get here because the long press has to come first.
+ * Long press handling of a document that can be dragged: after the long press ([onHold]) the
+ * finger either lifts ([onHoldReleased], e.g. open the context menu) or moves beyond the touch
+ * slop, which starts a drag. Taps and scrolling never get here because the long press has to
+ * come first. Place it inside the element's clickable (after it in the chain) and give that no
+ * `onLongClick`: the released long press is consumed here, so it does not count as a tap.
  *
  * @param payload what the drag carries, asked for when it starts
- * @param onStart called when the drag starts (close a menu the long press opened)
  */
-fun Modifier.documentDrag(state: LibraryDragState?, payload: () -> DragPayload, onStart: () -> Unit): Modifier = if (state == null) {
+fun Modifier.documentDrag(
+    state: LibraryDragState?,
+    payload: () -> DragPayload,
+    onHold: () -> Unit,
+    onHoldReleased: () -> Unit,
+): Modifier = if (state == null) {
     this
 } else {
     composed {
@@ -187,14 +194,24 @@ fun Modifier.documentDrag(state: LibraryDragState?, payload: () -> DragPayload, 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    onHold()
                     var overSlop = Offset.Zero
                     val moved = awaitTouchSlopOrCancellation(longPress.id) { change, over ->
                         change.consume()
                         overSlop = over
-                    } ?: return@awaitEachGesture
+                    }
+                    if (moved == null) {
+                        // Lifted without moving: a plain long press. The up is consumed so the
+                        // clickable around does not take it for a tap.
+                        val ups = currentEvent.changes
+                        if (ups.all { it.changedToUpIgnoreConsumed() }) {
+                            ups.forEach { it.consume() }
+                            onHoldReleased()
+                        }
+                        return@awaitEachGesture
+                    }
                     val coordinates = holder[0]
                     val origin = if (coordinates != null && coordinates.isAttached) coordinates.localToRoot(moved.position) else moved.position
-                    onStart()
                     state.start(payload(), origin - overSlop)
                     state.moveBy(overSlop)
                     val completed = drag(moved.id) { change ->

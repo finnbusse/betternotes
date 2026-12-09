@@ -160,6 +160,11 @@ fun DocumentCard(
         label = "card",
     )
     val dragging = drag?.payload?.ids?.contains(doc.id) == true
+    // Draggable: a long press followed by a move drags; released in place it acts as before.
+    val canDrag = drag != null && dragPayload != null
+    val afterHold = {
+        if (selecting) onClick() else if (menu != null) menuOpen = true
+    }
     val alpha by animateFloatAsState(if (dragging) 0.4f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dragged")
     val openMenu = {
         if (menu != null && !selecting) {
@@ -175,9 +180,9 @@ fun DocumentCard(
                 .clip(RoundedCornerShape(20.dp))
                 .background(container)
                 .contextClick(openMenu)
-                .documentDrag(drag.takeIf { dragPayload != null }, { dragPayload!!() }, onStart = { menuOpen = false })
-                // While selecting, a held press only starts a drag; releasing it toggles like a tap.
-                .combinedClickable(onClick = onClick, onLongClick = if (selecting && drag != null && dragPayload != null) null else openMenu)
+                .combinedClickable(onClick = onClick, onLongClick = if (canDrag) null else openMenu)
+                // Inside the clickable, so it sees the gesture first; it opens the menu on release.
+                .documentDrag(drag.takeIf { canDrag }, { dragPayload!!() }, onHold = { if (!selecting) haptics.longPress() }, onHoldReleased = afterHold)
                 .padding(10.dp),
         ) {
             Box {
@@ -255,6 +260,11 @@ fun DocumentRow(
         label = "row",
     )
     val dragging = drag?.payload?.ids?.contains(doc.id) == true
+    // Draggable: a long press followed by a move drags; released in place it acts as before.
+    val canDrag = drag != null && dragPayload != null
+    val afterHold = {
+        if (selecting) onClick() else if (menu != null) menuOpen = true
+    }
     val alpha by animateFloatAsState(if (dragging) 0.4f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dragged")
     val openMenu = {
         if (menu != null && !selecting) {
@@ -271,11 +281,8 @@ fun DocumentRow(
                 .clip(RoundedCornerShape(6.dp))
                 .background(container)
                 .contextClick(openMenu)
-                .documentDrag(drag.takeIf { dragPayload != null }, { dragPayload!!() }, onStart = { menuOpen = false })
-                .combinedClickable(
-                    onClick = if (clickOpensMenu) openMenu else onClick,
-                    onLongClick = if (selecting && drag != null && dragPayload != null) null else openMenu,
-                )
+                .combinedClickable(onClick = if (clickOpensMenu) openMenu else onClick, onLongClick = if (canDrag) null else openMenu)
+                .documentDrag(drag.takeIf { canDrag }, { dragPayload!!() }, onHold = { if (!selecting) haptics.longPress() }, onHoldReleased = afterHold)
                 .heightIn(min = 64.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
