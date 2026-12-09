@@ -259,6 +259,21 @@ class BackupManager(
         return manifest
     }
 
+    /** Shows [observer] the rows [writeArchive] would write for [selection], without writing anything. */
+    internal fun observeRows(selection: ArchiveSelection, observer: ArchiveObserver) {
+        val discard = object : OutputStream() {
+            override fun write(b: Int) = Unit
+            override fun write(b: ByteArray, off: Int, len: Int) = Unit
+        }
+        app.db.runInTransaction {
+            val db = app.db.openHelper.writableDatabase
+            for (table in userTables(db)) {
+                val filter = selection.tables(table, columnsOf(db, table)) ?: continue
+                dumpTable(db, table, filter, discard) { row -> observer.row(table, row) }
+            }
+        }
+    }
+
     /** The preferences as stored in `settings.json`. */
     internal fun settingsJson(): String = json.encodeToString(SettingsFile(app.settings.settings.value, app.settings.toolState.value))
 
