@@ -111,14 +111,16 @@ class ScanInsertTest {
         assertEquals(1, scanner.started)
         assertNull("the menu closed", chrome.popover)
         // the four scanned pages follow the current page; the notebook's own pages keep their order
-        waitUntil(message = "scanned pages") { compose.waitForIdle(); runBlocking { app.pages.getPages(doc.id).size } == 7 }
-        val after = runBlocking { app.pages.getPages(doc.id) }
+        // (polled through the controller: blocking on the database here would run the editor's
+        // coroutines on this thread's event loop instead of the main looper)
+        compose.waitUntil(20_000) { c.pages.value.size == 7 }
+        val after = c.pages.value
         assertEquals(before[0].id, after[0].id)
         assertEquals(listOf(0, 1, 2, 3), after.subList(1, 5).map { it.pdfPageIndex })
         assertTrue(after.subList(1, 5).all { it.pdfAsset != null })
         assertEquals(listOf(before[1].id, before[2].id), after.subList(5, 7).map { it.id })
         // and the editor shows the first scanned page
-        waitUntil(message = "first scanned page") { compose.waitForIdle(); c.currentPageIndex.value == 1 && !c.animator.isRunning }
+        compose.waitUntil(20_000) { c.currentPageIndex.value == 1 && !c.animator.isRunning }
     }
 
     @Test
