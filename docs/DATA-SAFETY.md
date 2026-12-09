@@ -349,7 +349,7 @@ Plain statements of what is not guaranteed today.
   memory and its save is retried into its old file, which is kept under the old page id in the
   source notebook's folder; the user is told (`IntegrityEvent.MovedPageKeptBehind`). That file
   has no row, so the library check counts it as an orphan page file; there is no screen to bring
-  it back yet, it stays until the source notebook is deleted. *Test:*
+  it back, and it stays until the source notebook is deleted. *Test:*
   `PageTransferTest.inkThatCannotBeSavedAfterTheMoveIsKeptAndReported`.
 - **An unreadable database starts the app with an empty library.** The pages are still on disk
   and a copy of the database is kept, but there is no built-in way to rebuild the library from

@@ -5,9 +5,9 @@ import android.os.Build
 import android.util.Base64
 import android.util.Log
 import de.finnbusse.betternotes.BuildConfig
-import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.DocumentFiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -159,13 +158,13 @@ class ServerBackup(
      */
     fun onLibraryReplaced() = updateState { it.copy(knownDocs = emptySet()) }
 
-    /** The app went to the background: queue a sync when switched on and the library changed. */
-    fun onAppBackground() {
+    /**
+     * The app went to the background: queue a sync when switched on and the library changed.
+     * Main-safe: reading the settings waits for a running sync's lock, so it runs on [io].
+     */
+    suspend fun onAppBackground() = withContext(io) {
         val config = loadConfig()
-        if (!config.enabled || !config.configured) return
-        app.scope.launch(io) {
-            if (libraryChanged()) ServerBackupWorker.schedule(app.context, config.wifiOnly)
-        }
+        if (config.enabled && config.configured && libraryChanged()) ServerBackupWorker.schedule(app.context, config.wifiOnly)
     }
 
     /** "Back up now": queues a sync that waits only for any network. */
@@ -890,12 +889,12 @@ class ServerBackup(
             if (source.isDirectory) {
                 source.walkTopDown().filter { it.isFile }.forEach { f ->
                     val relative = f.relativeTo(source).invariantSeparatorsPath
-                    val mapped = if (relative.startsWith("pages/") && relative.endsWith(".bnp")) {
-                        val pageId = relative.removePrefix("pages/").removeSuffix(".bnp")
-                        "pages/${ids[pageId] ?: pageId}.bnp"
-                    } else {
-                        relative
-                    }
+                    // Every file of a page (the page, its previous generation, a kept damaged
+                    // file) follows the page to its new id and keeps its suffix.
+                    val name = relative.removePrefix("pages/")
+                    val pageId = if (relative.startsWith("pages/") && '/' !in name) DocumentFiles.pageIdOf(name) else null
+                    val newPageId = pageId?.let { ids[it] }
+                    val mapped = if (pageId != null && newPageId != null) "pages/$newPageId${name.substring(pageId.length)}" else relative
                     val out = File(destination, mapped)
                     out.parentFile?.mkdirs()
                     f.copyTo(out, overwrite = true)

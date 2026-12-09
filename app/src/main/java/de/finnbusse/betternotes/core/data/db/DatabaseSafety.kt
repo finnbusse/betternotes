@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.core.data.db
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -71,12 +72,47 @@ object DatabaseSafety {
     @Throws(IOException::class)
     fun copyBeforeUpgrade(context: Context, name: String, currentVersion: Int, now: Long = System.currentTimeMillis()): File? {
         val db = context.getDatabasePath(name)
-        val stored = storedVersion(db) ?: return null
+        var stored = storedVersion(db) ?: return null
+        // Room uses a write-ahead log: until it is checkpointed (a process killed early) the header
+        // of a young database still says 0 and the real version is only in the log.
+        if (stored <= 0 && File(db.path + "-wal").length() > 0) {
+            stored = versionThroughSqlite(context, db) ?: run {
+                // The version cannot be found out: copy rather than risk a migration without one.
+                val copy = copy(context, db, "unknown-${stamp(now)}")
+                prune(context, prefix = "unknown-")
+                Log.i(TAG, "database of unknown schema copied before it is opened")
+                return copy
+            }
+        }
         if (stored <= 0 || stored >= currentVersion) return null
         val copy = copy(context, db, "v$stored-${stamp(now)}")
         prune(context, prefix = "v")
         Log.i(TAG, "database of schema $stored copied before the upgrade to $currentVersion")
         return copy
+    }
+
+    /**
+     * The schema version of [db] as SQLite reads it, write-ahead log included; null when it cannot
+     * be read. SQLite works on a scratch copy of the database and its log (it rebuilds the log's
+     * index without the `-shm` file), so the files Room opens next are never touched.
+     */
+    internal fun versionThroughSqlite(context: Context, db: File): Int? {
+        val probe = File(directory(context), "probe.part")
+        return try {
+            probe.deleteRecursively()
+            if (!probe.mkdirs()) return null
+            for (suffix in listOf("", "-wal")) {
+                val source = File(db.path + suffix)
+                if (source.isFile) source.copyTo(File(probe, source.name))
+            }
+            val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            SQLiteDatabase.openDatabase(File(probe, db.name).path, null, flags).use { it.version }
+        } catch (e: Exception) {
+            Log.w(TAG, "the schema version could not be read: ${e.javaClass.simpleName}")
+            null
+        } finally {
+            probe.deleteRecursively()
+        }
     }
 
     /** Copies a database SQLite reported as corrupt. Never throws: the caller is an error handler. */

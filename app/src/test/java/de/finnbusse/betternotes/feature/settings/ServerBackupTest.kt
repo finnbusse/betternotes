@@ -262,6 +262,61 @@ class ServerBackupTest {
     }
 
     @Test
+    fun aCopyFromTheServerKeepsThePreviousGenerationOfItsPages() {
+        val ids = seed()
+        val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
+        val file = app.files.pageFile(ids[0], page.id)
+        val previous = app.files.previousPageFile(ids[0], page.id)
+        writePage(previous, 4, 11f)
+        val good = previous.readBytes()
+        sync()
+        val entry = index().documents.first { it.id == ids[0] }
+
+        val copyId = runBlocking { backup.restoreCopy(entry, previous = false).getOrThrow() }
+        val copyPage = runBlocking { app.pages.getFirstPage(copyId)!! }
+        assertFalse(copyPage.id == page.id)
+        // Every file of the page follows it to its new id; nothing is left under the old one.
+        val names = app.files.pagesDir(copyId).list()!!.toSet()
+        assertTrue(names.none { it.startsWith(page.id) })
+        assertArrayEquals(file.readBytes(), app.files.pageFile(copyId, copyPage.id).readBytes())
+        assertArrayEquals(good, app.files.previousPageFile(copyId, copyPage.id).readBytes())
+
+        // So a page whose file gets damaged opens with its good previous generation.
+        app.files.pageFile(copyId, copyPage.id).writeBytes(ByteArray(64) { 7 })
+        val opened = app.pageStore.acquire(copyId, copyPage.id)
+        try {
+            assertEquals(de.finnbusse.betternotes.core.engine.PageHealth.RESTORED, opened.health)
+            assertEquals(4, NativeEngine.pageElementCount(opened.handle, NativeEngine.KIND_ALL))
+        } finally {
+            app.pageStore.release(opened)
+        }
+    }
+
+    @Test
+    fun goingToTheBackgroundQueuesASyncOnlyWhenTheLibraryChanged() {
+        runCatching { androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().setExecutor { it.run() }.build()) }
+        val work = androidx.work.WorkManager.getInstance(context)
+        fun queued() = work.getWorkInfosForUniqueWork(de.finnbusse.betternotes.feature.settings.backup.ServerBackupWorker.WORK_NAME).get()
+            .count { !it.state.isFinished }
+        seed()
+        sync()
+        work.cancelAllWork().result.get()
+        work.pruneWork().result.get()
+        runBlocking { backup.onAppBackground() }
+        assertEquals("nothing changed since the sync", 0, queued())
+
+        runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Neu") }
+        backup.setEnabled(false)
+        runBlocking { backup.onAppBackground() }
+        assertEquals("switched off", 0, queued())
+
+        backup.setEnabled(true)
+        runBlocking { backup.onAppBackground() }
+        assertEquals(1, queued())
+        work.cancelAllWork().result.get()
+    }
+
+    @Test
     fun aDocumentArchiveRestoresOnItsOwn() {
         val ids = seed()
         sync()
