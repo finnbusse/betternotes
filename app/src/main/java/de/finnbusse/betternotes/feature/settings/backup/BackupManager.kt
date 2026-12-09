@@ -143,76 +143,124 @@ class BackupManager(
     suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}) {
         app.pageStore.flushAll()
         withContext(io) {
-            val docsRoot = app.files.docsRoot
-            val stickers = app.files.stickersDir
-            val files = listOf("docs" to docsRoot, "stickers" to stickers).flatMap { (name, root) ->
+            val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir).flatMap { (name, root) ->
                 root.walkTopDown().filter { it.isFile }.map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }.toList()
             }
-            val totalBytes = files.sumOf { it.second.length() }.coerceAtLeast(1L)
-            val zip = ZipOutputStream(BufferedOutputStream(output))
-            zip.setLevel(Deflater.BEST_SPEED)
-
-            // One read transaction, so all tables describe the same moment.
-            val dump = File.createTempFile("backup-db", null, app.context.cacheDir)
-            try {
-                val manifest = app.db.runInTransaction<BackupManifest> {
-                    val db = app.db.openHelper.writableDatabase
-                    val tables = userTables(db)
-                    ZipOutputStream(BufferedOutputStream(dump.outputStream())).use { tableZip ->
-                        for (table in tables) {
-                            tableZip.putNextEntry(ZipEntry(table))
-                            dumpTable(db, table, tableZip)
-                            tableZip.closeEntry()
-                        }
-                    }
-                    BackupManifest(
-                        appVersion = BuildConfig.VERSION_NAME,
-                        dbVersion = db.version,
-                        createdAt = System.currentTimeMillis(),
-                        documents = countRows(db, "documents"),
-                        tables = tables,
-                    )
-                }
-                zip.putNextEntry(ZipEntry(MANIFEST))
-                zip.write(json.encodeToString(manifest).toByteArray())
-                zip.closeEntry()
-
-                zip.putNextEntry(ZipEntry(SETTINGS))
-                zip.write(json.encodeToString(SettingsFile(app.settings.settings.value, app.settings.toolState.value)).toByteArray())
-                zip.closeEntry()
-
-                ZipInputStream(BufferedInputStream(dump.inputStream())).use { tableZip ->
-                    while (true) {
-                        val entry = tableZip.nextEntry ?: break
-                        zip.putNextEntry(ZipEntry("$DB_DIR${entry.name}.json"))
-                        tableZip.copyTo(zip)
-                        zip.closeEntry()
-                    }
-                }
-            } finally {
-                dump.delete()
-            }
-
-            var written = 0L
-            val buffer = ByteArray(64 * 1024)
-            for ((name, file) in files) {
-                zip.putNextEntry(ZipEntry(name))
-                file.inputStream().use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        zip.write(buffer, 0, read)
-                        written += read
-                        onProgress((written.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f))
-                    }
-                }
-                zip.closeEntry()
-            }
-            zip.finish()
-            zip.flush()
-            onProgress(1f)
+            writeArchive(output, ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = files, settings = true), onProgress = onProgress)
         }
     }
+
+    /** Which rows of a table go into an archive: `SELECT * FROM t WHERE [where]` (null = all rows). */
+    internal class RowFilter(val where: String?, val args: Array<Any?> = emptyArray()) {
+        companion object {
+            val ALL = RowFilter(null)
+        }
+    }
+
+    /**
+     * What an archive holds. [tables] picks the rows of each user table by its name and columns
+     * (null = the table is left out); [files] are archive paths (`files/docs/…`) with their sources.
+     */
+    internal class ArchiveSelection(
+        val tables: (table: String, columns: Set<String>) -> RowFilter?,
+        val files: List<Pair<String, File>>,
+        val settings: Boolean,
+    )
+
+    /** Sees everything that goes into an archive, in order (content fingerprints). */
+    internal interface ArchiveObserver {
+        fun row(table: String, row: JsonObject)
+        fun fileStart(name: String)
+        fun fileBytes(buffer: ByteArray, length: Int)
+    }
+
+    /**
+     * Writes an archive in the backup format holding the rows and files of [selection] to
+     * [output] (not closed). All rows are read in one transaction, so they describe one moment.
+     * Blocking; save open pages first (`PageStore.flushAll`).
+     */
+    internal fun writeArchive(
+        output: OutputStream,
+        selection: ArchiveSelection,
+        observer: ArchiveObserver? = null,
+        onProgress: (Float) -> Unit = {},
+    ): BackupManifest {
+        val files = selection.files
+        val totalBytes = files.sumOf { it.second.length() }.coerceAtLeast(1L)
+        val zip = ZipOutputStream(BufferedOutputStream(output))
+        zip.setLevel(Deflater.BEST_SPEED)
+
+        val dump = File.createTempFile("backup-db", null, app.context.cacheDir)
+        val manifest: BackupManifest
+        try {
+            manifest = app.db.runInTransaction<BackupManifest> {
+                val db = app.db.openHelper.writableDatabase
+                val tables = userTables(db)
+                var documents = 0
+                ZipOutputStream(BufferedOutputStream(dump.outputStream())).use { tableZip ->
+                    for (table in tables) {
+                        val filter = selection.tables(table, columnsOf(db, table)) ?: continue
+                        tableZip.putNextEntry(ZipEntry(table))
+                        val rows = dumpTable(db, table, filter, tableZip) { row -> observer?.row(table, row) }
+                        if (table == "documents") documents = rows
+                        tableZip.closeEntry()
+                    }
+                }
+                BackupManifest(
+                    appVersion = BuildConfig.VERSION_NAME,
+                    dbVersion = db.version,
+                    createdAt = System.currentTimeMillis(),
+                    documents = documents,
+                    tables = tables,
+                )
+            }
+            zip.putNextEntry(ZipEntry(MANIFEST))
+            zip.write(json.encodeToString(manifest).toByteArray())
+            zip.closeEntry()
+
+            if (selection.settings) {
+                zip.putNextEntry(ZipEntry(SETTINGS))
+                zip.write(settingsJson().toByteArray())
+                zip.closeEntry()
+            }
+
+            ZipInputStream(BufferedInputStream(dump.inputStream())).use { tableZip ->
+                while (true) {
+                    val entry = tableZip.nextEntry ?: break
+                    zip.putNextEntry(ZipEntry("$DB_DIR${entry.name}.json"))
+                    tableZip.copyTo(zip)
+                    zip.closeEntry()
+                }
+            }
+        } finally {
+            dump.delete()
+        }
+
+        var written = 0L
+        val buffer = ByteArray(64 * 1024)
+        for ((name, file) in files) {
+            zip.putNextEntry(ZipEntry(name))
+            observer?.fileStart(name)
+            file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    zip.write(buffer, 0, read)
+                    observer?.fileBytes(buffer, read)
+                    written += read
+                    onProgress((written.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f))
+                }
+            }
+            zip.closeEntry()
+        }
+        zip.finish()
+        zip.flush()
+        onProgress(1f)
+        return manifest
+    }
+
+    /** The preferences as stored in `settings.json`. */
+    internal fun settingsJson(): String = json.encodeToString(SettingsFile(app.settings.settings.value, app.settings.toolState.value))
 
     // ------------------------------------------------------------------ restore
 
@@ -386,21 +434,7 @@ class BackupManager(
             for ((table, file) in tableFiles) {
                 val columns = columnsOf(db, table)
                 readRows(file) { row ->
-                    val values = ContentValues(row.size)
-                    for ((name, value) in row) {
-                        if (name !in columns) continue
-                        when {
-                            value is JsonNull -> values.putNull(name)
-                            value is JsonObject -> values.put(name, Base64.decode(value[BLOB]?.jsonPrimitive?.content.orEmpty(), Base64.NO_WRAP))
-                            value is JsonPrimitive && value.isString -> values.put(name, value.content)
-                            value is JsonPrimitive -> {
-                                val text = value.content
-                                val integer = text.toLongOrNull()
-                                if (integer != null) values.put(name, integer) else values.put(name, text.toDouble())
-                            }
-                            else -> throw BackupFormatException(RestoreFailure.CORRUPT)
-                        }
-                    }
+                    val values = contentValues(row, columns)
                     if (db.insert("`$table`", SQLiteDatabase.CONFLICT_REPLACE, values) < 0) {
                         throw BackupFormatException(RestoreFailure.CORRUPT)
                     }
@@ -415,11 +449,32 @@ class BackupManager(
         app.db.invalidationTracker.refreshVersionsAsync()
     }
 
+    /** A dumped row as values for an insert; columns the table does not have are left out. */
+    internal fun contentValues(row: Map<String, kotlinx.serialization.json.JsonElement>, columns: Set<String>): ContentValues {
+        val values = ContentValues(row.size)
+        for ((name, value) in row) {
+            if (name !in columns) continue
+            when {
+                value is JsonNull -> values.putNull(name)
+                value is JsonObject -> values.put(name, Base64.decode(value[BLOB]?.jsonPrimitive?.content.orEmpty(), Base64.NO_WRAP))
+                value is JsonPrimitive && value.isString -> values.put(name, value.content)
+                value is JsonPrimitive -> {
+                    val text = value.content
+                    val integer = text.toLongOrNull()
+                    if (integer != null) values.put(name, integer) else values.put(name, text.toDouble())
+                }
+                else -> throw BackupFormatException(RestoreFailure.CORRUPT)
+            }
+        }
+        return values
+    }
+
     // ------------------------------------------------------------------ archive
 
-    private class BackupFormatException(val reason: RestoreFailure) : Exception(reason.name)
+    internal class BackupFormatException(val reason: RestoreFailure) : Exception(reason.name)
 
-    private fun readManifest(input: InputStream): BackupManifest? {
+    /** Reads the manifest of an archive; null when it is no BetterNotes archive. */
+    internal fun readManifest(input: InputStream): BackupManifest? {
         ZipInputStream(BufferedInputStream(input)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: return null
@@ -478,7 +533,7 @@ class BackupManager(
         return manifest
     }
 
-    private inline fun readRows(file: File, onRow: (JsonObject) -> Unit) {
+    internal inline fun readRows(file: File, onRow: (JsonObject) -> Unit) {
         file.inputStream().buffered().use { stream ->
             for (row in json.decodeToSequence<JsonObject>(stream, DecodeSequenceMode.ARRAY_WRAPPED)) onRow(row)
         }
@@ -503,7 +558,7 @@ class BackupManager(
     // ----------------------------------------------------------------- database
 
     /** All tables holding user data (no SQLite/Room bookkeeping, no FTS shadow tables). */
-    private fun userTables(db: SupportSQLiteDatabase): List<String> {
+    internal fun userTables(db: SupportSQLiteDatabase): List<String> {
         val all = ArrayList<String>()
         db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").use { cursor ->
             while (cursor.moveToNext()) all += cursor.getString(0)
@@ -518,7 +573,7 @@ class BackupManager(
         }
     }
 
-    private fun columnsOf(db: SupportSQLiteDatabase, table: String): Set<String> {
+    internal fun columnsOf(db: SupportSQLiteDatabase, table: String): Set<String> {
         val columns = LinkedHashSet<String>()
         db.query("PRAGMA table_info(`$table`)").use { cursor ->
             val name = cursor.getColumnIndexOrThrow("name")
@@ -537,16 +592,17 @@ class BackupManager(
         return db.query("SELECT token FROM `$MARKER_TABLE` LIMIT 1").use { if (it.moveToFirst()) it.getString(0) else null }
     }
 
-    /** Streams all rows of [table] as a JSON array of objects. */
-    private fun dumpTable(db: SupportSQLiteDatabase, table: String, out: OutputStream) {
+    /** Streams the rows of [table] selected by [filter] as a JSON array of objects; returns the count. */
+    private inline fun dumpTable(db: SupportSQLiteDatabase, table: String, filter: RowFilter, out: OutputStream, onRow: (JsonObject) -> Unit): Int {
         val writer = out.writer()
         writer.write("[")
-        db.query("SELECT * FROM `$table`").use { cursor ->
+        var count = 0
+        val sql = "SELECT * FROM `$table`" + (filter.where?.let { " WHERE $it" } ?: "")
+        db.query(sql, filter.args).use { cursor ->
             val names = cursor.columnNames
-            var first = true
             while (cursor.moveToNext()) {
-                if (!first) writer.write(",")
-                first = false
+                if (count > 0) writer.write(",")
+                count++
                 val row = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(names.size)
                 for (i in names.indices) {
                     row[names[i]] = when (cursor.getType(i)) {
@@ -557,20 +613,23 @@ class BackupManager(
                         else -> JsonPrimitive(cursor.getString(i))
                     }
                 }
-                writer.write(JsonObject(row).toString())
+                val json = JsonObject(row)
+                onRow(json)
+                writer.write(json.toString())
             }
         }
         writer.write("]")
         writer.flush()
+        return count
     }
 
     companion object {
         const val APP_ID = "BetterNotes"
         const val FORMAT = 1
         const val MIME_TYPE = "application/zip"
-        private const val MANIFEST = "manifest.json"
-        private const val SETTINGS = "settings.json"
-        private const val DB_DIR = "db/"
+        internal const val MANIFEST = "manifest.json"
+        internal const val SETTINGS = "settings.json"
+        internal const val DB_DIR = "db/"
         private const val BLOB = "\$blob"
         private const val MARKER_TABLE = "restore_marker"
     }

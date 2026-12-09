@@ -227,4 +227,9 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+
+    // Server backup (WebDAV) and uploads that outlive the app being in the foreground.
+    implementation(libs.okhttp)
+    implementation(libs.androidx.work.runtime.ktx)
+    testImplementation(libs.okhttp.tls)
 }
