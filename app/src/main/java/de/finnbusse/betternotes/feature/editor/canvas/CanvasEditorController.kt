@@ -65,6 +65,12 @@ data class CanvasColors(
     val flash: Int,
     /** Placeholder for images that are still loading. */
     val placeholder: Int,
+    /** "Pull for a new page" indicator: disc (floating chrome surface), its hairline, plus/ring, shadow, plus on ink. */
+    val pullSurface: Int = 0xFFFFFFFF.toInt(),
+    val pullOutline: Int = 0x8CD9D5CD.toInt(),
+    val pullContent: Int = 0xFF1C1B19.toInt(),
+    val pullShadow: Int = 0x38000000,
+    val onInk: Int = 0xFFFFFFFF.toInt(),
 )
 
 /**
@@ -632,6 +638,10 @@ class CanvasEditorController internal constructor(
             again = animator.isRunning
             if (!again) onViewportSettled()
         }
+        if (input.pull.step(dt)) {
+            host?.invalidateOverlay()
+            again = true
+        }
         if (input.overlayAnimating() || flashes.isNotEmpty()) {
             host?.invalidateOverlay()
             again = true
@@ -641,7 +651,7 @@ class CanvasEditorController internal constructor(
 
     /** Gesture or animation ended: render at the final resolution. */
     internal fun onViewportSettled() {
-        if (!input.isGesturing && !animator.isRunning && viewport.isOutOfBounds()) {
+        if (!input.isGesturing && !animator.isRunning && !input.pull.holdsView && viewport.isOutOfBounds()) {
             animator.springBack(viewport.focusX, viewport.focusY)
             requestFrame()
             return

@@ -4,4 +4,5 @@
     <string name="canvas_text_hint">Type something</string>
     <string name="canvas_image_import_failed">This image could not be added.</string>
     <string name="canvas_page_load_failed">This page could not be opened. What you just wrote on it was not saved.</string>
+    <string name="canvas_pull_failed">The new page could not be added. Nothing was changed.</string>
 </resources>

@@ -274,6 +274,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
     fun drawOverlay(canvas: Canvas) {
         c.input.drawOverlay(canvas)
         c.selectionState.draw(canvas)
+        c.input.pull.draw(canvas)
     }
 
     private companion object {
