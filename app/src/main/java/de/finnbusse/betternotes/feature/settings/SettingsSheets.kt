@@ -114,11 +114,13 @@ private val Licenses = listOf(
     License("Caveat", "SIL Open Font License 1.1", R.raw.license_ofl_caveat),
     License("Material Symbols", "Apache License 2.0"),
     License("Jetpack Compose · Material 3", "Apache License 2.0"),
-    License("AndroidX (Activity, Lifecycle, Navigation, Room, DataStore, Window)", "Apache License 2.0"),
+    License("AndroidX (Activity, Lifecycle, Navigation, Room, DataStore, Window, WorkManager)", "Apache License 2.0"),
     License("Kotlin · kotlinx.coroutines · kotlinx.serialization", "Apache License 2.0"),
     License("Coil", "Apache License 2.0"),
     License("MaterialKolor", "MIT License"),
+    License("OkHttp · Okio", "Apache License 2.0"),
     License("ML Kit Digital Ink Recognition", "Google APIs Terms of Service"),
+    License("ML Kit Document Scanner", "Google APIs Terms of Service"),
 )
 
 @Composable

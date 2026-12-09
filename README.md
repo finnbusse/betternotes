@@ -77,4 +77,5 @@ be installed over an existing installation when both were signed with the same k
 ## Licences
 
 The bundled fonts Google Sans Flex and Newsreader are licensed under the SIL Open Font License
-(see `licenses/`). Icons are Material Symbols (Apache 2.0).
+(see `licenses/`). Icons are Material Symbols (Apache 2.0). All libraries and their licences are
+listed in `licenses/THIRD-PARTY.md` and in the app under Settings › About › Licences.

@@ -37,6 +37,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
     private val pages = IntArray(2)
     private val range = IntArray(4)
     private val fallbackRange = IntArray(4)
+    private val readOnlyNotice by lazy(LazyThreadSafetyMode.NONE) { ReadOnlyPageNotice(c.context, c.density) }
 
     fun drawPages(canvas: Canvas) {
         val vp = c.viewport
@@ -121,6 +122,13 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             val hl = if (PaperColors.isDark(if (pdf) PaperColors.WHITE else e.paperColor)) hlDark else hlLight
             drawLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, hl, visL, visT, visR, visB, left, top)
             drawLayer(canvas, ps, TileGrid.LAYER_INK, tilePaint, visL, visT, visR, visB, left, top)
+            val ep = ps.engine
+            if (ep != null && ep.readOnly && !ps.infinite) {
+                readOnlyNotice.draw(
+                    canvas, ep.health, PaperColors.isDark(if (pdf) PaperColors.WHITE else e.paperColor),
+                    sl, st, vp.screenX(left + e.width), vp.screenY(top + e.height),
+                )
+            }
         }
         canvas.restore()
     }

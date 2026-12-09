@@ -57,6 +57,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -73,7 +74,7 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, FOLDER_BACKUP, SERVER_BACKUP }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -237,6 +238,12 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     onServer = { sheet = SettingsSheet.SERVER_BACKUP },
                 )
                 BnListRow(
+                    headline = stringResource(R.string.library_goodnotes_entry),
+                    supporting = stringResource(R.string.settings_goodnotes_text),
+                    icon = R.drawable.ms_move_to_inbox,
+                    onClick = { sheet = SettingsSheet.GOODNOTES },
+                )
+                BnListRow(
                     headline = stringResource(R.string.settings_storage),
                     supporting = storage?.let { stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it)) }
                         ?: stringResource(R.string.settings_storage_measuring),
@@ -270,6 +277,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             onChooseFolder = { chooseFolder() },
         ) { sheet = null }
         SettingsSheet.SERVER_BACKUP -> ServerBackupSheet { sheet = null }
+        SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
         null -> Unit
     }
     if (editingName) {

@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.library
 
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
+import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
+import de.finnbusse.betternotes.core.data.IntegrityEvent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -117,6 +119,9 @@ internal fun LibraryShell(
     val data by vm.data.collectAsStateWithLifecycle()
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    // What the start-up check found, failing saves and low storage. Notices about one page wait
+    // for the editor, where that page is in view.
+    IntegrityNotices(snackbar, accepts = { it.showsInLibrary })
     val scope = rememberCoroutineScope()
     val resources = LocalContext.current.resources
 
@@ -322,3 +327,9 @@ private fun LibraryEvent.message(resources: android.content.res.Resources): Stri
     LibraryEvent.ExportFailed -> resources.getString(R.string.library_export_failed)
     LibraryEvent.ExportSaved -> resources.getString(R.string.library_export_saved)
 }
+
+private val IntegrityEvent.showsInLibrary: Boolean
+    get() = when (this) {
+        is IntegrityEvent.PageRestored, is IntegrityEvent.PageDamaged, is IntegrityEvent.PageFromNewerVersion -> false
+        else -> true
+    }

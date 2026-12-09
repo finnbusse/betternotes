@@ -69,6 +69,7 @@
     <string name="settings_backup_restoring">Restoring backup</string>
     <string name="settings_backup_restoring_text">The backup is checked first; your library is only replaced once everything is complete.</string>
     <string name="settings_backup_done_title">Backup saved</string>
+    <string name="settings_goodnotes_text">Bring your notebooks over as PDFs, folders included</string>
     <string name="settings_backup_done_text">Keep the file somewhere safe, for example in your cloud storage.</string>
     <string name="settings_backup_done_unsaved_text">Keep the file somewhere safe. Your latest changes on some pages could not be saved yet, so the backup holds those pages as they were last saved.</string>
     <string name="settings_backup_failed_title">Backup failed</string>

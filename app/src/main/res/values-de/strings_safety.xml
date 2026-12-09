@@ -5,6 +5,7 @@
     <string name="safety_page_newer">Diese Seite wurde mit einer neueren Version von BetterNotes geschrieben. Aktualisiere die App, um sie zu öffnen. Es wurde nichts verändert.</string>
     <string name="safety_save_failing">Eine Seite konnte nicht gespeichert werden. Was du geschrieben hast, bleibt erhalten, und das Speichern wird wiederholt.</string>
     <string name="safety_save_failing_full">Der Speicher ist voll, deshalb konnte eine Seite nicht gespeichert werden. Was du geschrieben hast, bleibt erhalten. Gib etwas Speicher frei, dann wird automatisch gespeichert.</string>
+    <string name="safety_action_start_over">Neu beginnen</string>
     <string name="safety_save_recovered">Die Seite ist jetzt gespeichert.</string>
     <string name="safety_storage_low">Der Speicher ist fast voll. Gib etwas Speicher frei, damit deine Notizen weiter gespeichert werden können.</string>
     <string name="safety_check_damaged">Einige Seiten lassen sich nicht lesen. Es wurde nichts verändert oder gelöscht.</string>

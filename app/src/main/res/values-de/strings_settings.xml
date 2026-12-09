@@ -69,6 +69,7 @@
     <string name="settings_backup_restoring">Backup wird wiederhergestellt</string>
     <string name="settings_backup_restoring_text">Das Backup wird zuerst geprüft; deine Bibliothek wird erst ersetzt, wenn alles vollständig ist.</string>
     <string name="settings_backup_done_title">Backup gespeichert</string>
+    <string name="settings_goodnotes_text">Übernimm deine Notizbücher als PDFs, samt Ordnern</string>
     <string name="settings_backup_done_text">Bewahre die Datei an einem sicheren Ort auf, zum Beispiel in deinem Cloud-Speicher.</string>
     <string name="settings_backup_done_unsaved_text">Bewahre die Datei an einem sicheren Ort auf. Deine letzten Änderungen auf einigen Seiten konnten noch nicht gespeichert werden, deshalb enthält die Sicherung diese Seiten im zuletzt gespeicherten Stand.</string>
     <string name="settings_backup_failed_title">Backup fehlgeschlagen</string>
