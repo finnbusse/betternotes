@@ -236,9 +236,9 @@ class PageRepository(
      * source rows; only after that are the source files removed. Whatever fails, every page lives
      * in exactly one document (before the commit: the source, files left in the target are
      * removed; after it: the target, at worst with stale source files on disk). A page whose newest
- * changes cannot be saved or copied right after the commit keeps them: it is not discarded from
- * the [PageStore] (which keeps retrying to write it into its source file), its source files stay,
- * and [IntegrityEvent.MovedPageKeptBehind] is reported.
+     * changes cannot be saved or copied right after the commit keeps them: it is not discarded from
+     * the [PageStore] (which keeps retrying to write it into its source file), its source files stay,
+     * and [IntegrityEvent.MovedPageKeptBehind] is reported.
      *
      * A move that empties the source leaves it one blank page. Unsaved ink is saved first.
      *
