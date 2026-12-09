@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.pdf
 
+import de.finnbusse.betternotes.core.engine.PageUnreadableException
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
@@ -105,6 +106,9 @@ class DefaultDocumentExporter internal constructor(
             throw e
         } catch (e: IOException) {
             failed(R.string.pdf_export_error_write)
+        } catch (e: PageUnreadableException) {
+            // Never an empty page in place of one that cannot be read.
+            failed(R.string.pdf_export_error_damaged)
         } catch (e: Exception) {
             failed(R.string.pdf_export_error_generic)
         } catch (e: OutOfMemoryError) {

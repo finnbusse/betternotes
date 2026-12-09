@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.settings
 
+import de.finnbusse.betternotes.testing.RealInk
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
@@ -72,6 +74,21 @@ class ServerBackupTest {
 
     private fun sync(): SyncOutcome = runBlocking { backup.sync() }
 
+    /** Writes a real page file with [strokes] strokes (the server backup never replaces a good copy by an unreadable page). */
+    private fun writePage(file: File, strokes: Int, offset: Float) {
+        file.parentFile!!.mkdirs()
+        val temp = File(context.cacheDir, "page-${System.nanoTime()}.bnp")
+        val handle = NativeEngine.pageOpen(temp.absolutePath)
+        try {
+            repeat(strokes) { RealInk.scribble(handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 80f + it * 40f, seed = offset) }
+            assertTrue(NativeEngine.pageSave(handle))
+        } finally {
+            NativeEngine.pageClose(handle)
+        }
+        temp.copyTo(file, overwrite = true)
+        temp.delete()
+    }
+
     private fun seed(random: Random = Random(1), documents: Int = 3): List<String> = runBlocking {
         val folder = app.library.createFolder("Mathe", colorIndex = 2)
         val sub = app.library.createFolder("Analysis", folder.id)
@@ -85,7 +102,7 @@ class ServerBackupTest {
             )
             if (i % 3 != 2) repeat(random.nextInt(0, 3)) { app.pages.addPage(doc.id) }
             app.pages.getPages(doc.id).forEach { page ->
-                app.files.pageFile(doc.id, page.id).writeBytes(random.nextBytes(random.nextInt(10, 4000)))
+                writePage(app.files.pageFile(doc.id, page.id), random.nextInt(1, 6), random.nextFloat() * 400f)
                 app.search.setPageText(doc.id, page.id, SearchKind.HANDWRITING, "Seite ${random.nextInt()}")
             }
             if (i == 0) {
@@ -160,7 +177,7 @@ class ServerBackupTest {
         // One page changed: exactly that notebook goes up.
         runBlocking {
             val page = app.pages.getFirstPage(ids[1])!!
-            app.files.pageFile(ids[1], page.id).writeBytes(byteArrayOf(9, 9, 9))
+            writePage(app.files.pageFile(ids[1], page.id), 7, 99f)
         }
         server.log.clear()
         assertEquals(SyncOutcome.Done, sync())
@@ -173,13 +190,30 @@ class ServerBackupTest {
     }
 
     @Test
+    fun aDamagedPageNeverReplacesTheServerCopy() {
+        val ids = seed()
+        sync()
+        val before = index().documents.first { it.id == ids[0] }
+        val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
+        // A broken save left an empty file: the good copy on the server must stay.
+        app.files.pageFile(ids[0], page.id).writeBytes(ByteArray(0))
+        server.log.clear()
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(0, puts("$root/docs/"))
+        val after = index().documents.first { it.id == ids[0] }
+        assertEquals(before.archive, after.archive)
+        assertEquals(before.fingerprint, after.fingerprint)
+    }
+
+    @Test
     fun previousGenerationBringsBackAnEmptiedNotebook() {
         val ids = seed()
         sync()
         val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
         val original = app.files.pageFile(ids[0], page.id).readBytes()
-        // The notebook gets emptied (a broken save, an accident) and is backed up like that.
-        app.files.pageFile(ids[0], page.id).writeBytes(ByteArray(0))
+        // Most of the notebook gets erased (an accident) and is backed up like that.
+        writePage(app.files.pageFile(ids[0], page.id), 1, 7f)
+        val erased = app.files.pageFile(ids[0], page.id).readBytes()
         sync()
         val entry = index().documents.first { it.id == ids[0] }
         assertNotNull(entry.previous)
@@ -193,7 +227,7 @@ class ServerBackupTest {
         assertEquals(20_000L, app.files.assetFile(copyId, "scan 1.pdf").length())
         assertEquals(listOf("Klausur"), runBlocking { app.library.observeTagsForDocument(copyId).first() }.map { it.name })
         // The original is untouched.
-        assertEquals(0L, app.files.pageFile(ids[0], page.id).length())
+        assertArrayEquals(erased, app.files.pageFile(ids[0], page.id).readBytes())
     }
 
     @Test
@@ -272,7 +306,7 @@ class ServerBackupTest {
         // State B: one notebook changed, one deleted, one new, a folder renamed.
         runBlocking {
             val page = app.pages.getFirstPage(ids[0])!!
-            app.files.pageFile(ids[0], page.id).writeBytes(byteArrayOf(1, 2, 3))
+            writePage(app.files.pageFile(ids[0], page.id), 3, 123f)
             app.library.deleteDocumentsPermanently(listOf(ids[3]))
             app.library.createDocument(DocumentType.NOTEBOOK, "Neu")
             app.library.updateFolder(app.db.folderDao().getAll().first().id, name = "Mathematik")

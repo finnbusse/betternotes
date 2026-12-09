@@ -14,6 +14,11 @@ data class RenderOptions(
     val vectorInk: Boolean = false,
     /** Background of infinite pages and of areas outside the paper. Transparent = 0. */
     val backgroundColor: Int = 0,
+    /**
+     * Draw a page that cannot be read (damaged, newer version) as its empty paper instead of
+     * failing (thumbnails). Exports leave it false: they never show an empty page in its place.
+     */
+    val allowReadOnly: Boolean = false,
 )
 
 /**

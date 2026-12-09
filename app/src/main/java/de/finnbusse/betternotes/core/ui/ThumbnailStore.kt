@@ -7,6 +7,7 @@ import android.util.LruCache
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
+import de.finnbusse.betternotes.feature.editor.render.RenderOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,7 +44,7 @@ class ThumbnailStore(
                 withContext(renderSlots) {
                     val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx)
                     val cached = if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
-                    val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx) }.getOrNull()?.also { write(it, file, page) }
+                    val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx, RenderOptions(allowReadOnly = true)) }.getOrNull()?.also { write(it, file, page) }
                     if (bitmap != null) memory.put(key, bitmap)
                     bitmap
                 }

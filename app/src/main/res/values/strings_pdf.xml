@@ -10,5 +10,6 @@
     <string name="pdf_export_error_write">The export file could not be written. Check the available storage.</string>
     <string name="pdf_export_error_memory">The document is too large to export at once. Try exporting fewer pages.</string>
     <string name="pdf_export_error_generic">The export failed.</string>
+    <string name="pdf_export_error_damaged">A page cannot be read, so nothing was exported. Leave that page out to export the others.</string>
     <string name="pdf_share_title">Share export</string>
 </resources>

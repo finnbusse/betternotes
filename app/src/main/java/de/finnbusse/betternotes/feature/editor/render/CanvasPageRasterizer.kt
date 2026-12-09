@@ -29,7 +29,8 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
     }
 
     override suspend fun render(page: PageEntity, widthPx: Int, options: RenderOptions): Bitmap = withContext(Dispatchers.Default) {
-        app.pageStore.withPage(page.docId, page.id) { ep ->
+        // Thumbnails show a page that cannot be read as its paper, like the editor does.
+        app.pageStore.withPage(page.docId, page.id, allowReadOnly = options.allowReadOnly) { ep ->
             withContext(Dispatchers.Default) {
                 val area = pageArea(page, ep)
                 val w = max(1f, area.width())

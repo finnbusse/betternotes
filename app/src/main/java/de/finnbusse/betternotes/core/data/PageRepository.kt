@@ -253,7 +253,8 @@ class PageRepository(
         require(source.type != DocumentType.WHITEBOARD && target.type != DocumentType.WHITEBOARD) { "whiteboards keep their page" }
         val moving = pages.getForDocument(sourceDocId).filter { it.id in ids }
         require(moving.isNotEmpty()) { "no pages" }
-        moving.forEach { pageStore.flush(it.id) }
+        // Never copy (or, for a move, delete) pages whose latest ink is only in memory.
+        check(moving.all { pageStore.flush(it.id) }) { "the latest changes could not be saved" }
 
         val now = System.currentTimeMillis()
         val newIds = moving.associate { it.id to newId() }
@@ -261,7 +262,7 @@ class PageRepository(
         try {
             withContext(io) { copyPageFiles(moving, targetDocId, newIds, written) }
             // Ink drawn while the files were copied is saved and copied again.
-            moving.forEach { pageStore.flush(it.id) }
+            check(moving.all { pageStore.flush(it.id) }) { "the latest changes could not be saved" }
             withContext(io) {
                 moving.forEach { page ->
                     val from = files.pageFile(sourceDocId, page.id)
@@ -310,10 +311,21 @@ class PageRepository(
             written.clear()
             transferFault?.invoke(TransferStep.COMMITTED)
             if (move) {
+                // A stroke finished in the last moments still reaches the moved page.
+                if (moving.all { pageStore.flush(it.id) }) {
+                    withContext(io) {
+                        moving.forEach { page ->
+                            val from = files.pageFile(sourceDocId, page.id)
+                            val to = files.pageFile(targetDocId, newIds.getValue(page.id))
+                            if (from.exists() && (from.length() != to.length() || from.lastModified() > to.lastModified())) runCatching { atomicCopy(from, to) }
+                        }
+                    }
+                }
                 moving.forEach { pageStore.discard(it.id) }
                 withContext(io) {
                     moving.forEach { page ->
                         files.pageFile(sourceDocId, page.id).delete()
+                        files.previousPageFile(sourceDocId, page.id).delete()
                         files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(page.id + "_") }?.forEach { it.delete() }
                     }
                 }
