@@ -66,7 +66,11 @@ import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.ShellChrome
+import de.finnbusse.betternotes.feature.library.components.DragLabel
+import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.PdfImportSheet
+import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
+import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
 import de.finnbusse.betternotes.feature.library.home.HomeScreen
 import de.finnbusse.betternotes.feature.library.notes.NotesScreen
 import de.finnbusse.betternotes.feature.library.sheets.LibraryOverlays
@@ -136,6 +140,14 @@ internal fun LibraryShell(
         }
     }
 
+    // GoodNotes import: created here so a run the process did not finish is cleaned up early.
+    remember(app) { GoodNotesImport.of(app) }
+    var goodNotesOpen by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val drag = remember(vm) {
+        LibraryDragState(onDrop = { payload, folderId -> vm.dropDocuments(payload.ids, folderId) }, onEnterTarget = haptics::tick)
+    }
+
     val actions = remember(vm, nav) {
         LibraryActions(
             vm = vm,
@@ -146,6 +158,8 @@ internal fun LibraryShell(
                 importFolder = folderId
                 runCatching { pdfPicker.launch(arrayOf("application/pdf")) }
             },
+            importGoodNotes = { goodNotesOpen = true },
+            drag = drag,
         )
     }
 
@@ -153,13 +167,17 @@ internal fun LibraryShell(
         vm.events.collect { event ->
             snackbar.currentSnackbarData?.dismiss()
             launch {
-                val undo = (event as? LibraryEvent.Trashed)?.let { resources.getString(R.string.action_undo) }
+                val undoable = event is LibraryEvent.Trashed || (event is LibraryEvent.Moved && event.undo != null)
+                val undo = if (undoable) resources.getString(R.string.action_undo) else null
                 val result = snackbar.showSnackbar(
                     message = event.message(resources),
                     actionLabel = undo,
                     duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
                 )
-                if (result == SnackbarResult.ActionPerformed && event is LibraryEvent.Trashed) vm.restore(event.ids, announce = false)
+                if (result == SnackbarResult.ActionPerformed) {
+                    if (event is LibraryEvent.Trashed) vm.restore(event.ids, announce = false)
+                    if (event is LibraryEvent.Moved) event.undo?.let(vm::undoMove)
+                }
             }
         }
     }
@@ -229,6 +247,7 @@ internal fun LibraryShell(
                 onToggle = onToggle,
                 onNewFolder = { overlay = Overlay.NewFolder(null) },
                 onManageTags = { overlay = Overlay.ManageTags },
+                drag = if (widthClass == WidthClass.COMPACT) null else drag,
                 modifier = navModifier,
                 onNavigated = onNavigated,
             )
@@ -277,7 +296,9 @@ internal fun LibraryShell(
                 }
             }
 
+            if (widthClass != WidthClass.COMPACT) DragLabel(drag)
             PdfImportSheet(vm, onPickAnother = { actions.importPdf(importFolder) })
+            if (goodNotesOpen) GoodNotesImportSheet(onDismiss = { goodNotesOpen = false })
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }
     }

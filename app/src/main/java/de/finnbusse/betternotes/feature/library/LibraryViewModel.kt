@@ -144,6 +144,23 @@ class LibraryViewModel(
         eventChannel.send(LibraryEvent.Moved(ids.size, name))
     }
 
+    /**
+     * Moves the dragged documents into [folderId] (those already there stay) and reports it with
+     * an undo in the snackbar.
+     */
+    fun dropDocuments(ids: Collection<String>, folderId: String) = launch {
+        val moves = DragLogic.moves(ids, data.value.documents, folderId)
+        if (moves.isEmpty()) return@launch
+        library.moveDocuments(moves.keys.toList(), folderId)
+        val name = library.getFolder(folderId)?.name
+        eventChannel.send(LibraryEvent.Moved(moves.size, name, undo = moves))
+    }
+
+    /** Puts documents back into the folders they came from (undo of [dropDocuments]). */
+    fun undoMove(moves: Map<String, String?>) = launch {
+        DragLogic.undo(moves).forEach { (folderId, ids) -> library.moveDocuments(ids, folderId) }
+    }
+
     /** Copies the documents; [copyTitle] turns an original title into the title of its copy. */
     fun duplicate(ids: Collection<String>, copyTitle: (String) -> String) = launch {
         var count = 0

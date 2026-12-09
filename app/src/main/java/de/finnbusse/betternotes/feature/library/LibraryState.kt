@@ -104,4 +104,8 @@ class LibraryActions(
     val openDocument: (DocumentEntity) -> Unit,
     /** Opens the system file picker and imports the chosen PDF into the given folder. */
     val importPdf: (folderId: String?) -> Unit,
+    /** Opens the "Import from GoodNotes" sheet. */
+    val importGoodNotes: () -> Unit = {},
+    /** Drag of documents onto folders; screens leave it unused in compact windows (no folder column there). */
+    val drag: LibraryDragState? = null,
 )

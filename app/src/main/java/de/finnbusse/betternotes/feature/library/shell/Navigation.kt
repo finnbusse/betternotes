@@ -50,6 +50,8 @@ import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.FolderNode
 import de.finnbusse.betternotes.feature.library.LibraryData
+import de.finnbusse.betternotes.feature.library.LibraryDragState
+import de.finnbusse.betternotes.feature.library.folderDropTarget
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
@@ -99,6 +101,8 @@ internal fun NavColumn(
     onManageTags: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigated: () -> Unit = {},
+    /** Folders accept dragged documents while set. */
+    drag: LibraryDragState? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxHeight()) {
@@ -151,7 +155,7 @@ internal fun NavColumn(
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
             ) {
                 Column {
-                    FolderEntries(data, nav, onNewFolder, onNavigated)
+                    FolderEntries(data, nav, onNewFolder, onNavigated, drag)
                     TagEntries(data, nav, onManageTags, onNavigated)
                 }
             }
@@ -174,7 +178,7 @@ internal fun NavColumn(
 }
 
 @Composable
-private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder: () -> Unit, onNavigated: () -> Unit) {
+private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder: () -> Unit, onNavigated: () -> Unit, drag: LibraryDragState?) {
     val tree = remember(data.folders, data.documents) { LibraryLogic.buildFolderTree(data.folders, data.documents) }
     var open by rememberSaveable(stateSaver = listSaver<Set<String>, String>({ it.toList() }, { it.toSet() })) { mutableStateOf(emptySet()) }
     // The path to the folder being viewed is always unfolded.
@@ -190,8 +194,9 @@ private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder:
         val unfolded = id in open || id in path
         NavItem(
             label = node.folder.name,
-            selected = selected,
+            selected = selected || drag?.hovered == id,
             expanded = true,
+            modifier = Modifier.folderDropTarget(drag, id),
             indent = 16.dp * node.depth.coerceAtMost(4),
             onClick = {
                 nav.openFolder(id)
@@ -263,6 +268,7 @@ private fun NavItem(
     expanded: Boolean,
     onClick: () -> Unit,
     indent: Dp = 0.dp,
+    modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
     icon: @Composable () -> Unit,
 ) {
@@ -279,7 +285,7 @@ private fun NavItem(
             shape = CircleShape,
             color = if (selected) BnTheme.pane else Color.Transparent,
             contentColor = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = modifier.fillMaxWidth().height(48.dp),
         ) {
             Row(Modifier.padding(start = 16.dp + indent, end = if (trailing != null) 6.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 icon()

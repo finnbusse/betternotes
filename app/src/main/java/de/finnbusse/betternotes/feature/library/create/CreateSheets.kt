@@ -86,6 +86,7 @@ fun CreateFabMenu(
     onImportPdf: () -> Unit,
     onFolder: () -> Unit,
     modifier: Modifier = Modifier,
+    onImportGoodNotes: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
@@ -133,6 +134,7 @@ fun CreateFabMenu(
                 contentColor = scheme.onSurface,
             )
         }
+        if (onImportGoodNotes != null) entry(R.string.library_goodnotes_entry, R.drawable.ms_move_to_inbox, onImportGoodNotes)
         entry(R.string.library_new_folder, R.drawable.ms_create_new_folder, onFolder)
         entry(R.string.library_import_pdf, R.drawable.ms_upload_file, onImportPdf)
         entry(R.string.type_whiteboard, R.drawable.ms_draw_abstract, onWhiteboard)

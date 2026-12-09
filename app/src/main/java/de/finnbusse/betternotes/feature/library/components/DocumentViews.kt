@@ -1,5 +1,11 @@
 package de.finnbusse.betternotes.feature.library.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import de.finnbusse.betternotes.feature.library.DragPayload
+import de.finnbusse.betternotes.feature.library.LibraryDragState
+import de.finnbusse.betternotes.feature.library.documentDrag
+import de.finnbusse.betternotes.feature.library.folderDropTarget
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -142,6 +148,8 @@ fun DocumentCard(
     folderName: String? = null,
     meta: String = documentMeta(doc, folderName),
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
+    drag: LibraryDragState? = null,
+    dragPayload: (() -> DragPayload)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
@@ -151,6 +159,8 @@ fun DocumentCard(
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "card",
     )
+    val dragging = drag?.payload?.ids?.contains(doc.id) == true
+    val alpha by animateFloatAsState(if (dragging) 0.4f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dragged")
     val openMenu = {
         if (menu != null && !selecting) {
             haptics.longPress()
@@ -159,13 +169,15 @@ fun DocumentCard(
             onClick()
         }
     }
-    Box(modifier) {
+    Box(modifier.graphicsLayer { this.alpha = alpha }) {
         Column(
             Modifier
                 .clip(RoundedCornerShape(20.dp))
                 .background(container)
                 .contextClick(openMenu)
-                .combinedClickable(onClick = onClick, onLongClick = openMenu)
+                .documentDrag(drag.takeIf { dragPayload != null }, { dragPayload!!() }, onStart = { menuOpen = false })
+                // While selecting, a held press only starts a drag; releasing it toggles like a tap.
+                .combinedClickable(onClick = onClick, onLongClick = if (selecting && drag != null && dragPayload != null) null else openMenu)
                 .padding(10.dp),
         ) {
             Box {
@@ -231,6 +243,8 @@ fun DocumentRow(
     /** A plain tap opens [menu] instead of calling [onClick] (rows that cannot be opened). */
     clickOpensMenu: Boolean = false,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    drag: LibraryDragState? = null,
+    dragPayload: (() -> DragPayload)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
@@ -240,6 +254,8 @@ fun DocumentRow(
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "row",
     )
+    val dragging = drag?.payload?.ids?.contains(doc.id) == true
+    val alpha by animateFloatAsState(if (dragging) 0.4f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dragged")
     val openMenu = {
         if (menu != null && !selecting) {
             haptics.longPress()
@@ -248,14 +264,18 @@ fun DocumentRow(
             onClick()
         }
     }
-    Box(modifier) {
+    Box(modifier.graphicsLayer { this.alpha = alpha }) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(6.dp))
                 .background(container)
                 .contextClick(openMenu)
-                .combinedClickable(onClick = if (clickOpensMenu) openMenu else onClick, onLongClick = openMenu)
+                .documentDrag(drag.takeIf { dragPayload != null }, { dragPayload!!() }, onStart = { menuOpen = false })
+                .combinedClickable(
+                    onClick = if (clickOpensMenu) openMenu else onClick,
+                    onLongClick = if (selecting && drag != null && dragPayload != null) null else openMenu,
+                )
                 .heightIn(min = 64.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -300,6 +320,8 @@ fun FolderTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
+    /** Accepts dragged documents while set; the tile lifts slightly while one hovers over it. */
+    drag: LibraryDragState? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
@@ -310,12 +332,14 @@ fun FolderTile(
             menuOpen = true
         }
     }
-    Box(modifier) {
+    val dropHover = drag?.hovered == folder.id
+    val scale by animateFloatAsState(if (dropHover) 1.04f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "drop")
+    Box(modifier.folderDropTarget(drag, folder.id).graphicsLayer { scaleX = scale; scaleY = scale }) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(if (menuOpen) BnTheme.cardSelected else BnTheme.card)
+                .background(if (menuOpen || dropHover) BnTheme.cardSelected else BnTheme.card)
                 .contextClick(openMenu)
                 .combinedClickable(onClick = onClick, onLongClick = openMenu)
                 .heightIn(min = 56.dp)

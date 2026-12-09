@@ -174,4 +174,51 @@
         <item quantity="one">“%1$s” deleted, one document moved to trash</item>
         <item quantity="other">“%1$s” deleted, %2$d documents moved to trash</item>
     </plurals>
+    <!-- GoodNotes import -->
+    <string name="library_goodnotes_entry">Import from GoodNotes</string>
+    <string name="library_goodnotes_intro">In GoodNotes, open the documents overview, tap the share icon and choose “Export All” as PDF. Pick the zip file it creates, or the folder GoodNotes backs up to in PDF format.</string>
+    <string name="library_goodnotes_ink_note">Handwriting arrives as part of the page image: you can keep writing on top, but the old strokes cannot be edited.</string>
+    <string name="library_goodnotes_pick_zip">Choose zip file</string>
+    <string name="library_goodnotes_pick_zip_text">The archive from “Export All”</string>
+    <string name="library_goodnotes_pick_folder">Choose folder</string>
+    <string name="library_goodnotes_pick_folder_text">A backup folder in PDF format</string>
+    <string name="library_goodnotes_running_title">Importing from GoodNotes</string>
+    <string name="library_goodnotes_scanning">Reading the export …</string>
+    <string name="library_goodnotes_progress">%1$d of %2$d</string>
+    <string name="library_goodnotes_progress_current">%1$s · %2$d of %3$d</string>
+    <string name="library_goodnotes_background">You can close this; the import goes on in the background.</string>
+    <string name="library_goodnotes_done_title">Import finished</string>
+    <string name="library_goodnotes_cancelled_title">Import stopped</string>
+    <string name="library_goodnotes_cancelled_text">Everything imported so far stays. Start again to continue where it stopped.</string>
+    <string name="library_goodnotes_problem_title">The export cannot be read</string>
+    <string name="library_goodnotes_problem_unreadable">This is not a zip archive, or the folder is no longer available.</string>
+    <string name="library_goodnotes_problem_too_many">This archive holds far too many files to be a GoodNotes export.</string>
+    <string name="library_goodnotes_nothing">No PDFs were found in this export.</string>
+    <string name="library_goodnotes_failed_header">Not imported</string>
+    <string name="library_goodnotes_reason_password">Protected with a password</string>
+    <string name="library_goodnotes_reason_damaged">Damaged or incomplete</string>
+    <string name="library_goodnotes_reason_not_pdf">Not a PDF</string>
+    <string name="library_goodnotes_reason_goodnotes">GoodNotes format – export it as PDF</string>
+    <string name="library_goodnotes_reason_space">Not enough free storage</string>
+    <string name="library_goodnotes_reason_unsafe">Invalid name in the archive</string>
+    <string name="library_goodnotes_row_running">Importing from GoodNotes</string>
+    <string name="library_goodnotes_row_done">GoodNotes import finished</string>
+    <plurals name="library_goodnotes_imported">
+        <item quantity="one">%d document imported</item>
+        <item quantity="other">%d documents imported</item>
+    </plurals>
+    <plurals name="library_goodnotes_skipped">
+        <item quantity="one">%d already there</item>
+        <item quantity="other">%d already there</item>
+    </plurals>
+    <plurals name="library_goodnotes_failed">
+        <item quantity="one">%d not imported</item>
+        <item quantity="other">%d not imported</item>
+    </plurals>
+
+    <!-- Drag into folders -->
+    <plurals name="library_drag_documents">
+        <item quantity="one">%d document</item>
+        <item quantity="other">%d documents</item>
+    </plurals>
 </resources>

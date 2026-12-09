@@ -53,6 +53,7 @@ import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportRow
 import de.finnbusse.betternotes.feature.library.sheets.rememberDocumentActionHandler
 import java.time.Instant
 
@@ -88,6 +89,7 @@ fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = 
                 Spacer(Modifier.height(20.dp))
                 QuickCreate(actions)
                 Spacer(Modifier.height(20.dp))
+                GoodNotesImportRow(onOpen = actions.importGoodNotes, modifier = Modifier.padding(bottom = 20.dp))
                 Recents(data, actions)
                 Shelves(data, actions)
             }
@@ -270,6 +272,12 @@ private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier =
             )
             Spacer(Modifier.height(28.dp))
             QuickCreate(actions, centered = true)
+            Spacer(Modifier.height(12.dp))
+            // Moving in from another app is the typical first step; this goes away with the first note.
+            TextButton(onClick = actions.importGoodNotes, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.library_goodnotes_entry), color = scheme.onSurfaceVariant)
+            }
+            GoodNotesImportRow(onOpen = actions.importGoodNotes, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }

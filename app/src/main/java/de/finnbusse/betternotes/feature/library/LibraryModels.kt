@@ -76,7 +76,8 @@ sealed interface LibraryEvent {
     data class Trashed(val ids: List<String>) : LibraryEvent
     data class Restored(val count: Int) : LibraryEvent
     data class DeletedForever(val count: Int) : LibraryEvent
-    data class Moved(val count: Int, val folderName: String?) : LibraryEvent
+    /** [undo] (document → folder it came from) is set when the move can be undone from the snackbar. */
+    data class Moved(val count: Int, val folderName: String?, val undo: Map<String, String?>? = null) : LibraryEvent
     data class Duplicated(val count: Int) : LibraryEvent
     data class FolderDeleted(val name: String, val trashedDocuments: Int) : LibraryEvent
     data object ExportFailed : LibraryEvent
