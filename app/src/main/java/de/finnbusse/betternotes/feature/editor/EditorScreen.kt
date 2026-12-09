@@ -223,7 +223,17 @@ fun EditorScreen(
                 onActivate = ::activate,
             )
         }
-        val switch: (String) -> Unit = { id -> if (wide && split.isOpen && split.secondActive) split.open(id) else onSwitchDocument(id) }
+        // A tab chosen while two documents are shown: one already in a pane becomes the active
+        // pane; another one replaces the active pane's document.
+        val switch: (String) -> Unit = { id ->
+            val showing = wide && split.isOpen
+            when {
+                showing && split.secondActive && id == docId -> activate(false)
+                showing && !split.secondActive && id == split.secondDocId -> activate(true)
+                showing && split.secondActive -> split.open(id)
+                else -> onSwitchDocument(id)
+            }
+        }
         EditorScaffold(
             docId = if (secondActive) secondId!! else docId,
             controller = if (secondActive) second!! else primary,

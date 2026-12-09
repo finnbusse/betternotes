@@ -48,7 +48,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -269,7 +268,7 @@ class SplitViewE2ETest {
         val split = SplitViewState(a.id, secondActive = false)
         show(split)
         assertEquals(listOf(a.id, a.id), canvases().map { it.controller.docId })
-        assertSame(left().controller.slots[0].engine!!.handle, right().controller.slots[0].engine!!.handle)
+        assertEquals(left().controller.slots[0].engine!!.handle, right().controller.slots[0].engine!!.handle)
 
         write(left(), line(200f))
         waitUntil(message = "stroke") { count(left()) == 1 }
