@@ -621,8 +621,9 @@ class ServerBackup(
         val tables = File(work, "tables").apply { mkdirs() }
         val rows = HashMap<String, Int>()
         val writers = LinkedHashMap<String, java.io.Writer>()
+        fun writer(table: String) = writers.getOrPut(table) { File(tables, "$table.json").bufferedWriter().also { it.write("[") } }
         fun append(table: String, row: JsonObject) {
-            val writer = writers.getOrPut(table) { File(tables, "$table.json").bufferedWriter().also { it.write("[") } }
+            val writer = writer(table)
             val count = rows[table] ?: 0
             if (count > 0) writer.write(",")
             rows[table] = count + 1
@@ -635,6 +636,7 @@ class ServerBackup(
                 val libraryFile = File(work, "library$ZIP")
                 download(client, root + index.library.archive, libraryFile, index.library.size)
                 val libraryTables = HashSet<String>()
+                val allTables = ArrayList<String>()
                 val tagIds = HashSet<String>()
                 var manifest: BackupManifest? = null
                 readArchive(libraryFile) { name, input ->
@@ -643,14 +645,17 @@ class ServerBackup(
                             val parsed = runCatching { json.decodeFromString<BackupManifest>(input.readBytes().decodeToString()) }.getOrNull()
                                 ?.takeIf { it.app == BackupManager.APP_ID } ?: throw SyncProblem(ServerProblem.DAMAGED)
                             manifest = parsed
+                            // Every table of this app version; tables no archive holds are written empty.
+                            allTables += (parsed.tables + manager.userTables(app.db.openHelper.readableDatabase)).distinct()
                             out.putNextEntry(ZipEntry(BackupManager.MANIFEST))
-                            out.write(json.encodeToString(parsed.copy(documents = index.documents.size, createdAt = index.createdAt)).toByteArray())
+                            out.write(json.encodeToString(parsed.copy(documents = index.documents.size, createdAt = index.createdAt, tables = allTables)).toByteArray())
                             out.closeEntry()
                         }
                         manifest == null -> throw SyncProblem(ServerProblem.DAMAGED)
                         name.startsWith(BackupManager.DB_DIR) -> {
                             val table = name.removePrefix(BackupManager.DB_DIR).removeSuffix(".json")
                             libraryTables += table
+                            writer(table)
                             eachRow(input) { row ->
                                 if (table == "tags") row["id"]?.jsonPrimitive?.content?.let(tagIds::add)
                                 append(table, row)
@@ -673,6 +678,7 @@ class ServerBackup(
                                 val table = name.removePrefix(BackupManager.DB_DIR).removeSuffix(".json")
                                 // Library tables (folders, tags) come from the library part only.
                                 if (table !in libraryTables) {
+                                    writer(table)
                                     eachRow(input) { row ->
                                         val tag = (row["tagId"] as? JsonPrimitive)?.content
                                         if (table != "document_tags" || tag == null || tag in tagIds) append(table, row)
@@ -686,6 +692,7 @@ class ServerBackup(
                     done += doc.size
                     onProgress(done.toFloat() / total)
                 }
+                allTables.forEach { writer(it) }
                 writers.values.forEach { it.write("]"); it.close() }
                 writers.clear()
                 for (table in tables.listFiles().orEmpty().sortedBy { it.name }) {
@@ -839,6 +846,8 @@ class ServerBackup(
         val now = System.currentTimeMillis()
         app.db.runInTransaction {
             val db = app.db.openHelper.writableDatabase
+            // Links may come before the rows they point to; references are checked at the end.
+            db.execSQL("PRAGMA defer_foreign_keys = ON")
             val current = manager.userTables(db).toSet()
             val folders = HashSet<String>()
             db.query("SELECT id FROM folders").use { c -> while (c.moveToNext()) folders += c.getString(0) }

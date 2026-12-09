@@ -197,9 +197,11 @@ class BackupManager(
                 val db = app.db.openHelper.writableDatabase
                 val tables = userTables(db)
                 var documents = 0
+                val written = ArrayList<String>()
                 ZipOutputStream(BufferedOutputStream(dump.outputStream())).use { tableZip ->
                     for (table in tables) {
                         val filter = selection.tables(table, columnsOf(db, table)) ?: continue
+                        written += table
                         tableZip.putNextEntry(ZipEntry(table))
                         val rows = dumpTable(db, table, filter, tableZip) { row -> observer?.row(table, row) }
                         if (table == "documents") documents = rows
@@ -211,7 +213,7 @@ class BackupManager(
                     dbVersion = db.version,
                     createdAt = System.currentTimeMillis(),
                     documents = documents,
-                    tables = tables,
+                    tables = written,
                 )
             }
             zip.putNextEntry(ZipEntry(MANIFEST))
