@@ -6,6 +6,7 @@ import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 class BetterNotesApp : Application() {
     lateinit var container: AppContainer
@@ -23,6 +24,37 @@ class BetterNotesApp : Application() {
                 Log.w("BetterNotesApp", "restore recovery failed: ${e.javaClass.simpleName}")
             }
             container.indexer.start()
+            // Compare database and files once per process. Reports, never changes anything.
+            try {
+                container.restoreLock.withLock { container.libraryCheck.run() }
+            } catch (e: Exception) {
+                Log.w("BetterNotesApp", "library check failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /**
+     * The system is short of memory or the app just left the screen: the process may be killed
+     * without another word, so everything still in memory goes to disk now.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        flushPages()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        flushPages()
+    }
+
+    private fun flushPages() {
+        if (!::container.isInitialized) return
+        container.scope.launch {
+            try {
+                container.pageStore.flushAll()
+            } catch (e: Exception) {
+                Log.w("BetterNotesApp", "saving on low memory failed: ${e.javaClass.simpleName}")
+            }
         }
     }
 }

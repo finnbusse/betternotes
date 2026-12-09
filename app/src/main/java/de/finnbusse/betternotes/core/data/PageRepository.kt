@@ -100,13 +100,18 @@ class PageRepository(
             documents.refreshPageCount(docId)
             documents.touch(docId, System.currentTimeMillis())
         }
-        withContext(io) { ids.forEach { files.pageFile(docId, it).delete() } }
+        // With the page go its previous generation and whatever else the engine kept for it.
+        withContext(io) { ids.forEach { files.deletePageFiles(docId, it) } }
     }
 
-    /** Copies a page (including its ink) and inserts the copy right after it. */
+    /**
+     * Copies a page (including its ink) and inserts the copy right after it. Returns null when
+     * the page does not exist or its latest changes could not be written to its file (the copy
+     * would silently miss them; `PageStore` reports the failing save and keeps retrying).
+     */
     suspend fun duplicatePage(id: String): PageEntity? {
         val source = pages.get(id) ?: return null
-        pageStore.flush(id)
+        if (!pageStore.flush(id)) return null
         val now = System.currentTimeMillis()
         val copy = source.copy(id = newId(), position = source.position + 1, createdAt = now, modifiedAt = now, thumbVersion = 0, bookmarked = false)
         withContext(io) {

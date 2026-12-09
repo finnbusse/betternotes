@@ -21,6 +21,11 @@ import java.nio.ByteBuffer
  *   snapshots and never wait for a mutation; many tiles may render concurrently.
  * - **Errors**: programming errors (bad handle, short array) and I/O failures throw
  *   `IllegalStateException` with a message; a Rust panic is converted into the same exception.
+ * - **Page files** (`docs/DATA-SAFETY.md`): a page lives in `<page>.bnp`; [pageSave] keeps the
+ *   file it replaces as `<page>.bnp.prev` (the previous generation) and never overwrites or
+ *   deletes a file it cannot verify, it renames it to `<page>.bnp.damaged-<unix ms>`. What
+ *   [pageOpen] found on disk is the page's health ([pageHealth]). A page whose file cannot be
+ *   read is **read-only**: it is empty, every mutation is ignored and [pageSave] writes nothing.
  * - **Undo**: each mutating call (or session) creates exactly one undo step of its page unless
  *   noted. Selection is not part of the undo history and is cleared by [undo]/[redo].
  * - **Time**: `timeMs` are wall clock epoch milliseconds (`System.currentTimeMillis()`); they are
@@ -28,7 +33,40 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 2
+    const val ABI = 3
+
+    // Page health (pageHealth)
+
+    /** The page file was read as it was written, or there is none yet (a new, empty page). */
+    const val HEALTH_OK = 0
+
+    /**
+     * The page file was damaged (or missing) and the page was restored from its previous
+     * generation, the file as it was before the last save. The damaged file was kept as
+     * `<page>.bnp.damaged-<unix ms>`. The page is writable.
+     */
+    const val HEALTH_RESTORED = 1
+
+    /**
+     * The page file is damaged and there is no readable previous generation. The page is empty
+     * and read-only; the files stay untouched until [pageResetDamaged].
+     */
+    const val HEALTH_DAMAGED = 2
+
+    /**
+     * The page file is intact but was written by a newer version of the engine. The page is
+     * empty and read-only and stays so until the app is updated.
+     */
+    const val HEALTH_NEWER = 3
+
+    // Results of pageFileCheck
+    const val FILE_MISSING = 0
+    const val FILE_VALID = 1
+    const val FILE_DAMAGED = 2
+    const val FILE_NEWER = 3
+
+    /** The file exists but could not be read (I/O error). */
+    const val FILE_UNREADABLE = 4
 
     // Brushes (strokeBegin)
     const val BRUSH_FOUNTAIN = 0
@@ -130,16 +168,47 @@ object NativeEngine {
     /**
      * Opens the page stored at [path], creating an empty page when the file does not exist.
      * Opening the same path twice returns the same handle and increments a reference count.
+     *
+     * A damaged page file does not make this fail, and it is never replaced by an empty page:
+     * the page is restored from its previous generation ([HEALTH_RESTORED]) or, when there is
+     * none, opens empty and read-only ([HEALTH_DAMAGED]); a file of a newer engine opens empty
+     * and read-only too ([HEALTH_NEWER]). Check [pageHealth] after opening. Only an I/O error
+     * while reading the page file throws (it may be temporary; nothing on disk is touched).
      */
     @JvmStatic external fun pageOpen(path: String): Long
 
     /** Releases one reference; the page is dropped from memory at zero. Does NOT save. */
     @JvmStatic external fun pageClose(page: Long)
 
-    /** Writes the page atomically (temp file + rename) when it is dirty. Returns true if a file was written. */
+    /**
+     * Writes the page when it is dirty and returns true if a file was written. The new content
+     * goes to a temporary file that is synced; the current page file is kept as
+     * `<page>.bnp.prev`; then the temporary file is renamed over the page file. The page file is
+     * therefore always the complete old or the complete new content. Throws when writing fails
+     * (storage full): the page stays dirty and nothing on disk has changed. A read-only page is
+     * never written (returns false).
+     */
     @JvmStatic external fun pageSave(page: Long): Boolean
 
     @JvmStatic external fun pageIsDirty(page: Long): Boolean
+
+    /** What [pageOpen] found on disk: one of the `HEALTH_*` constants. */
+    @JvmStatic external fun pageHealth(page: Long): Int
+
+    /**
+     * The user gives up on a [HEALTH_DAMAGED] page: its unreadable files are renamed to
+     * `…damaged-<unix ms>` (kept, never deleted) and the page becomes an empty writable page
+     * ([HEALTH_OK]). Returns false, changing nothing, for a page in any other state.
+     */
+    @JvmStatic external fun pageResetDamaged(page: Long): Boolean
+
+    /**
+     * Classifies the file at [path] without opening a page: one of the `FILE_*` constants.
+     * With [full] the whole file is read and verified (checksum, unpacked size); without, only
+     * the 20 byte header is read and compared with the file size, which finds truncated, empty
+     * and foreign files. Never throws for a file problem.
+     */
+    @JvmStatic external fun pageFileCheck(path: String, full: Boolean): Int
 
     /** Monotonic counter, incremented by every content change (including undo/redo). */
     @JvmStatic external fun pageRevision(page: Long): Long
@@ -155,7 +224,7 @@ object NativeEngine {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Starts a stroke.
+     * Starts a stroke. Throws on a read-only page ([pageHealth]): nothing can be written there.
      * @param brush one of `BRUSH_*`
      * @param width nominal stroke width in pt
      * @param pressureSensitivity 0 (ignore pressure) … 1 (full response)
@@ -241,7 +310,7 @@ object NativeEngine {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Starts an erase gesture (one undo step).
+     * Starts an erase gesture (one undo step). Throws on a read-only page ([pageHealth]).
      * @param mode [ERASE_STROKE] removes whole strokes, [ERASE_PIXEL] cuts strokes at the eraser edge
      * @param radius eraser radius in pt
      * @param kindMask which strokes may be erased: [KIND_STROKE] and/or [KIND_HIGHLIGHT]
@@ -317,6 +386,7 @@ object NativeEngine {
     /**
      * Adds an image or text element. The element occupies the local box `(0,0)-(w,h)` which
      * [matrix] maps to the page. [payload] is opaque to the engine (JSON owned by the app).
+     * Returns the element id; 0 on a read-only page ([pageHealth]), where nothing is added.
      */
     @JvmStatic external fun elementAdd(page: Long, kind: Int, matrix: FloatArray, w: Float, h: Float, payload: String, timeMs: Long): Long
 

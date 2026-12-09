@@ -17,7 +17,7 @@ import androidx.room.RoomDatabase
         SearchIndexEntity::class,
         PageIndexStateEntity::class,
     ],
-    version = 1,
+    version = AppDatabase.VERSION,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,8 +32,27 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val NAME = "betternotes.db"
 
-        fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, NAME).build()
+        /**
+         * Schema version. Raising it needs a tested `Migration` for every released version and a
+         * golden library of the release before (`docs/ARCHITECTURE.md`, "Database schema changes").
+         */
+        const val VERSION = 1
+
+        /**
+         * Opens the library database. There is deliberately no destructive fallback: a database
+         * this version cannot migrate (a newer one) makes opening fail and stays untouched.
+         *
+         * Before a database of an older schema is opened it is copied ([DatabaseSafety]); a
+         * database SQLite finds corrupt is copied before it is replaced, and [onDamaged] is told.
+         *
+         * @throws java.io.IOException when the copy before an upgrade could not be made.
+         */
+        fun create(context: Context, onDamaged: (copy: java.io.File?) -> Unit = {}): AppDatabase {
+            DatabaseSafety.copyBeforeUpgrade(context, NAME, VERSION)
+            return Room.databaseBuilder(context, AppDatabase::class.java, NAME)
+                .openHelperFactory(DatabaseSafety.OpenHelperFactory(onDamaged))
+                .build()
+        }
 
         fun inMemory(context: Context): AppDatabase =
             Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()

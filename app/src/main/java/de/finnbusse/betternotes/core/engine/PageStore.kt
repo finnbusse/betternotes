@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.core.engine
 
 import android.util.Log
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.db.DocumentDao
 import de.finnbusse.betternotes.core.data.db.PageDao
 import kotlinx.coroutines.CoroutineDispatcher
@@ -16,6 +18,41 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.cancellation.CancellationException
 
+/** What opening a page file found on disk (`NativeEngine.HEALTH_*`, `docs/DATA-SAFETY.md`). */
+enum class PageHealth {
+    /** Read as written, or a new page without a file. */
+    OK,
+
+    /** The file was damaged; the page shows its previous generation and is writable. The damaged file was kept. */
+    RESTORED,
+
+    /** The file cannot be read and there is no previous generation: empty, read-only, file kept. */
+    DAMAGED,
+
+    /** Written by a newer version of the app: empty and read-only until the app is updated. */
+    NEWER_VERSION;
+
+    /** True when nothing can be written on the page ([DAMAGED], [NEWER_VERSION]). */
+    val readOnly: Boolean get() = this == DAMAGED || this == NEWER_VERSION
+
+    internal companion object {
+        fun of(code: Int): PageHealth = when (code) {
+            NativeEngine.HEALTH_RESTORED -> RESTORED
+            NativeEngine.HEALTH_DAMAGED -> DAMAGED
+            NativeEngine.HEALTH_NEWER -> NEWER_VERSION
+            else -> OK
+        }
+    }
+}
+
+/**
+ * Thrown by [PageStore.acquire] for a page whose file cannot be read ([health] is
+ * [PageHealth.DAMAGED] or [PageHealth.NEWER_VERSION]) when the caller did not ask for the
+ * read-only page. Nothing was written to or removed from the file.
+ */
+class PageUnreadableException(val docId: String, val pageId: String, val health: PageHealth) :
+    IllegalStateException("page $pageId cannot be read ($health); its file was kept")
+
 /**
  * A page opened in the engine. Obtain through [PageStore.acquire] and give back with
  * [PageStore.release]; never call `NativeEngine.pageClose` directly.
@@ -24,7 +61,23 @@ class EnginePage internal constructor(
     val handle: Long,
     val docId: String,
     val pageId: String,
+    health: PageHealth = PageHealth.OK,
 ) {
+    /**
+     * What opening the page file found. [PageHealth.DAMAGED] becomes [PageHealth.OK] when the
+     * user starts over on the page ([PageStore.resetDamagedPage]).
+     */
+    @Volatile
+    var health: PageHealth = health
+        internal set
+
+    /**
+     * True while nothing can be written on this page because its file could not be read: the
+     * engine ignores every change and never saves it, so the file stays as it is for a repair.
+     * Show the page as it is (empty) with a notice instead of accepting input.
+     */
+    val readOnly: Boolean get() = health.readOnly
+
     /** Set when the page was deleted or the store was reset: it is never written to disk again. */
     @Volatile
     internal var discarded: Boolean = false
@@ -45,8 +98,26 @@ data class PageSaveFailed(val docId: String, val pageId: String)
  * announced through [saved] (used to refresh thumbnails and the search index).
  *
  * Reading a page file happens outside the store's lock, so [markChanged] and [release] (called on
- * the main thread) never wait for another thread's [acquire]. A page whose save fails is never
- * closed while it still holds unsaved changes: saving is retried, and [saveFailed] tells the UI.
+ * the main thread) never wait for another thread's [acquire].
+ *
+ * ## Nothing in memory is lost silently
+ * - Every change is on disk [SAVE_DEBOUNCE_MS] after the last [markChanged] at the latest, and at
+ *   once on [flush]/[flushAll] (app in the background, low memory, export, duplicate, trash,
+ *   backup). What a killed process can lose is the ink of that window, never an older state.
+ * - A save that fails keeps the page dirty in memory and is repeated with growing pauses
+ *   ([retryDelaysMs], then the last value for ever) for as long as the process lives, also after
+ *   the page was released. [saveFailed] and [IntegrityEvent.SaveFailing] tell the UI once per
+ *   episode; [IntegrityEvent.SaveRecovered] follows when the page is safe.
+ *
+ * ## Damaged page files (see `NativeEngine` and `docs/DATA-SAFETY.md`)
+ * - A page restored from its previous generation opens normally ([PageHealth.RESTORED]); the
+ *   store reports [IntegrityEvent.PageRestored].
+ * - A page that cannot be read at all never opens as an empty writable page. [acquire] throws
+ *   [PageUnreadableException] for it unless the caller passes `allowReadOnly = true`; then the
+ *   page comes back empty with [EnginePage.readOnly] set, and the engine ignores every change and
+ *   never saves it. The store reports [IntegrityEvent.PageDamaged] or
+ *   [IntegrityEvent.PageFromNewerVersion]. The file stays where it is; [resetDamagedPage] is the
+ *   user's explicit way to start over on that page (the file is kept under another name).
  */
 class PageStore(
     private val files: DocumentFiles,
@@ -56,8 +127,10 @@ class PageStore(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Opens a page file; replaced in tests (the engine is not needed to test the bookkeeping). */
     private val engine: Engine = NativeEngineAccess,
-    /** Waits before each retry of a failed save while closing a page. */
+    /** Waits before each retry of a failed save; after the last value, that value is repeated. */
     private val retryDelaysMs: List<Long> = listOf(2_000, 5_000, 15_000, 30_000, 60_000),
+    /** Where damage and failing saves are reported for the user. */
+    private val integrity: IntegrityEvents? = null,
 ) {
     /** The engine calls the store makes; an interface so tests can run without the native library. */
     interface Engine {
@@ -65,6 +138,10 @@ class PageStore(
         fun close(handle: Long)
         fun save(handle: Long): Boolean
         fun isDirty(handle: Long): Boolean
+
+        /** One of `NativeEngine.HEALTH_*`. */
+        fun health(handle: Long): Int = NativeEngine.HEALTH_OK
+        fun resetDamaged(handle: Long): Boolean = false
     }
 
     private object NativeEngineAccess : Engine {
@@ -72,6 +149,8 @@ class PageStore(
         override fun close(handle: Long) = NativeEngine.pageClose(handle)
         override fun save(handle: Long): Boolean = NativeEngine.pageSave(handle)
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
+        override fun health(handle: Long): Int = NativeEngine.pageHealth(handle)
+        override fun resetDamaged(handle: Long): Boolean = NativeEngine.pageResetDamaged(handle)
     }
 
     private class Entry(var refs: Int) {
@@ -94,6 +173,9 @@ class PageStore(
     /** Page ids whose last save failed; [saveFailed] fires once per failure episode. */
     private val failing = HashSet<String>()
 
+    /** Page ids whose damage was reported already (once per process, not once per open). */
+    private val reported = HashSet<String>()
+
     private val _saved = MutableSharedFlow<PageSaved>(extraBufferCapacity = 64)
     val saved: SharedFlow<PageSaved> = _saved
 
@@ -102,8 +184,26 @@ class PageStore(
     /** Saves that failed; the editor shows a message. The page content stays in memory and saving is retried. */
     val saveFailed: SharedFlow<PageSaveFailed> = _saveFailed
 
-    /** Opens (or shares) the page. Cheap when already open; otherwise reads the file – call off the main thread for large pages. */
-    fun acquire(docId: String, pageId: String): EnginePage {
+    /**
+     * Opens (or shares) the page. Cheap when already open; otherwise reads the file – call off
+     * the main thread for large pages.
+     *
+     * A page whose file cannot be read ([PageHealth.readOnly]) is only handed out with
+     * [allowReadOnly]; otherwise this throws [PageUnreadableException] (an
+     * `IllegalStateException`, like every other failure to open), so a caller that does not know
+     * about damaged pages treats it as a page that could not be opened instead of as an empty one.
+     */
+    fun acquire(docId: String, pageId: String, allowReadOnly: Boolean = false): EnginePage {
+        val page = acquireAny(docId, pageId)
+        if (page.readOnly && !allowReadOnly) {
+            val health = page.health
+            release(page)
+            throw PageUnreadableException(docId, pageId, health)
+        }
+        return page
+    }
+
+    private fun acquireAny(docId: String, pageId: String): EnginePage {
         val (entry, opener) = synchronized(lock) {
             val existing = entries[pageId]
             if (existing != null) {
@@ -128,7 +228,7 @@ class PageStore(
             entry.opened.countDown()
             throw t
         }
-        val page = EnginePage(handle, docId, pageId)
+        val page = EnginePage(handle, docId, pageId, PageHealth.of(runCatching { engine.health(handle) }.getOrDefault(NativeEngine.HEALTH_OK)))
         val dropped = synchronized(lock) {
             if (!entry.dropped) entry.page = page
             entry.dropped
@@ -143,11 +243,62 @@ class PageStore(
             throw failure
         }
         entry.opened.countDown()
+        reportHealth(page)
         return page
+    }
+
+    private fun reportHealth(page: EnginePage) {
+        val event = when (page.health) {
+            PageHealth.OK -> return
+            PageHealth.RESTORED -> IntegrityEvent.PageRestored(page.docId, page.pageId)
+            PageHealth.DAMAGED -> IntegrityEvent.PageDamaged(page.docId, page.pageId)
+            PageHealth.NEWER_VERSION -> IntegrityEvent.PageFromNewerVersion(page.docId, page.pageId)
+        }
+        if (synchronized(lock) { reported.add(page.pageId) }) {
+            Log.w(TAG, "page file problem: ${page.health}")
+            integrity?.report(event)
+        }
     }
 
     /** True while someone holds page [pageId] (opened or being opened). */
     fun isOpen(pageId: String): Boolean = synchronized(lock) { entries.containsKey(pageId) }
+
+    /** True while a page of [docId] is open or still holds changes that could not be saved. */
+    fun isDocumentOpen(docId: String): Boolean = synchronized(lock) {
+        entries.values.any { it.page?.docId == docId } || unsaved.values.any { it.docId == docId }
+    }
+
+    /**
+     * The user gives up on a [PageHealth.DAMAGED] page and wants to write on it again: its
+     * unreadable files are renamed to `<page>.bnp.damaged-<time>` (kept, never deleted) and the
+     * page becomes an ordinary empty page. Returns false when the page is not damaged, was
+     * written by a newer app version (only an update helps) or the files could not be renamed.
+     * Holders of the page see [EnginePage.readOnly] change; nothing else has to be reopened.
+     */
+    suspend fun resetDamagedPage(docId: String, pageId: String): Boolean = withContext(io) {
+        val page = try {
+            acquireAny(docId, pageId)
+        } catch (t: IllegalStateException) {
+            return@withContext false
+        }
+        try {
+            if (page.health != PageHealth.DAMAGED) return@withContext false
+            val reset = try {
+                engine.resetDamaged(page.handle)
+            } catch (t: IllegalStateException) {
+                Log.w(TAG, "setting a damaged page aside failed: ${t.javaClass.simpleName}")
+                false
+            }
+            if (reset) {
+                page.health = PageHealth.OK
+                integrity?.acknowledge(IntegrityEvent.PageDamaged(docId, pageId))
+                synchronized(lock) { reported.remove(pageId) }
+            }
+            reset
+        } finally {
+            release(page)
+        }
+    }
 
     /** Gives a reference back. The page is saved (if dirty) and closed when no one uses it any more. */
     fun release(page: EnginePage) {
@@ -164,18 +315,24 @@ class PageStore(
         if (close) scope.launch(io) { closeWhenSaved(page) }
     }
 
-    /** Call after every mutation of [page]; schedules a debounced save. */
-    fun markChanged(page: EnginePage, delayMs: Long = 1200) {
+    /**
+     * Call after every mutation of [page]; schedules a debounced save [delayMs] after the last
+     * call. If that save fails it is repeated with growing pauses until it succeeds.
+     */
+    fun markChanged(page: EnginePage, delayMs: Long = SAVE_DEBOUNCE_MS) {
         synchronized(lock) {
             val entry = entries[page.pageId] ?: return
             if (entry.page !== page || page.discarded) return
             entry.saveJob?.cancel()
             entry.saveJob = scope.launch(io) {
                 delay(delayMs)
-                saveNow(page)
+                var attempt = 0
+                while (!saveNow(page) && stillDirty(page)) delay(retryDelay(attempt++))
             }
         }
     }
+
+    private fun retryDelay(attempt: Int): Long = retryDelaysMs.getOrElse(attempt) { retryDelaysMs.lastOrNull() ?: 60_000 }
 
     /**
      * The page is being deleted: cancels its pending save and makes sure it is never written again
@@ -193,6 +350,15 @@ class PageStore(
             }
             failing.remove(pageId)
         }
+    }
+
+    /** [discard] for every open page of [docId] (the document is being deleted for good). */
+    fun discardDocument(docId: String) {
+        val ids = synchronized(lock) {
+            entries.values.mapNotNull { it.page }.filter { it.docId == docId }.map { it.pageId } +
+                unsaved.values.filter { it.docId == docId }.map { it.pageId }
+        }
+        ids.forEach(::discard)
     }
 
     /**
@@ -216,29 +382,57 @@ class PageStore(
         withContext(io) { pages.forEach { runCatching { engine.close(it.handle) } } }
     }
 
-    /** Saves one page immediately if it is open and dirty. */
-    suspend fun flush(pageId: String) {
-        val page = synchronized(lock) { entries[pageId]?.page ?: unsaved[pageId] } ?: return
-        withContext(io) { saveNow(page) }
+    /**
+     * Saves one page immediately if it is open and dirty. Returns false when the page still has
+     * changes that could not be written (it stays dirty and is retried).
+     */
+    suspend fun flush(pageId: String): Boolean {
+        val page = synchronized(lock) { entries[pageId]?.page ?: unsaved[pageId] } ?: return true
+        return withContext(io) { saveNow(page) }
     }
 
-    /** Saves every dirty page (app goes to background, export, backup); closes released pages whose earlier saves failed. */
-    suspend fun flushAll() {
+    /**
+     * Saves every dirty page now (app goes to the background, low memory, export, duplicate,
+     * trash, backup) and closes released pages whose earlier saves failed. Returns true when
+     * everything that was in memory is on disk afterwards, false when at least one page could
+     * not be written: its content stays in memory and is retried, and whoever copies the page
+     * files now (a backup) gets the state of that page's last successful save.
+     */
+    suspend fun flushAll(): Boolean {
         val (pages, pending) = synchronized(lock) { entries.values.mapNotNull { it.page } to unsaved.values.toList() }
-        withContext(io) {
-            pages.forEach { saveNow(it) }
+        return withContext(io) {
+            var complete = true
+            pages.forEach { if (!saveNow(it)) complete = false }
             pending.forEach { page ->
                 if (saveNow(page)) {
                     val close = synchronized(lock) { unsaved.remove(page.pageId) === page }
                     if (close) runCatching { engine.close(page.handle) }
+                } else {
+                    complete = false
                 }
             }
+            complete
         }
     }
 
-    /** Runs [block] with the page opened, releasing it afterwards. */
-    suspend fun <T> withPage(docId: String, pageId: String, block: suspend (EnginePage) -> T): T {
-        val page = withContext(io) { acquire(docId, pageId) }
+    /** True while a page of [docId] holds changes that are not on disk (dirty or waiting for a retry). */
+    fun hasUnsavedChanges(docId: String): Boolean {
+        val pages = synchronized(lock) { (entries.values.mapNotNull { it.page } + unsaved.values).filter { it.docId == docId } }
+        return pages.any { !it.discarded && runCatching { engine.isDirty(it.handle) }.getOrDefault(false) }
+    }
+
+    /** Number of pages that hold changes which are not on disk yet (dirty or waiting for a retry). */
+    fun unsavedPageCount(): Int {
+        val pages = synchronized(lock) { (entries.values.mapNotNull { it.page } + unsaved.values).distinctBy { it.handle } }
+        return pages.count { !it.discarded && runCatching { engine.isDirty(it.handle) }.getOrDefault(false) }
+    }
+
+    /**
+     * Runs [block] with the page opened, releasing it afterwards. Throws [PageUnreadableException]
+     * for a page that cannot be read unless [allowReadOnly] is set (see [acquire]).
+     */
+    suspend fun <T> withPage(docId: String, pageId: String, allowReadOnly: Boolean = false, block: suspend (EnginePage) -> T): T {
+        val page = withContext(io) { acquire(docId, pageId, allowReadOnly) }
         try {
             return block(page)
         } finally {
@@ -246,29 +440,48 @@ class PageStore(
         }
     }
 
-    /** Saves [page] (retrying while it fails) and then closes it; keeps it open if it never saves. */
+    /**
+     * Saves [page] and then closes it. While saving fails the page stays open in the engine (it
+     * holds the only copy of its changes) and saving is repeated with growing pauses for as long
+     * as the process lives; [flushAll] tries as well.
+     */
     private suspend fun closeWhenSaved(page: EnginePage) {
-        var keepOpen = false
-        try {
-            var ok = saveNow(page)
-            val delays = retryDelaysMs.iterator()
-            while (!ok && stillDirty(page) && delays.hasNext()) {
-                delay(delays.next())
-                ok = saveNow(page)
-            }
-            if (!ok && stillDirty(page)) {
-                // Never drop unsaved ink: keep the handle; flushAll retries and closes it later.
-                keepOpen = synchronized(lock) {
-                    if (!page.discarded) unsaved[page.pageId] = page
-                    !page.discarded
-                }
-            }
+        val saved = try {
+            saveNow(page) || !stillDirty(page)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             Log.w(TAG, "closing a page failed: ${t.javaClass.simpleName}")
-        } finally {
-            if (!keepOpen) runCatching { engine.close(page.handle) }
+            true
+        }
+        if (saved) {
+            runCatching { engine.close(page.handle) }
+            return
+        }
+        // Never drop unsaved ink: park the handle. A page parked earlier under the same id shares
+        // the engine page (same file); its reference is given back, the content stays.
+        val parked = synchronized(lock) {
+            if (page.discarded) {
+                false
+            } else {
+                unsaved.put(page.pageId, page)?.takeIf { it !== page }?.let { earlier -> runCatching { engine.close(earlier.handle) } }
+                true
+            }
+        }
+        if (!parked) {
+            runCatching { engine.close(page.handle) }
+            return
+        }
+        var attempt = 0
+        while (true) {
+            delay(retryDelay(attempt++))
+            // Saved and closed by flushAll, discarded, or replaced by a later release of the page.
+            if (synchronized(lock) { unsaved[page.pageId] !== page }) return
+            if (saveNow(page) || !stillDirty(page)) {
+                val mine = synchronized(lock) { unsaved.remove(page.pageId) === page }
+                if (mine) runCatching { engine.close(page.handle) }
+                return
+            }
         }
     }
 
@@ -292,7 +505,8 @@ class PageStore(
             onSaveFailed(page, t)
             return false
         }
-        synchronized(lock) { failing.remove(page.pageId) }
+        val recovered = synchronized(lock) { failing.remove(page.pageId) }
+        if (recovered) integrity?.report(IntegrityEvent.SaveRecovered(page.docId, page.pageId))
         if (written) {
             val now = System.currentTimeMillis()
             try {
@@ -311,10 +525,24 @@ class PageStore(
     private fun onSaveFailed(page: EnginePage, t: Throwable) {
         Log.w(TAG, "saving a page failed: ${t.javaClass.simpleName}")
         val first = synchronized(lock) { failing.add(page.pageId) }
-        if (first) _saveFailed.tryEmit(PageSaveFailed(page.docId, page.pageId))
+        if (first) {
+            _saveFailed.tryEmit(PageSaveFailed(page.docId, page.pageId))
+            // "os error 28" is ENOSPC as the engine reports it; the free space check covers the rest.
+            val full = t.message?.contains("os error 28") == true || files.freeBytes() < STORAGE_FULL_BYTES
+            integrity?.report(IntegrityEvent.SaveFailing(page.docId, page.pageId, storageFull = full))
+        }
     }
 
-    private companion object {
-        const val TAG = "PageStore"
+    companion object {
+        private const val TAG = "PageStore"
+
+        /**
+         * A change is written this long after the last change of its page. Together with the
+         * time one save takes (a few milliseconds) this bounds what a killed process can lose.
+         */
+        const val SAVE_DEBOUNCE_MS = 1200L
+
+        /** Below this much free space a failed save is reported as "storage full". */
+        private const val STORAGE_FULL_BYTES = 2L * 1024 * 1024
     }
 }

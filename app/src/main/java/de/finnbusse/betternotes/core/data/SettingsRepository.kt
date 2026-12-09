@@ -2,8 +2,10 @@ package de.finnbusse.betternotes.core.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -17,7 +19,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
-private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+/**
+ * A settings file that cannot be parsed is replaced by empty settings (the defaults) instead of
+ * failing every read and write from then on. Settings are not notes: losing them costs the user
+ * a few choices, never content.
+ */
+internal val settingsCorruptionHandler = ReplaceFileCorruptionHandler<Preferences> { emptyPreferences() }
+
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = settingsCorruptionHandler,
+)
 
 /**
  * App preferences and the persisted tool state. Both are exposed as hot [StateFlow]s so UI and

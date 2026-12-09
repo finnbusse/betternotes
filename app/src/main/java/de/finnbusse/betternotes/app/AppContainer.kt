@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.data.IntegrityEvents
+import de.finnbusse.betternotes.core.data.LibraryCheck
 import de.finnbusse.betternotes.core.data.LibraryRepository
 import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.SearchRepository
@@ -53,10 +56,22 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
      */
     val restoreLock: Mutex = Mutex()
 
-    val db: AppDatabase by lazy { database ?: AppDatabase.create(this.context) }
+    /**
+     * What the user should be told about the safety of the notes (a restored or unreadable page,
+     * a save that keeps failing, findings of the library check). Collect `integrity.events` for
+     * live notices and read `integrity.pending` for what was reported before the screen existed.
+     */
+    val integrity: IntegrityEvents = IntegrityEvents()
+
+    val db: AppDatabase by lazy {
+        database ?: AppDatabase.create(this.context) { integrity.report(IntegrityEvent.DatabaseReplaced) }
+    }
     val files: DocumentFiles by lazy { DocumentFiles(this.context) }
     val settings: SettingsRepository by lazy { SettingsRepository(this.context, scope) }
-    val pageStore: PageStore by lazy { PageStore(files, db.pageDao(), db.documentDao(), scope) }
+    val pageStore: PageStore by lazy { PageStore(files, db.pageDao(), db.documentDao(), scope, integrity = integrity) }
+
+    /** Compares database and files once after start-up; `libraryCheck.report` holds the result. */
+    val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity) }
     val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore) }
     val pages: PageRepository by lazy { PageRepository(db, files, pageStore) }
     val search: SearchRepository by lazy { SearchRepository(db) }

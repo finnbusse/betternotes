@@ -8,6 +8,9 @@ import java.io.File
  *
  * ```
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp    engine page (ink, images, text)
+ * <filesDir>/docs/<docId>/pages/<pageId>.bnp.prev              the page before its last save
+ * <filesDir>/docs/<docId>/pages/<pageId>.bnp.damaged-<time>    an unreadable page file, kept
+ * <filesDir>/docs/<docId>/pages/<pageId>.bnp.tmp-<pid>-<n>     a save in progress
  * <filesDir>/docs/<docId>/assets/<name>         imported images and PDF files
  * <filesDir>/docs/<docId>/audio/<name>.m4a      recordings
  * <filesDir>/stickers/<name>.png                user made stickers
@@ -28,6 +31,30 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     fun audioDir(docId: String): File = File(docDir(docId), "audio").ensureDir()
 
     fun pageFile(docId: String, pageId: String): File = File(pagesDir(docId), "$pageId.bnp")
+
+    /** The page file as it was before its last save (written by the engine, may not exist). */
+    fun previousPageFile(docId: String, pageId: String): File = File(pagesDir(docId), "$pageId.bnp$PREVIOUS_SUFFIX")
+
+    /**
+     * Every file the engine keeps for a page: the page file, its previous generation, damaged
+     * files that were set aside and leftovers of interrupted saves.
+     */
+    fun pageFiles(docId: String, pageId: String): List<File> {
+        val prefix = "$pageId.bnp"
+        return File(peekDocDir(docId), "pages").listFiles { file -> file.name == prefix || file.name.startsWith("$prefix.") }?.toList().orEmpty()
+    }
+
+    /** Deletes everything the engine keeps for a page (the page is being deleted by the user). */
+    fun deletePageFiles(docId: String, pageId: String) {
+        pageFiles(docId, pageId).forEach { it.delete() }
+    }
+
+    /** Free bytes on the volume that holds the library. */
+    fun freeBytes(): Long = filesDir.usableSpace
+
+    /** The directory of [docId] without creating it (for code that only looks, like the library check). */
+    fun peekDocDir(docId: String): File = File(File(filesDir, "docs"), docId)
+
     fun assetFile(docId: String, name: String): File = File(assetsDir(docId), name)
     fun audioFile(docId: String, name: String): File = File(audioDir(docId), name)
 
@@ -41,4 +68,23 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     }
 
     private fun File.ensureDir(): File = apply { if (!isDirectory) mkdirs() }
+
+    companion object {
+        const val PAGE_EXTENSION = ".bnp"
+        const val PREVIOUS_SUFFIX = ".prev"
+
+        /** Followed by the time in Unix milliseconds. */
+        const val DAMAGED_MARKER = ".damaged-"
+
+        /** Followed by process id and a counter. */
+        const val TEMP_MARKER = ".tmp-"
+
+        /** The page id a file in a `pages` directory belongs to, or null when it is not a page file of any kind. */
+        fun pageIdOf(fileName: String): String? {
+            val at = fileName.indexOf(PAGE_EXTENSION)
+            if (at <= 0) return null
+            val rest = fileName.substring(at + PAGE_EXTENSION.length)
+            return if (rest.isEmpty() || rest.startsWith(".")) fileName.substring(0, at) else null
+        }
+    }
 }

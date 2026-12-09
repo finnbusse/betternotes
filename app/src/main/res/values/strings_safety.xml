@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sentences for the events of core/data/Integrity.kt (IntegrityEvent.messageRes) and for a page that opened restored or read-only. -->
+<resources>
+    <string name="safety_page_restored">A page could not be read and was restored from the version saved before it. The damaged file was kept.</string>
+    <string name="safety_page_damaged">This page cannot be read. It is shown empty and cannot be edited; its file is kept unchanged.</string>
+    <string name="safety_page_newer">This page was written with a newer version of BetterNotes. Update the app to open it. Nothing was changed.</string>
+    <string name="safety_save_failing">A page could not be saved. What you wrote is kept, and saving is tried again.</string>
+    <string name="safety_save_failing_full">Storage is full, so a page could not be saved. What you wrote is kept. Free up some space and it is saved automatically.</string>
+    <string name="safety_save_recovered">The page is saved now.</string>
+    <string name="safety_storage_low">Storage is almost full. Free up some space so your notes can still be saved.</string>
+    <string name="safety_check_damaged">Some pages cannot be read. Nothing was changed or deleted.</string>
+    <string name="safety_check_missing">Some files of your notes are missing. Nothing was changed or deleted.</string>
+    <string name="safety_database_replaced">The list of your notes was damaged and could not be read. The app started with an empty library. Your pages and a copy of the damaged list are still stored; restore a backup to get your library back.</string>
+</resources>

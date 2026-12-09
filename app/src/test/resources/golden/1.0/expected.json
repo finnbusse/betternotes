@@ -1,0 +1,430 @@
+{
+    "appVersion": "1.0.0",
+    "folders": [
+        {
+            "id": "e96c9f7d-0cb9-48f1-823b-2f733397e87b",
+            "name": "Mathe",
+            "parent": "Uni",
+            "colorIndex": 1
+        },
+        {
+            "id": "780823e9-5a2a-410b-9849-7dd86f16edcf",
+            "name": "Uni",
+            "parent": null,
+            "colorIndex": 3
+        }
+    ],
+    "tags": [
+        {
+            "id": "38713ad8-f5e4-49c4-8eb1-28926413d648",
+            "name": "Klausur",
+            "colorIndex": 2
+        },
+        {
+            "id": "4e564206-7eb8-48fc-b305-0984445326a2",
+            "name": "Wichtig",
+            "colorIndex": 5
+        }
+    ],
+    "documents": [
+        {
+            "id": "6eda0710-9441-4abd-85a6-e97282abab0b",
+            "title": "Analysis II",
+            "type": "NOTEBOOK",
+            "folder": "Mathe",
+            "favorite": true,
+            "trashed": false,
+            "coverColor": 5,
+            "pageCount": 2,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 1,
+            "createdAt": 1796831433072,
+            "tags": [
+                "Klausur",
+                "Wichtig"
+            ],
+            "pages": [
+                {
+                    "id": "2ee30bb9-25a2-46e0-8fb9-64093e993f49",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 5,
+                    "highlights": 1,
+                    "images": 1,
+                    "textBoxes": 2,
+                    "bounds": [
+                        51.4,
+                        34.0,
+                        531.1,
+                        590.0
+                    ],
+                    "texts": [
+                        "Thermodynamik Vorlesung 4",
+                        "Erster Hauptsatz: ΔU = Q − W"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Thermodynamik Vorlesung 4\",\"fontSize\":22.0}",
+                        "{\"text\":\"Erster Hauptsatz: ΔU = Q − W\",\"fontSize\":16.0}"
+                    ],
+                    "fileSha256": "4787f4fb9780803f9728cb8a582a83fb70e79847dd1a5dae0a121735f4b92666",
+                    "searchText": "Thermodynamik Vorlesung 4\nErster Hauptsatz: ΔU = Q − W",
+                    "searchInk": "Die Ableitung von Sinus ist Kosinus",
+                    "searchPdf": null
+                },
+                {
+                    "id": "32e97b1e-e13a-4286-8472-ac9bb6d25b9b",
+                    "position": 1,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": true,
+                    "strokes": 6,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        59.06,
+                        60.0,
+                        419.44,
+                        348.26813
+                    ],
+                    "texts": [
+                        "Zweite Seite mit Entropie"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Zweite Seite mit Entropie\",\"fontSize\":16.0}"
+                    ],
+                    "fileSha256": "f0ede7ad42a0f833b8df0bd85e371c83ba7b492937fe33434a66f71f1c38bd85",
+                    "searchText": "Zweite Seite mit Entropie",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": [
+                {
+                    "id": "rec-golden",
+                    "pageId": "2ee30bb9-25a2-46e0-8fb9-64093e993f49",
+                    "title": "Vorlesung 4",
+                    "fileName": "rec-golden.m4a",
+                    "startedAt": 1760000000000,
+                    "durationMs": 61000,
+                    "sizeBytes": 1536
+                }
+            ]
+        },
+        {
+            "id": "16d1b55f-8d35-48e3-8710-2faae4a9760c",
+            "title": "Ideen",
+            "type": "WHITEBOARD",
+            "folder": null,
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 0,
+            "pageCount": 1,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1796831433178,
+            "tags": [
+                "Wichtig"
+            ],
+            "pages": [
+                {
+                    "id": "3da0aac5-7458-4b75-86da-36899ea2e8f5",
+                    "position": 0,
+                    "width": 0.0,
+                    "height": 0.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 3,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        -902.275,
+                        -311.6539,
+                        2899.99,
+                        1809.529
+                    ],
+                    "texts": [
+                        "Projektidee Wetterstation"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Projektidee Wetterstation\",\"fontSize\":18.0,\"background\":-3152,\"cornerRadius\":8.0}"
+                    ],
+                    "fileSha256": "0656bf1b384baf04d8f47598e40debdcbca6cdd24e739779f3a3f2d007631a1a",
+                    "searchText": "Projektidee Wetterstation",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "23f96069-6d80-48a0-93f7-eba8581e9fda",
+            "title": "Skript Mathe",
+            "type": "PDF",
+            "folder": "Uni",
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 0,
+            "pageCount": 4,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1796831433219,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "46616088-f0dd-47d4-9a24-b49cb8e5a079",
+                    "position": 0,
+                    "width": 600.0,
+                    "height": 800.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-db4d4b06-4a33-46b3-bbc2-b77586326e7e.pdf",
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 1,
+                    "images": 0,
+                    "textBoxes": 0,
+                    "bounds": [
+                        67.9,
+                        107.9,
+                        392.1,
+                        228.41985
+                    ],
+                    "texts": [],
+                    "textPayloads": [],
+                    "fileSha256": "1118725d4f8bdea7bcc8a7e47addfd85605199518453ad90e15e29869619112c",
+                    "searchText": null,
+                    "searchInk": null,
+                    "searchPdf": "Hello World Kerning Two Words"
+                },
+                {
+                    "id": "9e2122fa-25d0-4abb-b413-ccae9ab6dc58",
+                    "position": 1,
+                    "width": 600.0,
+                    "height": 500.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-db4d4b06-4a33-46b3-bbc2-b77586326e7e.pdf",
+                    "pdfPageIndex": 1,
+                    "bookmarked": false,
+                    "strokes": 0,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 0,
+                    "bounds": [],
+                    "texts": [],
+                    "textPayloads": [],
+                    "fileSha256": null,
+                    "searchText": null,
+                    "searchInk": null,
+                    "searchPdf": "Rotated page"
+                },
+                {
+                    "id": "bde2fc73-d6b6-4234-847e-0e2880947a35",
+                    "position": 2,
+                    "width": 300.0,
+                    "height": 400.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-db4d4b06-4a33-46b3-bbc2-b77586326e7e.pdf",
+                    "pdfPageIndex": 2,
+                    "bookmarked": false,
+                    "strokes": 0,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        30.0,
+                        40.0,
+                        230.0,
+                        70.0
+                    ],
+                    "texts": [
+                        "Randnotiz zur Kurve"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Randnotiz zur Kurve\",\"fontSize\":12.0}"
+                    ],
+                    "fileSha256": "5fefe3d6f6654ab0c6d74f24fd9b9f94dcc9a7fdd9fcd36a0f2e04e934cafd19",
+                    "searchText": "Randnotiz zur Kurve",
+                    "searchInk": null,
+                    "searchPdf": "Upside down"
+                },
+                {
+                    "id": "6bf0c436-dbad-4d5b-8678-2fe87ea0b744",
+                    "position": 3,
+                    "width": 800.0,
+                    "height": 600.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-db4d4b06-4a33-46b3-bbc2-b77586326e7e.pdf",
+                    "pdfPageIndex": 3,
+                    "bookmarked": false,
+                    "strokes": 0,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 0,
+                    "bounds": [],
+                    "texts": [],
+                    "textPayloads": [],
+                    "fileSha256": null,
+                    "searchText": null,
+                    "searchInk": null,
+                    "searchPdf": "Inside form"
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "c09f4a80-e803-4683-99dd-b2c7a4f3157d",
+            "title": "Alte Mitschrift",
+            "type": "NOTEBOOK",
+            "folder": "Uni",
+            "favorite": false,
+            "trashed": true,
+            "coverColor": 2,
+            "pageCount": 1,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1796831433256,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "09807525-da26-4a0c-b6cc-102e8a849e08",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        58.22,
+                        109.06766,
+                        300.28,
+                        190.0
+                    ],
+                    "texts": [
+                        "Verworfene Notiz"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Verworfene Notiz\"}"
+                    ],
+                    "fileSha256": "b4f14ed7edae183dc6ede2ff17e5da0f18e509c11fd88dc1f5568937425e8f71",
+                    "searchText": null,
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        }
+    ],
+    "tabs": [
+        "6eda0710-9441-4abd-85a6-e97282abab0b"
+    ],
+    "search": [
+        {
+            "query": "Analysis",
+            "hits": [
+                "6eda0710-9441-4abd-85a6-e97282abab0b||title"
+            ]
+        },
+        {
+            "query": "Hauptsatz",
+            "hits": [
+                "6eda0710-9441-4abd-85a6-e97282abab0b|2ee30bb9-25a2-46e0-8fb9-64093e993f49|text"
+            ]
+        },
+        {
+            "query": "Entropie",
+            "hits": [
+                "6eda0710-9441-4abd-85a6-e97282abab0b|32e97b1e-e13a-4286-8472-ac9bb6d25b9b|text"
+            ]
+        },
+        {
+            "query": "Ableitung",
+            "hits": [
+                "6eda0710-9441-4abd-85a6-e97282abab0b|2ee30bb9-25a2-46e0-8fb9-64093e993f49|ink"
+            ]
+        },
+        {
+            "query": "Kerning",
+            "hits": [
+                "23f96069-6d80-48a0-93f7-eba8581e9fda|46616088-f0dd-47d4-9a24-b49cb8e5a079|pdf"
+            ]
+        },
+        {
+            "query": "Wetterstation",
+            "hits": [
+                "16d1b55f-8d35-48e3-8710-2faae4a9760c|3da0aac5-7458-4b75-86da-36899ea2e8f5|text"
+            ]
+        },
+        {
+            "query": "Randnotiz",
+            "hits": [
+                "23f96069-6d80-48a0-93f7-eba8581e9fda|bde2fc73-d6b6-4234-847e-0e2880947a35|text"
+            ]
+        },
+        {
+            "query": "Verworfene",
+            "hits": []
+        },
+        {
+            "query": "Fluss",
+            "hits": []
+        },
+        {
+            "query": "Schluss",
+            "hits": []
+        },
+        {
+            "query": "nirgendwo",
+            "hits": []
+        }
+    ],
+    "settings": {
+        "themeMode": "DARK",
+        "displayName": "Golden",
+        "handwritingLanguage": "en-US",
+        "keepScreenOn": true,
+        "onboardingDone": true,
+        "pressureSensitivity": 0.4,
+        "fingerDrawing": true,
+        "stylusSeen": true
+    },
+    "toolState": "{\"active\":\"HIGHLIGHTER\",\"penStyle\":\"BALLPOINT\",\"pens\":{\"FOUNTAIN\":{\"color\":-14996918,\"width\":1.6},\"BALLPOINT\":{\"color\":-14737633,\"width\":1.2},\"FELT\":{\"color\":-2537413,\"width\":2.4}},\"penPalette\":[-14737633,-14987304,-2537413,-14774694,-7712813],\"penWidths\":[0.8,1.4,2.6],\"highlighterColor\":-7859,\"highlighterWidth\":14.0,\"highlighterPalette\":[-7859,-6557531,-7351297,-22320,-16264],\"highlighterStraighten\":true,\"eraserMode\":\"STROKE\",\"eraserRadius\":9.0,\"eraserHighlighterOnly\":false,\"lassoMode\":\"FREEFORM\",\"shapeKind\":\"AUTO\",\"holdToShape\":true,\"laserColor\":-50384,\"laserMode\":\"TRAIL\",\"recentColors\":[]}",
+    "files": {
+        "docs/23f96069-6d80-48a0-93f7-eba8581e9fda/assets/pdf-db4d4b06-4a33-46b3-bbc2-b77586326e7e.pdf": "da9eaf6fc382e8833af9273e1fc02bb86291110192414223f3a4bec583c97a6e",
+        "docs/6eda0710-9441-4abd-85a6-e97282abab0b/assets/scan.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
+        "docs/6eda0710-9441-4abd-85a6-e97282abab0b/audio/rec-golden.m4a": "155b89ed0f780417bb5c927c55837f02a6dd3eb668cebdeb7fd012524e291789",
+        "stickers/stern.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5"
+    }
+}

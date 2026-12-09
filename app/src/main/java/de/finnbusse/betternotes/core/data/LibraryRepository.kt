@@ -77,20 +77,24 @@ class LibraryRepository(
     }
 
     /** Deletes a folder with all sub folders; contained documents are moved to the trash. */
-    suspend fun deleteFolder(id: String) = db.withTransaction {
-        val all = folders.getAll()
-        val doomed = mutableListOf(id)
-        var index = 0
-        while (index < doomed.size) {
-            val parent = doomed[index++]
-            all.filter { it.parentId == parent }.forEach { doomed += it.id }
+    suspend fun deleteFolder(id: String) {
+        // What was written last is in the files before a document leaves the library.
+        pageStore.flushAll()
+        db.withTransaction {
+            val all = folders.getAll()
+            val doomed = mutableListOf(id)
+            var index = 0
+            while (index < doomed.size) {
+                val parent = doomed[index++]
+                all.filter { it.parentId == parent }.forEach { doomed += it.id }
+            }
+            val docs = documents.getInFolders(doomed)
+            if (docs.isNotEmpty()) {
+                documents.setTrashed(docs.map { it.id }, System.currentTimeMillis())
+                documents.move(docs.map { it.id }, null)
+            }
+            folders.delete(doomed)
         }
-        val docs = documents.getInFolders(doomed)
-        if (docs.isNotEmpty()) {
-            documents.setTrashed(docs.map { it.id }, System.currentTimeMillis())
-            documents.move(docs.map { it.id }, null)
-        }
-        folders.delete(doomed)
     }
 
     // ---------------------------------------------------------------- documents
@@ -172,30 +176,80 @@ class LibraryRepository(
     suspend fun updateDocument(document: DocumentEntity) = documents.update(document)
     suspend fun setViewState(id: String, pageIndex: Int, viewState: String?) = documents.setViewState(id, pageIndex, viewState)
 
-    suspend fun trashDocuments(ids: List<String>) = db.withTransaction {
-        documents.setTrashed(ids, System.currentTimeMillis())
-        ids.forEach { tabs.delete(it) }
+    /**
+     * Moves documents to the trash. Nothing is deleted: rows and files stay as they are until
+     * [deleteTrashedDocuments] or [emptyTrash] (see `docs/DATA-SAFETY.md`, "Trash").
+     */
+    suspend fun trashDocuments(ids: List<String>) {
+        // What was written last is in the files before a document leaves the library.
+        pageStore.flushAll()
+        db.withTransaction {
+            documents.setTrashed(ids, System.currentTimeMillis())
+            ids.forEach { tabs.delete(it) }
+        }
     }
 
     suspend fun restoreDocuments(ids: List<String>) = documents.setTrashed(ids, null)
 
+    /**
+     * Deletes documents for good, whether they are in the trash or not (used to clean up a
+     * document whose import failed). For the trash use [deleteTrashedDocuments], which cannot
+     * hit a document that was restored or opened in the meantime.
+     */
     suspend fun deleteDocumentsPermanently(ids: List<String>) {
+        // Open pages of these documents must not write their files back after the deletion.
+        ids.forEach(pageStore::discardDocument)
         db.withTransaction {
             ids.forEach {
                 search.deleteDocument(it)
                 search.deleteIndexStateForDocument(it)
             }
-            documents.delete(ids)
+            ids.chunked(SQL_CHUNK).forEach { documents.delete(it) }
         }
         withContext(io) { ids.forEach(files::deleteDocument) }
     }
 
-    suspend fun emptyTrash() = deleteDocumentsPermanently(documents.getTrashed().map { it.id })
+    /**
+     * Deletes for good those of [ids] that are in the trash at this moment, were put there at or
+     * before [trashedBefore] and have no page open anywhere. Returns the ids that were deleted;
+     * everything else is left exactly as it is.
+     *
+     * The check and the deletion of the rows are one transaction, so a document that is restored
+     * at the same time is either restored (and kept) or was deleted before the restore began; it
+     * is never restored and then deleted. A document that is still open in an editor window is
+     * skipped: delete it again after the window was closed.
+     */
+    suspend fun deleteTrashedDocuments(ids: List<String>, trashedBefore: Long = Long.MAX_VALUE): List<String> {
+        val doomed = db.withTransaction {
+            val trashed = ids.distinct().chunked(SQL_CHUNK)
+                .flatMap { documents.getTrashedIds(it, trashedBefore) }
+                .filterNot(pageStore::isDocumentOpen)
+            trashed.forEach {
+                search.deleteDocument(it)
+                search.deleteIndexStateForDocument(it)
+            }
+            trashed.chunked(SQL_CHUNK).forEach { documents.delete(it) }
+            trashed
+        }
+        doomed.forEach(pageStore::discardDocument)
+        withContext(io) { doomed.forEach(files::deleteDocument) }
+        return doomed
+    }
 
-    /** Deep copy of a document including pages, assets and recordings files. Returns the new id. */
+    /** Deletes for good everything that is in the trash and not open ([deleteTrashedDocuments]). */
+    suspend fun emptyTrash() {
+        deleteTrashedDocuments(documents.getTrashed().map { it.id })
+    }
+
+    /**
+     * Deep copy of a document including pages, assets and recordings files. Returns the new id,
+     * or null when the document does not exist or its latest changes could not be written to its
+     * files (the copy would silently miss them; `PageStore` reports the failing save).
+     */
     suspend fun duplicateDocument(id: String, newTitle: String): String? {
         val source = documents.get(id) ?: return null
         pageStore.flushAll()
+        if (pageStore.hasUnsavedChanges(id)) return null
         val now = System.currentTimeMillis()
         val copy = source.copy(
             id = newId(),
@@ -293,5 +347,10 @@ class LibraryRepository(
     suspend fun reorderTabs(docIdsInOrder: List<String>) = db.withTransaction {
         val current = tabs.getAll().associateBy { it.docId }
         tabs.upsert(docIdsInOrder.mapIndexedNotNull { index, id -> current[id]?.copy(position = index) })
+    }
+
+    private companion object {
+        /** Ids per SQL statement, below SQLite's limit of 999 bound values. */
+        const val SQL_CHUNK = 500
     }
 }
