@@ -101,6 +101,7 @@ class InkOnPaperTest {
         }
         // The paper travels in the flags next to the other bits and never reaches the stored page.
         assertEquals(NativeEngine.RENDER_PAPER or (0x16181C shl 8), NativeEngine.renderPaper(PaperColors.INK))
+        assertEquals(NativeEngine.renderPaper(PaperColors.INK), InkContrast.renderFlags(PaperColors.INK))
         assertEquals(0, InkContrast.renderFlags(InkContrast.AS_STORED))
         assertEquals(tile(NativeEngine.renderPaper(PaperColors.INK)).toList(), tile(NativeEngine.renderPaper(PaperColors.INK) or NativeEngine.RENDER_SKIP_SELECTED).toList())
         assertEquals(inks, tile(NativeEngine.RENDER_SKIP_SELECTED).toList())

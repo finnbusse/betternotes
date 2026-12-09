@@ -67,8 +67,12 @@ object InkContrast {
     /** The colour stored ink or text [argb] is drawn with on [paper] ([AS_STORED]: as it is). */
     fun shown(argb: Int, paper: Int): Int = if (paper == AS_STORED) argb else forPaper(argb, paper)
 
-    /** Engine render flags that make tiles follow the same rule on [paper] ([AS_STORED]: none). */
-    fun renderFlags(paper: Int): Int = if (paper == AS_STORED) 0 else NativeEngine.renderPaper(paper)
+    /**
+     * Engine render flags that make tiles follow the same rule on [paper] ([AS_STORED]: none);
+     * `NativeEngine.renderPaper` built from its constants, so the rule needs no loaded engine.
+     */
+    fun renderFlags(paper: Int): Int =
+        if (paper == AS_STORED) 0 else NativeEngine.RENDER_PAPER or ((paper and 0x00FFFFFF) shl NativeEngine.RENDER_PAPER_SHIFT)
 
     /**
      * What text is seen on when [fill] (a box background or a text marker, any alpha) lies

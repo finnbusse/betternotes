@@ -6,9 +6,11 @@ import android.graphics.Color
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
+import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.PenConfig
@@ -311,6 +313,36 @@ class InkOnPaperE2ETest {
         h.idle()
         tools { it.copy(active = Tool.PEN) }
         assertEquals(payloads, BoxItem.parse(NativeEngine.elementsJson(h.handle, NativeEngine.KIND_TEXT)).map { it.element.payload })
+    }
+
+    @Test
+    fun aPdfPageCountsAsLightPaperWhateverItsPaperColourIs() {
+        // an imported page lies on its PDF: the paper colour stored with it is not what its ink is seen on
+        runBlocking { app.pages.addPage(docId, position = 0, spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.INK), pdf = PdfBackground("worksheet.pdf", 0)) }
+        open()
+        assertNotNull(h.slot().entity.pdfAsset)
+        assertEquals(PaperColors.INK, h.slot().entity.paperColor)
+        tools { it.withPen(PenConfig(ink, 5f)) }
+        var wet = 0
+        h.stroke(trace(100f, 200f, 400f, 200f)) { wet = h.renderOverlay().getPixel(h.sx(250f).toInt(), h.sy(200f).toInt()) }
+        assertEquals("the pen writes dark on a PDF", ink, wet)
+        h.renderPages()
+        val (tile, pixel) = tilePixel(250f, 200f)
+        assertEquals(ink, pixel)
+        assertEquals(InkContrast.renderFlags(PaperColors.WHITE), tile.flags)
+        // (the test has no PDF file, so the stored paper colour shows through: the ink is told apart exactly)
+        assertEquals("thumbnail", ink, thumbnail().getPixel(250, 200))
+        val exported = RenderOptions(paper = false, pdfBackground = false, vectorInk = true)
+        assertEquals("PDF export", ink, vector(exported).getPixel(500, 400))
+        assertEquals("PNG export", ink, thumbnail(RenderOptions(paper = false, pdfBackground = true, vectorInk = false, backgroundColor = Color.WHITE)).getPixel(250, 200))
+        // another paper colour for it changes nothing that is drawn on it
+        val stored = storedBytes()
+        setPaper(PaperColors.SLATE)
+        h.renderPages()
+        assertEquals(ink, tilePixel(250f, 200f).second)
+        assertEquals("thumbnail", ink, thumbnail().getPixel(250, 200))
+        assertEquals("PDF export", ink, vector(exported).getPixel(500, 400))
+        assertArrayEquals(stored, storedBytes())
     }
 
     @Test

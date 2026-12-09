@@ -148,6 +148,9 @@ object NativeEngine {
      */
     const val RENDER_PAPER = 2
 
+    /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
+    const val RENDER_PAPER_SHIFT = 8
+
     // Eraser modes
     const val ERASE_STROKE = 0
     const val ERASE_PIXEL = 1
@@ -171,7 +174,7 @@ object NativeEngine {
     }
 
     /** Render flags naming the paper of colour [paperColor] (its alpha is ignored), see [RENDER_PAPER]. */
-    @JvmStatic fun renderPaper(paperColor: Int): Int = RENDER_PAPER or ((paperColor and 0x00FFFFFF) shl 8)
+    @JvmStatic fun renderPaper(paperColor: Int): Int = RENDER_PAPER or ((paperColor and 0x00FFFFFF) shl RENDER_PAPER_SHIFT)
 
     /** Forces the native library to be loaded (used by [NativePdf]). */
     @JvmStatic fun ensureLoaded() = Unit
