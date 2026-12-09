@@ -60,6 +60,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -277,7 +278,8 @@ internal fun rememberInsertLaunchers(
     // PDF pages (picked or scanned) go in after the current page through the PDF import
     fun insertPdf(uri: Uri) {
         if (progress != null) return
-        scope.launch {
+        // on the main thread whatever dispatcher the composition uses: the result moves the editor
+        scope.launch(Dispatchers.Main.immediate) {
             val position = currentPosition()
             progress = 0f
             val result = app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
