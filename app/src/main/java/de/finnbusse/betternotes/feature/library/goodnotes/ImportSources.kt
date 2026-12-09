@@ -147,6 +147,7 @@ internal class ZipSource(private val open: () -> InputStream) : ImportSource {
     override suspend fun read(wanted: Set<String>, visit: suspend (SourceEntry, InputStream) -> Unit) {
         if (wanted.isEmpty()) return
         var left = wanted.size
+        val seen = HashSet<String>()
         try {
             ZipInputStream(BufferedInputStream(open(), BUFFER)).use { zip ->
                 var count = 0
@@ -157,7 +158,8 @@ internal class ZipSource(private val open: () -> InputStream) : ImportSource {
                     if (entry.isDirectory) continue
                     val segments = SourceNames.segments(entry.name) ?: continue
                     val key = segments.joinToString("/")
-                    if (key !in wanted) continue
+                    // A path repeated in the archive is visited once.
+                    if (key !in wanted || !seen.add(key)) continue
                     left--
                     val name = segments.last()
                     val source = SourceEntry(segments.dropLast(1), name, entry.size, entry.time.takeIf { it > 0 }, SourceNames.kind(name))

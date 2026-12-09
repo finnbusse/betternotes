@@ -149,7 +149,7 @@ class LibraryViewModel(
      * an undo in the snackbar.
      */
     fun dropDocuments(ids: Collection<String>, folderId: String) = launch {
-        val moves = DragLogic.moves(ids, data.value.documents, folderId)
+        val moves = DragLogic.moves(ids, ids.mapNotNull { library.getDocument(it) }, folderId)
         if (moves.isEmpty()) return@launch
         library.moveDocuments(moves.keys.toList(), folderId)
         val name = library.getFolder(folderId)?.name
