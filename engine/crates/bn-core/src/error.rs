@@ -26,6 +26,9 @@ pub enum EngineError {
     Corrupt(String),
     /// The page file was written by a newer engine.
     UnsupportedVersion(u16),
+    /// The page is read-only because its file could not be read (damaged, or from a newer
+    /// engine); nothing may be drawn on it.
+    ReadOnly,
 }
 
 /// Result alias used throughout the engine.
@@ -51,6 +54,7 @@ impl fmt::Display for EngineError {
             EngineError::Io { path, source } => write!(f, "I/O error on {}: {source}", path.display()),
             EngineError::Corrupt(message) => write!(f, "corrupt page file: {message}"),
             EngineError::UnsupportedVersion(version) => write!(f, "unsupported page file version {version}"),
+            EngineError::ReadOnly => write!(f, "the page is read-only: its file could not be read"),
         }
     }
 }

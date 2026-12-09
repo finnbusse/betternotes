@@ -15,14 +15,37 @@
 //! All integers are little endian. Samples are stored on the lattice of [`crate::model::quantum`],
 //! so decoding reproduces the in-memory values bit for bit. The channels of a stroke are stored
 //! as columns of fixed-width deltas: that compresses well and decodes with simple loops, which
-//! is what makes pages with thousands of strokes open in a few milliseconds. Saving is atomic: the file is written
-//! next to the target, synced and renamed over it.
+//! is what makes pages with thousands of strokes open in a few milliseconds.
+//!
+//! # Integrity
+//!
+//! Every file since version 1.0 of the app carries a CRC-32 of its compressed body, and every
+//! header field is validated, so truncation, bit flips and foreign content are detected
+//! ([`decode`], [`check_file`]). The format version is still 1: files written today are read by
+//! every released version of the app, and files of every released version are read here.
+//!
+//! # Files of one page
+//!
+//! ```text
+//! <page>.bnp                    the page
+//! <page>.bnp.prev               the page as it was before the last save (previous generation)
+//! <page>.bnp.damaged-<unix ms>  a file that could not be read, kept for a later repair
+//! <page>.bnp.tmp-<pid>-<n>      a save in progress
+//! ```
+//!
+//! [`save`] writes the new content next to the target, syncs it, keeps the current file as the
+//! previous generation and renames the new file over the target, so the page file always exists
+//! and is always complete. A file that fails verification is never overwritten and never
+//! deleted: it is renamed to `…damaged-<time>` first. [`open`] falls back to the previous
+//! generation when the page file is damaged and reports what it found as a [`Health`].
 
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{EngineError, Result};
 use crate::geom::{vec2, Affine};
@@ -34,6 +57,14 @@ pub const FORMAT_VERSION: u16 = 1;
 const HEADER_LEN: usize = 20;
 /// Upper bound of the decompressed body; larger values are treated as corruption.
 const MAX_RAW_LEN: usize = 1 << 30;
+/// Upper bound of the compression ratio of an LZ4 block (a match costs at least 1/255 of its length).
+const MAX_LZ4_RATIO: usize = 255;
+/// Appended to the page file name: the page as it was before the last save.
+pub const PREVIOUS_SUFFIX: &str = ".prev";
+/// Appended (followed by the time in Unix milliseconds) to a file that could not be read.
+pub const DAMAGED_SUFFIX: &str = ".damaged-";
+/// Appended (followed by process id and a counter) to a file that is being written.
+pub const TEMP_SUFFIX: &str = ".tmp-";
 /// Upper bound of the samples of one stroke.
 const MAX_SAMPLES: u64 = 1 << 24;
 
@@ -361,13 +392,19 @@ fn decode_box(r: &mut Reader<'_>) -> Result<BoxElement> {
     Ok(BoxElement { id, kind: kind_bit, matrix: Affine::from_array(m), w, h, payload, created_ms })
 }
 
-/// Parses the bytes of a `.bnp` file. Never panics; damaged input yields an error.
-pub fn decode(bytes: &[u8]) -> Result<PageData> {
+/// Checks the envelope of a page file and returns its unpacked body: magic, version, reserved
+/// field, compressed length and checksum, and finally the uncompressed length by unpacking.
+/// After this every bit of the file is accounted for: the body by the checksum, each header
+/// field by its own check. What can still fail afterwards is only the meaning of the body.
+fn container(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() < HEADER_LEN || bytes[..4] != MAGIC {
         return Err(EngineError::corrupt("not a page file"));
     }
     let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-    if version == 0 || version > FORMAT_VERSION {
+    if version == 0 {
+        return Err(EngineError::corrupt("format version 0"));
+    }
+    if version > FORMAT_VERSION {
         return Err(EngineError::UnsupportedVersion(version));
     }
     if bytes[6] != 0 || bytes[7] != 0 {
@@ -384,15 +421,20 @@ pub fn decode(bytes: &[u8]) -> Result<PageData> {
     if crc32fast::hash(packed) != crc {
         return Err(EngineError::corrupt("checksum mismatch"));
     }
-    if raw_len > MAX_RAW_LEN {
+    // An LZ4 block never expands to 255 times its size or more; a larger claim is damage in the
+    // (unchecksummed) length field and must not make us allocate that much.
+    if raw_len > MAX_RAW_LEN || raw_len > packed.len().saturating_mul(MAX_LZ4_RATIO) {
         return Err(EngineError::corrupt("implausible size"));
     }
     let raw = lz4_flex::block::decompress(packed, raw_len).map_err(|e| EngineError::corrupt(format!("lz4: {e}")))?;
     if raw.len() != raw_len {
         return Err(EngineError::corrupt("size mismatch"));
     }
+    Ok(raw)
+}
 
-    let mut r = Reader { buf: &raw, pos: 0 };
+fn decode_body(raw: &[u8]) -> Result<PageData> {
+    let mut r = Reader { buf: raw, pos: 0 };
     let mut next_id = r.varint()?;
     let count = r.count(2)?;
     let mut elements = ElementList::new();
@@ -412,6 +454,17 @@ pub fn decode(bytes: &[u8]) -> Result<PageData> {
     Ok(PageData { elements, next_id: next_id.max(1) })
 }
 
+/// Parses the bytes of a `.bnp` file. Never panics; damaged input yields an error.
+pub fn decode(bytes: &[u8]) -> Result<PageData> {
+    decode_body(&container(bytes)?)
+}
+
+/// Checks the envelope of a page file (magic, version, lengths, checksum, unpacked size)
+/// without interpreting its content.
+pub fn verify(bytes: &[u8]) -> Result<()> {
+    container(bytes).map(|_| ())
+}
+
 // ---------------------------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------------------------
@@ -420,44 +473,326 @@ fn io_error(path: &Path, source: io::Error) -> EngineError {
     EngineError::Io { path: path.to_owned(), source }
 }
 
-/// Loads a page file; a missing file is an empty page.
-pub fn load(path: &Path) -> Result<PageData> {
+/// What [`open`] found on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Health {
+    /// The page file was read as it was written, or there is none yet (an empty page).
+    Ok = 0,
+    /// The page file was damaged or missing and the page was restored from its previous
+    /// generation. The damaged file was kept as `…damaged-<time>`. The page is writable.
+    Restored = 1,
+    /// The page file is damaged and there is no readable previous generation. The page is
+    /// empty and **read-only**; the files stay where they are.
+    Damaged = 2,
+    /// The page file is intact but was written by a newer engine (a higher format version, or
+    /// content this version does not know). The page is empty and **read-only**.
+    Newer = 3,
+}
+
+impl Health {
+    /// True when the engine must not change or save the page.
+    pub fn is_read_only(self) -> bool {
+        matches!(self, Health::Damaged | Health::Newer)
+    }
+}
+
+/// Result of [`check_file`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileCheck {
+    /// There is no such file.
+    Missing = 0,
+    /// The file is a complete page file with a correct checksum.
+    Valid = 1,
+    /// The file is truncated, altered or not a page file.
+    Damaged = 2,
+    /// The file has a newer format version.
+    Newer = 3,
+    /// The file exists but could not be read (I/O error).
+    Unreadable = 4,
+}
+
+/// A page read by [`open`].
+#[derive(Debug)]
+pub struct Opened {
+    /// The content; empty when the page is read-only.
+    pub data: PageData,
+    /// Where the content comes from.
+    pub health: Health,
+}
+
+/// The file `<path><suffix>` next to `path`.
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name: OsString = path.file_name().map(|n| n.to_owned()).unwrap_or_default();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+/// Path of the previous generation of the page file `path`.
+pub fn previous_path(path: &Path) -> PathBuf {
+    sibling(path, PREVIOUS_SUFFIX)
+}
+
+/// Reads a whole file; `None` when it does not exist.
+fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
     let mut file = match File::open(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(PageData::empty()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_error(path, e)),
     };
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(|e| io_error(path, e))?;
-    decode(&bytes)
+    Ok(Some(bytes))
+}
+
+/// Decodes `bytes`, telling damage (`Health::Damaged`) from intact files of a newer engine
+/// (`Health::Newer`): a file whose checksum is correct holds exactly what an engine wrote, so
+/// if this version cannot make sense of it, a newer one wrote it.
+fn classify(bytes: &[u8]) -> std::result::Result<PageData, Health> {
+    let envelope = match container(bytes) {
+        Ok(envelope) => envelope,
+        Err(EngineError::UnsupportedVersion(_)) => return Err(Health::Newer),
+        Err(_) => return Err(Health::Damaged),
+    };
+    decode_body(&envelope).map_err(|_| Health::Newer)
+}
+
+/// Loads a page file strictly: a missing file is an empty page, anything unreadable an error.
+/// Nothing on disk is touched. Use [`open`] to open a page for editing.
+pub fn load(path: &Path) -> Result<PageData> {
+    match read_optional(path)? {
+        Some(bytes) => decode(&bytes),
+        None => Ok(PageData::empty()),
+    }
+}
+
+/// Classifies the file at `path` without building a page. With `full` the whole file is read
+/// and verified ([`verify`]); without, only the header is read and compared with the file size
+/// (a quick test that finds truncated, empty and foreign files).
+pub fn check_file(path: &Path, full: bool) -> FileCheck {
+    let check = |bytes: &[u8]| match container(bytes) {
+        Ok(_) => FileCheck::Valid,
+        Err(EngineError::UnsupportedVersion(_)) => FileCheck::Newer,
+        Err(_) => FileCheck::Damaged,
+    };
+    if full {
+        return match read_optional(path) {
+            Ok(Some(bytes)) => check(&bytes),
+            Ok(None) => FileCheck::Missing,
+            Err(_) => FileCheck::Unreadable,
+        };
+    }
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return FileCheck::Missing,
+        Err(_) => return FileCheck::Unreadable,
+    };
+    let Ok(len) = file.metadata().map(|m| m.len()) else {
+        return FileCheck::Unreadable;
+    };
+    let mut header = [0u8; HEADER_LEN];
+    let mut filled = 0;
+    while filled < HEADER_LEN {
+        match file.read(&mut header[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return FileCheck::Unreadable,
+        }
+    }
+    if filled < HEADER_LEN || header[..4] != MAGIC {
+        return FileCheck::Damaged;
+    }
+    let version = u16::from_le_bytes([header[4], header[5]]);
+    if version > FORMAT_VERSION {
+        return FileCheck::Newer;
+    }
+    let packed_len = u64::from(u32::from_le_bytes([header[12], header[13], header[14], header[15]]));
+    if version == 0 || header[6] != 0 || header[7] != 0 || len != HEADER_LEN as u64 + packed_len {
+        return FileCheck::Damaged;
+    }
+    FileCheck::Valid
+}
+
+/// Opens the page stored at `path` for editing. Never fails because of what a file contains:
+///
+/// | page file | previous generation | result |
+/// | --- | --- | --- |
+/// | readable | any | its content, [`Health::Ok`] |
+/// | missing | missing | an empty page, [`Health::Ok`] |
+/// | damaged or missing | readable | the previous generation, [`Health::Restored`]; a damaged page file is renamed to `…damaged-<time>` and the page file is written again from the previous generation |
+/// | damaged | missing or unreadable | an empty read-only page, [`Health::Damaged`]; nothing is touched |
+/// | missing | unreadable | an empty read-only page, [`Health::Damaged`]; nothing is touched |
+/// | newer format | any | an empty read-only page, [`Health::Newer`]; nothing is touched |
+///
+/// Only an I/O error while reading the page file itself is returned as an error: it may be
+/// temporary, so nothing is concluded from it and nothing is touched.
+pub fn open(path: &Path) -> Result<Opened> {
+    let main = read_optional(path)?;
+    if let Some(bytes) = &main {
+        match classify(bytes) {
+            Ok(data) => return Ok(Opened { data, health: Health::Ok }),
+            Err(Health::Newer) => return Ok(Opened { data: PageData::empty(), health: Health::Newer }),
+            Err(_) => {}
+        }
+    }
+    // The page file is damaged or missing: is there a readable previous generation?
+    let previous = read_optional(&previous_path(path)).unwrap_or(None);
+    let restored = previous.as_deref().map(classify);
+    match restored {
+        Some(Ok(data)) => {
+            // Put the disk in order right away. If that fails (storage full, read-only) the
+            // page still opens with the restored content, and `save` repeats these steps before
+            // it writes: a file that fails verification is never overwritten.
+            let _ = repair(path, main.is_some(), previous.as_deref().unwrap_or_default());
+            Ok(Opened { data, health: Health::Restored })
+        }
+        // Something is there that nobody can read right now: keep everything for a repair.
+        Some(Err(_)) => Ok(Opened { data: PageData::empty(), health: Health::Damaged }),
+        None if main.is_some() => Ok(Opened { data: PageData::empty(), health: Health::Damaged }),
+        None => Ok(Opened { data: PageData::empty(), health: Health::Ok }),
+    }
+}
+
+/// Sets the damaged page file aside and writes the page file again from `previous`.
+fn repair(path: &Path, damaged_exists: bool, previous: &[u8]) -> Result<()> {
+    if damaged_exists {
+        set_aside(path)?;
+    }
+    write_atomic(path, previous)
+}
+
+/// Renames `path` to `<path>.damaged-<unix ms>` (never overwriting an earlier one) and returns
+/// the new path.
+pub fn set_aside(path: &Path) -> Result<PathBuf> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let mut target = sibling(path, &format!("{DAMAGED_SUFFIX}{now}"));
+    let mut attempt = 0u32;
+    while target.symlink_metadata().is_ok() {
+        attempt += 1;
+        target = sibling(path, &format!("{DAMAGED_SUFFIX}{now}-{attempt}"));
+    }
+    fs::rename(path, &target).map_err(|e| io_error(path, e))?;
+    sync_dir(path);
+    Ok(target)
+}
+
+/// Sets aside whatever unreadable files the page at `path` has (page file and previous
+/// generation), so that the page can start again empty. Files with a newer format version are
+/// not damaged and make this fail. Returns the number of files that were set aside.
+pub fn set_aside_damaged(path: &Path) -> Result<usize> {
+    let mut moved = 0;
+    for file in [path.to_owned(), previous_path(path)] {
+        match check_file(&file, true) {
+            FileCheck::Missing | FileCheck::Valid => {}
+            FileCheck::Newer => return Err(EngineError::corrupt("the page file has a newer format version")),
+            FileCheck::Damaged | FileCheck::Unreadable => {
+                set_aside(&file)?;
+                moved += 1;
+            }
+        }
+    }
+    Ok(moved)
+}
+
+/// Saves `bytes` as the page file `path`, keeping the current file as the previous generation.
+///
+/// 1. The new content is written to a temporary file next to `path` and synced. If that fails
+///    (storage full), nothing else has happened.
+/// 2. The current page file is read and verified. Intact, it is copied to `<path>.prev` (best
+///    effort: a failure here does not stop the save). Unverifiable, it is renamed to
+///    `…damaged-<time>`; if that fails, so does the save. A file with a newer format version is
+///    never replaced.
+/// 3. The temporary file is renamed over `path` and the directory is synced.
+///
+/// At every instant `path` is either the complete old or the complete new file. With `sweep`,
+/// temporary files that an earlier, interrupted save of this page left behind are removed after
+/// the new file is in place.
+pub fn save(path: &Path, bytes: &[u8], sweep: bool) -> Result<()> {
+    let temp = write_temp(path, bytes)?;
+    let keep_current = || -> Result<()> {
+        let Some(current) = read_optional(path)? else {
+            return Ok(());
+        };
+        match container(&current) {
+            Ok(_) => {
+                let _ = write_atomic(&previous_path(path), &current);
+                Ok(())
+            }
+            Err(EngineError::UnsupportedVersion(version)) => Err(EngineError::UnsupportedVersion(version)),
+            Err(_) => set_aside(path).map(|_| ()),
+        }
+    };
+    if let Err(e) = keep_current() {
+        let _ = fs::remove_file(&temp);
+        return Err(e);
+    }
+    commit_temp(&temp, path)?;
+    if sweep {
+        sweep_temp_files(path);
+    }
+    Ok(())
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Writes `bytes` to `path` atomically: temp file in the same directory, fsync, rename.
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_owned).unwrap_or_else(|| PathBuf::from("."));
-    fs::create_dir_all(&dir).map_err(|e| io_error(&dir, e))?;
-    let mut name = path.file_name().map(|n| n.to_owned()).unwrap_or_default();
-    name.push(format!(".tmp-{}-{}", std::process::id(), TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
-    let temp = dir.join(name);
+fn parent_dir(path: &Path) -> PathBuf {
+    path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_owned).unwrap_or_else(|| PathBuf::from("."))
+}
 
+/// Makes renames in the directory of `path` durable where the platform allows syncing a directory.
+fn sync_dir(path: &Path) {
+    if let Ok(dir) = File::open(parent_dir(path)) {
+        let _ = dir.sync_all();
+    }
+}
+
+/// Writes `bytes` to a new synced temporary file next to `path` and returns its path.
+fn write_temp(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
+    let dir = parent_dir(path);
+    fs::create_dir_all(&dir).map_err(|e| io_error(&dir, e))?;
+    let temp = sibling(path, &format!("{TEMP_SUFFIX}{}-{}", std::process::id(), TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
     let write = || -> io::Result<()> {
         let mut file = File::create(&temp)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp, path)
+        file.sync_all()
     };
     if let Err(e) = write() {
         let _ = fs::remove_file(&temp);
         return Err(io_error(path, e));
     }
-    // Make the rename durable where the platform allows syncing a directory.
-    if let Ok(dir_file) = File::open(&dir) {
-        let _ = dir_file.sync_all();
+    Ok(temp)
+}
+
+/// Renames the temporary file over `path` and syncs the directory.
+fn commit_temp(temp: &Path, path: &Path) -> Result<()> {
+    if let Err(e) = fs::rename(temp, path) {
+        let _ = fs::remove_file(temp);
+        return Err(io_error(path, e));
     }
+    sync_dir(path);
     Ok(())
+}
+
+/// Writes `bytes` to `path` atomically: temp file in the same directory, fsync, rename.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let temp = write_temp(path, bytes)?;
+    commit_temp(&temp, path)
+}
+
+/// Removes temporary files of the page file `path` and of its previous generation. Only called
+/// right after a save of that page succeeded, when anything such a file holds is older than
+/// what was just written.
+fn sweep_temp_files(path: &Path) {
+    let (Some(name), Ok(entries)) = (path.file_name().and_then(|n| n.to_str()), fs::read_dir(parent_dir(path))) else {
+        return;
+    };
+    let prefixes = [format!("{name}{TEMP_SUFFIX}"), format!("{name}{PREVIOUS_SUFFIX}{TEMP_SUFFIX}")];
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        if file_name.to_str().is_some_and(|n| prefixes.iter().any(|prefix| n.starts_with(prefix.as_str()))) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]

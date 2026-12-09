@@ -6,6 +6,7 @@
 //! between JNI and Rust types and validate what Java hands over (handles, array lengths,
 //! buffer capacities); all behaviour lives in `bn-core`.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use jni::objects::{JByteBuffer, JClass, JFloatArray, JLongArray, JString};
@@ -15,6 +16,7 @@ use jni::JNIEnv;
 use bn_core::geom::{vec2, Affine, Rect, Vec2};
 use bn_core::page::{Page, Replay};
 use bn_core::render::{self, Layer, Viewport};
+use bn_core::storage;
 use bn_core::stroke::pencil;
 use bn_core::{grain, handwriting, Engine, EngineError};
 
@@ -159,6 +161,17 @@ native!(fn pageClose(_env, handle: jlong) -> () = (); { engine().page_close(hand
 native!(fn pageSave(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolean(page(handle)?.save().map_err(fail)?)) });
 
 native!(fn pageIsDirty(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolean(page(handle)?.is_dirty())) });
+
+native!(fn pageHealth(_env, handle: jlong) -> jint = 0; { Ok(page(handle)?.health() as jint) });
+
+native!(fn pageResetDamaged(_env, handle: jlong) -> jboolean = JNI_FALSE; {
+    Ok(to_jboolean(page(handle)?.reset_damaged().map_err(fail)?))
+});
+
+native!(fn pageFileCheck(env, path: JString<'l>, full: jboolean) -> jint = 0; {
+    let path = string(env, &path)?;
+    Ok(storage::check_file(Path::new(&path), full != JNI_FALSE) as jint)
+});
 
 native!(fn pageRevision(_env, handle: jlong) -> jlong = 0; { Ok(page(handle)?.revision() as jlong) });
 

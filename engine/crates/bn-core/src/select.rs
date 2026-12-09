@@ -158,7 +158,7 @@ impl PageState {
     /// Adds `source` elements, mapped through `matrix`, on top of the page with fresh ids and
     /// selects them. One undo step.
     fn add_copies(&mut self, source: &[Arc<Element>], matrix: &Affine, created_ms: Option<i64>) -> (usize, Rect) {
-        if source.is_empty() {
+        if source.is_empty() || self.read_only {
             return (0, Rect::EMPTY);
         }
         let mut elements = self.elements.clone();

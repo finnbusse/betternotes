@@ -117,7 +117,8 @@ impl Engine {
     }
 
     /// Opens the page at `path` (creating an empty page when the file is missing) or adds a
-    /// reference to the already open page. Returns the page handle.
+    /// reference to the already open page. Returns the page handle. A damaged page file does
+    /// not make this fail; see [`Page::health`].
     pub fn page_open(&self, path: &str) -> Result<u64> {
         if path.is_empty() {
             return Err(EngineError::arg("empty page path"));
@@ -182,6 +183,7 @@ impl Engine {
         time_ms: i64,
     ) -> Result<u64> {
         let page = self.page(page)?;
+        page.ensure_writable()?;
         let brush = Brush::from_code(i64::from(brush))?;
         let session = StrokeSession::new(page, brush, argb, width, sensitivity, flags, time_ms)?;
         let handle = self.new_handle();
@@ -225,7 +227,9 @@ impl Engine {
 
     /// Starts an erase gesture on `page` and returns the session handle.
     pub fn erase_begin(&self, page: u64, mode: i32, radius: f32, kind_mask: u32) -> Result<u64> {
-        let session = EraseSession::new(self.page(page)?, EraseMode::from_code(i64::from(mode))?, radius, kind_mask)?;
+        let page = self.page(page)?;
+        page.ensure_writable()?;
+        let session = EraseSession::new(page, EraseMode::from_code(i64::from(mode))?, radius, kind_mask)?;
         let handle = self.new_handle();
         self.erases.insert(handle, session);
         Ok(handle)

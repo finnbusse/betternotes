@@ -7,13 +7,14 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use crate::error::{EngineError, Result};
 use crate::geom::{Affine, Rect, Vec2};
 use crate::hit;
 use crate::model::{kind, BoxElement, Element, ElementList, Stroke};
-use crate::storage;
+use crate::storage::{self, Health};
 
 /// Maximum number of undo steps kept per page.
 pub const UNDO_LIMIT: usize = 100;
@@ -78,6 +79,9 @@ pub(crate) struct PageState {
     /// Changes whenever a history entry is created or history is navigated; lets multi-call
     /// gestures (erasing) detect that their undo step is no longer the current one.
     epoch: u64,
+    /// Set while the page file could not be read (see [`Health::is_read_only`]): the content
+    /// never changes, so the page is never dirty and never saved.
+    pub(crate) read_only: bool,
 }
 
 impl PageState {
@@ -88,8 +92,11 @@ impl PageState {
         id
     }
 
-    /// Replaces the content as a new undo step.
+    /// Replaces the content as a new undo step. Ignored on a read-only page.
     pub fn commit(&mut self, elements: ElementList) {
+        if self.read_only {
+            return;
+        }
         let previous = std::mem::replace(&mut self.elements, elements);
         if self.undo.len() == UNDO_LIMIT {
             self.undo.pop_front();
@@ -101,8 +108,11 @@ impl PageState {
     }
 
     /// Replaces the content without creating an undo step (continuation of a gesture whose
-    /// step already exists).
+    /// step already exists). Ignored on a read-only page.
     pub fn amend(&mut self, elements: ElementList) {
+        if self.read_only {
+            return;
+        }
         self.elements = elements;
         self.revision += 1;
     }
@@ -161,6 +171,10 @@ pub struct Page {
     state: Mutex<PageState>,
     view: RwLock<Arc<PageView>>,
     save_lock: Mutex<()>,
+    /// A [`Health`] as `u8`; only [`Page::reset_damaged`] changes it after opening.
+    health: AtomicU8,
+    /// Set once leftovers of interrupted saves were removed (first successful save).
+    swept: AtomicBool,
 }
 
 /// Locks a mutex, recovering the data if a panicking thread poisoned it. Page state is only
@@ -199,9 +213,11 @@ fn diff_bounds(old: &ElementList, new: &ElementList) -> Rect {
 }
 
 impl Page {
-    /// Opens the page stored at `path`; a missing file yields an empty page.
+    /// Opens the page stored at `path`; a missing file yields an empty page. A damaged page
+    /// file never makes this fail: the page is restored from its previous generation or opens
+    /// read-only, see [`storage::open`] and [`Page::health`].
     pub fn open(path: &Path) -> Result<Arc<Page>> {
-        let data = storage::load(path)?;
+        let storage::Opened { data, health } = storage::open(path)?;
         let state = PageState {
             elements: data.elements,
             undo: VecDeque::new(),
@@ -212,6 +228,7 @@ impl Page {
             revision: 0,
             saved_revision: 0,
             epoch: 0,
+            read_only: health.is_read_only(),
         };
         let view = Arc::new(PageView { elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
         Ok(Arc::new(Page {
@@ -219,7 +236,48 @@ impl Page {
             state: Mutex::new(state),
             view: RwLock::new(view),
             save_lock: Mutex::new(()),
+            health: AtomicU8::new(health as u8),
+            swept: AtomicBool::new(false),
         }))
+    }
+
+    /// What opening the page file found, see [`Health`].
+    pub fn health(&self) -> Health {
+        match self.health.load(Ordering::Relaxed) {
+            1 => Health::Restored,
+            2 => Health::Damaged,
+            3 => Health::Newer,
+            _ => Health::Ok,
+        }
+    }
+
+    /// True when the page file could not be read: every mutation is ignored and [`Page::save`]
+    /// writes nothing, so whatever is on disk stays available for a repair.
+    pub fn is_read_only(&self) -> bool {
+        self.health().is_read_only()
+    }
+
+    /// Fails with [`EngineError::ReadOnly`] on a read-only page (for entry points that start
+    /// user input, so the caller learns that nothing will be recorded).
+    pub fn ensure_writable(&self) -> Result<()> {
+        if self.is_read_only() {
+            return Err(EngineError::ReadOnly);
+        }
+        Ok(())
+    }
+
+    /// The user gave up on a damaged page: renames its unreadable files to `…damaged-<time>`
+    /// (they are kept) and makes the page an empty writable one. Returns false when the page is
+    /// not in the [`Health::Damaged`] state; a page with a newer format version stays read-only.
+    pub fn reset_damaged(&self) -> Result<bool> {
+        let _saving = lock(&self.save_lock);
+        if self.health() != Health::Damaged {
+            return Ok(false);
+        }
+        storage::set_aside_damaged(&self.path)?;
+        self.mutate(|state| state.read_only = false);
+        self.health.store(Health::Ok as u8, Ordering::Relaxed);
+        Ok(true)
     }
 
     /// File the page is stored in.
@@ -249,18 +307,22 @@ impl Page {
     // Persistence and queries
     // -----------------------------------------------------------------------------------------
 
-    /// Writes the page atomically when it has unsaved changes. Returns whether a file was written.
+    /// Writes the page atomically when it has unsaved changes, keeping the file it replaces as
+    /// the previous generation ([`storage::save`]). Returns whether a file was written. A
+    /// read-only page is never written.
     pub fn save(&self) -> Result<bool> {
         let _saving = lock(&self.save_lock);
         let (elements, next_id, revision) = {
             let state = lock(&self.state);
-            if state.revision == state.saved_revision {
+            if state.read_only || state.revision == state.saved_revision {
                 return Ok(false);
             }
             (state.elements.clone(), state.next_id, state.revision)
         };
         // Encoding and I/O happen outside the page lock so input is never blocked by a save.
-        storage::write_atomic(&self.path, &storage::encode(&elements, next_id))?;
+        let sweep = !self.swept.load(Ordering::Relaxed);
+        storage::save(&self.path, &storage::encode(&elements, next_id), sweep)?;
+        self.swept.store(true, Ordering::Relaxed);
         lock(&self.state).saved_revision = revision;
         Ok(true)
     }
@@ -292,9 +354,12 @@ impl Page {
     // -----------------------------------------------------------------------------------------
 
     /// Adds a finished stroke on top of the page. `build` receives the new id and returns the
-    /// stroke. Returns the id and the dirty area.
+    /// stroke. Returns the id and the dirty area (0 and nothing on a read-only page).
     pub fn add_stroke(&self, build: impl FnOnce(u64) -> Stroke) -> (u64, Rect) {
         self.mutate(|state| {
+            if state.read_only {
+                return (0, Rect::EMPTY);
+            }
             let id = state.alloc_id();
             let stroke = build(id);
             let dirty = stroke.bounds().inflate(DIRTY_MARGIN);
@@ -305,7 +370,8 @@ impl Page {
         })
     }
 
-    /// Adds an image or text box on top of the page and returns its id.
+    /// Adds an image or text box on top of the page and returns its id (0 on a read-only page,
+    /// where nothing is added).
     pub fn add_box(&self, kind_bit: u32, matrix: Affine, w: f32, h: f32, payload: String, created_ms: i64) -> Result<u64> {
         if kind_bit != kind::IMAGE && kind_bit != kind::TEXT {
             return Err(EngineError::arg(format!("element kind {kind_bit} is not a box kind")));
@@ -314,6 +380,9 @@ impl Page {
             return Err(EngineError::arg("non-finite box geometry"));
         }
         Ok(self.mutate(|state| {
+            if state.read_only {
+                return 0;
+            }
             let id = state.alloc_id();
             let mut elements = state.elements.clone();
             elements.push_back(Arc::new(Element::Box(BoxElement { id, kind: kind_bit, matrix, w, h, payload, created_ms })));
