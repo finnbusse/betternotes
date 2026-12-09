@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,14 +72,20 @@ internal fun swipeCloses(offsetPx: Float, widthPx: Float, velocity: Float): Bool
  * chrome leave free.
  */
 @Stable
-internal class PagePanelLayout {
-    var reveal by mutableStateOf(0f)
-        internal set
-    var width by mutableStateOf(0.dp)
-        internal set
+internal class PagePanelLayout(
+    private val revealState: State<Float>,
+    private val widthState: State<Dp>,
+    private val needsRoomState: MutableState<Boolean>,
+) {
+    val reveal: Float get() = revealState.value
+    val width: Dp get() = widthState.value
 
     /** The current view of the panel needs the wide panel (paper chooser, contents). */
-    var needsRoom by mutableStateOf(false)
+    var needsRoom: Boolean
+        get() = needsRoomState.value
+        set(value) {
+            needsRoomState.value = value
+        }
 
     val space: Dp get() = (width + ChromeDefaults.Margin) * reveal
     val visible: Boolean get() = reveal > 0f
@@ -84,18 +93,15 @@ internal class PagePanelLayout {
 
 @Composable
 internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelLayout {
-    val layout = remember { PagePanelLayout() }
+    val needsRoom = remember { mutableStateOf(false) }
     val settings by LocalAppContainer.current.settings.settings.collectAsState()
-    val expanded = settings.pagePanelExpanded
-    val reveal by animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanel")
-    val width by animateDpAsState(
-        pagePanelWidth(expanded || layout.needsRoom, windowWidth),
+    val reveal = animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanel")
+    val width = animateDpAsState(
+        pagePanelWidth(settings.pagePanelExpanded || needsRoom.value, windowWidth),
         MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "pagePanelWidth",
     )
-    layout.reveal = reveal
-    layout.width = width
-    return layout
+    return remember(reveal, width) { PagePanelLayout(reveal, width, needsRoom) }
 }
 
 /**
@@ -131,6 +137,8 @@ internal fun PageOverviewPanel(
         }
     }
     val widthPx = with(density) { layout.width.toPx() }
+    // Reopened later, the panel starts in its grid view again: drop a wish for room left over.
+    DisposableEffect(layout) { onDispose { layout.needsRoom = false } }
     Box(
         modifier
             .fillMaxSize()
