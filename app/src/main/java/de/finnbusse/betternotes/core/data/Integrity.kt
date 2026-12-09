@@ -54,6 +54,16 @@ sealed interface IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_save_recovered
     }
 
+    /**
+     * A page was moved to [targetDocId] (as [targetPageId]) but its newest changes could not be
+     * saved or copied right after the move. They are not dropped: the page file stays under its old
+     * id in the folder of [sourceDocId] (and a failing save goes on writing there). The moved page
+     * has the state saved just before the move. See `docs/DATA-SAFETY.md`.
+     */
+    data class MovedPageKeptBehind(val sourceDocId: String, val pageId: String, val targetDocId: String, val targetPageId: String) : IntegrityEvent {
+        override val messageRes: Int get() = R.string.safety_moved_page_kept_behind
+    }
+
     /** Free storage is nearly used up ([freeBytes] left); saving may start to fail. */
     data class StorageLow(val freeBytes: Long) : IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_storage_low

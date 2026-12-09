@@ -76,6 +76,8 @@ class PageRepository(
     private val files: DocumentFiles,
     private val pageStore: PageStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Where a moved page whose newest changes stayed behind is reported ([IntegrityEvent.MovedPageKeptBehind]). */
+    private val integrity: IntegrityEvents? = null,
 ) {
     private val pages = db.pageDao()
     private val documents = db.documentDao()
@@ -233,7 +235,10 @@ class PageRepository(
      * first; one database transaction then inserts the target rows and – for a move – deletes the
      * source rows; only after that are the source files removed. Whatever fails, every page lives
      * in exactly one document (before the commit: the source, files left in the target are
-     * removed; after it: the target, at worst with stale source files on disk).
+     * removed; after it: the target, at worst with stale source files on disk). A page whose newest
+ * changes cannot be saved or copied right after the commit keeps them: it is not discarded from
+ * the [PageStore] (which keeps retrying to write it into its source file), its source files stay,
+ * and [IntegrityEvent.MovedPageKeptBehind] is reported.
      *
      * A move that empties the source leaves it one blank page. Unsaved ink is saved first.
      *
@@ -333,7 +338,12 @@ class PageRepository(
                         }
                     }
                 }
-                moving.forEach { pageStore.discard(it.id) }
+                // A page whose save failed keeps its content in memory: the store goes on trying to
+                // write it, into its kept source file. The others are gone from the source for good.
+                moving.filter { it.id in flushed }.forEach { pageStore.discard(it.id) }
+                moving.filter { it.id in keep }.forEach { page ->
+                    integrity?.report(IntegrityEvent.MovedPageKeptBehind(sourceDocId, page.id, targetDocId, newIds.getValue(page.id)))
+                }
                 withContext(io) {
                     moving.filter { it.id !in keep }.forEach { page ->
                         files.pageFile(sourceDocId, page.id).delete()

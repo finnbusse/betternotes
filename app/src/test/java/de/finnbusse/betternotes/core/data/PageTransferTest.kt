@@ -270,4 +270,58 @@ class PageTransferTest {
         assertEquals(PaperTemplate.DOTTED, copy.template)
         assertEquals(400f, copy.width)
     }
+
+    private fun elementsIn(file: java.io.File): Int {
+        val handle = NativeEngine.pageOpen(file.absolutePath)
+        try {
+            return NativeEngine.pageElementCount(handle, NativeEngine.KIND_ALL)
+        } finally {
+            NativeEngine.pageClose(handle)
+        }
+    }
+
+    @Test
+    fun inkThatCannotBeSavedAfterTheMoveIsKeptAndReported() = runBlocking {
+        val (source, sourcePages) = notebook("Physik")
+        val (target, _) = notebook("Mathe", 1)
+        val page = decorate(source, sourcePages[1])
+        val before = elementsIn(app.files.pageFile(source, page.id))
+        val pagesDir = app.files.pagesDir(source)
+        val away = java.io.File(pagesDir.parentFile, "pages-away")
+        var open: de.finnbusse.betternotes.core.engine.EnginePage? = null
+        // Right after the commit a stroke arrives and the disk stops taking writes.
+        app.pages.transferFault = { step ->
+            if (step == TransferStep.COMMITTED) {
+                val ep = app.pageStore.acquire(source, page.id)
+                RealInk.scribble(ep.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 900f)
+                open = ep
+                assertTrue(pagesDir.renameTo(away))
+                pagesDir.writeText("in the way")
+            }
+        }
+        val transfer = try {
+            app.pages.transferPages(source, listOf(page.id), target, move = true)
+        } finally {
+            app.pages.transferFault = null
+        }
+        val moved = transfer.pageIds.single()
+        assertEquals(before, elementsIn(app.files.pageFile(target, moved)))
+        assertTrue(
+            "the move is reported",
+            IntegrityEvent.MovedPageKeptBehind(source, page.id, target, moved) in app.integrity.pending.value,
+        )
+        // The stroke is still in memory, not thrown away with the source page.
+        assertTrue(app.pageStore.hasUnsavedChanges(source))
+        assertEquals(before + 1, NativeEngine.pageElementCount(open!!.handle, NativeEngine.KIND_ALL))
+
+        // The disk works again: the stroke reaches the kept source file, which the library check counts.
+        pagesDir.delete()
+        assertTrue(away.renameTo(pagesDir))
+        app.pageStore.release(open!!)
+        assertTrue(app.pageStore.flushAll())
+        assertFalse(app.pageStore.hasUnsavedChanges(source))
+        assertEquals(before + 1, elementsIn(app.files.pageFile(source, page.id)))
+        assertFalse(page.id in app.pages.getPages(source).map { it.id })
+        assertEquals(1, app.libraryCheck.run().orphanPageFiles)
+    }
 }

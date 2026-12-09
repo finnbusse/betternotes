@@ -180,6 +180,7 @@ interruption leaves something harmless:
 | Save | file first, then `modifiedAt`/thumbnail version of the row | content is safe; the thumbnail refreshes with the next save |
 | Delete page / document for good | rows first (one transaction), files afterwards | files without rows: invisible, kept, counted by the library check |
 | Duplicate | files first, rows afterwards (one transaction) | files without rows, as above |
+| Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed afterwards | before the commit: pages stay in the source, copied files are removed; after it: stale source files without rows, as above |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
 | Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start |
 
@@ -342,6 +343,14 @@ Plain statements of what is not guaranteed today.
 - **Set-aside files are never cleaned up.** `.damaged-<time>` files and folders without a
   document row stay until the document is deleted. They are counted by the library check;
   there is no screen to inspect or remove them.
+- **Ink that a move cannot carry along stays behind.** If a page's newest changes cannot be
+  saved or copied right after a move was committed (`PageRepository.transferPages`), the moved
+  page has the state saved just before the move. The changes are not dropped: the page stays in
+  memory and its save is retried into its old file, which is kept under the old page id in the
+  source notebook's folder; the user is told (`IntegrityEvent.MovedPageKeptBehind`). That file
+  has no row, so the library check counts it as an orphan page file; there is no screen to bring
+  it back yet, it stays until the source notebook is deleted. *Test:*
+  `PageTransferTest.inkThatCannotBeSavedAfterTheMoveIsKeptAndReported`.
 - **An unreadable database starts the app with an empty library.** The pages are still on disk
   and a copy of the database is kept, but there is no built-in way to rebuild the library from
   them; the user needs a backup.

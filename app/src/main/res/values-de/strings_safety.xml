@@ -11,4 +11,5 @@
     <string name="safety_check_damaged">Einige Seiten lassen sich nicht lesen. Es wurde nichts verändert oder gelöscht.</string>
     <string name="safety_check_missing">Zu einigen Notizen fehlen Dateien. Es wurde nichts verändert oder gelöscht.</string>
     <string name="safety_database_replaced">Das Verzeichnis deiner Notizen war beschädigt und ließ sich nicht lesen. Die App wurde mit einer leeren Bibliothek gestartet. Deine Seiten und eine Kopie des beschädigten Verzeichnisses sind weiterhin gespeichert; stelle ein Backup wieder her, um deine Bibliothek zurückzubekommen.</string>
+    <string name="safety_moved_page_kept_behind">Eine verschobene Seite konnte ihre letzten Änderungen nicht mitnehmen. Sie bleiben in einer eigenen Datei des Notizbuchs erhalten, aus dem sie kam; es wurde nichts gelöscht.</string>
 </resources>
