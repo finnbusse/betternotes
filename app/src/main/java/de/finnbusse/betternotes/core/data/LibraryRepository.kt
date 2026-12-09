@@ -46,6 +46,18 @@ class LibraryRepository(
     fun observeFolder(id: String): Flow<FolderEntity?> = folders.observe(id)
     suspend fun getFolder(id: String): FolderEntity? = folders.get(id)
 
+    /** Every folder, once (not observed). */
+    suspend fun getFolders(): List<FolderEntity> = folders.getAll()
+
+    /** Number of documents directly inside [folderId], trashed ones included. */
+    suspend fun countDocumentsInFolder(folderId: String): Int = documents.getInFolders(listOf(folderId)).size
+
+    /** Sets when a document was created and last changed (imports keep the source's file time). */
+    suspend fun setDocumentTimes(id: String, createdAt: Long, modifiedAt: Long) = db.withTransaction {
+        val doc = documents.get(id) ?: return@withTransaction
+        documents.update(doc.copy(createdAt = createdAt, modifiedAt = modifiedAt))
+    }
+
     suspend fun createFolder(name: String, parentId: String? = null, colorIndex: Int = 0): FolderEntity {
         val now = System.currentTimeMillis()
         val folder = FolderEntity(newId(), parentId, name.trim(), colorIndex, now, now)

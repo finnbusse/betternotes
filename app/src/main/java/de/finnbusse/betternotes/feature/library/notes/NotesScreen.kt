@@ -88,7 +88,9 @@ import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.library.DragLogic
 import de.finnbusse.betternotes.feature.library.create.CreateFabMenu
+import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportRow
 import de.finnbusse.betternotes.feature.library.sheets.onFolderAction
 import de.finnbusse.betternotes.feature.library.sheets.rememberDocumentActionHandler
 import java.text.Collator
@@ -149,6 +151,8 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
         selected = setOf(doc.id)
     }
     val showFolderNames = favoritesOnly || filter.isActive
+    // Dragging onto folders needs the folder column or folder tiles beside the documents: tablets only.
+    val drag = actions.drag.takeIf { !chrome.compact }
     val list = settings.libraryLayout == LibraryLayout.LIST
 
     val headerFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -180,6 +184,9 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (!favoritesOnly) {
+                        item(key = "goodnotes", span = { GridItemSpan(maxLineSpan) }, contentType = "goodnotes") {
+                            GoodNotesImportRow(onOpen = actions.importGoodNotes, modifier = Modifier.padding(bottom = 12.dp))
+                        }
                         item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
                             FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.padding(bottom = 16.dp))
                         }
@@ -191,6 +198,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                             onClick = { nav.openFolder(node.folder.id) },
                             modifier = Modifier.animateItem().padding(bottom = 12.dp),
                             menu = { expanded, dismiss -> FolderMenu(expanded, dismiss) { actions.onFolderAction(it, node.folder) } },
+                            drag = drag,
                         )
                     }
                     if (subFolders.isNotEmpty() && documents.isNotEmpty()) {
@@ -213,6 +221,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                             }
                         }
                         val folderName = if (showFolderNames) data.foldersById[doc.folderId]?.name else null
+                        val dragPayload = { DragLogic.payload(doc.id, selecting, selected, documents) }
                         val menu: @Composable (Boolean, () -> Unit) -> Unit = { expanded, dismiss ->
                             DocumentMenu(doc, expanded, dismiss, { onDocumentAction(it, doc) })
                         }
@@ -232,6 +241,8 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                                 selecting = selecting,
                                 folderName = folderName,
                                 menu = menu,
+                                drag = drag,
+                                dragPayload = dragPayload,
                             )
                         } else {
                             DocumentCard(
@@ -243,6 +254,8 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                                 selecting = selecting,
                                 folderName = folderName,
                                 menu = menu,
+                                drag = drag,
+                                dragPayload = dragPayload,
                             )
                         }
                     }
@@ -285,6 +298,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, favoritesOnly: Boole
                     onWhiteboard = { actions.show(Overlay.NewWhiteboard(folderId)) },
                     onImportPdf = { actions.importPdf(folderId) },
                     onFolder = { actions.show(Overlay.NewFolder(folderId)) },
+                    onImportGoodNotes = actions.importGoodNotes,
                     // The button's edge lines up with the content edge, clear of the pane's corner.
                     modifier = Modifier.padding(end = chrome.contentPadding - 16.dp, bottom = chrome.contentPadding - 8.dp),
                 )

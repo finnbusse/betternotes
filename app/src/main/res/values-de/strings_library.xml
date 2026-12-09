@@ -174,4 +174,51 @@
         <item quantity="one">„%1$s“ gelöscht, ein Dokument im Papierkorb</item>
         <item quantity="other">„%1$s“ gelöscht, %2$d Dokumente im Papierkorb</item>
     </plurals>
+    <!-- GoodNotes-Import -->
+    <string name="library_goodnotes_entry">Aus GoodNotes importieren</string>
+    <string name="library_goodnotes_intro">Öffne in GoodNotes die Dokumentübersicht, tippe auf das Teilen-Symbol und wähle „Alle exportieren“ als PDF. Wähle dann die entstandene ZIP-Datei oder den Ordner, in den GoodNotes als PDF sichert.</string>
+    <string name="library_goodnotes_ink_note">Handschrift kommt als Teil des Seitenbilds an: Du kannst darauf weiterschreiben, die alten Striche aber nicht bearbeiten.</string>
+    <string name="library_goodnotes_pick_zip">ZIP-Datei wählen</string>
+    <string name="library_goodnotes_pick_zip_text">Das Archiv aus „Alle exportieren“</string>
+    <string name="library_goodnotes_pick_folder">Ordner wählen</string>
+    <string name="library_goodnotes_pick_folder_text">Ein Sicherungsordner im PDF-Format</string>
+    <string name="library_goodnotes_running_title">Import aus GoodNotes</string>
+    <string name="library_goodnotes_scanning">Export wird gelesen …</string>
+    <string name="library_goodnotes_progress">%1$d von %2$d</string>
+    <string name="library_goodnotes_progress_current">%1$s · %2$d von %3$d</string>
+    <string name="library_goodnotes_background">Du kannst das schließen, der Import läuft im Hintergrund weiter.</string>
+    <string name="library_goodnotes_done_title">Import abgeschlossen</string>
+    <string name="library_goodnotes_cancelled_title">Import abgebrochen</string>
+    <string name="library_goodnotes_cancelled_text">Was schon importiert ist, bleibt. Starte erneut, um dort weiterzumachen.</string>
+    <string name="library_goodnotes_problem_title">Der Export kann nicht gelesen werden</string>
+    <string name="library_goodnotes_problem_unreadable">Das ist kein ZIP-Archiv, oder der Ordner ist nicht mehr verfügbar.</string>
+    <string name="library_goodnotes_problem_too_many">Dieses Archiv enthält viel zu viele Dateien für einen GoodNotes-Export.</string>
+    <string name="library_goodnotes_nothing">In diesem Export wurden keine PDFs gefunden.</string>
+    <string name="library_goodnotes_failed_header">Nicht importiert</string>
+    <string name="library_goodnotes_reason_password">Mit Passwort geschützt</string>
+    <string name="library_goodnotes_reason_damaged">Beschädigt oder unvollständig</string>
+    <string name="library_goodnotes_reason_not_pdf">Keine PDF</string>
+    <string name="library_goodnotes_reason_goodnotes">GoodNotes-Format – als PDF exportieren</string>
+    <string name="library_goodnotes_reason_space">Nicht genug freier Speicher</string>
+    <string name="library_goodnotes_reason_unsafe">Ungültiger Name im Archiv</string>
+    <string name="library_goodnotes_row_running">Import aus GoodNotes</string>
+    <string name="library_goodnotes_row_done">GoodNotes-Import abgeschlossen</string>
+    <plurals name="library_goodnotes_imported">
+        <item quantity="one">%d Dokument importiert</item>
+        <item quantity="other">%d Dokumente importiert</item>
+    </plurals>
+    <plurals name="library_goodnotes_skipped">
+        <item quantity="one">%d schon vorhanden</item>
+        <item quantity="other">%d schon vorhanden</item>
+    </plurals>
+    <plurals name="library_goodnotes_failed">
+        <item quantity="one">%d nicht importiert</item>
+        <item quantity="other">%d nicht importiert</item>
+    </plurals>
+
+    <!-- In Ordner ziehen -->
+    <plurals name="library_drag_documents">
+        <item quantity="one">%d Dokument</item>
+        <item quantity="other">%d Dokumente</item>
+    </plurals>
 </resources>
