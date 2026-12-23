@@ -5,6 +5,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.LongSparseArray
+import de.finnbusse.betternotes.feature.editor.render.Cut
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.render.InkGround
@@ -31,6 +32,9 @@ class Tile(val key: Long) {
 
     /** Page areas of an ink tile whose content must not be shown: nobody knew what lies under it. */
     var hidden: List<RectF> = emptyList()
+
+    /** Where a highlighter tile lies on the other ground than the paper (made when it is first drawn across a border). */
+    val cut by lazy(LazyThreadSafetyMode.NONE) { Cut() }
 
     var lastUsedFrame = 0L
 

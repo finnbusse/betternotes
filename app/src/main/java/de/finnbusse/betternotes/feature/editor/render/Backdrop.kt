@@ -57,7 +57,7 @@ class Backdrop internal constructor(
     fun place(level: Int, l: Float, t: Float, r: Float, b: Float): Int = NativeEngine.backdropPlace(native, level, l, t, r, b)
 
     /** The flipped area of [level] in page units. */
-    fun area(level: Int): Path = Path().also { AreaCutter().cut(this, level, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, it) }
+    fun area(level: Int): Path = Cut().also { AreaCutter().cut(this, level, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, it) }.path
 
     /** The layout is documented at `NativeEngine.backdropPart`. */
     private fun assemble(): ByteBuffer {
@@ -124,19 +124,39 @@ internal class GroundPart(levels: List<Polygons>) {
     }
 }
 
+/** The flipped area of a backdrop around one place ([path], page units, even-odd), kept from frame to frame. */
+class Cut {
+    val path = Path().apply { fillType = Path.FillType.EVEN_ODD }
+
+    // what it was cut from, and where
+    private var backdrop: Backdrop? = null
+    private var level = 0
+    private val at = RectF()
+
+    /** False when this is what the path shows already. */
+    internal fun begin(backdrop: Backdrop, level: Int, l: Float, t: Float, r: Float, b: Float): Boolean {
+        if (this.backdrop === backdrop && this.level == level && at.left == l && at.top == t && at.right == r && at.bottom == b) return false
+        this.backdrop = backdrop
+        this.level = level
+        at.set(l, t, r, b)
+        path.rewind()
+        path.fillType = Path.FillType.EVEN_ODD
+        return true
+    }
+}
+
 /**
  * Cuts the flipped area of a backdrop down to the surroundings of what is drawn: the outlines of
- * a photo have hundreds of points, a tile or a stroke meets a few of them. Allocates nothing
- * once its buffers have grown. Not thread-safe.
+ * a photo have thousands of points, a tile or a stroke meets a few of them. Allocates nothing
+ * once its buffers have grown, and does nothing while the surroundings stay the same. Not
+ * thread-safe.
  */
 class AreaCutter {
     private var a = FloatArray(512)
     private var b = FloatArray(512)
 
-    /** Puts the flipped area of [level] around the page area into [into] (page units, even-odd). */
-    fun cut(backdrop: Backdrop, level: Int, l: Float, t: Float, r: Float, b: Float, into: Path) {
-        into.rewind()
-        into.fillType = Path.FillType.EVEN_ODD
+    /** Puts the flipped area of [level] around the page area into [into]. */
+    fun cut(backdrop: Backdrop, level: Int, l: Float, t: Float, r: Float, b: Float, into: Cut) {
         // The cut itself must not be seen: it runs outside of what is drawn, and stays where it
         // is while a stroke or text grows a little.
         var grid = 16f
@@ -147,6 +167,7 @@ class AreaCutter {
         val top = before(t)
         val right = after(r)
         val bottom = after(b)
+        if (!into.begin(backdrop, level, left, top, right, bottom)) return
         for (placed in backdrop.parts) {
             val part = placed.part
             val x0 = left - placed.dx
@@ -164,7 +185,7 @@ class AreaCutter {
                 from += n * 2
                 val box = boxes[i]
                 if (box.left > x1 || box.right < x0 || box.top > y1 || box.bottom < y0) continue
-                polygon(points, start, n, x0, y0, x1, y1, placed.dx, placed.dy, into)
+                polygon(points, start, n, x0, y0, x1, y1, placed.dx, placed.dy, into.path)
             }
         }
     }
@@ -253,8 +274,9 @@ class InkTone {
 
     /** What covers [argb], one after the other: a colour, and where it is seen (page units). */
     private var changes = 0
+    private val levels = IntArray(NativeEngine.LEVELS)
     private val colors = IntArray(NativeEngine.LEVELS)
-    private val areas = Array(NativeEngine.LEVELS) { Path() }
+    private val areas = Array(NativeEngine.LEVELS) { Cut() } // by level
     private val cutter = AreaCutter()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
 
@@ -282,9 +304,9 @@ class InkTone {
 
     private fun change(backdrop: Backdrop, level: Int, from: Int, to: Int, l: Float, t: Float, r: Float, b: Float): Int {
         if (from != to) {
-            colors[changes] = to
-            cutter.cut(backdrop, level, l, t, r, b, areas[changes])
-            changes++
+            cutter.cut(backdrop, level, l, t, r, b, areas[level])
+            levels[changes] = level
+            colors[changes++] = to
         }
         return to
     }
@@ -296,7 +318,7 @@ class InkTone {
     fun recolor(canvas: Canvas) {
         for (i in 0 until changes) {
             paint.color = colors[i] or (0xFF shl 24)
-            canvas.drawPath(areas[i], paint)
+            canvas.drawPath(areas[levels[i]].path, paint)
         }
     }
 }
@@ -334,6 +356,7 @@ class GroundPainter {
     private val light = Paint(Paint.FILTER_BITMAP_FLAG).also { InkGeometry.highlighterBlend(it, PaperColors.WHITE) }
     private val dark = Paint(Paint.FILTER_BITMAP_FLAG).also { InkGeometry.highlighterBlend(it, PaperColors.INK) }
     private val cutter = AreaCutter()
+    private val cuts = Array(NativeEngine.LEVELS) { Cut() }
     private val area = Path()
 
     /** The paint that blends the highlighter layer with dark or light ground. */
@@ -343,8 +366,9 @@ class GroundPainter {
      * Calls [draw] with the paint that blends the highlighter with the ground of the page area
      * [l], [t], [r], [b]: once, or once for the dark and once for the light part of it.
      * [toCanvas] maps page units to the coordinates of [canvas]; null when it is in page units.
+     * [cut] is kept by whoever draws the same area again and again.
      */
-    inline fun highlight(canvas: Canvas, ground: InkGround, l: Float, t: Float, r: Float, b: Float, toCanvas: Matrix? = null, draw: (Paint) -> Unit) {
+    inline fun highlight(canvas: Canvas, ground: InkGround, l: Float, t: Float, r: Float, b: Float, toCanvas: Matrix? = null, cut: Cut? = null, draw: (Paint) -> Unit) {
         val onDark = PaperColors.isDark(ground.paper)
         val place = ground.backdrop?.place(NativeEngine.LEVEL_DARK, l, t, r, b) ?: NativeEngine.PLACE_PAPER
         if (place != NativeEngine.PLACE_BOTH) {
@@ -353,7 +377,7 @@ class GroundPainter {
         }
         for (flipped in 0..1) {
             canvas.save()
-            if (clip(canvas, ground, NativeEngine.LEVEL_DARK, flipped == 1, l, t, r, b, toCanvas)) draw(blend(onDark != (flipped == 1)))
+            if (clip(canvas, ground, NativeEngine.LEVEL_DARK, flipped == 1, l, t, r, b, toCanvas, cut)) draw(blend(onDark != (flipped == 1)))
             canvas.restore()
         }
     }
@@ -472,11 +496,15 @@ class GroundPainter {
      * Clips [canvas] to the inside ([flipped]) or outside of the flipped area of [level]. Only
      * the page area [l], [t], [r], [b] may be drawn then. False when nothing of it is left.
      */
-    fun clip(canvas: Canvas, ground: InkGround, level: Int, flipped: Boolean, l: Float, t: Float, r: Float, b: Float, toCanvas: Matrix? = null): Boolean {
+    fun clip(
+        canvas: Canvas, ground: InkGround, level: Int, flipped: Boolean, l: Float, t: Float, r: Float, b: Float,
+        toCanvas: Matrix? = null, cut: Cut? = null,
+    ): Boolean {
         val backdrop = ground.backdrop ?: return !flipped
-        cutter.cut(backdrop, level, l, t, r, b, area)
-        if (toCanvas != null) area.transform(toCanvas)
-        return if (flipped) canvas.clipPath(area) else canvas.clipOutPath(area)
+        val near = cut ?: cuts[level]
+        cutter.cut(backdrop, level, l, t, r, b, near)
+        val path = if (toCanvas == null) near.path else area.also { near.path.transform(toCanvas, it) }
+        return if (flipped) canvas.clipPath(path) else canvas.clipOutPath(path)
     }
 
     companion object {

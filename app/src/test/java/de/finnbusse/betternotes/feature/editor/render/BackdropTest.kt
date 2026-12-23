@@ -438,7 +438,7 @@ class BackdropTest {
         }
         val random = java.util.Random(4)
         val cutter = AreaCutter()
-        val cut = android.graphics.Path()
+        val cut = Cut()
         for (level in 0 until NativeEngine.LEVELS) {
             val whole = picture(seen.area(level))
             repeat(25) {
@@ -447,7 +447,7 @@ class BackdropTest {
                 val r = l + random.nextFloat() * 90f
                 val b = t + random.nextFloat() * 90f
                 cutter.cut(seen, level, l, t, r, b, cut)
-                val part = picture(cut)
+                val part = picture(cut.path)
                 for (y in (t * 2).toInt()..(b * 2).toInt() step 3) for (x in (l * 2).toInt()..(r * 2).toInt() step 3) {
                     // (a pixel exactly on an outline may fall to either side)
                     if (part.getPixel(x, y) != whole.getPixel(x, y)) {

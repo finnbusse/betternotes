@@ -258,7 +258,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             }
         }
         if (layer == TileGrid.LAYER_HIGHLIGHT) {
-            parts.highlight(canvas, ps.ground, l, t, l + size, t + size, pageToScreen) { canvas.drawBitmap(bmp, null, dst, it) }
+            parts.highlight(canvas, ps.ground, l, t, l + size, t + size, pageToScreen, tile.cut) { canvas.drawBitmap(bmp, null, dst, it) }
         } else {
             canvas.drawBitmap(bmp, null, dst, paint)
         }
