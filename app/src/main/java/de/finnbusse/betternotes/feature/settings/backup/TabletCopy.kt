@@ -701,10 +701,13 @@ class TabletCopy internal constructor(
         look { reader.copiesIn(folder).filter { it.dir != own } }.orEmpty()
     }
 
-    /** The copies in the folder the user picked, without that of this installation; null when it cannot be read. */
+    /**
+     * The copies in the folder the user picked, without the very one that [ownCopy] shows; null
+     * when it cannot be read. One of this installation that was moved or copied elsewhere counts.
+     */
     internal suspend fun copiesBelow(picked: ReadableFolder): List<FoundCopy>? = withContext(io) {
-        val me = loadState().deviceId
-        look { reader.copiesIn(picked).filter { it.index.deviceId != me } }
+        val own = ownCopy()?.index?.let { it.deviceId to it.writeId }
+        look { reader.copiesIn(picked).filter { it.index.deviceId to it.index.writeId != own } }
     }
 
     private inline fun <T> look(block: () -> T): T? = try {

@@ -116,6 +116,24 @@ class TabletCopyViewModelTest : TabletCopyTestBase() {
         assertEquals(setOf(ownFolder), storage.entries.values.map { it.dir.substringBefore('/') }.filter { it.isNotEmpty() }.toSet())
     }
 
+    /** The user put the folder on a memory card, or keeps an older state of it in another place. */
+    @Test
+    fun aCopyOfThisVeryInstallationIsFoundWhereTheUserMovedIt() {
+        notebook("Physik")
+        run()
+        val moved = storage.asPicked()
+        val vm = TabletCopyViewModel(app, copy)
+        vm.lookIn(moved)
+        assertEquals("the same is there under \"Hefte zurückholen\"", CopyRestoreState.Nothing(picked = true), vm.settled())
+        notebook("Chemie")
+        run()
+        vm.lookIn(moved)
+        assertEquals(1, vm.open().choice.copy.index.documents.size)
+        storage.entries.clear()
+        vm.lookIn(moved)
+        assertEquals(1, vm.open().choice.copy.index.documents.size)
+    }
+
     @Test
     fun aRestoreThatIsCutShortByTheUserChangesNothing() {
         notebook("Physik")
