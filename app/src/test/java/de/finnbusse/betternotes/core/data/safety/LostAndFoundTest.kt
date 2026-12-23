@@ -142,7 +142,6 @@ class LostAndFoundTest {
                 // A last stroke, and the storage takes no more.
                 val open = app.pageStore.acquire(filled.notes, pages[0])
                 de.finnbusse.betternotes.testing.RealInk.scribble(open.handle, NativeEngine.BRUSH_BALLPOINT, -1, 1f, 60f, 300f, 700f)
-                app.pageStore.markChanged(open, 0)
                 assertTrue(pagesDir.renameTo(away))
                 pagesDir.writeText("in the way")
                 app.pageStore.release(open)

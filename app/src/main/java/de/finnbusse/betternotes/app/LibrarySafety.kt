@@ -77,7 +77,7 @@ class LibrarySafety(
 
     val copies: DatabaseCopies by lazy { DatabaseCopies(app.context, app.files) }
     val describer: LibraryDescriber by lazy {
-        LibraryDescriber(app.db, app.files, app.restoreLock, File(directory, DESCRIBED))
+        LibraryDescriber(app.db, app.files, app.restoreLock, File(directory, DESCRIBED), floor = { copies.list().maxOfOrNull { it.info.described } ?: 0 })
     }
 
     private val reserve: StorageReserve by lazy { StorageReserve(File(directory, StorageReserve.FILE_NAME)) }

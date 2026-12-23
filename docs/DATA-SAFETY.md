@@ -651,7 +651,8 @@ machine (a tablet is some times slower):
 | --- | --- |
 | Start: comparing the library with its files | 3 ms |
 | Background: lost pages; one look for changes | 25 ms; 11 ms |
-| Once a day: check and copy of the database | 60 ms |
+| Once a day, when the app is left: check and copy of the database | 60 ms |
+| Once per version of the app, before the library is shown: a copy | the same |
 | Once: describing all notebooks for the first time | 0.8 s, spread over 8 s |
 | Rebuilding the whole library | 2.8 s |
 

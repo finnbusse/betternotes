@@ -53,6 +53,8 @@ class LibraryDescriber(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val quiet: Long = QUIET_MS,
     private val busy: Long = BUSY_MS,
+    /** A number no description is below when [memory] is lost: the highest anybody else knows of. */
+    private val floor: () -> Long = { 0 },
 ) {
     /** What a document looked like when it was described: [hard] must not be lost, [soft] is worth less. */
     @Serializable
@@ -107,7 +109,7 @@ class LibraryDescriber(
     suspend fun flush() = describe(force = true)
 
     /** Every description written so far has this number or a lower one, every later one a higher. Reads one small file at most. */
-    fun lastRevision(): Long = revision.takeIf { it > 0 } ?: SafetyFile.read(memory, Memory.serializer())?.revision ?: 0
+    fun lastRevision(): Long = revision.takeIf { it > 0 } ?: SafetyFile.read(memory, Memory.serializer())?.revision ?: floor()
 
     private suspend fun describe(force: Boolean) = withContext(io) {
         pass.withLock {
@@ -222,7 +224,7 @@ class LibraryDescriber(
 
     private fun recall(name: String) {
         val kept = SafetyFile.read(memory, Memory.serializer())
-        revision = maxOf(revision, kept?.revision ?: 0)
+        revision = maxOf(revision, kept?.revision ?: floor())
         val before = kept?.takeIf { it.library == name && name.isNotEmpty() }
         library = name
         remembered = before
