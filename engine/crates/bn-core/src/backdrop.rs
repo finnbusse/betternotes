@@ -215,14 +215,15 @@ fn vote(c: &Grid, side: &[f32], layer: u32, b: &CellBox, value: &mut [f32]) {
     if mixed != [true, true] {
         return; // one ground: nothing to decide
     }
-    // Row-wise prefix sums of the votes and the voters.
+    // Row-wise prefix sums of the votes and the voters. Every cell has one whole vote: were it
+    // to vote with its share, print of high contrast would outvote a ground near the threshold.
     let stride = bw + 1;
-    let mut votes = vec![0.0f32; stride * bh];
+    let mut votes = vec![0u32; stride * bh];
     let mut voters = vec![0u32; stride * bh];
     for y in 0..bh {
         for x in 0..bw {
             let (i, is_own) = (y * stride + x, own(x, y));
-            votes[i + 1] = votes[i] + if is_own { side[at(x, y)] } else { 0.0 };
+            votes[i + 1] = votes[i] + u32::from(is_own && side[at(x, y)] >= 0.5);
             voters[i + 1] = voters[i] + u32::from(is_own);
         }
     }
@@ -234,14 +235,14 @@ fn vote(c: &Grid, side: &[f32], layer: u32, b: &CellBox, value: &mut [f32]) {
             if !own(x, y) {
                 continue;
             }
-            let (mut sum, mut n) = (0.0f32, 0u32);
+            let (mut sum, mut n) = (0u32, 0u32);
             for row in y.saturating_sub(reach)..=(y + reach).min(bh - 1) {
                 let half = half_widths[row.abs_diff(y)];
                 let (lo, hi) = (row * stride + x.saturating_sub(half), row * stride + (x + half + 1).min(bw));
                 sum += votes[hi] - votes[lo];
                 n += voters[hi] - voters[lo];
             }
-            value[at(x, y)] = sum / n as f32;
+            value[at(x, y)] = sum as f32 / n as f32;
         }
     }
     restore_corners(c, side, layer, b, reach, value);

@@ -119,6 +119,34 @@ fn a_printed_sheet_is_one_light_ground() {
 }
 
 #[test]
+fn white_print_does_not_break_a_coloured_box_up() {
+    // The "Merke" boxes of school books: five lines of white print on a colour whose luminance
+    // is not far below a threshold, the letters about a sixth of the area of a line.
+    let area = rect(20.0, 20.0, 240.0, 140.0);
+    let letters = |x: f32, y: f32| {
+        let line = (y - 40.0) / 17.0;
+        (0.0..5.0).contains(&line) && line.fract() < 0.55 && (30.0..180.0).contains(&x) && ((x + y * 0.4) / 1.6) as i32 % 5 < 2
+    };
+    for color in [0xFF15_65C0, 0xFF19_76D2, 0xFF2E_7D32, 0xFFD8_4315, 0xFF00_796B, 0xFF5E_35B1] {
+        let page = |x: f32, y: f32| match area.contains(vec2(x, y)) {
+            true if letters(x, y) => WHITE,
+            true => color,
+            false => WHITE,
+        };
+        // printed on a page, and as a picture of its own on dark paper
+        let printed = &Picture::new(130, 80, WHITE, page).field()[0][0];
+        for y in 0..48 {
+            for x in 0..96 {
+                let p = vec2(24.0 + x as f32 * 2.2, 24.0 + y as f32 * 2.3);
+                assert!(inside(printed, p), "{color:08X} at {p:?}");
+            }
+        }
+        let picture = Picture::new(130, 80, INK_PAPER, |x, y| if area.contains(vec2(x, y)) { page(x, y) } else { INK_PAPER });
+        assert_eq!(picture.layer(area).field()[0], [Area::None, Area::None], "{color:08X}");
+    }
+}
+
+#[test]
 fn a_header_bar_keeps_its_straight_edge_and_its_corners() {
     // A white page with a dark bar on top and a dark box whose corners lie inside the page;
     // edges at odd positions inside a cell.
