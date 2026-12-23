@@ -9,10 +9,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use jni::objects::{JByteBuffer, JClass, JFloatArray, JLongArray, JString};
+use jni::objects::{JByteBuffer, JClass, JFloatArray, JIntArray, JLongArray, JString};
 use jni::sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jlongArray, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
+use bn_core::backdrop::{self, Backdrop, Composite, LEVELS};
 use bn_core::geom::{vec2, Affine, Rect, Vec2};
 use bn_core::page::{Page, Replay};
 use bn_core::render::{self, Layer, Viewport};
@@ -86,6 +87,33 @@ fn read_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize, wha
     Ok(values)
 }
 
+/// Reads the first `needed` integers of `array` as unsigned words.
+fn read_words(env: &mut JNIEnv<'_>, array: &JIntArray<'_>, needed: usize, what: &str) -> JniResult<Vec<u32>> {
+    if array.is_null() {
+        return Err(format!("{what} must not be null"));
+    }
+    let len = env.get_array_length(array).map_err(jni_fail)? as usize;
+    if len < needed {
+        return Err(format!("{what} must hold at least {needed} integers, got {len}"));
+    }
+    let mut values = vec![0i32; needed];
+    env.get_int_array_region(array, 0, &mut values).map_err(jni_fail)?;
+    Ok(values.into_iter().map(|v| v as u32).collect())
+}
+
+/// Closed polygons given as `counts` (points of each) and `points` (x, y one after the other).
+fn read_polygons(env: &mut JNIEnv<'_>, points: &JFloatArray<'_>, counts: &JIntArray<'_>) -> JniResult<Vec<Vec<Vec2>>> {
+    if counts.is_null() {
+        return Err("counts must not be null".into());
+    }
+    let n = env.get_array_length(counts).map_err(jni_fail)? as usize;
+    let counts = read_words(env, counts, n, "counts")?;
+    let total: usize = counts.iter().map(|&c| c as usize).sum();
+    let points = read_floats(env, points, total.saturating_mul(2), "points")?;
+    let mut rest = points.chunks_exact(2).map(|p| vec2(p[0], p[1]));
+    Ok(counts.iter().map(|&c| rest.by_ref().take(c as usize).collect()).collect())
+}
+
 fn read_matrix(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>) -> JniResult<Affine> {
     let m = read_floats(env, array, 6, "matrix")?;
     Ok(Affine::from_array([m[0], m[1], m[2], m[3], m[4], m[5]]))
@@ -143,6 +171,24 @@ fn with_tile<R>(
     // and the slice does not outlive this function.
     let pixels = unsafe { std::slice::from_raw_parts_mut(address, needed) };
     draw(pixels, w as u32, h as u32)
+}
+
+/// Runs `body` with the backdrop in the direct `ByteBuffer` `backdrop`, or `None` when it is
+/// null. The app never writes to a finished backdrop, so its bytes can be read in place.
+fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, body: impl FnOnce(&mut JNIEnv<'_>, Option<&Backdrop>) -> JniResult<R>) -> JniResult<R> {
+    if backdrop.is_null() {
+        return body(env, None);
+    }
+    let address = env.get_direct_buffer_address(backdrop).map_err(|_| "backdrop must be a direct ByteBuffer".to_string())?;
+    let capacity = env.get_direct_buffer_capacity(backdrop).map_err(jni_fail)?;
+    if address.is_null() {
+        return Err("backdrop has no memory".into());
+    }
+    // SAFETY: the buffer is a parameter of the running native call, which keeps it alive, and
+    // `address` points to `capacity` bytes that are never written after the buffer was filled.
+    let bytes = unsafe { std::slice::from_raw_parts(address, capacity) };
+    let backdrop = Backdrop::parse(bytes).map_err(fail)?;
+    body(env, Some(&backdrop))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -325,6 +371,14 @@ native!(fn selectionSetColor(env, handle: jlong, argb: jint, out_dirty: JFloatAr
     Ok(to_jboolean(write_dirty(env, &out_dirty, dirty)?))
 });
 
+native!(fn selectionSetExact(env, handle: jlong, exact: jboolean, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
+    write_dirty(env, &out_dirty, Rect::EMPTY)?;
+    let dirty = page(handle)?.selection_set_exact(exact != JNI_FALSE);
+    Ok(to_jboolean(write_dirty(env, &out_dirty, dirty)?))
+});
+
+native!(fn selectionInk(_env, handle: jlong) -> jint = 0; { Ok(page(handle)?.selection_ink() as jint) });
+
 native!(fn selectionScaleWidth(env, handle: jlong, factor: jfloat, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
     write_dirty(env, &out_dirty, Rect::EMPTY)?;
     let dirty = page(handle)?.selection_scale_width(factor).map_err(fail)?;
@@ -452,6 +506,76 @@ native!(fn exportOutlines(env, handle: jlong, layer: jint) -> jbyteArray = std::
     let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
     let bytes = render::export_outlines(&page(handle)?.view(), layer);
     byte_array(env, &bytes)
+});
+
+native!(fn renderTileOver(env, handle: jlong, layer: jint, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>) -> jint = 0; {
+    let view = page(handle)?.view();
+    let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
+    with_backdrop(env, &ground, |env, ground| {
+        with_tile(env, &dst, width, height, |pixels, width, height| {
+            let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+            Ok(jint::from(render::render_tile_over(&view, layer, &viewport, flags as u32, ground, pixels).map_err(fail)?))
+        })
+    })
+});
+
+native!(fn renderSelectionOver(env, handle: jlong, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>) -> jint = 0; {
+    let view = page(handle)?.view();
+    with_backdrop(env, &ground, |env, ground| {
+        with_tile(env, &dst, width, height, |pixels, width, height| {
+            let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+            Ok(jint::from(render::render_selection_over(&view, &viewport, flags as u32, ground, pixels).map_err(fail)?))
+        })
+    })
+});
+
+native!(fn exportOutlinesOver(env, handle: jlong, layer: jint, flags: jint, ground: JByteBuffer<'l>) -> jbyteArray = std::ptr::null_mut(); {
+    let view = page(handle)?.view();
+    let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
+    let bytes = with_backdrop(env, &ground, |_, ground| Ok(render::export_outlines_over(&view, layer, flags as u32, ground)))?;
+    byte_array(env, &bytes)
+});
+
+native!(fn backdropField(env, colors: JIntArray<'l>, layers: JIntArray<'l>, layer_count: jint, width: jint, height: jint, oversample: jint, origin_x: jfloat, origin_y: jfloat, cell: jfloat, paper: jint) -> jbyteArray = std::ptr::null_mut(); {
+    let (width, height) = (count(width, "width")?, count(height, "height")?);
+    let oversample = count(oversample, "oversample")?;
+    let cells = width.checked_mul(height).ok_or("backdrop size overflows")?;
+    let pixels = cells.saturating_mul(oversample).saturating_mul(oversample);
+    let colors = read_words(env, &colors, pixels, "colors")?;
+    // The app draws them as opaque colours; what it left transparent has no layer.
+    let mut layers = read_words(env, &layers, pixels, "layers")?;
+    for layer in &mut layers {
+        *layer = if *layer >> 24 == 0 { backdrop::NO_LAYER } else { *layer & 0x00FF_FFFF };
+    }
+    let composite = Composite {
+        colors: &colors,
+        layers: &layers,
+        layer_count: count(layer_count, "layerCount")?,
+        width,
+        height,
+        oversample,
+        origin: vec2(origin_x, origin_y),
+        cell,
+        paper: paper as u32,
+    };
+    let field = backdrop::field(&composite).map_err(fail)?;
+    byte_array(env, &backdrop::encode_field(&field))
+});
+
+native!(fn backdropBuild(env, dark_points: JFloatArray<'l>, dark_counts: JIntArray<'l>, light_points: JFloatArray<'l>, light_counts: JIntArray<'l>) -> jbyteArray = std::ptr::null_mut(); {
+    let dark = read_polygons(env, &dark_points, &dark_counts)?;
+    let light = read_polygons(env, &light_points, &light_counts)?;
+    byte_array(env, &backdrop::encode([&dark, &light]))
+});
+
+native!(fn backdropPlace(env, ground: JByteBuffer<'l>, level: jint, l: jfloat, t: jfloat, r: jfloat, b: jfloat) -> jint = 0; {
+    let level = count(level, "level")?;
+    if level >= LEVELS {
+        return Err(format!("unknown level {level}"));
+    }
+    with_backdrop(env, &ground, |_, ground| {
+        Ok(ground.map_or(0, |ground| ground.place(level, &Rect { l, t, r, b }) as jint))
+    })
 });
 
 native!(fn pencilGrain(env, size: jint) -> jbyteArray = std::ptr::null_mut(); {
