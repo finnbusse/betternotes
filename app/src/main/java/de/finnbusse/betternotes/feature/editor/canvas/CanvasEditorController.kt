@@ -188,6 +188,7 @@ class CanvasEditorController internal constructor(
         images.onLoaded = { asset -> grounds.onImageLoaded(asset); invalidate() }
         tiles.onTileReady = {
             input.onTileReady()
+            selectionState.onTileReady()
             host?.invalidatePages()
         }
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false
@@ -235,7 +236,7 @@ class CanvasEditorController internal constructor(
     internal fun slot(pageId: String): PageSlot? = slotsById[pageId]
 
     /** True when nothing is being rendered or prepared: the next frame shows the pages complete. */
-    internal val isRenderIdle: Boolean get() = tiles.isIdle && grounds.isIdle
+    internal val isRenderIdle: Boolean get() = tiles.isIdle && grounds.isIdle && selectionState.isIdle
 
     internal fun isDirty(d: FloatArray): Boolean = !d[0].isNaN()
 
@@ -305,9 +306,9 @@ class CanvasEditorController internal constructor(
         grounds.update(ps)
     }
 
-    internal fun setSelectionFlag(ps: PageSlot, selected: Boolean) {
-        ps.hasSelection = selected
-        if (selected) flagsBySlot[ps.slot] = NativeEngine.RENDER_SKIP_SELECTED else flagsBySlot.remove(ps.slot)
+    /** The tiles of [ps] are drawn without the selected ink from now on, or (not [skipped]) with it. */
+    internal fun skipSelected(ps: PageSlot, skipped: Boolean) {
+        if (skipped) flagsBySlot[ps.slot] = NativeEngine.RENDER_SKIP_SELECTED else flagsBySlot.remove(ps.slot)
     }
 
     internal fun invalidate() {
@@ -994,7 +995,7 @@ class CanvasEditorController internal constructor(
         textEditor.finish()
         val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
         entry.group?.let { group ->
-            if (selectionState.slot != null) selectionState.reset()
+            selectionState.clear()
             pageText.step(group, undo)
             updateHistoryFlags()
             invalidate()
@@ -1015,7 +1016,7 @@ class CanvasEditorController internal constructor(
             if (if (undo) history.canUndo else history.canRedo) step(undo)
             return
         }
-        if (selectionState.slot != null) selectionState.reset()
+        selectionState.clear()
         val union = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
         repeat(entry.steps) {
             val ok = engineCall { if (undo) NativeEngine.undo(ep.handle, dirty) else NativeEngine.redo(ep.handle, dirty) } ?: false
@@ -1060,7 +1061,7 @@ class CanvasEditorController internal constructor(
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
         val ok = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
-        selectionState.reset()
+        selectionState.reset(deleted = ok)
         if (ok) applied(ps, dirty, 1)
     }
 
@@ -1070,7 +1071,7 @@ class CanvasEditorController internal constructor(
         val n = engineCall { NativeEngine.selectionDuplicate(ep.handle, DUPLICATE_OFFSET, DUPLICATE_OFFSET, dirty) } ?: 0
         if (n > 0) {
             applied(ps, dirty, 1)
-            selectionState.refresh(ps)
+            selectionState.refresh(ps, new = true)
         }
     }
 
@@ -1155,7 +1156,7 @@ class CanvasEditorController internal constructor(
             val n = engineCall { NativeEngine.clipboardPaste(ep.handle, x, y, System.currentTimeMillis(), dirty) } ?: 0
             if (n > 0) {
                 applied(ps, dirty, 1)
-                selectionState.refresh(ps)
+                selectionState.refresh(ps, new = true)
             }
         }
     }
@@ -1237,8 +1238,7 @@ class CanvasEditorController internal constructor(
         requests.at(null) { ps, ep, _, _ ->
             selectionState.clear()
             val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
-            if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
-            if (n > 0) selectionState.refresh(ps)
+            if (n > 0) selectionState.refresh(ps, changed = false)
         }
     }
 
@@ -1310,12 +1310,12 @@ class CanvasEditorController internal constructor(
     override fun replaceSelectionWithText(text: String) {
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
-        val id = replaceSelected(ps, ep, text) { selectionState.reset() }
+        val id = replaceSelected(ps, ep, text) { deleted -> selectionState.reset(deleted) }
         if (id != 0L) selectById(ps, id)
     }
 
     /** Replaces what is selected on [ps] by a text box with [text]; returns the id of the box (0 = none). */
-    private inline fun replaceSelected(ps: PageSlot, ep: EnginePage, text: String, onDeleted: () -> Unit = {}): Long {
+    private inline fun replaceSelected(ps: PageSlot, ep: EnginePage, text: String, onDeleted: (deleted: Boolean) -> Unit = {}): Long {
         val b = FloatArray(4)
         if ((engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0) == 0) return 0L
         // the text looks like the ink it was read from: its colour if it has one, and whether it adapts
@@ -1323,7 +1323,7 @@ class CanvasEditorController internal constructor(
         val adaption = engineCall { NativeEngine.selectionInk(ep.handle) } ?: 0
         val exact = if (adaption == 0) !tools.adaptInk else adaption and NativeEngine.INK_ADAPTS == 0
         val deleted = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
-        onDeleted()
+        onDeleted(deleted)
         val lines = max(1, text.lines().size)
         val fontSize = ((b[3] - b[1]) / lines / 1.35f).coerceIn(10f, 48f)
         val width = max(b[2] - b[0] + 12f, 120f)
@@ -1346,7 +1346,6 @@ class CanvasEditorController internal constructor(
         val ep = ps.engine ?: return
         selectionState.clear()
         val n = engineCall { NativeEngine.selectIds(ep.handle, longArrayOf(id), dirty) } ?: 0
-        if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
         if (n > 0) selectionState.refresh(ps)
     }
 

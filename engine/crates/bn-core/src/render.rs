@@ -46,6 +46,11 @@ pub const RENDER_SKIP_SELECTED: u32 = 1;
 /// onto, and ink is drawn by [`Paper::ink`] (`NativeEngine.RENDER_PAPER`). Without it every
 /// colour is drawn as stored.
 pub const RENDER_PAPER: u32 = 2;
+/// Render flags for [`render_selection_over`]: only one layer of the selected strokes
+/// (`NativeEngine.RENDER_ONLY_INK`, `RENDER_ONLY_HIGHLIGHT`). Tiles are of one layer anyway.
+pub const RENDER_ONLY_INK: u32 = 4;
+/// See [`RENDER_ONLY_INK`].
+pub const RENDER_ONLY_HIGHLIGHT: u32 = 8;
 /// Position of the paper colour in the render flags.
 pub const RENDER_PAPER_SHIFT: u32 = 8;
 
@@ -564,8 +569,9 @@ fn strokes_in<'a>(view: &'a PageView, layer: Layer, flags: u32, viewport: &Viewp
 }
 
 /// Like [`render_tile`] but draws only the selected strokes of both layers, highlighters
-/// first and at half opacity (the floating selection sprite). Of `flags` only the paper
-/// ([`RENDER_PAPER`]) matters: with it the sprite shows the ink as the tiles of that paper do.
+/// first and at half opacity (the floating selection sprite). Of `flags` the paper
+/// ([`RENDER_PAPER`]) matters: with it the sprite shows the ink as the tiles of that paper do;
+/// and [`RENDER_ONLY_INK`] and [`RENDER_ONLY_HIGHLIGHT`], which leave the other layer out.
 pub fn render_selection(view: &PageView, viewport: &Viewport, flags: u32, dst: &mut [u8]) -> Result<bool> {
     render_selection_over(view, viewport, flags, None, dst)
 }
@@ -577,7 +583,10 @@ pub fn render_selection_over(view: &PageView, viewport: &Viewport, flags: u32, b
         return Ok(false);
     }
     let ground = Ground { paper: Paper::from_flags(flags), backdrop };
-    for layer in [Layer::Highlight, Layer::Ink] {
+    for (layer, left_out) in [(Layer::Highlight, RENDER_ONLY_INK), (Layer::Ink, RENDER_ONLY_HIGHLIGHT)] {
+        if flags & left_out != 0 {
+            continue;
+        }
         for element in &view.elements {
             let Some(stroke) = element.as_stroke() else {
                 continue;

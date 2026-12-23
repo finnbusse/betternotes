@@ -37,6 +37,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
     private val dst = RectF()
     private val clip = RectF()
     private val visible = FloatArray(4)
+    private val inView = FloatArray(4)
     private val pages = IntArray(2)
     private val range = IntArray(4)
     private val ringRange = IntArray(4)
@@ -63,6 +64,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
         c.input.checkCommittedWet()
         c.input.requestTilesOutOfView()
+        c.selectionState.checkLeaving()
     }
 
     private fun drawPage(canvas: Canvas, ps: PageSlot) {
@@ -212,16 +214,43 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         if (!whole) canvas.restore()
     }
 
-    /** Takes out of what is drawn next where the layer shows the [revision] of the page already, on [area] (page pt). */
-    fun clipOutTiles(canvas: Canvas, ps: PageSlot, layer: Int, area: RectF, revision: Long) {
+    /** Cuts [area] (pt on [ps]) to what is in view; false when that is nothing. */
+    fun cutToView(ps: PageSlot, area: RectF): Boolean {
+        c.viewport.visibleDocRect(inView)
+        val left = c.pageLeft(ps)
+        val top = c.pageTop(ps)
+        return area.intersect(inView[0] - left, inView[1] - top, inView[2] - left, inView[3] - top)
+    }
+
+    /** Takes out of what is drawn next where the layer shows a tile that [has] it already, on [area] (page pt, in view). */
+    fun clipOutTiles(canvas: Canvas, ps: PageSlot, layer: Int, area: RectF, has: (Tile) -> Boolean) {
         TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
         for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
             pieces.find(ps, layer, renderLevel, col, row)
             for (i in 0 until pieces.size) {
-                if (pieces[i].tile.upTo < revision) break
-                canvas.clipOutRect(pieces[i].part)
+                if (has(pieces[i].tile)) canvas.clipOutRect(pieces[i].part)
             }
         }
+    }
+
+    /**
+     * True when every tile of the layer on [area] (page pt) [has] it, in view and out of view, at any
+     * level. Asks for the others: they are from a moment one can come back to.
+     */
+    fun isInAllTiles(ps: PageSlot, layer: Int, area: RectF, has: (Tile) -> Boolean): Boolean {
+        var all = true
+        c.tiles.forEachStale(ps.slot, layer, area.left, area.top, area.right, area.bottom) { tile ->
+            if (has(tile)) return@forEachStale
+            all = false
+            val size = TileGrid.tileSizePt(TileGrid.levelOf(tile.key))
+            if (!isHeld(ps, layer, TileGrid.originX(tile.key), TileGrid.originY(tile.key), size)) c.tiles.request(tile.key, 1, Float.MAX_VALUE)
+        }
+        if (!all || !cutToView(ps, area)) return all
+        TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
+        for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
+            if (c.tiles.get(TileGrid.key(ps.slot, layer, renderLevel, col, row))?.ready != true) return false
+        }
+        return true
     }
 
     /** Asks for the tiles of [level] on [area] (page pt) that lack the [revision] of the page, after those one can see. */
@@ -304,6 +333,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
 
     /** Overlay: lasso, laser, flashes and the selection; wet ink and the cursor ([ink]) unless they have a surface of their own. */
     fun drawOverlay(canvas: Canvas, ink: Boolean = true) {
+        c.selectionState.drawLeaving(canvas)
         c.input.drawOverlay(canvas, ink)
         c.selectionState.draw(canvas)
         c.input.pull.draw(canvas)

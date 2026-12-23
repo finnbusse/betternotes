@@ -31,8 +31,9 @@ class Tile(val key: Long) {
     /** The latest change of the page that is seen here: all of them unless it is [stale]. */
     val upTo: Long get() = if (stale) revision else Long.MAX_VALUE
 
-    /** Render flags the content was rendered with (ink and highlighter tiles). */
+    /** Render flags the content was rendered with, and the state of the page (`NativeEngine.updateTile`; ink and highlighter tiles). */
     var flags = 0
+    var view = 0L
 
     /** Page areas of an ink tile whose content must not be shown: nobody knew what lies under it. */
     var hidden: List<RectF> = emptyList()
@@ -143,6 +144,7 @@ class TileCache(
         var revision = -1L
         var ground: InkGround? = null
         var flags = 0
+        var view = 0L
         var ok = true
     }
 
@@ -192,8 +194,8 @@ class TileCache(
      */
     fun request(key: Long, priority: Int, distance: Float) {
         var tile = tiles.get(key)
-        if (priority > 0 && tile?.bitmap == null && !hasRoom()) return
         if (tile == null) {
+            if (priority > 0 && !hasRoom()) return
             tile = Tile(key)
             tiles.put(key, tile)
             levels[TileGrid.levelIndex(key)]++
@@ -288,6 +290,18 @@ class TileCache(
 
     /** Marks every tile of [slot] stale. */
     fun invalidatePage(slot: Int) = invalidate(slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+
+    /** Calls [action] for every tile of one [layer] of [slot] on the page-local rect that is there but out of date, of any level. */
+    inline fun forEachStale(slot: Int, layer: Int, l: Float, t: Float, r: Float, b: Float, action: (Tile) -> Unit) {
+        for (i in 0 until count) {
+            val tile = tileAt(i)
+            if (!tile.ready || !tile.stale || TileGrid.slotOf(tile.key) != slot || TileGrid.layerOf(tile.key) != layer) continue
+            if (TileGrid.intersects(tile.key, l, t, r, b)) action(tile)
+        }
+    }
+
+    @PublishedApi internal val count: Int get() = tiles.size()
+    @PublishedApi internal fun tileAt(i: Int): Tile = tiles.valueAt(i)
 
     /** True when the tile [key] has everything up to [revision] of its page, whatever may have come since. */
     fun shows(key: Long, revision: Long): Boolean {
@@ -486,7 +500,9 @@ class TileCache(
         val view = longArrayOf(old?.view ?: 0L)
         if (old != null) EnginePixels.read(old.bitmap, buf)
         val engineLayer = if (layer == TileGrid.LAYER_HIGHLIGHT) NativeEngine.LAYER_HIGHLIGHT else NativeEngine.LAYER_INK
-        when (NativeEngine.updateTile(handle, engineLayer, ox, oy, TileGrid.levelScale(level), TileGrid.TILE_PX, TileGrid.TILE_PX, buf, flags, backdrop, view)) {
+        val outcome = NativeEngine.updateTile(handle, engineLayer, ox, oy, TileGrid.levelScale(level), TileGrid.TILE_PX, TileGrid.TILE_PX, buf, flags, backdrop, view)
+        result.view = view[0]
+        when (outcome) {
             NativeEngine.TILE_SAME -> {
                 result.same = true
                 result.base = old?.let { TileBase(it.bitmap, view[0], flags, backdrop) }
@@ -544,6 +560,7 @@ class TileCache(
         tile.ready = true
         tile.revision = result.revision
         tile.flags = result.flags
+        tile.view = result.view
         val ground = result.ground
         tile.hidden = if (ground != null && TileGrid.layerOf(key) == TileGrid.LAYER_INK) hidden(key, ground) else emptyList()
         // Rendered for another ground than the page has by now (it changed while the tile was on

@@ -41,20 +41,7 @@ internal class InkPresenceE2ETest : BackdropCanvas() {
         rest()
     }
 
-    /** Frame after frame, with whatever happens on the main thread between them, until nothing changes any more. */
-    private fun rest(each: (Bitmap) -> Unit = {}) {
-        val end = System.currentTimeMillis() + 60_000
-        while (true) {
-            assertTrue("no end", System.currentTimeMillis() < end)
-            when {
-                frames.isDue -> frame(each)
-                !looper.isIdle -> looper.runOneTask()
-                !h.controller.isRenderIdle -> Thread.sleep(1)
-                h.controller.animator.isRunning -> h.advance(8)
-                else -> return
-            }
-        }
-    }
+    private fun rest(each: (Bitmap) -> Unit = {}) = frames.rest(h, each)
 
     private fun frame(each: (Bitmap) -> Unit) {
         val bmp = frames.next()

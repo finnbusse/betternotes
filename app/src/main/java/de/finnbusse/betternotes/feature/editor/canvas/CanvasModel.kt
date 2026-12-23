@@ -32,7 +32,6 @@ class PageSlot(var entity: PageEntity, val slot: Int) {
 
     /** The `elementsJson` [boxes] were parsed from. */
     var boxesJson: String? = null
-    var hasSelection = false
 
     /** What the ink and text of the page are seen on; kept by [PageGrounds]. */
     var ground = InkGround(InkContrast.paperOf(entity), null, true)

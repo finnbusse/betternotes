@@ -195,7 +195,7 @@ class InkOnPaperE2ETest {
         tools { it.copy(active = Tool.LASSO) }
         h.stroke(trace(80f, 180f, 420f, 180f, 420f, 220f, 80f, 220f, 80f, 180f, step = 6f))
         assertNotNull(h.controller.selection.value)
-        waitUntil(message = "sprite") { h.idle(); isLight(h.renderOverlay().getPixel(h.sx(250f).toInt(), h.sy(200f).toInt())) }
+        waitUntil(message = "sprite") { h.idle(); h.renderPages(); isLight(h.renderOverlay().getPixel(h.sx(250f).toInt(), h.sy(200f).toInt())) }
         assertEquals(InkContrast.ON_DARK, h.renderOverlay().getPixel(h.sx(250f).toInt(), h.sy(200f).toInt()))
         val picture = runBlocking { h.controller.selectionBitmap(1024)!! }
         assertTrue("the picture of the selection is what is seen", count(picture, 1f, 0f, 0f, picture.width.toFloat(), picture.height.toFloat(), ::isLight) > 1000)

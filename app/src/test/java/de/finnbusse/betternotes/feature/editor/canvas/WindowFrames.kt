@@ -8,6 +8,7 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import org.robolectric.Shadows.shadowOf
 
 /**
  * The frames of an activity's window, drawn as the system draws them: the listeners before the
@@ -64,6 +65,22 @@ internal class WindowFrames(private val activity: Activity) {
 
     /** A frame nobody looks at. A picture is as large as the window: what is not needed must not pile up. */
     fun skip() = next().recycle()
+
+    /** Frame after frame, with whatever happens on the main thread between them, until nothing changes any more on [h]. */
+    fun rest(h: CanvasHarness, each: (Bitmap) -> Unit = {}) {
+        val looper = shadowOf(Looper.getMainLooper())
+        val end = System.currentTimeMillis() + 60_000
+        while (true) {
+            check(System.currentTimeMillis() < end) { "it never comes to rest" }
+            when {
+                isDue -> next().let { each(it); it.recycle() }
+                !looper.isIdle -> looper.runOneTask()
+                !h.controller.isRenderIdle -> Thread.sleep(1)
+                h.controller.animator.isRunning -> h.advance(8)
+                else -> return
+            }
+        }
+    }
 
     fun next(): Bitmap {
         window.viewTreeObserver.dispatchOnPreDraw()

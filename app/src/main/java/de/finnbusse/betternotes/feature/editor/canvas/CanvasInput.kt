@@ -787,8 +787,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         } else {
             c.engineCall { NativeEngine.selectLasso(ep.handle, poly.copyOf(count * 2), count, NativeEngine.KIND_ALL, d) } ?: 0
         }
-        if (c.isDirty(d)) c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-        if (n > 0) c.selectionState.refresh(ps)
+        if (n > 0) c.selectionState.refresh(ps, changed = false)
         if (c.selectionState.slot == null && (tap || small)) handleTap(x, y)
     }
 
@@ -889,10 +888,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /** The part of the committed stroke [w] in view (page pt), into [rect]; false when there is none. */
     private fun inView(w: WetStroke): Boolean {
-        c.viewport.visibleDocRect(visible)
-        rect.set(visible[0], visible[1], visible[2], visible[3])
-        rect.offset(-c.pageLeft(w.slot), -c.pageTop(w.slot))
-        return rect.intersect(w.dirty[0], w.dirty[1], w.dirty[2], w.dirty[3])
+        rect.set(w.dirty[0], w.dirty[1], w.dirty[2], w.dirty[3])
+        return c.renderer.cutToView(w.slot, rect)
     }
 
     /** Whether something of the finished stroke [w] is in view that the tiles there lack; [rect] is what is in view of it. */
@@ -906,7 +903,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private fun drawCommitted(canvas: Canvas, w: WetStroke) {
         if (!isSeenWet(w)) return
         canvas.save()
-        c.renderer.clipOutTiles(canvas, w.slot, w.layer, rect, w.commitRevision)
+        c.renderer.clipOutTiles(canvas, w.slot, w.layer, rect) { it.upTo >= w.commitRevision }
         wetInk.draw(canvas, w)
         canvas.restore()
     }

@@ -220,6 +220,15 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the tile is divided among the tiles of all levels, those that know more of the page first and
   never two on top of each other, until it is rendered again; `dropOtherLevels` therefore keeps
   what was on the screen and what a page still needs (`InkPresenceE2ETest`).
+- **Selected ink is lifted off the tiles and put back tile by tile** (`canvas/LiftedInk.kt`,
+  `SelectionState`). It floats above the page as a picture, one for the highlighters and one for the
+  rest (`RENDER_ONLY_*`, ABI 9), because the tiles of the two layers do not come together. The tiles
+  are drawn without it (`RENDER_SKIP_SELECTED`) only once the picture is there, and after the ink is
+  let go the picture stays until every tile has it again, out of view and at other zoom levels as
+  well. In between it is cut to the tiles that lack the ink. Which these are is known from the state
+  of the page a tile was drawn from (`Tile.view`) against the states in which the ink was selected
+  (`pageBoxesRevision`). Pictures and texts are no ink: selecting them draws no tile. Every frame of
+  selecting, changing, copying and undoing is compared in `SelectionFramesE2ETest`.
 - **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
   samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
   and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink

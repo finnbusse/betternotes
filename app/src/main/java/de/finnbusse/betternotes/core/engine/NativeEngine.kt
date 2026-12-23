@@ -35,7 +35,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 8
+    const val ABI = 9
 
     // Page health (pageHealth)
 
@@ -198,6 +198,12 @@ object NativeEngine {
     /** The tile shows the same as before; its pixels were not touched. */
     const val TILE_SAME = 2
 
+    /** Of the selected strokes ([renderSelectionOver]) only those of [LAYER_INK]. */
+    const val RENDER_ONLY_INK = 4
+
+    /** Of the selected strokes ([renderSelectionOver]) only those of [LAYER_HIGHLIGHT]. */
+    const val RENDER_ONLY_HIGHLIGHT = 8
+
     /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
     const val RENDER_PAPER_SHIFT = 8
 
@@ -287,6 +293,10 @@ object NativeEngine {
      * Stays the same as long as the image and text boxes ([elementsJson]) do: their content and
      * place, whether they are selected, whether the replay dims them. Ink that is written or
      * erased does not change it. The numbers of two opened pages are never the same.
+     *
+     * It is the number of the first state of the page that has them so, and states are numbered
+     * upwards: a tile whose `view` ([updateTile]) is this number or a greater one knows of the
+     * selection as it is now.
      */
     @JvmStatic external fun pageBoxesRevision(page: Long): Long
 
@@ -700,7 +710,10 @@ object NativeEngine {
         view: LongArray,
     ): Int
 
-    /** [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]). */
+    /**
+     * [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]),
+     * both layers in one picture or, with [RENDER_ONLY_INK] or [RENDER_ONLY_HIGHLIGHT], one of them.
+     */
     @JvmStatic external fun renderSelectionOver(
         page: Long,
         originX: Float,
