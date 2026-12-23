@@ -52,7 +52,10 @@ internal interface InkRecognizerBackend {
  * (https://developers.google.com/android/reference/com/google/mlkit/common/MlKit).
  */
 internal object MlKitStarter {
-    private var started = false
+    /** True once something needed ML Kit in this process. */
+    @get:Synchronized
+    var started = false
+        private set
 
     /** Before the first use of anything of ML Kit; later calls do nothing. */
     @Synchronized

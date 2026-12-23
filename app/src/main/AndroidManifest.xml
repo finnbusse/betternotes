@@ -65,10 +65,16 @@
 
         <!--
             ML Kit is started when handwriting is recognised, a model is loaded or the document
-            scanner is opened (see MlKitStarter), not by this provider at every app start. The rest of
-            what ML Kit adds to the manifest stays: its component list is needed to start it at all,
-            and the job and the alarm receiver of its usage metrics belong to its terms of use. They
-            are only scheduled after something of ML Kit was used.
+            scanner is opened (see MlKitStarter), not by this provider at every app start. Google
+            documents this way: https://developers.google.com/android/reference/com/google/mlkit/common/MlKit
+
+            The rest of what ML Kit adds to the manifest stays. MlKitComponentDiscoveryService is the
+            list of its parts, without which it does not start. The job and the alarm receiver of
+            com.google.android.datatransport send its usage metrics (never ink or text). Recognition
+            would go on without them, but https://developers.google.com/ml-kit/terms says that these
+            metrics are sent, offers no switch, and includes https://developers.google.com/terms,
+            whose section 3a forbids interfering with them. They are only scheduled after ML Kit was
+            used: without a model and without the scanner nothing of it ever runs.
         -->
         <provider
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"
