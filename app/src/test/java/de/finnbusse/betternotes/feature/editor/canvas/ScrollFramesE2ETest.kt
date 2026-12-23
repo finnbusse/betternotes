@@ -23,6 +23,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.lang.management.ManagementFactory
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** What a frame of a scroll does besides drawing: nothing about pages and storage, as long as the same pages are in view. */
 @RunWith(AndroidJUnit4::class)
@@ -112,7 +114,8 @@ class ScrollFramesE2ETest {
         waitUntil(message = "the next view is stored") { storedView() != first }
         val ty = c.viewport.ty
         h.close()
-        h = CanvasHarness(app, docId)
+        // at the fourth page: the first one need not be open
+        h = CanvasHarness(app, docId, waitForPage = false)
         waitUntil(message = "opened again") { c.isOpened }
         assertEquals("the place it was left at", ty, c.viewport.ty, 0.5f)
     }
@@ -157,6 +160,27 @@ class ScrollFramesE2ETest {
         c.clearSelection()
         scroll(-1f)
         assertNull("closed after that", far.engine)
+    }
+
+    /** Its opening ends when nobody scrolls any more: the next save looks for pages to close. */
+    @Test
+    fun aPageThatOpensTooLateIsClosedWithTheNextSave() {
+        goTo(0)
+        h.stroke(trace(100f, 100f, 300f, 200f))
+        val gate = CountDownLatch(1)
+        val far = c.slots[20]
+        c.beforeAcquire = { id -> if (id == far.id) gate.await(20, TimeUnit.SECONDS) }
+        c.scrollToPage(20, animate = false)
+        assertTrue(far.loading)
+        c.scrollToPage(0, animate = false)
+        gate.countDown()
+        waitUntil(message = "the page nobody looks at") { far.engine != null }
+        c.beforeAcquire = null
+        val layout = c.viewport.layout
+        runBlocking { assertTrue(app.pageStore.flush(c.slots[0].id)) }
+        waitUntil(message = "closed") { far.engine == null }
+        assertTrue("the save lays out nothing", c.viewport.layout === layout)
+        assertNotNull(c.slots[0].engine)
     }
 
     private companion object {

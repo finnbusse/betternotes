@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.feature.editor.render.GpuUploads
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -215,6 +216,30 @@ class TileCacheTest {
         val drawn = NativeEngine.renderTile(page, layer, TileGrid.originX(key), TileGrid.originY(key), TileGrid.levelScale(LEVEL), TileGrid.TILE_PX, TileGrid.TILE_PX, buffer, InkGround.NONE.flags)
         if (drawn == 0) return null
         return Bitmap.createBitmap(TileGrid.TILE_PX, TileGrid.TILE_PX, Bitmap.Config.ARGB_8888).also { EnginePixels.copy(buffer, it) }
+    }
+
+    /** Quick writing: the next stroke makes the tile stale before it is on the screen, with the first stroke in it. */
+    @Test
+    fun aTileShowsTheStrokesItWasRenderedWithEvenWhenMoreHaveCome() {
+        val gpu = CountDownLatch(1)
+        ink(20f, 20f, 100f, 60f)
+        val first = NativeEngine.pageRevision(page)
+        val rendered = CountDownLatch(1)
+        val tiles = open(GpuUploads(prepare = { rendered.countDown(); gpu.await() }))
+        val key = key(TileGrid.LAYER_INK, 0)
+        fun current(revision: Long) = tiles.isCurrent(SLOT, TileGrid.LAYER_INK, LEVEL, 20f, 20f, 100f, 60f, 0f, 0f, revision, IntArray(4))
+        tiles.beginFrame()
+        tiles.request(key, 0, 0f)
+        waitUntil(message = "the first stroke rendered") { rendered.count == 0L }
+        assertFalse(current(first))
+        ink(20f, 70f, 100f, 90f)
+        val second = NativeEngine.pageRevision(page)
+        tiles.invalidateLayer(SLOT, TileGrid.LAYER_INK, 20f, 70f, 100f, 90f)
+        gpu.countDown()
+        waitUntil(message = "the tile") { tiles.isIdle }
+        assertTrue("there is more to come", tiles.get(key)!!.stale)
+        assertTrue("the first stroke is there", current(first))
+        assertFalse("the second one is not", current(second))
     }
 
     @Test

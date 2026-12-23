@@ -167,18 +167,12 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             for (col in col0..col1) {
                 val key = TileGrid.key(ps.slot, layer, level, col, row)
                 val tile = tiles.get(key)
-                val x0 = vp.screenX(left + col * size).roundToInt().toFloat()
-                val y0 = vp.screenY(top + row * size).roundToInt().toFloat()
-                val x1 = vp.screenX(left + (col + 1) * size).roundToInt().toFloat()
-                val y1 = vp.screenY(top + (row + 1) * size).roundToInt().toFloat()
+                placeTile(left, top, col, row, size)
                 if (tile != null && tile.ready) {
                     tiles.touch(tile)
-                    tile.bitmap?.let { bmp ->
-                        dst.set(x0, y0, x1, y1)
-                        drawTile(canvas, ps, layer, tile, bmp, paint, col * size, row * size, size)
-                    }
+                    tile.bitmap?.let { drawTile(canvas, ps, layer, tile, it, paint, col * size, row * size, size) }
                 } else {
-                    drawFallback(canvas, ps, layer, level, col, row, size, x0, y0, x1, y1, paint, left, top)
+                    drawFallback(canvas, ps, layer, level, col, row, size, paint, left, top)
                 }
                 if (canRender && (tile == null || !tile.ready || (tile.stale && !isHeld(ps, layer, col * size, row * size, size)))) {
                     tiles.request(key, 0, abs((col + 0.5f) * size - cx) + abs((row + 0.5f) * size - cy))
@@ -200,10 +194,30 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** Draws tiles of the nearest other level covering the missing tile (clipped to it). */
+    /** Sets [dst] to where a tile lies on the screen: whole pixels, so that neighbours meet without a seam. */
+    private fun placeTile(left: Float, top: Float, col: Int, row: Int, size: Float) {
+        val vp = c.viewport
+        dst.set(
+            vp.screenX(left + col * size).roundToInt().toFloat(), vp.screenY(top + row * size).roundToInt().toFloat(),
+            vp.screenX(left + (col + 1) * size).roundToInt().toFloat(), vp.screenY(top + (row + 1) * size).roundToInt().toFloat(),
+        )
+    }
+
+    /** Takes the tiles on [area] (page pt) that show the [revision] of the page already out of what is drawn next. */
+    fun clipOutTiles(canvas: Canvas, ps: PageSlot, layer: Int, area: RectF, revision: Long) {
+        val size = TileGrid.tileSizePt(renderLevel)
+        TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
+        for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
+            if (!c.tiles.shows(TileGrid.key(ps.slot, layer, renderLevel, col, row), revision)) continue
+            placeTile(c.pageLeft(ps), c.pageTop(ps), col, row, size)
+            canvas.clipOutRect(dst)
+        }
+    }
+
+    /** Draws tiles of the nearest other level covering the missing tile (clipped to its place, [dst]). */
     private fun drawFallback(
         canvas: Canvas, ps: PageSlot, layer: Int, level: Int, col: Int, row: Int, size: Float,
-        x0: Float, y0: Float, x1: Float, y1: Float, paint: Paint, left: Float, top: Float,
+        paint: Paint, left: Float, top: Float,
     ) {
         val tiles = c.tiles
         val vp = c.viewport
@@ -226,7 +240,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         if (chosen == Int.MIN_VALUE) return
         val fsize = TileGrid.tileSizePt(chosen)
         canvas.save()
-        canvas.clipRect(x0, y0, x1, y1)
+        canvas.clipRect(dst)
         for (rr in fallbackRange[1]..fallbackRange[3]) {
             for (cc in fallbackRange[0]..fallbackRange[2]) {
                 val tile = tiles.get(TileGrid.key(ps.slot, layer, chosen, cc, rr)) ?: continue

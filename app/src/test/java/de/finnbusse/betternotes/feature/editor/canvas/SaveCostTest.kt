@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -123,6 +124,61 @@ class SaveCostTest {
         assertLaidOut("another order") { app.pages.movePage(doc.id, 0, 2) }
         assertEquals(pages[0].id, h.slot(2).id)
         assertEquals(2, h.slot(2).index)
+    }
+
+    @Test
+    fun aSaveWhilePagesAreTurnedLeavesTheWayAlone() {
+        open()
+        val c = h.controller
+        h.stroke(trace(100f, 80f, 400f, 90f))
+        // where the way goes without a save
+        c.scrollToPage(2, animate = false)
+        val target = c.viewport.ty
+        c.scrollToPage(0, animate = false)
+        settle()
+        val start = c.viewport.ty
+        c.scrollToPage(2, animate = true)
+        waitUntil(message = "half way") { c.viewport.ty < (start + target) / 2 }
+        val layout = c.viewport.layout
+        val before = c.viewport.ty
+        val version = row().thumbVersion
+        runBlocking { assertTrue(app.pageStore.flush(row().id)) }
+        var last = before
+        waitUntil(message = "saved") {
+            assertTrue("not back", c.viewport.ty <= last)
+            last = c.viewport.ty
+            row().thumbVersion > version
+        }
+        assertTrue(c.viewport.layout === layout)
+        settle()
+        assertEquals("it arrives where it was going", target, c.viewport.ty, 0.5f)
+        assertEquals(2, c.currentPageIndex.value)
+    }
+
+    /** The rows of a save and of a moved page may come as one. */
+    @Test
+    fun aPageIsMovedWithTheSaveThatComesWithIt() {
+        open()
+        val c = h.controller
+        val pages = c.pages.value
+        for ((what, change) in listOf<Pair<String, suspend () -> Unit>>(
+            "saved, then moved" to { app.pageStore.flush(pages[0].id); app.pages.movePage(doc.id, 0, 2) },
+            "moved, then saved" to { app.pages.movePage(doc.id, 2, 0); app.pageStore.flush(pages[0].id) },
+        )) {
+            val slot = c.slot(pages[0].id)!!
+            val from = slot.index
+            val version = slot.entity.thumbVersion
+            c.scrollToPage(from, animate = false)
+            h.stroke(trace(100f, 80f + 30f * from, 400f, 90f + 30f * from), index = from)
+            runBlocking { change() }
+            waitUntil(message = what) { slot.index == 2 - from && slot.entity.thumbVersion > version }
+            settle()
+            assertEquals(what, runBlocking { app.pages.getPages(doc.id) }, c.pages.value)
+            assertEquals(what, c.pages.value.map { it.id }, c.slots.map { it.id })
+            assertEquals("$what: the pages are where they belong", c.slots.map { it.index }, c.slots.indices.toList())
+            assertFalse("$what: nothing is left to save", app.pageStore.hasUnsavedChanges(doc.id))
+        }
+        assertEquals(2, h.count(index = 0))
     }
 
     @Test

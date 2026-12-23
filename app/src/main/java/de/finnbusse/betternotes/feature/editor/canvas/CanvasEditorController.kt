@@ -187,7 +187,7 @@ class CanvasEditorController internal constructor(
         history.listeners += historyListener
         images.onLoaded = { asset -> grounds.onImageLoaded(asset); invalidate() }
         tiles.onTileReady = {
-            input.checkCommittedWet()
+            input.onTileReady()
             host?.invalidatePages()
         }
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false

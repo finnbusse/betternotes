@@ -251,15 +251,17 @@ class TileCache(
     /** Marks every tile of [slot] stale. */
     fun invalidatePage(slot: Int) = invalidate(slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
 
-    /**
-     * True when every tile of [slot]/[layer] at [level] intersecting the rect is ready, not
-     * stale and rendered from at least [revision].
-     */
+    /** True when what is on screen of the tile [key] was rendered from at least [revision] of its page, stale or not. */
+    fun shows(key: Long, revision: Long): Boolean {
+        val tile = tiles.get(key) ?: return false
+        return tile.ready && tile.revision >= revision
+    }
+
+    /** True when every tile of [slot]/[layer] at [level] intersecting the rect [shows] the [revision]. */
     fun isCurrent(slot: Int, layer: Int, level: Int, l: Float, t: Float, r: Float, b: Float, pageW: Float, pageH: Float, revision: Long, range: IntArray): Boolean {
         TileGrid.range(level, l, t, r, b, pageW, pageH, range)
         for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
-            val tile = tiles.get(TileGrid.key(slot, layer, level, col, row)) ?: return false
-            if (!tile.ready || tile.stale || tile.revision < revision) return false
+            if (!shows(TileGrid.key(slot, layer, level, col, row), revision)) return false
         }
         return true
     }

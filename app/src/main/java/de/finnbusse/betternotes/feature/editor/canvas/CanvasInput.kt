@@ -840,30 +840,47 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (op != Op.NONE) onDrawCancel()
     }
 
-    /** Removes committed wet strokes once the tiles covering them are up to date. */
+    /** A tile shows something new: finished ink that lies on it is not wet any more. */
+    fun onTileReady() {
+        if (committed.isEmpty()) return
+        checkCommittedWet()
+        c.host?.ink?.onInkChanged()
+    }
+
+    /** Removes committed wet strokes once all the tiles covering them have them. */
     fun checkCommittedWet() {
         if (committed.isEmpty()) return
-        val level = c.renderLevel
-        val vp = c.viewport
-        vp.visibleDocRect(visible)
         val it = committed.iterator()
         var changed = false
         while (it.hasNext()) {
             val w = it.next()
             val ps = w.slot
-            if (ps.engine == null) { it.remove(); changed = true; continue }
-            val ox = c.pageLeft(ps)
-            val oy = c.pageTop(ps)
-            val l = max(w.dirty[0], visible[0] - ox)
-            val t = max(w.dirty[1], visible[1] - oy)
-            val r = min(w.dirty[2], visible[2] - ox)
-            val b = min(w.dirty[3], visible[3] - oy)
-            if (r <= l || b <= t || c.tiles.isCurrent(ps.slot, w.layer, level, l, t, r, b, ps.clipW, ps.clipH, w.commitRevision, range)) {
+            if (ps.engine == null || !inView(w) || c.tiles.isCurrent(ps.slot, w.layer, c.renderLevel, rect.left, rect.top, rect.right, rect.bottom, ps.clipW, ps.clipH, w.commitRevision, range)) {
                 it.remove()
                 changed = true
             }
         }
         if (changed) c.host?.ink?.onInkChanged()
+    }
+
+    /** The part of the committed stroke [w] in view (page pt), into [rect]; false when there is none. */
+    private fun inView(w: WetStroke): Boolean {
+        c.viewport.visibleDocRect(visible)
+        rect.set(visible[0], visible[1], visible[2], visible[3])
+        rect.offset(-c.pageLeft(w.slot), -c.pageTop(w.slot))
+        return rect.intersect(w.dirty[0], w.dirty[1], w.dirty[2], w.dirty[3])
+    }
+
+    /**
+     * Draws a finished stroke where the tiles do not have it yet. They arrive one by one, over
+     * several frames when there are many, and ink on top of itself is darker.
+     */
+    private fun drawCommitted(canvas: Canvas, w: WetStroke) {
+        if (!inView(w)) return
+        canvas.save()
+        c.renderer.clipOutTiles(canvas, w.slot, w.layer, rect, w.commitRevision)
+        wetInk.draw(canvas, w)
+        canvas.restore()
     }
 
     // ------------------------------------------------------------------ taps
@@ -1106,7 +1123,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Draws the ink that is not in the tiles yet. */
     fun drawInk(canvas: Canvas) {
         updateWetInk()
-        for (i in committed.indices) wetInk.draw(canvas, committed[i])
+        for (i in committed.indices) drawCommitted(canvas, committed[i])
         for (i in waiting.indices) wetInk.draw(canvas, waiting[i])
         pending?.let { wetInk.draw(canvas, it) }
         wet?.let { wetInk.draw(canvas, it) }

@@ -205,6 +205,63 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         }
     }
 
+    /**
+     * The tiles of a long stroke arrive one after the other, over several frames when the uploads
+     * are spread. In each of them every pixel looks as it did while writing or as it does in the
+     * end: where a tile has the ink, the wet ink is gone, and translucent ink is never drawn twice.
+     */
+    @Test
+    fun inkOnSeveralTilesIsNeverThereTwice() {
+        open()
+        for (ink in Ink.entries) {
+            take(ink)
+            rest()
+            val border = TileGrid.tileSizePt(h.controller.renderLevel)
+            val y = border - 60f + 22f * ink.ordinal
+            val way = (0..120).map { i -> Pt(40f + 4f * i, y + 8f * sin(i * 0.5f), 0.5f, tilt = 0.4f) }
+            write(way)
+            val wet = frames.next()
+            lift(way.last())
+            // tile by tile: a frame after everything that happens on the main thread
+            val looper = shadowOf(Looper.getMainLooper())
+            val between = arrayListOf(frames.next())
+            val end = System.currentTimeMillis() + 60_000
+            while (!h.controller.isRenderIdle || !looper.isIdle || frames.isDue) {
+                assertTrue("the tiles", System.currentTimeMillis() < end)
+                if (looper.isIdle) Thread.sleep(1) else looper.runOneTask()
+                if (frames.isDue) between += frames.next()
+            }
+            val dry = rest()
+            assertTrue("$ink: ${between.size} frames for several tiles", between.size > 3)
+            assertEquals("$ink: pixels that are neither wet nor dry, by frame", between.map { 0 }, between.map { neither(it, wet, dry) })
+            (between + wet + dry).forEach(Bitmap::recycle)
+        }
+    }
+
+    /**
+     * Pixels of [shown] with a colour that lies outside of what [a] and [b] have there, by more
+     * than [EDGE]: how a path is smoothed depends a little on where its layer begins.
+     */
+    private fun neither(shown: Bitmap, a: Bitmap, b: Bitmap): Int {
+        val (ps, pa, pb) = List(3) { IntArray(shown.width) }
+        var n = 0
+        for (y in 0 until shown.height) {
+            shown.getPixels(ps, 0, shown.width, 0, y, shown.width, 1)
+            a.getPixels(pa, 0, shown.width, 0, y, shown.width, 1)
+            b.getPixels(pb, 0, shown.width, 0, y, shown.width, 1)
+            for (x in ps.indices) {
+                if (ps[x] == pa[x] || ps[x] == pb[x]) continue
+                if ((0..16 step 8).any { shift ->
+                        val p = pa[x] ushr shift and 0xFF
+                        val q = pb[x] ushr shift and 0xFF
+                        (ps[x] ushr shift and 0xFF) !in minOf(p, q) - EDGE..maxOf(p, q) + EDGE
+                    }
+                ) n++
+            }
+        }
+        return n
+    }
+
     @Test
     fun inkThatComesNearTheChromeLiesBelowIt() {
         open()
@@ -389,5 +446,10 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         h.controller.host!!.invalidateOverlay()
         assertApart("alone again", true)
         lift(way.last())
+    }
+
+    private companion object {
+        /** Steps of 255 by which a pixel on a smoothed edge may differ; half a pixel of ink is 127. */
+        const val EDGE = 40
     }
 }
