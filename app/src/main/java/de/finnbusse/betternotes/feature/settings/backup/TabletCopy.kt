@@ -903,11 +903,12 @@ class TabletCopy internal constructor(
          * How many minutes after the app left the screen a run should start; null when there is
          * nothing to do. At once when the last complete copy is a day old (or none, or the clock
          * went back), so there is one on every day the tablet is used.
+         * A problem is looked at again even if nothing changed: there may be room by now.
          */
         fun delayMinutes(state: TabletCopyState, now: Long, changed: Boolean, charging: Boolean): Long? {
             val since = state.lastSuccessAt?.let { now - it }
             if (since == null || since !in 0 until DAY_MS) return 0
-            if (!changed) return null
+            if (!changed && state.problem == null) return null
             if (charging) return DELAY_MINUTES
             val pause = if (state.lastBytes > LARGE_RUN) LONG_PAUSE_MINUTES else PAUSE_MINUTES
             return maxOf(DELAY_MINUTES, pause - since / 60_000)

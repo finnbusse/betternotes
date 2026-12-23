@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.settings.backup.CopyOutcome
+import de.finnbusse.betternotes.feature.settings.backup.CopyProblem
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopyState
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopyWorker
@@ -169,6 +170,16 @@ class TabletCopyUpkeepTest : TabletCopyTestBase() {
         run()
         back()
         assertEquals(1, told().size)
+    }
+
+    /** Room ran out after the last copy and is back: the settings must not go on complaining for a day. */
+    @Test
+    fun aProblemIsLookedAtAgainAlthoughNothingChanged() {
+        val now = 10 * TabletCopy.DAY_MS
+        val copied = TabletCopyState(lastSuccessAt = now - 2 * 60 * minute)
+        assertEquals(null, TabletCopy.delayMinutes(copied, now, changed = false, charging = false))
+        val full = copied.copy(problem = CopyProblem.SPACE)
+        assertEquals(TabletCopy.DELAY_MINUTES, TabletCopy.delayMinutes(full, now, changed = false, charging = false))
     }
 
     @Test
