@@ -146,4 +146,14 @@ class ServerBackupScreenshotTest {
         }
         Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Restoring(0.35f, true), {}, {}, { _, _ -> }, {}, {}) }
     }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun serverAccountAndRestorePhoneGerman() = shot("settings_de_server_account_phone") {
+        // The server-type choice and the restore list must fit a phone in German.
+        Page("Server") {
+            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/finn/", user = "finn"), {}, explain = false, passwordStored = false, test = ConnectionTestState.Idle)
+        }
+        Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Ready(remote), {}, {}, { _, _ -> }, {}, {}) }
+    }
 }

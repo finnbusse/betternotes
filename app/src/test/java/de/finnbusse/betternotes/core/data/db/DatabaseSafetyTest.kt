@@ -103,6 +103,54 @@ class DatabaseSafetyTest {
     }
 
     @Test
+    fun aDatabaseWhoseVersionIsOnlyInTheWriteAheadLogIsStillCopied() {
+        // Room writes the library and the process dies before anything is checkpointed.
+        val db = AppDatabase.create(context)
+        runBlocking { db.folderDao().upsert(FolderEntity("f1", null, "Schule", 0, 1L, 1L)) }
+        val wal = File(dbFile.path + "-wal")
+        val walBefore = wal.readBytes()
+        assertTrue("the log holds the changes", walBefore.isNotEmpty())
+        val stored = DatabaseSafety.storedVersion(dbFile)!!
+        assertTrue("the header is either still empty or already current", stored == 0 || stored == AppDatabase.VERSION)
+
+        // A later version starts: the copy is made, with the version SQLite really has.
+        val copy = DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = AppDatabase.VERSION + 1)
+        assertNotNull(copy)
+        assertTrue(copy!!.name.startsWith("v${AppDatabase.VERSION}-"))
+        assertEquals(AppDatabase.VERSION, DatabaseSafety.versionThroughSqlite(context, File(copy, AppDatabase.NAME)))
+        // Finding the version changed nothing Room uses, and Room goes on working.
+        assertArrayEquals(walBefore, wal.readBytes())
+        assertFalse(File(DatabaseSafety.directory(context), "probe.part").exists())
+        assertEquals("Schule", runBlocking { db.folderDao().get("f1") }!!.name)
+        db.close()
+    }
+
+    @Test
+    fun aDatabaseWithOnlyItsLogInTheHeaderIsFoundThroughSqlite() {
+        // Same as above without Room: an explicit write-ahead log, never checkpointed.
+        val source = File(dbFile.parentFile, "source.db")
+        dbFile.parentFile!!.mkdirs()
+        val open = SQLiteDatabase.openOrCreateDatabase(source, null)
+        open.enableWriteAheadLogging()
+        open.rawQuery("PRAGMA wal_autocheckpoint=0", null).use { it.moveToFirst() }
+        open.execSQL("CREATE TABLE notes (title TEXT NOT NULL)")
+        open.execSQL("INSERT INTO notes (title) VALUES ('Analysis II')")
+        open.version = 3
+        File(source.path).copyTo(dbFile, overwrite = true)
+        File(source.path + "-wal").copyTo(File(dbFile.path + "-wal"), overwrite = true)
+        open.close()
+        assertEquals("the header does not know the version yet", 0, DatabaseSafety.storedVersion(dbFile))
+
+        val copy = DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4)
+        assertNotNull(copy)
+        assertTrue(copy!!.name.startsWith("v3-"))
+        assertEquals(listOf("Analysis II"), titlesIn(File(copy, AppDatabase.NAME)))
+        assertTrue("the originals are untouched", File(dbFile.path + "-wal").length() > 0)
+        assertEquals(0, DatabaseSafety.storedVersion(dbFile))
+        assertNull("the current version needs no copy", DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 3))
+    }
+
+    @Test
     fun aDatabaseOfANewerSchemaIsNotOpenedAndStaysUntouched() {
         val newer = AppDatabase.VERSION + 98
         databaseOfVersion(newer)

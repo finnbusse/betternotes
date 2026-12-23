@@ -137,8 +137,9 @@ class AutoBackup(
             object : DefaultLifecycleObserver {
                 override fun onStop(owner: LifecycleOwner) {
                     if (_state.value.enabled) app.scope.launch { runIfDue() }
-                    // The server backup is the second destination; it decides on its own.
-                    if (!heldOff) app.serverBackup.onAppBackground()
+                    // The server backup is the second destination; it decides on its own, off
+                    // the main thread (creating it and reading its settings may wait for a sync).
+                    if (!heldOff) app.scope.launch(io) { app.serverBackup.onAppBackground() }
                 }
             },
         )

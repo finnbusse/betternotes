@@ -70,5 +70,6 @@ fun IntegrityEvent.isAbout(docId: String): Boolean = when (this) {
     is IntegrityEvent.PageFromNewerVersion -> this.docId == docId
     is IntegrityEvent.SaveFailing -> this.docId == docId
     is IntegrityEvent.SaveRecovered -> this.docId == docId
+    is IntegrityEvent.MovedPageKeptBehind -> sourceDocId == docId || targetDocId == docId
     else -> false
 }

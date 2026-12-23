@@ -151,7 +151,7 @@
     <string name="settings_server_problem_server">The server reported an error – it will be tried again</string>
 
     <string name="settings_server_kind_iserv">IServ</string>
-    <string name="settings_server_kind_webdav">Other WebDAV server</string>
+    <string name="settings_server_kind_webdav">WebDAV</string>
     <string name="settings_server_domain">School domain</string>
     <string name="settings_server_domain_hint">e.g. my-school.de</string>
     <string name="settings_server_address">Address</string>
@@ -167,6 +167,10 @@
     <string name="settings_server_password_note">The password is stored encrypted on this device only and is never part of a backup.</string>
 
     <string name="settings_server_restore_loading">Looking at the server…</string>
+    <plurals name="settings_server_notebook_count">
+        <item quantity="one">%1$d\u00A0notebook</item>
+        <item quantity="other">%1$d\u00A0notebooks</item>
+    </plurals>
     <string name="settings_server_restore_summary">Backup from %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Restore everything</string>
     <string name="settings_server_restore_notebooks">Notebooks</string>

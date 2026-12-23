@@ -74,7 +74,7 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     /** Compares database and files once after start-up; `libraryCheck.report` holds the result. */
     val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity) }
     val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore) }
-    val pages: PageRepository by lazy { PageRepository(db, files, pageStore) }
+    val pages: PageRepository by lazy { PageRepository(db, files, pageStore, integrity = integrity) }
     val search: SearchRepository by lazy { SearchRepository(db) }
 
     val pdfSource: PdfPageSource by lazy { PdfRendererPageSource(this) }
