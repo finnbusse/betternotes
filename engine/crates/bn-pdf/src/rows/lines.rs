@@ -19,7 +19,7 @@ const LOWERED: f64 = 0.4;
 const NEXT_TO: f64 = 0.3;
 /// A wider gap parts a line in any case.
 const COLUMN_GAP: f64 = 3.0;
-/// A narrower gap parts it when the lines around have it too, down to this width when the text
+/// A narrower gap parts it when the lines around have it too: down to this width when the text
 /// after it is aligned …
 const GUTTER: f64 = 0.4;
 /// … and down to this one when it is not.
@@ -43,6 +43,9 @@ const ALIGNED_LINES: usize = 3;
 const SPACED_LETTERS: usize = 8;
 /// Words whose slopes differ by more than about 0.7 degrees are never in one line.
 const SAME_SLOPE: f64 = 0.012;
+/// A gap between columns is wider than the usual one between words by at least this factor:
+/// words may be aligned by chance, and are in a font whose letters all have one width.
+const UNUSUAL: f64 = 1.3;
 /// Letters are small print when they are smaller than those of the line by this factor.
 const SMALL: f64 = 0.85;
 /// Sizes that differ by more than this factor are never in one line (initials, watermarks).
@@ -68,6 +71,12 @@ struct Gap {
     l: f64,
     r: f64,
     next: usize,
+}
+
+impl Gap {
+    fn width(&self) -> f64 {
+        self.r - self.l
+    }
 }
 
 /// The rows made of the words of a page, from top to bottom and from left to right.
@@ -153,8 +162,8 @@ impl Line {
         }
         // Letters set one by one with a gap after each.
         let gaps = self.gaps(touching);
-        let Some(usual) = weighted_median(gaps.iter().map(|gap| (gap.r - gap.l, 1.0))) else { return touching };
-        let equal = gaps.iter().filter(|gap| (gap.r - gap.l - usual).abs() <= EQUAL * self.size).count();
+        let Some(usual) = weighted_median(gaps.iter().map(|gap| (gap.width(), 1.0))) else { return touching };
+        let equal = gaps.iter().filter(|gap| (gap.width() - usual).abs() <= EQUAL * self.size).count();
         if 5 * equal >= 4 * gaps.len() { usual + 2.0 * EQUAL * self.size } else { touching }
     }
 
@@ -209,56 +218,95 @@ fn gather(mut lines: Vec<Line>, tolerance: f64, reach: f64) -> Vec<Line> {
 
 /// Parts the lines, which come from top to bottom, where there is room between two columns.
 fn part_columns(lines: Vec<Line>, slope: f64) -> Vec<Line> {
-    let cuts = |(index, line): (usize, &Line)| -> Vec<usize> {
-        let mut gaps = line.gaps(GUTTER * line.size);
-        gaps.retain(|gap| gap.r - gap.l > COLUMN_GAP * line.size || is_gutter(&lines, index, *gap));
-        gaps.into_iter().map(|gap| gap.next).collect()
-    };
-    let cuts: Vec<Vec<usize>> = lines.iter().enumerate().map(cuts).collect();
+    let gaps: Vec<Vec<Gap>> = lines.iter().map(|line| line.gaps(0.0)).collect();
+    let widths = lines.iter().zip(&gaps).flat_map(|(line, gaps)| gaps.iter().map(|gap| (gap.width() / line.size, 1.0)));
+    let usual = weighted_median(widths.filter(|(width, _)| *width < RAGGED_GUTTER)).unwrap_or(0.0);
+    let min = GUTTER.max(UNUSUAL * usual);
+
     let mut parted = Vec::with_capacity(lines.len());
-    for (mut line, cuts) in lines.into_iter().zip(cuts) {
-        for next in cuts.into_iter().rev() {
-            parted.push(Line::new(line.words.split_off(next), slope));
+    for (index, line) in lines.iter().enumerate() {
+        let size = line.size;
+        let is_cut = |gap: &&Gap| {
+            gap.width() > COLUMN_GAP * size || (gap.width() >= min * size && Gutter::is_at(&lines, &gaps, index, **gap, min * size))
+        };
+        let mut from = 0;
+        for next in gaps[index].iter().filter(is_cut).map(|gap| gap.next).chain([line.words.len()]) {
+            parted.push(Line::new(line.words[from..next].to_vec(), slope));
+            from = next;
         }
-        parted.push(Line::new(line.words, slope));
     }
     parted
 }
 
-/// True when the lines around have the gap of the line `index` as well, or are on one side of it.
-fn is_gutter(lines: &[Line], index: usize, gap: Gap) -> bool {
-    let size = lines[index].size;
-    // What the lines have in common of the gap, and the text they have on both sides of it.
-    let Gap { mut l, mut r, .. } = gap;
-    let mut starts: Vec<f64> = Vec::new();
-    let (mut on_left, mut width_left, mut width_right) = (0, 0.0f64, 0.0f64);
-    let mut ask = |line: &Line| {
-        let end = line.words.iter().map(|w| w.r).filter(|end| *end < r).fold(f64::NEG_INFINITY, f64::max);
-        let start = line.words.iter().map(|w| w.l).filter(|start| *start > l && *start > end).fold(f64::INFINITY, f64::min);
-        let is_crossed = line.words.iter().any(|w| w.l < start && w.r > end);
-        if is_crossed || r.min(start) - l.max(end) < GUTTER * size {
+/// The room between two columns: what the gaps of lines below each other have in common.
+struct Gutter {
+    l: f64,
+    r: f64,
+    /// Number of lines with text on the left, and the width of the widest.
+    lefts: usize,
+    width_left: f64,
+    /// The lines with text on the right, the line in question first, and the width of the widest.
+    rights: Vec<Right>,
+    width_right: f64,
+}
+
+/// The text of a line on the right of a gutter.
+struct Right {
+    start: f64,
+    /// The gap in front of it is as wide as the next one in the line. In justified text those
+    /// between words are, and they may be aligned by chance.
+    is_word_gap: bool,
+}
+
+impl Gutter {
+    /// True when a gap of the line `index` is a part of a gutter that is at least `min` wide.
+    fn is_at(lines: &[Line], gaps: &[Vec<Gap>], index: usize, gap: Gap, min: f64) -> bool {
+        let mut gutter = Gutter { l: gap.l, r: gap.r, lefts: 0, width_left: 0.0, rights: Vec::new(), width_right: 0.0 };
+        let mut go_on = |i: usize| gutter.go_through(&lines[i], &gaps[i], min);
+        go_on(index);
+        (0..index).rev().take(GUTTER_REACH).all(&mut go_on);
+        (index + 1..lines.len()).take(GUTTER_REACH).all(&mut go_on);
+
+        let size = lines[index].size;
+        if gutter.lefts.min(gutter.rights.len()) < GUTTER_LINES || gutter.width_left.min(gutter.width_right) < COLUMN * size {
             return false;
         }
-        (l, r) = (l.max(end), r.min(start));
-        if end.is_finite() {
-            on_left += 1;
-            width_left = width_left.max(end - line.l);
+        let r = gutter.r;
+        let is_aligned = |right: &Right| right.start - r <= ALIGNED * size;
+        if gutter.rights.iter().filter(|right| is_aligned(right)).count() >= ALIGNED_LINES {
+            gutter.rights.retain(is_aligned);
+        } else if r - gutter.l < RAGGED_GUTTER * size || gutter.rights[0].is_word_gap {
+            return false;
         }
-        if start.is_finite() {
-            starts.push(start);
-            width_right = width_right.max(line.r - start);
+        let word_gaps = gutter.rights.iter().filter(|right| right.is_word_gap).count();
+        2 * word_gaps <= gutter.rights.len()
+    }
+
+    /// Narrows the gutter to the room that a line leaves; false when it leaves less than `min`.
+    fn go_through(&mut self, line: &Line, gaps: &[Gap], min: f64) -> bool {
+        let before = Gap { l: f64::NEG_INFINITY, r: line.l, next: 0 };
+        let after = Gap { l: line.r, r: f64::INFINITY, next: line.words.len() };
+        let common = |gap: &Gap| gap.r.min(self.r) - gap.l.max(self.l);
+        let Some(gap) = gaps.iter().chain([&before, &after]).max_by(|a, b| common(a).total_cmp(&common(b))) else { return false };
+        if common(gap) < min {
+            return false;
+        }
+        // Lines with all their text further away are those of other columns.
+        let reach = COLUMN_GAP * line.size;
+        let is_near = gap.l >= self.l - reach || gap.r <= self.r + reach;
+        (self.l, self.r) = (self.l.max(gap.l), self.r.min(gap.r));
+        if is_near && gap.l.is_finite() {
+            self.lefts += 1;
+            self.width_left = self.width_left.max(gap.l - line.l);
+        }
+        if is_near && gap.r.is_finite() {
+            let is_like = |other: &Gap| (other.width() - gap.width()).abs() <= EQUAL * line.size;
+            let is_beside = |pair: &[Gap]| pair[0].next == gap.next && is_like(&pair[1]) || pair[1].next == gap.next && is_like(&pair[0]);
+            self.rights.push(Right { start: gap.r, is_word_gap: gaps.windows(2).any(is_beside) });
+            self.width_right = self.width_right.max(line.r - gap.r);
         }
         true
-    };
-    ask(&lines[index]);
-    lines[..index].iter().rev().take(GUTTER_REACH).take_while(|line| ask(line)).count();
-    lines[index + 1..].iter().take(GUTTER_REACH).take_while(|line| ask(line)).count();
-
-    let aligned = starts.iter().filter(|start| **start - r <= ALIGNED * size).count();
-    on_left >= GUTTER_LINES
-        && starts.len() >= GUTTER_LINES
-        && width_left.min(width_right) >= COLUMN * size
-        && (aligned >= ALIGNED_LINES || r - l >= RAGGED_GUTTER * size)
+    }
 }
 
 /// Gives exponents, indices and the like to the line they are at.

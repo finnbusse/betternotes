@@ -74,7 +74,7 @@ impl Words {
 
     /// Ends the open word and keeps it when it is on the page.
     fn close(&mut self) {
-        let Some(word) = self.open.take() else { return };
+        let Some(word) = self.open.take().filter(|_| self.words.len() < MAX_WORDS) else { return };
         let (width, height) = self.page;
         let (x, y) = ((word.l + word.r) * 0.5, word.y - word.up * 0.5);
         if word.r > word.l && (0.0..=width).contains(&x) && (0.0..=height).contains(&y) {

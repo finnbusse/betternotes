@@ -141,6 +141,14 @@ Principles:
   from the start. Only projected samples are stored, an ordinary stroke for every version.
 - **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
+- **Making room**: `spreadPlan` first settles what belongs together (lines with their dots,
+  exponents and highlighter, fractions, drawings with their labels, frames with their text), all
+  measured in heights of the writing, and only then looks for a gap between these blocks. In
+  doubt things stay together: a gap a line too far away can be corrected by hand, a torn formula
+  cannot. `spreadApply` moves strokes by whole steps of the storage grid, so nothing is lost.
+- **Printed lines**: `NativePdf.textRows` shares the walk over the content stream with
+  `extractText` (`Walker` and `Sink` in `bn-pdf/src/text.rs`) and works in display space only, so
+  rotation, crop box and forms need no cases of their own.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
@@ -160,11 +168,11 @@ Functions of single features have their own files, so that they can be changed i
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
 | `strokeMorph`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`), `scratch.rs` |
-| `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` |
+| `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, columns) |
 | `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` |
 | `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` |
 | `plotCheck`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
-| `NativePdf.textRows` | `ext_rows.rs` | `bn-pdf/src/rows.rs` |
+| `NativePdf.textRows` | `ext_rows.rs` | `bn-pdf/src/rows.rs` (`rows/`: fonts, words, lines) |
 
 Layers the app composites per page, bottom to top:
 1. paper colour + ruling (Kotlin, vector) **or** PDF page raster (Kotlin, `PdfRenderer`)
