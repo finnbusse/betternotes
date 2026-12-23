@@ -1,5 +1,7 @@
 //! What the rows need to know about a font: widths, height, and which codes are blank.
 
+use std::collections::BTreeSet;
+
 use lopdf::{Dictionary, Document, Object};
 
 use super::widths::standard_widths;
@@ -25,7 +27,7 @@ pub(super) struct Font {
     /// Height of the letters above and below the baseline in em.
     pub up: f64,
     pub down: f64,
-    /// The codes of its blanks.
+    /// The codes of its blanks in ascending order.
     blanks: Vec<u32>,
 }
 
@@ -55,7 +57,7 @@ impl Font {
     }
 
     pub fn is_blank(&self, code: u32) -> bool {
-        self.blanks.contains(&code)
+        self.blanks.binary_search(&code).is_ok()
     }
 }
 
@@ -86,29 +88,31 @@ fn letter_heights(doc: &Document, descriptor: &Dictionary) -> (f64, f64) {
     (up, given(b"Descent", 0.15..=0.3).unwrap_or(DOWN))
 }
 
-/// The codes of a font that are blanks. `usual` is one of them unless the font says otherwise.
+/// The codes of a font that are blanks, in ascending order. `usual` is one of them unless the
+/// font says otherwise.
 fn blanks(doc: &Document, font: &Dictionary, usual: u32, two_byte: bool) -> Vec<u32> {
     if let Some(Object::Stream(stream)) = doc::get(doc, font, b"ToUnicode") {
         let map = stream.decompressed_content_with_limit(MAX_BYTES).unwrap_or_else(|_| stream.content.clone());
         return blanks_of_map(&map, usual);
     }
-    let mut blanks = vec![usual];
-    if two_byte {
-        return blanks;
-    }
-    let Ok(encoding) = font.get_font_encoding_with_limit(doc, MAX_BYTES) else { return blanks };
+    let mut blanks = BTreeSet::from([usual]);
+    let encoding = if two_byte { None } else { font.get_font_encoding_with_limit(doc, MAX_BYTES).ok() };
+    let Some(encoding) = encoding else { return vec![usual] };
     for code in 0..=255u8 {
         let text = Document::decode_text(&encoding, &[code]).unwrap_or_default();
         if let Some(character) = text.chars().next() {
             set_characters(&mut blanks, code as u32, code as u32, character as u32);
         }
     }
-    blanks
+    blanks.into_iter().collect()
 }
 
 /// The codes `first..=last` stand for the characters from `character` on.
-fn set_characters(blanks: &mut Vec<u32>, first: u32, last: u32, character: u32) {
-    blanks.retain(|code| !(first..=last).contains(code));
+fn set_characters(blanks: &mut BTreeSet<u32>, first: u32, last: u32, character: u32) {
+    // Every code found so far is looked at only when it changes: a map can have a million entries.
+    while let Some(known) = blanks.range(first..).next().copied().filter(|code| *code <= last) {
+        blanks.remove(&known);
+    }
     let blank_characters = BLANKS.iter().filter_map(|blank| blank.checked_sub(character));
     blanks.extend(blank_characters.filter_map(|offset| first.checked_add(offset)).filter(|code| *code <= last));
 }
@@ -116,7 +120,7 @@ fn set_characters(blanks: &mut Vec<u32>, first: u32, last: u32, character: u32) 
 /// Finds the blanks in the `bfchar` and `bfrange` sections of a `/ToUnicode` map:
 /// `<code> <character>` and `<first> <last> <character>` or `<first> <last> [<character> …]`.
 fn blanks_of_map(map: &[u8], usual: u32) -> Vec<u32> {
-    let mut blanks = vec![usual];
+    let mut blanks = BTreeSet::from([usual]);
     // Codes before the character in the current section, and those of the current entry.
     let mut needed = 0;
     let mut codes: Vec<u32> = Vec::new();
@@ -160,7 +164,7 @@ fn blanks_of_map(map: &[u8], usual: u32) -> Vec<u32> {
             _ => {}
         }
     }
-    blanks
+    blanks.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -178,6 +182,20 @@ mod tests {
         // The usual blank is a letter in this font.
         assert_eq!(blanks_of_map(b"1 beginbfrange <00> <1f> <0041> endbfrange", 3), Vec::<u32>::new());
         assert_eq!(blanks_of_map(b"beginbfrange <00> <ffffffff> <0000> endbfrange", 3).len(), BLANKS.len());
+    }
+
+    /// Every code its own entry, all of them blanks: a small file once took minutes.
+    #[test]
+    fn maps_full_of_blanks_are_read_in_time() {
+        let mut map = String::from("beginbfrange ");
+        let count = 300_000u32;
+        for code in 0..count {
+            map += &format!("<{code:x}><{code:x}><20>");
+        }
+        let start = std::time::Instant::now();
+        let blanks = blanks_of_map(map.as_bytes(), 3);
+        assert_eq!(blanks.len(), count as usize);
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     }
 
     #[test]
