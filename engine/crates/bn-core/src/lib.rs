@@ -47,6 +47,8 @@ mod pencil_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
+mod session_tests;
+#[cfg(test)]
 mod storage_tests;
 #[cfg(test)]
 pub(crate) mod testutil;

@@ -1,0 +1,384 @@
+//! Tests of guided strokes: whatever happens to the guide while the pen is down, the stroke
+//! that is committed is the one that was shown last.
+
+use std::sync::Arc;
+
+use crate::geom::{closest_on_segment, vec2, Rect, Vec2};
+use crate::model::{quantum, Brush, Element, ElementList, Sample, ShapeKind, WIDTH_RANGE};
+use crate::page::Page;
+use crate::render_tests::{fixture, parse_wire};
+use crate::session::{EdgeGuide, StrokeSession, STROKE_STRAIGHTEN};
+use crate::storage;
+use crate::stroke::{build_contours, Contours};
+use crate::testutil::{draw, handwriting, line_samples, temp_dir, Rng};
+
+const FREEHAND: [Brush; 5] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Pencil];
+/// How far the storage lattice may move a point off its edge.
+const LATTICE: f32 = 1.0 / quantum::POS;
+
+fn guide(a: Vec2, b: Vec2) -> EdgeGuide {
+    EdgeGuide { a, b, width: None }
+}
+
+fn flatten(samples: &[Sample]) -> Vec<f32> {
+    samples.iter().flat_map(|s| [s.x, s.y, s.pressure, s.tilt, s.dt_ms]).collect()
+}
+
+/// A session together with the wet ink the app would show for it.
+struct Pen {
+    page: Arc<Page>,
+    session: StrokeSession,
+    frozen: Contours,
+    tail: Contours,
+    /// True when the latest delta was a reset.
+    reset: bool,
+}
+
+impl Pen {
+    fn down(name: &str, brush: Brush, width: f32, flags: u32) -> Pen {
+        let page = Page::open(&temp_dir(name).join("p.bnp")).expect("open");
+        let session = StrokeSession::new(page.clone(), brush, 0xFF20_3040, width, 1.0, flags, 1_000).expect("begin");
+        Pen { page, session, frozen: Contours::new(), tail: Contours::new(), reset: false }
+    }
+
+    fn add(&mut self, samples: &[Sample], predicted: &[Sample]) {
+        let wire = self.session.add(&flatten(samples), samples.len(), &flatten(predicted), predicted.len()).expect("add");
+        let (reset, frozen, tail) = parse_wire(&wire);
+        self.reset = reset;
+        if reset {
+            self.frozen = Contours::new();
+        }
+        self.frozen.extend_from(&frozen, 0);
+        self.tail = tail;
+    }
+
+    /// Fetches the wet ink without new input.
+    fn refresh(&mut self) {
+        self.add(&[], &[]);
+    }
+
+    fn guide(&mut self, guide: Option<EdgeGuide>) {
+        self.session.set_guide(guide).expect("guide");
+    }
+
+    fn wet(&self) -> Contours {
+        let mut wet = self.frozen.clone();
+        wet.extend_from(&self.tail, 0);
+        wet
+    }
+
+    /// Lifts the pen, checks that wet, committed and reloaded ink are the same, and returns the
+    /// stroke.
+    fn up(mut self, what: &str) -> Arc<Element> {
+        self.refresh();
+        let (id, dirty) = self.session.end();
+        assert!(id != 0 && !dirty.is_empty(), "{what}: nothing was added");
+        let element = self.page.view().elements[0].clone();
+        let stroke = element.as_stroke().expect("stroke");
+        assert_eq!(stroke.outline().contours, self.wet(), "{what}: committed ink differs from wet ink");
+        assert_eq!(build_contours(stroke.data()), self.wet(), "{what}: ink built from the stored samples differs from wet ink");
+        assert!(self.page.save().expect("save"));
+        let reloaded = storage::load(self.page.path()).expect("load");
+        assert_eq!(reloaded.elements[0].as_stroke().expect("stroke").data(), stroke.data(), "{what}: the page file changed the stroke");
+        element
+    }
+}
+
+fn samples_of(element: &Element) -> &[Sample] {
+    &element.as_stroke().expect("stroke").samples
+}
+
+fn distance_to(guide: &EdgeGuide, p: Vec2) -> f32 {
+    closest_on_segment(p, guide.a, guide.b).0.sqrt()
+}
+
+#[test]
+fn guided_ink_runs_on_the_edge_and_ends_at_its_corners() {
+    let mut rng = Rng(5);
+    // 16 cm at 37 degrees, the pen wandering up to 6 pt beside it and past both ends.
+    let edge = guide(vec2(60.0, 80.0), vec2(60.0, 80.0) + vec2(453.6, 0.0).rotated(37f32.to_radians()));
+    let along = edge.b - edge.a;
+    let input: Vec<Sample> = (0..10_000)
+        .filter_map(|i| {
+            let t = i as f32 / 9_999.0 * 1.2 - 0.1;
+            let p = edge.a + along * t + along.normalized().perp() * rng.range(-6.0, 6.0);
+            Sample::quantized(p.x, p.y, rng.range(0.2, 0.9), 0.3, i as f32 * 0.5)
+        })
+        .collect();
+    for brush in FREEHAND {
+        let width = if brush == Brush::Highlighter { 12.0 } else { 1.4 };
+        let mut pen = Pen::down("guide-edge", brush, width, 0);
+        pen.guide(Some(edge));
+        for batch in input.chunks(7) {
+            pen.add(batch, &[]);
+            assert_eq!(pen.reset, batch[0] == input[0], "only the first delta is a reset");
+        }
+        let element = pen.up(&format!("{brush:?}"));
+        let samples = samples_of(&element);
+        for sample in samples {
+            assert!(distance_to(&edge, sample.pos()) <= LATTICE, "{brush:?}: {:?} is off the edge", sample.pos());
+        }
+        let (first, last) = (samples[0].pos(), samples[samples.len() - 1].pos());
+        assert!(first.distance(edge.a) <= LATTICE && last.distance(edge.b) <= LATTICE, "{brush:?}: {first:?} … {last:?}");
+        // Pressure stays: the ink is not flattened to one value.
+        assert!(samples.iter().any(|s| s.pressure < 0.3) && samples.iter().any(|s| s.pressure > 0.8));
+        // The ink itself stays within the reach of the brush on both sides of the edge.
+        let outline = element.as_stroke().expect("stroke").outline().clone();
+        let reach = 0.5 * width * brush.max_radius_factor() + 0.1;
+        for vertex in outline.contours.iter().flat_map(|c| c.chunks_exact(2)) {
+            assert!(distance_to(&edge, vec2(vertex[0], vertex[1])) <= reach, "{brush:?}: ink at {vertex:?}");
+        }
+    }
+}
+
+#[test]
+fn predicted_samples_follow_the_guide_and_are_never_stored() {
+    let edge = guide(vec2(20.0, 50.0), vec2(120.0, 50.0));
+    let input = line_samples(vec2(20.0, 53.0), vec2(80.0, 47.0), 1.0);
+    let ahead = line_samples(vec2(82.0, 30.0), vec2(200.0, 10.0), 20.0);
+    let mut pen = Pen::down("guide-predicted", Brush::Ballpoint, 2.0, 0);
+    pen.guide(Some(edge));
+    pen.add(&input, &ahead);
+    let bounds = |c: &Contours| (0..c.len()).fold(Rect::EMPTY, |acc, i| acc.union(&c.contour_bounds(i)));
+    let shown = bounds(&pen.wet());
+    assert!((shown.r - 121.0).abs() < 0.1, "the prediction ends at the corner: {shown:?}");
+    assert!(shown.t > 48.8 && shown.b < 51.2, "and stays on the edge: {shown:?}");
+    pen.refresh();
+    assert!((bounds(&pen.wet()).r - 81.0).abs() < 0.1, "without prediction the ink ends at the pen");
+    let element = pen.up("predicted");
+    assert!(samples_of(&element).iter().all(|s| s.x <= 80.0));
+}
+
+/// A guide somewhere on the part of the page the test strokes are drawn on.
+fn random_guide(rng: &mut Rng) -> EdgeGuide {
+    let mut point = || vec2(rng.range(0.0, 260.0), rng.range(0.0, 120.0));
+    let (a, b) = (point(), point());
+    EdgeGuide { a, b, width: (rng.unit() < 0.4).then(|| rng.range(0.5, 14.0)) }
+}
+
+#[test]
+fn wet_ink_is_committed_ink_in_every_order_of_setting_changing_and_clearing() {
+    let mut rng = Rng(2024);
+    let mut released = 0;
+    for round in 0..400 {
+        let brush = FREEHAND[round % FREEHAND.len()];
+        let width = rng.range(0.6, 9.0);
+        let input = handwriting(vec2(30.0, 60.0), 14.0, 1, &mut rng).remove(0);
+        let mut pen = Pen::down("guide-orders", brush, width, 0);
+        let (mut current, mut changed, mut touched) = (None, false, false);
+        let mut fed = 0;
+        while fed < input.len() {
+            let next = match (rng.unit() * 10.0) as u32 {
+                0 | 1 => Some(random_guide(&mut rng)),
+                2 => None,
+                _ => current,
+            };
+            changed |= next != current;
+            touched |= next.is_some();
+            current = next;
+            pen.guide(current);
+            if rng.unit() < 0.2 {
+                continue; // the guide may change several times before the app asks for ink
+            }
+            let batch = ((rng.unit() * 9.0) as usize).min(input.len() - fed);
+            let ahead = fed + batch;
+            pen.add(&input[fed..ahead], &input[ahead..(ahead + 3).min(input.len())]);
+            assert_eq!(pen.reset, changed, "round {round}: a changed guide, and nothing else, resets the wet ink");
+            changed = false;
+            fed = ahead;
+        }
+        let what = format!("round {round}, {brush:?}, {current:?}");
+        let element = pen.up(&what);
+        let stroke = element.as_stroke().expect("stroke");
+        if let Some(edge) = current {
+            assert!(stroke.samples.iter().all(|s| distance_to(&edge, s.pos()) <= LATTICE), "{what}: ink off the edge");
+            assert_eq!(stroke.width, edge.width.unwrap_or(width), "{what}");
+        } else if touched {
+            // Released: exactly the stroke the hand would have drawn without any guide.
+            let mut free = Pen::down("guide-free", brush, width, 0);
+            free.add(&input, &[]);
+            assert_eq!(free.up(&what).as_stroke().expect("stroke").data(), stroke.data(), "{what}");
+            released += 1;
+        }
+    }
+    assert!(released > 20, "only {released} strokes were released");
+}
+
+#[test]
+fn the_result_depends_on_the_last_guide_only() {
+    let mut rng = Rng(77);
+    let input = draw(&[vec2(20.0, 40.0), vec2(90.0, 52.0), vec2(200.0, 45.0)], 260.0, &mut rng);
+    let last = EdgeGuide { width: Some(3.0), ..guide(vec2(10.0, 44.0), vec2(180.0, 50.0)) };
+    let commit = |guides: &[(usize, Option<EdgeGuide>)]| {
+        let mut pen = Pen::down("guide-last", Brush::Fountain, 1.2, 0);
+        for (i, sample) in input.iter().enumerate() {
+            for (_, guide) in guides.iter().filter(|(at, _)| *at == i) {
+                pen.guide(*guide);
+            }
+            pen.add(&[*sample], &[]);
+        }
+        let element = pen.up("last guide");
+        element.as_stroke().expect("stroke").data().clone()
+    };
+    let expected = commit(&[(0, Some(last))]);
+    let other = random_guide(&mut rng);
+    assert_eq!(commit(&[(0, Some(other)), (9, None), (20, Some(last))]), expected);
+    assert_eq!(commit(&[(0, Some(last)), (5, Some(other)), (6, Some(last))]), expected);
+    assert_eq!(commit(&[(0, None), (0, Some(other)), (30, Some(last)), (31, Some(last))]), expected);
+}
+
+#[test]
+fn a_released_stroke_and_an_untouched_one_are_stored_byte_for_byte_alike() {
+    let mut rng = Rng(4);
+    for brush in FREEHAND {
+        for input in handwriting(vec2(20.0, 60.0), 11.0, 8, &mut rng) {
+            let commit = |guided: bool| {
+                let mut pen = Pen::down("guide-bytes", brush, 1.7, 0);
+                for (i, batch) in input.chunks(3).enumerate() {
+                    if guided && i == 1 {
+                        pen.guide(Some(EdgeGuide { width: Some(20.0), ..guide(vec2(0.0, 0.0), vec2(300.0, 90.0)) }));
+                    }
+                    if guided && i == 3 {
+                        pen.guide(None);
+                    }
+                    pen.add(batch, &[]);
+                }
+                pen.guide(None);
+                let elements: ElementList = std::iter::once(pen.up("released")).collect();
+                storage::encode(&elements, 2)
+            };
+            assert_eq!(commit(true), commit(false), "{brush:?}");
+        }
+    }
+}
+
+#[test]
+fn straightening_and_shapes_respect_the_guide() {
+    // A highlighter edge at 3 degrees: straightening would turn it to exactly horizontal.
+    let edge = guide(vec2(20.0, 60.0), vec2(20.0, 60.0) + vec2(200.0, 0.0).rotated(3f32.to_radians()));
+    let input = line_samples(vec2(18.0, 58.0), vec2(230.0, 66.0), 2.0);
+    let mut pen = Pen::down("guide-straighten", Brush::Highlighter, 12.0, STROKE_STRAIGHTEN);
+    pen.guide(Some(edge));
+    pen.add(&input, &[]);
+    let element = pen.up("highlighter");
+    let samples = samples_of(&element);
+    assert!(samples.len() > 2 && samples[samples.len() - 1].pos().distance(edge.b) <= LATTICE);
+
+    // Shape mode keeps its shape; the guided pen spans it.
+    let mut pen = Pen::down("guide-shape", Brush::Shape, 2.0, 0);
+    pen.session.set_shape(ShapeKind::Line as i32).expect("shape");
+    pen.guide(Some(EdgeGuide { width: Some(5.0), ..edge }));
+    pen.add(&input, &[]);
+    assert!(pen.reset);
+    let element = pen.up("shape");
+    let stroke = element.as_stroke().expect("stroke");
+    let shape = stroke.shape.as_ref().expect("shape");
+    assert_eq!((shape.kind, stroke.width), (ShapeKind::Line, 5.0));
+    assert!(shape.points.iter().all(|p| distance_to(&edge, *p) <= LATTICE));
+
+    // Hold-to-shape on a guided stroke finds the edge itself.
+    let mut pen = Pen::down("guide-snap", Brush::Ballpoint, 2.0, 0);
+    pen.guide(Some(edge));
+    pen.add(&input, &[]);
+    assert_eq!(pen.session.snap_shape(0x7E), ShapeKind::Line as i32);
+    pen.guide(None);
+    pen.add(&input[input.len() - 1..], &[]);
+    pen.up("snapped");
+}
+
+#[test]
+fn odd_guides_neither_panic_nor_lose_the_stroke() {
+    let input = line_samples(vec2(10.0, 10.0), vec2(90.0, 30.0), 1.0);
+    let p = vec2(40.0, 40.0);
+    let mut pen = Pen::down("guide-odd", Brush::Fountain, 2.0, 0);
+    pen.add(&input[..20], &[]);
+    let before = pen.wet();
+    for bad in [
+        guide(vec2(f32::NAN, 0.0), p),
+        guide(p, vec2(0.0, f32::INFINITY)),
+        EdgeGuide { width: Some(f32::NAN), ..guide(p, vec2(0.0, 0.0)) },
+        EdgeGuide { width: Some(f32::INFINITY), ..guide(p, vec2(0.0, 0.0)) },
+        EdgeGuide { width: Some(-1.0), ..guide(p, vec2(0.0, 0.0)) },
+        EdgeGuide::from_array([0.0, 0.0, 1.0, 1.0, f32::NAN]),
+    ] {
+        assert!(pen.session.set_guide(Some(bad)).is_err(), "{bad:?}");
+    }
+    pen.refresh();
+    assert!(!pen.reset && pen.wet() == before, "a refused guide leaves the stroke alone");
+    assert_eq!(EdgeGuide::from_array([1.0, 2.0, 3.0, 4.0, 0.0]).width, None);
+    assert_eq!(EdgeGuide::from_array([1.0, 2.0, 3.0, 4.0, -7.0]).width, None);
+    assert_eq!(EdgeGuide::from_array([1.0, 2.0, 3.0, 4.0, 7.0]), EdgeGuide { width: Some(7.0), ..guide(vec2(1.0, 2.0), vec2(3.0, 4.0)) });
+
+    // Huge edges and widths, samples that are not numbers, an edge without length.
+    let far = f32::MAX;
+    pen.guide(Some(EdgeGuide { width: Some(far), ..guide(vec2(-far, -far), vec2(far, far)) }));
+    pen.add(&input[20..40], &input[40..42]);
+    let odd = [f32::NAN, 1.0, 0.5, 0.0, 0.0, 1.0, f32::INFINITY, 0.5, 0.0, 0.0, 5e30, -5e30, f32::NAN, f32::NAN, f32::NAN];
+    let wire = pen.session.add(&odd, 3, &odd, 3).expect("add");
+    assert!(wire.iter().all(|v| v.is_finite()));
+    pen.guide(Some(guide(p, p)));
+    pen.add(&input[40..], &[]);
+    let dot = pen.wet();
+    assert_eq!(dot.len(), 1);
+    assert!(dot.contour_bounds(0).center().distance(p) < 0.05);
+    let element = pen.up("dot");
+    assert!(samples_of(&element).iter().all(|s| s.pos() == p));
+
+    let mut wide = Pen::down("guide-wide", Brush::Felt, 2.0, 0);
+    wide.guide(Some(EdgeGuide { width: Some(far), ..guide(p, vec2(90.0, 40.0)) }));
+    wide.add(&input[..1], &[]);
+    assert_eq!(wide.up("one point").as_stroke().expect("stroke").width, WIDTH_RANGE.1);
+
+    // A guide without a single sample adds nothing.
+    let mut empty = Pen::down("guide-empty", Brush::Felt, 2.0, 0);
+    empty.guide(Some(guide(p, vec2(0.0, 0.0))));
+    empty.refresh();
+    assert_eq!(empty.session.end(), (0, Rect::EMPTY));
+}
+
+#[test]
+fn guides_work_through_handles() {
+    let f = fixture("guide-handles");
+    let stroke = f.engine.stroke_begin(f.handle, Brush::Ballpoint as i32, 0xFF00_0000, 2.0, 1.0, 0, 0).expect("begin");
+    let edge = guide(vec2(10.0, 20.0), vec2(110.0, 20.0));
+    f.engine.stroke_set_guide(stroke, Some(edge)).expect("set");
+    assert!(f.engine.stroke_set_guide(stroke, Some(guide(vec2(f32::NAN, 0.0), edge.b))).is_err());
+    let input = line_samples(vec2(10.0, 24.0), vec2(90.0, 17.0), 1.0);
+    f.engine.stroke_add(stroke, &flatten(&input), input.len(), &[], 0).expect("add");
+    let (id, dirty) = f.engine.stroke_end(stroke).expect("end");
+    assert!(id != 0 && dirty.t > 15.0 && dirty.b < 25.0);
+    assert!(f.engine.stroke_set_guide(stroke, None).is_err(), "the handle is gone");
+    // One undo step, like any other stroke.
+    assert!(f.page.undo().is_some() && !f.page.can_undo());
+}
+
+#[test]
+#[ignore = "benchmark: cargo test -p bn-core --release -- --ignored --nocapture bench"]
+fn bench_guided_stroke() {
+    let input = line_samples(vec2(20.0, 80.0), vec2(520.0, 90.0), 0.35);
+    let edge = guide(vec2(0.0, 80.0), vec2(500.0, 88.0));
+    let flat = flatten(&input);
+    let page = Page::open(&temp_dir("guide-bench").join("p.bnp")).expect("open");
+    let mut calls = 0u32;
+    for (name, guide) in [("free", None), ("guided", Some(edge))] {
+        let start = std::time::Instant::now();
+        calls = 0;
+        for _ in 0..200 {
+            let mut session = StrokeSession::new(page.clone(), Brush::Fountain, 0xFF00_0000, 1.8, 1.0, 0, 0).expect("begin");
+            session.set_guide(guide).expect("guide");
+            for batch in flat.chunks(20) {
+                std::hint::black_box(session.add(batch, batch.len() / 5, &batch[..5], 1).expect("add"));
+                calls += 1;
+            }
+        }
+        println!("strokeAdd {name}: {:.2} us per call of 4 samples", start.elapsed().as_secs_f64() * 1e6 / f64::from(calls));
+    }
+    let mut session = StrokeSession::new(page, Brush::Fountain, 0xFF00_0000, 1.8, 1.0, 0, 0).expect("begin");
+    session.add(&flat, input.len(), &[], 0).expect("add");
+    let start = std::time::Instant::now();
+    for i in 0..200 {
+        session.set_guide((i % 2 == 0).then_some(edge)).expect("guide");
+    }
+    println!("strokeSetGuide on {} samples: {:.1} us", input.len(), start.elapsed().as_secs_f64() * 1e6 / 200.0);
+    assert!(calls > 0);
+}

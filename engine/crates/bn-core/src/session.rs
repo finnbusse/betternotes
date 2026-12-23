@@ -3,11 +3,16 @@
 //! A session is either *freehand* (the stroke builder produces frozen and tail contours as
 //! samples arrive) or in *shape mode* (the whole stroke is one geometric shape that follows
 //! the pen; it is reported as tail geometry because all of it may still change).
+//!
+//! An [`EdgeGuide`] ties the pen to a straight edge: every sample is moved onto the edge before
+//! it reaches the stroke builder, so guided ink is ordinary ink in every other respect. A guide
+//! may be set, changed and cleared in mid-stroke; the session keeps the input as the pen
+//! delivered it from the first guide on and rebuilds the stroke from it.
 
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
-use crate::geom::{Rect, Vec2};
+use crate::geom::{vec2, Rect, Vec2};
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, WIDTH_RANGE};
 use crate::page::Page;
 use crate::shapes::{self, ShapeDraft};
@@ -28,6 +33,50 @@ fn parse_samples(data: &[f32], n: usize, what: &str) -> Result<Vec<Sample>> {
     Ok(data[..floats].chunks_exact(5).filter_map(|s| Sample::quantized(s[0], s[1], s[2], s[3], s[4])).collect())
 }
 
+/// A straight edge the pen is tied to: the ink runs on the segment `a`-`b` and ends at its ends
+/// at the latest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeGuide {
+    /// One end of the centreline of the ink.
+    pub a: Vec2,
+    /// The other end. When both are the same point the stroke is a dot there.
+    pub b: Vec2,
+    /// Nominal width of the guided stroke in pt; `None` keeps the width it was started with.
+    pub width: Option<f32>,
+}
+
+impl EdgeGuide {
+    /// Decodes `[ax, ay, bx, by, width]` (`NativeEngine.strokeSetGuide`); a width of 0 or less
+    /// keeps the width of the stroke.
+    pub fn from_array([ax, ay, bx, by, width]: [f32; 5]) -> EdgeGuide {
+        EdgeGuide { a: vec2(ax, ay), b: vec2(bx, by), width: if width <= 0.0 { None } else { Some(width) } }
+    }
+
+    fn check(&self) -> Result<()> {
+        if !(self.a.is_finite() && self.b.is_finite()) {
+            return Err(EngineError::arg("non-finite guide"));
+        }
+        if let Some(width) = self.width.filter(|w| !(w.is_finite() && *w > 0.0)) {
+            return Err(EngineError::arg(format!("guide width {width} is not positive")));
+        }
+        Ok(())
+    }
+
+    /// The sample moved to the nearest point of the segment, back on the storage lattice.
+    /// Pressure, tilt and time stay.
+    #[inline]
+    fn project(&self, sample: &Sample) -> Sample {
+        // In f64 no finite guide overflows, and the only error left is that of the lattice.
+        let (ax, ay) = (f64::from(self.a.x), f64::from(self.a.y));
+        let (dx, dy) = (f64::from(self.b.x) - ax, f64::from(self.b.y) - ay);
+        let len_sq = dx * dx + dy * dy;
+        let along = (f64::from(sample.x) - ax) * dx + (f64::from(sample.y) - ay) * dy;
+        let t = if len_sq > 0.0 { (along / len_sq).clamp(0.0, 1.0) } else { 0.0 };
+        let (x, y) = ((ax + dx * t) as f32, (ay + dy * t) as f32);
+        Sample::quantized(x, y, sample.pressure, sample.tilt, sample.dt_ms).unwrap_or(*sample)
+    }
+}
+
 enum Mode {
     Freehand,
     /// A recognised shape that follows the pen.
@@ -42,7 +91,12 @@ pub struct StrokeSession {
     argb: u32,
     flags: u32,
     created_ms: i64,
+    /// Style the stroke was started with; a guide may override the width.
+    style: StrokeStyle,
     builder: StrokeBuilder,
+    guide: Option<EdgeGuide>,
+    /// The input before it was moved onto a guide, kept once a guide has been set.
+    raw: Option<Vec<Sample>>,
     /// Number of frozen contours already returned by [`StrokeSession::add`].
     reported: usize,
     mode: Mode,
@@ -76,7 +130,10 @@ impl StrokeSession {
             argb,
             flags,
             created_ms,
+            style,
             builder: StrokeBuilder::new(style),
+            guide: None,
+            raw: None,
             reported: 0,
             mode: Mode::Freehand,
             reset_pending: false,
@@ -131,8 +188,16 @@ impl StrokeSession {
     /// Feeds `n` samples (and `m` predicted ones) and returns the wet geometry delta
     /// `[reset, frozenCount, tailCount, contour…]` documented at `NativeEngine.strokeAdd`.
     pub fn add(&mut self, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
-        let samples = parse_samples(points, n, "points")?;
-        let predicted = parse_samples(predicted, m, "predicted")?;
+        let mut samples = parse_samples(points, n, "points")?;
+        let mut predicted = parse_samples(predicted, m, "predicted")?;
+        if let Some(raw) = &mut self.raw {
+            raw.extend_from_slice(&samples);
+        }
+        if let Some(guide) = &self.guide {
+            for sample in samples.iter_mut().chain(&mut predicted) {
+                *sample = guide.project(sample);
+            }
+        }
         for sample in samples {
             self.builder.add(sample);
             if let Mode::Snapped(draft) = &mut self.mode {
@@ -158,6 +223,33 @@ impl StrokeSession {
             }
         }
         Ok(out)
+    }
+
+    /// Ties the stroke to a straight edge, or with `None` gives it back the shape the hand drew
+    /// (`NativeEngine.strokeSetGuide`). It acts on the whole stroke: the samples so far are
+    /// moved as well, and the next [`StrokeSession::add`] reports the new geometry as a reset.
+    /// Setting the guide that is already set changes nothing. A stroke in shape mode stays the
+    /// shape it is and follows the guided pen.
+    pub fn set_guide(&mut self, guide: Option<EdgeGuide>) -> Result<()> {
+        if let Some(guide) = &guide {
+            guide.check()?;
+        }
+        if guide == self.guide {
+            return Ok(());
+        }
+        // The samples the builder has dropped so far left no trace in the geometry, so what it
+        // kept is as good as the input itself.
+        let raw = self.raw.get_or_insert_with(|| self.builder.samples());
+        let width = guide.and_then(|g| g.width).map_or(self.style.width, |w| w.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1));
+        let mut builder = StrokeBuilder::new(StrokeStyle { width, ..self.style });
+        for sample in raw.iter() {
+            builder.add(guide.map_or(*sample, |g| g.project(sample)));
+        }
+        self.guide = guide;
+        self.builder = builder;
+        self.reported = 0;
+        self.reset_pending = true;
+        Ok(())
     }
 
     /// Tries to recognise the stroke drawn so far as one of the shapes in `allowed_mask`
@@ -200,7 +292,8 @@ impl StrokeSession {
             }
             return self.page.add_stroke(|id| Stroke::new(self.shape_data(id, shape)));
         }
-        if self.flags & STROKE_STRAIGHTEN != 0 {
+        // A guided stroke is straight already and must stay exactly on its edge.
+        if self.flags & STROKE_STRAIGHTEN != 0 && self.guide.is_none() {
             let points: Vec<Vec2> = samples.iter().map(Sample::pos).collect();
             if let Some((a, b)) = shapes::straighten(&points, self.builder.style().width) {
                 let duration = samples.last().map_or(0.0, |s| s.dt_ms);

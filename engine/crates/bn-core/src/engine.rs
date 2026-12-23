@@ -17,7 +17,7 @@ use crate::geom::{Rect, Vec2};
 use crate::model::Brush;
 use crate::page::{lock, Page};
 use crate::select::Clipboard;
-use crate::session::StrokeSession;
+use crate::session::{EdgeGuide, StrokeSession};
 
 struct PageEntry {
     page: Arc<Page>,
@@ -219,6 +219,11 @@ impl Engine {
     /// Forces the stroke to be the shape `shape` spanned from its first to its latest sample.
     pub fn stroke_set_shape(&self, stroke: u64, shape: i32) -> Result<()> {
         self.strokes.with(stroke, |session| session.set_shape(shape))?
+    }
+
+    /// Ties the stroke to a straight edge or, with `None`, releases it (`NativeEngine.strokeSetGuide`).
+    pub fn stroke_set_guide(&self, stroke: u64, guide: Option<EdgeGuide>) -> Result<()> {
+        self.strokes.with(stroke, |session| session.set_guide(guide))?
     }
 
     // -----------------------------------------------------------------------------------------
