@@ -25,6 +25,7 @@ import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -59,7 +60,8 @@ internal class InkOverrideE2ETest : BackdropCanvas() {
     }
 
     private fun setting(adapt: Boolean) = act {
-        runBlocking { app.settings.update { it.copy(adaptInk = adapt) } }
+        // not blocking: a change of the tools still on its way to the same store needs the main thread
+        app.scope.launch { app.settings.update { it.copy(adaptInk = adapt) } }
         waitUntil(message = "setting") { app.settings.settings.value.adaptInk == adapt }
     }
 

@@ -19,7 +19,7 @@ import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.testContainer
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -140,7 +140,8 @@ class BackdropPicturesTest {
     }
 
     private fun setting(adapt: Boolean) {
-        runBlocking { app.settings.update { it.copy(adaptInk = adapt) } }
+        // not blocking: a change of the tools still on its way to the same store needs the main thread
+        app.scope.launch { app.settings.update { it.copy(adaptInk = adapt) } }
         waitUntil(message = "setting") { app.settings.settings.value.adaptInk == adapt }
     }
 

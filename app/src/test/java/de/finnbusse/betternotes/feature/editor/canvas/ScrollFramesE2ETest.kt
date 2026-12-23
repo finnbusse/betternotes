@@ -94,6 +94,7 @@ class ScrollFramesE2ETest {
     @Test
     fun theViewIsStoredOnceItIsLeftAlone() {
         goTo(3)
+        waitUntil(message = "the page jumped to is stored") { storedView().orEmpty().contains("\"p\":3") }
         val before = storedView()
         repeat(20) {
             scroll(-2f)
