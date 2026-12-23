@@ -4,6 +4,7 @@ use std::f32::consts::PI;
 
 use super::*;
 use crate::erase::{EraseMode, EraseSession};
+use crate::geom::{dvec2, vec2};
 use crate::model::kind;
 use crate::render::{fill_contours, render_tile, Viewport};
 use crate::render_tests::{viewport, write_png};
@@ -459,7 +460,7 @@ fn a_graph_added_later_lies_on_the_first_one() {
     let (old, new) = (&first[first.len() - 1].samples, &all[all.len() - 1].samples);
     for p in new {
         let distance = old.windows(2).map(|w| {
-            let at = |s: &Sample| polyline::point(f64::from(s.x), f64::from(s.y));
+            let at = |s: &Sample| dvec2(f64::from(s.x), f64::from(s.y));
             at(p).distance_to_segment(at(&w[0]), at(&w[1]))
         });
         assert!(distance.fold(f64::INFINITY, f64::min) < 0.05, "{p:?}");
@@ -705,7 +706,7 @@ fn plots_to_look_at() {
 
     // The alphabet, small as on the page and large.
     let page = open("plot-look-digits");
-    let mut pen = Pen { origin: polyline::point(0.0, 0.0), strokes: Vec::new() };
+    let mut pen = Pen { origin: dvec2(0.0, 0.0), strokes: Vec::new() };
     let ink = |width: f32| Ink { argb: 0xFF1F_1F1F, width };
     for (text, x, y, height, width) in [
         ("0123456789", 14.0, 30.0, 7.1, 0.9),
@@ -714,7 +715,7 @@ fn plots_to_look_at() {
         ("-,.πxy", 14.0, 124.0, 28.0, 3.0),
         ("36198", 150.0, 124.0, 28.0, 3.0),
     ] {
-        for line in digits::write(text, polyline::point(x, y), height) {
+        for line in digits::write(text, dvec2(x, y), height) {
             pen.line(ink(width), &line);
         }
     }

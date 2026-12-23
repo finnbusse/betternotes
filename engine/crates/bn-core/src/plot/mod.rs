@@ -57,7 +57,7 @@ mod token;
 use std::sync::Arc;
 
 use crate::error::Result;
-use crate::geom::{vec2, Affine, Rect, Vec2};
+use crate::geom::{Affine, DVec2, Rect, Vec2};
 use crate::model::{Brush, Element, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_POLYLINE};
 use crate::page::{Page, PageView};
 use crate::render::{export_outlines, Layer};
@@ -67,7 +67,7 @@ pub use expr::{Evaluator, Term};
 pub use parse::{Fault, TermError};
 pub use read::{read_axes, Axes};
 
-use polyline::{dashes, Point};
+use polyline::dashes;
 use sample::{trace, Window};
 use spec::{Frame, Ink, Spec};
 
@@ -81,13 +81,13 @@ const MAX_DASHES: f64 = 2_000.0;
 
 /// Turns lines relative to an origin into strokes.
 struct Pen {
-    origin: Point,
+    origin: DVec2,
     strokes: Vec<StrokeData>,
 }
 
 impl Pen {
-    fn on_page(&self, p: &Point) -> Vec2 {
-        vec2((self.origin.x + p.x) as f32, (self.origin.y + p.y) as f32)
+    fn on_page(&self, p: &DVec2) -> Vec2 {
+        (self.origin + *p).rounded()
     }
 
     fn stroke(&mut self, ink: Ink, flags: u8, samples: Vec<Sample>, shape: Option<ShapeMeta>) {
@@ -104,12 +104,12 @@ impl Pen {
         });
     }
 
-    fn shape(&mut self, ink: Ink, kind: ShapeKind, points: &[Point]) {
+    fn shape(&mut self, ink: Ink, kind: ShapeKind, points: &[DVec2]) {
         let shape = ShapeMeta { kind, points: points.iter().map(|p| self.on_page(p)).collect() };
         self.stroke(ink, 0, shape_samples(&shape), Some(shape));
     }
 
-    fn line(&mut self, ink: Ink, points: &[Point]) {
+    fn line(&mut self, ink: Ink, points: &[DVec2]) {
         let mut samples: Vec<Sample> = points.iter().filter_map(|p| Sample::at(self.on_page(p))).collect();
         samples.dedup();
         let mut start = 0;

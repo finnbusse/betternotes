@@ -6,7 +6,7 @@ use jni::sys::{jboolean, jfloatArray, jint, jlong, JNI_FALSE};
 use jni::JNIEnv;
 
 use bn_core::geom::{vec2, Rect};
-use bn_core::setsquare::PaperGrid;
+use bn_core::snapping::PaperGrid;
 
 use crate::util::*;
 

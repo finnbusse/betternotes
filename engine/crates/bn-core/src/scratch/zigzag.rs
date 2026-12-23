@@ -5,7 +5,7 @@
 //! their length apart, in very narrow writing a seventh; in a scratch it is usually less than a
 //! tenth.
 
-use crate::geom::{dist_sq_point_segment, vec2, Rect, Vec2};
+use crate::geom::{dist_sq_point_segment, path_length, resample, vec2, Rect, Vec2};
 
 /// Points closer than this (mm on the glass) to the one before are left out: sensor noise
 /// would otherwise count as way that was made.
@@ -117,7 +117,7 @@ impl Zigzag {
         let lengths: f32 = turns.windows(2).map(|ends| run(ends).length()).sum();
         let spacing = (gaps / (runs.len() - 1) as f32) / (lengths / runs.len() as f32);
         Some(Zigzag {
-            length: length(path_of_runs),
+            length: path_length(path_of_runs),
             turns: turns.iter().map(|i| Turn::new(&path, *i)).collect(),
             runs,
             axis,
@@ -154,7 +154,7 @@ impl Zigzag {
 impl Run {
     fn new(path: &[Vec2], axis: Vec2, min_end: f32) -> Run {
         let mut points = [Vec2::ZERO; PIECES + 1];
-        spread(path, &mut points);
+        resample(path, &mut points);
         if (points[PIECES] - points[0]).dot(axis) < 0.0 {
             points.reverse();
         }
@@ -196,33 +196,6 @@ fn point_in_quad(p: Vec2, [a, b, c, d]: [Vec2; 4]) -> bool {
         sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0)
     };
     in_triangle(a, b, c) || in_triangle(a, c, d)
-}
-
-/// Length of a polyline.
-pub fn length(points: &[Vec2]) -> f32 {
-    points.windows(2).map(|w| w[0].distance(w[1])).sum()
-}
-
-/// Fills `out` with points at equal distances along the polyline, both of its ends included.
-/// `points` must not be empty.
-pub fn spread(points: &[Vec2], out: &mut [Vec2]) {
-    let pieces = out.len().saturating_sub(1).max(1) as f32;
-    let step = length(points) / pieces;
-    let (mut segment, mut passed) = (0, 0.0);
-    for (i, slot) in out.iter_mut().enumerate() {
-        let target = step * i as f32;
-        *slot = loop {
-            let Some(&[a, b]) = points.get(segment..segment + 2).and_then(|w| w.first_chunk()) else {
-                break points[points.len() - 1];
-            };
-            let length = a.distance(b);
-            if passed + length >= target && length > 0.0 {
-                break a.lerp(b, (target - passed) / length);
-            }
-            passed += length;
-            segment += 1;
-        };
-    }
 }
 
 /// The direction most of the way was made in, no matter whether forwards or backwards, and the

@@ -20,11 +20,11 @@ mod corpus;
 #[cfg(test)]
 mod tests;
 
-use crate::geom::{dist_sq_point_segment, Rect, Vec2};
+use crate::geom::{dist_sq_point_segment, path_length, resample, Rect, Vec2};
 use crate::hit::hits_stroke;
 use crate::model::{kind, Brush, ElementList, Sample, Stroke};
 use crate::page::{Page, DIRTY_MARGIN};
-use zigzag::{length, spread, Turn, Zigzag};
+use zigzag::{Turn, Zigzag};
 
 /// Longest duration of a scratch, ms.
 const MAX_DURATION: f32 = 2_500.0;
@@ -280,12 +280,12 @@ struct Trace(Vec<Vec2>);
 impl Trace {
     fn new(stroke: &Stroke, step: f32) -> Trace {
         let path: Vec<Vec2> = stroke.samples.iter().map(Sample::pos).collect();
-        let length = length(&path);
+        let length = path_length(&path);
         if !(length > 0.0 && length.is_finite()) {
             return Trace(path.first().copied().into_iter().collect());
         }
         let mut points = vec![Vec2::ZERO; ((length / step).ceil() as usize).saturating_add(1).clamp(2, MAX_PROBES)];
-        spread(&path, &mut points);
+        resample(&path, &mut points);
         Trace(points)
     }
 

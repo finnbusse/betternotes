@@ -3,60 +3,32 @@
 //! Graphs are computed relative to the origin of their axes in double precision and rounded to
 //! the storage lattice once, when they become samples of a stroke.
 
-/// A point in pt, y pointing down.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Point {
-    pub x: f64,
-    pub y: f64,
-}
-
-/// Shorthand constructor.
-pub(super) const fn point(x: f64, y: f64) -> Point {
-    Point { x, y }
-}
-
-impl Point {
-    pub fn distance(self, other: Point) -> f64 {
-        (self.x - other.x).hypot(self.y - other.y)
-    }
-
-    fn lerp(self, other: Point, t: f64) -> Point {
-        point(self.x + (other.x - self.x) * t, self.y + (other.y - self.y) * t)
-    }
-
-    /// Distance to the segment `a`-`b`.
-    pub fn distance_to_segment(self, a: Point, b: Point) -> f64 {
-        let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let length_sq = dx * dx + dy * dy;
-        let t = if length_sq > 0.0 { (((self.x - a.x) * dx + (self.y - a.y) * dy) / length_sq).clamp(0.0, 1.0) } else { 0.0 };
-        self.distance(a.lerp(b, t))
-    }
-}
+use crate::geom::{dvec2, DVec2};
 
 /// Length of the line through `points`.
-pub(super) fn length(points: &[Point]) -> f64 {
+pub(super) fn length(points: &[DVec2]) -> f64 {
     points.windows(2).map(|w| w[0].distance(w[1])).sum()
 }
 
 /// The part of the segment `a`-`b` between the heights `top` and `bottom`.
-fn clip_segment(a: Point, b: Point, top: f64, bottom: f64) -> Option<(Point, Point)> {
+fn clip_segment(a: DVec2, b: DVec2, top: f64, bottom: f64) -> Option<(DVec2, DVec2)> {
     if a.y.max(b.y) < top || a.y.min(b.y) > bottom {
         return None;
     }
-    let cut = |p: Point| {
+    let cut = |p: DVec2| {
         let y = p.y.clamp(top, bottom);
         if y == p.y {
             p
         } else {
-            point(a.x + (b.x - a.x) * ((y - a.y) / (b.y - a.y)), y)
+            dvec2(a.x + (b.x - a.x) * ((y - a.y) / (b.y - a.y)), y)
         }
     };
     Some((cut(a), cut(b)))
 }
 
 /// The pieces of the line that lie between the heights `top` and `bottom`, added to `pieces`.
-pub(super) fn clip(points: &[Point], top: f64, bottom: f64, pieces: &mut Vec<Vec<Point>>) {
-    let mut piece: Vec<Point> = Vec::new();
+pub(super) fn clip(points: &[DVec2], top: f64, bottom: f64, pieces: &mut Vec<Vec<DVec2>>) {
+    let mut piece: Vec<DVec2> = Vec::new();
     for w in points.windows(2) {
         let Some((from, to)) = clip_segment(w[0], w[1], top, bottom) else {
             continue;
@@ -78,31 +50,27 @@ pub(super) fn clip(points: &[Point], top: f64, bottom: f64, pieces: &mut Vec<Vec
 /// between `low` and `high`, counterclockwise.
 #[derive(Clone, Copy)]
 struct Cone {
-    low: Point,
-    high: Point,
-}
-
-fn cross(a: Point, b: Point) -> f64 {
-    a.x * b.y - a.y * b.x
+    low: DVec2,
+    high: DVec2,
 }
 
 impl Cone {
     /// Directions that pass the point `v` (seen from the anchor, farther than `tolerance`).
-    fn around(v: Point, tolerance: f64) -> Cone {
-        let sin = tolerance / v.x.hypot(v.y);
+    fn around(v: DVec2, tolerance: f64) -> Cone {
+        let sin = tolerance / v.length();
         let cos = (1.0 - sin * sin).sqrt();
-        Cone { low: point(v.x * cos + v.y * sin, v.y * cos - v.x * sin), high: point(v.x * cos - v.y * sin, v.y * cos + v.x * sin) }
+        Cone { low: v * cos - v.perp() * sin, high: v * cos + v.perp() * sin }
     }
 
-    fn contains(&self, v: Point) -> bool {
-        cross(self.low, v) >= 0.0 && cross(v, self.high) >= 0.0
+    fn contains(&self, v: DVec2) -> bool {
+        self.low.cross(v) >= 0.0 && v.cross(self.high) >= 0.0
     }
 
     /// The common part of two cones that share a direction.
     fn narrowed(self, other: Cone) -> Cone {
         Cone {
-            low: if cross(self.low, other.low) > 0.0 { other.low } else { self.low },
-            high: if cross(self.high, other.high) < 0.0 { other.high } else { self.high },
+            low: if self.low.cross(other.low) > 0.0 { other.low } else { self.low },
+            high: if self.high.cross(other.high) < 0.0 { other.high } else { self.high },
         }
     }
 }
@@ -110,7 +78,7 @@ impl Cone {
 /// Leaves out points while the line stays within `tolerance` of every one of them. First and
 /// last point stay. One pass: from an anchor the line reaches as far as a single segment can
 /// pass everything in between, and the end of that segment is the next anchor.
-pub(super) fn simplify(points: &[Point], tolerance: f64) -> Vec<Point> {
+pub(super) fn simplify(points: &[DVec2], tolerance: f64) -> Vec<DVec2> {
     let Some(&first) = points.first() else {
         return Vec::new();
     };
@@ -119,16 +87,16 @@ pub(super) fn simplify(points: &[Point], tolerance: f64) -> Vec<Point> {
     let mut cone: Option<Cone> = None;
     let mut farthest = 0.0;
     for &p in &points[1..] {
-        let mut v = point(p.x - anchor.x, p.y - anchor.y);
-        let mut distance = v.x.hypot(v.y);
+        let mut v = p - anchor;
+        let mut distance = v.length();
         // A line that turns back must not cut off the point it turned at.
         if cone.is_some_and(|cone| !cone.contains(v)) || distance + tolerance < farthest {
             line.push(last);
             anchor = last;
             cone = None;
             farthest = 0.0;
-            v = point(p.x - anchor.x, p.y - anchor.y);
-            distance = v.x.hypot(v.y);
+            v = p - anchor;
+            distance = v.length();
         }
         if distance > tolerance {
             let around = Cone::around(v, tolerance);
@@ -146,9 +114,9 @@ pub(super) fn simplify(points: &[Point], tolerance: f64) -> Vec<Point> {
 /// Thins out a line that is denser than ink can show: of all points in a column of the given
 /// width only the first, the highest, the lowest and the last remain. No point of the old line
 /// is farther than `column` from the new one.
-pub(super) fn thin_columns(points: &[Point], column: f64) -> Vec<Point> {
+pub(super) fn thin_columns(points: &[DVec2], column: f64) -> Vec<DVec2> {
     let mut thinned = Vec::new();
-    let of = |p: &Point| (p.x / column).floor();
+    let of = |p: &DVec2| (p.x / column).floor();
     for group in points.chunk_by(|a, b| of(a) == of(b)) {
         let extreme = |sign: f64| (0..group.len()).max_by(|a, b| (sign * group[*a].y).total_cmp(&(sign * group[*b].y))).unwrap_or(0);
         let mut kept = [0, extreme(1.0), extreme(-1.0), group.len() - 1];
@@ -160,7 +128,7 @@ pub(super) fn thin_columns(points: &[Point], column: f64) -> Vec<Point> {
 
 /// Cuts the line into dashes. Dash and gap are stretched so that the line starts and ends with
 /// a full dash; a line without room for two dashes stays whole.
-pub(super) fn dashes(points: &[Point], dash: f64, gap: f64) -> Vec<Vec<Point>> {
+pub(super) fn dashes(points: &[DVec2], dash: f64, gap: f64) -> Vec<Vec<DVec2>> {
     let total = length(points);
     let periods = ((total - dash) / (dash + gap)).round();
     if periods.is_nan() || periods < 1.0 {
@@ -204,24 +172,24 @@ mod tests {
     use super::*;
     use crate::testutil::Rng;
 
-    fn distance(p: Point, line: &[Point]) -> f64 {
+    fn distance(p: DVec2, line: &[DVec2]) -> f64 {
         line.windows(2).map(|w| p.distance_to_segment(w[0], w[1])).fold(f64::INFINITY, f64::min)
     }
 
     #[test]
     fn clipping_cuts_at_both_heights() {
-        let zigzag = [point(0.0, 0.0), point(10.0, 20.0), point(20.0, 0.0), point(30.0, 5.0), point(40.0, -10.0), point(50.0, -10.0)];
+        let zigzag = [dvec2(0.0, 0.0), dvec2(10.0, 20.0), dvec2(20.0, 0.0), dvec2(30.0, 5.0), dvec2(40.0, -10.0), dvec2(50.0, -10.0)];
         let mut pieces = Vec::new();
         clip(&zigzag, 0.0, 10.0, &mut pieces);
         assert_eq!(pieces.len(), 2);
-        assert_eq!(pieces[0], [point(0.0, 0.0), point(5.0, 10.0)]);
-        assert_eq!(pieces[1][0], point(15.0, 10.0));
+        assert_eq!(pieces[0], [dvec2(0.0, 0.0), dvec2(5.0, 10.0)]);
+        assert_eq!(pieces[1][0], dvec2(15.0, 10.0));
         assert_eq!(pieces[1][3].y, 0.0);
         assert!((pieces[1][3].x - (30.0 + 10.0 / 3.0)).abs() < 1e-12);
         // Along the border and from far outside to far outside.
         pieces.clear();
-        clip(&[point(0.0, 10.0), point(9.0, 10.0), point(12.0, 40.0), point(12.0, -30.0)], 0.0, 10.0, &mut pieces);
-        assert_eq!(pieces, [vec![point(0.0, 10.0), point(9.0, 10.0), point(9.0, 10.0)], vec![point(12.0, 10.0), point(12.0, 0.0)]]);
+        clip(&[dvec2(0.0, 10.0), dvec2(9.0, 10.0), dvec2(12.0, 40.0), dvec2(12.0, -30.0)], 0.0, 10.0, &mut pieces);
+        assert_eq!(pieces, [vec![dvec2(0.0, 10.0), dvec2(9.0, 10.0), dvec2(9.0, 10.0)], vec![dvec2(12.0, 10.0), dvec2(12.0, 0.0)]]);
         pieces.clear();
         clip(&zigzag, 40.0, 50.0, &mut pieces);
         clip(&zigzag[..1], 0.0, 50.0, &mut pieces);
@@ -234,13 +202,13 @@ mod tests {
         let mut rng = Rng(77);
         for case in 0..200 {
             // Walks with steps between tiny and large that sometimes turn back on themselves.
-            let mut p = point(0.0, 0.0);
+            let mut p = dvec2(0.0, 0.0);
             let mut heading = 0.0f64;
-            let walk: Vec<Point> = (0..300)
+            let walk: Vec<DVec2> = (0..300)
                 .map(|_| {
                     heading += f64::from(rng.range(-0.3, 0.3)) + if rng.unit() < 0.05 { std::f64::consts::PI } else { 0.0 };
                     let step = 10f64.powf(f64::from(rng.range(-3.0, 0.5)));
-                    p = point(p.x + step * heading.cos(), p.y + step * heading.sin());
+                    p = dvec2(p.x + step * heading.cos(), p.y + step * heading.sin());
                     p
                 })
                 .collect();
@@ -251,9 +219,9 @@ mod tests {
                 assert!(distance(*q, &line) <= 0.1 + 1e-9, "case {case}: {q:?} is {} away", distance(*q, &line));
             }
         }
-        let straight: Vec<Point> = (0..=100).map(|i| point(f64::from(i), 2.0 * f64::from(i))).collect();
+        let straight: Vec<DVec2> = (0..=100).map(|i| dvec2(f64::from(i), 2.0 * f64::from(i))).collect();
         assert_eq!(simplify(&straight, 0.01), [straight[0], straight[100]]);
-        let back = [point(0.0, 0.0), point(10.0, 0.0), point(3.0, 0.0)];
+        let back = [dvec2(0.0, 0.0), dvec2(10.0, 0.0), dvec2(3.0, 0.0)];
         assert_eq!(simplify(&back, 0.01), back);
         assert!(simplify(&[], 1.0).is_empty());
         assert_eq!(simplify(&back[..1], 1.0), back[..1]);
@@ -261,7 +229,7 @@ mod tests {
 
     #[test]
     fn columns_keep_the_extremes() {
-        let dense: Vec<Point> = (0..=10_000).map(|i| point(f64::from(i) * 0.001, 50.0 * (f64::from(i) * 0.7).sin())).collect();
+        let dense: Vec<DVec2> = (0..=10_000).map(|i| dvec2(f64::from(i) * 0.001, 50.0 * (f64::from(i) * 0.7).sin())).collect();
         let thinned = thin_columns(&dense, 0.1);
         assert!(thinned.len() <= 4 * 101 && thinned.len() > 300, "{}", thinned.len());
         assert_eq!((thinned.first(), thinned.last()), (dense.first(), dense.last()));
@@ -273,7 +241,7 @@ mod tests {
 
     #[test]
     fn dashes_begin_and_end_the_line() {
-        let corner = [point(0.0, 0.0), point(50.0, 0.0), point(50.0, 30.0)];
+        let corner = [dvec2(0.0, 0.0), dvec2(50.0, 0.0), dvec2(50.0, 30.0)];
         let pieces = dashes(&corner, 5.0, 3.0);
         assert_eq!(pieces.len(), 10);
         assert_eq!((pieces[0][0], pieces[9].last()), (corner[0], Some(&corner[2])));

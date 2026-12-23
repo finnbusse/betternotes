@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
-use crate::geom::{point_in_polygon, Affine, Rect, Vec2};
+use crate::geom::{path_length, point_in_polygon, resample, Affine, Rect, Vec2};
 use crate::hit;
 use crate::model::{BoxElement, Element, ElementList, Sample, Stroke, StrokeData, WIDTH_RANGE};
 use crate::page::{Page, PageState, DIRTY_MARGIN};
@@ -43,28 +43,14 @@ impl Clipboard {
     }
 }
 
-/// `PROBES` points spread evenly along the centreline of a stroke.
+/// `PROBES` points spread evenly along the centreline of a stroke, a single one for a dot.
 fn probe_points(stroke: &Stroke) -> Vec<Vec2> {
-    let samples = &stroke.samples;
-    if samples.len() < 2 {
-        return samples.iter().map(Sample::pos).collect();
+    let path: Vec<Vec2> = stroke.samples.iter().map(Sample::pos).collect();
+    if path_length(&path) <= 0.0 {
+        return path.first().copied().into_iter().collect();
     }
-    let lengths: Vec<f32> = samples.windows(2).map(|w| w[0].pos().distance(w[1].pos())).collect();
-    let total: f32 = lengths.iter().sum();
-    if total <= 0.0 {
-        return vec![samples[0].pos()];
-    }
-    let mut points = Vec::with_capacity(PROBES);
-    let (mut segment, mut passed) = (0, 0.0);
-    for i in 0..PROBES {
-        let target = total * i as f32 / (PROBES - 1) as f32;
-        while segment + 1 < lengths.len() && passed + lengths[segment] < target {
-            passed += lengths[segment];
-            segment += 1;
-        }
-        let t = if lengths[segment] > 0.0 { ((target - passed) / lengths[segment]).clamp(0.0, 1.0) } else { 0.0 };
-        points.push(samples[segment].pos().lerp(samples[segment + 1].pos(), t));
-    }
+    let mut points = vec![Vec2::ZERO; PROBES];
+    resample(&path, &mut points);
     points
 }
 

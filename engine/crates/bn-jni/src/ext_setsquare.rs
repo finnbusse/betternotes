@@ -4,7 +4,8 @@ use jni::objects::JFloatArray;
 use jni::sys::{jboolean, jfloat, jint, jlong, JNI_FALSE};
 
 use bn_core::geom::vec2;
-use bn_core::setsquare::{self, PaperGrid, Pose};
+use bn_core::setsquare::{self, Pose};
+use bn_core::snapping::PaperGrid;
 
 use crate::util::*;
 

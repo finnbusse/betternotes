@@ -11,8 +11,7 @@ use std::collections::HashMap;
 
 use super::axes::{Layout, Scale, TICK};
 use super::digits;
-use super::polyline::{point, Point};
-use crate::geom::{vec2, Rect, Vec2};
+use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_POLYLINE};
 use crate::page::PageView;
 
@@ -127,7 +126,7 @@ fn ticks(axis: &Span, origin: f64, lines: &[Span]) -> Option<Ticks> {
 
 /// The strokes of the alphabet by their number of points.
 struct Alphabet {
-    glyphs: Vec<(&'static digits::Glyph, Vec<Vec<Point>>)>,
+    glyphs: Vec<(&'static digits::Glyph, Vec<Vec<DVec2>>)>,
     /// Glyphs whose first stroke has this many points.
     by_first: HashMap<usize, Vec<usize>>,
 }
@@ -143,15 +142,15 @@ impl Alphabet {
     }
 
     /// The glyph the `lines` begin with, and where its baseline starts.
-    fn find(&self, lines: &[Vec<Point>], height: f64) -> Option<(&'static digits::Glyph, usize, Point)> {
+    fn find(&self, lines: &[Vec<DVec2>], height: f64) -> Option<(&'static digits::Glyph, usize, DVec2)> {
         let candidates = self.by_first.get(&lines.first()?.len())?;
         candidates.iter().map(|i| &self.glyphs[*i]).find_map(|(glyph, strokes)| {
             let (p, first) = (lines[0][0], strokes[0][0]);
-            let start = point(p.x - first.x * height, p.y + first.y * height);
-            let fits = |line: &Vec<Point>, stroke: &Vec<Point>| {
+            let start = dvec2(p.x - first.x * height, p.y + first.y * height);
+            let fits = |line: &Vec<DVec2>, stroke: &Vec<DVec2>| {
                 line.len() == stroke.len()
                     && line.iter().zip(stroke).all(|(p, q)| {
-                        p.distance(point(start.x + q.x * height, start.y - q.y * height)) <= DIGIT_SLACK * height
+                        p.distance(dvec2(start.x + q.x * height, start.y - q.y * height)) <= DIGIT_SLACK * height
                     })
             };
             let all = lines.len() >= strokes.len() && lines.iter().zip(strokes).all(|(line, stroke)| fits(line, stroke));
@@ -163,15 +162,15 @@ impl Alphabet {
 /// A number written on the page and the start of its baseline.
 struct Number {
     text: String,
-    at: Point,
+    at: DVec2,
 }
 
 /// Reads the numbers among `lines`, which keep the order in which they were written.
-fn numbers(lines: &[Vec<Point>], height: f64) -> Vec<Number> {
+fn numbers(lines: &[Vec<DVec2>], height: f64) -> Vec<Number> {
     let alphabet = Alphabet::new();
     let mut numbers: Vec<Number> = Vec::new();
     // Where the next character of the last number would start.
-    let mut next: Option<Point> = None;
+    let mut next: Option<DVec2> = None;
     let mut i = 0;
     while i < lines.len() {
         let Some((glyph, strokes, at)) = alphabet.find(&lines[i..], height) else {
@@ -183,7 +182,7 @@ fn numbers(lines: &[Vec<Point>], height: f64) -> Vec<Number> {
             Some(number) if next.is_some_and(|next| next.distance(at) <= 2.0 * DIGIT_SLACK * height) => number.text.push(glyph.symbol),
             _ => numbers.push(Number { text: glyph.symbol.to_string(), at }),
         }
-        next = Some(point(at.x + digits::advance(glyph) * height, at.y));
+        next = Some(dvec2(at.x + digits::advance(glyph) * height, at.y));
         i += strokes;
     }
     numbers
@@ -242,12 +241,12 @@ pub fn read_axes(view: &PageView) -> Option<Axes> {
 
     // The writing as it was before the system was stretched, relative to the origin. A tick of
     // one axis lies in the direction of the other.
-    let stretch = point(ticks_y.stretch, ticks_x.stretch);
-    let layout = Layout::new(point(ticks_x.distance / stretch.x, ticks_y.distance / stretch.y));
+    let stretch = dvec2(ticks_y.stretch, ticks_x.stretch);
+    let layout = Layout::new(dvec2(ticks_x.distance / stretch.x, ticks_y.distance / stretch.y));
     let writing = strokes.iter().filter(|s| s.shape.is_none() && s.flags == STROKE_POLYLINE);
-    let lines: Vec<Vec<Point>> = writing
+    let lines: Vec<Vec<DVec2>> = writing
         .filter(|s| s.samples.len() <= digits::MAX_POINTS)
-        .map(|s| s.samples.iter().map(|p| point((f64::from(p.x) - y.at) / stretch.x, (f64::from(p.y) - x.at) / stretch.y)).collect())
+        .map(|s| s.samples.iter().map(|p| dvec2((f64::from(p.x) - y.at) / stretch.x, (f64::from(p.y) - x.at) / stretch.y)).collect())
         .collect();
     let slack = 2.0 * DIGIT_SLACK * layout.height;
     let nearest = |distance: f64, stretch: f64, ticks: &Ticks| (distance * stretch / ticks.distance).round() as i64;

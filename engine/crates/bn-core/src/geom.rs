@@ -1,6 +1,8 @@
-//! Small 2-D geometry toolkit: vectors, rectangles, affine maps and distance queries.
+//! Small 2-D geometry toolkit: vectors, rectangles, affine maps, distance queries and paths.
 //!
-//! Everything is in page units (pt) with the y axis pointing down.
+//! Everything is in page units (pt) with the y axis pointing down. Ink is computed in `f32`
+//! ([`Vec2`]); what has to be exact to the storage lattice wherever it lies on the page is
+//! computed in `f64` ([`DVec2`]) and rounded once, at the end.
 
 use std::ops::{Add, AddAssign, Mul, Neg, Sub};
 
@@ -139,6 +141,131 @@ impl Neg for Vec2 {
     #[inline]
     fn neg(self) -> Vec2 {
         vec2(-self.x, -self.y)
+    }
+}
+
+/// A point or vector in double precision, for constructions that must not add an error of their
+/// own: edges of the set square, corners of shapes, graphs of functions.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DVec2 {
+    /// Horizontal component.
+    pub x: f64,
+    /// Vertical component (down).
+    pub y: f64,
+}
+
+/// Shorthand constructor.
+#[inline]
+pub const fn dvec2(x: f64, y: f64) -> DVec2 {
+    DVec2 { x, y }
+}
+
+impl DVec2 {
+    /// The unit vector at `degrees` clockwise from the x axis, exact at multiples of 90: what is
+    /// horizontal or vertical stays so to the last bit.
+    pub fn from_degrees(degrees: f64) -> DVec2 {
+        let quarters = (degrees / 90.0).round();
+        let (sin, cos) = (degrees - 90.0 * quarters).to_radians().sin_cos();
+        match quarters.rem_euclid(4.0) as u8 {
+            0 => dvec2(cos, sin),
+            1 => dvec2(-sin, cos),
+            2 => dvec2(-cos, -sin),
+            _ => dvec2(sin, -cos),
+        }
+    }
+
+    /// The nearest point or vector in single precision.
+    #[inline]
+    pub fn rounded(self) -> Vec2 {
+        vec2(self.x as f32, self.y as f32)
+    }
+
+    /// Dot product.
+    #[inline]
+    pub fn dot(self, o: DVec2) -> f64 {
+        self.x * o.x + self.y * o.y
+    }
+
+    /// z component of the 3-D cross product.
+    #[inline]
+    pub fn cross(self, o: DVec2) -> f64 {
+        self.x * o.y - self.y * o.x
+    }
+
+    /// Euclidean length.
+    #[inline]
+    pub fn length(self) -> f64 {
+        self.x.hypot(self.y)
+    }
+
+    /// Distance to another point.
+    #[inline]
+    pub fn distance(self, o: DVec2) -> f64 {
+        (self - o).length()
+    }
+
+    /// The vector rotated by +90° (`(x, y) -> (-y, x)`), clockwise on the page.
+    #[inline]
+    pub fn perp(self) -> DVec2 {
+        dvec2(-self.y, self.x)
+    }
+
+    /// Direction in degrees, clockwise from the x axis.
+    #[inline]
+    pub fn degrees(self) -> f64 {
+        self.y.atan2(self.x).to_degrees()
+    }
+
+    /// Linear interpolation towards `o`.
+    #[inline]
+    pub fn lerp(self, o: DVec2, t: f64) -> DVec2 {
+        self + (o - self) * t
+    }
+
+    /// The point of the segment `a`-`b` that is nearest to this one.
+    #[inline]
+    pub fn nearest_on_segment(self, a: DVec2, b: DVec2) -> DVec2 {
+        let ab = b - a;
+        let len_sq = ab.dot(ab);
+        let t = if len_sq > 0.0 { ((self - a).dot(ab) / len_sq).clamp(0.0, 1.0) } else { 0.0 };
+        a.lerp(b, t)
+    }
+
+    /// Distance to the segment `a`-`b`.
+    #[inline]
+    pub fn distance_to_segment(self, a: DVec2, b: DVec2) -> f64 {
+        self.distance(self.nearest_on_segment(a, b))
+    }
+}
+
+impl From<Vec2> for DVec2 {
+    #[inline]
+    fn from(p: Vec2) -> DVec2 {
+        dvec2(f64::from(p.x), f64::from(p.y))
+    }
+}
+
+impl Add for DVec2 {
+    type Output = DVec2;
+    #[inline]
+    fn add(self, o: DVec2) -> DVec2 {
+        dvec2(self.x + o.x, self.y + o.y)
+    }
+}
+
+impl Sub for DVec2 {
+    type Output = DVec2;
+    #[inline]
+    fn sub(self, o: DVec2) -> DVec2 {
+        dvec2(self.x - o.x, self.y - o.y)
+    }
+}
+
+impl Mul<f64> for DVec2 {
+    type Output = DVec2;
+    #[inline]
+    fn mul(self, k: f64) -> DVec2 {
+        dvec2(self.x * k, self.y * k)
     }
 }
 
@@ -405,6 +532,38 @@ pub fn point_in_polygon(p: Vec2, polygon: &[Vec2]) -> bool {
     inside
 }
 
+/// Length of the path through `points`.
+pub fn path_length(points: &[Vec2]) -> f32 {
+    points.windows(2).map(|w| w[0].distance(w[1])).sum()
+}
+
+/// Fills `out` with points at equal distances along the path through `points`, both of its ends
+/// included. `out` stays as it is when there are no points.
+pub fn resample(points: &[Vec2], out: &mut [Vec2]) {
+    if let [] | [_] = points {
+        if let Some(&point) = points.first() {
+            out.fill(point);
+        }
+        return;
+    }
+    let total = path_length(points);
+    let pieces = out.len().saturating_sub(1).max(1) as f32;
+    let (mut segment, mut passed) = (0, 0.0);
+    for (i, slot) in out.iter_mut().enumerate() {
+        let target = total * i as f32 / pieces;
+        *slot = loop {
+            let (a, b) = (points[segment], points[segment + 1]);
+            let length = a.distance(b);
+            if passed + length >= target || segment + 2 == points.len() {
+                let t = if length > 0.0 { ((target - passed) / length).clamp(0.0, 1.0) } else { 0.0 };
+                break a.lerp(b, t);
+            }
+            passed += length;
+            segment += 1;
+        };
+    }
+}
+
 /// Hermite smooth step between `e0` and `e1`.
 #[inline]
 pub fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
@@ -457,5 +616,49 @@ mod tests {
         assert!(point_in_polygon(vec2(1.0, 1.0), &square));
         assert!(!point_in_polygon(vec2(3.0, 1.0), &square));
         assert!(!point_in_polygon(vec2(1.0, 1.0), &[]));
+    }
+
+    #[test]
+    fn directions_are_exact_at_quarter_turns() {
+        for (degrees, x, y) in
+            [(0.0, 1.0, 0.0), (90.0, 0.0, 1.0), (180.0, -1.0, 0.0), (270.0, 0.0, -1.0), (360.0, 1.0, 0.0), (-90.0, 0.0, -1.0)]
+        {
+            assert_eq!(DVec2::from_degrees(degrees), dvec2(x, y), "{degrees}");
+        }
+        for degrees in -800..800 {
+            let (dir, angle) = (DVec2::from_degrees(f64::from(degrees)), f64::from(degrees).to_radians());
+            assert!((dir.x - angle.cos()).abs() < 1e-12 && (dir.y - angle.sin()).abs() < 1e-12, "{degrees}");
+            assert!((DVec2::from_degrees(dir.degrees()) - dir).length() < 1e-12, "{degrees}");
+        }
+    }
+
+    #[test]
+    fn the_nearest_point_of_a_segment() {
+        let (a, b) = (dvec2(1.0, 1.0), dvec2(5.0, 1.0));
+        for (p, nearest) in [((3.0, 9.0), (3.0, 1.0)), ((-4.0, 1.0), (1.0, 1.0)), ((8.0, -3.0), (5.0, 1.0)), ((2.5, 1.0), (2.5, 1.0))] {
+            let (p, nearest) = (dvec2(p.0, p.1), dvec2(nearest.0, nearest.1));
+            assert_eq!(p.nearest_on_segment(a, b), nearest);
+            assert_eq!(p.distance_to_segment(b, a), p.distance(nearest));
+        }
+        assert_eq!(dvec2(7.0, 7.0).nearest_on_segment(a, a), a, "a segment without length is a point");
+    }
+
+    #[test]
+    fn paths_are_divided_into_equal_pieces() {
+        let path = [vec2(0.0, 0.0), vec2(3.0, 0.0), vec2(3.0, 0.0), vec2(3.0, 5.0)];
+        assert_eq!(path_length(&path), 8.0);
+        let mut points = [Vec2::ZERO; 5];
+        resample(&path, &mut points);
+        assert_eq!(points, [vec2(0.0, 0.0), vec2(2.0, 0.0), vec2(3.0, 1.0), vec2(3.0, 3.0), vec2(3.0, 5.0)]);
+        // A dot, a path without length and no path at all.
+        resample(&path[..1], &mut points);
+        assert_eq!(points, [path[0]; 5]);
+        resample(&path[1..3], &mut points);
+        assert_eq!(points, [path[1]; 5]);
+        resample(&[], &mut points);
+        assert_eq!((points, path_length(&[])), ([path[1]; 5], 0.0));
+        resample(&path, &mut []);
+        resample(&path, &mut points[..1]);
+        assert_eq!(points[0], path[0]);
     }
 }

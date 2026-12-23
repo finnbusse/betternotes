@@ -16,7 +16,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::construct::{arrow_head, line_shape};
-use crate::geom::{dist_sq_point_segment, vec2, Vec2};
+use crate::geom::{dist_sq_point_segment, path_length, resample, vec2, Vec2};
 use crate::model::{ShapeKind, ShapeMeta};
 
 /// Number of points the stroke is resampled to.
@@ -58,23 +58,9 @@ fn allowed(mask: u32, kind: ShapeKind) -> bool {
 }
 
 /// `n` points spread evenly along the polyline.
-fn resample(points: &[Vec2], n: usize) -> Vec<Vec2> {
-    let total: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
-    let mut out = Vec::with_capacity(n);
-    let (mut segment, mut passed) = (0, 0.0);
-    for i in 0..n {
-        let target = total * i as f32 / (n - 1) as f32;
-        loop {
-            let len = points[segment].distance(points[segment + 1]);
-            if passed + len >= target || segment + 2 >= points.len() {
-                let t = if len > 0.0 { ((target - passed) / len).clamp(0.0, 1.0) } else { 0.0 };
-                out.push(points[segment].lerp(points[segment + 1], t));
-                break;
-            }
-            passed += len;
-            segment += 1;
-        }
-    }
+fn resampled(points: &[Vec2], n: usize) -> Vec<Vec2> {
+    let mut out = vec![Vec2::ZERO; n];
+    resample(points, &mut out);
     out
 }
 
@@ -412,8 +398,8 @@ pub fn recognize(input: &[Vec2], allowed_mask: u32) -> Option<ShapeMeta> {
     if points.len() < 2 {
         return None;
     }
-    let mut points = smooth(&resample(&points, RESAMPLED), 2, false);
-    let length: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let mut points = smooth(&resampled(&points, RESAMPLED), 2, false);
+    let length = path_length(&points);
     if length < MIN_LENGTH {
         return None;
     }
@@ -441,7 +427,7 @@ pub fn recognize(input: &[Vec2], allowed_mask: u32) -> Option<ShapeMeta> {
         if !overshoot.iter().all(retraces) {
             return None;
         }
-        let loop_points = resample(&points, RESAMPLED);
+        let loop_points = resampled(&points, RESAMPLED);
         return closed_shape(&loop_points, diagonal, allowed_mask);
     }
 
@@ -464,7 +450,7 @@ mod tests {
     /// Walks the polyline like a hand would: evenly spaced points with low-frequency wobble,
     /// jitter and slightly rounded corners.
     fn hand_drawn(path: &[Vec2], noise: f32, rng: &mut Rng) -> Vec<Vec2> {
-        let dense = resample(path, 240);
+        let dense = resampled(path, 240);
         let size = {
             let b = Rect::from_points(dense.iter().copied());
             vec2(b.width(), b.height()).length()

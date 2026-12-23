@@ -15,7 +15,8 @@
 //! can show use it up; they end as the dark band they are.
 
 use super::expr::{Evaluator, Term};
-use super::polyline::{clip, length, point, simplify, thin_columns, Point};
+use super::polyline::{clip, length, simplify, thin_columns};
+use crate::geom::{dvec2, DVec2};
 
 /// Distance of the first grid, in pt.
 const GRID: f64 = 0.5;
@@ -131,8 +132,8 @@ impl Sampler<'_> {
         y.clamp(self.window.top - MARGIN, self.window.bottom + MARGIN)
     }
 
-    fn bounded_point(&self, k: &Knot) -> Point {
-        point(k.x, self.bounded(k.y))
+    fn bounded_point(&self, k: &Knot) -> DVec2 {
+        dvec2(k.x, self.bounded(k.y))
     }
 
     /// -1 above the area, 1 below, 0 inside or undefined.
@@ -338,9 +339,9 @@ impl Sampler<'_> {
     }
 
     /// The connected pieces of the graph, still reaching a little beyond the area.
-    fn connect(&mut self, knots: &[Knot]) -> Vec<Vec<Point>> {
+    fn connect(&mut self, knots: &[Knot]) -> Vec<Vec<DVec2>> {
         let mut pieces = Vec::new();
-        let mut piece: Vec<Point> = Vec::new();
+        let mut piece: Vec<DVec2> = Vec::new();
         let mut before: Option<Knot> = None;
         for &k in knots {
             match before.filter(|b| b.defined()) {
@@ -352,13 +353,13 @@ impl Sampler<'_> {
                 }
                 Some(b) => {
                     if let Some(direction) = self.divergence(b.x, -1.0) {
-                        piece.push(point(b.x, self.bounded(direction * f64::INFINITY)));
+                        piece.push(dvec2(b.x, self.bounded(direction * f64::INFINITY)));
                     }
                     pieces.push(std::mem::take(&mut piece));
                 }
                 None => {
                     if let (true, Some(_), Some(direction)) = (k.defined(), before, self.divergence(k.x, 1.0)) {
-                        piece.push(point(k.x, self.bounded(direction * f64::INFINITY)));
+                        piece.push(dvec2(k.x, self.bounded(direction * f64::INFINITY)));
                     }
                 }
             }
@@ -373,12 +374,12 @@ impl Sampler<'_> {
 }
 
 /// The lines that draw the graph of `term` inside the window, exact to 0.05 pt.
-pub(super) fn trace(term: &Term, window: &Window) -> Vec<Vec<Point>> {
+pub(super) fn trace(term: &Term, window: &Window) -> Vec<Vec<DVec2>> {
     trace_counting(term, window).0
 }
 
 /// [`trace`], together with the number of evaluations it took.
-fn trace_counting(term: &Term, window: &Window) -> (Vec<Vec<Point>>, usize) {
+fn trace_counting(term: &Term, window: &Window) -> (Vec<Vec<DVec2>>, usize) {
     let reach = window.left.abs().max(window.right.abs()) * window.x_per_pt;
     if !(window.right > window.left && window.bottom > window.top && reach.is_normal() && window.pt_per_y.is_finite()) {
         return (Vec::new(), 0);
@@ -399,9 +400,9 @@ fn trace_counting(term: &Term, window: &Window) -> (Vec<Vec<Point>>, usize) {
 }
 
 /// The pieces without the points they do not need, and with no more than about [`MAX_POINTS`].
-fn thinned_out(pieces: &[Vec<Point>], width: f64) -> Vec<Vec<Point>> {
-    let count = |lines: &[Vec<Point>]| lines.iter().map(Vec::len).sum::<usize>();
-    let mut lines: Vec<Vec<Point>> = pieces.iter().map(|piece| simplify(piece, TOLERANCE)).collect();
+fn thinned_out(pieces: &[Vec<DVec2>], width: f64) -> Vec<Vec<DVec2>> {
+    let count = |lines: &[Vec<DVec2>]| lines.iter().map(Vec::len).sum::<usize>();
+    let mut lines: Vec<Vec<DVec2>> = pieces.iter().map(|piece| simplify(piece, TOLERANCE)).collect();
     // Columns as wide as the window leave four points of each piece.
     let mut column = COLUMN;
     while count(&lines) > MAX_POINTS && column < width {
@@ -424,7 +425,7 @@ mod tests {
         Window { x_per_pt: x / CM, pt_per_y: CM / y, ..SHEET }
     }
 
-    fn lines(term: &str, window: &Window) -> Vec<Vec<Point>> {
+    fn lines(term: &str, window: &Window) -> Vec<Vec<DVec2>> {
         let term = Term::parse(term).unwrap_or_else(|e| panic!("{term}: {e:?}"));
         let (lines, evaluations) = trace_counting(&term, window);
         assert!(evaluations <= BUDGET, "{evaluations} evaluations");
@@ -438,7 +439,7 @@ mod tests {
 
     /// Everything of the graph that a sampling 100 times as dense finds must be drawn.
     #[track_caller]
-    fn assert_complete(text: &str, window: &Window, lines: &[Vec<Point>]) {
+    fn assert_complete(text: &str, window: &Window, lines: &[Vec<DVec2>]) {
         let term = Term::parse(text).expect(text);
         let mut f = term.evaluator();
         let n = 60_000;
@@ -446,11 +447,11 @@ mod tests {
         for i in 0..n {
             // Between the round numbers, where rounding errors can be anything.
             let x = window.left + (window.right - window.left) * (f64::from(i) + 0.371) / f64::from(n);
-            let p = point(x, -f.at(x * window.x_per_pt) * window.pt_per_y);
+            let p = dvec2(x, -f.at(x * window.x_per_pt) * window.pt_per_y);
             if !(p.y >= window.top && p.y <= window.bottom) {
                 continue;
             }
-            let near = |from: Point, to: Point| from.x <= x + EXACT && to.x >= x - EXACT;
+            let near = |from: DVec2, to: DVec2| from.x <= x + EXACT && to.x >= x - EXACT;
             let segments = lines.iter().filter(|l| near(l[0], l[l.len() - 1])).flat_map(|l| l.windows(2)).filter(|w| near(w[0], w[1]));
             let distance = segments.map(|w| p.distance_to_segment(w[0], w[1])).fold(f64::INFINITY, f64::min);
             assert!(distance <= EXACT, "{text}: {p:?} (x = {}) is {distance} pt from the drawn graph", x * window.x_per_pt);
@@ -462,7 +463,7 @@ mod tests {
     /// Everything that is drawn must be part of the graph, which is sampled at `2 * n` places
     /// around every point.
     #[track_caller]
-    fn assert_true(text: &str, window: &Window, lines: &[Vec<Point>], n: i32) {
+    fn assert_true(text: &str, window: &Window, lines: &[Vec<DVec2>], n: i32) {
         let term = Term::parse(text).expect(text);
         let mut f = term.evaluator();
         let mut height = |x: f64| -f.at(x * window.x_per_pt) * window.pt_per_y;
@@ -491,7 +492,7 @@ mod tests {
             let steps = (w[0].distance(w[1]) / 0.25).ceil();
             for i in 0..=steps as usize {
                 let t = i as f64 / steps;
-                let p = point(w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * t);
+                let p = dvec2(w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * t);
                 let (low, high) = heights(p.x);
                 assert!(p.y >= low - EXACT && p.y <= high + EXACT, "{text}: {p:?} is drawn, the graph is at {low}..{high}");
             }
@@ -500,7 +501,7 @@ mod tests {
 
     /// Checks the drawn lines against the function in both directions, and how many there are.
     #[track_caller]
-    fn assert_exact(text: &str, window: &Window, pieces: usize) -> Vec<Vec<Point>> {
+    fn assert_exact(text: &str, window: &Window, pieces: usize) -> Vec<Vec<DVec2>> {
         let lines = lines(text, window);
         assert_complete(text, window, &lines);
         assert_true(text, window, &lines, 30);
@@ -607,17 +608,17 @@ mod tests {
     #[test]
     fn corners_are_sharp_and_curves_need_few_points() {
         let vee = lines("|x|", &SHEET);
-        assert_eq!(vee[0], [point(-4.0 * CM, SHEET.top), point(0.0, 0.0), point(4.0 * CM, SHEET.top)]);
+        assert_eq!(vee[0], [dvec2(-4.0 * CM, SHEET.top), dvec2(0.0, 0.0), dvec2(4.0 * CM, SHEET.top)]);
         let shifted = lines("|x-1,2345|-1", &SHEET);
-        let corner = point(1.2345 * CM, CM);
+        let corner = dvec2(1.2345 * CM, CM);
         assert!(shifted[0].iter().any(|p| p.distance(corner) < 0.03));
         assert!(shifted[0].len() <= 5, "{}", shifted[0].len());
         assert_eq!(lines("0,5x+1", &SHEET)[0].len(), 2);
         for term in ["x²", "sin(x)", "e^x"] {
             let line = &lines(term, &SHEET)[0];
             assert!(line.len() > 20 && line.len() < 200, "{term}: {} points", line.len());
-            let turn = |w: &[Point]| {
-                let angle = |a: Point, b: Point| (b.y - a.y).atan2(b.x - a.x);
+            let turn = |w: &[DVec2]| {
+                let angle = |a: DVec2, b: DVec2| (b.y - a.y).atan2(b.x - a.x);
                 (angle(w[1], w[2]) - angle(w[0], w[1])).abs().to_degrees()
             };
             let sharpest = line.windows(3).map(turn).fold(0.0, f64::max);
@@ -644,7 +645,7 @@ mod tests {
         for (term, pieces) in [("x^0,1", 1), ("1/ln(x)", 2)] {
             let lines = lines(term, &SHEET);
             assert_complete(term, &SHEET, &lines);
-            assert_eq!((lines.len(), lines[0][0]), (pieces, point(0.0, 0.0)));
+            assert_eq!((lines.len(), lines[0][0]), (pieces, dvec2(0.0, 0.0)));
         }
         // The first quadrant, and a board several metres wide.
         assert_exact("1/x", &Window { left: 0.0, bottom: 0.0, ..SHEET }, 1);

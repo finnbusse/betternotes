@@ -8,18 +8,17 @@
 //! alone would make something else of them.
 //!
 //! A dragged corner catches where the shape becomes regular (an angle of the line, a right
-//! angle, equal sides) and at the printed grid. Like the set square it lets go later than it
-//! catches, and like there nothing is remembered: the caller passes the position it shows
-//! ([`crate::setsquare`]).
+//! angle, equal sides) and at the printed grid, by the same rules as the set square
+//! ([`crate::snapping`]).
 
 use std::sync::Arc;
 
 use super::construct::{arrow_head, default_barb, line_shape, shape_samples};
 use crate::error::{EngineError, Result};
-use crate::geom::{vec2, Rect, Vec2};
+use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
 use crate::model::{quantum, Element, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
 use crate::page::{Page, PageView, DIRTY_MARGIN};
-use crate::setsquare::{direction, nearest, Catch, Exact, PaperGrid, Target, MM};
+use crate::snapping::{nearest, Catch, PaperGrid, Target, MM};
 use crate::stroke;
 
 /// The line runs at a multiple of 15 degrees (`NativeEngine.CORNER_ANGLE`).
@@ -104,7 +103,7 @@ fn stroke_of(view: &PageView, id: u64) -> Option<&Stroke> {
 
 /// A place where the shape becomes regular, as seen from a corner next to it.
 struct Place {
-    at: Exact,
+    at: DVec2,
     /// Degrees the corner is off it.
     off: f64,
     /// Degrees by which `off` changes at most when the corner moves by 1 pt.
@@ -119,18 +118,18 @@ impl Place {
 }
 
 /// The direction next to that of `line` at which a line catches, and how many degrees it is off.
-fn next_direction(line: Exact) -> (Exact, f64) {
-    let degrees = line.y.atan2(line.x).to_degrees();
+fn next_direction(line: DVec2) -> (DVec2, f64) {
+    let degrees = line.degrees();
     let target = nearest(degrees, 0.0, ANGLE_STEP);
-    (direction(target), (degrees - target).abs())
+    (DVec2::from_degrees(target), (degrees - target).abs())
 }
 
 /// The surroundings of a dragged corner.
 enum Sides {
     /// The end of a line or an arrow, with the other end.
-    End(Exact),
+    End(DVec2),
     /// A corner of a closed shape, with the corners before and after it.
-    Between(Exact, Exact),
+    Between(DVec2, DVec2),
 }
 
 impl Sides {
@@ -143,21 +142,21 @@ impl Sides {
     }
 
     /// The place next to `p` where `wish` comes true, `None` when a side is too short to tell.
-    fn place(&self, wish: u32, p: Exact) -> Option<Place> {
+    fn place(&self, wish: u32, p: DVec2) -> Option<Place> {
         match *self {
             Sides::End(start) => {
-                let line = p.from(start);
+                let line = p - start;
                 let length = line.length();
                 if length < MIN_SIDE {
                     return None;
                 }
                 let (dir, off) = next_direction(line);
-                Some(Place { at: start.along(dir, line.dot(dir)), off, sway: (1.0 / length).to_degrees() })
+                Some(Place { at: start + dir * line.dot(dir), off, sway: (1.0 / length).to_degrees() })
             }
             Sides::Between(a, b) => {
-                let (base, to_a, to_b) = (b.from(a), a.from(p), b.from(p));
-                let middle = a.along(base, 0.5);
-                let from_middle = p.from(middle);
+                let (base, to_a, to_b) = (b - a, a - p, b - p);
+                let middle = a + base * 0.5;
+                let from_middle = p - middle;
                 let distance = from_middle.length();
                 if [base.length(), to_a.length(), to_b.length(), distance].into_iter().any(|length| length < MIN_SIDE) {
                     return None;
@@ -166,35 +165,35 @@ impl Sides {
                     // Both sides are equal on the perpendicular through the middle of the base.
                     let up = base.perp();
                     let (beside, height) = (from_middle.dot(base) / base.length(), from_middle.dot(up) / base.length());
-                    let at = middle.along(up, height / base.length());
+                    let at = middle + up * (height / base.length());
                     Some(Place { at, off: beside.abs().atan2(height.abs()).to_degrees(), sway: (1.0 / distance).to_degrees() })
                 } else {
                     // The angle is right on the circle that has the base as its diameter.
                     let angle = to_a.dot(to_b.perp()).abs().atan2(to_a.dot(to_b)).to_degrees();
                     let sway = (1.0 / to_a.length() + 1.0 / to_b.length()).to_degrees();
-                    Some(Place { at: middle.along(from_middle, 0.5 * base.length() / distance), off: (angle - 90.0).abs(), sway })
+                    Some(Place { at: middle + from_middle * (0.5 * base.length() / distance), off: (angle - 90.0).abs(), sway })
                 }
             }
         }
     }
 
     /// The `CORNER_*` bits that are true for a corner at `p` as it is.
-    fn fulfilled(&self, p: Exact) -> u32 {
+    fn fulfilled(&self, p: DVec2) -> u32 {
         let is_there = |wish: u32| self.place(wish, p).is_some_and(|place| place.at.distance(p) <= ON_TARGET);
         self.wishes().iter().filter(|wish| is_there(**wish)).fold(0, |bits, wish| bits | wish)
     }
 
     /// The `CORNER_*` bits that hold a corner shown at `shown` while the pen is at `p`.
-    fn holding(&self, shown: Exact, p: Exact) -> u32 {
+    fn holding(&self, shown: DVec2, p: DVec2) -> u32 {
         match *self {
             // Held at another angle than the one next to the pen: that one has to catch first.
-            Sides::End(start) if next_direction(shown.from(start)).0 != next_direction(p.from(start)).0 => 0,
+            Sides::End(start) if next_direction(shown - start).0 != next_direction(p - start).0 => 0,
             _ => self.fulfilled(shown),
         }
     }
 
     /// Where the shape catches a corner at `p` and by what. `held` is what holds it now.
-    fn catch(&self, p: Exact, held: u32) -> Option<(Exact, u32)> {
+    fn catch(&self, p: DVec2, held: u32) -> Option<(DVec2, u32)> {
         let (mut at, mut caught) = (p, 0);
         for &wish in self.wishes() {
             if !self.place(wish, p).is_some_and(|place| place.catches(held & wish != 0)) {
@@ -212,20 +211,20 @@ impl Sides {
 
 /// The printed point that catches a corner at `p` shown at `shown`; on paper with lines in one
 /// direction only the nearest point of such a line.
-fn printed_point(grid: &PaperGrid, p: Exact, shown: Option<Exact>) -> Option<Exact> {
+fn printed_point(grid: &PaperGrid, p: DVec2, shown: Option<DVec2>) -> Option<DVec2> {
     // The point of the grid next to `near`. In a direction without lines the corner is free.
-    let point = |near: Exact, free: Exact| {
+    let point = |near: DVec2, free: DVec2| {
         let (x, y) = (grid.near_x(near.x), grid.near_y(near.y));
-        (x.is_some() || y.is_some()).then(|| Exact { x: x.unwrap_or(free.x), y: y.unwrap_or(free.y) })
+        (x.is_some() || y.is_some()).then(|| dvec2(x.unwrap_or(free.x), y.unwrap_or(free.y)))
     };
     let next = point(p, p)?;
     let held = shown.filter(|shown| point(*shown, *shown).is_some_and(|q| q.distance(*shown) <= ON_TARGET)).and_then(|q| point(q, p));
-    let target = |at: Exact| Target { at, off: at.distance(p), held: held == Some(at) };
+    let target = |at: DVec2| Target { at, off: at.distance(p), held: held == Some(at) };
     GRID_CATCH.pick(target(next), held.map(target), held.map_or(0.0, |held| held.distance(next)))
 }
 
 /// Where a corner at `p` catches, and what has caught it (`CORNER_*`).
-fn snap_corner(sides: &Sides, p: Exact, grid: Option<&PaperGrid>, shown: Option<Exact>) -> (Exact, u32) {
+fn snap_corner(sides: &Sides, p: DVec2, grid: Option<&PaperGrid>, shown: Option<DVec2>) -> (DVec2, u32) {
     let held = shown.map_or(0, |shown| sides.holding(shown, p));
     let shape = sides.catch(p, held);
     let printed = grid.and_then(|grid| printed_point(grid, p, shown)).map(|at| (at, CORNER_GRID | sides.fulfilled(at)));
@@ -269,8 +268,8 @@ impl Page {
         let (Some(before), Some(after)) = (point((index + count - 1) % count), point((index + 1) % count)) else {
             return Ok((pen, 0));
         };
-        let sides = if count == 2 { Sides::End(Exact::of(after)) } else { Sides::Between(Exact::of(before), Exact::of(after)) };
-        match snap_corner(&sides, Exact::of(pen), grid, shown.map(Exact::of)) {
+        let sides = if count == 2 { Sides::End(after.into()) } else { Sides::Between(before.into(), after.into()) };
+        match snap_corner(&sides, pen.into(), grid, shown.map(DVec2::from)) {
             (_, 0) => Ok((pen, 0)),
             (at, caught) => Ok((at.rounded(), caught)),
         }

@@ -17,6 +17,7 @@
 //! - [`scratch`]: scribbling over ink to erase it
 //! - [`spread`]: making room between two lines
 //! - [`setsquare`]: geometry of the set square
+//! - [`snapping`]: catching angles, lines and the printed grid without flicker
 //! - [`plot`]: coordinate systems and graphs of functions
 //! - [`hit`]: hit testing
 //! - [`engine`]: handle registry used by the JNI layer
@@ -43,6 +44,7 @@ pub mod select;
 pub mod session;
 pub mod setsquare;
 pub mod shapes;
+pub mod snapping;
 pub mod spread;
 pub mod storage;
 pub mod stroke;

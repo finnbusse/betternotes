@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
-use crate::geom::{vec2, Rect, Vec2};
+use crate::geom::{vec2, DVec2, Rect, Vec2};
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, WIDTH_RANGE};
 use crate::page::Page;
 use crate::shapes::{self, morph::Morph, ShapeDraft};
@@ -67,13 +67,8 @@ impl EdgeGuide {
     #[inline]
     fn project(&self, sample: &Sample) -> Sample {
         // In f64 no finite guide overflows, and the only error left is that of the lattice.
-        let (ax, ay) = (f64::from(self.a.x), f64::from(self.a.y));
-        let (dx, dy) = (f64::from(self.b.x) - ax, f64::from(self.b.y) - ay);
-        let len_sq = dx * dx + dy * dy;
-        let along = (f64::from(sample.x) - ax) * dx + (f64::from(sample.y) - ay) * dy;
-        let t = if len_sq > 0.0 { (along / len_sq).clamp(0.0, 1.0) } else { 0.0 };
-        let (x, y) = ((ax + dx * t) as f32, (ay + dy * t) as f32);
-        Sample::quantized(x, y, sample.pressure, sample.tilt, sample.dt_ms).unwrap_or(*sample)
+        let p = DVec2::from(sample.pos()).nearest_on_segment(self.a.into(), self.b.into()).rounded();
+        Sample::quantized(p.x, p.y, sample.pressure, sample.tilt, sample.dt_ms).unwrap_or(*sample)
     }
 }
 

@@ -1,8 +1,8 @@
 //! The text that describes a plot; the format is documented at [`super`].
 
 use super::expr::Term;
-use super::polyline::{point, Point};
 use crate::error::{EngineError, Result};
+use crate::geom::{dvec2, DVec2};
 use crate::model::WIDTH_RANGE;
 
 /// Smallest distance of two ticks in pt, and most of them along one axis.
@@ -22,11 +22,11 @@ pub(super) struct Ink {
 /// How a coordinate system lies on the page. The area is relative to the origin, y down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Frame {
-    pub origin: Point,
+    pub origin: DVec2,
     /// Distance of two ticks to the right and up, in pt.
-    pub tick: Point,
+    pub tick: DVec2,
     /// What a tick stands for.
-    pub unit: Point,
+    pub unit: DVec2,
     pub left: f64,
     pub top: f64,
     pub right: f64,
@@ -193,7 +193,7 @@ impl Spec {
         let [l, t, r, b] = once(area, "area")?;
         let ([dx, dy], [ux, uy]) = (once(ticks, "ticks")?, once(units, "units")?);
         let frame =
-            Frame { origin: point(x, y), tick: point(dx, dy), unit: point(ux, uy), left: l - x, top: t - y, right: r - x, bottom: b - y };
+            Frame { origin: dvec2(x, y), tick: dvec2(dx, dy), unit: dvec2(ux, uy), left: l - x, top: t - y, right: r - x, bottom: b - y };
         frame.validate(axes.is_some())?;
         Ok(Spec { frame, axes, decimal, graphs })
     }

@@ -6,9 +6,9 @@
 use std::f64::consts::PI;
 
 use super::digits;
-use super::polyline::{point, Point};
 use super::spec::Frame;
 use crate::error::{EngineError, Result};
+use crate::geom::{dvec2, DVec2};
 
 /// Half the length of a tick in pt.
 pub(super) const TICK: f64 = 2.4;
@@ -112,37 +112,37 @@ impl Scale {
 #[derive(Debug, Default)]
 pub(super) struct Drawing {
     /// Start, tip and the ends of the two barbs of each axis, x first.
-    pub arrows: Vec<[Point; 4]>,
-    pub ticks: Vec<[Point; 2]>,
+    pub arrows: Vec<[DVec2; 4]>,
+    pub ticks: Vec<[DVec2; 2]>,
     /// The strokes of the numbers and names.
-    pub writing: Vec<Vec<Point>>,
+    pub writing: Vec<Vec<DVec2>>,
 }
 
 /// Where the numbers of a coordinate system stand, relative to the origin.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Layout {
-    tick: Point,
+    tick: DVec2,
     /// Height of a digit in pt.
     pub height: f64,
 }
 
 impl Layout {
     /// The layout for a distance of two ticks.
-    pub fn new(tick: Point) -> Layout {
+    pub fn new(tick: DVec2) -> Layout {
         Layout { tick, height: (DIGIT_SHARE * tick.x.min(tick.y)).clamp(DIGIT_HEIGHT.0, DIGIT_HEIGHT.1) }
     }
 
     /// Start of the baseline of the number `text` at the `k`-th tick of the x axis. Its digits
     /// are centred under the tick, a minus sign hangs over to the left.
-    pub fn below(&self, text: &str, k: i64) -> Point {
+    pub fn below(&self, text: &str, k: i64) -> DVec2 {
         let digits = digits::width(text.trim_start_matches('-'));
-        point(k as f64 * self.tick.x - (digits::width(text) - 0.5 * digits) * self.height, self.baseline())
+        dvec2(k as f64 * self.tick.x - (digits::width(text) - 0.5 * digits) * self.height, self.baseline())
     }
 
     /// Start of the baseline of the number `text` at the `k`-th tick of the y axis: right-aligned,
     /// its digits as far above the tick as below.
-    pub fn beside(&self, text: &str, k: i64) -> Point {
-        point(self.margin() - digits::width(text) * self.height, 0.5 * self.height - k as f64 * self.tick.y)
+    pub fn beside(&self, text: &str, k: i64) -> DVec2 {
+        dvec2(self.margin() - digits::width(text) * self.height, 0.5 * self.height - k as f64 * self.tick.y)
     }
 
     /// Baseline of everything under the x axis.
@@ -156,11 +156,11 @@ impl Layout {
     }
 }
 
-fn arrow(from: Point, tip: Point) -> [Point; 4] {
+fn arrow(from: DVec2, tip: DVec2) -> [DVec2; 4] {
     let length = from.distance(tip);
     let (dx, dy) = ((from.x - tip.x) / length, (from.y - tip.y) / length);
     let (sin, cos) = BARB_ANGLE.sin_cos();
-    let barb = |sin: f64| point(tip.x + BARB * (dx * cos - dy * sin), tip.y + BARB * (dx * sin + dy * cos));
+    let barb = |sin: f64| dvec2(tip.x + BARB * (dx * cos - dy * sin), tip.y + BARB * (dx * sin + dy * cos));
     [from, tip, barb(sin), barb(-sin)]
 }
 
@@ -195,12 +195,12 @@ pub(super) fn draw(frame: &Frame, decimal: char) -> Result<Drawing> {
     let mut drawing = Drawing::default();
 
     // The x axis. Its name stands under the arrow, where the next number would be.
-    drawing.arrows.push(arrow(point(frame.left, 0.0), point(frame.right, 0.0)));
+    drawing.arrows.push(arrow(dvec2(frame.left, 0.0), dvec2(frame.right, 0.0)));
     let name_x = frame.right - digits::width("x") * name;
     let mut labels = Vec::new();
     for k in tick_numbers(frame.left, frame.right, frame.tick.x) {
         let x = k as f64 * frame.tick.x;
-        drawing.ticks.push([point(x, -TICK), point(x, TICK)]);
+        drawing.ticks.push([dvec2(x, -TICK), dvec2(x, TICK)]);
         labels.extend(across.label(k, decimal).map(|text| (k, text)));
     }
     let step = label_step(&labels, |step, widest| (widest + SPACE_BESIDE) * height <= step as f64 * frame.tick.x);
@@ -210,15 +210,15 @@ pub(super) fn draw(frame: &Frame, decimal: char) -> Result<Drawing> {
             drawing.writing.extend(digits::write(text, at, height));
         }
     }
-    drawing.writing.extend(digits::write("x", point(name_x, layout.baseline()), name));
+    drawing.writing.extend(digits::write("x", dvec2(name_x, layout.baseline()), name));
 
     // The y axis. Its name stands beside the arrow.
-    drawing.arrows.push(arrow(point(0.0, frame.bottom), point(0.0, frame.top)));
+    drawing.arrows.push(arrow(dvec2(0.0, frame.bottom), dvec2(0.0, frame.top)));
     let name_y = frame.top + 0.75 * name;
     let mut labels = Vec::new();
     for k in tick_numbers(-frame.bottom, -frame.top, frame.tick.y) {
         let y = -k as f64 * frame.tick.y;
-        drawing.ticks.push([point(-TICK, y), point(TICK, y)]);
+        drawing.ticks.push([dvec2(-TICK, y), dvec2(TICK, y)]);
         labels.extend(up.label(k, decimal).map(|text| (k, text)));
     }
     let step = label_step(&labels, |step, _| (1.0 + SPACE_ABOVE) * height <= step as f64 * frame.tick.y);
@@ -228,6 +228,6 @@ pub(super) fn draw(frame: &Frame, decimal: char) -> Result<Drawing> {
             drawing.writing.extend(digits::write(text, at, height));
         }
     }
-    drawing.writing.extend(digits::write("y", point(layout.margin() - digits::width("y") * name, name_y), name));
+    drawing.writing.extend(digits::write("y", dvec2(layout.margin() - digits::width("y") * name, name_y), name));
     Ok(drawing)
 }

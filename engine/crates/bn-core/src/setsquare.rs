@@ -10,22 +10,18 @@
 //!
 //! A line drawn along an edge has to run at exactly the angle the set square shows. Everything
 //! is therefore computed in `f64` from unit vectors that are exact at quarter turns
-//! (`direction`): both ends of a horizontal edge have the same `y`, to the last bit. What is
-//! left is the storage lattice of the samples, 1/256 pt.
+//! ([`DVec2::from_degrees`]): both ends of a horizontal edge have the same `y`, to the last bit.
+//! What is left is the storage lattice of the samples, 1/256 pt.
 //!
-//! # Catching without flicker
-//!
-//! At a threshold the noise of a finger would switch a catch on and off. What has caught
-//! already therefore lets go later than it catches (`Catch`). Nothing is remembered between
-//! two calls for that: the caller passes the pose it shows, and a pose that lies on a target is
-//! being held by it. The same rules serve the corners of shapes ([`crate::shapes::edit`]).
+//! How the set square catches and holds without flicker is in [`crate::snapping`].
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
-use crate::geom::{vec2, Vec2};
+use crate::geom::{vec2, DVec2, Vec2};
 use crate::model::{kind, Sample, ShapeKind, Stroke, WIDTH_RANGE};
 use crate::page::PageView;
 use crate::session::EdgeGuide;
+use crate::snapping::{nearest, Catch, PaperGrid, Target, MM};
 
 /// Length of the long edge, 16 cm in pt (`NativeEngine.SET_SQUARE_LENGTH`).
 pub const LENGTH: f32 = 453.543_3;
@@ -36,9 +32,6 @@ pub const SNAP_ANGLE: u32 = 1;
 pub const SNAP_LINE: u32 = 2;
 /// An edge lies on a printed line (`NativeEngine.SET_SQUARE_SNAP_GRID`).
 pub const SNAP_GRID: u32 = 4;
-
-/// One millimetre of the page in pt.
-pub(crate) const MM: f64 = 72.0 / 25.4;
 
 /// How far outside and inside an edge the pen is caught, in mm on the screen.
 const PEN_OUTSIDE_MM: f64 = 3.0;
@@ -68,136 +61,6 @@ const LINE_WOBBLE: f32 = 0.05;
 /// 0.011 degrees. Without this, parallels of parallels would drift away.
 const WHOLE_DEGREE: f64 = 0.05;
 
-// -------------------------------------------------------------------------------------------------
-// Catching
-// -------------------------------------------------------------------------------------------------
-
-/// A point or vector in double precision.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Exact {
-    pub x: f64,
-    pub y: f64,
-}
-
-impl Exact {
-    pub fn of(p: Vec2) -> Exact {
-        Exact { x: f64::from(p.x), y: f64::from(p.y) }
-    }
-
-    /// The point `t` further in the direction `dir`.
-    pub fn along(self, dir: Exact, t: f64) -> Exact {
-        Exact { x: self.x + dir.x * t, y: self.y + dir.y * t }
-    }
-
-    /// The vector from `origin` to this point.
-    pub fn from(self, origin: Exact) -> Exact {
-        Exact { x: self.x - origin.x, y: self.y - origin.y }
-    }
-
-    pub fn dot(self, o: Exact) -> f64 {
-        self.x * o.x + self.y * o.y
-    }
-
-    /// The vector rotated by a quarter turn clockwise (`y` points down).
-    pub fn perp(self) -> Exact {
-        Exact { x: -self.y, y: self.x }
-    }
-
-    pub fn length(self) -> f64 {
-        self.x.hypot(self.y)
-    }
-
-    pub fn distance(self, o: Exact) -> f64 {
-        self.from(o).length()
-    }
-
-    pub fn rounded(self) -> Vec2 {
-        vec2(self.x as f32, self.y as f32)
-    }
-}
-
-/// The unit vector at `degrees` clockwise from the x axis, exact at multiples of 90.
-pub(crate) fn direction(degrees: f64) -> Exact {
-    let quarters = (degrees / 90.0).round();
-    let (sin, cos) = (degrees - 90.0 * quarters).to_radians().sin_cos();
-    match quarters.rem_euclid(4.0) as u8 {
-        0 => Exact { x: cos, y: sin },
-        1 => Exact { x: -sin, y: cos },
-        2 => Exact { x: -cos, y: -sin },
-        _ => Exact { x: sin, y: -cos },
-    }
-}
-
-/// The multiple of `step`, counted from `origin`, that is nearest to `value`.
-pub(crate) fn nearest(value: f64, origin: f64, step: f64) -> f64 {
-    origin + ((value - origin) / step).round() * step
-}
-
-/// How far something reaches for its targets.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Catch {
-    /// Largest distance from which a target catches.
-    pub reach: f64,
-    /// How much further it still holds.
-    pub hold: f64,
-}
-
-/// A place where something may catch.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Target<T> {
-    pub at: T,
-    /// Distance from where the hand is.
-    pub off: f64,
-    /// True when this is where it rests now.
-    pub held: bool,
-}
-
-impl Catch {
-    /// The target that catches: the nearest one within reach. The one that holds already counts
-    /// as [`Catch::hold`] nearer than it is, but never as more than half the distance `apart` of
-    /// the two targets, or the other one could not be reached any more. `apart` is 0 when both
-    /// are the same.
-    pub fn pick<T: Copy>(&self, first: Target<T>, second: Option<Target<T>>, apart: f64) -> Option<T> {
-        let hold = if apart > 0.0 { self.hold.min(0.5 * apart) } else { self.hold };
-        let counted = |target: &Target<T>| if target.held { target.off - hold } else { target.off };
-        let best = second.filter(|second| counted(second) < counted(&first)).unwrap_or(first);
-        (counted(&best) <= self.reach).then_some(best.at)
-    }
-}
-
-/// The printed grid of a page.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PaperGrid {
-    origin: Vec2,
-    step: Vec2,
-}
-
-impl PaperGrid {
-    /// Decodes `[x0, y0, dx, dy]`: a point of the grid and the distances between its lines, 0 in
-    /// a direction without lines.
-    pub fn from_array([x0, y0, dx, dy]: [f32; 4]) -> PaperGrid {
-        PaperGrid { origin: vec2(x0, y0), step: vec2(dx, dy) }
-    }
-
-    /// The vertical line nearest to `x`.
-    pub(crate) fn near_x(&self, x: f64) -> Option<f64> {
-        PaperGrid::line(x, self.origin.x, self.step.x)
-    }
-
-    /// The horizontal line nearest to `y`.
-    pub(crate) fn near_y(&self, y: f64) -> Option<f64> {
-        PaperGrid::line(y, self.origin.y, self.step.y)
-    }
-
-    fn line(value: f64, origin: f32, step: f32) -> Option<f64> {
-        (origin.is_finite() && step.is_finite() && step > 0.0).then(|| nearest(value, f64::from(origin), f64::from(step)))
-    }
-}
-
-// -------------------------------------------------------------------------------------------------
-// The set square
-// -------------------------------------------------------------------------------------------------
-
 /// Where the set square lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -226,10 +89,10 @@ impl Edge {
 
 /// The line of an edge on the page.
 struct EdgeLine {
-    middle: Exact,
-    dir: Exact,
+    middle: DVec2,
+    dir: DVec2,
     /// Unit vector pointing out of the set square.
-    outward: Exact,
+    outward: DVec2,
     /// Half the length of the edge.
     half: f64,
 }
@@ -258,9 +121,9 @@ impl Pose {
             Edge::Left => (-45.0, -1.0, leg, leg),
             Edge::Right => (45.0, -1.0, leg, leg),
         };
-        let dir = direction(f64::from(self.degrees) + turn);
-        let outward = Exact { x: side * dir.perp().x, y: side * dir.perp().y };
-        EdgeLine { middle: Exact::of(self.zero).along(outward, distance), dir, outward, half }
+        let dir = DVec2::from_degrees(f64::from(self.degrees) + turn);
+        let outward = dir.perp() * side;
+        EdgeLine { middle: DVec2::from(self.zero) + outward * distance, dir, outward, half }
     }
 }
 
@@ -280,7 +143,7 @@ pub fn catch(pose: &Pose, p: Vec2, glass_mm_per_pt: f32, stroke_width: f32) -> O
     let (edge, line, rel, out) = Edge::ALL
         .map(|edge| {
             let line = pose.edge(edge);
-            let rel = Exact::of(p).from(line.middle);
+            let rel = DVec2::from(p) - line.middle;
             let out = rel.dot(line.outward);
             (edge, line, rel, out)
         })
@@ -293,8 +156,9 @@ pub fn catch(pose: &Pose, p: Vec2, glass_mm_per_pt: f32, stroke_width: f32) -> O
     }
     // The width the stroke will really have, see `StrokeSession::new`.
     let width = f64::from(stroke_width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1));
-    let middle = line.middle.along(line.outward, 0.5 * width);
-    let guide = EdgeGuide { a: middle.along(line.dir, -line.half).rounded(), b: middle.along(line.dir, line.half).rounded(), width: None };
+    let middle = line.middle + line.outward * (0.5 * width);
+    let along = line.dir * line.half;
+    let guide = EdgeGuide { a: (middle - along).rounded(), b: (middle + along).rounded(), width: None };
     (guide.a.is_finite() && guide.b.is_finite()).then_some((edge, guide))
 }
 
@@ -320,11 +184,11 @@ pub fn snap(page: &PageView, pose: &Pose, pivot: Vec2, grid: Option<&PaperGrid>,
         None if settle => (raw.round(), 0),
         None => (raw, 0),
     };
-    let mut zero = Exact::of(pose.zero);
+    let mut zero = DVec2::from(pose.zero);
     if degrees != raw {
-        let pivot = Exact::of(pivot);
-        let (arm, turn) = (zero.from(pivot), direction(degrees - raw));
-        zero = pivot.along(turn, arm.x).along(turn.perp(), arm.y);
+        let pivot = DVec2::from(pivot);
+        let (arm, turn) = (zero - pivot, DVec2::from_degrees(degrees - raw));
+        zero = pivot + turn * arm.x + turn.perp() * arm.y;
     }
     // Rounding to `f32` may reach the full turn once more.
     let degrees = degrees.rem_euclid(360.0) as f32;
@@ -406,8 +270,7 @@ fn line_direction(stroke: &Stroke) -> Option<f64> {
         },
         None => straight_ends(stroke)?,
     };
-    let along = Exact::of(b).from(Exact::of(a));
-    let degrees = along.y.atan2(along.x).to_degrees();
+    let degrees = (DVec2::from(b) - DVec2::from(a)).degrees();
     let whole = degrees.round();
     Some(if (degrees - whole).abs() <= WHOLE_DEGREE { whole } else { degrees })
 }
@@ -438,6 +301,7 @@ fn straight_ends(stroke: &Stroke) -> Option<(Vec2, Vec2)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::dvec2;
     use crate::model::{quantum, Brush, ShapeMeta, StrokeData};
     use crate::page::Page;
     use crate::session::StrokeSession;
@@ -460,7 +324,7 @@ mod tests {
     /// The point `along` mm along and `out` mm outside of an edge, seen from its middle.
     fn beside(pose: &Pose, edge: Edge, along: f64, out: f64) -> Vec2 {
         let line = pose.edge(edge);
-        line.middle.along(line.dir, along * MM).along(line.outward, out * MM).rounded()
+        (line.middle + line.dir * (along * MM) + line.outward * (out * MM)).rounded()
     }
 
     fn caught(pose: &Pose, p: Vec2) -> Option<Edge> {
@@ -486,21 +350,8 @@ mod tests {
     }
 
     fn ray(degrees: f64, length: f64) -> (Vec2, Vec2) {
-        let start = Exact { x: 100.0, y: 200.0 };
-        (start.rounded(), start.along(direction(degrees), length).rounded())
-    }
-
-    #[test]
-    fn directions_are_exact_at_quarter_turns() {
-        for (degrees, x, y) in
-            [(0.0, 1.0, 0.0), (90.0, 0.0, 1.0), (180.0, -1.0, 0.0), (270.0, 0.0, -1.0), (360.0, 1.0, 0.0), (-90.0, 0.0, -1.0)]
-        {
-            assert_eq!(direction(degrees), Exact { x, y }, "{degrees}");
-        }
-        for degrees in -800..800 {
-            let (dir, angle) = (direction(f64::from(degrees)), f64::from(degrees).to_radians());
-            assert!((dir.x - angle.cos()).abs() < 1e-12 && (dir.y - angle.sin()).abs() < 1e-12, "{degrees}");
-        }
+        let start = dvec2(100.0, 200.0);
+        (start.rounded(), (start + DVec2::from_degrees(degrees) * length).rounded())
     }
 
     #[test]
@@ -509,7 +360,7 @@ mod tests {
         let flat = pose(300.0, 400.0, 0.0);
         let ends = |edge| {
             let line = flat.edge(edge);
-            (line.middle.along(line.dir, -line.half).rounded(), line.middle.along(line.dir, line.half).rounded())
+            ((line.middle - line.dir * line.half).rounded(), (line.middle + line.dir * line.half).rounded())
         };
         let (left, right, tip) = (vec2(300.0 - HALF, 400.0), vec2(300.0 + HALF, 400.0), vec2(300.0, 400.0 - HALF));
         assert_eq!(ends(Edge::Long), (left, right));
@@ -596,7 +447,7 @@ mod tests {
                     assert_eq!(guide.width, None, "the stroke keeps its width");
                     let line = pose.edge(edge);
                     for (end, corner) in [(guide.a, -line.half), (guide.b, line.half)] {
-                        let rel = Exact::of(end).from(line.middle);
+                        let rel = DVec2::from(end) - line.middle;
                         assert!((rel.dot(line.outward) - 0.5 * f64::from(width)).abs() < 1e-4, "{degrees}, {edge:?}, {width}");
                         assert!((rel.dot(line.dir) - corner).abs() < 1e-4, "from corner to corner");
                     }
@@ -604,7 +455,7 @@ mod tests {
                 // Widths the engine does not draw: the offset is that of the stroke it does draw.
                 let offset = |width: f32| {
                     let (_, guide) = catch(&pose, beside(&pose, edge, 0.0, 0.5), TRUE_SIZE, width).expect("caught");
-                    Exact::of(guide.a).from(pose.edge(edge).middle).dot(pose.edge(edge).outward)
+                    (DVec2::from(guide.a) - pose.edge(edge).middle).dot(pose.edge(edge).outward)
                 };
                 assert!((offset(-3.0) - 0.025).abs() < 1e-4 && (offset(9_000.0) - 200.0).abs() < 1e-4);
             }
@@ -656,10 +507,10 @@ mod tests {
             let (id, _) = session.end();
             let view = page.view();
             let stroke = view.elements[0].as_stroke().filter(|s| s.id == id).expect("stroke");
-            let ideal = line.middle.along(line.outward, 0.5 * f64::from(width));
+            let ideal = line.middle + line.outward * (0.5 * f64::from(width));
             let lattice = 1.0 / f64::from(quantum::POS);
             for sample in &stroke.samples {
-                let off = Exact::of(sample.pos()).from(ideal).dot(line.outward);
+                let off = (DVec2::from(sample.pos()) - ideal).dot(line.outward);
                 assert!(off.abs() <= lattice, "{degrees}, {edge:?}: {off} pt off the edge");
             }
             let (first, last) = (stroke.samples[0].pos(), stroke.samples[stroke.samples.len() - 1].pos());
@@ -724,7 +575,7 @@ mod tests {
         // The pivot on the set square: distance along the long edge and above it.
         let mark = |pose: &Pose| {
             let line = pose.edge(Edge::Long);
-            let rel = Exact::of(pivot).from(line.middle);
+            let rel = DVec2::from(pivot) - line.middle;
             (rel.dot(line.dir), rel.dot(line.outward))
         };
         for settle in [false, true] {

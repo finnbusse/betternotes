@@ -5,7 +5,7 @@
 //! up. Each one is a list of strokes, each stroke straight lines and arcs drawn in one go.
 //! [`super::read`] recognises numbers by comparing ink with the same strokes.
 
-use super::polyline::{point, Point};
+use crate::geom::{dvec2, DVec2};
 
 /// One step of a pen on the glyph grid.
 #[derive(Clone, Copy)]
@@ -77,17 +77,17 @@ const GLYPHS: [Glyph; 16] = [
 ];
 
 /// The strokes of a glyph as lines through points, on the glyph grid.
-pub(super) fn strokes_of(glyph: &Glyph) -> impl Iterator<Item = Vec<Point>> + '_ {
+pub(super) fn strokes_of(glyph: &Glyph) -> impl Iterator<Item = Vec<DVec2>> + '_ {
     glyph.strokes.iter().map(|steps| {
         let mut line = Vec::new();
         for step in *steps {
             match *step {
-                To(x, y) => line.push(point(x, y)),
+                To(x, y) => line.push(dvec2(x, y)),
                 Arc(x, y, rx, ry, from, to) => {
                     let n = ((to - from).abs() / ARC_STEP).ceil();
                     line.extend((0..=n as usize).map(|i| {
                         let (sin, cos) = (from + (to - from) * i as f64 / n).to_radians().sin_cos();
-                        point(x + rx * cos, y + ry * sin)
+                        dvec2(x + rx * cos, y + ry * sin)
                     }));
                 }
             }
@@ -120,13 +120,13 @@ pub(super) fn width(text: &str) -> f64 {
 
 /// Writes `text` with its baseline starting at `at` and digits `height` pt high. Characters
 /// outside the alphabet are left out.
-pub(super) fn write(text: &str, at: Point, height: f64) -> Vec<Vec<Point>> {
+pub(super) fn write(text: &str, at: DVec2, height: f64) -> Vec<Vec<DVec2>> {
     let mut lines = Vec::new();
     let mut x = at.x;
     for glyph in text.chars().filter_map(glyph) {
         for mut line in strokes_of(glyph) {
             for p in &mut line {
-                *p = point(x + p.x * height, at.y - p.y * height);
+                *p = dvec2(x + p.x * height, at.y - p.y * height);
             }
             lines.push(line);
         }
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn writing_takes_the_width_it_says() {
         for text in ["0", "10", "-2,5", "3π", "0.75", "x"] {
-            let lines = write(text, point(100.0, 50.0), 7.0);
+            let lines = write(text, dvec2(100.0, 50.0), 7.0);
             let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
             for p in lines.iter().flatten() {
                 (left, right) = (left.min(p.x), right.max(p.x));
@@ -163,6 +163,6 @@ mod tests {
             assert!((left - 100.0).abs() < 0.2 && (right - 100.0 - width(text) * 7.0).abs() < 0.2, "{text}: {left}..{right}");
         }
         assert_eq!(width(""), 0.0);
-        assert!(write("äß", point(0.0, 0.0), 7.0).is_empty(), "nothing for unknown characters");
+        assert!(write("äß", dvec2(0.0, 0.0), 7.0).is_empty(), "nothing for unknown characters");
     }
 }
