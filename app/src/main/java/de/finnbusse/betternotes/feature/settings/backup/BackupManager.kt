@@ -412,8 +412,17 @@ class BackupManager(
      */
     fun canKeepReplaced(bytes: Long): Boolean = app.files.freeBytes() - bytes.coerceAtLeast(0) >= ReplacedLibraries.KEEP_FREE
 
-    /** [canKeepReplaced] for the backup at [source]. */
-    suspend fun canKeepReplaced(source: Uri): Boolean = withContext(io) { canKeepReplaced(sizeOf(source)) }
+    /** What happens to the library that is here now when a backup of [bytes] bytes is restored; told before the user confirms. */
+    suspend fun planForReplaced(bytes: Long): ReplacedPlan = withContext(io) {
+        when {
+            !hasLibrary() -> ReplacedPlan.NOTHING
+            canKeepReplaced(bytes) -> ReplacedPlan.KEPT
+            else -> ReplacedPlan.NO_ROOM
+        }
+    }
+
+    /** [planForReplaced] for the backup at [source]. */
+    suspend fun planForReplaced(source: Uri): ReplacedPlan = planForReplaced(withContext(io) { sizeOf(source) })
 
     /** Replaces the whole library with the backup at [source]; [keepReplaced] as in [restoreFrom]. */
     suspend fun restore(source: Uri, keepReplaced: Boolean = true, onProgress: (Float) -> Unit = {}): RestoreResult {

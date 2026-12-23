@@ -17,6 +17,18 @@ data class ReplacedLibrary(
     val bytes: Long,
 )
 
+/** What a restore does with the library that is here now. */
+enum class ReplacedPlan {
+    /** There is none: nothing has to be kept. */
+    NOTHING,
+
+    /** It is kept for 30 days. */
+    KEPT,
+
+    /** There is not enough room to keep it: it is gone afterwards. */
+    NO_ROOM,
+}
+
 /**
  * The libraries that restores replaced, each in a folder of its own below `files/replaced`: the
  * folders with the files as they were (renamed, not copied) and [TABLES], a backup archive with

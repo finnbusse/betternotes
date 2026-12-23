@@ -277,6 +277,10 @@ private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier =
             TextButton(onClick = actions.importGoodNotes, shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(R.string.library_goodnotes_entry), color = scheme.onSurfaceVariant)
             }
+            // After a reinstall the copies are still on the tablet, and the app may not see them by itself.
+            TextButton(onClick = actions.bringBackNotebooks, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.copy_offer), color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
             GoodNotesImportRow(onOpen = actions.importGoodNotes, modifier = Modifier.padding(top = 12.dp))
         }
     }

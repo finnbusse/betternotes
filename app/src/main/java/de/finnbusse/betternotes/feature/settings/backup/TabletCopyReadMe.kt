@@ -14,7 +14,7 @@ internal object TabletCopyReadMe {
         1. Installiere BetterNotes und öffne die App.
         2. Tippe in der leeren Bibliothek auf "Hefte aus einer früheren Installation zurückholen".
            (Oder: Einstellungen > Daten > Kopie auf diesem Tablet.)
-        3. Wähle den Ordner Dokumente/BetterNotes und bestätige.
+        3. Wähle den Ordner Documents/BetterNotes und bestätige.
 
         Du kannst den ganzen Ordner auch auf einen Computer oder ein anderes Tablet kopieren und
         dort genauso zurückholen.

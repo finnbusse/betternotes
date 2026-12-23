@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="copy_title">Kopie auf diesem Tablet</string>
-    <string name="copy_text">BetterNotes hält im Ordner Dokumente/BetterNotes eine Kopie aller deiner Hefte bereit. Sie bleibt dort, auch wenn die App gelöscht oder ihr Speicher geleert wird.</string>
+    <string name="copy_text">BetterNotes hält im Ordner Documents/BetterNotes eine Kopie aller deiner Hefte bereit. Sie bleibt dort, auch wenn die App gelöscht oder ihr Speicher geleert wird.</string>
     <string name="copy_limits">Wenn das Tablet verloren geht oder kaputt ist, hilft sie nicht: Dafür gibt es das Backup in einen Ordner oder auf einen Server. Wer auf diesem Tablet Dateien öffnen kann, kann auch die Kopien lesen.</string>
     <string name="copy_switch">Kopie aktuell halten</string>
     <string name="copy_off">Aus</string>
@@ -16,6 +16,7 @@
     <string name="copy_yesterday">gestern, %1$s</string>
     <string name="copy_summary">%1$s · %2$s</string>
     <string name="copy_summary_checked">%1$s · %2$s, geprüft</string>
+    <string name="copy_storage">%1$s, dazu %2$s für die Kopie auf diesem Tablet</string>
     <plurals name="copy_notebooks">
         <item quantity="one">%1$d\u00A0Heft</item>
         <item quantity="other">%1$d\u00A0Hefte</item>
@@ -37,8 +38,8 @@
     <string name="copy_restore_size">%1$s · belegt %2$s</string>
     <string name="copy_offer">Hefte aus einer früheren Installation zurückholen</string>
     <string name="copy_earlier">Aus einer früheren Installation</string>
-    <string name="copy_earlier_title">Frühere Installation</string>
-    <string name="copy_pick_text">Nach einer Neuinstallation darf BetterNotes seine alten Kopien nur ansehen, wenn du ihm den Ordner zeigst. Wähle Dokumente/BetterNotes und tippe auf „Diesen Ordner verwenden“.</string>
+    <string name="copy_earlier_text">Nachdem BetterNotes neu installiert oder sein Speicher geleert wurde</string>
+    <string name="copy_pick_text">Nach einer Neuinstallation darf BetterNotes seine alten Kopien nur ansehen, wenn du ihm den Ordner zeigst. Wähle Documents/BetterNotes und tippe auf „Diesen Ordner verwenden“.</string>
     <string name="copy_pick">Ordner wählen</string>
     <string name="copy_pick_again">Anderen Ordner wählen</string>
     <string name="copy_looking">Es wird nach Kopien gesucht …</string>
@@ -48,19 +49,21 @@
     <string name="copy_state_of">Stand vom %1$s</string>
     <string name="copy_found_text">Es gibt mehrere Kopien. Welche möchtest du ansehen?</string>
     <string name="copy_loading">Die Kopie wird gelesen …</string>
+    <string name="copy_restore_missing">Von %1$s gab es keine vollständige Kopie.</string>
     <string name="copy_restoring_text">Die Kopie wird zuerst geprüft. Deine Bibliothek wird erst ersetzt, wenn alles vollständig ist.</string>
     <string name="copy_problem_restore_damaged">Diese Kopie ist unvollständig oder beschädigt, oder sie stammt aus einer neueren Version der App.</string>
     <string name="copy_problem_restore_space">Die Kopie ließ sich nicht lesen, oder es ist zu wenig Speicher frei.</string>
     <string name="copy_earlier_stays">Die frühere Kopie bleibt im Ordner, bis du sie löschst.</string>
     <string name="copy_delete_earlier">Diese frühere Kopie löschen</string>
     <string name="copy_delete_earlier_title">Frühere Kopie löschen?</string>
-    <string name="copy_delete_earlier_text">Die Kopie vom %1$s mit %2$s wird aus dem Ordner Dokumente/BetterNotes gelöscht. Die Hefte in der App bleiben, wie sie sind.</string>
+    <string name="copy_delete_earlier_text">Die Kopie vom %1$s mit %2$s wird aus dem Ordner Documents/BetterNotes gelöscht. Die Hefte in der App bleiben, wie sie sind.</string>
     <string name="copy_delete_failed">Die Kopie ließ sich nicht löschen.</string>
 
     <string name="copy_replaced_kept">Deine jetzige Bibliothek bleibt 30 Tage aufgehoben: Unter „Zum Stand davor zurück“ kommst du wieder zu ihr.</string>
     <string name="copy_replaced_not_kept">Der Speicher reicht nicht, um deine jetzige Bibliothek aufzuheben. Sie lässt sich danach nicht zurückholen.</string>
     <string name="copy_replaced">Zum Stand davor zurück</string>
     <string name="copy_replaced_row">Vor dem Wiederherstellen am %1$s · %2$s</string>
+    <string name="copy_replaced_before">Vor dem Wiederherstellen am %1$s</string>
     <string name="copy_replaced_text">Jedes Mal, wenn du ein Backup wiederherstellst, bleibt die ersetzte Bibliothek 30 Tage aufgehoben.</string>
     <string name="copy_replaced_confirm_title">Zum Stand davor zurück?</string>
     <string name="copy_replaced_confirm_text">Deine Bibliothek wird wieder, wie sie am %1$s vor dem Wiederherstellen war (%2$s). Die jetzige bleibt dafür 30 Tage aufgehoben.</string>
@@ -69,6 +72,8 @@
     <string name="copy_replaced_delete_title">Diesen Stand löschen?</string>
     <string name="copy_replaced_delete_text">Die Bibliothek von vor dem Wiederherstellen am %1$s wird endgültig gelöscht. Das gibt %2$s frei.</string>
     <string name="copy_replaced_running">Zurück zum Stand davor</string>
+    <string name="copy_replaced_running_text">Deine Hefte von davor werden zurückgelegt. Bitte lass die App geöffnet.</string>
+    <string name="copy_replaced_done">Deine Bibliothek ist wieder wie davor</string>
 
     <string name="copy_notice_space">Auf dem Tablet ist zu wenig Platz, um die Kopie deiner Hefte aktuell zu halten. Was kopiert ist, bleibt. Gib etwas Speicher frei, dann geht es von selbst weiter.</string>
     <string name="copy_notice_stopped">Die Kopie deiner Hefte auf diesem Tablet klappt seit einigen Tagen nicht. Mehr dazu steht in den Einstellungen unter Daten.</string>

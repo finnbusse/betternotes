@@ -83,6 +83,7 @@ import de.finnbusse.betternotes.feature.library.shell.NavExpandedWidth
 import de.finnbusse.betternotes.feature.library.trash.TrashScreen
 import de.finnbusse.betternotes.feature.search.SearchScreen
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
+import de.finnbusse.betternotes.feature.settings.TabletCopySheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -148,6 +149,7 @@ internal fun LibraryShell(
     // GoodNotes import: created here so a run the process did not finish is cleaned up early.
     remember(app) { GoodNotesImport.of(app) }
     var goodNotesOpen by rememberSaveable { mutableStateOf(false) }
+    var copiesOpen by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val drag = remember(vm) {
         LibraryDragState(onDrop = { payload, folderId -> vm.dropDocuments(payload.ids, folderId) }, onEnterTarget = haptics::tick)
@@ -164,6 +166,7 @@ internal fun LibraryShell(
                 runCatching { pdfPicker.launch(arrayOf("application/pdf")) }
             },
             importGoodNotes = { goodNotesOpen = true },
+            bringBackNotebooks = { copiesOpen = true },
             drag = drag,
         )
     }
@@ -304,6 +307,7 @@ internal fun LibraryShell(
             if (widthClass != WidthClass.COMPACT) DragLabel(drag)
             PdfImportSheet(vm, onPickAnother = { actions.importPdf(importFolder) })
             if (goodNotesOpen) GoodNotesImportSheet(onDismiss = { goodNotesOpen = false })
+            if (copiesOpen) TabletCopySheet(offer = true, onDismiss = { copiesOpen = false })
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }
     }

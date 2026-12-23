@@ -69,7 +69,7 @@ import kotlin.math.roundToInt
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun dateTime(time: Long): String = DateUtils.formatDateTime(
+internal fun dateTime(time: Long): String = DateUtils.formatDateTime(
     LocalContext.current,
     time,
     DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
@@ -90,7 +90,7 @@ internal fun folderBackupStatus(state: AutoBackupState): String = when {
 
 /** “Analysis II”, or “Analysis II” and 2 more. */
 @Composable
-private fun namesOf(titles: List<String>): String =
+internal fun namesOf(titles: List<String>): String =
     if (titles.size == 1) stringResource(R.string.settings_server_name, titles[0])
     else pluralStringResource(R.plurals.settings_server_names, titles.size - 1, titles[0], titles.size - 1)
 
@@ -179,7 +179,7 @@ internal fun FolderBackupContent(state: AutoBackupState, onToggle: (Boolean) -> 
 }
 
 @Composable
-private fun Explainer(text: Int) {
+internal fun Explainer(text: Int) {
     Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(16.dp))
 }
@@ -286,17 +286,12 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
 
     when (val current = restore) {
         is ServerRestoreState.Confirm -> if (page == ServerPage.RESTORE) {
-            val count = current.remote.index.liveDocuments.size
             ConfirmDialog(
                 title = stringResource(R.string.settings_restore_confirm_title),
-                message = stringResource(
-                    R.string.settings_restore_confirm_text,
-                    dateTime(current.remote.index.createdAt),
-                    pluralStringResource(R.plurals.library_document_count, count, count),
-                ),
+                message = restoreConfirmText(dateTime(current.remote.index.createdAt), current.remote.index.liveDocuments.size, current.replaced),
                 confirmLabel = stringResource(R.string.settings_restore_confirm_action),
                 onDismiss = { vm.backToList(current.remote) },
-                onConfirm = { vm.restoreAll(current.remote) },
+                onConfirm = { vm.restoreAll(current.remote, current.replaced) },
             )
         }
         is ServerRestoreState.Restored -> RestoredDialog(current.gaps)
@@ -458,7 +453,15 @@ private fun CredentialField(value: String, onValueChange: (String) -> Unit, plac
     )
 }
 
-/** What the server holds: summary, "restore everything", and each notebook. */
+/** What differs between the places a library is brought back from. */
+internal class RestoreTexts(
+    val loading: Int = R.string.settings_server_restore_loading,
+    val restoring: Int = R.string.settings_server_restoring_text,
+    val icon: Int = R.drawable.ms_cloud_download,
+    val problem: (ServerProblem) -> Int = ::problemText,
+)
+
+/** What the server (or the copy on this tablet) holds: summary, "restore everything", and each notebook. */
 @Composable
 internal fun ServerRestoreContent(
     state: ServerRestoreState,
@@ -467,6 +470,7 @@ internal fun ServerRestoreContent(
     onPick: (RemoteBackup, RemoteDocument) -> Unit,
     onBack: (RemoteBackup) -> Unit,
     onCancel: (RemoteBackup?) -> Unit,
+    texts: RestoreTexts = RestoreTexts(),
 ) {
     val context = LocalContext.current
     var lastRemote by remember { mutableStateOf<RemoteBackup?>(null) }
@@ -482,13 +486,13 @@ internal fun ServerRestoreContent(
     }
     LaunchedEffect(remote) { if (remote != null) lastRemote = remote }
     when (state) {
-        ServerRestoreState.Loading -> Busy(stringResource(R.string.settings_server_restore_loading))
+        ServerRestoreState.Loading -> Busy(stringResource(texts.loading))
         is ServerRestoreState.Failed -> {
-            Message(stringResource(problemText(state.problem)), error = true)
+            Message(stringResource(texts.problem(state.problem)), error = true)
             TextButton(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_server_restore_retry)) }
         }
         is ServerRestoreState.Restoring -> {
-            Message(stringResource(R.string.settings_server_restoring_text))
+            Message(stringResource(texts.restoring))
             Spacer(Modifier.height(8.dp))
             if (state.progress > 0f) {
                 LinearWavyProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
@@ -505,10 +509,10 @@ internal fun ServerRestoreContent(
             val index = remote.index
             val count = index.liveDocuments.size
             when (state) {
-                is ServerRestoreState.RestoreFailed -> Message(stringResource(R.string.settings_server_restore_failed, stringResource(problemText(state.problem))), error = true)
+                is ServerRestoreState.RestoreFailed -> Message(stringResource(R.string.settings_server_restore_failed, stringResource(texts.problem(state.problem))), error = true)
                 is ServerRestoreState.CopyDone -> Message(stringResource(R.string.settings_server_copy_done, stringResource(R.string.settings_server_copy_title, state.title)))
-                is ServerRestoreState.CopyFailed -> Message(stringResource(R.string.settings_server_copy_failed) + " – " + stringResource(problemText(state.problem)), error = true)
-                is ServerRestoreState.CopyRunning -> Busy(stringResource(R.string.settings_server_restore_loading))
+                is ServerRestoreState.CopyFailed -> Message(stringResource(R.string.settings_server_copy_failed) + " – " + stringResource(texts.problem(state.problem)), error = true)
+                is ServerRestoreState.CopyRunning -> Busy(stringResource(texts.loading))
                 else -> Unit
             }
             BnListGroup {
@@ -520,7 +524,7 @@ internal fun ServerRestoreContent(
                         pluralStringResource(R.plurals.settings_server_notebook_count, count, count),
                         Formatter.formatShortFileSize(context, index.size),
                     ),
-                    icon = R.drawable.ms_cloud_download,
+                    icon = texts.icon,
                     onClick = if (state is ServerRestoreState.CopyRunning) null else ({ onRestoreAll(remote) }),
                 )
             }
@@ -542,7 +546,7 @@ internal fun ServerRestoreContent(
 }
 
 @Composable
-private fun Busy(text: String) {
+internal fun Busy(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.size(12.dp))
@@ -552,7 +556,7 @@ private fun Busy(text: String) {
 }
 
 @Composable
-private fun Message(text: String, error: Boolean = false) {
+internal fun Message(text: String, error: Boolean = false) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -585,7 +589,7 @@ private fun describe(document: RemoteDocument): String {
 
 /** Restore one notebook as a copy: its current version, the one before, or one that is kept. */
 @Composable
-private fun VersionSheet(document: RemoteDocument, onDismiss: () -> Unit, onPick: (RemoteVersion) -> Unit) {
+internal fun VersionSheet(document: RemoteDocument, onDismiss: () -> Unit, onPick: (RemoteVersion) -> Unit) {
     LibrarySheet(document.title, onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { VersionList(document, onPick) }
     }

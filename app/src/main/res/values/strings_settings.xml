@@ -81,7 +81,7 @@
     <string name="settings_backup_failed_title">Backup failed</string>
     <string name="settings_backup_failed_text">The file could not be written. Check the free storage at the chosen location.</string>
     <string name="settings_restore_confirm_title">Replace your library?</string>
-    <string name="settings_restore_confirm_text">The backup from %1$s with %2$s replaces everything that is in BetterNotes right now. This cannot be undone.</string>
+    <string name="settings_restore_confirm_text">The backup from %1$s with %2$s replaces everything that is in BetterNotes right now.</string>
     <string name="settings_restore_confirm_action">Replace</string>
     <string name="settings_restore_done_title">Backup restored</string>
     <string name="settings_restore_done_text">BetterNotes restarts now so everything is loaded fresh.</string>
