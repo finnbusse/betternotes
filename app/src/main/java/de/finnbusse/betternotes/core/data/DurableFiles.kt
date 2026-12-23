@@ -1,8 +1,10 @@
 package de.finnbusse.betternotes.core.data
 
+import android.graphics.Bitmap
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 
@@ -60,6 +62,22 @@ internal object DurableFiles {
     @Throws(IOException::class)
     fun write(to: File, text: String) = replace(to) { it.write(text.toByteArray()) }
 
+    /**
+     * Writes what [write] puts out to [to] with the same guarantee as [copy]: [to] never has a
+     * part of it. Nothing is left when [write] throws.
+     */
+    @Throws(IOException::class)
+    fun write(to: File, write: (OutputStream) -> Unit) = replace(to, write)
+
+    /**
+     * [bitmap] as an image file. The system does not throw when the storage is full, it only
+     * returns false, and would leave the upper part of a picture.
+     */
+    @Throws(IOException::class)
+    fun write(to: File, bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int) = replace(to) { output ->
+        if (!bitmap.compress(format, quality, output)) throw IOException("could not write ${to.name}")
+    }
+
     private inline fun replace(to: File, write: (FileOutputStream) -> Unit) {
         val dir = to.parentFile!!
         makeDirectory(dir)
@@ -70,7 +88,7 @@ internal object DurableFiles {
                 output.flush()
                 output.fd.sync()
             }
-        } catch (e: IOException) {
+        } catch (e: Throwable) {
             temp.delete()
             throw e
         }

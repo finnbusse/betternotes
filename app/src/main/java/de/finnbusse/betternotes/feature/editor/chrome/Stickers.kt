@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.model.ImagePayload
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -149,12 +150,9 @@ internal class UserStickers(private val files: DocumentFiles) {
     suspend fun save(bitmap: Bitmap): File? = withContext(Dispatchers.IO) {
         val file = File(files.stickersDir, "sticker_${System.currentTimeMillis()}.png")
         runCatching {
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            DurableFiles.write(file, bitmap, Bitmap.CompressFormat.PNG, 100)
             file
-        }.getOrElse {
-            file.delete()
-            null
-        }
+        }.getOrNull()
     }
 
     suspend fun delete(file: File) = withContext(Dispatchers.IO) { file.delete() }
