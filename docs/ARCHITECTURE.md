@@ -163,6 +163,11 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - Engine pages are obtained through `PageStore.acquire/release`; call `PageStore.markChanged`
   after every mutation (debounced save → `PageStore.saved` → thumbnails; the search index follows
   when the page or notebook is left, see "Search index" in section 6).
+- A save costs one page file and one commit: `DocumentDao.touchWithPage` changes the page row and
+  the document row together. The open editor hears about it as new `modifiedAt`/`thumbVersion`
+  values and does nothing with them: pages are laid out and drawn again only when their list, size
+  or paper changed, and the place in the notebook is written only when it is another one
+  (`SaveCostTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.

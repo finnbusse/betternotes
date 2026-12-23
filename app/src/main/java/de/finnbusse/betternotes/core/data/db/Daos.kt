@@ -106,6 +106,13 @@ interface DocumentDao {
     @Query("UPDATE documents SET modifiedAt = :now WHERE id = :id")
     suspend fun touch(id: String, now: Long)
 
+    /** [PageDao.touch] and [touch] for the page's document, as one commit: a save costs one sync of the log. */
+    @Transaction
+    suspend fun touchWithPage(id: String, pageId: String, pages: PageDao, now: Long) {
+        pages.touch(pageId, now)
+        touch(id, now)
+    }
+
     @Query("UPDATE documents SET lastPageIndex = :pageIndex, viewState = :viewState WHERE id = :id")
     suspend fun setViewState(id: String, pageIndex: Int, viewState: String?)
 
