@@ -87,6 +87,8 @@ class CanvasEditorController internal constructor(
     internal val app: AppContainer,
     internal val docId: String,
     private val initialPageId: String?,
+    /** Where the pen is, shared with the other canvas of a split view. */
+    internal val stylus: StylusPresence = StylusPresence(),
 ) : EditorController(), TileSource {
     internal val context = app.context
     internal val density = context.resources.displayMetrics.density
@@ -1334,6 +1336,7 @@ class CanvasEditorController internal constructor(
     internal fun dispose() {
         if (disposed) return
         input.cancelActive()
+        input.classifier.release()
         input.flushPending { ps ->
             val ep = try {
                 app.pageStore.acquire(docId, ps.id)

@@ -19,13 +19,19 @@ import de.finnbusse.betternotes.feature.editor.EditorController
 
 /**
  * Creates the controller of the document [docId] and keeps it alive across recompositions and
- * configuration changes. [initialPageId] scrolls to that page when the document opens. When the
- * document leaves composition, pending changes are saved and its pages are released.
+ * configuration changes. [initialPageId] scrolls to that page when the document opens. [stylus]
+ * is shared by the canvases of one editor (split view), so a hand resting on one while the pen is
+ * at the other is told from a finger. When the document leaves composition, pending changes are
+ * saved and its pages are released.
  */
 @Composable
-fun rememberEditorController(docId: String, initialPageId: String? = null): EditorController {
+fun rememberEditorController(
+    docId: String,
+    initialPageId: String? = null,
+    stylus: StylusPresence = remember { StylusPresence() },
+): EditorController {
     val app = LocalAppContainer.current
-    val controller = remember(docId) { CanvasEditorController(app, docId, initialPageId) }
+    val controller = remember(docId) { CanvasEditorController(app, docId, initialPageId, stylus) }
     DisposableEffect(controller) {
         onDispose { controller.dispose() }
     }

@@ -82,6 +82,7 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         controller.input.onToolsChanged()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         velocity = VelocityTracker.obtain()
@@ -93,12 +94,17 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         }
         controller.input.predictor = predictor
         context.applicationContext.registerComponentCallbacks(this)
+        // Where a device reports pen and fingers in one stream, a pen that lands here while a hand
+        // rests on the other pane (or on the chrome) arrives as a further pointer. View groups only
+        // offer the first one to their children, so the parent hands those over.
+        (parent as? View)?.setOnTouchListener { _, e -> onTouchEvent(e) }
         controller.attach(this)
         ViewCompat.requestApplyInsets(this)
     }
 
     override fun onDetachedFromWindow() {
         controller.detach(this)
+        (parent as? View)?.setOnTouchListener(null)
         context.applicationContext.unregisterComponentCallbacks(this)
         controller.input.predictor = null
         predictor = null
@@ -126,8 +132,10 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         val input = controller.input
         val cl = input.classifier
         val action = e.actionMasked
-        if (action == MotionEvent.ACTION_DOWN) {
+        if (action == MotionEvent.ACTION_DOWN || (action == MotionEvent.ACTION_POINTER_DOWN && !pointersDown)) {
             velocity?.clear()
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
             val type = e.getToolType(0)
             if (Build.VERSION.SDK_INT >= 30 && (type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER)) {
                 requestUnbufferedDispatch(e)
@@ -140,10 +148,16 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val idx = e.actionIndex
-                pointersDown = true
-                cl.down(e.getPointerId(idx), kindOf(e, idx), e.getX(idx), e.getY(idx), e.getTouchMajor(idx), e.eventTime)
-                removeCallbacks(tick)
-                postDelayed(tick, TICK_MS)
+                val x = e.getX(idx)
+                val y = e.getY(idx)
+                // Events carry every pointer of the window: one that lands beside this view (on the
+                // other pane of a split view) is not input for this canvas.
+                if (action == MotionEvent.ACTION_DOWN || (x >= 0f && y >= 0f && x < width && y < height)) {
+                    cl.down(e.getPointerId(idx), kindOf(e, idx), x, y, e.getTouchMajor(idx), e.eventTime)
+                    pointersDown = true
+                    removeCallbacks(tick)
+                    postDelayed(tick, TICK_MS)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until e.pointerCount) cl.move(e.getPointerId(i), e.getX(i), e.getY(i), e.eventTime)
@@ -152,17 +166,18 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val idx = e.actionIndex
                 if (Build.VERSION.SDK_INT >= 33 && e.flags and MotionEvent.FLAG_CANCELED != 0) {
-                    cl.cancelPointer(e.getPointerId(idx))
+                    cl.cancelPointer(e.getPointerId(idx), e.eventTime)
                 } else {
                     cl.up(e.getPointerId(idx), e.getX(idx), e.getY(idx), e.eventTime)
                 }
-                if (action == MotionEvent.ACTION_UP) {
+                // Pointers of the other pane may stay down after the last one here is lifted.
+                if (action == MotionEvent.ACTION_UP || cl.state == GestureClassifier.State.IDLE) {
                     pointersDown = false
                     removeCallbacks(tick)
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
-                cl.cancel()
+                cl.cancel(e.eventTime)
                 pointersDown = false
                 removeCallbacks(tick)
             }

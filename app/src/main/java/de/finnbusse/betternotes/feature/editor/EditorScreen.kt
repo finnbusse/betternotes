@@ -90,6 +90,7 @@ import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
 import de.finnbusse.betternotes.feature.audio.barVisibleFor
 import de.finnbusse.betternotes.feature.editor.canvas.EditorCanvas
+import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import de.finnbusse.betternotes.feature.editor.canvas.rememberEditorController
 import de.finnbusse.betternotes.feature.editor.chrome.ActionsPill
 import de.finnbusse.betternotes.feature.editor.chrome.AnchoredPopover
@@ -197,10 +198,12 @@ fun EditorScreen(
         // The page of a search hit is shown once, when its document first opens; a pane created
         // again later (another width, the other tab and back) returns to where the user was.
         var hitPageId by rememberSaveable(initialPageId) { mutableStateOf(initialPageId) }
-        val primary = key(shownId) { rememberEditorController(shownId, hitPageId.takeIf { shownId == docId }) }
+        // One pen: a hand resting on one pane while the pen is at the other is known in both.
+        val stylus = remember { StylusPresence() }
+        val primary = key(shownId) { rememberEditorController(shownId, hitPageId.takeIf { shownId == docId }, stylus) }
         LaunchedEffect(primary) { if (shownId == docId) hitPageId = null }
         val secondId = split.secondDocId.takeIf { wide }
-        val second = if (secondId != null) key(secondId) { rememberEditorController(secondId) } else null
+        val second = if (secondId != null) key(secondId) { rememberEditorController(secondId, stylus = stylus) } else null
         val secondActive = second != null && split.secondActive
 
         fun activate(toSecond: Boolean) {
@@ -213,16 +216,17 @@ fun EditorScreen(
             if (leaving.selection.value != null) leaving.clearSelection()
             split.secondActive = toSecond
         }
-        // Input the canvas accepts (the pen, a finger's tap, stroke or pan; never a palm) in the
-        // other pane makes it the active one; the canvas handles it right away, so nothing is lost.
+        // Input meant for the other pane (the pen, or a finger once it is a tap, long press, stroke
+        // or pan; never a resting hand) makes it the active one; the canvas handles it right away,
+        // so nothing is lost.
         DisposableEffect(primary, second) {
             if (second != null) {
-                primary.onTouchDown = { activate(false) }
-                second.onTouchDown = { activate(true) }
+                primary.onEngaged = { activate(false) }
+                second.onEngaged = { activate(true) }
             }
             onDispose {
-                primary.onTouchDown = null
-                second?.onTouchDown = null
+                primary.onEngaged = null
+                second?.onEngaged = null
             }
         }
 

@@ -348,12 +348,13 @@ open class EditorController {
     open val events: SharedFlow<EditorEvent> get() = mutableEvents
 
     /**
-     * Called by the canvas when it accepts a contact as input (the pen goes down, or a finger
-     * becomes a tap, stroke or pan; never a palm or a resting hand), before the input is handled
-     * (no allocation; main thread). The split view uses it to make the pane used last the active
-     * one without swallowing the input.
+     * Called by the canvas once per gesture that is really meant for it: the pen goes down, or a
+     * finger became a tap, long press, stroke or pan (never where it only touched, and never for a
+     * palm or the hand that holds the pen), before the gesture is acted on (no allocation; main
+     * thread). The split view uses it to make the pane used last the active one without
+     * swallowing the input.
      */
-    var onTouchDown: (() -> Unit)? = null
+    var onEngaged: (() -> Unit)? = null
 
     /** Writes pending changes to disk (called when the editor stops). */
     open suspend fun flush() = Unit
