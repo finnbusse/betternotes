@@ -8,11 +8,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +46,7 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 
 /**
@@ -115,6 +118,8 @@ internal fun ContextBarLayout(
 /** What the selection bar can do. */
 internal class SelectionActions(
     val onRecolor: (Int) -> Unit,
+    /** Whether the selected ink and text adapts to what lies under it. */
+    val onAdapt: (Boolean) -> Unit,
     val onScaleWidth: (Float) -> Unit,
     val onDuplicate: () -> Unit,
     val onCopy: () -> Unit,
@@ -127,7 +132,7 @@ internal class SelectionActions(
 private enum class SelectionBarMode { MAIN, COLOR, WIDTH }
 
 /**
- * The contextual pill of a selection. Ink selections get colour and stroke-width controls, a
+ * The contextual pill of a selection. Ink selections get colour and stroke-width controls, text colour ones, a
  * single image gets crop; everything gets duplicate, copy, cut, delete and "more".
  */
 @Composable
@@ -139,8 +144,9 @@ internal fun SelectionBar(
     moreOpen: Boolean = false,
 ) {
     val hasInk = info.kinds and (NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT) != 0
+    val hasColor = hasInk || info.kinds and NativeEngine.KIND_TEXT != 0
     var mode by remember(info.pageId) { mutableStateOf(SelectionBarMode.MAIN) }
-    if (!hasInk && mode != SelectionBarMode.MAIN) mode = SelectionBarMode.MAIN
+    if (mode == SelectionBarMode.COLOR && !hasColor || mode == SelectionBarMode.WIDTH && !hasInk) mode = SelectionBarMode.MAIN
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     val haptics = rememberChromeHaptics()
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -153,8 +159,10 @@ internal fun SelectionBar(
             Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
                 when (current) {
                     SelectionBarMode.MAIN -> {
-                        if (hasInk) {
+                        if (hasColor) {
                             BnIconButton(R.drawable.ms_palette, stringResource(R.string.editor_selection_color), { mode = SelectionBarMode.COLOR })
+                        }
+                        if (hasInk) {
                             BnIconButton(R.drawable.ms_pen_size_2, stringResource(R.string.editor_selection_width), { mode = SelectionBarMode.WIDTH })
                         }
                         if (info.singleImageId != 0L) {
@@ -174,17 +182,47 @@ internal fun SelectionBar(
                     }
                     SelectionBarMode.COLOR -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
-                        palette.forEach { color ->
-                            ColorSwatch(
-                                color = color,
-                                selected = color == info.strokeColor,
-                                onClick = {
-                                    haptics.tick()
-                                    actions.onRecolor(color)
-                                },
-                                label = stringResource(R.string.editor_color_value, colorToHex(color)),
-                            )
+                        // on a phone the colours scroll beside the toggle
+                        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                            palette.forEach { color ->
+                                ColorSwatch(
+                                    color = color,
+                                    selected = color == info.strokeColor,
+                                    onClick = {
+                                        haptics.tick()
+                                        actions.onRecolor(color)
+                                    },
+                                    label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                                )
+                            }
                         }
+                        Hairline()
+                        val adapts = inkAdaptsAtAll()
+                        val automatic = info.adaption == InkAdaption.AUTOMATIC
+                        QuietToggleButton(
+                            R.drawable.ms_contrast,
+                            stringResource(
+                                when {
+                                    !adapts -> R.string.editor_adapt_off_everywhere
+                                    info.adaption == InkAdaption.NONE -> R.string.editor_adapt_coloured
+                                    else -> R.string.editor_adapt
+                                },
+                            ),
+                            selected = automatic && adapts,
+                            enabled = adapts && info.adaption != InkAdaption.NONE,
+                            onClick = {
+                                haptics.toggle(!automatic)
+                                actions.onAdapt(!automatic)
+                            },
+                            selectedIcon = R.drawable.ms_contrast_fill,
+                            text = stringResource(
+                                when {
+                                    !adapts -> R.string.editor_adapt_off_everywhere
+                                    info.adaption == InkAdaption.NONE -> R.string.editor_adapt_coloured_short
+                                    else -> R.string.editor_adapt_short
+                                },
+                            ),
+                        )
                     }
                     SelectionBarMode.WIDTH -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })

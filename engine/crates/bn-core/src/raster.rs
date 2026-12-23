@@ -24,7 +24,10 @@
 //!
 //! Pixels are premultiplied RGBA8888; filling is source-over. A fill may be *shaded*: a
 //! [`Shade`] scales the coverage of every covered pixel, which is how the paper grain of pencil
-//! strokes enters (see [`crate::grain`]). Shades are evaluated only where there is coverage.
+//! strokes enters (see [`crate::grain`]). And it may be *tinted* ([`Tint`]): a stroke that
+//! crosses from one ground to another ([`crate::backdrop`]) is filled once, with one coverage,
+//! and only its colour differs from pixel to pixel, so there is no seam where it changes.
+//! Shades and tints are evaluated only where there is coverage.
 
 use std::cell::RefCell;
 
@@ -127,6 +130,70 @@ impl Shade for Unshaded {
     fn at(&mut self, _x: usize) -> u32 {
         255
     }
+}
+
+/// The colour of a fill per pixel; the alpha is the same everywhere.
+trait Tint {
+    /// Prepares pixel row `y` of the tile.
+    fn row(&mut self, y: usize);
+    /// Premultiplied colour (r, g, b, alpha) of pixel `x` of the current row.
+    fn at(&self, x: usize) -> [u32; 4];
+}
+
+/// One colour everywhere.
+struct Flat([u32; 4]);
+
+impl Tint for Flat {
+    #[inline(always)]
+    fn row(&mut self, _y: usize) {}
+
+    #[inline(always)]
+    fn at(&self, _x: usize) -> [u32; 4] {
+        self.0
+    }
+}
+
+/// A colour and the mask over the tile that says how much of it covers what was there before.
+struct Step<'a> {
+    color: [u32; 4],
+    mask: &'a [u8],
+    row: &'a [u8],
+}
+
+/// Colours of equal alpha: one after the other covers what its mask says.
+struct Changing<'a> {
+    from: [u32; 4],
+    steps: Vec<Step<'a>>,
+    width: usize,
+}
+
+impl Tint for Changing<'_> {
+    #[inline]
+    fn row(&mut self, y: usize) {
+        for step in &mut self.steps {
+            step.row = &step.mask[y * self.width..(y + 1) * self.width];
+        }
+    }
+
+    #[inline]
+    fn at(&self, x: usize) -> [u32; 4] {
+        let mut color = self.from;
+        for step in &self.steps {
+            match u32::from(step.row[x]) {
+                0 => {}
+                255 => color = step.color,
+                m => color = std::array::from_fn(|i| div255(color[i] * (255 - m) + step.color[i] * m)),
+            }
+        }
+        color
+    }
+}
+
+/// The premultiplied channels of `0xAARRGGBB`.
+#[inline]
+fn premultiplied(argb: u32) -> [u32; 4] {
+    let alpha = argb >> 24;
+    [div255(((argb >> 16) & 0xFF) * alpha), div255(((argb >> 8) & 0xFF) * alpha), div255((argb & 0xFF) * alpha), alpha]
 }
 
 /// Coverage rasteriser for one tile. Usage: [`Rasterizer::contour`] for every contour of a
@@ -393,24 +460,26 @@ impl Rasterizer {
     /// Fills the pending coverage with the non-premultiplied colour `argb` (source-over onto
     /// premultiplied RGBA8888 `dst`) and clears it.
     pub fn fill(&mut self, dst: &mut [u8], argb: u32) {
-        self.fill_pixels(dst, argb, None::<&mut Unshaded>);
+        self.fill_pixels(dst, &mut Flat(premultiplied(argb)), None::<&mut Unshaded>);
     }
 
     /// Like [`Rasterizer::fill`], with the coverage of every pixel scaled by `shade`.
     pub fn fill_shaded(&mut self, dst: &mut [u8], argb: u32, shade: &mut impl Shade) {
-        self.fill_pixels(dst, argb, Some(shade));
+        self.fill_pixels(dst, &mut Flat(premultiplied(argb)), Some(shade));
+    }
+
+    /// Fills the pending coverage with a colour that changes over the tile: it starts as `argb`,
+    /// and each of `changes` covers it with its colour as far as its mask says (one byte per
+    /// pixel of the tile, see [`even_odd_mask`]). Scaled by `shade` if given; every colour is
+    /// drawn with the alpha of `argb`.
+    pub fn fill_changing<'a>(&mut self, dst: &mut [u8], argb: u32, changes: impl Iterator<Item = (u32, &'a [u8])>, shade: Option<&mut impl Shade>) {
+        let steps = changes.map(|(rgb, mask)| Step { color: premultiplied((argb & 0xFF00_0000) | (rgb & 0x00FF_FFFF)), mask, row: &[] }).collect();
+        let mut tint = Changing { from: premultiplied(argb), steps, width: self.width / SUBCELLS };
+        self.fill_pixels(dst, &mut tint, shade);
     }
 
     #[inline(always)]
-    fn fill_pixels<S: Shade>(&mut self, dst: &mut [u8], argb: u32, mut shade: Option<&mut S>) {
-        let alpha = argb >> 24;
-        let source = [
-            div255(((argb >> 16) & 0xFF) * alpha),
-            div255(((argb >> 8) & 0xFF) * alpha),
-            div255((argb & 0xFF) * alpha),
-            alpha,
-        ];
-        let opaque = [source[0] as u8, source[1] as u8, source[2] as u8, 0xFF];
+    fn fill_pixels<S: Shade, T: Tint>(&mut self, dst: &mut [u8], tint: &mut T, mut shade: Option<&mut S>) {
         let Buffers { cover, fill_lo, fill_hi, .. } = &mut self.buffers;
         let (width, out_width) = (self.width, self.width / SUBCELLS);
         // Every pixel averages its 2x2 coverage cells.
@@ -429,6 +498,7 @@ impl Rasterizer {
             if let Some(shade) = shade.as_deref_mut() {
                 shade.row(y);
             }
+            tint.row(y);
             for (x, ((upper, lower), pixel)) in (lo..).zip(cells.zip(pixels)) {
                 let sum = u32::from(upper[0]) + u32::from(upper[1]) + u32::from(lower[0]) + u32::from(lower[1]);
                 if sum == 0 {
@@ -443,10 +513,11 @@ impl Rasterizer {
                         continue;
                     }
                 }
-                if c == 255 && alpha == 255 {
-                    pixel.copy_from_slice(&opaque);
+                let source = tint.at(x);
+                if c == 255 && source[3] == 255 {
+                    pixel.copy_from_slice(&source.map(|v| v as u8));
                 } else {
-                    let keep = 255 - div255(alpha * c);
+                    let keep = 255 - div255(source[3] * c);
                     for (channel, value) in pixel.iter_mut().zip(source) {
                         *channel = (div255(value * c) + div255(u32::from(*channel) * keep)) as u8;
                     }
@@ -455,6 +526,61 @@ impl Rasterizer {
         }
         self.fill_rows = (usize::MAX, 0);
     }
+}
+
+/// Coverage (0..=255) of the area enclosed by `contours` (even-odd, device pixels) for every
+/// pixel of a tile of `width` x `height`. The contours must not cross each other.
+pub fn even_odd_mask<C: Iterator<Item = (f32, f32)>>(width: usize, height: usize, contours: impl Iterator<Item = C>) -> Vec<u8> {
+    let mut mask = vec![0u8; width * height];
+    // Unlike the overlapping contours of strokes these can share one accumulator, which gives
+    // exact areas on a grid of whole pixels.
+    let mut raster = Rasterizer::new(width.div_ceil(SUBCELLS), height.div_ceil(SUBCELLS));
+    raster.frame = Frame { x: 0, y: 0, width: raster.width, height: raster.height, stride: raster.width + 2 };
+    let frame = raster.frame;
+    if raster.buffers.acc.len() < frame.stride * frame.height {
+        raster.buffers.acc.resize(frame.stride * frame.height, 0);
+    }
+    raster.busy = true;
+    let mut points = Vec::new();
+    for contour in contours {
+        points.clear();
+        points.extend(contour);
+        if points.iter().any(|p| !(p.0.is_finite() && p.1.is_finite())) {
+            continue;
+        }
+        let Some(&last) = points.last() else {
+            continue;
+        };
+        let mut prev = raster.vertex(last);
+        for &p in &points {
+            let v = raster.vertex(p);
+            raster.edge(&prev, &v);
+            prev = v;
+        }
+    }
+    let Buffers { acc, row_lo, row_hi, .. } = &mut raster.buffers;
+    for y in 0..frame.height {
+        let (lo, hi) = (row_lo[y] as usize, row_hi[y] as usize);
+        if lo > hi {
+            continue;
+        }
+        row_lo[y] = u32::MAX;
+        row_hi[y] = 0;
+        let cells = &mut acc[y * frame.stride..(y + 1) * frame.stride];
+        if y < height {
+            let mut sum = 0i32;
+            for (cell, out) in cells[lo..].iter().zip(&mut mask[y * width..(y + 1) * width][lo.min(width)..]) {
+                sum = sum.wrapping_add(*cell);
+                // Inside two outlines is outside again.
+                let turn = sum.unsigned_abs() % (2 * ONE as u32);
+                let covered = turn.min(2 * ONE as u32 - turn);
+                *out = ((covered * 255 + (ONE as u32 >> 1)) >> ONE_BITS) as u8;
+            }
+        }
+        cells[lo..=hi].fill(0);
+    }
+    raster.busy = false;
+    mask
 }
 
 impl Drop for Rasterizer {
@@ -533,6 +659,58 @@ mod tests {
         // Many distinct coverage levels along the edge (no banding).
         let levels: std::collections::HashSet<u8> = px.chunks_exact(4).map(|p| p[3]).collect();
         assert!(levels.len() > 60, "{} levels", levels.len());
+    }
+
+    #[test]
+    fn a_mask_has_the_exact_area_and_holes() {
+        let ring = [rect(1.0, 1.0, 9.0, 7.5), rect(3.0, 3.0, 6.5, 5.0)];
+        // both orientations of the hole
+        for hole in [ring[1].clone(), ring[1].iter().rev().copied().collect()] {
+            let mask = even_odd_mask(11, 9, [ring[0].clone(), hole].into_iter().map(|c| c.into_iter()));
+            let at = |x: usize, y: usize| mask[y * 11 + x];
+            assert_eq!((at(0, 4), at(2, 4), at(4, 4), at(8, 4), at(9, 4)), (0, 255, 0, 255, 0));
+            assert_eq!((at(5, 7), at(5, 8), at(6, 4)), (128, 0, 128));
+        }
+        // An area that goes on beyond the tile on every side covers all of it, one beside it nothing.
+        let around = even_odd_mask(8, 8, [rect(-50.0, -9.0, 70.0, 30.0).into_iter()].into_iter());
+        assert!(around.iter().all(|&m| m == 255));
+        let beside = even_odd_mask(8, 8, [rect(9.0, -9.0, 70.0, 30.0).into_iter()].into_iter());
+        assert!(beside.iter().all(|&m| m == 0));
+        // The buffers go back clean.
+        assert_eq!(alpha(&render(8, 6, &[rect(1.0, 1.0, 3.0, 3.0)], 0xFF00_0000), 8, 6, 2), 0);
+    }
+
+    #[test]
+    fn a_changing_fill_has_the_coverage_of_a_plain_one() {
+        let shape = rect(1.3, 1.4, 8.6, 4.7);
+        let plain = render(10, 6, &[shape.clone()], 0xFF10_2030);
+        let mask = even_odd_mask(10, 6, [rect(5.5, -1.0, 20.0, 9.0).into_iter()].into_iter());
+        let mut pixels = vec![0u8; 10 * 6 * 4];
+        let mut raster = Rasterizer::new(10, 6);
+        raster.contour(shape.iter().copied());
+        raster.fill_changing(&mut pixels, 0xFF10_2030, [(0xFFF0_E0D0, &mask[..])].into_iter(), None::<&mut Unshaded>);
+        for (i, (a, b)) in pixels.chunks_exact(4).zip(plain.chunks_exact(4)).enumerate() {
+            assert_eq!(a[3], b[3], "alpha at {}, {}", i % 10, i / 10);
+            if i % 10 < 5 {
+                assert_eq!(a, b);
+            }
+        }
+        assert_eq!(&pixels[(3 * 10 + 7) * 4..][..4], &[0xF0, 0xE0, 0xD0, 255]);
+        assert_eq!(&pixels[(3 * 10 + 5) * 4..][..4], &[128, 128, 128, 255], "half way at the border");
+        // Everything on one side is exactly the plain fill.
+        for (m, argb) in [(0u8, 0x8010_2030u32), (255, 0x80F0_E0D0)] {
+            let mut pixels = vec![0u8; 10 * 6 * 4];
+            raster.contour(shape.iter().copied());
+            raster.fill_changing(&mut pixels, 0x8010_2030, [(0xFFF0_E0D0, &[m; 60][..])].into_iter(), None::<&mut Unshaded>);
+            assert_eq!(pixels, render(10, 6, &[shape.clone()], argb));
+        }
+        // A later change covers an earlier one.
+        let inner = even_odd_mask(10, 6, [rect(7.0, -1.0, 20.0, 9.0).into_iter()].into_iter());
+        let mut pixels = vec![0u8; 10 * 6 * 4];
+        raster.contour(shape.iter().copied());
+        raster.fill_changing(&mut pixels, 0xFF10_2030, [(0xFFF0_E0D0, &mask[..]), (0xFF00_4000, &inner[..])].into_iter(), None::<&mut Unshaded>);
+        let at = |x: usize| <[u8; 4]>::try_from(&pixels[(3 * 10 + x) * 4..][..4]).expect("pixel");
+        assert_eq!([at(4), at(6), at(7)], [[0x10, 0x20, 0x30, 255], [0xF0, 0xE0, 0xD0, 255], [0, 0x40, 0, 255]]);
     }
 
     #[test]

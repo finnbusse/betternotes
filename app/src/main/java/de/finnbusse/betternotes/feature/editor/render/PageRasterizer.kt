@@ -30,6 +30,12 @@ data class RenderOptions(
  */
 interface PageRasterizer {
     /**
+     * Names everything besides the page itself that decides how [render] draws it (settings, and
+     * the rules of this version of the app). Pictures drawn with another look are outdated.
+     */
+    val look: String get() = ""
+
+    /**
      * Renders the whole page [widthPx] wide (height follows the aspect ratio). Infinite pages
      * render their content bounds plus a small margin (or an empty 4:3 area when blank).
      */

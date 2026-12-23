@@ -227,6 +227,7 @@ internal class PageText(private val c: CanvasEditorController) {
         val payload = TextPayload(
             fontSize = g.fontSize,
             color = InkContrast.textColor(paperOf(ps)),
+            exactColor = !c.tools.adaptInk,
             padding = 0f,
             flow = TextFlow(story = UUID.randomUUID().toString(), pitch = g.pitch, descent = g.descent),
         )
@@ -297,7 +298,7 @@ internal class PageText(private val c: CanvasEditorController) {
         pullDue = true
     }
 
-    /** Font, base size or colour of the edited frame changed: every page of the story follows. */
+    /** Font, base size, colour or its adaption of the edited frame changed: every page of the story follows. */
     fun onBoxStyleChanged(style: TextPayload) {
         val s = session ?: return
         val edited = c.textEditor.editingSlot ?: return
@@ -305,8 +306,8 @@ internal class PageText(private val c: CanvasEditorController) {
         for ((ps, item) in storyPages(edited, s.story)) {
             if (ps === edited) continue
             val p = item.text ?: continue
-            if (p.font != style.font || p.fontSize != style.fontSize || p.color != style.color) {
-                write(ps, item, p.copy(font = style.font, fontSize = style.fontSize, color = style.color))
+            if (p.font != style.font || p.fontSize != style.fontSize || p.color != style.color || p.exactColor != style.exactColor) {
+                write(ps, item, p.copy(font = style.font, fontSize = style.fontSize, color = style.color, exactColor = style.exactColor))
             }
         }
         onTextChanged()

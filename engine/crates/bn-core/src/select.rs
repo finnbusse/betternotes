@@ -8,9 +8,15 @@ use std::sync::Arc;
 use crate::error::{EngineError, Result};
 use crate::geom::{point_in_polygon, Affine, Rect, Vec2};
 use crate::hit;
-use crate::model::{BoxElement, Element, ElementList, Sample, Stroke, StrokeData, WIDTH_RANGE};
+use crate::model::{BoxElement, Brush, Element, ElementList, Sample, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::{Page, PageState, DIRTY_MARGIN};
+use crate::render::Paper;
 use crate::shapes;
+
+/// [`Page::selection_ink`]: some neutral ink follows its ground.
+pub const INK_ADAPTS: u32 = 1;
+/// [`Page::selection_ink`]: some neutral ink always keeps its stored colour.
+pub const INK_EXACT: u32 = 2;
 
 /// Share of a stroke that must lie inside a lasso or rectangle for the stroke to be selected.
 const INSIDE_SHARE: f32 = 0.6;
@@ -297,6 +303,31 @@ impl Page {
                 (stroke.argb != argb).then(|| Element::Stroke(Stroke::new(StrokeData { argb, ..stroke.data().clone() })))
             })
         })
+    }
+
+    /// Makes the selected ink (highlighters are never shown in another colour) keep its stored
+    /// colour on every ground, or follow the ground again.
+    pub fn selection_set_exact(&self, exact: bool) -> Rect {
+        self.mutate(|state| {
+            state.edit_selected(|e| {
+                let stroke = e.as_stroke().filter(|s| s.brush != Brush::Highlighter)?;
+                let flags = if exact { stroke.flags | STROKE_EXACT_COLOR } else { stroke.flags & !STROKE_EXACT_COLOR };
+                (flags != stroke.flags).then(|| Element::Stroke(Stroke::new(StrokeData { flags, ..stroke.data().clone() })))
+            })
+        })
+    }
+
+    /// Which of the selected ink could be shown in another colour than it is stored in
+    /// (`NativeEngine.selectionInk`): [`INK_ADAPTS`] when some neutral ink follows its ground,
+    /// [`INK_EXACT`] when some keeps its colour. Coloured ink and highlighters do not count.
+    pub fn selection_ink(&self) -> u32 {
+        let view = self.view();
+        view.elements
+            .iter()
+            .filter(|e| view.is_selected(e.id()))
+            .filter_map(|e| e.as_stroke())
+            .filter(|s| s.brush != Brush::Highlighter && Paper::is_neutral(s.argb))
+            .fold(0, |mask, s| mask | if s.has_exact_color() { INK_EXACT } else { INK_ADAPTS })
     }
 
     /// Multiplies the width of the selected strokes by `factor`.

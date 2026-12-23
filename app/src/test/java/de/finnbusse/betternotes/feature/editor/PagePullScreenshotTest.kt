@@ -100,7 +100,7 @@ class PagePullScreenshotTest {
         val probe = Bitmap.createBitmap(vp.width, vp.height, Bitmap.Config.ARGB_8888)
         repeat(20) {
             c.renderer.drawPages(Canvas(probe))
-            waitUntil(message = "tiles") { c.tiles.isIdle }
+            waitUntil(message = "tiles") { c.isRenderIdle }
             compose.waitForIdle()
         }
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")

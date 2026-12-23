@@ -6,23 +6,34 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.os.Build
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperColors
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** One stroke of `NativeEngine.exportOutlines`: colour plus non-zero filled outline. */
-class OutlineStroke(val argb: Int, val path: Path)
+/**
+ * One stroke of `NativeEngine.exportOutlines`: colour plus non-zero filled outline. A stroke that
+ * lies across a border of the backdrop has other colours [beyond] the levels it crosses
+ * (`NativeEngine.exportOutlinesOver`).
+ */
+class OutlineStroke(val argb: Int, val path: Path, val beyond: IntArray? = null) {
+    val isSplit: Boolean get() = beyond?.any { it != argb } == true
+}
 
 object InkGeometry {
-    /** Parses the little-endian outline format of `NativeEngine.exportOutlines`. */
-    fun parseOutlines(bytes: ByteArray): List<OutlineStroke> {
+    /**
+     * Parses the little-endian outline format of `NativeEngine.exportOutlines`, or of
+     * `exportOutlinesOver` when [toned].
+     */
+    fun parseOutlines(bytes: ByteArray, toned: Boolean = false): List<OutlineStroke> {
         if (bytes.size < 4) return emptyList()
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val strokes = buf.int
         val out = ArrayList<OutlineStroke>(strokes.coerceIn(0, 100_000))
         repeat(strokes) {
-            if (buf.remaining() < 8) return out
+            if (buf.remaining() < (if (toned) 8 + 4 * NativeEngine.LEVELS else 8)) return out
             val argb = buf.int
+            val beyond = if (toned) IntArray(NativeEngine.LEVELS) { buf.int } else null
             val contours = buf.int
             val path = Path().apply { fillType = Path.FillType.WINDING }
             repeat(contours) {
@@ -36,7 +47,7 @@ object InkGeometry {
                 }
                 if (n > 0) path.close()
             }
-            out += OutlineStroke(argb, path)
+            out += OutlineStroke(argb, path, beyond)
         }
         return out
     }

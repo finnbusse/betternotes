@@ -149,7 +149,7 @@ Layers the app composites per page, bottom to top:
 1. paper colour + ruling (Kotlin, vector) **or** PDF page raster (Kotlin, `PdfRenderer`)
 2. image elements (Kotlin)
 3. text elements (Kotlin, `StaticLayout`)
-4. `LAYER_HIGHLIGHT` tiles – multiply blend on light paper, normal blending at 48 % opacity on dark paper (screen would hide dark text under the highlight)
+4. `LAYER_HIGHLIGHT` tiles – multiply blend on light ground, normal blending at 48 % opacity on dark ground (screen would hide dark text under the highlight); the ground is that of the place, not of the page (§6, "Ink on its ground")
 5. `LAYER_INK` tiles
 6. overlays: wet stroke, selection sprite + handles, eraser cursor, laser pointer, search flashes
 
@@ -204,7 +204,7 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `FILE_*` constants. A page whose file cannot be read opens empty and read-only; the engine
   ignores changes to it (`strokeBegin`/`eraseBegin` throw, `elementAdd` returns 0, `pageSave`
   writes nothing).
-- `NativeEngine` (ABI 6), the page log: `pageLog` (everything that changed, appended and synced;
+- `NativeEngine` (ABI 7), the page log: `pageLog` (everything that changed, appended and synced;
   never on the main thread), `pageDraft` (text that is being typed), `pageRecovery` and the
   `RECOVERY_*` constants, `pageMoveBegin` / `pageMoveEnd` / `pageMoveDone` (content that moves
   between pages). Features do not call them: `PageStore.markChanged` writes the log (`PageLogs`),
@@ -240,29 +240,67 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   (`pdf_export_error_damaged`). The trash (delete for ever, 30-day purge) goes through
   `deleteTrashedDocuments`.
 - Backups: `BackupFiles` (`feature/settings/backup/BackupFiles.kt`) picks the files of an archive
-  for the folder and the server backup alike: no temp/`.part` files, no set-aside
-  `.damaged-<ms>` files, `.bnp.prev` only when the page file itself is not readable.
-  `BackupManager.exportTo` returns `BackupContent`: whether everything was saved first and which
-  notebooks had files that could not be read (the export dialog and the automatic backup's row say
-  so). `writeArchive(onUnreadable = …)` works around such files; the server backup decides about
-  them itself before it writes (`LibraryScan`), always uploads what is on disk and keeps the
-  archive that still holds a page that got damaged (docs/DATA-SAFETY.md, section 13). A restore
-  refuses an archive that was cut off (`ArchiveInput`, `BackupManifest.files`). A backup starts
-  with `BackupManager.recoverInterruptedRestore` (`settleRestore` under the restore lock) and does
-  nothing when that returns false. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2
-  writes page files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, new
-  settings keys are ignored by `ignoreUnknownKeys`).
+  for the folder and the server backup alike: no temp/`.part` files, no set-aside `.damaged-<ms>`
+  files, `.bnp.prev` only when the page file itself is not readable. `BackupManager.exportTo`
+  returns `BackupContent`: whether everything was saved first and which notebooks had files that
+  could not be read (the export dialog and the automatic backup's row say so).
+  `writeArchive(onUnreadable = …)` works around such files; the server backup decides about them
+  itself before it writes (`LibraryScan`), always uploads what is on disk and keeps the archive
+  that still holds a page that got damaged (docs/DATA-SAFETY.md, section 13). A restore refuses an
+  archive that was cut off (`ArchiveInput`, `BackupManifest.files`). A backup starts with
+  `BackupManager.recoverInterruptedRestore` (`settleRestore` under the restore lock) and does
+  nothing when that returns false. Until that recovery is over `AppContainer.libraryState` is not
+  `READY`: `LibraryGate` (`app/LibraryGate.kt`, around `AppNavHost` in `MainActivity`) shows
+  nothing of the library, and whoever works on it at the start of the process calls
+  `awaitLibrary()` first. `PageStore.invalidateAll(save = false)` drops pages whose files were
+  exchanged under them. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2 writes page
+  files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, a new stroke
+  flag is kept by them, new settings and text keys are ignored by `ignoreUnknownKeys`).
 
-Ink on a paper that changed (1.2, ABI 4; display only, nothing stored changes): a page keeps the
-colours it was written with, and everything that draws it applies `InkContrast.forPaper` again
-for the paper it is drawn on (`InkContrast.shown`, `InkContrast.paperOf`: a PDF page is white
-paper). Engine tiles take the paper in the render flags (`NativeEngine.RENDER_PAPER`,
-`NativeEngine.renderPaper(color)`, `Paper::ink` in `bn-core/src/render.rs`; no flag = stored
-colours), the lifted selection through `renderSelectionOn`, vector ink for PDF export in
-`CanvasPageRasterizer`, text through `InkContrastSpan` (`render/RichText.kt`), which reads the
-resolved colour at draw time and leaves the spans of the payload alone. `exportOutlines` returns
-stored colours. The highlighter layer is never changed. A new place that draws ink or text has
-to pass the paper; `InkOnPaperTest` holds engine and app rule together.
+Ink on its ground (1.2, ABI 5; display only, nothing stored changes). What is stored is the
+colour the user chose; black, white and grey ink and text is shown readable on whatever lies
+under it. The colour is a pure function of the stored colour and of the *place* on the page,
+never of the whole page, the whole stroke or of time, so wet and dry ink, tiles, the lifted
+selection, thumbnails, PNG and PDF agree:
+
+- **The rule** is `InkContrast.forPaper` (`feature/editor/render/InkContrast.kt`; in the engine
+  `Paper::ink` in `bn-core/src/render.rs`): a neutral with too little contrast becomes the other
+  neutral, everything else stays. On plain paper that is all: the paper travels in the render
+  flags (`NativeEngine.RENDER_PAPER`), and a PDF page is white paper (`InkContrast.paperOf`).
+- **The backdrop** (`render/Backdrop.kt`) exists only where something else lies under the ink:
+  a PDF page, images, filled text boxes. It is the *flipped area* of the page, where the ground
+  is light on dark paper or dark on light paper, once per level (black and white ink stop being
+  readable at different greys, `InkContrast.level`). `BackdropSource` draws what is there small
+  (2 pt per cell, coarser on large pictures, only the surroundings of the boxes) off the main
+  thread; `NativeEngine.backdropField` (`bn-core/src/backdrop.rs`) lets every cell vote with its
+  surroundings of 4 mm and drops islands below 1 cm2, so print, lines and noise do not count;
+  the borders of images and notes are cut with their exact outlines; `backdropBuild` packs the
+  result for the render calls (`renderTileOver`, `renderSelectionOver`, `exportOutlinesOver`).
+  The same request gives the same backdrop, and the latest ones are remembered
+  (`AppContainer.backdrops`), so canvas, thumbnails and exports share them.
+- **Drawing**: ink that lies on one kind of ground (`backdropPlace`, constant time) takes the
+  path it always took. Only a stroke across a border has two colours; its coverage is computed
+  once and only the colour depends on the pixel, so there is no seam and no fringe
+  (`fill_two_tone` in the engine, `InkTone` for wet ink, `GroundPainter` for text and for the
+  highlighter, which is multiplied on light and translucent on dark ground). Text in a filled
+  box is seen on the fill, marked text on its marker.
+- **On the canvas** `PageGrounds` keeps `PageSlot.ground` in step with paper, PDF, images and
+  notes, whatever changed them. The ground is exchanged as a whole and only the ink tiles where
+  it differs are drawn again. A PDF page counts as light until it was looked at; the ink of a
+  page that is opened with images waits for the few milliseconds that takes, so it never shows
+  in a wrong colour first. While a selection is dragged the grounds stay as they are.
+- **The user has the last word**, on three levels: `AppSettings.adaptInk` (everything, at once,
+  thumbnails included: `PageRasterizer.look` is part of their key), `ToolState.adaptInk` (what
+  is written from now on) and per stroke or text box (`NativeEngine.STROKE_EXACT`, a flag of the
+  stroke that 1.0 and 1.1 read and keep but do not know, and `TextPayload.exactColor`), set by
+  the pen or for a selection (`EditorController.setSelectionAdapts`, one undo step). Such ink
+  is drawn in its stored colour everywhere.
+
+A new place that draws ink or text takes an `InkGround` (`PageSlot.ground` on the canvas,
+`BackdropSource.ground` elsewhere) and draws through `InkTone`, `GroundPainter`, `BoxPainter` or
+the `...Over` calls. `exportOutlines` returns stored colours. `InkOnPaperTest` and `BackdropTest`
+hold engine and app together, `InkOnBackdropE2ETest`, `InkGroundE2ETest` and `InkOverrideE2ETest`
+the behaviour on the canvas and in exports, and `BackdropPicturesTest` draws pages to look at.
 
 Other additions in 1.2 (all additive, with defaults):
 
@@ -270,17 +308,23 @@ Other additions in 1.2 (all additive, with defaults):
   windows of 600 dp and wider; EditorScreen only needs `rememberPagePanelLayout(open,
   windowWidth).space` (added to the canvas end padding and the chrome box) and
   `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded`, `ChromeState.pagePanelOpen`.
-- Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied
-  first, one transaction, source files deleted last; refuses pages whose latest ink cannot be
-  saved), `NotebookPicker` (`feature/editor/chrome/NotebookPicker.kt`).
+- Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied first,
+  one transaction, source files deleted last; refuses pages whose latest ink cannot be saved; both
+  run to their end when the caller is cancelled), `NotebookPicker`
+  (`feature/editor/chrome/NotebookPicker.kt`).
 - Pull for a new page (`feature/editor/canvas/PagePull.kt`): the rubber band at the end of a
   notebook turns into a pull that calls `PageRepository.addPage`.
 - Scan (`WorksheetScanner` / `LocalWorksheetScanner` in `feature/editor/chrome/Insert.kt`): the
   ML Kit document scanner, its PDF inserted through the PDF-pages import path. Emoji live in
   the sticker sheet.
+- PDF pages into a notebook, picked or scanned, all go through `PdfInserts.of(app)`
+  (`feature/editor/chrome/PdfInserts.kt`): one queue per process in `app.scope`, so another tab or
+  a closed editor ends no import, and a second one waits for the first. An editor listens for the
+  result; a failure nobody was there for is told to the next one.
 - GoodNotes import (`feature/library/goodnotes/`): `GoodNotesImportSheet(onDismiss)` (library
   create menu, first-run start screen, Settings › Data), `GoodNotesImport.of(app)` running in
-  `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile`; drag into folders
+  `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile` / `completeImport` (is an
+  import complete whose end nobody noted?); drag into folders
   (`feature/library/LibraryDrag.kt`, `LibraryDragState`).
 - Split view (`feature/editor/SplitView.kt`): two documents side by side inside the editor on
   windows of 840 dp and wider. `SplitViewState` (second document, divider fraction, active pane)
@@ -288,8 +332,9 @@ Other additions in 1.2 (all additive, with defaults):
   process death, and ends when the library is shown. `EditorScreen` creates one controller per
   pane and hands `EditorScaffold` the active one plus a `SplitHost`; the chrome exists once and
   acts on the active pane. Below 840 dp the split is only out of sight: opening a tab replaces
-  the notebook shown and never uncovers the other one. The page a search hit leads to is used
-  once, by the document it was opened for.
+  the notebook shown and never uncovers the other one. The notebook that stays on screen keeps its
+  controller, and with it undo. The page a search hit leads to is used once, by the document it was
+  opened for.
   - *Active pane.* `EditorController.onEngaged` switches it, without swallowing the touch. The
     canvas calls it once per gesture, when `GestureClassifier` commits to one (`onCommit`): pen
     down at once, a finger when it draws, taps, pans or zooms. A resting hand never commits.
@@ -298,13 +343,20 @@ Other additions in 1.2 (all additive, with defaults):
     the other pane too, however small its contact is. `CanvasHostView` also takes a pen that
     lands while a hand rests on the other pane, on devices that report both in one event stream.
     All of it is plain fields: nothing is allocated per event.
+  - *Gestures that end without a word.* Compose passes a cancel on only to a view that got the first
+    contact of the window. `EditorCanvas` therefore listens for it itself
+    (`CanvasHostView.cancelGesture`), and with every event `GestureClassifier.keepOnly` forgets
+    contacts that are not in it. An event that Compose hands over twice counts once.
   - *Answers* (picked pictures, scans, paper, page deletion, handwriting to text) go to the
     notebook they were asked for, whichever pane or tab is active by then: selections and dialogs
     are keyed by document (`ChromeState.closeQuestions`), pickers remember their `InsertTarget`,
     and `PageRepository.deletePages`, `setBookmarked` and `updatePaper` leave the pages of any
     other document alone.
   - *Divider.* The handle shares its input with the canvases below it: a finger pulling sideways
-    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. TalkBack gets
+    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. It consumes
+    nothing, because Compose would keep the rest of the gesture, a pen included, from the canvas;
+    what the finger began on a page is taken back instead (`StylusPresence.takeFingers`). A pull
+    ends without effect as soon as the pen shows the finger to be the writing hand. TalkBack gets
     a state and the actions wider, narrower, close left and close right; with a keyboard the
     arrow keys move it.
   - The same document in both panes uses the shared pages of `SharedPages`; all live canvases

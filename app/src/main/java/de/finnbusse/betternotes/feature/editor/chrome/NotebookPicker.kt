@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
@@ -141,6 +142,13 @@ internal fun notebookPickerEntries(
     return result
 }
 
+/** Corners of a row: large at both ends of its group, small between rows (a section title begins a group). */
+internal fun pickerRowShape(entries: List<PickerEntry>, index: Int): RoundedCornerShape {
+    val top = if (index == 0 || entries[index - 1] is PickerEntry.Section) 20.dp else 6.dp
+    val bottom = if (index == entries.lastIndex || entries[index + 1] is PickerEntry.Section) 20.dp else 6.dp
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
 /** Compact dialog for choosing the notebook pages are moved or copied to. */
 @Composable
 internal fun NotebookPickerDialog(
@@ -217,11 +225,12 @@ internal fun NotebookPicker(
                     }
                     // the same 24 dp inset as the title, the search field and the section headers
                     else -> LazyColumn(
-                        modifier = Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(20.dp)),
+                        modifier = Modifier.padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
-                        items(entries, key = { it.key }) { entry ->
+                        itemsIndexed(entries, key = { _, it -> it.key }) { index, entry ->
+                            val shape = pickerRowShape(entries, index)
                             when (entry) {
                                 is PickerEntry.Section -> Text(
                                     stringResource(
@@ -236,11 +245,13 @@ internal fun NotebookPicker(
                                     modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                                 )
                                 is PickerEntry.Up -> PickerRow(
+                                    shape = shape,
                                     headline = entry.folder.name,
                                     supporting = null,
                                     onClick = { folderId = entry.folder.parentId },
                                 ) { BnIcon(R.drawable.ms_arrow_back, stringResource(R.string.action_back), Modifier.size(22.dp)) }
                                 is PickerEntry.Folder -> PickerRow(
+                                    shape = shape,
                                     headline = entry.folder.name,
                                     supporting = pluralStringResource(R.plurals.editor_pages_picker_notebooks, entry.count, entry.count),
                                     onClick = { folderId = entry.folder.id },
@@ -249,6 +260,7 @@ internal fun NotebookPicker(
                                     val doc = entry.document
                                     val pages = if (doc.type == DocumentType.WHITEBOARD) stringResource(R.string.type_whiteboard) else pluralStringResource(R.plurals.page_count, doc.pageCount, doc.pageCount)
                                     PickerRow(
+                                        shape = shape,
                                         headline = doc.title.ifBlank { stringResource(R.string.editor_untitled) },
                                         supporting = entry.folderName?.let { "$it · $pages" } ?: pages,
                                         onClick = { onPick(doc) },
@@ -277,11 +289,11 @@ internal fun NotebookPicker(
 }
 
 @Composable
-private fun PickerRow(headline: String, supporting: String?, onClick: () -> Unit, leading: @Composable () -> Unit) {
+private fun PickerRow(shape: Shape, headline: String, supporting: String?, onClick: () -> Unit, leading: @Composable () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(BnTheme.card)
             .clickable(onClick = onClick)
             .heightIn(min = 56.dp)

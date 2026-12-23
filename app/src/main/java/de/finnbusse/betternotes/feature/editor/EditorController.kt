@@ -12,6 +12,7 @@ import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -20,6 +21,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+
+/** Whether the ink and text of a selection adapts to what lies under it (`InkContrast`). */
+enum class InkAdaption {
+    /** Neutral ink or text that is shown readable everywhere; also when only a part of it is. */
+    AUTOMATIC,
+
+    /** All of it is shown exactly in its stored colours. */
+    EXACT,
+
+    /** Nothing in the selection ever adapts: coloured ink, highlighter, images. */
+    NONE,
+}
 
 /** The current selection as the chrome needs it. All geometry is px relative to the canvas composable. */
 data class SelectionInfo(
@@ -34,10 +47,14 @@ data class SelectionInfo(
     /** Element id when exactly one image / one text box is selected, else 0. */
     val singleImageId: Long = 0,
     val singleTextId: Long = 0,
-    /** Common colour (ARGB) of the selected strokes; null when no stroke is selected or their colours differ. */
+    /**
+     * Common colour (ARGB) of the selected strokes; null when no stroke is selected or their colours
+     * differ. For a selection of text boxes only, their common text colour.
+     */
     val strokeColor: Int? = null,
     /** Mean nominal width (pt) of the selected strokes; 0 when no stroke is selected. */
     val strokeWidth: Float = 0f,
+    val adaption: InkAdaption = InkAdaption.NONE,
 )
 
 /** Formatting at the cursor/selection of the text box being edited. */
@@ -63,6 +80,8 @@ data class TextEditInfo(
     val highlight: Int? = null,
     /** True when the text being edited is page text (flows across pages; no sticky-note fill). */
     val pageText: Boolean = false,
+    /** Whether the whole text adapts to what lies under it; NONE when all of it is coloured. */
+    val adaption: InkAdaption = InkAdaption.AUTOMATIC,
 )
 
 /** A formatting command for the text box being edited (applies to the selection or the typing style). */
@@ -78,6 +97,9 @@ sealed interface TextFormat {
     data class ListStyle(val list: Int) : TextFormat
     data class Highlight(val argb: Int?) : TextFormat
     data class Background(val argb: Int) : TextFormat
+
+    /** Whether the whole text (page text: on all its pages) adapts to what lies under it. */
+    data class Adapt(val adapts: Boolean) : TextFormat
 }
 
 /** Time window of an audio recording being replayed; elements after [cursorMs] are dimmed. */
@@ -194,6 +216,12 @@ open class EditorController {
     fun selectTool(tool: Tool) = updateTools { it.copy(active = tool) }
 
     /**
+     * The colour of what most of [page] shows under its ink: its paper, or for a PDF page white
+     * or dark paper, whatever is printed on it. For previews of the pens.
+     */
+    open fun groundColor(page: PageEntity): Int = InkContrast.paperOf(page)
+
+    /**
      * Read mode: the canvas only scrolls, zooms and follows links. Taps select nothing, double
      * taps do not open text for editing, there is no context menu, finger taps do not undo and
      * the stylus (also its button and eraser end) only pans.
@@ -250,7 +278,15 @@ open class EditorController {
 
     /** Pastes the clipboard at [position] (px, canvas relative) or at the viewport centre. */
     open fun paste(position: Offset? = null) = Unit
+
+    /** Gives the selected ink and text the colour [argb]; ink set to exact colours stays exact. */
     open fun recolorSelection(argb: Int) = Unit
+
+    /**
+     * Switches whether the selected ink and text adapts to what lies under it ([SelectionInfo.adaption]).
+     * A change of the notes: one undo step, saved with the page.
+     */
+    open fun setSelectionAdapts(adapts: Boolean) = Unit
     open fun scaleSelectionStrokeWidth(factor: Float) = Unit
     open fun reorderSelection(toFront: Boolean) = Unit
     open fun selectAllOnCurrentPage() = Unit

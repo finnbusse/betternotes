@@ -193,17 +193,21 @@ fun EditorScreen(
         // Two documents side by side only on wide windows; on narrower ones the split waits.
         val wide = maxWidth >= SplitDefaults.MinWindowWidth
         // Narrower while the second pane was the active one: that notebook stays on screen, alone
-        // (the split is kept and comes back on a wide window).
-        val shownId = split.secondDocId?.takeIf { !wide && split.secondActive } ?: docId
+        // (the split is kept and comes back on a wide window), with the controller it had beside
+        // the other one: what was written there can still be undone.
+        val aloneId = split.secondDocId?.takeIf { !wide && split.secondActive }
+        val shownId = aloneId ?: docId
         // The page of a search hit is shown once, when its document first opens; a pane created
         // again later (another width, the other tab and back) returns to where the user was.
         var hitPageId by rememberSaveable(initialPageId) { mutableStateOf(initialPageId) }
         // One pen: a hand resting on one pane while the pen is at the other is known in both.
         val stylus = remember { StylusPresence() }
-        val primary = key(shownId) { rememberEditorController(shownId, hitPageId.takeIf { shownId == docId }, stylus) }
-        LaunchedEffect(primary) { if (shownId == docId) hitPageId = null }
+        val first = if (aloneId == null) key(docId) { rememberEditorController(docId, hitPageId, stylus) } else null
+        LaunchedEffect(first) { if (first != null) hitPageId = null }
         val secondId = split.secondDocId.takeIf { wide }
-        val second = if (secondId != null) key(secondId) { rememberEditorController(secondId, stylus = stylus) } else null
+        val other = (secondId ?: aloneId)?.let { key(it) { rememberEditorController(it, stylus = stylus) } }
+        val primary = first ?: other!!
+        val second = other.takeIf { first != null }
         val secondActive = second != null && split.secondActive
 
         fun activate(toSecond: Boolean) {
@@ -416,7 +420,13 @@ internal fun EditorScaffold(
     fun paneOf(id: String): SplitPane? = panes.firstOrNull { it.docId == id && it.controller === controller } ?: panes.firstOrNull { it.docId == id }
 
     // ---------------------------------------------------------------- effects
-    LaunchedEffect(docId) { app.library.openTab(docId) }
+    /** A document whose tab is being closed: it may be the one shown for a moment before the other one takes over. */
+    var closing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(docId) {
+        if (docId == closing) return@LaunchedEffect
+        closing = null
+        app.library.openTab(docId)
+    }
     // Menus belong to one pane, sheets and dialogs ask about one notebook: they go with it.
     DisposableEffect(controller) { onDispose { chrome.popover = null } }
     DisposableEffect(docId) { onDispose { chrome.closeQuestions() } }
@@ -607,6 +617,7 @@ internal fun EditorScaffold(
             // window, which shows only one of the two for now.
             val first = splitTabs.first
             val second = splitTabs.second
+            if (id == first && second != first) closing = id
             splitTabs.onClose()
             if (id != first || second != first) {
                 scope.launch {
@@ -983,6 +994,7 @@ internal fun EditorScaffold(
                                 palette = toolState.penPalette,
                                 actions = SelectionActions(
                                     onRecolor = controller::recolorSelection,
+                                    onAdapt = controller::setSelectionAdapts,
                                     onScaleWidth = controller::scaleSelectionStrokeWidth,
                                     onDuplicate = controller::duplicateSelection,
                                     onCopy = { copySelection(cut = false) },
@@ -1071,7 +1083,7 @@ internal fun EditorScaffold(
                             state = toolState,
                             onUpdate = controller::updateTools,
                             initialEditColor = shown.editColor,
-                            paperColor = currentPage?.paperColor ?: PaperColors.WHITE,
+                            paperColor = currentPage?.let(controller::groundColor) ?: PaperColors.WHITE,
                         )
                         ChromePopover.Insert -> InsertMenu(
                             actions = InsertActions(

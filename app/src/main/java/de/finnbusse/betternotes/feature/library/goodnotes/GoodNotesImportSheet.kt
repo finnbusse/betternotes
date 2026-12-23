@@ -284,7 +284,8 @@ private fun summaryLine(summary: ImportSummary): String {
         if (summary.failed.isNotEmpty()) add(pluralStringResource(R.plurals.library_goodnotes_failed, summary.failed.size, summary.failed.size))
     }
     if (summary.imported == 0 && summary.skipped == 0 && summary.failed.isEmpty()) return stringResource(R.string.library_goodnotes_nothing)
-    return remember(parts) { parts.joinToString(" · ") }
+    // The dot stays with the part before it: a line never begins with one.
+    return remember(parts) { parts.joinToString("\u00A0· ") }
 }
 
 @Composable
@@ -300,5 +301,5 @@ private fun failureText(file: FailedFile): String {
             GoodNotesFailure.UNSAFE_NAME -> R.string.library_goodnotes_reason_unsafe
         },
     )
-    return if (folder.isEmpty()) reason else "$reason · $folder"
+    return if (folder.isEmpty()) reason else "$reason\u00A0· $folder"
 }

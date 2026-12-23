@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
  *   returned by the matching `*Begin`. 0 is never a valid handle.
  * - **Colours**: ARGB ints (`0xAARRGGBB`), not premultiplied. Ink is stored in the colour it was
  *   given and never rewritten by rendering; how it is *shown* can depend on the paper
- *   ([RENDER_PAPER]).
+ *   ([RENDER_PAPER]) and on what else lies under it (the *backdrop*, [backdropPart]).
  * - **Matrices**: `FloatArray(6)` = `[a, b, c, d, tx, ty]` with `x' = a*x + c*y + tx`,
  *   `y' = b*x + d*y + ty` (same layout as `android.graphics.Matrix` values `[a c tx; b d ty]`).
  * - **Dirty rects**: every mutating call takes `outDirty: FloatArray(4)` and writes the page
@@ -38,7 +38,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 6
+    const val ABI = 7
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -135,6 +135,20 @@ object NativeEngine {
     /** Replace a roughly straight stroke by a perfectly straight one on [strokeEnd]. */
     const val STROKE_STRAIGHTEN = 1
 
+    /**
+     * The stroke is always drawn in exactly the colour it was given, on every paper and backdrop
+     * ([RENDER_PAPER] does not apply to it). Stored with the stroke and kept by everything that
+     * is done to it; [selectionSetExact] changes it afterwards.
+     */
+    const val STROKE_EXACT = 2
+
+    // Results of selectionInk (bit mask)
+    /** Some selected neutral ink is shown readable on its ground. */
+    const val INK_ADAPTS = 1
+
+    /** Some selected neutral ink always keeps its stored colour ([STROKE_EXACT]). */
+    const val INK_EXACT = 2
+
     // Render layers
     /** Pens and shapes; composited with normal blending. */
     const val LAYER_INK = 0
@@ -161,9 +175,35 @@ object NativeEngine {
      * contrast and the whole [LAYER_HIGHLIGHT] are drawn as stored. The rule is exactly
      * `InkContrast.forPaper` of the app, so a wet stroke coloured by it does not change when it
      * becomes a tile. Nothing stored changes: without this flag, or with another paper, the
-     * same ink is drawn in its stored colour again.
+     * same ink is drawn in its stored colour again. Ink drawn with [STROKE_EXACT] is always
+     * drawn as stored.
      */
     const val RENDER_PAPER = 2
+
+    // Levels of a backdrop (backdropPart): borders between darker and lighter ground
+    /** Below it, at a luminance of 0.2, light greys can be read, above it no longer. */
+    const val LEVEL_BLACK = 0
+
+    /** Separates ground on which black ink vanishes from lighter ground: a luminance of 110/255. */
+    const val LEVEL_DARK = 1
+
+    /** Separates ground on which the light default ink vanishes from darker ground: a luminance of 0.54. */
+    const val LEVEL_LIGHT = 2
+
+    /** Above it, at a luminance of 0.8, dark greys can be read, below it no longer. */
+    const val LEVEL_WHITE = 3
+    const val LEVELS = 4
+
+    // Results of backdropPlace
+    const val PLACE_PAPER = 0
+    const val PLACE_FLIPPED = 1
+    const val PLACE_BOTH = 2
+
+    // Kinds of area in the result of backdropField
+    const val AREA_NONE = 0
+    const val AREA_ALL = 1
+    const val AREA_OUTLINED = 2
+    const val AREA_UNSEEN = 3
 
     /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
     const val RENDER_PAPER_SHIFT = 8
@@ -441,6 +481,19 @@ object NativeEngine {
     /** Recolours selected strokes (highlighters keep their layer; pencil strokes take the RGB of [argb] and keep their tone). */
     @JvmStatic external fun selectionSetColor(page: Long, argb: Int, outDirty: FloatArray): Boolean
 
+    /**
+     * Makes the selected ink keep its stored colour on every ground ([STROKE_EXACT]) or follow the
+     * ground again. One undo step. Highlighters are not affected: they are never adapted.
+     */
+    @JvmStatic external fun selectionSetExact(page: Long, exact: Boolean, outDirty: FloatArray): Boolean
+
+    /**
+     * What applies to the selected black, white and grey ink: [INK_ADAPTS], [INK_EXACT], both when
+     * mixed, or 0 when nothing selected could ever be shown in another colour (coloured ink and
+     * highlighters do not count).
+     */
+    @JvmStatic external fun selectionInk(page: Long): Int
+
     /** Multiplies the width of selected strokes by [factor]. */
     @JvmStatic external fun selectionScaleWidth(page: Long, factor: Float, outDirty: FloatArray): Boolean
 
@@ -573,6 +626,111 @@ object NativeEngine {
      * blend source-over like on screen.
      */
     @JvmStatic external fun exportOutlines(page: Long, layer: Int): ByteArray
+
+    // ---------------------------------------------------------------------------------------
+    // Backdrop: what lies under the ink besides the paper
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Reduces a picture of what lies under the ink to the places where the ground is of the other
+     * kind than the paper of the page (light on dark paper, dark on light paper): the *flipped
+     * area*, once per level ([LEVEL_BLACK] ... [LEVEL_WHITE]). Print, lines and noise finer than
+     * about 4 mm do not count, nor do islands smaller than 1 cm2; straight edges stay where they
+     * are. A pure function of its arguments.
+     *
+     * The picture has [width] x [height] cells of [cell] pt with [oversample] x [oversample]
+     * pixels each, row by row, starting at the page position ([originX], [originY]). [colors] are
+     * its opaque ARGB pixels. [layers] says for every pixel what is on top, as the opaque colour
+     * `0xFF000000 | layer`: 0 is the paper or PDF page, `i` the i-th box above it; transparent
+     * pixels (beyond the page) have no layer. [paper] is the paper of the page (white for PDF).
+     *
+     * Returns, little endian, for every level from [LEVEL_BLACK] on one entry per layer:
+     * `u32 kind` ([AREA_NONE], [AREA_ALL], [AREA_OUTLINED], or [AREA_UNSEEN] for a layer that is
+     * covered or too thin to matter), and for [AREA_OUTLINED] `u32 n`, then n polygons of
+     * `u32 count, count * (f32 x, f32 y)`: even-odd, in page coordinates, reaching a little beyond
+     * the layer. The caller cuts them with the exact outline of the layer.
+     */
+    @JvmStatic external fun backdropField(
+        colors: IntArray,
+        layers: IntArray,
+        layerCount: Int,
+        width: Int,
+        height: Int,
+        oversample: Int,
+        originX: Float,
+        originY: Float,
+        cell: Float,
+        paper: Int,
+    ): ByteArray
+
+    /**
+     * Encodes one part of a backdrop from the flipped area of each level, given as closed
+     * polygons (even-odd, in coordinates of the part): [points] holds `x, y` of all points,
+     * [counts] the number of points of each polygon, [polygons] the number of polygons of each
+     * level. The result is opaque.
+     *
+     * The backdrop of a page is put together from parts whose polygons do not touch. Little
+     * endian: `u32` [BACKDROP_MAGIC], `u32 n`, then per part `f32 dx, f32 dy` (where the origin of
+     * the part lies on the page), `f32 l, f32 t, f32 r, f32 b` (bounds of its polygons on the
+     * page), `u32 size`, then the n parts one after the other. Put it into a **direct**
+     * `ByteBuffer` once and never write to that again; it can then be passed to any number of
+     * render calls on any thread and needs no release.
+     */
+    @JvmStatic external fun backdropPart(points: FloatArray, counts: IntArray, polygons: IntArray): ByteArray
+
+    const val BACKDROP_MAGIC = 0x32444B42
+
+    /**
+     * Where the page area ([l], [t], [r], [b]) lies in [backdrop] at [level]: [PLACE_PAPER] when
+     * its ground is like the paper, [PLACE_FLIPPED] when it is of the other kind, [PLACE_BOTH]
+     * when a border may run through it. Constant time.
+     */
+    @JvmStatic external fun backdropPlace(backdrop: ByteBuffer, level: Int, l: Float, t: Float, r: Float, b: Float): Int
+
+    /**
+     * [renderTile] on a page with a [backdrop] (null: none). With [RENDER_PAPER] the rule is
+     * applied to the ground at each place instead of the paper alone: ink that lies on one side
+     * is drawn in one colour, ink that crosses a border changes its colour there, with one
+     * coverage and without a seam.
+     */
+    @JvmStatic external fun renderTileOver(
+        page: Long,
+        layer: Int,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+        backdrop: ByteBuffer?,
+    ): Int
+
+    /** [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]). */
+    @JvmStatic external fun renderSelectionOver(
+        page: Long,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+        backdrop: ByteBuffer?,
+    ): Int
+
+    /**
+     * [exportOutlines] in the colours the ink is shown in with [flags] and [backdrop]. Per stroke
+     * `u32 argb, u32 beyond[`[LEVELS]`], u32 contourCount` instead of `u32 argb, u32 contourCount`:
+     * `argb` on ground like the paper, `beyond[level]` just inside the flipped area of that level.
+     * They differ only where the stroke crosses a border. No rule needs to be applied to these
+     * colours.
+     */
+    @JvmStatic external fun exportOutlinesOver(page: Long, layer: Int, flags: Int, backdrop: ByteBuffer?): ByteArray
+
+    // ---------------------------------------------------------------------------------------
+    // Pencil
+    // ---------------------------------------------------------------------------------------
 
     /**
      * The paper grain of pencil strokes as a seamlessly tileable texture: `size * size` bytes,

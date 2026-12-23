@@ -1,9 +1,5 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
-import de.finnbusse.betternotes.feature.pdf.PdfImporter
-import de.finnbusse.betternotes.feature.pdf.ImportResult
-import de.finnbusse.betternotes.feature.pdf.ImportFailure
-import kotlinx.coroutines.channels.Channel
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
@@ -43,11 +39,15 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.feature.pdf.ImportFailure
+import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.PdfFixtures
+import de.finnbusse.betternotes.feature.pdf.PdfImporter
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.screenshot
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals

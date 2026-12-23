@@ -205,7 +205,7 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
     fun theActionsSpeakGerman() {
         open()
         assertEquals(
-            listOf("Linkes Notizbuch breiter", "Linkes Notizbuch schmaler", "Linkes Notizbuch schließen", "Rechtes Notizbuch schließen"),
+            listOf("Linkes Heft breiter", "Linkes Heft schmaler", "Linkes Heft schließen", "Rechtes Heft schließen"),
             actions().map { it.label },
         )
         assertEquals("Links 50 %, rechts 50 %", state())

@@ -10,12 +10,15 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
+import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import de.finnbusse.betternotes.feature.editor.render.InkGround
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -43,6 +46,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     /** Common colour of the selected strokes (null = none or mixed) and their mean width (pt). */
     private var strokeColor: Int? = null
+
+    /** Whether the selected ink and text adapts to what lies under it. */
+    var adaption = InkAdaption.NONE
+        private set
     private var strokeWidth = 0f
 
     /** Transform of the drag in progress (page pt). */
@@ -70,8 +77,8 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private var spriteGen = 0
     private var spriteBuffer: ByteBuffer? = null
 
-    /** The paper the sprite was (or is being) rendered for: lifted ink looks like the ink in the tiles. */
-    private var spritePaper = InkContrast.AS_STORED
+    /** What the sprite was (or is being) rendered on: lifted ink looks like the ink in the tiles. */
+    private var spriteGround = InkGround.NONE
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "bn-selection").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
 
@@ -166,6 +173,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         strokeWidth = style[0]
         c.setSelectionFlag(ps, true)
         c.refreshBoxes(ps, force = true)
+        readColors(ps, ep)
         singleImageId = 0L
         singleTextId = 0L
         if (ids.size == 1) {
@@ -179,6 +187,24 @@ internal class SelectionState(private val c: CanvasEditorController) {
         publish()
         c.invalidate()
         if (announce) SharedPages.publish(SharedPages.Change(ps.id, null, c))
+    }
+
+    /** Reads the common colour of selected text and whether anything selected adapts to its ground. */
+    private fun readColors(ps: PageSlot, ep: EnginePage) {
+        val ink = c.engineCall { NativeEngine.selectionInk(ep.handle) } ?: 0
+        var adapts = ink and NativeEngine.INK_ADAPTS != 0
+        var exact = ink and NativeEngine.INK_EXACT != 0
+        val texts = if (kinds and NativeEngine.KIND_TEXT == 0) emptyList() else ps.boxes.mapNotNull { if (it.element.sel) it.text else null }
+        for (t in texts) {
+            if (!InkContrast.isNeutral(t.color) && t.spans.none { s -> s.color?.let { InkContrast.isNeutral(it) } == true }) continue
+            if (t.exactColor) exact = true else adapts = true
+        }
+        adaption = when {
+            adapts -> InkAdaption.AUTOMATIC
+            exact -> InkAdaption.EXACT
+            else -> InkAdaption.NONE
+        }
+        if (kinds == NativeEngine.KIND_TEXT) strokeColor = texts.map { it.color }.distinct().singleOrNull()
     }
 
     /** Clears the engine selection and the local state. */
@@ -210,6 +236,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         Affine.identity(frameM)
         keepFrame = false
         strokeColor = null
+        adaption = InkAdaption.NONE
         strokeWidth = 0f
         kinds = 0
         count = 0
@@ -227,10 +254,17 @@ internal class SelectionState(private val c: CanvasEditorController) {
         c.invalidate()
     }
 
+    /** What lies under the selection is being looked at: what is there keeps its look for that moment. */
+    private fun groundHeld(ps: PageSlot) = ps.groundHeld.any { it.left < bounds[2] && it.right > bounds[0] && it.top < bounds[3] && it.bottom > bounds[1] }
+
     private fun requestSprite() {
         val ps = slot ?: return
-        val paper = PageText.paperOf(ps)
-        spritePaper = paper
+        if (groundHeld(ps)) {
+            spriteGround = InkGround.NONE // [draw] asks again
+            return
+        }
+        val ground = ps.ground
+        spriteGround = ground
         val ep = ps.engine ?: return
         if (kinds and (NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT) == 0) {
             sprite = null
@@ -246,13 +280,12 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val w = ceil((r - l) * scale).toInt().coerceIn(1, MAX_SPRITE_PX.toInt())
         val h = ceil((b - t) * scale).toInt().coerceIn(1, MAX_SPRITE_PX.toInt())
         val handleValue = ep.handle
-        val flags = InkContrast.renderFlags(paper)
         executor.execute {
             val need = w * h * 4
             val buf = spriteBuffer?.takeIf { it.capacity() >= need } ?: ByteBuffer.allocateDirect(need).order(ByteOrder.nativeOrder()).also { spriteBuffer = it }
             buf.clear()
             val drawn = try {
-                NativeEngine.renderSelectionOn(handleValue, l, t, scale, w, h, buf, flags)
+                NativeEngine.renderSelectionOver(handleValue, l, t, scale, w, h, buf, ground.flags, ground.native)
             } catch (e: IllegalStateException) {
                 0
             } catch (e: LinkageError) {
@@ -302,6 +335,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 singleTextId = singleTextId,
                 strokeColor = strokeColor,
                 strokeWidth = strokeWidth,
+                adaption = adaption,
             ),
         )
     }
@@ -584,9 +618,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         Affine.toMatrix(live, matrix, m9)
         canvas.concat(matrix)
-        // the page got a different paper under the selection: its ink is shown for that paper
-        val paper = PageText.paperOf(ps)
-        if (paper != spritePaper && !transforming) requestSprite()
+        // what lies under the selection changed (it was dropped on an image, the paper is another
+        // one): its ink is shown for that; while it is dragged it keeps the look it was lifted with
+        if (ps.ground !== spriteGround && !transforming && !groundHeld(ps)) requestSprite()
         sprite?.let { bmp ->
             canvas.save()
             Affine.toMatrix(spriteXform, matrix, m9)
@@ -596,7 +630,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         for (item in ps.boxes) {
             if (!item.element.sel || item.id == c.textEditor.editingId) continue
-            c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, paper = paper)
+            c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, ground = ps.ground)
         }
         canvas.restore()
         drawChrome(canvas, ps)

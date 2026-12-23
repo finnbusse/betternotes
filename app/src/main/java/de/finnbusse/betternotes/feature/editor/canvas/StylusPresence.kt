@@ -53,6 +53,11 @@ class StylusPresence {
         for (i in canvases.indices) if (canvases[i] !== canvas) canvases[i].penElsewhere(down = false)
     }
 
+    /** The fingers belong to something that lies over the canvases (the divider of the split view). */
+    internal fun takeFingers() {
+        for (i in canvases.indices) canvases[i].dropFingers()
+    }
+
     /** The pen no longer hovers over [canvas]. */
     internal fun penLeft(canvas: GestureClassifier) {
         if (owner === canvas) hovering = false

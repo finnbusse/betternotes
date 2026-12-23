@@ -30,6 +30,13 @@
     <string name="editor_color_shade">Sättigung und Helligkeit</string>
     <string name="editor_color_hue">Farbton</string>
     <string name="editor_color_hex">Hex-Code</string>
+    <string name="editor_adapt">Automatisch anpassen</string>
+    <string name="editor_adapt_on">Schwarz und Weiß immer lesbar</string>
+    <string name="editor_adapt_exact">Immer genau diese Farbe</string>
+    <string name="editor_adapt_coloured">Farbige Tinte ändert sich nie</string>
+    <string name="editor_adapt_short">Automatisch</string>
+    <string name="editor_adapt_coloured_short">Farbig: ändert sich nie</string>
+    <string name="editor_adapt_off_everywhere">In den Einstellungen aus</string>
     <string name="editor_highlighter_straighten">Gerade ziehen</string>
     <string name="editor_highlighter_straighten_hint">Fast gerade Striche werden begradigt</string>
     <string name="editor_eraser_stroke">Strich</string>
@@ -257,10 +264,10 @@
     <string name="editor_split_open">Nebeneinander öffnen</string>
     <string name="editor_split_choose">Nebeneinander …</string>
     <string name="editor_split_close">Teilung beenden</string>
-    <string name="editor_split_divider">Trennlinie zwischen den Notizbüchern</string>
+    <string name="editor_split_divider">Trennlinie zwischen den Heften</string>
     <string name="editor_split_state">Links %1$d %%, rechts %2$d %%</string>
-    <string name="editor_split_wider">Linkes Notizbuch breiter</string>
-    <string name="editor_split_narrower">Linkes Notizbuch schmaler</string>
-    <string name="editor_split_close_left">Linkes Notizbuch schließen</string>
-    <string name="editor_split_close_right">Rechtes Notizbuch schließen</string>
+    <string name="editor_split_wider">Linkes Heft breiter</string>
+    <string name="editor_split_narrower">Linkes Heft schmaler</string>
+    <string name="editor_split_close_left">Linkes Heft schließen</string>
+    <string name="editor_split_close_right">Rechtes Heft schließen</string>
 </resources>

@@ -5,8 +5,10 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.LongSparseArray
+import de.finnbusse.betternotes.feature.editor.render.Cut
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.feature.editor.render.InkGround
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.ArrayDeque
@@ -25,8 +27,14 @@ class Tile(val key: Long) {
     /** Page revision the content was rendered from. */
     var revision = -1L
 
-    /** Render flags the content was rendered with. */
+    /** Render flags the content was rendered with (ink and highlighter tiles). */
     var flags = 0
+
+    /** Page areas of an ink tile whose content must not be shown: nobody knew what lies under it. */
+    var hidden: List<RectF> = emptyList()
+
+    /** Where a highlighter tile lies on the other ground than the paper (made when it is first drawn across a border). */
+    val cut by lazy(LazyThreadSafetyMode.NONE) { Cut() }
 
     var lastUsedFrame = 0L
 
@@ -40,11 +48,13 @@ interface TileSource {
     fun engineHandle(slot: Int): Long
 
     /**
-     * Render flags for the ink layers of [slot]: `RENDER_SKIP_SELECTED` while it has a selection,
-     * and the paper its ink is shown on (`InkContrast.renderFlags`), so neutral ink stays
-     * readable when the page gets a different paper.
+     * Render flags for the ink layers of [slot]: `RENDER_SKIP_SELECTED` while it has a selection.
+     * (The paper, also a render flag, comes with the [ground].)
      */
     fun renderFlags(slot: Int): Int
+
+    /** What the ink of [slot] is seen on, so that neutral ink is drawn readable there. */
+    fun ground(slot: Int): InkGround
 
     /** Renders the PDF background region (pt) of [slot] into [dst]; false when the page has none or failed. */
     fun renderPdf(slot: Int, region: RectF, dst: Bitmap): Boolean
@@ -164,6 +174,42 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
             tile.invalidation++
             if (tile.ready) tile.stale = true
         }
+    }
+
+    /** Marks tiles of one [layer] of [slot] intersecting the page-local rect as stale. */
+    fun invalidateLayer(slot: Int, layer: Int, l: Float, t: Float, r: Float, b: Float) {
+        for (i in 0 until tiles.size()) {
+            val key = tiles.keyAt(i)
+            if (TileGrid.slotOf(key) != slot || TileGrid.layerOf(key) != layer || !TileGrid.intersects(key, l, t, r, b)) continue
+            val tile = tiles.valueAt(i)
+            tile.invalidation++
+            if (tile.ready) tile.stale = true
+        }
+    }
+
+    /**
+     * The page in [slot] is seen on [ground] now, and other than before only in [changes] (null:
+     * anywhere): ink tiles there are stale, the others show what they hid if it is known by now.
+     */
+    fun onGround(slot: Int, ground: InkGround, changes: List<RectF>?) {
+        for (i in 0 until tiles.size()) {
+            val key = tiles.keyAt(i)
+            if (TileGrid.slotOf(key) != slot || TileGrid.layerOf(key) != TileGrid.LAYER_INK) continue
+            val tile = tiles.valueAt(i)
+            if (changes == null || (ground.adapts && changes.any { TileGrid.intersects(key, it.left - 1f, it.top - 1f, it.right + 1f, it.bottom + 1f) })) {
+                tile.invalidation++
+                if (tile.ready) tile.stale = true
+            } else if (!tile.stale) {
+                tile.hidden = hidden(key, ground)
+            }
+        }
+    }
+
+    private fun hidden(key: Long, ground: InkGround): List<RectF> {
+        val size = TileGrid.tileSizePt(TileGrid.levelOf(key))
+        val l = TileGrid.colOf(key) * size
+        val t = TileGrid.rowOf(key) * size
+        return ground.hidden(l, t, l + size, t + size)
     }
 
     /** Marks every tile of [slot] stale. */
@@ -301,6 +347,7 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
             val job = takeJob() ?: return
             var bitmap: Bitmap? = null
             var revision = -1L
+            var ground: InkGround? = null
             var flags = 0
             var ok = true
             try {
@@ -320,12 +367,14 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
                     if (handle == 0L) {
                         ok = false
                     } else {
-                        flags = source.renderFlags(slot)
+                        val seenOn = source.ground(slot)
+                        ground = seenOn
+                        flags = source.renderFlags(slot) or seenOn.flags
                         revision = NativeEngine.pageRevision(handle)
                         val buf = buffers.get() ?: ByteBuffer.allocateDirect(TileGrid.TILE_PX * TileGrid.TILE_PX * 4).order(ByteOrder.nativeOrder()).also { buffers.set(it) }
                         buf.clear()
                         val engineLayer = if (layer == TileGrid.LAYER_HIGHLIGHT) NativeEngine.LAYER_HIGHLIGHT else NativeEngine.LAYER_INK
-                        val drawn = NativeEngine.renderTile(handle, engineLayer, ox, oy, scale, TileGrid.TILE_PX, TileGrid.TILE_PX, buf, flags)
+                        val drawn = NativeEngine.renderTileOver(handle, engineLayer, ox, oy, scale, TileGrid.TILE_PX, TileGrid.TILE_PX, buf, flags, seenOn.native)
                         if (drawn != 0) {
                             val bmp = obtainBitmap()
                             EnginePixels.copy(buf, bmp)
@@ -340,17 +389,18 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
             }
             val result = bitmap
             val rev = revision
+            val drawnFor = ground
             val fl = flags
             val success = ok
             val slot = TileGrid.slotOf(job.key)
             val inv = job.invalidation
-            main.post { install(job.key, result, rev, fl, success, slot, inv) }
+            main.post { install(job.key, result, rev, drawnFor, fl, success, slot, inv) }
         }
     }
 
     private fun recycleToPool(b: Bitmap) = synchronized(lock) { if (bitmapPool.size < POOL_MAX) bitmapPool.addLast(b) else b.recycle() }
 
-    private fun install(key: Long, bitmap: Bitmap?, revision: Long, flags: Int, success: Boolean, slot: Int, invalidation: Int) {
+    private fun install(key: Long, bitmap: Bitmap?, revision: Long, ground: InkGround?, flags: Int, success: Boolean, slot: Int, invalidation: Int) {
         val dropCallback = synchronized(lock) {
             inFlight -= key
             val n = (inFlightPerSlot[slot] ?: 1) - 1
@@ -374,10 +424,11 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
         tile.ready = true
         tile.revision = revision
         tile.flags = flags
-        // Rendered for another paper than the page has by now (the paper changed while the tile
-        // was on its way): show it until the tile for the new paper arrives.
-        val otherPaper = TileGrid.layerOf(key) != TileGrid.LAYER_PDF && (flags xor source.renderFlags(slot)) and PAPER_FLAGS != 0
-        tile.stale = tile.invalidation != invalidation || otherPaper
+        tile.hidden = if (ground != null && TileGrid.layerOf(key) == TileGrid.LAYER_INK) hidden(key, ground) else emptyList()
+        // Rendered for another ground than the page has by now (it changed while the tile was on
+        // its way): show it until the tile for the new one arrives.
+        val otherGround = TileGrid.layerOf(key) == TileGrid.LAYER_INK && ground !== source.ground(slot)
+        tile.stale = tile.invalidation != invalidation || otherGround
         if (bytes > budgetBytes) evict()
         onTileReady?.invoke()
     }
@@ -411,8 +462,5 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     companion object {
         val WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         const val POOL_MAX = 24
-
-        /** The render flag bits that name the paper (`NativeEngine.RENDER_PAPER` and its colour). */
-        private const val PAPER_FLAGS = NativeEngine.RENDER_SKIP_SELECTED.inv()
     }
 }

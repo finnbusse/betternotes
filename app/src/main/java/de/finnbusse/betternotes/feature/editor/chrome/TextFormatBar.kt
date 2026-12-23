@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
@@ -59,6 +60,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
 
@@ -277,7 +279,16 @@ internal fun TextMenu(
                 haptics.tick()
                 onFormat(TextFormat.Color(it))
             },
-        )
+            width = 340.dp,
+            perRow = 7,
+        ) {
+            AdaptRow(
+                neutral = info.adaption != InkAdaption.NONE,
+                adapts = info.adaption != InkAdaption.EXACT,
+                onChange = { onFormat(TextFormat.Adapt(it)) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
         TextMenuKind.HIGHLIGHT -> SwatchMenu(
             colors = highlights,
             selected = info.highlight,
@@ -365,9 +376,12 @@ private fun SwatchMenu(
     onPick: (Int) -> Unit,
     noneLabel: String? = null,
     onNone: () -> Unit = {},
+    width: Dp = 232.dp,
+    perRow: Int = 5,
+    below: (@Composable () -> Unit)? = null,
 ) {
-    PopoverMenu(width = 232.dp) {
-        FlowRow(Modifier.padding(4.dp), maxItemsInEachRow = 5) {
+    PopoverMenu(width = width) {
+        FlowRow(Modifier.padding(4.dp), maxItemsInEachRow = perRow) {
             colors.forEach { color ->
                 ColorSwatch(
                     color = color,
@@ -383,5 +397,6 @@ private fun SwatchMenu(
         if (noneLabel != null) {
             BnListGroup { MenuRow(noneLabel, icon = R.drawable.ms_cancel, onClick = onNone) }
         }
+        below?.invoke()
     }
 }

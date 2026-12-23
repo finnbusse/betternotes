@@ -60,11 +60,12 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         cl.longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
         // contacts wider than ~22 mm are palms
         cl.palmMajorPx = 22f / 25.4f * resources.displayMetrics.xdpi
-        controller.input.velocityProvider = {
+        // By id: the first finger of the window may rest on the other pane of a split view.
+        controller.input.velocityProvider = { id ->
             velocity?.let {
                 it.computeCurrentVelocity(1000, maxFling)
-                velocityOut[0] = it.xVelocity
-                velocityOut[1] = it.yVelocity
+                velocityOut[0] = it.getXVelocity(id)
+                velocityOut[1] = it.getYVelocity(id)
             }
             velocityOut
         }
@@ -103,10 +104,11 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
     }
 
     override fun onDetachedFromWindow() {
+        // The controller may be shown by another view already (a split view on a window that got narrow).
+        if (controller.host === this) controller.input.predictor = null
         controller.detach(this)
         (parent as? View)?.setOnTouchListener(null)
         context.applicationContext.unregisterComponentCallbacks(this)
-        controller.input.predictor = null
         predictor = null
         velocity?.recycle()
         velocity = null
@@ -129,6 +131,7 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (isRepeated(e)) return true
         val input = controller.input
         val cl = input.classifier
         val action = e.actionMasked
@@ -145,6 +148,12 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         if (controller.settings.motionPrediction) predictor?.record(e)
         input.event = e
         input.setStylusButton(e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0)
+        if (pointersDown) {
+            // Every event names all pointers that are down. The first contact of a gesture has none before it.
+            var ids = 0
+            if (action != MotionEvent.ACTION_DOWN) for (i in 0 until e.pointerCount) ids = ids or (1 shl e.getPointerId(i))
+            cl.keepOnly(ids, e.eventTime)
+        }
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val idx = e.actionIndex
@@ -176,14 +185,37 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
                     removeCallbacks(tick)
                 }
             }
-            MotionEvent.ACTION_CANCEL -> {
-                cl.cancel(e.eventTime)
-                pointersDown = false
-                removeCallbacks(tick)
-            }
+            MotionEvent.ACTION_CANCEL -> cancelGesture(e.eventTime)
         }
         input.event = null
         return true
+    }
+
+    private var lastAction = -1
+    private var lastTime = 0L
+    private var lastPlace = 0f
+
+    /**
+     * True when [e] was here just before. Compose hands an event to a layout once for every way its
+     * pointers took there: a hand on the divider, which shares its input with the page below, and a
+     * pen on that page are two. The pen's second landing would look like another pen.
+     */
+    private fun isRepeated(e: MotionEvent): Boolean {
+        var place = 0f
+        for (i in 0 until e.pointerCount) place += (e.getX(i) + e.getY(i) * 3f) * (e.getPointerId(i) + 1)
+        val repeated = e.action == lastAction && e.eventTime == lastTime && place == lastPlace
+        lastAction = e.action
+        lastTime = e.eventTime
+        lastPlace = place
+        return repeated
+    }
+
+    /** The gesture under way ends without effect (nothing happens when there is none). */
+    fun cancelGesture(timeMs: Long = SystemClock.uptimeMillis()) {
+        if (!pointersDown) return
+        controller.input.classifier.cancel(timeMs)
+        pointersDown = false
+        removeCallbacks(tick)
     }
 
     private fun onTick() {
