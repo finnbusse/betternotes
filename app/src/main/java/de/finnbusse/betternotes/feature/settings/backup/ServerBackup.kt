@@ -329,14 +329,14 @@ class ServerBackup(
         workDir.apply { deleteRecursively(); mkdirs() }
         val scan = LibraryScan(loadRecords(), clock(), empty = File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) })
         try {
-            val plan = withLibrary(state) { localPlan(scan) }
+            val plan = withLibrary(state) { saved -> localPlan(scan, saved) }
             val before = startingIndex(client, folder, state, plan)
             val mine = uploadChanges(client, folder, state, before, plan, scan)
             val merged = merge(client, state, before, plan, mine)
             writeIndex(client, folder, state, before, merged)
             return SyncResult(
                 index = merged.index,
-                waiting = plan.notebooks.filter { it.id in mine.waiting || app.pageStore.hasUnsavedChanges(it.id) }.map { it.title },
+                waiting = plan.notebooks.filter { it.id in mine.waiting || it.id in plan.unsaved }.map { it.title },
                 damaged = mine.notebooks.values.filter { it.damaged.isNotEmpty() }.map { it.title },
             )
         } catch (e: Busy) {
@@ -386,11 +386,10 @@ class ServerBackup(
     private suspend fun adoptStrays(client: WebDavClient, folder: Folder): RemoteIndex {
         val index = folder.index ?: RemoteIndex()
         if (!folder.hasStrays) return index
-        val notebooks = folder.strayNotebooks.mapNotNull { entry ->
+        val notebooks = folder.strayNotebooks.sortedByDescending { it.lastModified ?: 0 }.mapNotNull { entry ->
             currentCoroutineContext().ensureActive()
             describe(client, folder.root, entry)
         }
-        // Their tables cannot tell which one is newer; the server knows when they came.
         val libraries = folder.strayLibraries.sortedByDescending { it.lastModified ?: 0 }
             .map { RemoteArchive(archive = it.name, fingerprint = ARCHIVE_NAME.matchEntire(it.name)!!.groupValues[2], size = it.size.coerceAtLeast(0)) }
         return ServerMerge.adopt(index, notebooks, libraries, client.serverTime)
@@ -560,22 +559,28 @@ class ServerBackup(
     }
 
     /**
-     * Runs [block] while no restore can replace the library, on files that hold the latest ink.
-     * Throws [Busy] when the library was replaced since [state] was read.
+     * Runs [block] while no restore can replace the library, after saving the latest ink; it is
+     * told whether that worked for every page. Throws [Busy] when the library was replaced since
+     * [state] was read.
      */
-    private suspend fun <T> withLibrary(state: SyncState, block: suspend () -> T): T = app.restoreLock.withLock {
+    private suspend fun <T> withLibrary(state: SyncState, block: suspend (saved: Boolean) -> T): T = app.restoreLock.withLock {
         if (loadState().libraryGeneration != state.libraryGeneration) throw Busy()
-        app.pageStore.flushAll()
-        block()
+        block(app.pageStore.flushAll())
     }
 
     // ------------------------------------------------------------ local content
 
-    /** The library as it would be on the server. */
-    private class Plan(val notebooks: List<RemoteDocument>, val library: RemoteArchive, val folders: List<RemoteFolder>, val tags: List<RemoteTag>)
+    /** The library as it would be on the server. [unsaved] are notebooks with ink that is only in memory. */
+    private class Plan(
+        val notebooks: List<RemoteDocument>,
+        val library: RemoteArchive,
+        val folders: List<RemoteFolder>,
+        val tags: List<RemoteTag>,
+        val unsaved: Set<String>,
+    )
 
     /** Fingerprints of every notebook and of the library part; only files that changed are read ([LibraryScan]). */
-    private fun localPlan(scan: LibraryScan): Plan {
+    private fun localPlan(scan: LibraryScan, saved: Boolean): Plan {
         val db = app.db.openHelper.readableDatabase
         val ids = ArrayList<String>()
         db.query("SELECT id FROM documents ORDER BY id").use { c -> while (c.moveToNext()) ids += c.getString(0) }
@@ -594,9 +599,9 @@ class ServerBackup(
         val library = Fingerprinter()
         manager.observeRows(librarySelection(emptyList()), library)
         scan.look(app.files.stickersDir, STICKER_FILES).items.forEach { library.addFile(it.name, it.hash) }
-        val plan = Plan(notebooks, libraryOf(library.finish(manager.settingsJson())), folders, tags)
         scan.retainSeen()
-        return plan
+        val unsaved = if (saved) emptySet() else ids.filterTo(HashSet(), app.pageStore::hasUnsavedChanges)
+        return Plan(notebooks, libraryOf(library.finish(manager.settingsJson())), folders, tags, unsaved)
     }
 
     private fun lookAtNotebook(scan: LibraryScan, id: String) = scan.look(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id")

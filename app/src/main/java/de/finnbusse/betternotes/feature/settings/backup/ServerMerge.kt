@@ -101,16 +101,17 @@ internal object ServerMerge {
 
     /**
      * Takes archives into the index that lie in the folder but are not named in it: all of them
-     * when the index was lost, otherwise what another device could not finish. [notebooks] and
-     * [libraries] (newest first) are described from the archives themselves. A notebook that was
-     * in the trash counts as deleted; everything stays for the retention time at least.
+     * when the index was lost, otherwise what another device could not finish. [notebooks] are
+     * described from the archives themselves; they and [libraries] come in the order in which they
+     * reached the server, latest first. A notebook that was in the trash counts as deleted;
+     * everything stays for the retention time at least.
      */
     fun adopt(index: RemoteIndex, notebooks: List<RemoteDocument>, libraries: List<RemoteArchive>, now: Long?): RemoteIndex {
         val documents = index.documents.associateByTo(LinkedHashMap()) { it.id }
         for ((id, found) in notebooks.groupBy { it.id }) {
             val known = documents[id]
-            // Moving a notebook to the trash does not change its time: of two alike, that is the later one.
-            val versions = found.sortedWith(compareByDescending<RemoteDocument> { it.modifiedAt }.thenByDescending { it.trashed })
+            // Not every change moves its time (the trash, tags): of two alike the later upload counts.
+            val versions = found.sortedByDescending { it.modifiedAt }
             documents[id] = if (known != null) {
                 known.copy(kept = known.kept.keeping(versions.map { it.current }, now))
             } else {

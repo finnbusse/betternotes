@@ -135,6 +135,9 @@ class ServerMergeTest {
         assertEquals("b2" to setOf("b1"), byId.getValue("b").let { it.archive to it.keptNames })
         assertTrue(byId.getValue("c").let { it.deleted && it.deletedAt == 5L && !it.trashed })
         assertEquals("l2" to listOf("l1"), adopted.library.let { it.archive to it.kept.map { v -> v.archive } })
+        // Taken out of the trash again: the same time, but uploaded later.
+        val back = ServerMerge.adopt(RemoteIndex(), listOf(version("d2", 1, "d"), version("d1", 1, "d").copy(trashed = true)), emptyList(), now = 5)
+        assertEquals("d2" to false, back.documents.single().let { it.archive to it.deleted })
         assertEquals("l3", ServerMerge.adopt(RemoteIndex(), found, listOf(RemoteArchive("l3", "l3", 1)), now = 5).library.archive)
         assertEquals(setOf("a1", "a2", "a3", "b1", "b2", "c1", "l1", "l2"), adopted.archives)
     }
