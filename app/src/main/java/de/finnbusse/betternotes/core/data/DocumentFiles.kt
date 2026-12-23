@@ -13,7 +13,7 @@ import java.io.File
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp.damaged-<time>    an unreadable page file, kept
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp.tmp-<pid>-<n>     a save in progress
  * <filesDir>/docs/<docId>/assets/<name>         imported images and PDF files
- * <filesDir>/docs/<docId>/audio/<name>.m4a      recordings
+ * <filesDir>/docs/<docId>/audio/<name>.aac      recordings (.m4a up to version 1.1)
  * <filesDir>/stickers/<name>.png                user made stickers
  * <cacheDir>/thumbs/<docId>/<pageId>_<v>.webp   page thumbnails (re-creatable)
  * <cacheDir>/exports/                           files shared through the FileProvider

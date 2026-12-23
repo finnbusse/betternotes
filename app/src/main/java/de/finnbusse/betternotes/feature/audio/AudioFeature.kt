@@ -21,4 +21,7 @@ class DefaultAudioController internal constructor(private val core: AudioCore) :
             io = Dispatchers.IO,
         ),
     )
+
+    /** True for a recording that is running or whose row is not complete yet. */
+    internal fun isUnfinished(recordingId: String): Boolean = recordingId in core.unfinished.value
 }

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.feature.audio.LeftoverRecordings
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +33,7 @@ class BetterNotesApp : Application() {
                 container.restoreLock.withLock {
                     // First what an earlier process could not write into the page files any more.
                     container.pageStore.settleLogs()
+                    LeftoverRecordings(container).settle()
                     container.libraryCheck.run()
                 }
             } catch (e: Exception) {

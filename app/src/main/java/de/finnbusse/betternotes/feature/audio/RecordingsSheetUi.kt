@@ -348,7 +348,7 @@ private fun openAppSettings(context: Context) {
 private fun shareRecording(context: Context, file: java.io.File, title: String, chooserTitle: String) {
     val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", file) }.getOrNull() ?: return
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = "audio/mp4"
+        type = if (AdtsAudio.isAdts(file)) "audio/aac" else "audio/mp4"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_TITLE, title)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
