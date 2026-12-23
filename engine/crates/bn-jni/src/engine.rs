@@ -168,6 +168,19 @@ native!(fn pageResetDamaged(_env, handle: jlong) -> jboolean = JNI_FALSE; {
     Ok(to_jboolean(page(handle)?.reset_damaged().map_err(fail)?))
 });
 
+native!(fn pageLog(_env, handle: jlong, sync: jboolean) -> () = (); { page(handle)?.log_changes(sync != JNI_FALSE).map_err(fail) });
+
+native!(fn pageDraft(env, handle: jlong, id: jlong, payload: JString<'l>, height: jfloat) -> () = (); {
+    let payload = if payload.is_null() { None } else { Some(string(env, &payload)?) };
+    page(handle)?.set_draft(id as u64, payload, height);
+    Ok(())
+});
+
+native!(fn pageRecovery(_env, handle: jlong) -> jint = 0; {
+    let recovery = page(handle)?.recovery();
+    Ok(jint::from(recovery.recovered) | jint::from(recovery.kept) << 1)
+});
+
 native!(fn pageFileCheck(env, path: JString<'l>, full: jboolean) -> jint = 0; {
     let path = string(env, &path)?;
     Ok(storage::check_file(Path::new(&path), full != JNI_FALSE) as jint)

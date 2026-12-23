@@ -144,8 +144,15 @@ impl Engine {
         Ok(handle)
     }
 
-    /// Releases one reference; the page leaves memory at zero. Does not save.
+    /// Releases one reference; the page leaves memory at zero. Does not save: what is not in the
+    /// page file stays in its log, if it was put there ([`Page::log_changes`]).
     pub fn page_close(&self, handle: u64) -> Result<()> {
+        // The log is looked after while the page can still be found: whoever opens the page from
+        // disk in the next moment sees the files as they stay.
+        let last = lock(&self.pages).by_handle.get(&handle).filter(|entry| entry.refs == 1).map(|entry| entry.page.clone());
+        if let Some(page) = last {
+            page.close_log();
+        }
         let mut table = lock(&self.pages);
         let entry = table.by_handle.get_mut(&handle).ok_or(EngineError::InvalidHandle { kind: "page", handle })?;
         entry.refs -= 1;
