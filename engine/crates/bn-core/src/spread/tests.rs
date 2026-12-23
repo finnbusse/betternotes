@@ -315,6 +315,89 @@ fn only_the_pressed_column_moves() {
     sheet.sweep(f32::NAN);
 }
 
+/// Words and what they mean, far apart in two columns.
+const VOCABULARY: [(&str, &str); 9] = [
+    ("house", "Haus"),
+    ("to achieve", "erreichen"),
+    ("environment", "Umwelt"),
+    ("although", "obwohl"),
+    ("knowledge", "Wissen"),
+    ("to suggest", "vorschlagen"),
+    ("century", "Jahrhundert"),
+    ("frequent", "häufig"),
+    ("to avoid", "vermeiden"),
+];
+
+/// Presses above every row but the first one, at each of the places, and expects all of the rows
+/// below to move.
+fn assert_rows_stay_whole(sheet: &Sheet, rows: usize, spacing: f32, places: &[f32]) {
+    for row in 1..rows {
+        let y = 100.0 + spacing * row as f32 - 0.45 * H - 0.5 * spacing;
+        let expected: Vec<String> = (row..rows).map(|row| format!("row {row}")).collect();
+        for x in places {
+            let plan = sheet.plan(*x, y);
+            assert_eq!(sheet.items_below(&plan), expected, "at {x}, above row {row}, {spacing} pt apart");
+            assert!(plan.sides.iter().all(|side| side.is_nan()), "{:?}", plan.sides);
+        }
+    }
+}
+
+/// A list is written row by row: its two sides belong together, however far apart they are.
+#[test]
+fn rows_written_one_after_the_other_stay_whole() {
+    for (spacing, start) in [(20.0, 210.0), (24.0, 260.0), (30.0, 330.0)] {
+        let mut sheet = Sheet::new("spread-vocabulary");
+        let baseline = |row: usize| 100.0 + spacing * row as f32;
+        for (row, (word, meaning)) in VOCABULARY.iter().enumerate() {
+            let item = format!("row {row}");
+            sheet.write(&item, vec2(60.0, baseline(row)), H, word);
+            // One meaning was not known at first.
+            if row != 3 {
+                sheet.write(&item, vec2(start, baseline(row)), H, meaning);
+            }
+        }
+        sheet.write("row 3", vec2(start, baseline(3)), H, VOCABULARY[3].1);
+        assert_rows_stay_whole(&sheet, VOCABULARY.len(), spacing, &[80.0, start + 20.0]);
+    }
+}
+
+/// The same with cells of three lines each.
+#[test]
+fn rows_with_several_lines_in_a_cell_stay_whole() {
+    let mut sheet = Sheet::new("spread-cells");
+    for cell in 0..4 {
+        for (x, text) in [(60.0, ["erstens geht", "das schneller", "und besser"]), (320.0, ["zweitens ist", "es genauer", "aber dafür"])] {
+            for (line, text) in text.iter().enumerate() {
+                let row = 3 * cell + line;
+                sheet.write(&format!("row {row}"), vec2(x, 100.0 + 24.0 * row as f32), H, text);
+            }
+        }
+    }
+    assert_rows_stay_whole(&sheet, 12, 24.0, &[80.0, 340.0]);
+}
+
+/// The words of a list as two lists that were written one after the other, with a word that was
+/// added later on the side that was finished first.
+#[test]
+fn lists_written_one_after_the_other_are_columns() {
+    let mut sheet = Sheet::new("spread-lists");
+    let baseline = |row: usize| 100.0 + 24.0 * row as f32;
+    for (row, (word, _)) in VOCABULARY.iter().enumerate() {
+        sheet.write(&format!("left {row}"), vec2(60.0, baseline(row)), H, word);
+    }
+    for (row, (_, meaning)) in VOCABULARY.iter().enumerate() {
+        sheet.write(&format!("right {row}"), vec2(260.0, baseline(row)), H, meaning);
+    }
+    let end = sheet.area("left 2").r;
+    sheet.write("left 2", vec2(end + H, baseline(2)), H, "ja");
+    for row in 1..VOCABULARY.len() {
+        for (side, x) in [("left", 80.0), ("right", 280.0)] {
+            let expected: Vec<String> = (row..VOCABULARY.len()).map(|row| format!("{side} {row}")).collect();
+            assert_eq!(sheet.below(x, baseline(row) - 0.45 * H - 12.0), expected);
+        }
+    }
+}
+
 #[test]
 fn numbers_margins_and_gaps_in_a_line_are_not_columns() {
     // Numbered items, their numbers far to the left.

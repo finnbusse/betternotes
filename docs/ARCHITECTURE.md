@@ -180,7 +180,9 @@ Rules of single features:
   exponents and highlighter, fractions, drawings with their labels, frames with their text), all
   measured in heights of the writing, and only then looks for a gap between these blocks. In
   doubt things stay together: a gap a line too far away can be corrected by hand, a torn formula
-  cannot. `spreadApply` moves strokes by whole steps of the storage grid, so nothing is lost.
+  cannot. Beside a wide gap only the pressed column moves, unless the writing order shows a list
+  that grew row by row (vocabulary). `spreadApply` moves strokes by whole steps of the storage
+  grid, so nothing is lost.
 - **Plots are ink**: `plotCommit` draws a coordinate system with its graphs as ordinary strokes
   (axes and ticks as shapes, numbers in a single-stroke alphabet, graphs as lines of even width)
   from a text whose format is documented at `bn-core/src/plot/mod.rs`. Nothing about the function

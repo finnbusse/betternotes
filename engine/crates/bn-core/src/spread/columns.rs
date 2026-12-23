@@ -5,6 +5,10 @@
 //! to be a column (numbers in front of the items of a list are not), without large holes (a few
 //! words in the margin are not either) and at the height of the press. Then only the side that
 //! was pressed moves, down to the first thing that spans both.
+//!
+//! The two sides of a list, words and what they mean, look the same but belong together. The
+//! order they were written in tells them apart: a list grows row by row on both sides at once,
+//! of two columns one was written first. The rows of a list move as a whole.
 
 use super::parts::{Part, Role};
 use crate::geom::Rect;
@@ -27,6 +31,11 @@ const HOLE: f32 = 5.0;
 const LINE_SPACE: f32 = 2.5;
 /// Share of a column that is written on.
 const FILLED: f32 = 0.6;
+/// Share of the content of one side that was there before what lies further down on the other
+/// side, from which on the two sides are a list. Two columns have none or all of it.
+const ROW_BY_ROW: f32 = 0.5;
+/// The writing order is looked at in at most this many steps from top to bottom.
+const MAX_SLICES: usize = 128;
 /// The page is searched for gutters in at most this many steps from left to right.
 const MAX_CELLS: usize = 1024;
 /// At most this many strips are looked at more closely, the longest first.
@@ -94,10 +103,25 @@ struct Run {
     has_ink: bool,
 }
 
+/// Something that can stand in the way of a gutter.
+struct Ink {
+    area: Rect,
+    /// Creation time and id of a stroke, which sort by writing order; `None` for images and text
+    /// boxes.
+    written: Option<(i64, u64)>,
+}
+
+impl Ink {
+    fn new(part: &Part) -> Ink {
+        let is_stroke = part.element.kind_bit() & kind::STROKES != 0;
+        Ink { area: part.ink(), written: is_stroke.then(|| (part.element.created_ms(), part.element.id())) }
+    }
+}
+
 /// The ink that can stand in the way of a gutter, seen from the press.
 struct Field {
-    /// Bounds of the ink from top to bottom, and whether it is a stroke.
-    ink: Vec<(Rect, bool)>,
+    /// The ink from top to bottom.
+    ink: Vec<Ink>,
     /// Bounds of all of it.
     page: Rect,
     unit: f32,
@@ -108,9 +132,9 @@ struct Field {
 impl Field {
     fn new(parts: &[Part], unit: f32, x: f32, y: f32) -> Field {
         let stands = parts.iter().filter(|part| stands_in_column(part) && part.role != Role::Marker);
-        let mut ink: Vec<(Rect, bool)> = stands.map(|p| (p.ink(), p.element.kind_bit() & kind::STROKES != 0)).collect();
-        ink.sort_by(|a, b| a.0.t.total_cmp(&b.0.t));
-        let page = ink.iter().fold(Rect::EMPTY, |acc, (area, _)| acc.union(area));
+        let mut ink: Vec<Ink> = stands.map(Ink::new).collect();
+        ink.sort_by(|a, b| a.area.t.total_cmp(&b.area.t));
+        let page = ink.iter().fold(Rect::EMPTY, |acc, ink| acc.union(&ink.area));
         Field { ink, page, unit, x, y }
     }
 
@@ -140,7 +164,7 @@ impl Field {
         let cell_of = |x: f32| (((x - page.l) / cell) as usize).min(MAX_CELLS - 1);
         // How far up and down from the press the page is free in each cell.
         let mut free = vec![(page.t, page.b); cell_of(page.r) + 1];
-        for (area, _) in &self.ink {
+        for Ink { area, .. } in &self.ink {
             for (top, bottom) in &mut free[cell_of(area.l)..=cell_of(area.r)] {
                 if area.t < self.y {
                     *top = top.max(area.b.min(self.y));
@@ -175,14 +199,14 @@ impl Field {
     /// letters and dots: a line below both columns belongs to neither.
     fn without_rows(&self, strip: Rect) -> Rect {
         let mut shorter = strip;
-        for (end, _) in self.ink.iter().filter(|(a, _)| a.l <= strip.r && a.r >= strip.l) {
+        for end in self.ink.iter().map(|ink| &ink.area).filter(|a| a.l <= strip.r && a.r >= strip.l) {
             let is_above = end.b <= self.y;
             let is_further = if is_above { end.b < strip.t } else { end.t > strip.b };
             if is_further {
                 continue;
             }
             let in_row = |a: &Rect| a.b.min(end.b) - a.t.max(end.t) >= 0.5 * a.height().min(end.height());
-            for (area, _) in self.ink.iter().filter(|(a, _)| in_row(a)) {
+            for area in self.ink.iter().map(|ink| &ink.area).filter(|a| in_row(a)) {
                 if is_above {
                     shorter.t = shorter.t.max(area.b.min(self.y));
                 } else {
@@ -198,16 +222,35 @@ impl Field {
         let is_left = strip.center().x < self.x;
         let pressed = self.column_at(&strip, is_left, NEAR * self.unit)?;
         let other = self.column_at(&strip, !is_left, 0.0)?;
-        let shared = pressed.area.b.min(other.area.b) - pressed.area.t.max(other.area.t);
-        (shared >= SIDE_BY_SIDE * self.unit).then_some(Gutter { strip, pressed, other })
+        let shared = (pressed.area.t.max(other.area.t), pressed.area.b.min(other.area.b));
+        let is_gutter = shared.1 - shared.0 >= SIDE_BY_SIDE * self.unit && !self.is_list(&strip, shared);
+        is_gutter.then_some(Gutter { strip, pressed, other })
+    }
+
+    /// True when the two sides of the gutter were written row by row between the heights `from`
+    /// and `to`: on either side most of it was there before what lies further down on the other.
+    fn is_list(&self, gutter: &Rect, (from, to): (f32, f32)) -> bool {
+        // What was written first in each slice, left and right. Later corrections do not count.
+        let slices = ((to - from) / self.unit).ceil().clamp(1.0, MAX_SLICES as f32) as usize;
+        let mut first = [vec![None; slices], vec![None; slices]];
+        for Ink { area, written } in &self.ink {
+            let y = area.center().y;
+            let (Some(written), true) = (written, y >= from && y <= to) else { continue };
+            let Some(side) = [false, true].into_iter().position(|right| is_beside(area, gutter, right)) else { continue };
+            let slice = &mut first[side][(((y - from) / (to - from) * slices as f32) as usize).min(slices - 1)];
+            *slice = Some(slice.map_or(*written, |earlier: (i64, u64)| earlier.min(*written)));
+        }
+        let [left, right] = &first;
+        was_there_before(left, right).min(was_there_before(right, left)) >= ROW_BY_ROW
     }
 
     /// The column on one side of the gutter that is at most `slack` above or below the press.
     fn column_at(&self, gutter: &Rect, right: bool, slack: f32) -> Option<Run> {
         let mut run: Option<Run> = None;
         let passes = |run: &Run| run.area.t <= self.y + slack && run.area.b >= self.y - slack;
-        let below = self.ink.partition_point(|(area, _)| area.t <= gutter.b);
-        for (area, is_stroke) in self.ink[..below].iter().filter(|(area, _)| is_beside(area, gutter, right)) {
+        let below = self.ink.partition_point(|ink| ink.area.t <= gutter.b);
+        for Ink { area, written } in self.ink[..below].iter().filter(|ink| is_beside(&ink.area, gutter, right)) {
+            let is_stroke = written.is_some();
             match &mut run {
                 Some(current) if area.t <= current.area.b + HOLE * self.unit => {
                     // Lines of a paragraph fill the space between them.
@@ -218,10 +261,24 @@ impl Field {
                     current.has_ink |= is_stroke;
                 }
                 Some(current) if passes(current) => break,
-                _ => run = Some(Run { area: *area, filled: area.height(), has_ink: *is_stroke }),
+                _ => run = Some(Run { area: *area, filled: area.height(), has_ink: is_stroke }),
             }
         }
         let width = COLUMN_WIDTH.0.max(COLUMN_WIDTH.1 * self.unit);
         run.filter(|run| passes(run) && run.area.width() >= width && run.filled >= FILLED * run.area.height())
     }
+}
+
+/// Of all pairs of a slice of `side` and one of `other` further down, the share that was written
+/// in this order. Neighbouring slices can belong to the same row and are not compared.
+fn was_there_before(side: &[Option<(i64, u64)>], other: &[Option<(i64, u64)>]) -> f32 {
+    let (mut before, mut pairs) = (0, 0);
+    for (i, above) in side.iter().enumerate() {
+        let Some(above) = above else { continue };
+        for below in other.iter().skip(i + 2).flatten() {
+            pairs += 1;
+            before += usize::from(above < below);
+        }
+    }
+    before as f32 / pairs.max(1) as f32
 }

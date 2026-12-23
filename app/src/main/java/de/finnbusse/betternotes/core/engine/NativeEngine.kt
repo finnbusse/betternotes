@@ -746,7 +746,8 @@ object NativeEngine {
      * unless they begin below the gap.
      *
      * When something stands beside the point in a column of its own, only the pressed column is
-     * pulled apart; what follows below both columns always moves.
+     * pulled apart; what follows below both columns always moves. The two sides of a list that was
+     * written row by row, words and what they mean, are no columns: its rows move as a whole.
      *
      * @param x where the page is pressed; NaN pulls the page apart over its whole width even when
      *   it has columns
