@@ -161,7 +161,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   chrome. The canvas provides `rememberEditorController` + `EditorCanvas`
   (`feature/editor/canvas/EditorCanvas.kt`); the chrome builds `EditorScreen` around them.
 - Engine pages are obtained through `PageStore.acquire/release`; call `PageStore.markChanged`
-  after every mutation (debounced save → `PageStore.saved` → thumbnails + search index refresh).
+  after every mutation (debounced save → `PageStore.saved` → thumbnails; the search index follows
+  when the page or notebook is left, see "Search index" in section 6).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
@@ -355,6 +356,34 @@ Other additions in 1.2 (all additive, with defaults):
 - `HandwritingRecognizer.readyLanguage` names the language whose model is ready. `status` alone
   still describes the old model for a moment after the language changed, so the indexer goes by
   `readyLanguage`; `recognize` returns null for a language that is not ready and the page stays due.
+- **Search index** (`feature/handwriting/ContentIndexer.kt`). Recognition is the most expensive
+  thing the app does. It never runs beside the pen, and a search still misses nothing.
+  - *When.* Never for a page on screen, and not for an open notebook written in during the last 3
+    minutes. Its turn comes 30 s after the notebook was closed, or in one burst of 8 s at most when
+    the app leaves the screen. In front it also needs 10 s without any input and no playback, and
+    the next touch stops it after the line under way. `UserPresence` (`app/`) knows all of that:
+    `MainActivity` reports input, `CanvasEditorController` the open notebook and its visible pages.
+  - *Backlog.* More than 10 pages waiting from earlier (an import, a new language, a new model) are
+    done 10 at a time, a minute apart, while the user is idle and the battery charges or is at least
+    half full. `IndexBacklogWorker` does the rest on the charger; it is queued only when the app
+    leaves the screen with a backlog. Typed text of those pages is indexed right away.
+  - *Only what changed.* `LineMemory` keeps the recognised text of every line of a page in a small
+    file in `cacheDir/handwriting`, found again by a key from the ink itself that survives moving
+    the line. One more line costs one line. A missing or damaged file means recognising again; the
+    folder is held to 8 MB. Text that is already in the index is not written again.
+  - *Search.* `ContentIndexer.catchUp` runs while the search or the find panel is open and indexes
+    whatever is missing at once, typed text first, then handwriting, latest change first.
+    `ContentIndexer.revision` grows with every page; the result lists look again then.
+  - *Nothing is polled.* The worker sleeps until a save, `UserPresence.changes`, a language or a
+    model wakes it. Without a model or with the switch off no ink is read.
+  - *ML Kit* is started by its first use (`MlKitStarter`), not with the app; `ModelNotes` remembers
+    which models are on the device so that it need not be asked. A loaded model is let go after 30 s
+    without use and at once after the burst. Google's metrics transport stays in the manifest, the
+    reason is written there.
+  - `LessonSimulationTest` counts what a lesson costs, `IndexerMomentsTest` covers the moments.
+- `AudioController.watch()`: level, clock and position of `AudioController.state` are kept up to
+  date only while somebody shows them (the audio bar, the replayed ink). Who needs neither uses
+  `state.withoutTicks()`.
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
   `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.

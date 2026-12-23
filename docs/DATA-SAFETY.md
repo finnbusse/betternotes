@@ -551,7 +551,9 @@ the index it found is a set of pure functions (`ServerMerge`).
   An unchanged notebook is not read at all; after one stroke a sync reads the page that changed
   and, for the archive, the files of that notebook. Once a day every file is read and verified
   again, because failing flash changes neither size nor time. Whatever goes into an archive is
-  compared with what was seen, so damage in a changed notebook is found at once.
+  compared with what was seen, so damage in a changed notebook is found at once. Rows of the
+  search index do not count as a change: they are made from the pages, usually after the notebook
+  was closed, and travel with the next real change.
 
 *Tests:* `ServerMergeTest` (the rules, and random turns of two devices with wrong clocks),
 `ServerBackupSafetyTest` and `ServerBackupLossTest` (each point above against a WebDAV server),
