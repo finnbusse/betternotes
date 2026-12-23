@@ -41,6 +41,8 @@ pub mod stroke;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
+mod handwriting_tests;
+#[cfg(test)]
 mod paper_tests;
 #[cfg(test)]
 mod pencil_tests;

@@ -1,10 +1,13 @@
-//! Grouping of pen strokes into lines of handwriting for recognition.
+//! Grouping of pen strokes into lines of handwriting, for recognition ([`handwriting_lines`])
+//! and for every feature that has to know what belongs to a line (`ink_lines`).
 //!
 //! Strokes are visited in writing (time) order. Each stroke joins the line whose vertical
 //! band it overlaps best, provided it is horizontally near that line; otherwise it starts a
 //! new line. The band of a line follows the centre and height of its body-sized strokes, so
 //! ascenders, descenders, dots and commas do not blur neighbouring lines together. Lines are
 //! then put into reading order: top to bottom, side-by-side lines left to right.
+
+use std::collections::HashMap;
 
 use crate::geom::Rect;
 use crate::model::{kind, Sample, Stroke};
@@ -18,34 +21,48 @@ const MAX_GAP: f32 = 3.0;
 /// Strokes lower than this share of the typical height are marks (dots, commas, dashes).
 const MARK_HEIGHT: f32 = 0.4;
 
-struct Line<'a> {
-    strokes: Vec<&'a Stroke>,
-    bounds: Rect,
-    /// Centre and height of the band, averaged over the body-sized strokes.
-    center: f32,
-    height: f32,
-    bodies: u32,
+/// A line of handwriting found on a page.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct InkLine {
+    /// Ids of its strokes in writing order.
+    pub ids: Vec<u64>,
+    /// Bounds of the centrelines of its strokes (the ink reaches half a stroke width further).
+    pub bounds: Rect,
+    /// Vertical centre of the line, averaged over its body-sized strokes.
+    pub center: f32,
+    /// Typical height of its strokes, averaged like [`InkLine::center`].
+    pub height: f32,
 }
 
-impl Line<'_> {
+impl InkLine {
+    /// Top and bottom of the band the strokes of the line are measured against.
     fn band(&self) -> (f32, f32) {
         (self.center - 0.5 * self.height, self.center + 0.5 * self.height)
     }
+
+    /// True when the bands of two lines overlap enough to stand in the same row (columns).
+    fn same_row(&self, other: &InkLine) -> bool {
+        let ((top, bottom), (other_top, other_bottom)) = (self.band(), other.band());
+        bottom.min(other_bottom) - top.max(other_top) > 0.5 * self.height.min(other.height)
+    }
+}
+
+/// True for freehand strokes of the pens: no highlighter, no shapes and nothing cut from them.
+fn is_handwriting(stroke: &Stroke) -> bool {
+    stroke.kind_bit() == kind::STROKE && !stroke.is_polyline() && !stroke.samples.is_empty()
 }
 
 fn ink_bounds(stroke: &Stroke) -> Rect {
     Rect::from_points(stroke.samples.iter().map(Sample::pos))
 }
 
-/// Groups the pen strokes of the page (or only the selected ones) into lines and encodes them
-/// in the layout documented at `NativeEngine.handwritingLines`.
-pub fn handwriting_lines(view: &PageView, selection_only: bool) -> Vec<u8> {
+/// Groups the freehand pen strokes of the page that `keep` accepts into lines, in reading order.
+pub(crate) fn ink_lines(view: &PageView, keep: impl Fn(&Stroke) -> bool) -> Vec<InkLine> {
     let mut strokes: Vec<(&Stroke, Rect)> = view
         .elements
         .iter()
         .filter_map(|e| e.as_stroke())
-        .filter(|s| s.kind_bit() == kind::STROKE && !s.is_polyline() && !s.samples.is_empty())
-        .filter(|s| !selection_only || view.is_selected(s.id))
+        .filter(|s| is_handwriting(s) && keep(s))
         .map(|s| (s, ink_bounds(s)))
         .collect();
     strokes.sort_by_key(|(s, _)| (s.created_ms, s.id));
@@ -55,12 +72,13 @@ pub fn handwriting_lines(view: &PageView, selection_only: bool) -> Vec<u8> {
     heights.sort_by(f32::total_cmp);
     let typical = heights.get(heights.len() / 2).copied().unwrap_or(0.0).max(4.0);
 
-    let mut lines: Vec<Line> = Vec::new();
+    // The lines with the number of body-sized strokes their band is averaged over.
+    let mut lines: Vec<(InkLine, u32)> = Vec::new();
     for &(stroke, bounds) in &strokes {
         let is_mark = bounds.height() < MARK_HEIGHT * typical;
         let center = bounds.center().y;
         let mut best: Option<(usize, f32)> = None;
-        for (index, line) in lines.iter().enumerate() {
+        for (index, (line, _)) in lines.iter().enumerate() {
             let (top, bottom) = line.band();
             let fits = if is_mark {
                 // Marks sit on, above or slightly below the band (i-dots, apostrophes, commas).
@@ -81,56 +99,61 @@ pub fn handwriting_lines(view: &PageView, selection_only: bool) -> Vec<u8> {
         }
         match best {
             Some((index, _)) => {
-                let line = &mut lines[index];
-                line.strokes.push(stroke);
+                let (line, bodies) = &mut lines[index];
+                line.ids.push(stroke.id);
                 line.bounds.extend(&bounds);
                 if !is_mark {
-                    let n = line.bodies as f32;
+                    let n = *bodies as f32;
                     line.center = (line.center * n + center) / (n + 1.0);
                     line.height = (line.height * n + bounds.height()) / (n + 1.0);
-                    line.bodies += 1;
+                    *bodies += 1;
                 }
             }
-            None => lines.push(Line {
-                strokes: vec![stroke],
-                bounds,
-                center,
+            None => {
                 // A line started by a mark gets a provisional body-sized band.
-                height: if is_mark { typical } else { bounds.height() },
-                bodies: u32::from(!is_mark),
-            }),
+                let height = if is_mark { typical } else { bounds.height() };
+                lines.push((InkLine { ids: vec![stroke.id], bounds, center, height }, u32::from(!is_mark)));
+            }
         }
     }
+    in_reading_order(lines.into_iter().map(|(line, _)| line).collect())
+}
 
-    // Reading order: rows from top to bottom; lines sharing a row (columns) from left to right.
+/// Sorts lines into rows from top to bottom; lines sharing a row (columns) go left to right.
+fn in_reading_order(mut lines: Vec<InkLine>) -> Vec<InkLine> {
     lines.sort_by(|a, b| a.center.total_cmp(&b.center));
-    let mut ordered: Vec<Line> = Vec::with_capacity(lines.len());
+    let by_left_edge = |a: &InkLine, b: &InkLine| a.bounds.l.total_cmp(&b.bounds.l);
     let mut row_start = 0;
-    for line in lines {
-        let same_row = ordered[row_start..].last().is_some_and(|prev: &Line| {
-            let (overlap, smaller) = (prev.band().1.min(line.band().1) - prev.band().0.max(line.band().0), prev.height.min(line.height));
-            overlap > 0.5 * smaller
-        });
-        if !same_row {
-            ordered[row_start..].sort_by(|a, b| a.bounds.l.total_cmp(&b.bounds.l));
-            row_start = ordered.len();
+    for i in 1..lines.len() {
+        // The line before this one is still where the sort by height put it: only finished rows
+        // have been rearranged.
+        if !lines[i - 1].same_row(&lines[i]) {
+            lines[row_start..i].sort_by(by_left_edge);
+            row_start = i;
         }
-        ordered.push(line);
     }
-    ordered[row_start..].sort_by(|a, b| a.bounds.l.total_cmp(&b.bounds.l));
+    lines[row_start..].sort_by(by_left_edge);
+    lines
+}
 
+/// Groups the pen strokes of the page (or only the selected ones) into lines and encodes them
+/// in the layout documented at `NativeEngine.handwritingLines`.
+pub fn handwriting_lines(view: &PageView, selection_only: bool) -> Vec<u8> {
+    let lines = ink_lines(view, |s| !selection_only || view.is_selected(s.id));
+    let by_id: HashMap<u64, &Stroke> = view.elements.iter().filter_map(|e| e.as_stroke()).map(|s| (s.id, s)).collect();
     let mut out = Vec::new();
-    out.extend_from_slice(&(ordered.len() as u32).to_le_bytes());
-    for line in &ordered {
+    out.extend_from_slice(&(lines.len() as u32).to_le_bytes());
+    for line in &lines {
         for value in [line.bounds.l, line.bounds.t, line.bounds.r, line.bounds.b] {
             out.extend_from_slice(&value.to_le_bytes());
         }
-        out.extend_from_slice(&(line.strokes.len() as u32).to_le_bytes());
-        let start_ms = line.strokes.first().map_or(0, |s| s.created_ms);
-        for stroke in &line.strokes {
+        let strokes: Vec<&Stroke> = line.ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
+        out.extend_from_slice(&(strokes.len() as u32).to_le_bytes());
+        let start_ms = strokes.first().map_or(0, |s| s.created_ms);
+        for stroke in strokes {
             out.extend_from_slice(&stroke.id.to_le_bytes());
             out.extend_from_slice(&(stroke.samples.len() as u32).to_le_bytes());
-            let offset = (stroke.created_ms - start_ms).max(0) as f64;
+            let offset = stroke.created_ms.saturating_sub(start_ms).max(0) as f64;
             for sample in &stroke.samples {
                 out.extend_from_slice(&sample.x.to_le_bytes());
                 out.extend_from_slice(&sample.y.to_le_bytes());
