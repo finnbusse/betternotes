@@ -102,7 +102,7 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
 
     /** Provisional ink of a gesture waiting for its page (a plain polyline at the tool width). */
     fun draw(canvas: Canvas, p: PendingGesture) {
-        if (p.tool != Tool.PEN && p.tool != Tool.HIGHLIGHTER && p.tool != Tool.SHAPE) return
+        if (!isInk(p)) return
         val ground = p.slot.ground
         canvas.save()
         val s = toPage(canvas, p.slot)
@@ -122,6 +122,27 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
         }
         canvas.restore()
     }
+
+    /** Adds to [out] (px of the canvas view) what [draw] paints on for [w]. */
+    fun cover(w: WetStroke, out: RectF) {
+        if (w.isEmpty) return
+        w.bounds(ink)
+        cover(w.slot, out)
+    }
+
+    /** Adds to [out] (px of the canvas view) what [draw] paints on for [p]. */
+    fun cover(p: PendingGesture, out: RectF) {
+        if (!isInk(p)) return
+        p.bounds(max(p.width, 1f / c.viewport.scale), ink)
+        cover(p.slot, out)
+    }
+
+    private fun cover(ps: PageSlot, out: RectF) = out.union(
+        c.toScreenX(ps, ink.left) - EDGE_PX, c.toScreenY(ps, ink.top) - EDGE_PX,
+        c.toScreenX(ps, ink.right) + EDGE_PX, c.toScreenY(ps, ink.bottom) + EDGE_PX,
+    )
+
+    private fun isInk(p: PendingGesture) = p.tool == Tool.PEN || p.tool == Tool.HIGHLIGHTER || p.tool == Tool.SHAPE
 
     private fun highlight(canvas: Canvas, w: WetStroke) {
         parts.highlight(canvas, w.slot.ground, ink.left, ink.top, ink.right, ink.bottom) { blend ->

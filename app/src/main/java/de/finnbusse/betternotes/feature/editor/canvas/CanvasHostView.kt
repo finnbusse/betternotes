@@ -35,13 +35,16 @@ internal class LayerView(context: Context, private val painter: (Canvas) -> Unit
 
 /**
  * Hosts the drawing surface: a pages layer (paper, tiles, boxes) and a light overlay layer
- * (wet ink, selection, cursors) so writing only invalidates the overlay, plus the text editing
- * overlay when active. Translates MotionEvents into [GestureClassifier] calls.
+ * (selection, lasso, and wet ink where it cannot be on a surface of its own, see [InkStage]), plus
+ * the text editing overlay when active. Translates MotionEvents into [GestureClassifier] calls.
  */
 @SuppressLint("ViewConstructor")
 internal class CanvasHostView(context: Context, internal val controller: CanvasEditorController) : FrameLayout(context), ComponentCallbacks2 {
     private val pagesView = LayerView(context) { controller.renderer.drawPages(it) }
-    private val overlayView = LayerView(context) { controller.renderer.drawOverlay(it) }
+
+    /** Where wet ink is drawn: in the overlay, or on a surface beside Compose that costs less. */
+    val ink = InkStage(this, controller)
+    private val overlayView = LayerView(context) { controller.renderer.drawOverlay(it, ink = ink.place()) }
     private var velocity: VelocityTracker? = null
     private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private val velocityOut = FloatArray(2)
@@ -105,6 +108,7 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         // rests on the other pane (or on the chrome) arrives as a further pointer. View groups only
         // offer the first one to their children, so the parent hands those over.
         (parent as? View)?.setOnTouchListener { _, e -> onTouchEvent(e) }
+        ink.attach()
         controller.attach(this)
         ViewCompat.requestApplyInsets(this)
     }
@@ -113,6 +117,7 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         // The controller may be shown by another view already (a split view on a window that got narrow).
         if (controller.host === this) controller.input.predictor = null
         controller.detach(this)
+        ink.detach()
         (parent as? View)?.setOnTouchListener(null)
         context.applicationContext.unregisterComponentCallbacks(this)
         velocity?.recycle()

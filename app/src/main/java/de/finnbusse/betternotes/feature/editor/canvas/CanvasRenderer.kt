@@ -307,9 +307,9 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** Overlay: wet ink, lasso, cursors, laser, flashes and the selection. */
-    fun drawOverlay(canvas: Canvas) {
-        c.input.drawOverlay(canvas)
+    /** Overlay: lasso, laser, flashes and the selection; wet ink and the cursor ([ink]) unless they have a surface of their own. */
+    fun drawOverlay(canvas: Canvas, ink: Boolean = true) {
+        c.input.drawOverlay(canvas, ink)
         c.selectionState.draw(canvas)
         c.input.pull.draw(canvas)
     }

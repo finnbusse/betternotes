@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.animation.AnimationUtils
@@ -124,7 +126,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private val laserGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val laserCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = android.graphics.RectF()
+    private val rect = RectF()
+    private val inkPx = RectF()
 
     private val holdCheck = Runnable { checkHold() }
 
@@ -291,7 +294,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         pending = p
         op = Op.PENDING
         c.setDrawing(true)
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     /** True while buffered input waits for [ps] (the page must not be released). */
@@ -553,7 +556,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 }
                 p.add(c.toPageX(ps, x), c.toPageY(ps, y), pressureOf(e, idx, -1), tiltOf(e, idx, -1), (e.eventTime - downTime).toFloat())
                 hoverX = x; hoverY = y
-                c.host?.invalidateOverlay()
+                c.host?.ink?.onInkChanged()
             }
             else -> Unit
         }
@@ -617,7 +620,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (wet == null) return
         c.engineCall { NativeEngine.strokeFeed(stroke, pts, n) }
         wetBehind = true
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     /**
@@ -687,7 +690,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.unionInto(eraseDirty, d)
             c.host?.invalidatePages()
         }
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) {
@@ -752,14 +755,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.applied(ps, d, 1)
             checkCommittedWet()
         }
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     private fun cancelStroke() {
         if (stroke != 0L) c.engineCall { NativeEngine.strokeCancel(stroke) }
         stroke = 0L
         wet = null
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     private fun finishLasso(ps: PageSlot, x: Float, y: Float, tap: Boolean) {
@@ -861,7 +864,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 changed = true
             }
         }
-        if (changed) c.host?.invalidateOverlay()
+        if (changed) c.host?.ink?.onInkChanged()
     }
 
     // ------------------------------------------------------------------ taps
@@ -1052,14 +1055,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         hoverY = y
         hoverTool = tool
         hoverVisible = visible
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     fun hoverExit() {
         classifier.hoverExit()
         if (!hoverVisible) return
         hoverVisible = false
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     // ------------------------------------------------------------------ overlay drawing
@@ -1073,28 +1076,66 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.flashes.isNotEmpty()) c.flashes.removeAll { now - it.startMs > FLASH_MS }
     }
 
-    fun drawOverlay(canvas: Canvas) {
-        updateWetInk()
-        val vp = c.viewport
-        val s = vp.scale
-        for (w in committed) wetInk.draw(canvas, w)
-        for (p in waiting) wetInk.draw(canvas, p)
-        pending?.let { wetInk.draw(canvas, it) }
-        wet?.let { wetInk.draw(canvas, it) }
+    /** The overlay, with the wet ink and the cursor ([ink]) unless they are drawn elsewhere ([InkStage]). */
+    fun drawOverlay(canvas: Canvas, ink: Boolean) {
+        if (ink) drawInk(canvas)
         if (op == Op.LASSO) opSlot?.let { lasso.draw(canvas, it) }
         drawFlashes(canvas)
         drawLaser(canvas)
-        if (hoverVisible && op != Op.STROKE) drawCursor(canvas, s)
+        if (ink) drawCursor(canvas)
     }
 
-    private fun drawCursor(canvas: Canvas, s: Float) {
+    /** The overlay shows something that lies above wet ink. */
+    val drawsAboveInk: Boolean get() = overlayAnimating() || c.laser.down || pull.isActive
+
+    /** The part of the canvas view (px) that [drawInk] and [drawCursor] paint on now, into [out]; false when there is nothing to draw. */
+    fun inkArea(out: Rect): Boolean {
+        updateWetInk()
+        inkPx.setEmpty()
+        for (i in committed.indices) wetInk.cover(committed[i], inkPx)
+        for (i in waiting.indices) wetInk.cover(waiting[i], inkPx)
+        pending?.let { wetInk.cover(it, inkPx) }
+        wet?.let { wetInk.cover(it, inkPx) }
+        if (cursorShown) {
+            val r = cursorRadius() + c.density
+            inkPx.union(hoverX - r, hoverY - r, hoverX + r, hoverY + r)
+        }
+        inkPx.roundOut(out)
+        return !out.isEmpty
+    }
+
+    /** Draws the ink that is not in the tiles yet. */
+    fun drawInk(canvas: Canvas) {
+        updateWetInk()
+        for (i in committed.indices) wetInk.draw(canvas, committed[i])
+        for (i in waiting.indices) wetInk.draw(canvas, waiting[i])
+        pending?.let { wetInk.draw(canvas, it) }
+        wet?.let { wetInk.draw(canvas, it) }
+    }
+
+    private val cursorShown: Boolean get() = hoverVisible && op != Op.STROKE
+
+    private fun cursorRadius(): Float {
+        val t = c.tools
+        val s = c.viewport.scale
         val dp = c.density
+        return when (hoverTool) {
+            Tool.ERASER -> max(t.eraserRadius * s, 3f * dp)
+            Tool.HIGHLIGHTER -> max(t.highlighterWidth * s / 2f, 2f * dp)
+            else -> max(t.pen.width * s / 2f, 1.5f * dp)
+        }
+    }
+
+    /** Draws where a hovering pen would write or erase. */
+    fun drawCursor(canvas: Canvas) {
+        if (!cursorShown) return
+        val dp = c.density
+        val r = cursorRadius()
         val t = c.tools
         cursor.color = c.colors.ink
         cursor.strokeWidth = 1f * dp
         when (hoverTool) {
             Tool.ERASER -> {
-                val r = max(t.eraserRadius * s, 3f * dp)
                 cursorFill.color = c.colors.ink
                 cursorFill.alpha = 24
                 canvas.drawCircle(hoverX, hoverY, r, cursorFill)
@@ -1103,12 +1144,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             Tool.HIGHLIGHTER -> {
                 cursorFill.color = t.highlighterColor
                 cursorFill.alpha = 140
-                canvas.drawCircle(hoverX, hoverY, max(t.highlighterWidth * s / 2f, 2f * dp), cursorFill)
+                canvas.drawCircle(hoverX, hoverY, r, cursorFill)
             }
             else -> {
                 cursorFill.color = penColorAt(hoverX, hoverY)
                 cursorFill.alpha = 200
-                canvas.drawCircle(hoverX, hoverY, max(t.pen.width * s / 2f, 1.5f * dp), cursorFill)
+                canvas.drawCircle(hoverX, hoverY, r, cursorFill)
             }
         }
     }
