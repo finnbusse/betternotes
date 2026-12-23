@@ -191,8 +191,10 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
   while laying out and drawing (the place of the selection bar, the chrome stepping back).
   `ShellCompositionTest` counts it: a stroke composes nothing at all.
-- The page panel shows what a save changed once the pen has rested for two seconds, one picture
-  for all the saves until then (`pagesOnceThePenRests`); a new page or another paper at once.
+- The page panel shows what a save changed on the page the pen is on (`drawnPageId`) once the pen has
+  rested for two seconds or has gone on to another page, one picture for all the saves until then,
+  and one every 15 s if somebody writes on and on (`pagesOnceThePenRests`); everything else, the
+  other pages included, at once (`PagePanelWhileWritingTest`).
 - Behind another app a screen asks for nothing: whatever comes from the database, the settings or
   the recorder is collected with `collectAsStateWithLifecycle`. Saving does not hang on it:
   `ON_STOP` writes the open pages at once (`CoveredEditorTest`).

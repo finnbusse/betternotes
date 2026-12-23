@@ -159,6 +159,9 @@ open class EditorController {
     /** True while a stroke/erase/lasso gesture is in progress; chrome fades secondary UI. */
     open val isDrawing: StateFlow<Boolean> get() = mutableIsDrawing
 
+    /** The page the latest gesture of [isDrawing] is or was on. */
+    open val drawnPageId: String? get() = null
+
     open fun scrollToPage(index: Int, animate: Boolean = true) {
         mutableCurrentPage.value = index.coerceIn(0, (pages.value.size - 1).coerceAtLeast(0))
     }

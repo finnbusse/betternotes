@@ -1084,6 +1084,7 @@ internal fun EditorScaffold(
                 docId = docId,
                 pages = pages,
                 isDrawing = controller.isDrawing,
+                drawnPage = { controller.drawnPageId },
                 currentIndex = pageIndex,
                 onClose = { chrome.pagePanelOpen = false },
                 onJump = { index -> controller.scrollToPage(index) },

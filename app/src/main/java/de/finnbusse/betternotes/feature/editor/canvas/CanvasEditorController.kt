@@ -332,6 +332,9 @@ class CanvasEditorController internal constructor(
         mutableIsDrawing.value = drawing
     }
 
+    override var drawnPageId: String? = null
+        internal set
+
     internal fun setOverrideTool(tool: Tool?) {
         overrideTool = tool
         mutableEffectiveTool.value = tool ?: mutableToolState.value.active

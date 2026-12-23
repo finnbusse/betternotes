@@ -219,6 +219,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             return
         }
         opSlot = ps
+        c.drawnPageId = ps.id
         if (c.selectionState.slot != null && tool != Tool.ERASER) c.selectionState.clear()
         val px = c.toPageX(ps, x)
         val py = c.toPageY(ps, y)

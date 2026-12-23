@@ -47,6 +47,7 @@ import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
@@ -143,14 +144,15 @@ internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelL
 }
 
 /**
- * [pages] for the small pictures next to a page somebody writes on. What a save changes while the
- * pen is at work is the picture alone, below one's own hand: it comes once the pen has rested for
- * [PEN_REST_MS], one for all the saves until then. Everything else (a new page, another paper, a
- * bookmark) is there at once.
+ * [pages] for the small pictures next to a page somebody writes on. What a save changes on the page
+ * the pen is on ([drawnPage]) is the picture alone, below one's own hand: it comes once the pen has
+ * rested for [PEN_REST_MS] or has gone on to another page, one for all the saves until then, and
+ * every [PICTURE_MS] if somebody writes on and on. Everything else (another page, a new one, another
+ * paper, a bookmark) is there at once.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
-private fun pagesOnceThePenRests(pages: List<PageEntity>, isDrawing: StateFlow<Boolean>): List<PageEntity> {
+private fun pagesOnceThePenRests(pages: List<PageEntity>, isDrawing: StateFlow<Boolean>, drawnPage: () -> String?): List<PageEntity> {
     val latest by rememberUpdatedState(pages)
     var shown by remember(isDrawing) { mutableStateOf(pages) }
     LaunchedEffect(isDrawing) {
@@ -158,23 +160,39 @@ private fun pagesOnceThePenRests(pages: List<PageEntity>, isDrawing: StateFlow<B
             if (!drawing) delay(PEN_REST_MS)
             emit(!drawing)
         }.onStart { emit(!isDrawing.value) }
-        combine(resting, snapshotFlow { latest }, ::Pair).collect { (rests, now) ->
-            if (rests || !shown.differsOnlyInInk(now)) shown = now
+        launch {
+            combine(resting, snapshotFlow { latest }, ::Pair).collect { (rests, now) ->
+                val below = if (rests) null else drawnPage()
+                shown = now.withPicturesOf(shown) { it.id == below }
+            }
+        }
+        snapshotFlow { shown != latest }.collectLatest { waits ->
+            if (waits) {
+                delay(PICTURE_MS)
+                shown = latest
+            }
         }
     }
-    return if (shown.differsOnlyInInk(pages)) shown else pages
+    // Which picture comes when is decided above; the rest does not wait for that.
+    return remember(pages, shown) { pages.withPicturesOf(shown) { true } }
 }
 
-/** The same pages that look the same but for what is written on them. */
-private fun List<PageEntity>.differsOnlyInInk(other: List<PageEntity>): Boolean =
-    size == other.size && indices.all { this[it].copy(modifiedAt = other[it].modifiedAt, thumbVersion = other[it].thumbVersion) == other[it] }
+/** These pages; those that are [held] and differ from [shown] in nothing but what is written on them stay as they are there. */
+private inline fun List<PageEntity>.withPicturesOf(shown: List<PageEntity>, held: (PageEntity) -> Boolean): List<PageEntity> {
+    val before = shown.associateBy { it.id }
+    val pages = map { page ->
+        before[page.id]?.takeIf { held(page) && it.copy(modifiedAt = page.modifiedAt, thumbVersion = page.thumbVersion) == page } ?: page
+    }
+    return if (pages == shown) shown else pages
+}
 
 private const val PEN_REST_MS = 2_000L
+private const val PICTURE_MS = 15_000L
 
 /**
  * The page overview as a side panel: a full-height floating surface at the end edge. It is not
  * modal; the page next to it stays usable, jumps keep it open. A swipe towards the edge closes it.
- * [isDrawing] says whether the pen is at work on that page.
+ * [isDrawing] says whether the pen is at work, [drawnPage] on which page it is or was last.
  */
 @Composable
 internal fun PageOverviewPanel(
@@ -183,6 +201,7 @@ internal fun PageOverviewPanel(
     docId: String,
     pages: List<PageEntity>,
     isDrawing: StateFlow<Boolean>,
+    drawnPage: () -> String?,
     currentIndex: Int,
     onClose: () -> Unit,
     onJump: (Int) -> Unit,
@@ -192,7 +211,7 @@ internal fun PageOverviewPanel(
 ) {
     if (!layout.visible) return
     val app = LocalAppContainer.current
-    val shownPages = pagesOnceThePenRests(pages, isDrawing)
+    val shownPages = pagesOnceThePenRests(pages, isDrawing, drawnPage)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
