@@ -401,7 +401,6 @@ fn a_new_stroke_on_a_full_tile_draws_only_what_it_touches() {
         let done = update_tile(Some(&base), &f.page.view(), Layer::Ink, &viewport, 0, None, &mut pixels).expect("update");
         assert_eq!(done, TileUpdate::Drawn);
     });
-    println!("contours: whole tile {whole}, after one more letter {update}");
     assert!(whole > 500 && update * 12 < whole, "{update} of {whole} contours");
 
     // A letter on the other layer, or outside of the tile, costs nothing at all.
