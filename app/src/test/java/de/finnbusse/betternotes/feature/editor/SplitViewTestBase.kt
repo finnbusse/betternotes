@@ -95,8 +95,11 @@ internal abstract class SplitViewTestBase {
 
     protected fun count(view: CanvasHostView) = NativeEngine.pageElementCount(view.controller.slots[0].engine!!.handle, NativeEngine.KIND_ALL)
 
-    /** A pen stroke through page points of the first page of [view], sent to the window. */
-    protected fun write(view: CanvasHostView, pts: List<Pt>) {
+    /**
+     * A pen stroke through page points of the first page of [view], sent to the window;
+     * [eachSample] runs after every event (a frame, say).
+     */
+    protected fun write(view: CanvasHostView, pts: List<Pt>, eachSample: () -> Unit = {}) {
         val c = view.controller
         val slot = c.slots[0]
         val loc = IntArray(2).also(view::getLocationInWindow)
@@ -115,9 +118,11 @@ internal abstract class SplitViewTestBase {
             e.recycle()
         }
         send(event(MotionEvent.ACTION_DOWN, pts.first()))
+        eachSample()
         for (p in pts.drop(1)) {
             t += 8
             send(event(MotionEvent.ACTION_MOVE, p))
+            eachSample()
         }
         t += 8
         send(event(MotionEvent.ACTION_UP, pts.last()))

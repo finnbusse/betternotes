@@ -168,6 +168,11 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   values and does nothing with them: pages are laid out and drawn again only when their list, size
   or paper changed, and the place in the notebook is written only when it is another one
   (`SaveCostTest`).
+- `EditorScaffold` only declares the state of controller and database; it is about a thousand lines
+  and must not run while somebody writes. What changes with the pen, a selection or a save is read
+  by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
+  while laying out and drawing (the place of the selection bar, the chrome stepping back).
+  `ShellCompositionTest` counts it: a stroke composes nothing at all.
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
