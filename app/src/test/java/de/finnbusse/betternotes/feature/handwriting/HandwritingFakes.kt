@@ -22,6 +22,9 @@ internal class FakeBackend(
     /** Text per line, keyed by the line's left edge; unknown lines give "?" . */
     val texts = HashMap<Float, String?>()
     @Volatile var recognizeFailure: Throwable? = null
+
+    /** When set, [recognize] waits for it. */
+    @Volatile var recognizeGate: CompletableDeferred<Unit>? = null
     val preContexts = java.util.Collections.synchronizedList(ArrayList<String>())
     val recognizeCalls = java.util.concurrent.atomic.AtomicInteger()
 
@@ -45,6 +48,7 @@ internal class FakeBackend(
 
     override suspend fun recognize(tag: String, line: InkLine, preContext: String): String? {
         recognizeCalls.incrementAndGet()
+        recognizeGate?.await()
         recognizeFailure?.let { throw it }
         preContexts += preContext
         return if (texts.containsKey(line.bounds.left)) texts[line.bounds.left] else "?"
