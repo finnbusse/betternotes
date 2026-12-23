@@ -146,7 +146,7 @@
         <item quantity="other">%d Notizbücher vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30 Tage wiederherstellbar.</item>
     </plurals>
     <string name="settings_server_confirm_missing">Ja, ich habe sie gelöscht</string>
-    <string name="settings_server_waiting">%s konnte noch nicht vollständig gesichert werden. Es wird erneut versucht.</string>
+    <string name="settings_server_waiting">Von %s ist noch nicht alles gesichert. Es wird erneut versucht.</string>
     <string name="settings_server_damaged">Ein Teil von %s ist auf diesem Gerät nicht lesbar. Alles andere ist gesichert, und ältere Versionen bleiben auf dem Server.</string>
     <string name="settings_server_name">„%s“</string>
     <plurals name="settings_server_names">
