@@ -4,32 +4,29 @@ use jni::objects::{JFloatArray, JString};
 use jni::sys::{jboolean, jbyteArray, jint, jlong, JNI_FALSE};
 
 use bn_core::geom::Rect;
+use bn_core::plot;
 
 use crate::util::*;
 
-// Stub: every term is accepted.
-native!(fn plotCheck(env, expr: JString<'l>) -> jint = 0; {
-    string(env, &expr)?;
-    Ok(0)
-});
+native!(fn plotCheck(env, expr: JString<'l>) -> jint = 0; { Ok(plot::check(&string(env, &expr)?)) });
 
-// Stub: a list of no outlines.
 native!(fn plotPreview(env, spec: JString<'l>) -> jbyteArray = std::ptr::null_mut(); {
-    string(env, &spec)?;
-    byte_array(env, &0u32.to_le_bytes())
+    let outlines = plot::preview(&string(env, &spec)?).map_err(fail)?;
+    byte_array(env, &outlines)
 });
 
-// Stub: nothing is added.
-native!(fn plotCommit(env, handle: jlong, spec: JString<'l>, _time_ms: jlong, out_dirty: JFloatArray<'l>) -> jint = 0; {
-    page(handle)?;
-    string(env, &spec)?;
+native!(fn plotCommit(env, handle: jlong, spec: JString<'l>, time_ms: jlong, out_dirty: JFloatArray<'l>) -> jint = 0; {
+    let page = page(handle)?;
+    let spec = string(env, &spec)?;
     write_dirty(env, &out_dirty, Rect::EMPTY)?;
-    Ok(0)
+    let (added, dirty) = page.add_plot(&spec, time_ms).map_err(fail)?;
+    write_dirty(env, &out_dirty, dirty)?;
+    Ok(added as jint)
 });
 
-// Stub: the selection holds no axes.
 native!(fn plotReadAxes(env, handle: jlong, out: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
-    page(handle)?;
-    write_floats(env, &out, &[f32::NAN; 10], "out")?;
-    Ok(JNI_FALSE)
+    let axes = plot::read_axes(&page(handle)?.view());
+    let values = axes.as_ref().map_or([f32::NAN; 10], plot::Axes::to_array);
+    write_floats(env, &out, &values, "out")?;
+    Ok(to_jboolean(axes.is_some()))
 });

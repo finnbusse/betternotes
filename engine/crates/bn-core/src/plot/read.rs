@@ -42,6 +42,16 @@ pub struct Axes {
     pub area: Rect,
 }
 
+impl Axes {
+    /// The layout of `NativeEngine.plotReadAxes`: origin, tick distances, units (NaN when
+    /// unknown) and area.
+    pub fn to_array(&self) -> [f32; 10] {
+        let [unit_x, unit_y] = [self.unit_x, self.unit_y].map(|unit| unit.map_or(f32::NAN, |unit| unit as f32));
+        let [l, t, r, b] = self.area.to_array();
+        [self.origin.x, self.origin.y, self.tick.x, self.tick.y, unit_x, unit_y, l, t, r, b]
+    }
+}
+
 /// A line along one of the two directions.
 #[derive(Clone, Copy)]
 struct Span {

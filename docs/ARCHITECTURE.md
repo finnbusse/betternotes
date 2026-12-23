@@ -141,6 +141,13 @@ Principles:
   from the start. Only projected samples are stored, an ordinary stroke for every version.
 - **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
+- **Plots are ink**: `plotCommit` draws a coordinate system with its graphs as ordinary strokes
+  (axes and ticks as shapes, numbers in a single-stroke alphabet, graphs as lines of even width)
+  from a text whose format is documented at `bn-core/src/plot/mod.rs`. Nothing about the function
+  is stored. `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
+  numbers with the alphabet and gives a unit only when at least two numbers agree and none
+  contradicts, so a graph never gets a scale the axes do not show. Following a graph has a fixed
+  budget of evaluations (`plot/sample.rs`), no term can hang the preview.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain

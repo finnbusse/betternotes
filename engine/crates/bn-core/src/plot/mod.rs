@@ -31,7 +31,7 @@
 //!   tick distance of whole squares everything lies on that grid.
 //! - The unit of drawn axes has at most four decimals or is a multiple of π/12; everything else
 //!   is refused, because it could not be read off. Without the line `axes` any unit will do.
-//! - Nothing of a graph leaves the area.
+//! - Nothing of a graph leaves the area, which is at most 10,000 pt wide and high.
 //! - The place of a tangent is a term too (`π/2`). Where the function has no tangent, or the
 //!   place is no fixed number, nothing is drawn.
 //!
@@ -76,6 +76,8 @@ const MAX_STROKE_POINTS: usize = 2_000;
 /// Dash and gap of a dashed graph in pt, and in widths of its line, whichever is longer.
 const DASH: (f64, f64) = (5.0, 3.5);
 const DASH_WIDTHS: (f64, f64) = (3.0, 3.0);
+/// About as many dashes a graph has at most; on longer ones they are longer too.
+const MAX_DASHES: f64 = 2_000.0;
 
 /// Turns lines relative to an origin into strokes.
 struct Pen {
@@ -150,14 +152,18 @@ fn strokes(spec: &Spec) -> Result<Vec<StrokeData>> {
     }
     let window = spec.frame.window();
     for graph in &spec.graphs {
-        let width = f64::from(graph.ink.width);
-        for piece in trace(&graph.term, &window) {
-            if graph.dashed {
-                for dash in dashes(&piece, DASH.0.max(DASH_WIDTHS.0 * width), DASH.1.max(DASH_WIDTHS.1 * width)) {
-                    pen.line(graph.ink, &dash);
-                }
-            } else {
-                pen.line(graph.ink, &piece);
+        let pieces = trace(&graph.term, &window);
+        if graph.dashed {
+            let width = f64::from(graph.ink.width);
+            let (dash, gap) = (DASH.0.max(DASH_WIDTHS.0 * width), DASH.1.max(DASH_WIDTHS.1 * width));
+            let total: f64 = pieces.iter().map(|piece| polyline::length(piece)).sum();
+            let longer = (total / (dash + gap) / MAX_DASHES).max(1.0);
+            for dash in pieces.iter().flat_map(|piece| dashes(piece, dash * longer, gap * longer)) {
+                pen.line(graph.ink, &dash);
+            }
+        } else {
+            for piece in &pieces {
+                pen.line(graph.ink, piece);
             }
         }
     }

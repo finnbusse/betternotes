@@ -8,8 +8,9 @@ use crate::model::WIDTH_RANGE;
 /// Smallest distance of two ticks in pt, and most of them along one axis.
 const MIN_TICK: f64 = 2.0;
 const MAX_TICKS: f64 = 500.0;
-/// Largest page coordinate in pt.
+/// Largest page coordinate, and longest axis, in pt.
 const MAX_COORDINATE: f64 = 1e6;
+const MAX_LENGTH: f64 = 1e4;
 
 /// Colour and width of a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,7 +107,8 @@ impl<'a> Words<'a> {
 
     fn ink(&mut self) -> Result<Ink> {
         let word = self.word()?;
-        let Some(argb) = Some(word).filter(|w| w.len() == 8).and_then(|w| u32::from_str_radix(w, 16).ok()) else {
+        let is_colour = word.len() == 8 && word.bytes().all(|b| b.is_ascii_hexdigit());
+        let Some(argb) = Some(word).filter(|_| is_colour).and_then(|w| u32::from_str_radix(w, 16).ok()) else {
             return self.fail("no colour");
         };
         let width = self.number()? as f32;
@@ -209,6 +211,9 @@ impl Frame {
             return Err(EngineError::arg("the units of a plot must be positive"));
         }
         let (width, height) = (self.right - self.left, self.bottom - self.top);
+        if width.max(height) > MAX_LENGTH {
+            return Err(EngineError::arg("the area of a plot is too large"));
+        }
         if !(self.tick.x >= (width / MAX_TICKS).max(MIN_TICK) && self.tick.y >= (height / MAX_TICKS).max(MIN_TICK)) {
             return Err(EngineError::arg("the ticks of a plot are too close"));
         }
