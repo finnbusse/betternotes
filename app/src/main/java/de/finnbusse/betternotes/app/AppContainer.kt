@@ -12,6 +12,7 @@ import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.SearchRepository
 import de.finnbusse.betternotes.core.data.SettingsRepository
 import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.ui.ThumbnailStore
 import de.finnbusse.betternotes.feature.audio.AudioController
@@ -38,7 +39,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 
 /** Whether the library may be opened, see [AppContainer.libraryState]. */
@@ -129,6 +134,16 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val backdrops: BackdropSource by lazy { BackdropSource(this) }
     val rasterizer: PageRasterizer by lazy { CanvasPageRasterizer(this) }
     val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer) }
+
+    /**
+     * The first page of every document: one query for all the small pictures of the library, and it
+     * still knows them when the library comes back. If it fails, it starts again with the next visit.
+     */
+    val firstPages: StateFlow<Map<String, PageEntity>> by lazy {
+        pages.observeFirstPages()
+            .catch { Log.w("AppContainer", "reading the first pages failed: ${it.javaClass.simpleName}") }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }
     val audio: AudioController by lazy { DefaultAudioController(this) }
     val handwriting: HandwritingRecognizer by lazy { HandwritingRecognizer(this) }
     val indexer: ContentIndexer by lazy { ContentIndexer(this) }

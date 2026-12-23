@@ -60,8 +60,7 @@ fun DocumentThumbnail(
     widthPx: Int = 480,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
-    val pages = LocalAppContainer.current.pages
-    val first by remember(docId) { pages.observeFirstPage(docId) }.collectAsStateWithLifecycle(initialValue = null)
-    val page = first
+    val firstPages by LocalAppContainer.current.firstPages.collectAsStateWithLifecycle()
+    val page = firstPages[docId]
     if (page != null) PageThumbnail(page, modifier, widthPx, contentScale) else Box(modifier)
 }

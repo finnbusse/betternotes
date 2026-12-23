@@ -83,6 +83,8 @@ feature-specific persistence (recordings) uses its DAO directly.
   Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
+  The small pictures of the library all take their page from `AppContainer.firstPages`: one query
+  for every notebook, and a notebook seen before has its picture in the first frame.
 - Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
   generation (`.prev`) and damaged files it set aside (`.damaged-<time>`); what is guaranteed
   about all of this is written down in `docs/DATA-SAFETY.md`.
