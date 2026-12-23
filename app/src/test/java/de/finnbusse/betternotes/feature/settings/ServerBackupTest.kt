@@ -285,8 +285,8 @@ class ServerBackupTest : ServerBackupTestBase() {
         seed()
         sync()
         val before = server.snapshot()
-        // The database was found damaged and the app started empty; the user writes one new note.
-        freshApp()
+        // The database and the notebooks are gone and the app started empty; the user writes one new note.
+        freshApp(wipeFiles = true)
         runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Neu") }
         assertEquals(SyncOutcome.Done, sync())
         assertEquals(3, backup.status.value.missing)

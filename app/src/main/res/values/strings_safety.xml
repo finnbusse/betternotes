@@ -11,8 +11,8 @@
     <string name="safety_storage_low">Storage is almost full. Free up some space so your notes can still be saved.</string>
     <string name="safety_check_damaged">Some pages cannot be read. Nothing was changed or deleted.</string>
     <string name="safety_check_missing">Some files of your notes are missing. Nothing was changed or deleted.</string>
-    <string name="safety_database_replaced">The list of your notes was damaged and could not be read. The app started with an empty library. Your pages and a copy of the damaged list are still stored; restore a backup to get your library back.</string>
-    <string name="safety_moved_page_kept_behind">A moved page could not take its latest changes along. They are kept in a separate file of the notebook it came from; nothing was deleted.</string>
+    <string name="safety_database_replaced">The overview of your notes was damaged and could not be put back together. Your pages and a copy of the overview are still stored. Restart the app to try again, or restore a backup.</string>
+    <string name="safety_moved_page_kept_behind">A moved page could not take its latest changes along. Nothing was lost: after the next start of the app you will find them as a page of their own right behind it.</string>
     <string name="safety_library_closed_title">Your notes are safe</string>
     <string name="safety_library_closed">A restore was interrupted, and your library could not be put back in place yet. Until then it stays closed, so nothing gets lost. If the storage is full, free up some space and try again.</string>
 </resources>

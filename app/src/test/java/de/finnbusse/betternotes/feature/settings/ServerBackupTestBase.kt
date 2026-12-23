@@ -62,6 +62,12 @@ abstract class ServerBackupTestBase {
             reopenBackup()
         }
 
+        /** The database is lost and nothing it could be rebuilt from (`LibrarySafety`) is left. */
+        fun loseLibrary() {
+            File(context.filesDir, "docs").deleteRecursively()
+            fresh()
+        }
+
         /** The server backup as after an app start. */
         fun reopenBackup() {
             backup = ServerBackup(app, FakeCipher(), server.client, clock = { System.currentTimeMillis() + clockOffset })

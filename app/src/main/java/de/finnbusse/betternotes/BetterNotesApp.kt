@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.feature.audio.LeftoverRecordings
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlinx.coroutines.launch
@@ -16,8 +17,8 @@ class BetterNotesApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        // Looked at before anything else can open the library.
-        container.libraryState
+        // Before anything else can open the library: it is shown once it is whole (LibrarySafety).
+        container.libraryState.value = LibraryState.RECOVERING
         container.scope.launch {
             // Once per process, before anything reads the library: finish or roll back a restore
             // that was interrupted by a process death. A sync that started the process does the same.
@@ -28,14 +29,20 @@ class BetterNotesApp : Application() {
             }
             container.awaitLibrary()
             container.indexer.start()
-            // Compare database and files once per process. Reports, never changes anything.
+            // First what an earlier process could not write into the page files any more, so that
+            // whoever looks at the files from here on finds them complete.
             try {
                 container.restoreLock.withLock {
-                    // First what an earlier process could not write into the page files any more.
                     container.pageStore.settleLogs()
                     LeftoverRecordings(container).settle()
-                    container.libraryCheck.run()
                 }
+            } catch (e: Exception) {
+                Log.w("BetterNotesApp", "what was left by an earlier start waits: ${e.javaClass.simpleName}")
+            }
+            container.librarySafety.afterStart()
+            // Compare database and files once per process. Reports, never changes anything.
+            try {
+                container.restoreLock.withLock { container.libraryCheck.run() }
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "library check failed: ${e.javaClass.simpleName}")
             }
@@ -61,6 +68,7 @@ class BetterNotesApp : Application() {
         container.scope.launch {
             try {
                 container.pageStore.flushAll()
+                container.librarySafety.describe()
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "saving on low memory failed: ${e.javaClass.simpleName}")
             }

@@ -1,7 +1,9 @@
 package de.finnbusse.betternotes.core.data
 
 import android.content.Context
+import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * On-disk layout of user content.
@@ -14,6 +16,9 @@ import java.io.File
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp.tmp-<pid>-<n>     a save in progress
  * <filesDir>/docs/<docId>/assets/<name>         imported images and PDF files
  * <filesDir>/docs/<docId>/audio/<name>.aac      recordings (.m4a up to version 1.1)
+ * <filesDir>/docs/<docId>/notebook.json         what the document is, to rebuild the library from
+ * <filesDir>/docs/.deleted.json                 what the user deleted for good (`DeletionNotes`)
+ * <filesDir>/library.json                       folders and tags, to rebuild the library from
  * <filesDir>/stickers/<name>.png                user made stickers
  * <cacheDir>/thumbs/<docId>/<pageId>_<v>.webp   page thumbnails (re-creatable)
  * <cacheDir>/exports/                           files shared through the FileProvider
@@ -22,7 +27,17 @@ import java.io.File
 class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     constructor(context: Context) : this(context.filesDir, context.cacheDir)
 
-    val docsRoot: File get() = File(filesDir, "docs").ensureDir()
+    /** What the user deleted for good; written before rows and files go. */
+    val notes = DeletionNotes(File(filesDir, DOCS))
+
+    /**
+     * Ids of documents and pages whose files this process has in hand (copies and imports, which
+     * put files in place before the rows; pages that are being moved): files without a row are no
+     * leftovers of a loss there. Added before the first file; they stay until the process ends.
+     */
+    val busy: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    val docsRoot: File get() = File(filesDir, DOCS).ensureDir()
     val stickersDir: File get() = File(filesDir, "stickers").ensureDir()
     val exportsDir: File get() = File(cacheDir, "exports").apply { if (!isDirectory) mkdirs() }
 
@@ -61,8 +76,24 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** Free bytes on the volume that holds the library. */
     fun freeBytes(): Long = filesDir.usableSpace
 
+    /** Deletes what can be made again: pictures of pages and files that were shared. */
+    fun clearCaches() {
+        for (name in listOf("thumbs", "exports")) File(cacheDir, name).deleteRecursively()
+    }
+
     /** The directory of [docId] without creating it (for code that only looks, like the library check). */
-    fun peekDocDir(docId: String): File = File(File(filesDir, "docs"), docId)
+    fun peekDocDir(docId: String): File = File(File(filesDir, DOCS), docId)
+
+    /** The document's description of itself, see `LibraryDescriber`; may not exist. */
+    fun descriptionFile(docId: String): File = File(peekDocDir(docId), DESCRIPTION)
+
+    /** Folders and tags, see `LibraryDescriber`; may not exist. */
+    val libraryDescriptionFile: File get() = File(filesDir, LIBRARY_DESCRIPTION)
+
+    /** Every folder below `docs`, without looking into them. Null when the storage does not answer. */
+    fun documentDirs(): List<String>? = File(filesDir, DOCS).let { root ->
+        if (root.exists()) root.list()?.filterNot { it.startsWith(".") } else emptyList()
+    }
 
     fun assetFile(docId: String, name: String): File = File(assetsDir(docId), name)
 
@@ -79,7 +110,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         if (!peekDocDir(docId).isDirectory) return false
         fun assetIn(dir: File) = File(File(dir, "assets"), name).takeIf { it.isFile }
         val source = from?.let { assetIn(peekDocDir(it)) }
-            ?: File(filesDir, "docs").listFiles()?.firstNotNullOfOrNull(::assetIn)
+            ?: File(filesDir, DOCS).listFiles()?.firstNotNullOfOrNull(::assetIn)
             ?: return false
         return try {
             DurableFiles.copy(source, target)
@@ -97,6 +128,8 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     fun thumbFile(docId: String, pageId: String, version: Long, widthPx: Int, look: String = ""): File =
         File(thumbsDir(docId), "${pageId}_${version}_${look}_$widthPx.webp")
 
+    /** Synchronized: a description that is just being written must not bring the folder back. */
+    @Synchronized
     fun deleteDocument(docId: String) {
         File(docsRoot, docId).deleteRecursively()
         File(File(cacheDir, "thumbs"), docId).deleteRecursively()
@@ -106,6 +139,10 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     private fun File.ensureDir(): File = apply { if (!isDirectory) DurableFiles.makeDirectory(this) }
 
     companion object {
+        private const val DOCS = "docs"
+        const val DESCRIPTION = "notebook.json"
+        const val LIBRARY_DESCRIPTION = "library.json"
+
         const val PAGE_EXTENSION = ".bnp"
         const val PREVIOUS_SUFFIX = ".prev"
 

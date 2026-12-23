@@ -112,11 +112,14 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
    `no_backup/db-safety/v<old>-<date>/`, the last two copies of each of the last two versions are
    kept. If the copy cannot be made the database is not opened. A database SQLite reports as
    corrupt is copied the same way before the framework replaces it
-   (`DatabaseSafety.OpenHelperFactory`).
+   (`DatabaseSafety.OpenHelperFactory`), and the library is rebuilt (`app/LibrarySafety.kt`).
 5. **Older apps and newer data.** An app never opens a database of a higher schema version, and
    `BackupManager` refuses archives with a higher `dbVersion` or `format`.
 6. `BackupManager` keeps a table `restore_marker` in the same database file that is not a Room
    entity; migrations leave it alone.
+7. **What is new in the tables goes into the descriptions as well.** A column the user would miss
+   belongs into `NotebookDescription` or `LibraryDescription` (`core/data/safety/Descriptions.kt`,
+   additive, with a default), or a rebuilt library lacks it.
 
 ## 4. Engine (Rust)
 
@@ -227,6 +230,14 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`,
   `ensureAsset` (an image pasted into another notebook brings its file along).
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
+- `AppContainer.librarySafety` (`LibrarySafety`, parts in `core/data/safety/`): the library is rebuilt
+  when the database misses what the files hold. `upkeep()` is the daily check and copy of the
+  database, a plain function for whoever owns the time for heavy work; `describe()` when the app
+  leaves the screen. Three rules for code that changes the library: whoever deletes rows of
+  documents or pages for good notes it first (`DocumentFiles.notes`, the repositories do); whoever
+  puts files of a new document or page in place before its row adds the id to `DocumentFiles.busy`
+  first; whoever replaces the whole library calls `onLibraryReplaced()`.
+- `AppContainer.trashClock` (`TrashClock`): days a document has really been in the trash.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
   answer is no. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files

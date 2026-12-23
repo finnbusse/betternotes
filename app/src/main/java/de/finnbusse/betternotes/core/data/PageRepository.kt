@@ -5,6 +5,7 @@ import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.data.safety.stateOf
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.model.BoxElement
@@ -149,13 +150,31 @@ class PageRepository(
     suspend fun deletePages(docId: String, ids: List<String>) {
         // A page never changes its document (a move gives it a new id), so this stays true below.
         val own = pages.getForDocument(docId).map { it.id }.filter { it in ids }
-        if (own.isNotEmpty()) deleteOwnPages(docId, own)
+        if (own.isEmpty()) return
+        // Runs to its end like a move: rows, files and the note of the deletion belong together.
+        withContext(NonCancellable) {
+            try {
+                deleteOwnPages(docId, own)
+            } catch (t: Throwable) {
+                forgetNotesOf(own)
+                throw t
+            }
+        }
+    }
+
+    /** A deletion or move that failed is none: pages that are still in the library are not noted as gone. */
+    private suspend fun forgetNotesOf(ids: List<String>) {
+        runCatching {
+            val alive = pages.getMany(ids).map { it.id }
+            withContext(io) { files.notes.forget(pages = alive) }
+        }
     }
 
     private suspend fun deleteOwnPages(docId: String, ids: List<String>) {
         // An open page must not write its file back after it was deleted (pending or closing save).
         ids.forEach { pageStore.discard(it) }
         db.withTransaction {
+            files.notes.deleting(pages = ids.associateWith { docId })
             pages.delete(ids)
             ids.forEach { search.deletePage(it) }
             search.deleteIndexStateForPages(ids)
@@ -180,6 +199,7 @@ class PageRepository(
         if (!pageStore.flush(id)) return null
         val now = System.currentTimeMillis()
         val copy = source.copy(id = newId(), position = source.position + 1, createdAt = now, modifiedAt = now, thumbVersion = 0, bookmarked = false)
+        files.busy += copy.id
         withContext(io) {
             val file = files.pageFile(source.docId, source.id)
             // On disk before the row: a page that is there has its ink.
@@ -296,6 +316,7 @@ class PageRepository(
         val now = System.currentTimeMillis()
         val newIds = moving.associate { it.id to newId() }
         val written = mutableListOf<File>()
+        files.busy += newIds.keys + newIds.values
         try {
             withContext(io) { copyPageFiles(moving, targetDocId, newIds, written) }
             // Ink drawn while the files were copied is saved and copied again.
@@ -328,6 +349,7 @@ class PageRepository(
                 var placeholder: String? = null
                 if (move) {
                     val old = moving.map { it.id }
+                    files.notes.moving(sourceDocId, targetDocId, newIds) { stateOf(files.pageFile(targetDocId, it)) }
                     pages.delete(old)
                     old.forEach { search.deletePage(it) }
                     search.deleteIndexStateForPages(old)
@@ -385,6 +407,9 @@ class PageRepository(
                 }
             }
             return result
+        } catch (t: Throwable) {
+            if (move) forgetNotesOf(moving.map { it.id })
+            throw t
         } finally {
             // Not committed: the target never knew these files. A commit that reported an error is
             // asked about; without an answer they stay.

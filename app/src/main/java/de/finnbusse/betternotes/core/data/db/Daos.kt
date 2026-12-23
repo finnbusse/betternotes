@@ -345,8 +345,27 @@ interface SearchDao {
 data class PageFileRef(val id: String, val docId: String, val pdfAsset: String?)
 
 /**
- * Queries of the data-safety code (`LibraryCheck`, the trash). A DAO of its own so the other
- * DAOs, and the fakes tests keep of them, stay as they are. It adds no table.
+ * The pages of one document in numbers: any change of its pages that its description has to follow
+ * changes one of them. [order], [paper], [bookmarks] and [written] are what must not be lost;
+ * [modified] and [versions] change with every save.
+ */
+data class PageSums(
+    val docId: String,
+    val pages: Int,
+    val order: Long,
+    val paper: Double,
+    val bookmarks: Long,
+    val written: Int,
+    val modified: Long,
+    val versions: Long,
+)
+
+/** A page row as far as the library's safety needs it. */
+data class PagePlace(val id: String, val docId: String)
+
+/**
+ * Queries of the data-safety code (`LibraryCheck`, the trash, `LibraryDescriber`). A DAO of its own
+ * so the other DAOs, and the fakes tests keep of them, stay as they are. It adds no table.
  */
 @Dao
 interface SafetyDao {
@@ -370,4 +389,43 @@ interface SafetyDao {
      */
     @Query("SELECT DISTINCT page_id FROM search_index WHERE kind IN ('${SearchKind.TEXT}', '${SearchKind.HANDWRITING}')")
     suspend fun getWrittenPageIds(): List<String>
+
+    @Query("SELECT * FROM documents")
+    suspend fun getDocuments(): List<DocumentEntity>
+
+    @Query("SELECT * FROM document_tags")
+    suspend fun getDocumentTags(): List<DocumentTagCrossRef>
+
+    @Query("SELECT * FROM tags")
+    suspend fun getTags(): List<TagEntity>
+
+    @Query(
+        // A number for "this page at this place", mixed well: the sum tells any two orders apart.
+        "SELECT docId, COUNT(*) AS pages, SUM(place * place % 2147483629) AS `order`, " +
+            "TOTAL((position + 1) * (width + 3.0 * height + 7.0 * spacing + paperColor + unicode(template) * 11.0 + length(template) * 13.0 + pdfPageIndex)) AS paper, " +
+            "SUM(bookmarked * (position + 1)) AS bookmarks, SUM(thumbVersion > 0) AS written, " +
+            "SUM(modifiedAt) AS modified, SUM(thumbVersion) AS versions " +
+            "FROM (SELECT *, mixed * mixed % 2147483647 AS place FROM " +
+            "(SELECT *, ((rowid % 1000003) * 2039 + position % 2039 + 1) * 1103515245 % 2147483629 AS mixed FROM pages)) GROUP BY docId",
+    )
+    suspend fun getPageSums(): List<PageSums>
+
+    @Query("SELECT id, docId FROM pages WHERE id IN (:ids)")
+    suspend fun getPagePlaces(ids: List<String>): List<PagePlace>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addFolders(folders: List<FolderEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addTags(tags: List<TagEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addRecordings(recordings: List<RecordingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addTabs(tabs: List<OpenTabEntity>)
+
+    /** What the search index knows about document [docId]. */
+    @Query("SELECT rowid, * FROM search_index WHERE doc_id = :docId")
+    suspend fun getSearchRows(docId: String): List<SearchIndexEntity>
 }

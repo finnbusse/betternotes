@@ -57,8 +57,9 @@ sealed interface IntegrityEvent {
     /**
      * A page was moved to [targetDocId] (as [targetPageId]) but its newest changes could not be
      * saved or copied right after the move. They are not dropped: the page file stays under its old
-     * id in the folder of [sourceDocId] (and a failing save goes on writing there). The moved page
-     * has the state saved just before the move. See `docs/DATA-SAFETY.md`.
+     * id in the folder of [sourceDocId] (and a failing save goes on writing there), and the next
+     * start makes it a page right behind the moved one (`LostAndFound`). The moved page has the
+     * state saved just before the move. See `docs/DATA-SAFETY.md`.
      */
     data class MovedPageKeptBehind(val sourceDocId: String, val pageId: String, val targetDocId: String, val targetPageId: String) : IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_moved_page_kept_behind
@@ -80,12 +81,31 @@ sealed interface IntegrityEvent {
 
     /**
      * The database that lists folders, documents and pages was damaged beyond what SQLite can
-     * read. A copy of it was kept (`DatabaseSafety`) and the app started with an empty library;
-     * the page files of all documents are still in place. Restoring a backup brings the library
-     * back.
+     * read, and the library could not be rebuilt ([LibraryRebuilt] is what is told when it could).
+     * A copy of the database was kept (`DatabaseSafety`), the page files of all documents are still
+     * in place, and the next start tries again; restoring a backup brings the library back as well.
      */
     data object DatabaseReplaced : IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_database_replaced
+    }
+
+    /**
+     * The database did not know (all of) the notebooks whose files are there, and they were added
+     * again (`LibraryRebuild`). [wholeLibrary]: the database itself had been lost. [withFound]: some
+     * pages could not be told where they belong; they are in notebooks named "Found again".
+     */
+    data class LibraryRebuilt(val wholeLibrary: Boolean, val withFound: Boolean) : IntegrityEvent {
+        override val messageRes: Int
+            get() = when {
+                withFound -> R.string.safety_library_rebuilt_found
+                wholeLibrary -> R.string.safety_library_rebuilt
+                else -> R.string.safety_documents_back
+            }
+    }
+
+    /** Page files nobody referred to any more had something in them; they are [count] pages again (`LostAndFound`). */
+    data class PagesFound(val count: Int) : IntegrityEvent {
+        override val messageRes: Int get() = R.string.safety_pages_back
     }
 
     /** The check of the library at start-up found something ([report]); nothing was changed or deleted. */
