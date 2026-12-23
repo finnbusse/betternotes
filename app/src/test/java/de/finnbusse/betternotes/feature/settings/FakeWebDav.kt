@@ -42,6 +42,10 @@ class FakeWebDav(private val user: String = "anna", var password: String = "S3cr
     var forbidWrites = false
     var locked = false
 
+    /** Called with every request ("METHOD /decoded/path") before it is answered. */
+    @Volatile
+    var onRequest: ((String) -> Unit)? = null
+
     /** Added to the server's clock (its Date header): lets tests move server time forward. */
     var clockOffset = 0L
 
@@ -107,6 +111,7 @@ class FakeWebDav(private val user: String = "anna", var password: String = "S3cr
         val method = exchange.requestMethod
         val body = exchange.requestBody.readBytes()
         synchronized(this) { log += "$method $path"; requests++ }
+        onRequest?.invoke("$method $path")
         val auth = exchange.requestHeaders.getFirst("Authorization")
         val expected = "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray())
         if (auth != expected) return reply(exchange, 401)

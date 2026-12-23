@@ -38,83 +38,14 @@ import java.security.MessageDigest
 import kotlin.random.Random
 
 @RunWith(AndroidJUnit4::class)
-class ServerBackupTest {
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val server = FakeWebDav()
-    private val containers = ArrayList<AppContainer>()
-    private lateinit var app: AppContainer
-    private lateinit var backup: ServerBackup
-    private val json = Json { ignoreUnknownKeys = true }
-    private val root = "/dav/BetterNotes-Backup"
-
-    @Before
-    fun setUp() {
-        ShadowLog.clear()
-        freshApp()
-        backup.saveAccount(server.url, "anna", "BetterNotes-Backup", server.password)
-    }
-
-    @After
-    fun tearDown() {
-        containers.forEach { runCatching { it.db.close() } }
-        server.close()
-    }
-
+class ServerBackupTest : ServerBackupTestBase() {
     /** An empty app on this device: new database, no library files (settings and sync state stay). */
     private fun freshApp(wipeFiles: Boolean = false) {
         if (wipeFiles) {
             File(context.filesDir, "docs").deleteRecursively()
             File(context.filesDir, "stickers").deleteRecursively()
         }
-        app = AppContainer(context, AppDatabase.inMemory(context)).also { containers += it }
-        backup = ServerBackup(app, FakeCipher(), server.client)
-    }
-
-    private fun index(): RemoteIndex = json.decodeFromString(server.files.getValue("$root/index.json").decodeToString())
-
-    private fun sync(): SyncOutcome = runBlocking { backup.sync() }
-
-    /** Writes a real page file with [strokes] strokes (the server backup never replaces a good copy by an unreadable page). */
-    private fun writePage(file: File, strokes: Int, offset: Float) {
-        file.parentFile!!.mkdirs()
-        val temp = File(context.cacheDir, "page-${System.nanoTime()}.bnp")
-        val handle = NativeEngine.pageOpen(temp.absolutePath)
-        try {
-            repeat(strokes) { RealInk.scribble(handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 80f + it * 40f, seed = offset) }
-            assertTrue(NativeEngine.pageSave(handle))
-        } finally {
-            NativeEngine.pageClose(handle)
-        }
-        temp.copyTo(file, overwrite = true)
-        temp.delete()
-    }
-
-    private fun seed(random: Random = Random(1), documents: Int = 3): List<String> = runBlocking {
-        val folder = app.library.createFolder("Mathe", colorIndex = 2)
-        val sub = app.library.createFolder("Analysis", folder.id)
-        val tag = app.library.createTag("Klausur", 1)
-        val ids = (0 until documents).map { i ->
-            val doc = app.library.createDocument(
-                if (i % 3 == 2) DocumentType.WHITEBOARD else DocumentType.NOTEBOOK,
-                "Heft $i ${random.nextInt(1000)}",
-                if (i % 2 == 0) sub.id else null,
-                coverColor = i,
-            )
-            if (i % 3 != 2) repeat(random.nextInt(0, 3)) { app.pages.addPage(doc.id) }
-            app.pages.getPages(doc.id).forEach { page ->
-                writePage(app.files.pageFile(doc.id, page.id), random.nextInt(1, 6), random.nextFloat() * 400f)
-                app.search.setPageText(doc.id, page.id, SearchKind.HANDWRITING, "Seite ${random.nextInt()}")
-            }
-            if (i == 0) {
-                app.library.setDocumentTags(doc.id, listOf(tag.id))
-                app.files.assetFile(doc.id, "scan 1.pdf").writeBytes(random.nextBytes(20_000))
-                app.files.audioFile(doc.id, "rec.m4a").writeBytes(random.nextBytes(5000))
-                app.db.recordingDao().upsert(RecordingEntity("rec-${doc.id}", doc.id, null, "Stunde", "rec.m4a", 1L, 1000L, 5000L))
-            }
-            doc.id
-        }
-        File(app.files.stickersDir, "star.png").writeBytes(random.nextBytes(300))
-        ids
+        device.fresh()
     }
 
     /** Every user table (rows sorted) and every library file (path to SHA-256). */
@@ -138,17 +69,6 @@ class ServerBackupTest {
         }
         return result
     }
-
-    private fun exportFile(): ByteArray = runBlocking { ByteArrayOutputStream().also { BackupManager(app).exportTo(it) }.toByteArray() }
-
-    private fun restoreFromServer(): ServerProblem? = runBlocking {
-        val remote = backup.loadRemote().getOrThrow()
-        backup.restoreAll(remote, onProgress = {})
-    }
-
-    private val DAY = 24L * 60 * 60 * 1000
-
-    private fun puts(prefix: String) = server.log.count { it.startsWith("PUT $prefix") }
 
     // ----------------------------------------------------------------------------- tests
 
@@ -463,7 +383,6 @@ class ServerBackupTest {
         assertEquals(SyncOutcome.Done, sync())
         val dumpA = dump()
         val serverA = server.snapshot()
-        val stateFile = File(context.noBackupFilesDir, "server_backup_state.json")
         val stateA = stateFile.readBytes()
 
         // State B: one notebook changed, one deleted, one new, a folder renamed.
@@ -514,9 +433,7 @@ class ServerBackupTest {
         assertTrue("the sync took $total requests", total > 8)
     }
 
-    private fun freshBackupObject() {
-        backup = ServerBackup(app, FakeCipher(), server.client)
-    }
+    private fun freshBackupObject() = device.reopenBackup()
 
     @Test
     fun anInterruptedSyncDoesNotUploadFinishedArchivesAgain() {
