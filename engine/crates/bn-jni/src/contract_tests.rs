@@ -116,7 +116,42 @@ fn every_declaration_is_implemented_with_its_types() {
     }
 }
 
+/// The constants of `NativeEngine` with their values in the engine.
 #[test]
-fn both_sides_have_the_same_abi_number() {
-    assert!(kotlin_source("NativeEngine").contains(&format!("const val ABI = {}\n", bn_core::ABI_VERSION)));
+fn both_sides_have_the_same_constants() {
+    use bn_core::plot::Fault;
+    use bn_core::setsquare::{Edge, LENGTH, SNAP_ANGLE, SNAP_GRID, SNAP_LINE};
+    use bn_core::shapes::edit::{CORNER_ANGLE, CORNER_EQUAL_SIDES, CORNER_GRID, CORNER_RIGHT_ANGLE};
+
+    let kotlin = kotlin_source("NativeEngine");
+    let declared = |name: &str| {
+        let (_, rest) = kotlin.split_once(&format!("const val {name} = ")).unwrap_or_else(|| panic!("no {name}"));
+        rest.lines().next().expect("a value").trim_end_matches('f').parse::<f32>().expect("a number")
+    };
+    assert_eq!(declared("SET_SQUARE_LENGTH"), LENGTH);
+    for (name, value) in [
+        ("ABI", bn_core::ABI_VERSION),
+        ("CORNER_ANGLE", CORNER_ANGLE as i32),
+        ("CORNER_RIGHT_ANGLE", CORNER_RIGHT_ANGLE as i32),
+        ("CORNER_EQUAL_SIDES", CORNER_EQUAL_SIDES as i32),
+        ("CORNER_GRID", CORNER_GRID as i32),
+        ("SET_SQUARE_NO_EDGE", 0),
+        ("SET_SQUARE_LONG_EDGE", Edge::Long as i32),
+        ("SET_SQUARE_LEFT_EDGE", Edge::Left as i32),
+        ("SET_SQUARE_RIGHT_EDGE", Edge::Right as i32),
+        ("SET_SQUARE_SNAP_ANGLE", SNAP_ANGLE as i32),
+        ("SET_SQUARE_SNAP_LINE", SNAP_LINE as i32),
+        ("SET_SQUARE_SNAP_GRID", SNAP_GRID as i32),
+        ("PLOT_OK", 0),
+        ("PLOT_EMPTY", Fault::Empty as i32),
+        ("PLOT_INCOMPLETE", Fault::Incomplete as i32),
+        ("PLOT_BRACKET", Fault::Bracket as i32),
+        ("PLOT_UNEXPECTED", Fault::Unexpected as i32),
+        ("PLOT_NAME", Fault::Name as i32),
+        ("PLOT_NUMBER", Fault::Number as i32),
+        ("PLOT_TOO_DEEP", Fault::TooDeep as i32),
+        ("SPREAD_HEADER", crate::ext_room::HEADER as i32),
+    ] {
+        assert_eq!(declared(name), value as f32, "{name}");
+    }
 }

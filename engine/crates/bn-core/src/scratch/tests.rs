@@ -93,7 +93,7 @@ fn play(table: &mut Table, group: &'static str, scene: &Scene, hand: Hand, glass
     let id = add(&page, Brush::Ballpoint, &scene.stroke, hand, glass, 0, rng);
     let has_shape = analyse(&page.view().elements.last().and_then(|e| e.as_stroke()).expect("stroke").samples, glass).is_some();
     let before = ids(&page).len();
-    let (count, dirty) = erase(&page, id, glass);
+    let (count, dirty) = page.scratch_out(id, glass);
     let left = ids(&page);
     assert_eq!(before - left.len(), if count > 0 { count + 1 } else { 0 });
     assert_eq!(count > 0, !dirty.is_empty());
@@ -229,7 +229,7 @@ fn handwriting_never_erases() {
                 let age = 100_000 - 2_000 * page.view().elements.len() as i64;
                 let (id, _) = page
                     .add_stroke(|id| Stroke::new(StrokeData { created_ms: NOW - age, ..stroke_data(id, Brush::Fountain, 1.5, samples) }));
-                assert_eq!(erase(&page, id, glass), (0, Rect::EMPTY));
+                assert_eq!(page.scratch_out(id, glass), (0, Rect::EMPTY));
             }
         }
         assert_eq!(ids(&page).len(), 240);
@@ -251,7 +251,7 @@ fn the_limits_of_a_scratch() {
         let first = page.view().elements.iter().map(|e| e.created_ms()).min().expect("ink");
         let created_ms = first + pause;
         let (id, _) = page.add_stroke(|id| Stroke::new(StrokeData { created_ms, flags, ..stroke_data(id, brush, 1.4, samples) }));
-        let (count, _) = erase(&page, id, GLASS);
+        let (count, _) = page.scratch_out(id, GLASS);
         assert_eq!(ids(&page).len(), below.len() + 1 - if count > 0 { count + 1 } else { 0 });
         count
     };
@@ -297,8 +297,8 @@ fn the_zoom_does_not_matter_but_the_size_on_the_glass_does() {
         write_all(&page, &word, FAST, glass, &mut rng);
         let id = add(&page, Brush::Fountain, &scratch, FAST, glass, 0, &mut rng);
         // The same strokes seen from farther away are tiny, and slow.
-        assert_eq!(erase(&page, id, 0.15 * glass).0, 0, "{glass} mm/pt");
-        assert_eq!(erase(&page, id, glass).0, 4, "{glass} mm/pt");
+        assert_eq!(page.scratch_out(id, 0.15 * glass).0, 0, "{glass} mm/pt");
+        assert_eq!(page.scratch_out(id, glass).0, 4, "{glass} mm/pt");
         assert!(ids(&page).is_empty());
     }
 }
@@ -336,7 +336,7 @@ fn long_lines_and_everything_but_pen_strokes_stay() {
     stays.push(add(&page, Brush::Fountain, &word[1], FAST, GLASS, -10, rng));
 
     let id = add(&page, Brush::Fountain, &scratch_over(ink, rng), FAST, GLASS, 0, rng);
-    let (count, dirty) = erase(&page, id, GLASS);
+    let (count, dirty) = page.scratch_out(id, GLASS);
     assert_eq!(count, word.len());
     assert_eq!(ids(&page), stays);
     assert!(dirty.contains(ink.center() * (1.0 / GLASS)) && dirty.width() < (ink.width() + 10.0) / GLASS);
@@ -370,7 +370,7 @@ fn shapes_can_be_scratched_out_and_can_be_shaded() {
             shading(&points, 0.0, 0.7, 0.2, rng)
         };
         let id = add(&page, Brush::Fountain, &stroke, FAST, GLASS, 0, rng);
-        assert_eq!(erase(&page, id, GLASS).0, usize::from(across), "{kind:?}, over the edge: {across}");
+        assert_eq!(page.scratch_out(id, GLASS).0, usize::from(across), "{kind:?}, over the edge: {across}");
     }
     // Nothing but lines might as well be a drawing that is being shaded.
     for outline in [
@@ -381,7 +381,7 @@ fn shapes_can_be_scratched_out_and_can_be_shaded() {
         page.add_stroke(|id| shape(id, outline));
         let area = Rect::from_corners(corners(12.0, 7.0).0 * GLASS, corners(12.0, 7.0).1 * GLASS);
         let id = add(&page, Brush::Fountain, &scratch_over(area.inflate(1.0), rng), FAST, GLASS, 0, rng);
-        assert_eq!(erase(&page, id, GLASS).0, 0);
+        assert_eq!(page.scratch_out(id, GLASS).0, 0);
     }
 }
 
@@ -401,7 +401,7 @@ fn an_earlier_try_does_not_get_in_the_way() {
             add(&page, Brush::Fountain, &moved(&scribble.path(&mut rng), ink.center()), FAST, GLASS, age, &mut rng);
         }
         let last = *ids(&page).last().expect("scratch");
-        assert_eq!(erase(&page, last, GLASS).0, word.len() + 1, "{runs} runs before");
+        assert_eq!(page.scratch_out(last, GLASS).0, word.len() + 1, "{runs} runs before");
     }
 }
 
@@ -417,10 +417,10 @@ fn two_undo_steps_lead_back_over_the_scratch_as_ink() {
     all.push(scratch);
     let with_scratch = bytes(&page);
 
-    let (count, dirty) = erase(&page, scratch, GLASS);
+    let (count, dirty) = page.scratch_out(scratch, GLASS);
     assert_eq!(count, word.len());
     assert!(ids(&page).is_empty());
-    assert_eq!(erase(&page, scratch, GLASS), (0, Rect::EMPTY), "it is gone");
+    assert_eq!(page.scratch_out(scratch, GLASS), (0, Rect::EMPTY), "it is gone");
 
     let back = page.undo().expect("first undo");
     assert_eq!(ids(&page), all);
@@ -442,7 +442,7 @@ fn erased_strokes_leave_the_selection() {
     let (page, word, scratch) = word_and_scratch(&mut rng);
     let far = add(&page, Brush::Fountain, &[vec2(5.0, 5.0), vec2(9.0, 5.0)], FAST, GLASS, 5_000, &mut rng);
     page.mutate(|state| state.set_selection(vec![word[0], word[2], far]));
-    assert_eq!(erase(&page, scratch, GLASS).0, word.len());
+    assert_eq!(page.scratch_out(scratch, GLASS).0, word.len());
     assert_eq!(*page.view().selection, vec![far]);
 }
 
@@ -465,14 +465,14 @@ fn nothing_changes_unless_it_is_a_scratch() {
     page.redo();
     let (before, revision, can_redo) = (bytes(&page), page.revision(), page.can_redo());
     for glass in [0.0, -0.35, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MIN_POSITIVE, f32::MAX, 1e-30] {
-        assert_eq!(erase(&page, scratch, glass), (0, Rect::EMPTY), "{glass} mm/pt");
+        assert_eq!(page.scratch_out(scratch, glass), (0, Rect::EMPTY), "{glass} mm/pt");
     }
     for id in [0, u64::MAX, 12_345, boxed, word[0], far] {
-        assert_eq!(erase(&page, id, GLASS), (0, Rect::EMPTY), "id {id}");
+        assert_eq!(page.scratch_out(id, GLASS), (0, Rect::EMPTY), "id {id}");
     }
     assert_eq!((bytes(&page), page.revision(), page.can_redo()), (before, revision, can_redo));
     let empty = empty_page();
-    assert_eq!(erase(&empty, 1, GLASS), (0, Rect::EMPTY));
+    assert_eq!(empty.scratch_out(1, GLASS), (0, Rect::EMPTY));
     assert!(!empty.can_undo());
 }
 
@@ -504,7 +504,7 @@ fn odd_strokes_do_not_panic() {
             let created_ms = NOW + 5_000 * i as i64;
             let (id, _) = page.add_stroke(|id| Stroke::new(StrokeData { created_ms, ..stroke_data(id, brush, 1.0, samples.clone()) }));
             for glass in [1e-6, 0.35, 1e6] {
-                erase(&page, id, glass);
+                page.scratch_out(id, glass);
             }
         }
     }
@@ -512,7 +512,7 @@ fn odd_strokes_do_not_panic() {
     let page = empty_page();
     let (id, _) =
         page.add_stroke(|id| Stroke::new(StrokeData { created_ms: i64::MIN, ..stroke_data(id, Brush::Fountain, 1.0, zigzag(60.0, 1.0)) }));
-    assert_eq!(erase(&page, id, GLASS).0, 0);
+    assert_eq!(page.scratch_out(id, GLASS).0, 0);
 }
 
 /// `count` strokes of handwriting on a very long page, 40 in a line.
@@ -544,7 +544,7 @@ fn a_page_with_twenty_thousand_strokes() {
     let before = ids(&page);
     let area = Rect::from_corners(vec2(20.0, 32.0), vec2(50.0, 35.5));
     let id = add(&page, Brush::Fountain, &scratch_over(area, &mut rng), FAST, GLASS, 0, &mut rng);
-    let (count, _) = erase(&page, id, GLASS);
+    let (count, _) = page.scratch_out(id, GLASS);
     let left = ids(&page);
     assert!(count >= 3, "{count} strokes");
     assert_eq!(left.len(), before.len() - count);
@@ -577,10 +577,10 @@ fn right_after_the_pen_lifts() {
     let word = write("nase", vec2(20.0, 40.0), 3.5, &mut rng);
     for (i, path) in word.iter().enumerate() {
         let id = draw(path, NOW + 700 * i as i64, &mut rng);
-        assert_eq!(erase(&page, id, GLASS).0, 0, "a letter");
+        assert_eq!(page.scratch_out(id, GLASS).0, 0, "a letter");
     }
     let id = draw(&scratch_over(bounds(&word), &mut rng), NOW + 5_000, &mut rng);
-    assert_eq!(erase(&page, id, GLASS).0, word.len());
+    assert_eq!(page.scratch_out(id, GLASS).0, word.len());
     assert!(ids(&page).is_empty());
 }
 
@@ -590,7 +590,7 @@ fn scratching_from_two_threads_erases_once() {
     for _ in 0..20 {
         let (page, word, scratch) = word_and_scratch(&mut rng);
         let counts: Vec<usize> = std::thread::scope(|scope| {
-            let threads: Vec<_> = (0..2).map(|_| scope.spawn(|| erase(&page, scratch, GLASS).0)).collect();
+            let threads: Vec<_> = (0..2).map(|_| scope.spawn(|| page.scratch_out(scratch, GLASS).0)).collect();
             threads.into_iter().map(|t| t.join().expect("no panic")).collect()
         });
         assert_eq!(counts.iter().sum::<usize>(), word.len());
@@ -621,11 +621,11 @@ fn bench_scratch_erase() {
         );
         let scratch = add(&page, Brush::Fountain, &scratch_over(area, &mut rng), FAST, GLASS, 0, &mut rng);
         for (what, id) in [("writing", letter), ("a scratch over nothing", shaded)] {
-            println!("scratchErase, {what}, {count} strokes: {:.1} us", 1e3 * time_ms(200, || assert_eq!(erase(&page, id, GLASS).0, 0)));
+            println!("scratchErase, {what}, {count} strokes: {:.1} us", 1e3 * time_ms(200, || assert_eq!(page.scratch_out(id, GLASS).0, 0)));
         }
         let mut erased = 0;
         let both = time_ms(50, || {
-            erased = erase(&page, scratch, GLASS).0;
+            erased = page.scratch_out(scratch, GLASS).0;
             assert!(erased > 0 && page.undo().is_some());
         });
         println!("scratchErase of {erased} strokes and undo, {count} strokes: {both:.2} ms");

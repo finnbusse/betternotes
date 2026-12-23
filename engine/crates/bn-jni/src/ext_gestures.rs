@@ -1,11 +1,10 @@
-//! `NativeEngine` entry points of the pen gestures: shapes that glide into place and
-//! scratching ink out.
+//! `NativeEngine` entry points of the pen gestures: shapes that glide into place
+//! ([`bn_core::shapes::morph`]) and scratching ink out ([`bn_core::scratch`]).
 
 use jni::objects::JFloatArray;
 use jni::sys::{jfloat, jfloatArray, jint, jlong};
 
 use bn_core::geom::Rect;
-use bn_core::scratch;
 
 use crate::util::*;
 
@@ -18,7 +17,7 @@ native!(fn scratchErase(env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: j
     let page = page(handle)?;
     // An unusable array has to fail before ink is removed.
     write_dirty(env, &out_dirty, Rect::EMPTY)?;
-    let (count, dirty) = scratch::erase(&page, stroke_id as u64, glass_mm_per_pt);
+    let (count, dirty) = page.scratch_out(stroke_id as u64, glass_mm_per_pt);
     write_dirty(env, &out_dirty, dirty)?;
     Ok(count as jint)
 });

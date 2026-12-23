@@ -13,6 +13,7 @@ use jni::JNIEnv;
 
 use bn_core::geom::{Affine, Rect};
 use bn_core::page::Page;
+use bn_core::snapping::PaperGrid;
 use bn_core::{Engine, EngineError};
 
 /// Error type of JNI entry point bodies; the message becomes the Java exception message.
@@ -97,8 +98,8 @@ pub fn string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> JniResult<String> {
     Ok(env.get_string(value).map_err(jni_fail)?.into())
 }
 
-/// Reads the first `needed` floats of `array`, failing when the array is shorter.
-pub fn read_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize, what: &str) -> JniResult<Vec<f32>> {
+/// Fails unless `array` holds at least `needed` floats. Returns its length.
+pub fn check_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize, what: &str) -> JniResult<usize> {
     if array.is_null() {
         return Err(format!("{what} must not be null"));
     }
@@ -106,6 +107,12 @@ pub fn read_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize,
     if len < needed {
         return Err(format!("{what} must hold at least {needed} floats, got {len}"));
     }
+    Ok(len)
+}
+
+/// Reads the first `needed` floats of `array`, failing when the array is shorter.
+pub fn read_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize, what: &str) -> JniResult<Vec<f32>> {
+    check_floats(env, array, needed, what)?;
     let mut values = vec![0f32; needed];
     env.get_float_array_region(array, 0, &mut values).map_err(jni_fail)?;
     Ok(values)
@@ -113,8 +120,24 @@ pub fn read_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize,
 
 /// Reads the first `N` floats of `array`, failing when the array is shorter.
 pub fn read_array<const N: usize>(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, what: &str) -> JniResult<[f32; N]> {
-    let values = read_floats(env, array, N, what)?;
-    values.try_into().map_err(|_| format!("{what} must hold {N} floats"))
+    check_floats(env, array, N, what)?;
+    let mut values = [0f32; N];
+    env.get_float_array_region(array, 0, &mut values).map_err(jni_fail)?;
+    Ok(values)
+}
+
+/// Reads what the previous call of the same gesture has written into its result array. `None`
+/// when it is a new one: nothing but zeros.
+pub fn read_shown<const N: usize>(env: &mut JNIEnv<'_>, out: &JFloatArray<'_>) -> JniResult<Option<[f32; N]>> {
+    Ok(Some(read_array(env, out, "out")?).filter(|shown| *shown != [0.0; N]))
+}
+
+/// Reads the printed grid of a page (`[x0, y0, dx, dy]`), `None` when the caller passes null.
+pub fn read_grid(env: &mut JNIEnv<'_>, grid: &JFloatArray<'_>) -> JniResult<Option<PaperGrid>> {
+    if grid.is_null() {
+        return Ok(None);
+    }
+    Ok(Some(PaperGrid::from_array(read_array(env, grid, "grid")?)))
 }
 
 /// Reads an affine map (`[a, b, c, d, tx, ty]`).
@@ -134,13 +157,7 @@ pub fn read_ids(env: &mut JNIEnv<'_>, array: &JLongArray<'_>, what: &str) -> Jni
 
 /// Writes `values` into the first elements of `array`, failing when the array is too short.
 pub fn write_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, values: &[f32], what: &str) -> JniResult<()> {
-    if array.is_null() {
-        return Err(format!("{what} must not be null"));
-    }
-    let len = env.get_array_length(array).map_err(jni_fail)? as usize;
-    if len < values.len() {
-        return Err(format!("{what} must hold at least {} floats, got {len}", values.len()));
-    }
+    check_floats(env, array, values.len(), what)?;
     env.set_float_array_region(array, 0, values).map_err(jni_fail)
 }
 

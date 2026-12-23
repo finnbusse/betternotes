@@ -83,52 +83,51 @@ const BINS: usize = 32;
 const PROBE_STEP: f32 = 0.5;
 const MAX_PROBES: usize = 320;
 
-/// Removes the ink that the stroke `stroke_id` scratches out, together with the stroke itself,
-/// as one undo step. `glass_mm_per_pt` is the length of a page unit on the glass at the zoom
-/// the stroke was drawn at.
-///
-/// Returns the number of strokes removed, the scratch not included, and the dirty area. When
-/// the stroke is no scratch, does not exist or was not drawn freehand with a pen, nothing
-/// changes and the result is 0 and an empty area.
-pub fn erase(page: &Page, stroke_id: u64, glass_mm_per_pt: f32) -> (usize, Rect) {
-    const NOTHING: (usize, Rect) = (0, Rect::EMPTY);
-    // The decision is made on a snapshot, so the page is not locked meanwhile.
-    let view = page.view();
-    let Some(scratch) = view.stroke(stroke_id) else {
-        return NOTHING;
-    };
-    if !is_pen(scratch) {
-        return NOTHING;
-    }
-    let Some(area) = analyse(&scratch.samples, glass_mm_per_pt) else {
-        return NOTHING;
-    };
-    let mut going = area.scratched_out(&view.elements, scratch);
-    if going.is_empty() {
-        return NOTHING;
-    }
-    going.push(stroke_id);
-    going.sort_unstable();
-    page.mutate(|state| {
-        // Another thread may have changed the page since the snapshot was taken.
-        if state.read_only || state.index_of(stroke_id).is_none() {
+impl Page {
+    /// Removes the ink that the stroke `stroke_id` scratches out, together with the stroke
+    /// itself, as one undo step. `glass_mm_per_pt` is the length of a page unit on the glass at
+    /// the zoom the stroke was drawn at.
+    ///
+    /// Returns the number of strokes removed, the scratch not included, and the dirty area. When
+    /// the stroke is no scratch, does not exist or was not drawn freehand with a pen, nothing
+    /// changes and the result is 0 and an empty area.
+    pub fn scratch_out(&self, stroke_id: u64, glass_mm_per_pt: f32) -> (usize, Rect) {
+        const NOTHING: (usize, Rect) = (0, Rect::EMPTY);
+        // The decision is made on a snapshot, so the page is not locked meanwhile.
+        let view = self.view();
+        let Some(scratch) = view.stroke(stroke_id).filter(|stroke| is_pen(stroke)) else {
+            return NOTHING;
+        };
+        let Some(area) = analyse(&scratch.samples, glass_mm_per_pt) else {
+            return NOTHING;
+        };
+        let mut going = area.scratched_out(&view.elements, scratch);
+        if going.is_empty() {
             return NOTHING;
         }
-        let mut elements = state.elements.clone();
-        let mut dirty = Rect::EMPTY;
-        for index in (0..elements.len()).rev() {
-            if going.binary_search(&elements[index].id()).is_ok() {
-                dirty.extend(&elements.remove(index).bounds());
+        going.push(stroke_id);
+        going.sort_unstable();
+        self.mutate(|state| {
+            // Another thread may have changed the page since the snapshot was taken.
+            if state.read_only || state.index_of(stroke_id).is_none() {
+                return NOTHING;
             }
-        }
-        let removed = state.elements.len() - elements.len() - 1;
-        if removed == 0 {
-            return NOTHING;
-        }
-        state.commit(elements);
-        state.prune_selection();
-        (removed, dirty.inflate(DIRTY_MARGIN))
-    })
+            let mut elements = state.elements.clone();
+            let mut dirty = Rect::EMPTY;
+            for index in (0..elements.len()).rev() {
+                if going.binary_search(&elements[index].id()).is_ok() {
+                    dirty.extend(&elements.remove(index).bounds());
+                }
+            }
+            let removed = state.elements.len() - elements.len() - 1;
+            if removed == 0 {
+                return NOTHING;
+            }
+            state.commit(elements);
+            state.prune_selection();
+            (removed, dirty.inflate(DIRTY_MARGIN))
+        })
+    }
 }
 
 /// Freehand strokes of the pens one writes with. The pencil shades, the highlighter marks.

@@ -1,7 +1,8 @@
 //! Blocks: what must never be separated when a page is pulled apart.
 //!
-//! The lines of handwriting come from [`ink_lines`](crate::handwriting::ink_lines), fed only with strokes that are written.
-//! Everything else then finds the line or the drawing it belongs to:
+//! The lines of handwriting come from [`ink_lines`](crate::handwriting::ink_lines), which gets
+//! only the strokes that are written. Everything else then finds the line or the drawing it
+//! belongs to:
 //!
 //! - **drawings**: tall strokes and straight lines that touch each other, with everything inside
 //!   them; a closed shape holds the text it goes around, a bracket the lines next to it

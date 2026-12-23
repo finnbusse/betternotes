@@ -198,10 +198,10 @@ object NativeEngine {
     const val SET_SQUARE_RIGHT_EDGE = 3
 
     // What the set square has caught (setSquareSnap, bit mask)
-    /** One of the angles 0, 30, 45, 60, 90, … degrees. */
+    /** A multiple of 15 degrees. */
     const val SET_SQUARE_SNAP_ANGLE = 1
 
-    /** Parallel or perpendicular to the last straight line on the page. */
+    /** An edge is parallel or perpendicular to the last straight line on the page. */
     const val SET_SQUARE_SNAP_LINE = 2
 
     /** An edge lies on a printed line. */
@@ -330,7 +330,8 @@ object NativeEngine {
      * @param outDirty dirty area of [target]
      * @return the ids of the copies in z-order (bottom first); empty when nothing was copied, and
      *   then there is no undo step. Throws, changing nothing, when [matrix] is not finite, not
-     *   invertible or moves an element out of the range of numbers.
+     *   invertible or moves an element out of the range of numbers. Ink cannot be stored farther
+     *   out than 4,194,304 pt; what the matrix moves beyond ends up at that limit.
      */
     @JvmStatic external fun pageCopyElements(source: Long, ids: LongArray, target: Long, matrix: FloatArray, outDirty: FloatArray): LongArray
 
@@ -792,12 +793,14 @@ object NativeEngine {
      * all of them at grid points within 1.5 mm of the page. Changes nothing.
      *
      * @param points the corners as [shapePoints] returns them, with the dragged one where the
-     *   pen is
+     *   pen is; always its raw position, not the one that is shown
      * @param index number of the dragged corner, from 0
      * @param grid the printed grid `[x0, y0, dx, dy]`: one of its points and the distances (pt)
      *   between its lines, 0 in a direction without lines; null without a grid
-     * @param out receives the position `x, y` of the dragged corner, caught or unchanged
-     * @return bit set of `CORNER_*`, 0 when nothing was caught
+     * @param out receives the position `x, y` of the dragged corner, caught or unchanged. On entry
+     *   it holds what the previous call of the same gesture returned, as in [setSquareSnap]
+     * @return bit set of `CORNER_*`, 0 when nothing was caught. Throws when [points] has no corner
+     *   [index]
      */
     @JvmStatic external fun shapeSnap(page: Long, id: Long, points: FloatArray, index: Int, grid: FloatArray?, out: FloatArray): Int
 
@@ -811,9 +814,9 @@ object NativeEngine {
 
     /**
      * Gives the shape [id] other corners as one undo step. Id, place in the z-order, brush,
-     * colour, width and creation time stay. Returns false, changing nothing, when [shapePoints]
-     * is null for [id], the number of [points] does not match, one of them is not finite or
-     * nothing is different.
+     * colour, width and creation time stay. Coordinates are limited to what a page file can store
+     * (4,194,304 pt). Returns false, changing nothing, when [shapePoints] is null for [id], the
+     * number of [points] does not match, one of them is not finite or nothing is different.
      */
     @JvmStatic external fun shapeSetPoints(page: Long, id: Long, points: FloatArray, outDirty: FloatArray): Boolean
 
@@ -845,18 +848,22 @@ object NativeEngine {
     ): Int
 
     /**
-     * Where the set square catches while it is moved: within 1.5 degrees at 0, 30, 45, 60, 90, …
-     * degrees and parallel or perpendicular to the last straight line on the page, and with an
-     * edge that is horizontal or vertical on a printed line within 1.2 mm of the page. Changes
-     * nothing.
+     * Where the set square catches while it is moved: within 1.5 degrees at every multiple of 15
+     * degrees and where one of its edges is parallel or perpendicular to the last straight line
+     * on the page (a line, an arrow or a stroke drawn along an edge), and with an edge that is
+     * horizontal or vertical on a printed line within 1.2 mm of the page. Changes nothing.
      *
-     * @param pose where the fingers put it, see [setSquareCatch]
+     * @param pose where the fingers put it, see [setSquareCatch]; always the raw pose, not the
+     *   one that is shown
      * @param pivotX the point (page pt) that stays where it is when the angle is corrected: the
      *   middle between the fingers
      * @param grid the printed grid `[x0, y0, dx, dy]` as in [shapeSnap]; null without one
      * @param settle true when the fingers have left: an angle that caught nothing settles on
      *   the nearest whole degree
-     * @param out receives the pose to show, degrees in `[0, 360)`; may be the same array as [pose]
+     * @param out receives the pose to show, degrees in `[0, 360)`. On entry it holds what the
+     *   previous call of the same gesture returned, because what has caught lets go a little
+     *   later than it catches; zeros or NaN when nothing is shown yet. So keep one array per
+     *   gesture, and not the one of [pose].
      * @return bit set of `SET_SQUARE_SNAP_*`, 0 when nothing was caught
      */
     @JvmStatic external fun setSquareSnap(
@@ -886,9 +893,9 @@ object NativeEngine {
 
     /**
      * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
-     * as [plotCommit] would add them.
-     * About a millisecond for usual functions; the number of evaluations per graph has a fixed
-     * limit, so that no function, however wild, takes long.
+     * as [plotCommit] would add them. About a millisecond for usual functions; the number of
+     * evaluations per graph has a fixed limit, so even the wildest one takes a tenth of a second
+     * at most. Call it off the main thread all the same.
      *
      * @param spec position, units, terms, colours and widths as text, one line per item; the format
      *   is described at `bn-core/src/plot/mod.rs`. Throws when it cannot be read (check terms with

@@ -1,4 +1,5 @@
-//! `NativeEngine` entry points for coordinate systems and graphs of functions.
+//! `NativeEngine` entry points for coordinate systems and graphs of functions. The work is done
+//! in [`bn_core::plot`].
 
 use jni::objects::{JFloatArray, JString};
 use jni::sys::{jboolean, jbyteArray, jint, jlong, JNI_FALSE};

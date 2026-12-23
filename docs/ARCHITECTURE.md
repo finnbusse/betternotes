@@ -135,45 +135,6 @@ Principles:
 - **One geometry for wet and dry ink**: the outline returned by `strokeAdd` is exactly what
   `renderTile` rasterises after `strokeEnd` (apart from documented snapping), so nothing jumps
   when the pen lifts.
-- **Guides**: `strokeSetGuide` ties a stroke to a straight edge while the pen is down (set square,
-  printed lines). Samples, real and predicted, are projected as they arrive; the raw ones are kept
-  from the first guide on, so changing or clearing it rebuilds the stroke as if it had been so
-  from the start. Only projected samples are stored, an ordinary stroke for every version.
-- **Catching without state**: `setSquareSnap` and `shapeSnap` let go later than they catch, so
-  nothing flickers at a threshold. The engine remembers nothing for that: both read from their
-  `out` array what they returned last. Keep one array per gesture, separate from the input, and
-  always pass the raw pose or position of the fingers or pen, not the caught one. Directions come
-  from `direction()` in `setsquare.rs`, exact at quarter turns, so horizontal is horizontal to
-  the last bit.
-- **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
-  form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
-- **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
-  (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
-  vertex of either curve has a partner on the other one, corners first. It is a picture only: the
-  stroke is the shape from the moment of recognition on.
-- **In doubt it stays ink**: `scratchErase` (`bn-core/src/scratch.rs`) removes ink that nobody
-  touched with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
-  (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
-  keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at a
-  contour). The tests play 80 kinds of counter examples at random sizes, speeds, sample rates and
-  zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
-  changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
-  case that made the change necessary to `scratch/corpus.rs`.
-- **Plots are ink**: `plotCommit` draws a coordinate system with its graphs as ordinary strokes
-  (axes and ticks as shapes, numbers in a single-stroke alphabet, graphs as lines of even width)
-  from a text whose format is documented at `bn-core/src/plot/mod.rs`. Nothing about the function
-  is stored. `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
-  numbers with the alphabet and gives a unit only when at least two numbers agree and none
-  contradicts, so a graph never gets a scale the axes do not show. Following a graph has a fixed
-  budget of evaluations (`plot/sample.rs`), no term can hang the preview.
-- **Making room**: `spreadPlan` first settles what belongs together (lines with their dots,
-  exponents and highlighter, fractions, drawings with their labels, frames with their text), all
-  measured in heights of the writing, and only then looks for a gap between these blocks. In
-  doubt things stay together: a gap a line too far away can be corrected by hand, a torn formula
-  cannot. `spreadApply` moves strokes by whole steps of the storage grid, so nothing is lost.
-- **Printed lines**: `NativePdf.textRows` shares the walk over the content stream with
-  `extractText` (`Walker` and `Sink` in `bn-pdf/src/text.rs`) and works in display space only, so
-  rotation, crop box and forms need no cases of their own.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
@@ -188,14 +149,55 @@ Principles:
 - No callbacks into Java, no Android-only native libraries in `bn-core` (it must build and test
   on the Linux host).
 
-Functions of single features have their own files, so that they can be changed independently:
+Rules of single features:
+- **Guides**: `strokeSetGuide` ties a stroke to a straight edge while the pen is down (set square,
+  printed lines). Samples, real and predicted, are projected as they arrive; the raw ones are kept
+  from the first guide on, so changing or clearing it rebuilds the stroke as if it had been so
+  from the start. Only projected samples are stored, an ordinary stroke for every version.
+- **Catching without state**: `setSquareSnap` and `shapeSnap` let go later than they catch, so
+  nothing flickers at a threshold. The engine remembers nothing for that: both read from their
+  `out` array what they returned last. Keep one array per gesture, separate from the input, and
+  always pass the raw pose or position of the fingers or pen, not the caught one. The rules are
+  in `bn-core/src/snapping.rs`. What is constructed is computed in `f64` (`geom::DVec2`) from
+  directions that are exact at quarter turns, so horizontal is horizontal to the last bit.
+- **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
+  (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
+  vertex of either curve has a partner on the other one, corners first. It is a picture only: the
+  stroke is the shape from the moment of recognition on.
+- **In doubt it stays ink**: `scratchErase` (`bn-core/src/scratch.rs`) removes ink that nobody
+  touched with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
+  (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
+  keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at a
+  contour). The tests play 80 kinds of counter examples at random sizes, speeds, sample rates and
+  zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
+  changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
+  case that made the change necessary to `scratch/corpus.rs`.
+- **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
+  form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
+- **Making room**: `spreadPlan` first settles what belongs together (lines with their dots,
+  exponents and highlighter, fractions, drawings with their labels, frames with their text), all
+  measured in heights of the writing, and only then looks for a gap between these blocks. In
+  doubt things stay together: a gap a line too far away can be corrected by hand, a torn formula
+  cannot. `spreadApply` moves strokes by whole steps of the storage grid, so nothing is lost.
+- **Plots are ink**: `plotCommit` draws a coordinate system with its graphs as ordinary strokes
+  (axes and ticks as shapes, numbers in a single-stroke alphabet, graphs as lines of even width)
+  from a text whose format is documented at `bn-core/src/plot/mod.rs`. Nothing about the function
+  is stored. `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
+  numbers with the alphabet and gives a unit only when at least two numbers agree and none
+  contradicts, so a graph never gets a scale the axes do not show. Following a graph has a fixed
+  budget of evaluations (`plot/sample.rs`), no term can hang the preview.
+- **Printed lines**: `NativePdf.textRows` shares the walk over the content stream with
+  `extractText` (`Walker` and `Sink` in `bn-pdf/src/text.rs`) and works in display space only, so
+  rotation, crop box and forms need no cases of their own.
+
+Their functions have files of their own, so that they can be changed independently:
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
 | `strokeMorph`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`), `scratch.rs` |
 | `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, columns) |
-| `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` |
-| `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` |
+| `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
+| `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` (catching: `snapping.rs`) |
 | `plotCheck`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
 | `NativePdf.textRows` | `ext_rows.rs` | `bn-pdf/src/rows.rs` (`rows/`: fonts, words, lines) |
 

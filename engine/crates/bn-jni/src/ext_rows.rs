@@ -1,4 +1,5 @@
-//! `NativePdf` entry point for the printed lines of a page.
+//! `NativePdf` entry point for the printed lines of a page. The work is done in
+//! [`bn_pdf::rows`].
 
 use jni::objects::JString;
 use jni::sys::{jint, jstring};
