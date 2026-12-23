@@ -28,8 +28,8 @@ abstract class TabletCopyTestBase : ServerBackupTestBase() {
     }
 
     /** The copy as after an app start. */
-    internal fun copyOf(app: AppContainer, folder: FakeSharedFolder = storage) =
-        TabletCopy(app, folder, clock = { System.currentTimeMillis() + clockOffset })
+    internal fun copyOf(app: AppContainer, folder: FakeSharedFolder = storage, checkBytes: Long = TabletCopy.CHECK_BYTES) =
+        TabletCopy(app, folder, clock = { System.currentTimeMillis() + clockOffset }, checkBytes = checkBytes)
 
     internal fun run(mayGoOn: () -> Boolean = { true }): CopyOutcome = runBlocking { copy.run(mayGoOn) }
 

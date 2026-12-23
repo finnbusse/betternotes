@@ -149,6 +149,10 @@ class AutoBackup(
         watching = true
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    app.scope.launch(io) { app.tabletCopy.onAppForeground() }
+                }
+
                 override fun onStop(owner: LifecycleOwner) {
                     if (_state.value.enabled) app.scope.launch { runIfDue() }
                     // The server backup is the second destination; it decides on its own, off

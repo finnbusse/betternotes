@@ -128,8 +128,8 @@ private inline fun <T> sharedAccess(block: () -> T): T = try {
 /**
  * Android 10 and newer: `Documents/BetterNotes` through MediaStore, which needs no permission.
  * The system shows an app only the files it made itself. They outlive "clear storage" and an
- * uninstall; after an uninstall they belong to nobody, and a new installation can reach them only
- * through the system's folder picker ([TreeFolder]).
+ * uninstall, but belong to nobody then (after "clear storage" on some versions only): a new
+ * installation can reach them only through the system's folder picker ([TreeFolder]).
  */
 @RequiresApi(29)
 internal class MediaStoreFolder(private val context: Context) : SharedFolder {

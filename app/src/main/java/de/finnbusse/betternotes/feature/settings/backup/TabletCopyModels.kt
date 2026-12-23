@@ -53,8 +53,10 @@ data class UsageClock(val time: Long = 0, val seen: Long = 0) {
 data class ArchiveNote(
     val size: Long,
     val sha256: String,
-    /** [UsageClock] time of the last complete comparison with [sha256]; 0 after one that failed. */
+    /** [UsageClock] time of the last complete comparison with [sha256]. */
     val verifiedAt: Long,
+    /** That comparison failed. The archive stays until it was made again, or its time is over. */
+    val damaged: Boolean = false,
     /** An index in the folder names it. One that is not is left from an interrupted run. */
     val indexed: Boolean = false,
 )
@@ -74,6 +76,14 @@ data class TabletCopyState(
     /** When the folder last held everything, by the tablet's clock (shown to the user). */
     val lastSuccessAt: Long? = null,
     val problem: CopyProblem? = null,
+    /** When it began, by the tablet's clock; until there is a complete copy again. */
+    val problemSince: Long? = null,
+    /** The problem the user was told about in the library, until there is a complete copy again. */
+    val toldProblem: CopyProblem? = null,
+    /** What the last run wrote. */
+    val lastBytes: Long = 0,
+    /** Archives are due for their weekly check that the last run did not get to. */
+    val checksWaiting: Boolean = false,
     /** [AutoBackup.fingerprint] at the last complete copy: nothing changed while it matches. */
     val libraryFingerprint: String? = null,
     /** An index of this installation is in [folder]. */

@@ -24,12 +24,15 @@ import java.security.MessageDigest
  *
  * [onFileRead] is told the name of every library file that goes into an archive; [onBytes] is
  * called for every piece of it and may throw to give up (nothing but the target file is written).
+ * Without [countSearch] a notebook whose pages were only indexed for the search has not changed;
+ * the server's copies are named with it, and changing that would upload every one of them again.
  */
 internal class LibraryArchives(
     private val app: AppContainer,
     private val manager: BackupManager,
     private val onFileRead: (String) -> Unit = {},
     private val onBytes: () -> Unit = {},
+    private val countSearch: Boolean = true,
 ) {
     /** The library as it would be on the server. [unsaved] are notebooks with ink that is only in memory. */
     class Plan(
@@ -51,13 +54,13 @@ internal class LibraryArchives(
         db.query("SELECT id, name FROM tags ORDER BY id").use { c -> while (c.moveToNext()) tags += RemoteTag(c.getString(0), c.getString(1)) }
 
         val notebooks = ids.mapNotNull { id ->
-            val fingerprinter = Fingerprinter()
+            val fingerprinter = Fingerprinter(countSearch = countSearch)
             manager.observeRows(documentSelection(id, emptyList()), fingerprinter)
             val content = lookAtNotebook(scan, id)
             content.items.forEach { fingerprinter.addFile(it.name, it.hash) }
             fingerprinter.document?.let { notebookOf(it, fingerprinter.finish(), damaged = content.damaged + lostFiles(scan, id, fingerprinter)) }
         }
-        val library = Fingerprinter()
+        val library = Fingerprinter(countSearch = countSearch)
         manager.observeRows(librarySelection(emptyList()), library)
         val stickers = scan.look(app.files.stickersDir, STICKER_FILES)
         stickers.items.forEach { library.addFile(it.name, it.hash) }
@@ -103,7 +106,7 @@ internal class LibraryArchives(
         var failure: IOException? = null
         repeat(2) {
             val content = look()
-            val fingerprinter = Fingerprinter(onFile = onFileRead, onBytes = onBytes)
+            val fingerprinter = Fingerprinter(onFileRead, onBytes, countSearch)
             try {
                 target.outputStream().use { manager.writeArchive(it, select(content.files), fingerprinter) }
                 val fingerprint = fingerprinter.finish(settings)
@@ -145,7 +148,11 @@ internal class LibraryArchives(
 }
 
 /** Sees an archive being written (or its rows and cached file hashes) and condenses it to a fingerprint. */
-internal class Fingerprinter(private val onFile: (String) -> Unit = {}, private val onBytes: () -> Unit = {}) : BackupManager.ArchiveObserver {
+internal class Fingerprinter(
+    private val onFile: (String) -> Unit = {},
+    private val onBytes: () -> Unit = {},
+    private val countSearch: Boolean = true,
+) : BackupManager.ArchiveObserver {
     private val digest = MessageDigest.getInstance("SHA-256")
     private var file: MessageDigest? = null
     private var fileName: String? = null
@@ -169,7 +176,7 @@ internal class Fingerprinter(private val onFile: (String) -> Unit = {}, private 
             }
             "recordings" -> row.text("fileName")?.let { neededFiles += "audio/$it" }
         }
-        if (table in SKIP_TABLES) return
+        if (table in SKIP_TABLES || !countSearch && table in SEARCH_TABLES) return
         val content = if (table == "documents") JsonObject(row - VOLATILE_COLUMNS) else row
         digest.update("R:$table:$content\n".toByteArray())
     }
@@ -207,5 +214,8 @@ internal class Fingerprinter(private val onFile: (String) -> Unit = {}, private 
         return digest.digest().toHex().take(24)
     }
 }
+
+/** What the search makes out of the pages; it is in the archives, and can be made again at any time. */
+private val SEARCH_TABLES = setOf("search_index", "page_index_state")
 
 internal fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull

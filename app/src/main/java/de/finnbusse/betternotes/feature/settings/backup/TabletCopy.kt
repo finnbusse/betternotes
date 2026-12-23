@@ -5,6 +5,7 @@ import android.util.Log
 import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DurableFiles
+import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.INDEX
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.INDEX_PART
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.LIBRARY_PREFIX
@@ -51,7 +52,8 @@ import java.util.UUID
  *   oldest first, but only those whose current one was read back; what still does not fit waits
  *   and is told about ([CopyProblem.SPACE]).
  * - **It never disturbs writing.** Runs happen in the background ([TabletCopyWorker]) and stop as
- *   soon as the user is back; the next one goes on from there.
+ *   soon as the user is back; the next one goes on from there. On battery there is a pause between
+ *   two of them ([delayMinutes]), and only a part of the old archives is checked ([CHECK_BYTES]).
  * - **Every archive is compared with its checksum once a week**; a damaged one is made again.
  *
  * Never blocks the main thread and never throws; the outcome is in [status].
@@ -61,6 +63,7 @@ class TabletCopy internal constructor(
     private val folder: SharedFolder,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val checkBytes: Long = CHECK_BYTES,
 ) {
     constructor(app: AppContainer) : this(app, SharedFolder.of(app.context))
 
@@ -70,7 +73,7 @@ class TabletCopy internal constructor(
     /** Gives up on what is being read or written when the run has to stop; set for the time of a run. */
     @Volatile
     private var check: () -> Unit = {}
-    private val archives by lazy { LibraryArchives(app, manager, onBytes = { check() }) }
+    private val archives by lazy { LibraryArchives(app, manager, onBytes = { check() }, countSearch = false) }
     private val restorer by lazy { ArchiveRestore(app, manager) }
     internal val reader by lazy { TabletCopyReader(archives, restorer) }
 
@@ -131,11 +134,22 @@ class TabletCopy internal constructor(
     suspend fun onAppBackground() = withContext(io) {
         val state = loadState()
         if (!isOn(state)) return@withContext
-        val now = clock()
-        val overdue = state.lastSuccessAt.let { it == null || now - it !in 0 until DAY_MS }
         val changed = runCatching { app.autoBackup.fingerprint() }.getOrNull().let { it == null || it != state.libraryFingerprint }
-        if (overdue || changed) TabletCopyWorker.schedule(app.context, delayMinutes = if (overdue) 0 else DELAY_MINUTES)
+        delayMinutes(state, clock(), changed, charging = TabletCopyWorker.isCharging(app.context))?.let { TabletCopyWorker.schedule(app.context, it) }
         if (runCatching { room() < 0 }.getOrDefault(false)) makeRoomNow()
+    }
+
+    /**
+     * The app is on the screen again. A copy that has stopped is told once, not only shown in the
+     * settings: at once when the tablet is full, otherwise when it has not worked for days.
+     */
+    suspend fun onAppForeground() = withContext(io) {
+        val state = loadState()
+        if (!isOn(state) || state.problem == null || state.problem == state.toldProblem) return@withContext
+        val days = state.problemSince?.let { (clock() - it) / DAY_MS } ?: 0
+        if (state.problem != CopyProblem.SPACE && days < TELL_AFTER_DAYS) return@withContext
+        updateState { it.copy(toldProblem = state.problem) }
+        app.integrity.report(IntegrityEvent.CopyStopped(noSpace = state.problem == CopyProblem.SPACE))
     }
 
     // ----------------------------------------------------------------------- run
@@ -147,10 +161,13 @@ class TabletCopy internal constructor(
     private class Replaced : Exception()
 
     /**
-     * Brings the copy up to date. [mayGoOn] is asked all the time; once it says no, the run ends
-     * within a moment, with everything it finished in the index. Never throws.
+     * Brings the copy up to date: one bounded piece of work that any owner of background work can
+     * start. [mayGoOn] is asked all the time; once it says no, the run ends within a moment, with
+     * everything it finished in the index. [sparing] (on battery): of the archives that are due
+     * for their weekly check only about [CHECK_BYTES] are read; [checksWaiting] tells whether
+     * there are more. Never throws.
      */
-    suspend fun run(mayGoOn: () -> Boolean = { true }): CopyOutcome {
+    suspend fun run(mayGoOn: () -> Boolean = { true }, sparing: Boolean = false): CopyOutcome {
         if (!busy.tryLock()) return CopyOutcome.Skipped
         try {
             if (!withContext(io) { isOn(loadState()) }) return CopyOutcome.Skipped
@@ -163,7 +180,7 @@ class TabletCopy internal constructor(
                 if (!job.isActive) throw CancellationException()
                 if (!mayGoOn()) throw Stopped()
             }
-            return withContext(io) { copyLibrary() }
+            return withContext(io) { copyLibrary(if (sparing) checkBytes else Long.MAX_VALUE) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Stopped) {
@@ -185,7 +202,7 @@ class TabletCopy internal constructor(
     }
 
     private suspend fun fail(problem: CopyProblem): CopyOutcome = withContext(io) {
-        updateState { it.copy(problem = problem) }
+        updateState { it.copy(problem = problem, problemSince = it.problemSince ?: clock()) }
         CopyOutcome.Failed(problem)
     }
 
@@ -195,7 +212,10 @@ class TabletCopy internal constructor(
         else -> CopyProblem.FAILED
     }
 
-    private suspend fun copyLibrary(): CopyOutcome {
+    /** Whether the last run left archives that are due for their weekly check. */
+    internal fun checksWaiting(): Boolean = loadState().let { isOn(it) && it.checksWaiting }
+
+    private suspend fun copyLibrary(mayCheck: Long): CopyOutcome {
         updateState { it.copy(clock = it.clock.at(clock())) }
         val quick = runCatching { app.autoBackup.fingerprint() }.getOrNull()
         workDir.apply { deleteRecursively(); mkdirs() }
@@ -210,15 +230,20 @@ class TabletCopy internal constructor(
         if (plan.notebooks.isEmpty()) return CopyOutcome.Skipped
 
         val run = Run(generation, plan, scan, place = ownPlace())
-        val broken = run.verify()
-        val written = try {
-            run.write(broken)
+        try {
+            // What changed comes first, checking what is there already afterwards.
+            run.compare(onlyUnknown = true)
+            var written = run.write()
+            var index = run.index(written)
+            run.leaveReadMe()
+            if (!written.stopped && run.compare(mayCheck)) {
+                written = run.write()
+                index = run.index(written)
+            }
+            return run.finish(written, index, quick)
         } finally {
             saveRecords(scan.records)
         }
-        val index = run.index(written)
-        run.leaveReadMe()
-        return run.finish(written, index, quick)
     }
 
     /** What the folder of this installation holds; a new folder when there is none, or it is out of reach. */
@@ -278,6 +303,9 @@ class TabletCopy internal constructor(
         /** The index that is in the folder. */
         private var stored: RemoteIndex? = place.index
 
+        /** Bytes of the archives this run made. */
+        private var bytesWritten = 0L
+
         private fun note(archive: String, note: ArchiveNote?) = updateState {
             if (it.libraryGeneration != generation) return@updateState it
             it.copy(notes = if (note == null) it.notes - archive else it.notes + (archive to note))
@@ -286,32 +314,41 @@ class TabletCopy internal constructor(
         // ------------------------------------------------------------- checking
 
         /**
-         * Reads every archive completely that was not compared with its checksum for a week and
-         * returns the names of those that are damaged. One that cannot be read at the moment
-         * is asked again next time.
+         * Reads archives completely that were not compared with their checksum for a week, the
+         * oldest first, until about [bytes] are read; with [onlyUnknown] just those this app
+         * knows nothing about. Returns whether one was found damaged: [write] makes it again. One
+         * that cannot be read at the moment is asked again next time.
          */
-        fun verify(): Set<String> {
+        fun compare(bytes: Long = Long.MAX_VALUE, onlyUnknown: Boolean = false): Boolean {
             val notes = loadState().notes
             val due = before.archives.filter { it in there }
-                .filter { archive -> notes[archive]?.let { now - it.verifiedAt !in 0 until VERIFY_MS } != false }
+                .filter { archive -> notes[archive].let { if (onlyUnknown || it == null) it == null else now - it.verifiedAt !in 0 until VERIFY_MS } }
                 .sortedBy { notes[it]?.verifiedAt ?: 0 }
+            var left = bytes
+            var done = 0
+            var damaged = false
             try {
                 for (archive in due) {
+                    if (left <= 0) break
                     val file = there.getValue(archive)
                     val expected = notes[archive]?.sha256 ?: before.checksums[archive]
                     val found = try {
                         sum(file)
                     } catch (e: IOException) {
                         continue
+                    } finally {
+                        done++
                     }
+                    left -= found.size
                     val sound = if (expected != null) found.sha256 == expected else isWhole(file)
-                    note(archive, ArchiveNote(found.size, expected ?: found.sha256, if (sound) now else 0, indexed = notes[archive]?.indexed ?: true))
+                    note(archive, ArchiveNote(found.size, expected ?: found.sha256, now, damaged = !sound, indexed = notes[archive]?.indexed ?: true))
+                    if (!sound) damaged = true
                 }
             } catch (e: Stopped) {
-                // Writing comes to the same stop at once, and what was found is noted.
+                // Whatever comes next stops at once, too, and what was found is noted.
             }
-            // With those found damaged earlier that could not be made again then.
-            return loadState().notes.filterValues { it.verifiedAt == 0L }.keys
+            if (!onlyUnknown) updateState { it.copy(checksWaiting = done < due.size) }
+            return damaged
         }
 
         private inner class Sum(val size: Long, val sha256: String)
@@ -322,7 +359,8 @@ class TabletCopy internal constructor(
                 override fun write(b: Int) { size++ }
                 override fun write(b: ByteArray, off: Int, len: Int) { size += len }
             }
-            return Sum(0, folder.open(file).use { copyAndHash(it, counted, check) }).let { Sum(size, it.sha256) }
+            val sha256 = folder.open(file).use { copyAndHash(it, counted, check) }
+            return Sum(size, sha256)
         }
 
         /** For an archive whose checksum nobody knows (the bookkeeping was lost): whether it is complete. */
@@ -340,10 +378,13 @@ class TabletCopy internal constructor(
 
         // -------------------------------------------------------------- writing
 
-        /** Writes what the folder does not hold as it is now, one archive at a time. */
-        suspend fun write(broken: Set<String>): Written {
-            fun usable(archive: String) = archive !in broken && archive in there && loadState().notes[archive].let { note ->
-                note != null && (there.getValue(archive).size == null || there.getValue(archive).size == note.size)
+        /** Writes what the folder does not hold as it is now, one archive at a time. Can be repeated. */
+        suspend fun write(): Written {
+            val notes = loadState().notes
+            fun sizeOf(archive: String): Long? {
+                val note = notes[archive]?.takeIf { !it.damaged } ?: return null
+                val file = there[archive] ?: return null
+                return note.size.takeIf { file.size == null || file.size == it }
             }
 
             val notebooks = HashMap<String, RemoteDocument>()
@@ -352,11 +393,12 @@ class TabletCopy internal constructor(
             var full = false
             var stopped = false
             for (notebook in plan.notebooks) {
-                if (usable(notebook.archive)) notebooks[notebook.id] = notebook.copy(size = loadState().notes.getValue(notebook.archive).size) else waiting += notebook.id
+                val size = sizeOf(notebook.archive)
+                if (size != null) notebooks[notebook.id] = notebook.copy(size = size) else waiting += notebook.id
             }
             // The notebooks used last come first: the ones that would be missed most.
             val changed = plan.notebooks.filter { it.id in waiting }.sortedByDescending { it.modifiedAt }
-            var library: RemoteArchive? = plan.library.takeIf { usable(it.archive) }?.let { it.copy(size = loadState().notes.getValue(it.archive).size) }
+            var library: RemoteArchive? = sizeOf(plan.library.archive)?.let { plan.library.copy(size = it) }
             val file = File(workDir, "archive$ZIP")
             try {
                 if (room() < 0) makeRoom(0)
@@ -427,6 +469,7 @@ class TabletCopy internal constructor(
             }
             there[name] = made
             note(name, ArchiveNote(back.size, expected, now))
+            bytesWritten += back.size
         }
 
         private fun estimate(dir: File): Long = dir.walk().filter { it.isFile }.sumOf { it.length() } + SMALL_ARCHIVE
@@ -440,7 +483,7 @@ class TabletCopy internal constructor(
          */
         private fun makeRoom(bytes: Long): Boolean {
             val notes = loadState().notes
-            fun sound(archive: String) = archive in there && (notes[archive]?.verifiedAt ?: 0) > 0
+            fun sound(archive: String) = archive in there && notes[archive]?.damaged == false
             val damagedHere = plan.notebooks.filter { it.damaged.isNotEmpty() }.mapTo(HashSet()) { it.id }
             val spare = before.documents
                 .filter { doc -> doc.previous != null && doc.damaged.isEmpty() && doc.id !in damagedHere && sound(doc.archive) && doc.kept.none { it.archive == doc.previous } }
@@ -530,6 +573,7 @@ class TabletCopy internal constructor(
                 it.copy(libraryReplaced = it.libraryReplaced && (written.waiting.isNotEmpty() || written.library == null), missing = elsewhere.asked, missingConfirmed = emptySet())
             }
             cleanUp(place.index?.archives.orEmpty() + loadState().notes.keys - index.archives)
+            before = index
             return index
         }
 
@@ -601,15 +645,20 @@ class TabletCopy internal constructor(
             val complete = waiting.isEmpty() && written.library != null
             val current = index.liveDocuments.map { it.archive } + index.library.archive
             updateState {
-                val verified = current.all { name -> it.notes[name]?.let { note -> note.verifiedAt > 0 && now - note.verifiedAt < VERIFY_MS + DAY_MS } == true }
+                val verified = current.all { name -> it.notes[name]?.let { note -> !note.damaged && now - note.verifiedAt < 2 * VERIFY_MS } == true }
+                val problem = when {
+                    written.full -> CopyProblem.SPACE
+                    complete || written.stopped -> null
+                    waiting.any { doc -> doc.id in written.waiting } -> CopyProblem.FAILED
+                    else -> null
+                }
                 it.copy(
                     lastSuccessAt = if (complete) clock() else it.lastSuccessAt,
-                    problem = when {
-                        written.full -> CopyProblem.SPACE
-                        complete || written.stopped -> null
-                        waiting.any { doc -> doc.id in written.waiting } -> CopyProblem.FAILED
-                        else -> null
-                    },
+                    problem = problem,
+                    problemSince = if (complete) null else it.problemSince ?: problem?.let { _ -> clock() },
+                    // A run that was only cut short says nothing about whether it works again.
+                    toldProblem = it.toldProblem.takeIf { !complete },
+                    lastBytes = bytesWritten,
                     libraryFingerprint = if (complete) quick else null,
                     notebooks = plan.notebooks.size - written.gone.size,
                     copied = written.notebooks.size,
@@ -642,9 +691,9 @@ class TabletCopy internal constructor(
     }
 
     /**
-     * Copies of installations before this one that the app can see without asking: after "clear
-     * storage" they are still its own. After an uninstall only the folder picker leads to them
-     * ([copiesBelow]).
+     * Copies of installations before this one that the app can see without asking. After "clear
+     * storage" some Android versions still count them as its own; otherwise, and always after an
+     * uninstall, only the folder picker leads to them ([copiesBelow]).
      */
     internal suspend fun earlierCopies(): List<FoundCopy> = withContext(io) {
         if (!folder.allowed) return@withContext emptyList()
@@ -831,8 +880,35 @@ class TabletCopy internal constructor(
         /** Every archive is compared with its checksum after this much [UsageClock] time. */
         const val VERIFY_MS = 7 * DAY_MS
 
+        /** On battery about this much is read for the weekly check in one run. */
+        const val CHECK_BYTES = 200L * 1024 * 1024
+
         /** How long after the app left the screen a copy starts. */
         const val DELAY_MINUTES = 3L
+
+        /** On battery so many minutes pass between two complete copies, */
+        const val PAUSE_MINUTES = 60L
+
+        /** and so many after one that wrote more than [LARGE_RUN]: a notebook with recordings is written as a whole. */
+        const val LONG_PAUSE_MINUTES = 240L
+        const val LARGE_RUN = 100L * 1024 * 1024
+
+        /** A copy that has not worked for so long, for whatever reason, is told in the library. */
+        private const val TELL_AFTER_DAYS = 3
+
+        /**
+         * How many minutes after the app left the screen a run should start; null when there is
+         * nothing to do. At once when the last complete copy is a day old (or none, or the clock
+         * went back), so there is one on every day the tablet is used.
+         */
+        fun delayMinutes(state: TabletCopyState, now: Long, changed: Boolean, charging: Boolean): Long? {
+            val since = state.lastSuccessAt?.let { now - it }
+            if (since == null || since !in 0 until DAY_MS) return 0
+            if (!changed) return null
+            if (charging) return DELAY_MINUTES
+            val pause = if (state.lastBytes > LARGE_RUN) LONG_PAUSE_MINUTES else PAUSE_MINUTES
+            return maxOf(DELAY_MINUTES, pause - since / 60_000)
+        }
 
         /** What an archive takes beside its files: tables, names. */
         private const val SMALL_ARCHIVE = 256L * 1024

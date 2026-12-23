@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The copy of the library on the tablet itself, and going back to the state before a restore. -->
+<resources>
+    <string name="copy_title">Copy on this tablet</string>
+    <string name="copy_text">BetterNotes keeps a copy of all your notebooks in the folder Documents/BetterNotes. It stays there even if the app is uninstalled or its storage is cleared.</string>
+    <string name="copy_limits">This does not protect you if the tablet is lost or broken: for that, there is the backup to a folder or a server. Anyone who can open files on this tablet can also read the copies.</string>
+    <string name="copy_switch">Keep the copy up to date</string>
+    <string name="copy_off">Off</string>
+    <string name="copy_not_allowed">Off – BetterNotes needs your permission to save files</string>
+    <string name="copy_not_allowed_text">Allow BetterNotes to save files on this tablet. Without that, you can set up the backup to a folder instead.</string>
+    <string name="copy_allow">Allow</string>
+    <string name="copy_use_folder">Use a folder</string>
+    <string name="copy_running">Copying …</string>
+    <string name="copy_pending">The first copy is made a few minutes after you leave the app</string>
+    <string name="copy_last">Last copied %1$s</string>
+    <string name="copy_today">today, %1$s</string>
+    <string name="copy_yesterday">yesterday, %1$s</string>
+    <string name="copy_summary">%1$s · %2$s</string>
+    <string name="copy_summary_checked">%1$s · %2$s, checked</string>
+    <plurals name="copy_notebooks">
+        <item quantity="one">%1$d\u00A0notebook</item>
+        <item quantity="other">%1$d\u00A0notebooks</item>
+    </plurals>
+    <string name="copy_problem_space">There is not enough free space for a complete copy. %1$d of %2$d notebooks are copied. What is there stays, and copying goes on as soon as you free up some space.</string>
+    <string name="copy_problem_space_none">There is not enough free space for a copy. Copying starts as soon as you free up some space.</string>
+    <string name="copy_problem_unavailable">The folder cannot be reached right now. It is tried again.</string>
+    <string name="copy_problem_failed">The last attempt did not finish. It is tried again, and what is there stays.</string>
+    <string name="copy_waiting">Not everything of %1$s is copied yet. It is tried again.</string>
+    <string name="copy_damaged">A part of %1$s cannot be read. Everything else is copied, and older versions stay.</string>
+    <plurals name="copy_missing">
+        <item quantity="one">%1$d notebook of the copy is missing here. If you deleted it, confirm that: it can still be brought back for 30 days.</item>
+        <item quantity="other">%1$d notebooks of the copy are missing here. If you deleted them, confirm that: they can still be brought back for 30 days.</item>
+    </plurals>
+    <string name="copy_confirm_missing">Confirm deletion</string>
+
+    <!-- Bringing notebooks back -->
+    <string name="copy_restore">Bring notebooks back</string>
+    <string name="copy_restore_text">All of them, or single ones as a copy</string>
+    <string name="copy_restore_size">%1$s · uses %2$s</string>
+    <string name="copy_offer">Bring back notebooks from an earlier installation</string>
+    <string name="copy_earlier">From an earlier installation</string>
+    <string name="copy_earlier_title">Earlier installation</string>
+    <string name="copy_pick_text">After reinstalling, BetterNotes may only look at its old copies if you show it the folder. Choose Documents/BetterNotes and tap “Use this folder”.</string>
+    <string name="copy_pick">Choose folder</string>
+    <string name="copy_pick_again">Choose another folder</string>
+    <string name="copy_looking">Looking for copies …</string>
+    <string name="copy_none">There is no copy of BetterNotes in this folder.</string>
+    <string name="copy_unreadable">This folder cannot be read.</string>
+    <string name="copy_none_own">There is no copy yet.</string>
+    <string name="copy_state_of">State of %1$s</string>
+    <string name="copy_found_text">Several copies were found. Which one do you want to look at?</string>
+    <string name="copy_loading">Reading the copy …</string>
+    <string name="copy_restoring_text">The copy is checked first. Your library is only replaced once everything is complete.</string>
+    <string name="copy_problem_restore_damaged">This copy is incomplete or damaged, or comes from a newer version of the app.</string>
+    <string name="copy_problem_restore_space">The copy could not be read, or there is not enough free space.</string>
+    <string name="copy_earlier_stays">The earlier copy stays in the folder until you delete it.</string>
+    <string name="copy_delete_earlier">Delete this earlier copy</string>
+    <string name="copy_delete_earlier_title">Delete the earlier copy?</string>
+    <string name="copy_delete_earlier_text">The copy of %1$s with %2$s is deleted from the folder Documents/BetterNotes. The notebooks in the app stay as they are.</string>
+    <string name="copy_delete_failed">The copy could not be deleted.</string>
+
+    <!-- The library a restore replaced -->
+    <string name="copy_replaced_kept">The library as it is now is kept for 30 days: under “Back to the state before” you can return to it.</string>
+    <string name="copy_replaced_not_kept">There is not enough free space to keep the library as it is now. It cannot be brought back afterwards.</string>
+    <string name="copy_replaced">Back to the state before</string>
+    <string name="copy_replaced_row">Before the restore of %1$s · %2$s</string>
+    <string name="copy_replaced_text">Each time you restore a backup, the library it replaces is kept for 30 days.</string>
+    <string name="copy_replaced_confirm_title">Go back to the state before?</string>
+    <string name="copy_replaced_confirm_text">Your library becomes again what it was on %1$s, before the restore (%2$s). The library as it is now is kept in its place for 30 days.</string>
+    <string name="copy_replaced_confirm">Go back</string>
+    <string name="copy_replaced_delete">Delete this state</string>
+    <string name="copy_replaced_delete_title">Delete this state?</string>
+    <string name="copy_replaced_delete_text">The library from before the restore of %1$s is deleted for good. This frees up %2$s.</string>
+    <string name="copy_replaced_running">Going back</string>
+
+    <!-- Told once in the library -->
+    <string name="copy_notice_space">There is not enough free space to keep the copy of your notebooks on this tablet up to date. What was copied stays. Free up some space, then it goes on by itself.</string>
+    <string name="copy_notice_stopped">The copy of your notebooks on this tablet has not worked for some days. You can find more in the settings under Data.</string>
+</resources>

@@ -73,6 +73,7 @@ internal class ReplacedLibraries(filesDir: File) {
     fun forget(token: String) {
         val folder = folderOf(token)
         if (token.isNotEmpty() && folder.exists() && !hasFiles(folder)) folder.deleteRecursively()
+        root.delete() // only when nothing is left in it
     }
 
     private fun entries(): List<Pair<File, Entry>> = root.listFiles().orEmpty().filter { it.isDirectory && !it.name.endsWith(GONE) }.mapNotNull { folder ->
