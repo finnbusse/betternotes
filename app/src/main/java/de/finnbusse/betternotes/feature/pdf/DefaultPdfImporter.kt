@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.pdf
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.room.withTransaction
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.NewPage
@@ -218,9 +219,12 @@ class DefaultPdfImporter internal constructor(
                     emptyList()
                 }
             }
-            for (i in from until to) {
-                val text = texts.getOrNull(i - from).orEmpty()
-                if (text.isNotBlank()) app.search.setPageText(docId, pages[i].id, SearchKind.PDF, text)
+            // One commit for the batch: every commit waits for the disk.
+            app.db.withTransaction {
+                for (i in from until to) {
+                    val text = texts.getOrNull(i - from).orEmpty()
+                    if (text.isNotBlank()) app.search.setPageText(docId, pages[i].id, SearchKind.PDF, text)
+                }
             }
             from = to
             onProgress(from.toFloat() / pages.size)

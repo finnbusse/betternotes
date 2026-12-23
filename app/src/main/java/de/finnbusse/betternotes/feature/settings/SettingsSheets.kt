@@ -44,6 +44,7 @@ import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
+import de.finnbusse.betternotes.feature.settings.backup.BackupContent
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
 import java.util.Date
 
@@ -168,10 +169,7 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
         is BackupState.Restoring -> ProgressSheet(R.string.settings_backup_restoring, R.string.settings_backup_restoring_text, current.progress)
         is BackupState.Exported -> InfoDialog(
             R.string.settings_backup_done_title,
-            listOfNotNull(
-                stringResource(if (current.content.allSaved) R.string.settings_backup_done_text else R.string.settings_backup_done_unsaved_text),
-                current.content.incomplete.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.settings_backup_done_incomplete, titleList(it)) },
-            ).joinToString(" "),
+            backupDoneText(current.content),
             vm::dismissBackup,
         )
         BackupState.ExportFailed -> InfoDialog(R.string.settings_backup_failed_title, stringResource(R.string.settings_backup_failed_text), vm::dismissBackup)
@@ -203,6 +201,14 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
             onDismiss = vm::dismissBackup,
         )
     }
+}
+
+/** What to do with a finished backup, and what it lacks if anything. */
+@Composable
+internal fun backupDoneText(content: BackupContent): String {
+    val text = stringResource(if (content.allSaved) R.string.settings_backup_done_text else R.string.settings_backup_done_unsaved_text)
+    if (content.incomplete.isEmpty()) return text
+    return text + " " + stringResource(R.string.settings_backup_done_incomplete, titleList(content.incomplete))
 }
 
 /** Titles in quotes for the middle of a sentence; after the third only how many there are. */

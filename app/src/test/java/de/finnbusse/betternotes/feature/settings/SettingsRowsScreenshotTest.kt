@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +18,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
+import de.finnbusse.betternotes.feature.settings.backup.BackupContent
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.screenshot
 import org.junit.Test
@@ -51,13 +54,6 @@ class SettingsRowsScreenshotTest {
             }
             BnListGroup {
                 AutoBackupRows(
-                    AutoBackupState(enabled = true, folderUri = folder, folderName = "Backups", lastSuccessAt = last, incomplete = listOf("Mathe", "Physik", "Bio", "Chemie", "Latein")),
-                    {},
-                    {},
-                )
-            }
-            BnListGroup {
-                AutoBackupRows(
                     AutoBackupState(enabled = true, folderUri = folder, folderName = "Backups", lastSuccessAt = last, lastAttemptAt = last, lastError = AutoBackupError.FOLDER_UNAVAILABLE),
                     {},
                     {},
@@ -72,6 +68,24 @@ class SettingsRowsScreenshotTest {
             }
         }
     }
+
+    /** A backup that lacks something says which notebooks, in full. */
+    private fun incomplete(name: String) = screenshot(name) {
+        Column(Modifier.padding(32.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (titles in listOf(listOf("Physik"), listOf("Mathe", "Physik", "Biologie", "Chemie", "Latein"))) {
+                val state = AutoBackupState(enabled = true, folderUri = folder, folderName = "Backups", lastSuccessAt = last, incomplete = titles)
+                BnListGroup { AutoBackupRows(state, {}, {}) }
+                Text(backupDoneText(BackupContent(allSaved = true, incomplete = titles)), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+
+    @Test
+    fun incomplete() = incomplete("settings_backup_incomplete")
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun incompletePhone() = incomplete("settings_de_backup_incomplete_phone")
 
     @Test
     fun rows() = shot("settings_rows")

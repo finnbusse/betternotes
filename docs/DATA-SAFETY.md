@@ -151,16 +151,23 @@ episode die with it. The user was told before.
 ## 4. Database
 
 - Every change that touches more than one row runs in one Room transaction; SQLite in WAL mode
-  survives process death and power loss with either all or nothing of a transaction.
+  survives process death and power loss with either all or nothing of a transaction. After a
+  commit it is "all": see "Commits and power loss" below.
 - **Schema changes** follow `docs/ARCHITECTURE.md`, "Database schema changes": no destructive
   fallback, a tested migration per released version, a golden library of the release before.
   *Tests:* `DatabaseSafetyTest.thereIsNoDestructiveFallbackInTheSources`,
   `…theSchemaOfEveryDatabaseVersionIsExported`, `UpgradeTest`.
 - **Before an older schema is opened** the database files are copied to
-  `no_backup/db-safety/v<old>-<date>/`; the last two copies are kept. If the copy cannot be
-  made, the database is not opened (the app fails to start until there is space) rather than
-  migrated without it. *Tests:* `DatabaseSafetyTest.aDatabaseOfAnOlderSchemaIsCopiedBeforeItIsOpened`,
-  `…onlyTheLastTwoCopiesAreKept`, `…aDatabaseOfTheCurrentSchemaOrNoDatabaseNeedsNoCopy`.
+  `no_backup/db-safety/v<old>-<date>/`; the last two copies of each of the last two versions are
+  kept. If the copy cannot be made, the database is not opened (the app fails to start until
+  there is space) rather than migrated without it. Starting again and again never pushes out the
+  copy from before a migration: the version is read together with the write-ahead log (right
+  after a migration the file itself still names the old one), and an upgrade that fails at every
+  start only replaces copies of its own starting version. *Tests:*
+  `DatabaseSafetyTest.aDatabaseOfAnOlderSchemaIsCopiedBeforeItIsOpened`,
+  `…onlyTheLastTwoCopiesAreKept`, `…aDatabaseOfTheCurrentSchemaOrNoDatabaseNeedsNoCopy`,
+  `…startsAfterAMigrationNeverPushTheCopyFromBeforeItOut`,
+  `…aMigrationThatFailsAtEveryStartKeepsTheCopiesOfTheUpgradeBefore`.
 - **A database of a newer schema** (an older app on newer data) is not opened and not touched:
   opening fails. *Test:* `…aDatabaseOfANewerSchemaIsNotOpenedAndStaysUntouched`.
 - **A database SQLite cannot read at all.** Android's reaction is to delete the file and start
@@ -168,6 +175,29 @@ episode die with it. The user was told before.
   `IntegrityEvent.DatabaseReplaced` is reported. The page files of all documents stay where
   they are (the library check lists them as folders without a document); restoring a backup
   brings the library back. *Test:* `…aCorruptDatabaseIsCopiedBeforeTheFrameworkReplacesIt`.
+
+### Commits and power loss
+
+Android opens databases so that the write-ahead log is synced only now and then
+(`synchronous = NORMAL`): after a power cut the last transactions can be undone, while files
+deleted since are gone. A moved or deleted page would come back as a row without its ink. So:
+
+- **Every commit of the library is on disk when it returns** (`PRAGMA synchronous = FULL` on the
+  connection that writes, set in `DatabaseSafety.OpenHelperFactory` through
+  `CommitDurability.configure`). Chosen over a WAL checkpoint before each deletion because it
+  covers every place, also those nobody thinks of (recordings, imports), and because a checkpoint
+  can be blocked by any reader. It costs one `fsync` of the log per transaction: about 0.2 ms on
+  the build machine; not measured on a tablet, where flash can take some milliseconds.
+  Transactions are few and never on the drawing path; saving one page file syncs more than that.
+- **Whoever deletes files whose rows are gone asks first** (`CommitDurability.committedToDisk`):
+  moving pages and taking a move back, deleting pages, deleting documents (trash, purge, import
+  roll-back) and the end of a restore. If the connection does not sync its commits, a checkpoint
+  is tried; if that is blocked, the answer is no and **the files stay** (without rows, counted by
+  the library check).
+- **Files are on disk before the rows that need them:** duplicated, moved and restored pages and
+  imported PDFs are synced with their folders before the transaction (`DurableFiles`).
+- *Tests:* `CommitDurabilityTest` (every commit is synced, also after a restart; a commit that may
+  be lost is not called durable; files stay while their deletion could be undone).
 
 ### Database and files together
 
@@ -178,21 +208,30 @@ interruption leaves something harmless:
 | --- | --- | --- |
 | New page / document | row first; the file appears with the first save | a page without a file is an empty page |
 | Save | file first, then `modifiedAt`/thumbnail version of the row | content is safe; the thumbnail refreshes with the next save |
-| Delete page / document for good | rows first (one transaction), files afterwards | files without rows: invisible, kept, counted by the library check |
+| Delete page / document for good | rows first (one transaction), files once that is on disk | files without rows: invisible, kept, counted by the library check |
 | Duplicate | files first, rows afterwards (one transaction) | files without rows, as above |
-| Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed afterwards | before the commit: pages stay in the source, copied files are removed; after it: stale source files without rows, as above |
+| Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed once that is on disk | before the commit: pages stay in the source, copied files are removed; after it: stale source files without rows, as above |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
-| Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start |
+| Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, delete the previous files; each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start |
+
+A restore that is finished at the next start does everything the restore itself would have done:
+it repeats renames a power cut took back, and tells the server backup that the library was
+replaced, so notebooks missing from it are not taken for deleted ones. Until the new tables are on
+disk (or the previous files back in place) the journal and the previous files stay, and another
+restore is refused. *Tests:* `BackupIntegrityTest.aRestoreFinishedAtTheNextStartTellsTheServerBackup`,
+`…renamesAPowerCutTookBackAreRepeatedAtTheNextStart`,
+`…thePreviousFilesStayWhileTheRestoredTablesCouldStillBeLost`.
 
 ### Library check at start-up (`LibraryCheck`, `AppContainer.libraryCheck`)
 
 Once per process, in the background, after restore recovery: every page file gets a header and
 size test; files changed in the last 14 days (300 at most) are read and verified completely.
-It also looks for PDF files and recordings the database refers to and that are gone, and for
-folders and page files without rows. **It reports and never repairs or deletes**
+It also looks for PDF files and recordings the database refers to and that are gone, for folders
+and page files without rows, and for pages without any file although the search index still holds
+what was typed or written on them (`missingPages`). **It reports and never repairs or deletes**
 (`IntegrityReport`, `IntegrityEvent.LibraryCheck`, `IntegrityEvent.StorageLow` below 50 MB).
 *Tests:* `DataSafetyTest.theLibraryCheckReportsWhatIsWrongAndChangesNothing`,
-`…aHealthyLibraryPassesTheCheckSilently`.
+`…aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently`, `…aHealthyLibraryPassesTheCheckSilently`.
 
 ## 5. Other files
 
@@ -226,13 +265,13 @@ folders and page files without rows. **It reports and never repairs or deletes**
 | | Process death | Power loss | Storage full / I/O error | Damaged file | App update | Older backup restored |
 | --- | --- | --- | --- | --- | --- | --- |
 | Page files | old or new complete file; loss window of section 3 | same, as far as `fsync` holds | save fails, page stays in memory, retried, user told | restored from previous generation or read-only; file kept | format 1 read for ever; `UpgradeTest` | page files of 1.0/1.1 archives open (`UpgradeTest`) |
-| Database | transaction all or nothing | same (WAL) | the write fails, the transaction rolls back | copied, then replaced empty; user told | copy before migration; no destructive fallback | tables replaced in one transaction; archives of a newer schema are refused |
+| Database | transaction all or nothing | same; a commit that returned is on disk | the write fails, the transaction rolls back | copied, then replaced empty; user told | copy before migration; no destructive fallback | tables replaced in one transaction; archives of a newer schema are refused |
 | Assets, recordings, stickers | section 12 | section 12 | the feature reports the failure | missing ones are found by the library check | untouched (hashes compared in `UpgradeTest`) | replaced with the archive's files |
 | Thumbnails | rebuilt | rebuilt | rebuilt later | rebuilt | rebuilt | cleared and rebuilt |
 | Settings | old or new file | same | write fails, old file stays | defaults | unknown fields ignored, missing ones default | replaced with the archive's settings |
 | Import | section 4 table | same | importer removes its half-made document | unreadable PDF is refused before anything is created | n/a | n/a |
-| Backup export | incomplete archive at the destination; library untouched | same | export reports failure | n/a | n/a | n/a |
-| Restore | finished or rolled back at next start | same | rolled back, old library stays | archive refused before anything is swapped | n/a | replaces the whole library with the archive's state |
+| Backup export | incomplete archive at the destination, refused by a restore; library untouched | same | export reports failure | the rest is written; the result names the notebook | n/a | n/a |
+| Restore | finished or rolled back at next start | same | rolled back, old library stays | damaged or cut-off archive refused before anything is swapped | n/a | replaces the whole library with the archive's state |
 | Trash | one-column change, atomic | same | nothing changes | n/a | untouched | as in the archive |
 
 ## 8. Updates and old versions
@@ -351,6 +390,12 @@ Plain statements of what is not guaranteed today.
   has no row, so the library check counts it as an orphan page file; there is no screen to bring
   it back, and it stays until the source notebook is deleted. *Test:*
   `PageTransferTest.inkThatCannotBeSavedAfterTheMoveIsKeptAndReported`.
+- **A page that lost its files without a trace.** A page row without any file is an empty page,
+  because nobody wrote on it yet. The library check tells the difference only while the search
+  index knows text of that page: not before it was indexed, not for drawings without words, not
+  for handwriting without the recognition model. The database has no column that says "this page
+  had ink"; adding one would change the schema. The page itself opens empty and can be written on;
+  the notice is the one of the library check.
 - **An unreadable database starts the app with an empty library.** The pages are still on disk
   and a copy of the database is kept, but there is no built-in way to rebuild the library from
   them; the user needs a backup.
@@ -367,11 +412,20 @@ Plain statements of what is not guaranteed today.
   once the restore has finished; no copy of the replaced library is kept.
 - **The backup archive** (folder and server backup, `BackupFiles`) leaves out `.tmp-` and
   `.part` leftovers and set-aside `.damaged-` files, and carries `.prev` only for a page whose
-  file is not readable. When a save is failing, the file export still writes the last saved
-  state of that page and says so in its result dialog; the server backup keeps the server's
+  file is not readable. A file the storage does not give back does not stop the file export or the
+  automatic folder backup: the previous generation of the page is taken if it is good, otherwise
+  an empty page file goes in, which a restore shows as a damaged page and not as an empty one;
+  other files are left out. The result dialog and the row in Settings name the notebooks, and the
+  newest automatic backup that lacks nothing is kept beyond the usual three. When a save is
+  failing, the file export still writes the last saved state of that page and says so in its
+  result dialog; the server backup keeps the server's
   copy of such a document (and of a document with a damaged page file) until it is whole again.
   The automatic folder backup writes the last saved state without a notice (the failing save
   itself is reported).
+- **Cut-off archives.** A restore accepts an archive only if the record at the end of the ZIP is
+  there and counts as many entries as were read, and if no fewer files were unpacked than
+  `BackupManifest.files` says (archives before 1.2 do not say). It does not notice a backup that
+  was complete but made from a library that already lacked something.
 - **The search index of old libraries** is compared right after opening; the content indexer
   is not run by `UpgradeTest`.
 - **PDF backgrounds** cannot be rendered in unit tests (no platform PDF renderer), so
