@@ -94,9 +94,12 @@ class LibraryDescriber(
             withTimeoutOrNull(BUSY_MS) {
                 while (withTimeoutOrNull(QUIET_MS) { changes.receive() } != null) Unit
             }
-            describe(force = false)
+            look()
         }
     }
+
+    /** Describes what must not be lost; the small things of a document only now and then. */
+    internal suspend fun look() = describe(force = false)
 
     /** Describes everything that changed, also the small things: the app may be gone in a moment. */
     suspend fun flush() = describe(force = true)
