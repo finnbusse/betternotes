@@ -221,10 +221,7 @@ internal fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing:
 /** Content that cannot be used at the moment but keeps its place. */
 private const val DisabledAlpha = 0.38f
 
-/**
- * A full-width row with a title, optional supporting line and a switch; the whole row toggles.
- * [supportingLines] keeps room for a supporting text that changes with the state.
- */
+/** A full-width row with a title, optional supporting line and a switch; the whole row toggles. */
 @Composable
 internal fun SwitchRow(
     title: String,
@@ -232,7 +229,6 @@ internal fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     supporting: String? = null,
-    supportingLines: Int = 1,
     @DrawableRes icon: Int? = null,
     enabled: Boolean = true,
 ) {
@@ -263,7 +259,7 @@ internal fun SwitchRow(
             Text(title, style = MaterialTheme.typography.bodyLarge, color = content)
             if (supporting != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = supportingLines)
+                Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.width(16.dp))

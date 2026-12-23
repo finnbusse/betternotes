@@ -245,7 +245,7 @@ class BackdropSource(private val app: AppContainer) {
         // Paths compute their bounds on demand: done now, they are only read from here on.
         val bounds = RectF()
         areas.forEach { @Suppress("DEPRECATION") it.computeBounds(bounds, true) }
-        return Backdrop(request.paper, native, areas, overall(request, native), regions(polygons.flatMap { it.bounds() }))
+        return Backdrop(request.paper, native, areas, overall(request, native), regions(polygons.flatMap { it.bounds() }.distinct()))
     }
 
     /** Whether more than half of a PDF page is of the other kind than white paper. */
@@ -297,7 +297,7 @@ class BackdropSource(private val app: AppContainer) {
                 if (!diff.op(new.area(level), Path.Op.XOR)) return regions(old.regions + new.regions)
                 out += Polygons.of(diff, FLATTEN).bounds()
             }
-            return regions(out)
+            return regions(out.distinct())
         }
 
         /** [parts], or one region around all of them when there are many. */

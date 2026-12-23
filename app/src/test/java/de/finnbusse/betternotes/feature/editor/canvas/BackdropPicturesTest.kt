@@ -19,7 +19,9 @@ import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -97,6 +99,7 @@ class BackdropPicturesTest {
     private fun fill() {
         tools { it.copy(active = Tool.PEN, penStyle = PenStyle.FOUNTAIN).withPen(PenConfig(ink, 1.7f)) }
         write("Optik - Linsen", 40f, 66f, 13f)
+        word = strokes().drop(HandLettering.strokes("Optik -", 40f, 66f, 13f).size)
         write("Der Strahl geht durch die Mitte der Linse weiter", 28f, 262f, 9f)
         image("sheet.png", Backdrops.worksheet(), 150f, 92f, 380f, 265f)
         image("night.png", Backdrops.nightPhoto(), 292f, 392f, 270f, 191f, degrees = 4f)
@@ -122,6 +125,25 @@ class BackdropPicturesTest {
         tools { it.copy(active = Tool.PEN, penStyle = PenStyle.BALLPOINT) }
     }
 
+    /** The strokes of the second word of the heading. */
+    private var word = emptyList<Long>()
+
+    private fun strokes(): List<Long> {
+        NativeEngine.selectAll(h.handle, NativeEngine.KIND_STROKE, FloatArray(4))
+        return NativeEngine.selectionIds(h.handle).toList().also { NativeEngine.selectionClear(h.handle, FloatArray(4)) }
+    }
+
+    private fun shown(): Bitmap {
+        h.idle()
+        waitUntil(message = "ground") { h.controller.isRenderIdle }
+        return h.renderPages()
+    }
+
+    private fun setting(adapt: Boolean) {
+        runBlocking { app.settings.update { it.copy(adaptInk = adapt) } }
+        waitUntil(message = "setting") { app.settings.settings.value.adaptInk == adapt }
+    }
+
     private fun sideBySide(a: Bitmap, b: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(a.width + b.width + 20, a.height, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
@@ -140,5 +162,22 @@ class BackdropPicturesTest {
         fill()
         val light = h.renderPages()
         saveForInspection(sideBySide(dark, light), "backdrop_pages")
+    }
+
+    /** The dark page with everything as chosen, and with one word (the heading) that keeps its colour. */
+    @Test
+    fun theDarkPageOverruled() {
+        open(PaperColors.INK)
+        fill()
+        val automatic = shown()
+        setting(false)
+        val chosen = shown()
+        setting(true)
+        assertTrue("everything is back", shown().sameAs(automatic))
+        assertEquals(word.size, NativeEngine.selectIds(h.handle, word.toLongArray(), FloatArray(4)))
+        h.controller.selectionState.refresh(h.slot())
+        h.controller.setSelectionAdapts(false)
+        h.controller.clearSelection()
+        saveForInspection(sideBySide(chosen, shown()), "backdrop_override")
     }
 }

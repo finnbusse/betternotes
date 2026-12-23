@@ -201,7 +201,6 @@ private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolSt
                     else -> R.string.editor_adapt_exact
                 },
             ),
-            supportingLines = 2,
             icon = R.drawable.ms_contrast,
             enabled = adapts && InkContrast.isNeutral(state.pen.color),
             checked = state.adaptInk && adapts,
