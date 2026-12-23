@@ -23,7 +23,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
 
     val docsRoot: File get() = File(filesDir, "docs").ensureDir()
     val stickersDir: File get() = File(filesDir, "stickers").ensureDir()
-    val exportsDir: File get() = File(cacheDir, "exports").ensureDir()
+    val exportsDir: File get() = File(cacheDir, "exports").apply { if (!isDirectory) mkdirs() }
 
     fun docDir(docId: String): File = File(docsRoot, docId).ensureDir()
     fun pagesDir(docId: String): File = File(docDir(docId), "pages").ensureDir()
@@ -82,7 +82,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
 
     fun audioFile(docId: String, name: String): File = File(audioDir(docId), name)
 
-    fun thumbsDir(docId: String): File = File(File(cacheDir, "thumbs"), docId).ensureDir()
+    fun thumbsDir(docId: String): File = File(File(cacheDir, "thumbs"), docId).apply { if (!isDirectory) mkdirs() }
     fun thumbFile(docId: String, pageId: String, version: Long, widthPx: Int): File =
         File(thumbsDir(docId), "${pageId}_${version}_$widthPx.webp")
 
@@ -91,7 +91,8 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         File(File(cacheDir, "thumbs"), docId).deleteRecursively()
     }
 
-    private fun File.ensureDir(): File = apply { if (!isDirectory) mkdirs() }
+    /** A new folder is on disk when this returns, see [DurableFiles.makeDirectory]. */
+    private fun File.ensureDir(): File = apply { if (!isDirectory) DurableFiles.makeDirectory(this) }
 
     companion object {
         const val PAGE_EXTENSION = ".bnp"

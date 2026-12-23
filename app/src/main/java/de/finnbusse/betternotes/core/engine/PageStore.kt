@@ -401,10 +401,11 @@ class PageStore(
      * Saves dirty pages, then closes every open page and forgets it (used before the library is
      * replaced by a restore). Holders of the old [EnginePage]s get errors from the engine if they
      * keep using them; their [release]/[markChanged] calls are ignored, and the next [acquire]
-     * reads the files from disk again.
+     * reads the files from disk again. Without [save] nothing is written: the files under the
+     * open pages were exchanged, and what they hold belongs to the ones before.
      */
-    suspend fun invalidateAll() {
-        flushAll()
+    suspend fun invalidateAll(save: Boolean = true) {
+        if (save) flushAll()
         val pages = synchronized(lock) {
             val open = entries.values.onEach { entry ->
                 entry.saveJob?.cancel()

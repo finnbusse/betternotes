@@ -15,6 +15,8 @@ class BetterNotesApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Looked at before anything else can open the library.
+        container.libraryState
         container.scope.launch {
             // Once per process, before anything reads the library: finish or roll back a restore
             // that was interrupted by a process death. A sync that started the process does the same.
@@ -23,6 +25,7 @@ class BetterNotesApp : Application() {
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "restore recovery failed: ${e.javaClass.simpleName}")
             }
+            container.awaitLibrary()
             container.indexer.start()
             // Compare database and files once per process. Reports, never changes anything.
             try {

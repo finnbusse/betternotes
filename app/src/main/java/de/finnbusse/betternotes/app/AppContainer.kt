@@ -28,6 +28,7 @@ import de.finnbusse.betternotes.feature.pdf.PdfImporter
 import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +36,20 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+
+/** Whether the library may be opened, see [AppContainer.libraryState]. */
+enum class LibraryState {
+    READY,
+
+    /** A restore that was cut short is being finished or taken back. */
+    RECOVERING,
+
+    /** It could be neither: the previous files are kept, and it is tried again. */
+    BLOCKED,
+}
 
 /**
  * Process-wide object graph (manual dependency injection). Everything is created lazily; feature
@@ -59,6 +73,21 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
      * background writers (the content indexer) wait for it, so nothing races the swap.
      */
     val restoreLock: Mutex = Mutex()
+
+    /**
+     * Not [LibraryState.READY] from the start of the process until a restore that a process death
+     * or a power cut interrupted has come to its end: files and database may belong to two
+     * libraries until then, and whoever opened a page would write the wrong one back. Nothing of
+     * the library is shown meanwhile (`MainActivity`). Costs one look for the journal per process.
+     */
+    val libraryState: MutableStateFlow<LibraryState> by lazy {
+        MutableStateFlow(if (BackupManager.restorePending(this.context.filesDir)) LibraryState.RECOVERING else LibraryState.READY)
+    }
+
+    /** Returns once the library may be opened. */
+    suspend fun awaitLibrary() {
+        libraryState.first { it == LibraryState.READY }
+    }
 
     /**
      * What the user should be told about the safety of the notes (a restored or unreadable page,

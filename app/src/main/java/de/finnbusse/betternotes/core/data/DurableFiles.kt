@@ -17,6 +17,19 @@ internal object DurableFiles {
         runCatching { FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) } }
     }
 
+    /**
+     * Makes [dir] with the folders above it. The name of each new folder is on disk before
+     * anything inside is relied on: a file is lost with a folder that a power cut took back.
+     */
+    fun makeDirectory(dir: File): Boolean {
+        if (dir.isDirectory) return true
+        val parent = dir.absoluteFile.parentFile ?: return dir.mkdirs()
+        if (!makeDirectory(parent)) return false
+        if (!dir.mkdir()) return dir.isDirectory
+        syncDirectory(parent)
+        return true
+    }
+
     /** Forces the content of [file] to disk. */
     @Throws(IOException::class)
     fun sync(file: File) = FileChannel.open(file.toPath(), StandardOpenOption.READ).use { it.force(true) }
@@ -49,7 +62,7 @@ internal object DurableFiles {
 
     private inline fun replace(to: File, write: (FileOutputStream) -> Unit) {
         val dir = to.parentFile!!
-        dir.mkdirs()
+        makeDirectory(dir)
         val temp = File(dir, ".${to.name}.part")
         try {
             FileOutputStream(temp).use { output ->

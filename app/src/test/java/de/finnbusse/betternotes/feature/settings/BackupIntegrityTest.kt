@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageHealth
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -18,7 +19,9 @@ import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
 import de.finnbusse.betternotes.feature.settings.backup.SyncState
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -347,5 +350,124 @@ class BackupIntegrityTest {
         assertFalse(File(filesDir, "docs.bak").exists())
         assertFalse(File(filesDir, "restore-staging").exists())
         assertNotNull(titles().single { it == "Physik" })
+    }
+
+    /** The state after a crash between the swap of the files and the commit: [current] holds the restored files. */
+    private fun killedBeforeTheCommit(current: () -> Unit) {
+        assertTrue(app.files.docsRoot.renameTo(File(filesDir, "docs.bak")))
+        current()
+        File(filesDir, "restore.journal").writeText("{\"token\":\"never-committed\"}")
+    }
+
+    @Test
+    fun aPageOpenedBeforeTheRollBackNeverOverwritesThePreviousOne() {
+        val (docId, pageId) = notebook("Physik", strokes = 1)
+        val older = app.files.pageFile(docId, pageId).readBytes()
+        write(docId, pageId, 3)
+        killedBeforeTheCommit { app.files.pageFile(docId, pageId).writeBytes(older) }
+
+        // Somebody opened the page of the backup before the roll-back got to it.
+        val page = app.pageStore.acquire(docId, pageId)
+        RealInk.scribble(page.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 500f)
+        app.pageStore.markChanged(page)
+        assertTrue(runBlocking { BackupManager(app).recoverInterruptedRestore() })
+        runCatching { RealInk.scribble(page.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 540f) }
+        app.pageStore.markChanged(page)
+        runBlocking { app.pageStore.flushAll() }
+        app.pageStore.release(page)
+        runBlocking { app.pageStore.awaitClosed() }
+        assertEquals(4, strokes(docId, pageId))
+    }
+
+    @Test
+    fun aRestoreThatFailsDropsPagesOpenedDuringTheSwap() {
+        val (docId, pageId) = notebook("Physik", strokes = 1)
+        val archive = export()
+        write(docId, pageId, 3)
+        // The tables cannot be replaced; meanwhile another window opened the page of the backup.
+        app.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER no_restore BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'no'); END")
+        val manager = BackupManager(app)
+        var opened: de.finnbusse.betternotes.core.engine.EnginePage? = null
+        manager.onSwapped = { opened = app.pageStore.acquire(docId, pageId) }
+        assertTrue(runBlocking { manager.restoreFrom(ByteArrayInputStream(archive), archive.size.toLong()) } is RestoreResult.Failed)
+        assertFalse(app.pageStore.isOpen(pageId))
+        app.pageStore.markChanged(opened!!)
+        runBlocking { app.pageStore.flushAll() }
+        assertEquals(4, strokes(docId, pageId))
+        assertEquals(LibraryState.READY, app.libraryState.value)
+    }
+
+    @Test
+    fun foldersThatAppearDuringTheRollBackDoNotStandInItsWay() {
+        val (docId, pageId) = notebook("Physik", strokes = 2)
+        killedBeforeTheCommit {
+            for (i in 0 until 1500) File(filesDir, "docs/restored-$i/pages").apply { mkdirs() }.resolve("p.bnp").writeText("x")
+        }
+        val stop = java.util.concurrent.atomic.AtomicBoolean()
+        val thread = kotlin.concurrent.thread { while (!stop.get()) runCatching { app.files.pagesDir(docId) } }
+        try {
+            assertTrue(runBlocking { BackupManager(app).recoverInterruptedRestore() })
+        } finally {
+            stop.set(true)
+            thread.join()
+        }
+        assertEquals(2, strokes(docId, pageId))
+        assertFalse(File(filesDir, "docs.bak").exists())
+        assertFalse(File(filesDir, "docs/restored-1").exists())
+        assertFalse(File(filesDir, "restore.journal").exists())
+    }
+
+    @Test
+    fun theLibraryStaysClosedUntilARollBackWorkedAndNothingWrittenSinceIsLost() {
+        val (docId, pageId) = notebook("Physik", strokes = 2)
+        runBlocking { app.pages.addPage(docId) }
+        val second = runBlocking { app.pages.getPages(docId)[1].id }
+        val new = File(context.cacheDir, "new.bnp").apply { writeBytes(app.files.pageFile(docId, pageId).readBytes()) }
+        killedBeforeTheCommit { File(filesDir, "docs/restored/pages").apply { mkdirs() }.resolve("p.bnp").writeText("x") }
+
+        val fresh = AppContainer(context, app.db)
+        assertEquals("nobody opens a page before it is over", LibraryState.RECOVERING, fresh.libraryState.value)
+        val manager = BackupManager(fresh)
+        manager.rename = { _, _ -> false }
+        assertFalse(runBlocking { manager.recoverInterruptedRestore() })
+        assertEquals(LibraryState.BLOCKED, fresh.libraryState.value)
+        assertTrue(File(filesDir, "docs.bak/$docId/pages/$pageId.bnp").exists())
+
+        // An earlier version of the app let the user go on like this for a day.
+        Thread.sleep(20)
+        new.copyTo(app.files.pageFile(docId, second))
+        app.files.pageFile(docId, pageId).writeText("written since")
+        manager.rename = File::renameTo
+        assertTrue(runBlocking { manager.recoverInterruptedRestore() })
+        assertEquals(LibraryState.READY, fresh.libraryState.value)
+        assertEquals(2, strokes(docId, pageId))
+        assertEquals("a page written since", 2, strokes(docId, second))
+        assertTrue("both versions of a page stay", app.files.pageFiles(docId, pageId).any { it.readBytes().decodeToString() == "written since" })
+        assertFalse(File(filesDir, "docs/restored").exists())
+        assertTrue(filesDir.list()!!.none { it.startsWith("docs.") || it.startsWith("restore") })
+    }
+
+    @Test
+    fun aRestoreFinishedAtTheNextStartBringsItsSettings() {
+        notebook("Physik")
+        killedAfterTheCommit()
+        val staging = File(filesDir, "restore-staging").apply { mkdirs() }
+        File(staging, "settings.json").writeText("""{"app":{"displayName":"Ada"}}""")
+        assertTrue(runBlocking { BackupManager(app).recoverInterruptedRestore() })
+        assertEquals("Ada", runBlocking { withTimeout(10_000) { app.settings.settings.first { it.displayName.isNotEmpty() } } }.displayName)
+        assertFalse(staging.exists())
+    }
+
+    @Test
+    fun leftoversOfAnOldRestoreAreRemovedUnlessSomethingInThemIsMissed() {
+        val (docId, pageId) = notebook("Physik", strokes = 2)
+        File(filesDir, "docs.bak/old/pages").apply { mkdirs() }.resolve("p.bnp").writeText("old")
+        runBlocking { BackupManager(app).recoverInterruptedRestore() }
+        assertFalse(File(filesDir, "docs.bak").exists())
+        // The only copy of a page that is in the library: never deleted.
+        File(filesDir, "docs.bak/$docId/pages").mkdirs()
+        assertTrue(app.files.pageFile(docId, pageId).renameTo(File(filesDir, "docs.bak/$docId/pages/$pageId.bnp")))
+        runBlocking { BackupManager(app).recoverInterruptedRestore() }
+        assertTrue(File(filesDir, "docs.bak/$docId/pages/$pageId.bnp").exists())
     }
 }

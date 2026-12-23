@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import de.finnbusse.betternotes.app.AppNavHost
 import de.finnbusse.betternotes.app.EditorRoute
+import de.finnbusse.betternotes.app.LibraryGate
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ThemeMode
@@ -64,23 +65,25 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalAppContainer provides container) {
                     Surface(Modifier.fillMaxSize(), color = BnTheme.backdrop) {
                         val navController = rememberNavController()
-                        val docId = pendingDocId
-                        LaunchedEffect(docId) {
-                            if (docId != null) {
-                                container.library.openTab(docId)
-                                navController.navigate(EditorRoute(docId)) {
-                                    popUpTo<EditorRoute> { inclusive = true }
-                                    launchSingleTop = true
+                        LibraryGate(container) {
+                            val docId = pendingDocId
+                            LaunchedEffect(docId) {
+                                if (docId != null) {
+                                    container.library.openTab(docId)
+                                    navController.navigate(EditorRoute(docId)) {
+                                        popUpTo<EditorRoute> { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                    pendingDocId = null
                                 }
-                                pendingDocId = null
                             }
+                            AppNavHost(
+                                navController = navController,
+                                importPdfUri = importPdfUri,
+                                onImportHandled = { importPdfUri = null },
+                                onOpenInNewWindow = ::openInNewWindow,
+                            )
                         }
-                        AppNavHost(
-                            navController = navController,
-                            importPdfUri = importPdfUri,
-                            onImportHandled = { importPdfUri = null },
-                            onOpenInNewWindow = ::openInNewWindow,
-                        )
                     }
                 }
             }
@@ -120,6 +123,7 @@ class MainActivity : ComponentActivity() {
             // Consumed once: a recreated activity must not create a second document.
             intent.action = Intent.ACTION_MAIN
             lifecycleScope.launch {
+                appContainer.awaitLibrary()
                 pendingDocId = runCatching { QuickCreate.create(appContainer, type) }.getOrNull()
             }
             return
