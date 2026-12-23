@@ -162,6 +162,9 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
     private var currentCount = 0
     val tail = Path().apply { fillType = Path.FillType.WINDING }
 
+    /** The tiles it becomes part of. */
+    val layer: Int get() = if (highlighter) TileGrid.LAYER_HIGHLIGHT else TileGrid.LAYER_INK
+
     /** Set when the stroke was committed: page area and revision whose tiles replace it. */
     var committed = false
     var commitRevision = 0L

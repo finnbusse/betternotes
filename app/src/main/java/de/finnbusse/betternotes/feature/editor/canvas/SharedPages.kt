@@ -17,8 +17,11 @@ import de.finnbusse.betternotes.core.engine.EnginePage
  * Main thread only.
  */
 internal object SharedPages {
-    /** A page changed through [source]. [dirty] is the page area (pt) or null for "selection only". */
-    class Change(val pageId: String, val dirty: FloatArray?, val source: CanvasEditorController)
+    /**
+     * A page changed through [source]. [dirty] is the page area (pt) or null for "selection only",
+     * [layer] the only layer of tiles that changed there or null for both.
+     */
+    class Change(val pageId: String, val dirty: FloatArray?, val source: CanvasEditorController, val layer: Int? = null)
 
     private class SharedHistory(val history: History) {
         var users = 0

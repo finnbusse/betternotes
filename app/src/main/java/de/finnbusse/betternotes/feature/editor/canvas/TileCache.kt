@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.LongSparseArray
 import de.finnbusse.betternotes.feature.editor.render.Cut
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
+import de.finnbusse.betternotes.feature.editor.render.GpuUploads
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import java.nio.ByteBuffer
@@ -33,6 +34,9 @@ class Tile(val key: Long) {
     /** Page areas of an ink tile whose content must not be shown: nobody knew what lies under it. */
     var hidden: List<RectF> = emptyList()
 
+    /** What the engine needs to bring [bitmap] up to date instead of drawing it again (ink and highlighter tiles). */
+    var base: TileBase? = null
+
     /** Where a highlighter tile lies on the other ground than the paper (made when it is first drawn across a border). */
     val cut by lazy(LazyThreadSafetyMode.NONE) { Cut() }
 
@@ -41,6 +45,9 @@ class Tile(val key: Long) {
     /** Incremented by every invalidation; a render result is stale when this changed meanwhile. */
     var invalidation = 0
 }
+
+/** A rendered [bitmap] and what it was rendered from: the state [view] of the page (`NativeEngine.updateTile`), drawn with [flags] over [backdrop]. */
+class TileBase(val bitmap: Bitmap, val view: Long, val flags: Int, val backdrop: ByteBuffer?)
 
 /** What the tile workers need to know about a page. Called on worker threads; must be thread-safe. */
 interface TileSource {
@@ -64,10 +71,20 @@ interface TileSource {
  * Tile cache and render pipeline: tiles are rendered by a small thread pool into pooled direct
  * buffers and copied into pooled bitmaps; empty tiles cost no bitmap. Results are installed on
  * the main thread, replacing old content only when the new one is ready (no flashing). Least
- * recently drawn tiles are evicted beyond a byte budget. Released bitmaps are quarantined for a
- * few frames before reuse so the render thread never sees them change mid-frame.
+ * recently drawn tiles are evicted beyond a byte budget and beyond [MAX_TILES] entries. Released
+ * bitmaps are quarantined for a few frames before reuse so the render thread never sees them
+ * change mid-frame.
+ *
+ * A stale tile is brought up to date from its old pixels, which the engine completes with what
+ * changed. New bitmaps go to the GPU ([GpuUploads]) before they are installed. A PDF renders one
+ * tile at a time whatever happens, so only one worker ever waits for it; the others draw ink.
  */
-class TileCache(private val source: TileSource, budgetBytes: Long) {
+class TileCache(
+    private val source: TileSource,
+    budgetBytes: Long,
+    private val uploads: GpuUploads = GpuUploads.shared,
+    val workerCount: Int = WORKERS,
+) {
     /**
      * Bytes of tile bitmaps this cache keeps at most. Canvases shown at the same time (split
      * view, second window) share one budget and are given their part of it (main thread).
@@ -89,6 +106,12 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     private val pendingDrops = HashMap<Int, () -> Unit>()
     private var bytes = 0L
 
+    /** Bitmaps a worker reads the pixels of: neither reused nor recycled meanwhile. */
+    private val reading = HashSet<Bitmap>()
+
+    /** A worker is waiting for a PDF tile. */
+    private var pdfAtWork = false
+
     /** What the tiles in memory take up right now. */
     val usedBytes: Long get() = bytes
     private var frame = 0L
@@ -99,7 +122,18 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     /** Invoked on the main thread after a tile was installed. */
     var onTileReady: (() -> Unit)? = null
 
-    private class Job(val key: Long, var generation: Long, var priority: Int, var distance: Float, var invalidation: Int)
+    private class Job(val tile: Tile, var generation: Long, var priority: Int, var distance: Float, var invalidation: Int, var base: TileBase?)
+
+    /** What a worker made of [job]: a new [bitmap], or none for an empty tile, or ([same]) nothing new. */
+    private class Rendered(val job: Job) {
+        var bitmap: Bitmap? = null
+        var same = false
+        var base: TileBase? = null
+        var revision = -1L
+        var ground: InkGround? = null
+        var flags = 0
+        var ok = true
+    }
 
     private val inFlight = HashSet<Long>()
 
@@ -110,12 +144,13 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
 
     /** Starts a new frame: requests issued now outrank older ones; recycles quarantined bitmaps. */
     fun beginFrame() {
+        if (tiles.size() > MAX_TILES) evict()
         frame++
         synchronized(lock) {
             generation = frame
             var i = 0
             while (i < quarantine.size) {
-                if (frame - quarantineFrame[i] >= 3) {
+                if (frame - quarantineFrame[i] >= 3 && quarantine[i] !in reading) {
                     val b = quarantine.removeAt(i)
                     quarantineFrame.removeAt(i)
                     if (bitmapPool.size < POOL_MAX && !b.isRecycled) bitmapPool.addLast(b) else b.recycle()
@@ -156,8 +191,9 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
                 job.priority = priority
                 job.distance = distance
                 job.invalidation = tile.invalidation
+                job.base = tile.base
             } else if (key !in inFlight) {
-                queue.put(key, Job(key, generation, priority, distance, tile.invalidation))
+                queue.put(key, Job(tile, generation, priority, distance, tile.invalidation, tile.base))
                 lock.notify()
             }
         }
@@ -277,8 +313,10 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     private fun release(tile: Tile) {
         val b = tile.bitmap ?: return
         tile.bitmap = null
+        tile.base = null
         bytes -= b.allocationByteCount
         synchronized(lock) {
+            queue.get(tile.key)?.base = null
             quarantine += b
             quarantineFrame += frame
         }
@@ -292,7 +330,7 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
         }
         removeWhere { true }
         synchronized(lock) {
-            quarantine.forEach { it.recycle() }
+            quarantine.forEach { if (it !in reading) it.recycle() }
             quarantine.clear()
             quarantineFrame.clear()
             bitmapPool.forEach { it.recycle() }
@@ -316,14 +354,16 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
                         queue.removeAt(i)
                         continue
                     }
-                    if (best < 0 || better(job, queue.valueAt(best))) best = i
+                    if (!(pdfAtWork && isPdf(job)) && (best < 0 || better(job, queue.valueAt(best)))) best = i
                     i++
                 }
                 if (best >= 0) {
                     val job = queue.valueAt(best)
                     queue.removeAt(best)
-                    inFlight += job.key
-                    val slot = TileGrid.slotOf(job.key)
+                    inFlight += job.tile.key
+                    if (isPdf(job)) pdfAtWork = true
+                    job.base?.let { reading += it.bitmap }
+                    val slot = TileGrid.slotOf(job.tile.key)
                     inFlightPerSlot[slot] = (inFlightPerSlot[slot] ?: 0) + 1
                     return job
                 }
@@ -336,8 +376,11 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     private fun better(a: Job, b: Job): Boolean {
         if (a.generation != b.generation) return a.generation > b.generation
         if (a.priority != b.priority) return a.priority < b.priority
+        if (workerCount == 1 && isPdf(a) != isPdf(b)) return isPdf(b)
         return a.distance < b.distance
     }
+
+    private fun isPdf(job: Job) = TileGrid.layerOf(job.tile.key) == TileGrid.LAYER_PDF
 
     private fun obtainBitmap(): Bitmap = synchronized(lock) { bitmapPool.pollFirst() }
         ?: Bitmap.createBitmap(TileGrid.TILE_PX, TileGrid.TILE_PX, Bitmap.Config.ARGB_8888)
@@ -345,90 +388,116 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     private fun workLoop() {
         while (!shutdown) {
             val job = takeJob() ?: return
-            var bitmap: Bitmap? = null
-            var revision = -1L
-            var ground: InkGround? = null
-            var flags = 0
-            var ok = true
+            val result = Rendered(job)
             try {
-                val key = job.key
-                val slot = TileGrid.slotOf(key)
-                val layer = TileGrid.layerOf(key)
-                val level = TileGrid.levelOf(key)
-                val scale = TileGrid.levelScale(level)
-                val size = TileGrid.tileSizePt(level)
-                val ox = TileGrid.colOf(key) * size
-                val oy = TileGrid.rowOf(key) * size
-                if (layer == TileGrid.LAYER_PDF) {
-                    val bmp = obtainBitmap()
-                    if (source.renderPdf(slot, RectF(ox, oy, ox + size, oy + size), bmp)) bitmap = bmp else { recycleToPool(bmp); ok = false }
-                } else {
-                    val handle = source.engineHandle(slot)
-                    if (handle == 0L) {
-                        ok = false
-                    } else {
-                        val seenOn = source.ground(slot)
-                        ground = seenOn
-                        flags = source.renderFlags(slot) or seenOn.flags
-                        revision = NativeEngine.pageRevision(handle)
-                        val buf = buffers.get() ?: ByteBuffer.allocateDirect(TileGrid.TILE_PX * TileGrid.TILE_PX * 4).order(ByteOrder.nativeOrder()).also { buffers.set(it) }
-                        buf.clear()
-                        val engineLayer = if (layer == TileGrid.LAYER_HIGHLIGHT) NativeEngine.LAYER_HIGHLIGHT else NativeEngine.LAYER_INK
-                        val drawn = NativeEngine.renderTileOver(handle, engineLayer, ox, oy, scale, TileGrid.TILE_PX, TileGrid.TILE_PX, buf, flags, seenOn.native)
-                        if (drawn != 0) {
-                            val bmp = obtainBitmap()
-                            EnginePixels.copy(buf, bmp)
-                            bitmap = bmp
-                        }
-                    }
-                }
+                render(job, result)
             } catch (e: IllegalStateException) {
-                ok = false
+                result.ok = false
             } catch (e: LinkageError) {
-                ok = false
+                result.ok = false
             }
-            val result = bitmap
-            val rev = revision
-            val drawnFor = ground
-            val fl = flags
-            val success = ok
-            val slot = TileGrid.slotOf(job.key)
-            val inv = job.invalidation
-            main.post { install(job.key, result, rev, drawnFor, fl, success, slot, inv) }
+            // The engine page may be let go from here on: that must not wait for the GPU.
+            val dropped = synchronized(lock) { leave(job) }
+            if (dropped != null) main.post(dropped)
+            result.bitmap?.let { uploads.upload(it) }
+            main.post { install(result) }
         }
+    }
+
+    private fun render(job: Job, result: Rendered) {
+        val key = job.tile.key
+        val slot = TileGrid.slotOf(key)
+        val layer = TileGrid.layerOf(key)
+        val level = TileGrid.levelOf(key)
+        val size = TileGrid.tileSizePt(level)
+        val ox = TileGrid.colOf(key) * size
+        val oy = TileGrid.rowOf(key) * size
+        if (layer == TileGrid.LAYER_PDF) {
+            val bmp = obtainBitmap()
+            if (source.renderPdf(slot, RectF(ox, oy, ox + size, oy + size), bmp)) result.bitmap = bmp else { recycleToPool(bmp); result.ok = false }
+            return
+        }
+        val handle = source.engineHandle(slot)
+        if (handle == 0L) {
+            result.ok = false
+            return
+        }
+        val ground = source.ground(slot)
+        val backdrop = ground.native
+        val flags = source.renderFlags(slot) or ground.flags
+        result.ground = ground
+        result.flags = flags
+        result.revision = NativeEngine.pageRevision(handle)
+        val buf = buffers.get() ?: ByteBuffer.allocateDirect(TileGrid.TILE_PX * TileGrid.TILE_PX * 4).order(ByteOrder.nativeOrder()).also { buffers.set(it) }
+        buf.clear()
+        val old = job.base?.takeIf { it.flags == flags && it.backdrop === backdrop }
+        val view = longArrayOf(old?.view ?: 0L)
+        if (old != null) EnginePixels.read(old.bitmap, buf)
+        val engineLayer = if (layer == TileGrid.LAYER_HIGHLIGHT) NativeEngine.LAYER_HIGHLIGHT else NativeEngine.LAYER_INK
+        when (NativeEngine.updateTile(handle, engineLayer, ox, oy, TileGrid.levelScale(level), TileGrid.TILE_PX, TileGrid.TILE_PX, buf, flags, backdrop, view)) {
+            NativeEngine.TILE_SAME -> {
+                result.same = true
+                result.base = old?.let { TileBase(it.bitmap, view[0], flags, backdrop) }
+            }
+            NativeEngine.TILE_DRAWN -> {
+                val bmp = obtainBitmap()
+                EnginePixels.copy(buf, bmp)
+                result.bitmap = bmp
+                result.base = TileBase(bmp, view[0], flags, backdrop)
+            }
+        }
+    }
+
+    /** The worker is done with the page of [job] and its old pixels; returns who waited for that. Called with the [lock]. */
+    private fun leave(job: Job): (() -> Unit)? {
+        job.base?.let { reading -= it.bitmap }
+        if (isPdf(job)) {
+            pdfAtWork = false
+            // Somebody may sleep although a PDF tile is queued.
+            lock.notify()
+        }
+        val slot = TileGrid.slotOf(job.tile.key)
+        val n = (inFlightPerSlot[slot] ?: 1) - 1
+        if (n > 0) {
+            inFlightPerSlot[slot] = n
+            return null
+        }
+        inFlightPerSlot.remove(slot)
+        return pendingDrops.remove(slot)
     }
 
     private fun recycleToPool(b: Bitmap) = synchronized(lock) { if (bitmapPool.size < POOL_MAX) bitmapPool.addLast(b) else b.recycle() }
 
-    private fun install(key: Long, bitmap: Bitmap?, revision: Long, ground: InkGround?, flags: Int, success: Boolean, slot: Int, invalidation: Int) {
-        val dropCallback = synchronized(lock) {
-            inFlight -= key
-            val n = (inFlightPerSlot[slot] ?: 1) - 1
-            if (n <= 0) inFlightPerSlot.remove(slot) else inFlightPerSlot[slot] = n
-            if (n <= 0) pendingDrops.remove(slot) else null
-        }
-        val tile = tiles.get(key)
-        if (tile == null || shutdown || dropCallback != null) {
+    private fun install(result: Rendered) {
+        val tile = result.job.tile
+        val key = tile.key
+        val slot = TileGrid.slotOf(key)
+        val bitmap = result.bitmap
+        synchronized(lock) { inFlight -= key }
+        val wanted = tiles.get(key)
+        if (wanted !== tile || shutdown) {
             bitmap?.let { b -> synchronized(lock) { quarantine += b; quarantineFrame += frame } }
-            dropCallback?.invoke()
+            // The page was dropped and is back: this tile may show what it was before. Ask again.
+            if (wanted != null && !shutdown) onTileReady?.invoke()
             return
         }
-        if (!success) {
-            bitmap?.let { recycleToPool(it) }
-            // keep old content; retry on a later frame if still needed
-            return
+        // Keep old content; retry on a later frame if still needed.
+        if (!result.ok) return
+        if (!result.same) {
+            release(tile)
+            tile.bitmap = bitmap
+            if (bitmap != null) bytes += bitmap.allocationByteCount
         }
-        release(tile)
-        tile.bitmap = bitmap
-        if (bitmap != null) bytes += bitmap.allocationByteCount
+        tile.base = result.base
         tile.ready = true
-        tile.revision = revision
-        tile.flags = flags
+        tile.revision = result.revision
+        tile.flags = result.flags
+        val ground = result.ground
         tile.hidden = if (ground != null && TileGrid.layerOf(key) == TileGrid.LAYER_INK) hidden(key, ground) else emptyList()
         // Rendered for another ground than the page has by now (it changed while the tile was on
         // its way): show it until the tile for the new one arrives.
         val otherGround = TileGrid.layerOf(key) == TileGrid.LAYER_INK && ground !== source.ground(slot)
-        tile.stale = tile.invalidation != invalidation || otherGround
+        tile.stale = tile.invalidation != result.job.invalidation || otherGround
         if (bytes > budgetBytes) evict()
         onTileReady?.invoke()
     }
@@ -442,14 +511,15 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
         }
         candidates.sortBy { it.lastUsedFrame }
         for (t in candidates) {
-            if (bytes <= budgetBytes * 85 / 100) break
+            if (bytes <= budgetBytes * 85 / 100 && tiles.size() <= MAX_TILES * 85 / 100) break
             release(t)
             tiles.remove(t.key)
+            synchronized(lock) { queue.remove(t.key) }
         }
     }
 
     // Declared last: worker threads start immediately and use the fields above.
-    private val workers: List<Thread> = List(WORKERS) { index ->
+    private val workers: List<Thread> = List(workerCount) { index ->
         Thread({ workLoop() }, "bn-tiles-$index").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY - 1
@@ -457,10 +527,11 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
         }
     }
 
-    val workerCount: Int get() = workers.size
-
     companion object {
         val WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         const val POOL_MAX = 24
+
+        /** Tiles remembered at most: an empty one costs no bitmap, but an endless page has no end of them. */
+        const val MAX_TILES = 2_000
     }
 }

@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.core.ui
 
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -18,12 +20,15 @@ import java.io.File
  * Page thumbnails with a memory LRU and a disk cache. A thumbnail is identified by
  * (page id, `thumbVersion`, [look], width), so it refreshes automatically when the page changes,
  * and when all pages look different (a setting, or a new version of the app).
+ *
+ * Registered with the application it gives memory back when Android asks for it: a thumbnail comes
+ * back from the disk, and what is on screen is held by the screen itself.
  */
 class ThumbnailStore(
     private val files: DocumentFiles,
     private val rasterizer: PageRasterizer,
-) {
-    private val memory = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+) : ComponentCallbacks2 {
+    private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val renderSlots = Dispatchers.IO.limitedParallelism(2)
@@ -36,6 +41,21 @@ class ThumbnailStore(
 
     /** Thumbnail from memory only (no I/O), or null. */
     fun peek(page: PageEntity, widthPx: Int): Bitmap? = memory.get(key(page, widthPx, look))
+
+    override fun onTrimMemory(level: Int) {
+        @Suppress("DEPRECATION")
+        when {
+            // Out of sight only: about one screen stays for whoever comes back.
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> memory.trimToSize(MEMORY_BYTES / 4)
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> memory.evictAll()
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> memory.trimToSize(MEMORY_BYTES / 4)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() = memory.evictAll()
+
+    override fun onConfigurationChanged(newConfig: Configuration) = Unit
 
     /** Loads or renders the thumbnail of [page], [widthPx] wide. Returns null if rendering failed. */
     suspend fun load(page: PageEntity, widthPx: Int): Bitmap? {
@@ -74,5 +94,9 @@ class ThumbnailStore(
             temp.outputStream().use { bitmap.compress(format, 88, it) }
             if (!temp.renameTo(file)) temp.delete()
         }
+    }
+
+    private companion object {
+        const val MEMORY_BYTES = 48 shl 20
     }
 }

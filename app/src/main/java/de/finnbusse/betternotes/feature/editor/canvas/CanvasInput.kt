@@ -752,7 +752,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             w.commitRevision = c.engineCall { NativeEngine.pageRevision(ep.handle) } ?: 0L
             d.copyInto(w.dirty)
             committed += w
-            c.applied(ps, d, 1)
+            c.applied(ps, d, 1, layer = w.layer)
             checkCommittedWet()
         }
         c.host?.ink?.onInkChanged()
@@ -858,8 +858,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             val t = max(w.dirty[1], visible[1] - oy)
             val r = min(w.dirty[2], visible[2] - ox)
             val b = min(w.dirty[3], visible[3] - oy)
-            val layer = if (w.highlighter) TileGrid.LAYER_HIGHLIGHT else TileGrid.LAYER_INK
-            if (r <= l || b <= t || c.tiles.isCurrent(ps.slot, layer, level, l, t, r, b, ps.clipW, ps.clipH, w.commitRevision, range)) {
+            if (r <= l || b <= t || c.tiles.isCurrent(ps.slot, w.layer, level, l, t, r, b, ps.clipW, ps.clipH, w.commitRevision, range)) {
                 it.remove()
                 changed = true
             }

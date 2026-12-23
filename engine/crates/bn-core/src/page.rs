@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use crate::error::{EngineError, Result};
@@ -20,6 +20,9 @@ use crate::storage::{self, Health};
 pub const UNDO_LIMIT: usize = 100;
 /// Margin added to dirty rectangles so anti-aliased edges are always covered.
 pub const DIRTY_MARGIN: f32 = 1.0;
+/// How many views a page remembers, the current one included ([`Page::view_with`]). They share
+/// almost everything with each other and with the undo steps.
+const VIEWS_KEPT: usize = 128;
 
 /// Replay dimming window (`NativeEngine.replaySet`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +47,11 @@ impl Replay {
 /// Immutable state of a page as seen by readers.
 #[derive(Debug)]
 pub struct PageView {
+    /// Tells this view from every other one of any page since the program started; never 0.
+    pub id: u64,
+    /// The `id` of the first of the views that show the same box elements in the same state as
+    /// this one: as long as it stays, nothing but ink has changed.
+    pub boxes: u64,
     /// Elements in z-order, bottom first.
     pub elements: ElementList,
     /// Ids of the selected elements, sorted ascending.
@@ -53,6 +61,11 @@ pub struct PageView {
 }
 
 impl PageView {
+    fn next_id() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
     /// True when the element with `id` is selected.
     #[inline]
     pub fn is_selected(&self, id: u64) -> bool {
@@ -71,6 +84,8 @@ pub(crate) struct PageState {
     pub elements: ElementList,
     undo: VecDeque<ElementList>,
     redo: Vec<ElementList>,
+    /// Set by a mutation that added, changed and removed nothing but strokes.
+    pub only_ink: bool,
     pub selection: Arc<Vec<u64>>,
     pub replay: Option<Replay>,
     next_id: u64,
@@ -169,7 +184,8 @@ impl PageState {
 pub struct Page {
     path: PathBuf,
     state: Mutex<PageState>,
-    view: RwLock<Arc<PageView>>,
+    /// The latest views, the current one last (there always is one).
+    views: RwLock<VecDeque<Arc<PageView>>>,
     save_lock: Mutex<()>,
     /// A [`Health`] as `u8`; only [`Page::reset_damaged`] changes it after opening.
     health: AtomicU8,
@@ -183,33 +199,32 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The elements in which two lists differ: added, removed, replaced or, when the common ones are
+/// not in the same order, everything between the first and the last difference.
+pub(crate) fn difference<'a>(old: &[&'a Arc<Element>], new: &[&'a Arc<Element>]) -> Vec<&'a Element> {
+    let same = |(a, b): &(&&Arc<Element>, &&Arc<Element>)| Arc::ptr_eq(a, b);
+    let prefix = old.iter().zip(new).take_while(same).count();
+    let (old, new) = (&old[prefix..], &new[prefix..]);
+    let suffix = old.iter().rev().zip(new.iter().rev()).take_while(same).count();
+    let (old, new) = (&old[..old.len() - suffix], &new[..new.len() - suffix]);
+
+    // Elements present on both sides in the same relative order did not change.
+    let key = |e: &&Arc<Element>| Arc::as_ptr(e) as usize;
+    let old_keys: std::collections::HashSet<usize> = old.iter().map(key).collect();
+    let new_keys: std::collections::HashSet<usize> = new.iter().map(key).collect();
+    let common_old = old.iter().map(key).filter(|k| new_keys.contains(k));
+    let common_new = new.iter().map(key).filter(|k| old_keys.contains(k));
+    let reordered = !common_old.eq(common_new);
+
+    let gone = old.iter().filter(|e| reordered || !new_keys.contains(&key(e)));
+    let come = new.iter().filter(|e| reordered || !old_keys.contains(&key(e)));
+    gone.chain(come).copied().map(Arc::as_ref).collect()
+}
+
 /// Area in which two element lists render differently.
 fn diff_bounds(old: &ElementList, new: &ElementList) -> Rect {
-    let same = |a: &Arc<Element>, b: &Arc<Element>| Arc::ptr_eq(a, b);
-    let prefix = old.iter().zip(new.iter()).take_while(|(a, b)| same(a, b)).count();
-    let old_mid = old.len() - prefix;
-    let new_mid = new.len() - prefix;
-    let suffix = old.iter().rev().zip(new.iter().rev()).take(old_mid.min(new_mid)).take_while(|(a, b)| same(a, b)).count();
-    let old_range: Vec<&Arc<Element>> = old.iter().skip(prefix).take(old_mid - suffix).collect();
-    let new_range: Vec<&Arc<Element>> = new.iter().skip(prefix).take(new_mid - suffix).collect();
-
-    // Elements present on both sides in the same relative order did not change; everything
-    // else (added, removed, replaced, reordered) is dirty.
-    let key = |e: &&Arc<Element>| Arc::as_ptr(e) as usize;
-    let old_keys: std::collections::HashSet<usize> = old_range.iter().map(key).collect();
-    let new_keys: std::collections::HashSet<usize> = new_range.iter().map(key).collect();
-    let common_old: Vec<usize> = old_range.iter().map(key).filter(|k| new_keys.contains(k)).collect();
-    let common_new: Vec<usize> = new_range.iter().map(key).filter(|k| old_keys.contains(k)).collect();
-    let reordered = common_old != common_new;
-
-    let mut dirty = Rect::EMPTY;
-    for element in old_range.iter().filter(|e| reordered || !new_keys.contains(&key(e))) {
-        dirty.extend(&element.bounds());
-    }
-    for element in new_range.iter().filter(|e| reordered || !old_keys.contains(&key(e))) {
-        dirty.extend(&element.bounds());
-    }
-    dirty.inflate(DIRTY_MARGIN)
+    let (old, new): (Vec<_>, Vec<_>) = (old.iter().collect(), new.iter().collect());
+    difference(&old, &new).iter().fold(Rect::EMPTY, |dirty, e| dirty.union(&e.bounds())).inflate(DIRTY_MARGIN)
 }
 
 impl Page {
@@ -222,6 +237,7 @@ impl Page {
             elements: data.elements,
             undo: VecDeque::new(),
             redo: Vec::new(),
+            only_ink: false,
             selection: Arc::new(Vec::new()),
             replay: None,
             next_id: data.next_id,
@@ -230,11 +246,12 @@ impl Page {
             epoch: 0,
             read_only: health.is_read_only(),
         };
-        let view = Arc::new(PageView { elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
+        let id = PageView::next_id();
+        let view = Arc::new(PageView { id, boxes: id, elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
         Ok(Arc::new(Page {
             path: path.to_owned(),
             state: Mutex::new(state),
-            view: RwLock::new(view),
+            views: RwLock::new(VecDeque::from([view])),
             save_lock: Mutex::new(()),
             health: AtomicU8::new(health as u8),
             swept: AtomicBool::new(false),
@@ -287,19 +304,42 @@ impl Page {
 
     /// The current immutable view. Never blocks on a mutation.
     pub fn view(&self) -> Arc<PageView> {
-        self.view.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+        let views = self.views.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        views[views.len() - 1].clone()
     }
 
-    /// Runs a mutation under the page lock and publishes the resulting view.
+    /// The view with `id` when it is one of the latest of this page.
+    pub fn view_with(&self, id: u64) -> Option<Arc<PageView>> {
+        let views = self.views.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        views.iter().rev().find(|view| view.id == id).cloned()
+    }
+
+    /// Runs a mutation under the page lock and publishes the resulting view. A mutation that
+    /// changed nothing publishes nothing.
     pub(crate) fn mutate<R>(&self, f: impl FnOnce(&mut PageState) -> R) -> R {
         let mut state = lock(&self.state);
+        let revision = state.revision;
+        state.only_ink = false;
         let result = f(&mut state);
+        let last = self.view();
+        let same_boxes = state.selection == last.selection && state.replay == last.replay;
+        // Whatever replaces the elements also moves the revision on.
+        if same_boxes && state.revision == revision {
+            return result;
+        }
+        let id = PageView::next_id();
         let view = Arc::new(PageView {
+            id,
+            boxes: if same_boxes && state.only_ink { last.boxes } else { id },
             elements: state.elements.clone(),
             selection: state.selection.clone(),
             replay: state.replay,
         });
-        *self.view.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = view;
+        let mut views = self.views.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if views.len() == VIEWS_KEPT {
+            views.pop_front();
+        }
+        views.push_back(view);
         result
     }
 
@@ -366,6 +406,7 @@ impl Page {
             let mut elements = state.elements.clone();
             elements.push_back(Arc::new(Element::Stroke(stroke)));
             state.commit(elements);
+            state.only_ink = true;
             (id, dirty)
         })
     }
@@ -645,6 +686,61 @@ mod tests {
         assert!(c > b && b > a, "ids are monotonic: {a} {b} {c}");
         assert!(!p.can_redo(), "a new edit clears the redo stack");
         assert_eq!(p.revision(), 8);
+    }
+
+    #[test]
+    fn ink_leaves_the_boxes_as_they_are_and_everything_else_does_not() {
+        let p = page("page-boxes");
+        let text = p.add_box(kind::TEXT, Affine::IDENTITY, 50.0, 20.0, "a".into(), 5).expect("add");
+        let boxes = |p: &Page| p.view().boxes;
+        let mut seen = boxes(&p);
+        let mut ids = Vec::new();
+        for i in 0..5 {
+            ids.push(add(&p, 100.0, 100.0 * i as f32).0);
+        }
+        let mut eraser = crate::erase::EraseSession::new(p.clone(), crate::erase::EraseMode::Pixel, 4.0, kind::STROKES).expect("session");
+        assert!(!eraser.move_to(&[130.0, 0.0, 130.0, 20.0], 2).expect("move").is_empty());
+        assert!(!eraser.move_to(&[130.0, 120.0], 1).expect("move").is_empty());
+        assert_eq!(boxes(&p), seen, "strokes come and go, the boxes stay");
+        assert!(p.element_count(kind::STROKES) > 5);
+
+        let mut changed = |what: &str| {
+            let now = boxes(&p);
+            assert_ne!(now, seen, "{what}");
+            seen = now;
+        };
+        assert!(p.undo().is_some());
+        changed("undo may bring boxes back");
+        assert!(p.redo().is_some());
+        changed("redo");
+        assert_eq!(p.select_ids(&[text]).0, 1);
+        changed("the box is selected");
+        p.selection_transform(&Affine::translation(5.0, 0.0)).expect("finite");
+        changed("the box moved");
+        p.set_replay(Some(Replay { start_ms: 0, end_ms: 10, cursor_ms: 2 }));
+        changed("the box is dimmed");
+        assert!(p.set_box_payload(text, "b".into()));
+        changed("the text changed");
+        assert!(!p.remove_element(text).is_empty());
+        changed("the box is gone");
+        assert!(p.set_replay(Some(Replay { start_ms: 0, end_ms: 10, cursor_ms: 2 })).is_empty());
+        assert_eq!(boxes(&p), seen, "nothing happened");
+    }
+
+    #[test]
+    fn views_are_told_apart_and_the_latest_are_kept() {
+        let p = page("page-views");
+        let first = p.view();
+        for i in 0..VIEWS_KEPT - 1 {
+            add(&p, i as f32, 0.0);
+        }
+        assert!(Arc::ptr_eq(&p.view_with(first.id).expect("still there"), &first));
+        assert!(Arc::ptr_eq(&p.view_with(p.view().id).expect("the current one"), &p.view()));
+        let other = page("page-views-other");
+        assert!(other.view_with(first.id).is_none(), "a view belongs to one page");
+        assert!(p.view_with(0).is_none());
+        add(&p, 0.0, 50.0);
+        assert!(p.view_with(first.id).is_none(), "old views are let go");
     }
 
     #[test]

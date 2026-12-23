@@ -35,7 +35,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 6
+    const val ABI = 8
 
     // Page health (pageHealth)
 
@@ -188,6 +188,16 @@ object NativeEngine {
     const val AREA_OUTLINED = 2
     const val AREA_UNSEEN = 3
 
+    // Results of updateTile
+    /** Nothing is drawn on the tile: all pixels are transparent. */
+    const val TILE_EMPTY = 0
+
+    /** The tile has new pixels. */
+    const val TILE_DRAWN = 1
+
+    /** The tile shows the same as before; its pixels were not touched. */
+    const val TILE_SAME = 2
+
     /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
     const val RENDER_PAPER_SHIFT = 8
 
@@ -272,6 +282,13 @@ object NativeEngine {
 
     /** Monotonic counter, incremented by every content change (including undo/redo). */
     @JvmStatic external fun pageRevision(page: Long): Long
+
+    /**
+     * Stays the same as long as the image and text boxes ([elementsJson]) do: their content and
+     * place, whether they are selected, whether the replay dims them. Ink that is written or
+     * erased does not change it. The numbers of two opened pages are never the same.
+     */
+    @JvmStatic external fun pageBoxesRevision(page: Long): Long
 
     /** Number of elements matching [kindMask]. */
     @JvmStatic external fun pageElementCount(page: Long, kindMask: Int): Int
@@ -658,6 +675,29 @@ object NativeEngine {
         dst: ByteBuffer,
         flags: Int,
         backdrop: ByteBuffer?,
+    ): Int
+
+    /**
+     * [renderTileOver] for a tile that was rendered before. [view] (one element) names the state
+     * of the page the pixels in [dst] are from, as this function left it there; the other
+     * arguments must be those of that call. The tile is brought to the current state, which is
+     * written to [view], by drawing only what lies around the strokes that came, went or changed
+     * in between; the pixels are exactly those of a new tile. With 0, or a state the engine no
+     * longer knows, everything is drawn and it does not matter what [dst] holds.
+     * @return one of `TILE_*`
+     */
+    @JvmStatic external fun updateTile(
+        page: Long,
+        layer: Int,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+        backdrop: ByteBuffer?,
+        view: LongArray,
     ): Int
 
     /** [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]). */

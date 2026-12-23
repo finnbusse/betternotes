@@ -82,6 +82,19 @@ keyPassword=…
 Without `keystore.properties` the release build is signed with the debug key. An update can only
 be installed over an existing installation when both were signed with the same key.
 
+`app/src/main/baseline-prof.txt` names the code that Android should compile ahead (the editor, the
+library and what they stand on), and the build packages it. For an app from a store that is enough.
+One that is installed by hand would only be compiled some night later, so as a last step
+
+```bash
+scripts/embed-profile.sh app/build/outputs/apk/release/app-release.apk BetterNotes.apk
+```
+
+puts the same profile where Android 15 and later looks for it while installing. The script aligns
+the APK and signs it again with the key from `keystore.properties`, and writes the new file only
+when signature, certificate, alignment and every other entry of the APK are what they were. It
+needs Python 3, the build tools and the command line tools of the Android SDK (`ANDROID_HOME`).
+
 ## Licences
 
 The bundled fonts Google Sans Flex and Newsreader are licensed under the SIL Open Font License

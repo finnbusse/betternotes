@@ -134,6 +134,15 @@ Principles:
   when the pen lifts.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
+- **A tile is completed, not drawn again**: `updateTile` (ABI 8) takes the old pixels of a tile and
+  the number of the page state they show. The page keeps its last 128 states; what differs between
+  that one and the current one is cleared in the tile and drawn again with everything that touches
+  it, in order. The result is the tile `renderTile` would make, bit by bit
+  (`render_tests.rs`, `an_updated_tile_is_a_new_tile_bit_by_bit`); wherever that cannot be known
+  (state no longer kept, replay) it is drawn from nothing. It also says when nothing changed.
+- **Changes announce what they are**: `pageBoxesRevision` stands still while only ink is added or
+  erased, so the app reads texts and images again only when they can have changed. Whatever does
+  not say that it touches ink alone (`PageState::only_ink`) counts as a change of the boxes.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
   that is a function of the page position only (`bn-core/src/grain.rs`: 64 pt period, integer
   mip pyramid), so tiles, zoom levels and re-renders agree. The tone of a stroke (pressure) is
@@ -173,8 +182,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
-- Engine pixels reach bitmaps only through `render/EnginePixels.copy` (true colours on Android and
-  on the BGRA host graphics used by JVM tests and screenshots).
+- Engine pixels reach bitmaps only through `render/EnginePixels.copy`, and come back through
+  `read` (true colours on Android and on the BGRA host graphics used by JVM tests and screenshots).
 - **Wet ink** (the stroke under the pen, finished strokes until their tiles are there, gestures
   waiting for their page) is drawn by `canvas/WetInk.kt` and nowhere else, onto whatever canvas it
   is given in view coordinates. A layer (pencil, highlighter, translucent or two-tone ink) is as
@@ -206,6 +215,18 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - A frame of a scroll looks for pages to open or close only when other pages are in view or the
   answer can have changed (`ensurePages`, `pagesStale`), and one coroutine stores the view once it
   has been left alone (`ScrollFramesE2ETest`).
+- Tiles (`canvas/TileCache.kt`): up to three workers. `PdfRenderer` draws one tile at a time, so at
+  most one worker waits for it and the others go on with the ink; a single worker does the ink
+  first. `PdfRendererPageSource` keeps the page open from one tile to the next. A finished stroke
+  makes only the tiles of its own layer stale (`applied(…, layer)`); undo, erasing, pasting and
+  whatever else can touch both leave the layer out. A worker lets go of an engine page before it
+  waits for anything else, because `dropPage` holds back the release of the page until then.
+- What was made on a worker goes to the GPU from there (`render/GpuUploads.kt`: tiles, decoded
+  images, the PDF preview, the lifted selection), at most 6 MB per frame, instead of in the frame
+  that first shows it. Bitmaps for software canvases (thumbnails, exports) are never uploaded.
+- Memory: the tile cache forgets the longest unused tiles beyond its bytes and beyond 2,000
+  entries. When Android asks for memory, tiles and images (`CanvasHostView.onTrimMemory`) and the
+  thumbnails (`ThumbnailStore`) are given back; both come back from what is on disk.
 - End-to-end tests drive the real canvas and engine with synthetic MotionEvents
   (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
 - Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus

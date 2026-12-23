@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.feature.editor.render.GpuUploads
 import de.finnbusse.betternotes.feature.editor.render.GroundPainter
 import de.finnbusse.betternotes.feature.editor.render.PaperPainter
 import kotlinx.coroutines.Dispatchers
@@ -282,7 +283,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
                 } catch (ex: Exception) {
                     false
                 }
-                if (ok) b else null
+                if (ok) b.also(GpuUploads.shared::upload) else null
             }
             ps.pdfPreviewLoading = false
             if (bmp != null && ps.entity.pdfAsset == asset) {
