@@ -57,8 +57,10 @@ class LibrarySafety(
     internal data class State(
         /** The version of the app that opened the database last. */
         val appVersion: Int = 0,
-        /** The day the database was checked and copied last. */
+        /** The day the database was copied last. */
         val day: String = "",
+        /** The day it was checked last; the same, unless no copy could be made. */
+        val checked: String = "",
         /** A check found the database damaged: it is replaced at the next start. */
         val damaged: Boolean = false,
         /** The library's database was lost; the one in its place is not complete yet. */
@@ -200,7 +202,7 @@ class LibrarySafety(
     /** A restore put another library in place: the copies of the database are of the one before. */
     fun onLibraryReplaced() {
         app.files.notes.library()
-        update { it.copy(day = "", damaged = false, rebuild = false, notice = null) }
+        update { it.copy(day = "", checked = "", damaged = false, rebuild = false, notice = null) }
     }
 
     /**
@@ -320,10 +322,15 @@ class LibrarySafety(
         withContext(Dispatchers.IO) { copies.relieveWhenFull() }
         // The descriptions are of now, so that the copy is not taken for the older of the two.
         describer.flush()
-        if (withContext(Dispatchers.IO) { copies.isIntact(app.context.getDatabasePath(AppDatabase.NAME)) } == false) {
-            Log.w(TAG, "the database is damaged; it is replaced at the next start")
-            update { it.copy(damaged = true, day = day) }
-            return@withLock true
+        // A tablet too full for a copy reads its database once a day all the same, not each time.
+        if (state().checked != day) {
+            val intact = withContext(Dispatchers.IO) { copies.isIntact(app.context.getDatabasePath(AppDatabase.NAME)) }
+            if (intact == false) {
+                Log.w(TAG, "the database is damaged; it is replaced at the next start")
+                update { it.copy(damaged = true, day = day, checked = day) }
+                return@withLock true
+            }
+            if (intact == true) update { it.copy(checked = day) }
         }
         // Copied before the day counts as done: a full or busy tablet tries again later.
         if (!app.restoreLock.withLock { copies.take(DatabaseCopies.Kind.DAILY, describer::lastRevision) }) return@withLock false

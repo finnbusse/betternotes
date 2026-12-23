@@ -119,7 +119,7 @@ class LibraryRebuildTest {
         library.leave()
         library.restart {
             library.damageAnIndex()
-            library.changeState { it.copy(day = "") }
+            library.changeState { it.copy(day = "", checked = "") }
         }
         library.leave()
         assertEquals("the damaged database is not copied over the good ones", 1, library.app.librarySafety.copies.list().size)
@@ -303,7 +303,7 @@ class LibraryRebuildTest {
         // After the backup the notebook gets another title, and that state is in the newest copy.
         library.app.library.renameDocument(filled.notes, "Neuer Titel")
         library.deleteCopies()
-        library.changeState { it.copy(day = "") }
+        library.changeState { it.copy(day = "", checked = "") }
         library.leave()
         assertEquals(1, library.app.librarySafety.copies.list().size)
 

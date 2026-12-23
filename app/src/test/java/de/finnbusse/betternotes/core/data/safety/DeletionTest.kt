@@ -180,7 +180,7 @@ class DeletionTest {
         library.app.library.emptyTrash()
         repeat(DatabaseCopies.KEEP_DAILY) {
             assertEquals("copy $it still lists it", 1, library.app.files.notes.read().documents.size)
-            library.changeState { it.copy(day = "") }
+            library.changeState { it.copy(day = "", checked = "") }
             library.leave()
         }
         assertTrue(library.app.files.notes.read().documents.isEmpty())

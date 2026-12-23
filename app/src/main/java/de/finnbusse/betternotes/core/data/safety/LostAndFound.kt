@@ -70,7 +70,8 @@ internal class LostAndFound(
             found.pageIds.filter { it !in pages && it !in files.busy }.mapTo(orphans) { Orphan(docId, it) }
         }
         finishDeletions(notes, documents.keys)
-        val back = if (orphans.isEmpty()) 0 else bringBack(orphans, notes, documents.values.filter { it.trashedAt == null }.mapTo(HashSet()) { it.id })
+        // Read again: a page that was deleted since the first look is noted by now.
+        val back = if (orphans.isEmpty()) 0 else bringBack(orphans, files.notes.read(), documents.values.filter { it.trashedAt == null }.mapTo(HashSet()) { it.id })
         if (back + marked > 0) Log.w(TAG, "$back pages came back, $marked have lost their file")
         Result(back, marked)
     }

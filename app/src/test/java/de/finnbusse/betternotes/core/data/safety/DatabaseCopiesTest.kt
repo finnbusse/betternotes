@@ -37,7 +37,7 @@ class DatabaseCopiesTest {
         db.rawQuery("SELECT title FROM documents", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
     }
 
-    private fun nextDay() = library.changeState { it.copy(day = "") }
+    private fun nextDay() = library.changeState { it.copy(day = "", checked = "") }
 
     @Test
     fun onceADayOfUseTheDatabaseIsCopiedAndThreeCopiesStay() = runBlocking {
@@ -83,6 +83,15 @@ class DatabaseCopiesTest {
         library.sql("DELETE FROM documents")
         repeat(4) { assertFalse(copies.take(DatabaseCopies.Kind.DAILY) { 0 }) }
         assertEquals(listOf(before), copies.list().map { it.folder })
+    }
+
+    @Test
+    fun whereNoCopyCanBeMadeTheDatabaseIsStillReadOnlyOnceADay() {
+        library.start()
+        library.leave()
+        val state = library.app.librarySafety.state()
+        assertEquals("nothing worth a copy yet", "", state.day)
+        assertEquals(java.time.LocalDate.now().toString(), state.checked)
     }
 
     @Test
