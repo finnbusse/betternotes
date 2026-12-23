@@ -33,6 +33,9 @@ internal class DiskImage(private val context: Context, private val at: File) {
 
     fun file(place: String, path: String) = File(File(at, place), path)
 
+    /** Where the image has [file]; null when it is none of what the app keeps. */
+    fun of(file: File): File? = places().entries.firstOrNull { (_, dir) -> file.startsWith(dir) }?.let { (name, dir) -> file(name, file.relativeTo(dir).path) }
+
     companion object {
         /** While others may still write: what is gone meanwhile is not part of the copy. */
         fun copy(from: File, to: File) {

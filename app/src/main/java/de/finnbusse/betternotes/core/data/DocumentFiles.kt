@@ -73,7 +73,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
 
     /** Deletes everything the engine keeps for a page (the page is being deleted by the user). */
     fun deletePageFiles(docId: String, pageId: String) {
-        pageFiles(docId, pageId).forEach { it.delete() }
+        pageFiles(docId, pageId).forEach(DurableFiles::delete)
     }
 
     /**
@@ -81,7 +81,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
      * nobody could read it, so nobody knows what is in it.
      */
     fun deleteCarriedPageFiles(docId: String, pageId: String) {
-        pageFiles(docId, pageId).filterNot { DAMAGED_MARKER in it.name }.forEach { it.delete() }
+        pageFiles(docId, pageId).filterNot { DAMAGED_MARKER in it.name }.forEach(DurableFiles::delete)
     }
 
     /** Document and page id of every page with a log on disk (see `PageStore.settleLogs`). Blocking. */

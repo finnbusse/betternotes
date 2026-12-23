@@ -36,6 +36,8 @@ import java.io.IOException
  * - A deletion that was cut short is finished: only for what is noted as deleted *and* has no row in
  *   a database that is known to be whole and on disk. A note that a row contradicts is dropped.
  * - Pages in the trash are neither lost nor deleted for good and are left to it ([TrashIndex]).
+ * - A notebook that has no page at all after that gets a blank one: its only page was moved or
+ *   deleted when the database was lost, and the blank page in its place was known to nobody else.
  *
  * Every row is added in a transaction that asks again whether it is still missing. A page file is
  * not changed, except that it gets what its log has, and one that a move lost gets its content; one
@@ -100,6 +102,7 @@ internal class LostAndFound(
         finishDeletions(notes, documents.keys)
         // Read again: a page that was deleted since the first look is noted by now.
         val back = if (orphans.isEmpty()) 0 else bringBack(orphans, files.notes.read(), documents.values.filter { it.trashedAt == null }.mapTo(HashSet()) { it.id })
+        for (document in documents.values) if (document.type != DocumentType.PDF && rows[document.id].isNullOrEmpty()) leaveOne(document.id)
         if (back + marked > 0) Log.w(TAG, "$back pages came back, $marked have lost their file")
         Result(back, marked)
     }
@@ -212,7 +215,7 @@ internal class LostAndFound(
         if (target.length() > 0) {
             var stamp = System.currentTimeMillis()
             while (File(target.path + DocumentFiles.DAMAGED_MARKER + stamp).exists()) stamp++
-            if (!target.renameTo(File(target.path + DocumentFiles.DAMAGED_MARKER + stamp))) return false
+            if (!DurableFiles.rename(target, File(target.path + DocumentFiles.DAMAGED_MARKER + stamp))) return false
         }
         DurableFiles.copy(file, target)
         Log.w(TAG, "a page that was moved got its content after all")
@@ -257,6 +260,19 @@ internal class LostAndFound(
             insert(page.copy(modifiedAt = maxOf(page.modifiedAt, found.modifiedAt), thumbVersion = page.thumbVersion + 1))
             true
         }
+    }
+
+    /** The document gets a blank page unless it has one by now. */
+    private suspend fun leaveOne(docId: String) = db.withTransaction {
+        val document = db.documentDao().get(docId) ?: return@withTransaction
+        if (db.pageDao().getFirst(docId) != null) return@withTransaction
+        val now = System.currentTimeMillis()
+        insert(
+            PageEntity(
+                newId(), docId, 0, document.defaultWidth, document.defaultHeight, document.defaultTemplate, document.defaultPaperColor,
+                document.defaultSpacing, createdAt = now, modifiedAt = now,
+            ),
+        )
     }
 
     private fun foundPage(document: DocumentEntity, found: FoundPage, position: Int): PageEntity {

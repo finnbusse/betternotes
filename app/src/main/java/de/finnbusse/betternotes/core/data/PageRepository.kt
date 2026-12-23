@@ -426,9 +426,7 @@ class PageRepository(
                     // files go only when it is on disk, and stay (unused) otherwise.
                     if (!CommitDurability.committedToDisk(db)) return@withContext
                     moving.filter { it.id !in keep }.forEach { page ->
-                        files.pageFile(sourceDocId, page.id).delete()
-                        files.previousPageFile(sourceDocId, page.id).delete()
-                        files.pageLogFile(sourceDocId, page.id).delete()
+                        listOf(files.pageFile(sourceDocId, page.id), files.previousPageFile(sourceDocId, page.id), files.pageLogFile(sourceDocId, page.id)).forEach(DurableFiles::delete)
                         files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(page.id + "_") }?.forEach { it.delete() }
                         history?.move(sourceDocId, page.id, targetDocId, newIds.getValue(page.id))
                     }
@@ -441,7 +439,7 @@ class PageRepository(
             if (!committing || withContext(io) { CommitDurability.failedCommitIsGone(db) }) {
                 if (move) forgetNotesOf(moving.map { it.id })
                 if (written.isNotEmpty() && runCatching { pages.getMany(newIds.values.toList()).isEmpty() }.getOrDefault(false)) {
-                    withContext(io) { written.forEach { it.delete() } }
+                    withContext(io) { written.forEach(DurableFiles::delete) }
                 }
             }
             throw t

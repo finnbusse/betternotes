@@ -411,7 +411,7 @@ class EarlierStates(
         assetsOf(docId, pageId)?.forEach { files.ensureAsset(toDocId, it, from = docId) }
         val to = files.earlierDir(toDocId, toPageId)
         // Where this fails, the states stay behind and run out there.
-        if (to.exists() || !DurableFiles.makeDirectory(to.parentFile!!) || !from.renameTo(to)) return
+        if (to.exists() || !DurableFiles.makeDirectory(to.parentFile!!) || !DurableFiles.rename(from, to)) return
         DurableFiles.syncDirectory(to.parentFile!!)
         from.parentFile?.let { if (it.list().isNullOrEmpty()) it.delete() else DurableFiles.syncDirectory(it) }
         watches.remove(pageId)

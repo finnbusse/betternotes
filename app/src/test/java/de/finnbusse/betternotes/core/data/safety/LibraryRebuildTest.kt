@@ -276,6 +276,36 @@ class LibraryRebuildTest {
         assertEquals(listOf(0, 1, 2), library.app.pages.getPages(doc.id).map { it.pdfPageIndex })
     }
 
+    /** Only the database that was lost could tell it from a copy that was cut short: it stays. */
+    @Test
+    fun aDuplicateThatWasJustMadeSurvivesTheLossOfTheDatabase() = runBlocking {
+        library.start()
+        val ids = library.fill()
+        library.leave()
+        val copy = library.app.library.duplicateDocument(ids.notes, "Analysis II, Kopie")!!
+        val files = library.pageFiles().filterKeys { it.startsWith(copy) }
+        assertTrue(files.isNotEmpty())
+        library.restart { library.deleteDatabase() }
+        assertNotNull(library.app.library.getDocument(copy))
+        assertEquals(files, library.pageFiles().filterKeys { it.startsWith(copy) })
+        assertEquals("every page with something on it", files.keys.count { it.endsWith(".bnp") }, library.pageIds(copy).size)
+    }
+
+    @Test
+    fun aNotebookWhoseOnlyPageWasMovedAwayStillHasAPage() = runBlocking {
+        library.start()
+        val from = library.app.library.createDocument(DocumentType.NOTEBOOK, "Mathe").id
+        val to = library.app.library.createDocument(DocumentType.NOTEBOOK, "Physik").id
+        val page = library.pageIds(from).single()
+        library.ink(from, page)
+        library.leave()
+        library.app.pages.transferPages(from, listOf(page), to, move = true)
+        val moved = library.pageIds(to).last()
+        library.restart { library.deleteDatabase() }
+        assertEquals("a blank one", 1, library.pageIds(from).size)
+        assertTrue(moved in library.pageIds(to))
+    }
+
     @Test
     fun aDuplicateThatWasCutShortDoesNotComeBack() = runBlocking {
         library.start()

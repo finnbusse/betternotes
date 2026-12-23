@@ -138,9 +138,10 @@ internal class LibraryRebuild(
                 (db.safetyDao().getDocuments() + rebuilt.map { it.document }).filter { it.trashedAt == null }.mapTo(HashSet()) { it.id }
             }
             for (id in unknown) {
-                if (unfinishedCopy(id, known)) {
+                if (!lostDatabase && unfinishedCopy(id, known)) {
                     // Everything in it is in a document of the library, too: a copy that was being made
                     // when the app was stopped. Noted like a deletion, so that it is cleared away.
+                    // Only the library's own database can tell: a lost one may have known the copy.
                     files.notes.deleting(documents = listOf(id))
                 } else {
                     bare(id)?.let { rebuilt += it }
