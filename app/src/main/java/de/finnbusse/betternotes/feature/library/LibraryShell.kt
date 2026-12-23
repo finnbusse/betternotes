@@ -95,17 +95,19 @@ import kotlinx.coroutines.launch
  * search at their top right, Papierkorb and Einstellungen.
  *
  * @param onOpenDocument open a notebook / whiteboard / PDF in the editor, optionally at a page
+ * @param onOpenHit the same for a search hit, with the words that were searched for
  * @param importPdfUri a file handed to the app by another app (VIEW/SEND intent) to import, or null
  */
 @Composable
 fun LibraryShell(
     onOpenDocument: (docId: String, pageId: String?) -> Unit,
+    onOpenHit: (docId: String, pageId: String?, query: String?) -> Unit = { docId, pageId, _ -> onOpenDocument(docId, pageId) },
     importPdfUri: Uri? = null,
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val nav = rememberSaveable(saver = LibraryNavigator.Saver) { LibraryNavigator() }
-    LibraryShell(nav, onOpenDocument, importPdfUri, onImportHandled, modifier)
+    LibraryShell(nav, onOpenDocument, onOpenHit, importPdfUri, onImportHandled, modifier)
 }
 
 /** The shell around a given [nav] state (tests start it in any section). */
@@ -113,6 +115,7 @@ fun LibraryShell(
 internal fun LibraryShell(
     nav: LibraryNavigator,
     onOpenDocument: (docId: String, pageId: String?) -> Unit,
+    onOpenHit: (docId: String, pageId: String?, query: String?) -> Unit = { docId, pageId, _ -> onOpenDocument(docId, pageId) },
     importPdfUri: Uri? = null,
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -255,7 +258,7 @@ internal fun LibraryShell(
                             when (section) {
                                 LibrarySection.HOME -> HomeScreen(data, actions)
                                 LibrarySection.NOTES -> NotesScreen(data, actions)
-                                LibrarySection.SEARCH -> SearchScreen(onOpenDocument, onBack = { nav.back(data.foldersById) })
+                                LibrarySection.SEARCH -> SearchScreen(onOpenHit, onBack = { nav.back(data.foldersById) })
                                 LibrarySection.TRASH -> TrashScreen(data, actions)
                                 LibrarySection.SETTINGS -> SettingsScreen(restoreFrom, onRestoreHandled = { restoreFrom = null })
                             }

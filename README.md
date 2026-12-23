@@ -11,7 +11,8 @@ Rust ink engine.
   and page management (add, duplicate, reorder, delete, bookmarks, move or copy pages to another
   notebook) in a page panel beside the page; pull past the last page for a new one.
 - **Whiteboards** on an infinite canvas.
-- **Library** with nested folders (drag notebooks into them), tags, favourites, trash, multi-tab
+- **Library** with nested folders that lie among the notebooks (drag things into them), tags,
+  pinned notebooks, trash, multi-tab
   editing, two notebooks side by side inside the editor on tablets, and "open in new window" for
   the system's split screen.
 - **Ink**: fountain pen, ballpoint and felt tip with pressure and tilt, highlighter that stays
@@ -27,9 +28,12 @@ Rust ink engine.
 - **Backup and restore** of the whole library as one file, automatically into a folder or to a
   WebDAV server (IServ, Nextcloud), incrementally and safe against interruption.
 - **Import from GoodNotes** (its PDF export, as a zip or a folder, with the folder structure).
-- **Data safety**: pages are written atomically with their previous version kept, damaged files
-  are detected, kept and restored from the previous version, failing saves are retried and
-  reported (`docs/DATA-SAFETY.md`).
+- **Data safety**: every finished stroke is written to a log on the disk at once, pages are written
+  atomically with their previous version kept, damaged files are detected, kept and restored,
+  failing saves are retried and reported. Deleted pages and recordings go to a trash for 30 days,
+  a page can go back to its earlier states, a damaged database is rebuilt from the pages, and a
+  copy of the library in the tablet's documents folder survives uninstalling the app
+  (`docs/DATA-SAFETY.md`).
 - English and German.
 
 ## Project layout

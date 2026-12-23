@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.library.trash
 
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,7 +89,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                     stringResource(R.string.library_trash_retention, LibraryLogic.TRASH_RETENTION_DAYS),
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    modifier = Modifier.widthIn(max = RowWidth).fillMaxWidth().padding(bottom = 16.dp),
                 )
             }
             itemsIndexed(data.trash, key = { _, doc -> doc.id }) { index, doc ->
@@ -112,7 +113,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                     doc = doc,
                     tags = emptyList(),
                     onClick = {},
-                    modifier = Modifier.animateItem().padding(bottom = 2.dp).clip(shape),
+                    modifier = Modifier.widthIn(max = RowWidth).animateItem().padding(bottom = 2.dp).clip(shape),
                     meta = meta,
                     clickOpensMenu = true,
                     menu = { expanded, dismiss ->
@@ -142,12 +143,6 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                             stringResource(R.string.library_trash_restore),
                             { actions.vm.restore(listOf(doc.id)) },
                         )
-                        BnIconButton(
-                            R.drawable.ms_delete_forever,
-                            stringResource(R.string.library_delete_forever),
-                            { actions.show(Overlay.DeleteForever(setOf(doc.id))) },
-                            tint = scheme.onSurfaceVariant,
-                        )
                     },
                 )
             }
@@ -162,9 +157,12 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                     daysLeft = { LibraryLogic.trashDaysLeft(now - actions.vm.trashAge(it.deletedAt, now), now) },
                     onRestore = actions.vm::restoreItems,
                     onDelete = { actions.show(Overlay.DeleteItems(it)) },
-                    modifier = Modifier.animateItem().fillMaxWidth().padding(bottom = 12.dp),
+                    modifier = Modifier.widthIn(max = RowWidth).animateItem().fillMaxWidth().padding(bottom = 12.dp),
                 )
             }
         }
     }
 }
+
+/** As wide as the settings: a name and what can be done with it stay together on a tablet. */
+private val RowWidth = 720.dp

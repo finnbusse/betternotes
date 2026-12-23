@@ -164,7 +164,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     fun onToolsChanged() {
         val s = c.settings
-        classifier.fingerDraws = s.fingerDrawing || !s.stylusSeen
+        classifier.fingerDraws = s.fingersDraw
         classifier.stylusPans = c.tools.active == Tool.PAN
         classifier.longPressWhileDrawing = c.tools.active != Tool.ERASER && c.tools.active != Tool.LASER
         classifier.palmRejection = s.palmRejection
@@ -1233,11 +1233,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private fun drawFlashes(canvas: Canvas) {
         if (c.flashes.isEmpty()) return
-        val now = System.currentTimeMillis()
-        c.flashes.removeAll { now - it.startMs > FLASH_MS }
+        val now = android.os.SystemClock.uptimeMillis()
         for (f in c.flashes) {
             val ps = c.slot(f.pageId) ?: continue
-            val t = (now - f.startMs) / FLASH_MS.toFloat()
+            val t = ((now - f.startMs) / FLASH_MS.toFloat()).coerceIn(0f, 1f)
             // two soft pulses, then fade out
             val pulse = 0.65f + 0.35f * kotlin.math.cos(t * 4f * Math.PI.toFloat())
             val a = (1f - t * t) * pulse

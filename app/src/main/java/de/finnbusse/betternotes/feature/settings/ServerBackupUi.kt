@@ -2,16 +2,20 @@ package de.finnbusse.betternotes.feature.settings
 
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -25,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -192,9 +198,10 @@ private enum class ServerPage { OVERVIEW, ACCOUNT, RESTORE }
 
 /** The server backup: switches and status, the account form, and restore – pages of one sheet. */
 @Composable
-internal fun ServerBackupSheet(onDismiss: () -> Unit) {
-    val app = LocalAppContainer.current
-    val vm: ServerBackupViewModel = viewModel(factory = ServerBackupViewModel.factory(app))
+internal fun ServerBackupSheet(
+    onDismiss: () -> Unit,
+    vm: ServerBackupViewModel = viewModel(factory = ServerBackupViewModel.factory(LocalAppContainer.current)),
+) {
     val status by vm.status.collectAsStateWithLifecycle()
     val test by vm.test.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
@@ -202,17 +209,21 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
     var page by remember { mutableStateOf(if (needsAccount) ServerPage.ACCOUNT else ServerPage.OVERVIEW) }
     var form by remember(status.config) { mutableStateOf(AccountForm.of(status.config)) }
     val restoring = restore is ServerRestoreState.Restoring || restore is ServerRestoreState.CopyRunning
-    val back = {
-        vm.resetTest()
-        if (page == ServerPage.OVERVIEW || needsAccount) onDismiss() else page = ServerPage.OVERVIEW
-    }
+    // What the last attempt said is of no use on the next page or the next time.
+    DisposableEffect(page) { onDispose { vm.resetTest() } }
 
     val title = when (page) {
         ServerPage.OVERVIEW -> R.string.settings_server_backup
         ServerPage.ACCOUNT -> if (needsAccount) R.string.settings_server_backup else R.string.settings_server_account
         ServerPage.RESTORE -> R.string.settings_server_restore
     }
-    LibrarySheet(stringResource(title), onDismiss = { if (page == ServerPage.OVERVIEW || needsAccount) onDismiss() else back() }, dismissible = !restoring) {
+    var removing by remember { mutableStateOf(false) }
+    val saveAccount = { vm.testAccount(form, save = true) { page = ServerPage.OVERVIEW } }
+    val canSave = form.complete && test != ConnectionTestState.Testing &&
+        (form.password.isNotEmpty() || (status.config.passwordData != null && !status.passwordUnreadable))
+    // Pulled down the sheet is closed, whatever page it shows; back goes one page back.
+    LibrarySheet(stringResource(title), onDismiss = onDismiss, dismissible = !restoring) {
+        BackHandler(enabled = page != ServerPage.OVERVIEW && !needsAccount && !restoring) { page = ServerPage.OVERVIEW }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (page) {
                 ServerPage.OVERVIEW -> ServerOverview(
@@ -235,6 +246,8 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
                     explain = needsAccount,
                     passwordStored = status.config.passwordData != null && !status.passwordUnreadable,
                     test = test,
+                    onSave = { if (canSave) saveAccount() },
+                    onRemove = if (needsAccount) null else ({ removing = true }),
                 )
                 ServerPage.RESTORE -> ServerRestoreContent(
                     state = restore,
@@ -255,33 +268,28 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
                     enabled = status.config.enabled && !status.running && !status.passwordUnreadable,
                     shapes = ButtonDefaults.shapes(),
                 ) { Text(stringResource(R.string.settings_server_now)) }
-                ServerPage.ACCOUNT -> {
-                    if (!needsAccount) {
-                        TextButton(onClick = {
-                            vm.signOut()
-                            onDismiss()
-                        }, shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.settings_server_remove), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.weight(1f))
-                    }
-                    TextButton(
-                        onClick = { vm.testAccount(form, save = false) },
-                        enabled = form.complete && test != ConnectionTestState.Testing,
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.settings_server_test)) }
-                    Button(
-                        onClick = { vm.testAccount(form, save = true) { page = ServerPage.OVERVIEW } },
-                        enabled = form.complete && test != ConnectionTestState.Testing &&
-                            (form.password.isNotEmpty() || (status.config.passwordData != null && !status.passwordUnreadable)),
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.action_save)) }
+                ServerPage.ACCOUNT -> Button(onClick = saveAccount, enabled = canSave, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.action_save))
                 }
                 ServerPage.RESTORE -> if (!restoring) {
-                    Button(onClick = back, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_done)) }
+                    Button(onClick = { page = ServerPage.OVERVIEW }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_done)) }
                 }
             }
         }
+    }
+
+    if (removing) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_server_remove_title),
+            message = stringResource(R.string.settings_server_remove_text),
+            confirmLabel = stringResource(R.string.settings_server_remove),
+            onDismiss = { removing = false },
+            onConfirm = {
+                removing = false
+                vm.signOut()
+                onDismiss()
+            },
+        )
     }
 
     when (val current = restore) {
@@ -385,6 +393,10 @@ internal fun ServerAccountForm(
     explain: Boolean,
     passwordStored: Boolean,
     test: ConnectionTestState,
+    /** "Done" on the keyboard in the last field. */
+    onSave: () -> Unit = {},
+    /** Forgets the server; null while there is none. */
+    onRemove: (() -> Unit)? = null,
 ) {
     if (explain) Explainer(R.string.settings_server_backup_text)
     ChoiceRow(
@@ -411,10 +423,11 @@ internal fun ServerAccountForm(
         if (passwordStored) stringResource(R.string.settings_server_password_keep) else null,
         KeyboardType.Password,
         secret = true,
+        onDone = if (form.iserv) onSave else null,
     )
     if (!form.iserv) {
         FieldLabel(stringResource(R.string.settings_server_folder))
-        CredentialField(form.folder, { onFormChange(form.copy(folder = it)) }, null, KeyboardType.Uri)
+        CredentialField(form.folder, { onFormChange(form.copy(folder = it)) }, null, KeyboardType.Uri, onDone = onSave)
     }
     Spacer(Modifier.height(12.dp))
     val line = when (test) {
@@ -428,11 +441,25 @@ internal fun ServerAccountForm(
         style = MaterialTheme.typography.bodySmall,
         color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (onRemove != null) {
+        Spacer(Modifier.height(8.dp))
+        // The icon, not its padding, stands on the edge of the text above.
+        TextButton(
+            onClick = onRemove,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.offset(x = (-12).dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) {
+            BnIcon(R.drawable.ms_delete, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.settings_server_remove))
+        }
+    }
 }
 
 /** A single-line field for addresses and credentials: no autocorrect, no capitals, the password hidden. */
 @Composable
-private fun CredentialField(value: String, onValueChange: (String) -> Unit, placeholder: String?, type: KeyboardType, secret: Boolean = false) {
+private fun CredentialField(value: String, onValueChange: (String) -> Unit, placeholder: String?, type: KeyboardType, secret: Boolean = false, onDone: (() -> Unit)? = null) {
     TextField(
         value = value,
         onValueChange = { onValueChange(it.replace("\n", "")) },
@@ -442,7 +469,8 @@ private fun CredentialField(value: String, onValueChange: (String) -> Unit, plac
         placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         shape = RoundedCornerShape(16.dp),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = ImeAction.Next),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next),
+        keyboardActions = if (onDone != null) KeyboardActions { onDone() } else KeyboardActions.Default,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = BnTheme.card,
             unfocusedContainerColor = BnTheme.card,

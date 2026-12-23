@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.settings
 
+import androidx.compose.foundation.layout.widthIn
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import android.content.Context
 import android.content.Intent
@@ -72,6 +73,7 @@ internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> 
                 ),
                 selected = settings.defaultScrollMode,
                 onSelect = { mode -> update { it.copy(defaultScrollMode = mode) } },
+                modifier = Modifier.widthIn(max = 420.dp),
             )
         }
         Spacer(Modifier.height(20.dp))

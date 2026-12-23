@@ -139,17 +139,17 @@ class EverydayScreenshotTest {
 
     @Test
     fun exportWithPrint() = sheetShot("sheet_export_print", fraction = 0.6f) {
-        ExportContent(ExportStage.Options, ExportFormat.PDF, {}, ExportRange.ALL, {}, true, {}, 24, 0, {}, {}, {}, {}, {}, onPrint = {})
+        ExportContent(ExportStage.Options, ExportFormat.PDF, {}, ExportRange.ALL, {}, true, {}, 24, 0, {}, {}, {}, {}, {})
     }
 
     @Test
     fun exportWithPrintDark() = sheetShot("sheet_export_print_dark", dark = true, fraction = 0.6f) {
-        ExportContent(ExportStage.Options, ExportFormat.PNG, {}, ExportRange.CURRENT, {}, true, {}, 24, 0, {}, {}, {}, {}, {}, onPrint = {})
+        ExportContent(ExportStage.Options, ExportFormat.PNG, {}, ExportRange.CURRENT, {}, true, {}, 24, 0, {}, {}, {}, {}, {})
     }
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
     fun exportWithPrintPhone() = sheetShot("sheet_de_export_print_phone", fraction = 0.7f) {
-        ExportContent(ExportStage.Options, ExportFormat.PDF, {}, ExportRange.SELECTION, {}, false, {}, 24, 3, {}, {}, {}, {}, {}, onPrint = {})
+        ExportContent(ExportStage.Options, ExportFormat.PDF, {}, ExportRange.SELECTION, {}, false, {}, 24, 3, {}, {}, {}, {}, {})
     }
 }

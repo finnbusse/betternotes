@@ -205,7 +205,7 @@ class DefaultPdfImporter internal constructor(
             }
         }
         onProgress(0.35f)
-        indexText(docId, target, created) { onProgress(0.35f + 0.65f * it) }
+        indexText(docId, target, created, changes = true) { onProgress(0.35f + 0.65f * it) }
         onProgress(1f)
         return created
     }
@@ -213,21 +213,23 @@ class DefaultPdfImporter internal constructor(
     /**
      * Finishes the import of [docId], a document made by [importStagedFile] whose end the caller
      * did not see. Returns false when it is not complete (no pages, or their PDF is missing).
+     * [changes]: whether the document counts as changed by that; one that only came back keeps its date.
      */
-    suspend fun completeImport(docId: String): Boolean {
+    suspend fun completeImport(docId: String, changes: Boolean = true): Boolean {
         val pages = app.pages.getPages(docId)
         val file = app.files.assetFile(docId, pages.firstOrNull()?.pdfAsset ?: return false)
         if (withContext(io) { file.length() } == 0L) return false
-        if (pages.all { it.pdfAsset == file.name }) indexText(docId, file, pages.sortedBy { it.pdfPageIndex }) {}
+        if (pages.all { it.pdfAsset == file.name }) indexText(docId, file, pages.sortedBy { it.pdfPageIndex }, changes) {}
         return true
     }
 
     /**
      * Adds the PDF text of [pages] (in PDF page order) to the search index; best effort. The
      * document counts as changed when that is done, not only when its pages came: a backup that
-     * was made in between has none of the text or a part of it, and nobody reads it again.
+     * was made in between has none of the text or a part of it, and nobody reads it again. Not so
+     * without [changes].
      */
-    private suspend fun indexText(docId: String, file: File, pages: List<PageEntity>, onProgress: (Float) -> Unit) {
+    private suspend fun indexText(docId: String, file: File, pages: List<PageEntity>, changes: Boolean, onProgress: (Float) -> Unit) {
         var from = 0
         var found = false
         while (from < pages.size) {
@@ -249,7 +251,7 @@ class DefaultPdfImporter internal constructor(
                     app.search.setPageText(docId, pages[i].id, SearchKind.PDF, text)
                     found = true
                 }
-                if (found && to == pages.size) app.db.documentDao().touch(docId, System.currentTimeMillis())
+                if (changes && found && to == pages.size) app.db.documentDao().touch(docId, System.currentTimeMillis())
             }
             from = to
             onProgress(from.toFloat() / pages.size)

@@ -5,6 +5,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -59,17 +61,17 @@ internal sealed interface ChromeSheet {
  * anchors of popovers currently are. Pure state, no document logic.
  */
 @Stable
-internal class EditorChromeState {
+internal class EditorChromeState(private val layout: EditorLayoutState = EditorLayoutState()) {
     var popover by mutableStateOf<ChromePopover?>(null)
     var sheet by mutableStateOf<ChromeSheet?>(null)
     var findOpen by mutableStateOf(false)
     var focusMode by mutableStateOf(false)
-    var toolbarCollapsed by mutableStateOf(false)
+    var toolbarCollapsed by layout::toolbarCollapsed
     var renaming by mutableStateOf(false)
     var stylusHint by mutableStateOf(false)
 
     /** The page overview as a side panel (wide windows; narrow ones use [ChromeSheet.Pages]). */
-    var pagePanelOpen by mutableStateOf(false)
+    var pagePanelOpen by layout::pagePanelOpen
 
     /** Read mode: the tool that was active before it began (restored when it ends); null = not reading. */
     var toolBeforeReading by mutableStateOf<Tool?>(null)
@@ -157,6 +159,29 @@ internal class EditorChromeState {
 }
 
 /**
+ * How the editor is set up around the page. Every tab is an editor of its own; whoever keeps this
+ * for all of them finds the page panel and a folded toolbar as they were left.
+ */
+@Stable
+class EditorLayoutState(pagePanelOpen: Boolean = false, toolbarCollapsed: Boolean = false) {
+    var pagePanelOpen by mutableStateOf(pagePanelOpen)
+    var toolbarCollapsed by mutableStateOf(toolbarCollapsed)
+
+    /** The editor was left: next time it starts as usual. */
+    fun reset() {
+        pagePanelOpen = false
+        toolbarCollapsed = false
+    }
+
+    companion object {
+        val Saver: Saver<EditorLayoutState, Any> = listSaver(
+            save = { listOf(it.pagePanelOpen, it.toolbarCollapsed) },
+            restore = { EditorLayoutState(it[0] as Boolean, it[1] as Boolean) },
+        )
+    }
+}
+
+/**
  * Tools with settings in a popover (text formatting appears while editing instead). What the
  * lasso and the laser pointer have to offer is already there while [fullStrip].
  */
@@ -167,4 +192,4 @@ internal fun Tool.hasOptions(fullStrip: Boolean): Boolean = when (this) {
 }
 
 @Composable
-internal fun rememberEditorChromeState(): EditorChromeState = remember { EditorChromeState() }
+internal fun rememberEditorChromeState(layout: EditorLayoutState = remember { EditorLayoutState() }): EditorChromeState = remember(layout) { EditorChromeState(layout) }

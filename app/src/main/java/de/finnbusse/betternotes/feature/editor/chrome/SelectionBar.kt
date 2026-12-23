@@ -175,7 +175,7 @@ internal fun SelectionBar(
                         BnIconButton(R.drawable.ms_library_add, stringResource(R.string.action_duplicate), actions.onDuplicate)
                         BnIconButton(R.drawable.ms_delete, stringResource(R.string.action_delete), actions.onDelete)
                         QuietToggleButton(
-                            R.drawable.ms_more_horiz,
+                            R.drawable.ms_more_vert,
                             stringResource(R.string.action_more),
                             selected = moreOpen,
                             onClick = { actions.onMore(moreBounds) },
@@ -276,14 +276,16 @@ internal class SelectionMoreActions(
 internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreActions) {
     val hasInk = info.kinds and NativeEngine.KIND_STROKE != 0
     PopoverMenu(width = 264.dp) {
+        if (hasInk) {
+            BnListGroup {
+                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_text_fields, onClick = actions.onConvertToText)
+            }
+        }
         BnListGroup {
             MenuRow(stringResource(R.string.editor_selection_front), icon = R.drawable.ms_flip_to_front, onClick = actions.onToFront)
             MenuRow(stringResource(R.string.editor_selection_back), icon = R.drawable.ms_flip_to_back, onClick = actions.onToBack)
         }
         BnListGroup {
-            if (hasInk) {
-                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_text_fields, onClick = actions.onConvertToText)
-            }
             MenuRow(stringResource(R.string.editor_selection_sticker), icon = R.drawable.ms_add_reaction, onClick = actions.onSaveSticker)
             MenuRow(stringResource(R.string.editor_selection_share), icon = R.drawable.ms_ios_share, onClick = actions.onShareImage)
         }

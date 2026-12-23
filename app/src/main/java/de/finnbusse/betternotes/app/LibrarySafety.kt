@@ -327,7 +327,7 @@ class LibrarySafety(
         if (documents.isEmpty()) return
         app.scope.launch {
             val importer = DefaultPdfImporter(app)
-            for (id in documents) runCatching { importer.completeImport(id) }
+            for (id in documents) runCatching { importer.completeImport(id, changes = false) }
         }
     }
 

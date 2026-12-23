@@ -47,7 +47,6 @@ import de.finnbusse.betternotes.core.data.EarlierState
 import de.finnbusse.betternotes.core.data.StateRestored
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.ui.PageFileThumbnail
-import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -148,7 +147,7 @@ internal fun EarlierStatesContent(
     ) { state ->
         if (state == null) {
             Column {
-                StatesHeader(stringResource(R.string.undo_states), onBack)
+                SheetHeader(stringResource(R.string.undo_states), onBack = onBack)
                 val shown = states
                 when {
                     shown == null -> DelayedLoading(Modifier.fillMaxWidth().heightIn(min = 240.dp))
@@ -188,7 +187,7 @@ internal fun EarlierStatesContent(
             val time = stateTime(state.savedAt)
             val message = stringResource(R.string.undo_state_restored, time)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                StatesHeader(time, onBack = { opened = null })
+                SheetHeader(time, onBack = { opened = null })
                 // The paper takes the room the header and the button leave.
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), Alignment.Center) {
                     StatePicture(page, state, widthPx = 1080, corner = 16.dp)
@@ -206,14 +205,6 @@ internal fun EarlierStatesContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StatesHeader(title: String, onBack: (() -> Unit)?) {
-    Row(Modifier.padding(start = if (onBack != null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
-        SheetHeader(title, Modifier.weight(1f))
     }
 }
 

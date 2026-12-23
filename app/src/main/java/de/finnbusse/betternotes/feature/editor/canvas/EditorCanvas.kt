@@ -67,6 +67,7 @@ fun EditorCanvas(
     val colors = CanvasColors(
         backdrop = BnTheme.backdrop.toArgb(),
         pageShadow = scheme.scrim.copy(alpha = if (dark) 0.5f else 0.16f).toArgb(),
+        pageEdge = if (dark) scheme.outlineVariant.toArgb() else 0,
         ink = scheme.primary.toArgb(),
         handleFill = (if (dark) scheme.onSurface else scheme.surfaceContainerLowest).toArgb(),
         flash = scheme.tertiary.copy(alpha = 0.32f).toArgb(),

@@ -420,8 +420,6 @@ private fun TagManagerSheet(data: LibraryData, actions: LibraryActions, onDismis
         map
     }
     LibrarySheet(stringResource(R.string.library_tags_manage), onDismiss) {
-        NewTagField(data) { name, color -> vm.createTag(name, color) }
-        Spacer(Modifier.height(16.dp))
         if (data.tags.isEmpty()) {
             Text(
                 stringResource(R.string.library_tags_empty),
@@ -463,6 +461,8 @@ private fun TagManagerSheet(data: LibraryData, actions: LibraryActions, onDismis
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        NewTagField(data) { name, color -> vm.createTag(name, color) }
     }
     editing?.let { tag ->
         var color by remember(tag.id) { mutableIntStateOf(tag.colorIndex) }

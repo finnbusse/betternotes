@@ -37,7 +37,8 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
 
 - **`primary` (the ink colour) is reserved** for: the single main action of a screen (filled
   `Button`, FAB), the active tool / selected chip / selected toggle, switches and sliders.
-  Nothing else.
+  Nothing else. A choice between equal options (theme, pen feel, template) is neutral like every
+  other selection (`ChromeDefaults.wellSelectedColor`).
 - **Never** use `primaryContainer`, `secondaryContainer` or `tertiaryContainer` as the background
   of rows, cards, sheets or large areas. Selection is neutral (`cardSelected` + filled icon +
   emphasized label). No tinted icon circles, no pastel fills.
@@ -70,6 +71,12 @@ Material Symbols Rounded, **weight 300**, through `BnIcon` / `BnIconButton`
 variant only for the selected/active state. 22dp in 44dp targets, 18dp inside buttons and chips.
 `onSurfaceVariant` for idle, `onSurface` for active/important.
 
+One icon means one thing everywhere: `ms_library_add` duplicate, `ms_content_copy` copy to the
+clipboard, `ms_more_vert` further actions, `ms_ios_share` share.
+
+**The app icon** is b and n written in one stroke: ink on paper, the paper for the background
+layer, the stroke alone as the monochrome layer.
+
 ## The kit (use it; do not re-invent)
 
 `core/ui/components`: `BnPane`, `BnFloatingSurface`, `BnIconButton` (tooltip + content
@@ -90,6 +97,17 @@ Rules:
 - Prefer bottom sheets and anchored popovers over dialogs; dialogs only for confirmation and
   short text input. Sheets, menus and popovers: radius 28dp, `BnTheme.floating`/`pane` fill.
 - Lists never have dividers; group with `BnListGroup`.
+- Menus are `LibraryPopover` / `PopoverMenu` with `BnListGroup`s. What is needed in a lesson stands
+  on the first level; rare things sit behind one row. Deleting comes last and in `error`; what
+  cannot be taken back asks first. What can never work on this device is left out, not greyed out.
+- Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp.
+  A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`. Title and
+  actions fit at 360dp in German, else the actions are icon buttons.
+- The button that ends or confirms something never lies in a row that scrolls.
+- `widthIn(max = …)` has no effect after `fillMax…`: `wrapContentWidth`, then `widthIn`, then
+  `fillMaxWidth`.
+- The same task has the same component everywhere, and nothing looks like a button or a switch that
+  is none.
 - Cards: `BnTheme.card`, radius 20dp, 10–12dp inner padding, no border, no shadow. Thumbnails
   inside: radius 12dp, the page's own paper colour, 1dp soft shadow.
 - Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow).
@@ -107,6 +125,7 @@ Rules:
   where feasible).
 - Draggable chrome follows the finger 1:1 and settles with a spring; snap targets tick
   (`LocalHapticFeedback`).
+- A gesture without a visible button (long press, pull, drag) answers with exactly one tick.
 - While a stroke is in progress nothing moves or fades in the writer's line of sight.
 
 ## Layout
@@ -119,6 +138,19 @@ Rules:
 - Grids are adaptive (`GridCells.Adaptive`), never fixed counts. Text-only content ≤ 720dp wide.
 - Whitespace is a feature: when in doubt, remove an element rather than shrink the gaps.
 
+## Library
+
+- The header has the title at the start and round `HeaderButton`s: navigation (medium and compact),
+  search, options (⋮). Sorting, filters and the view live in the options menu, not in the header.
+- Folders lie among the notebooks: the same cell, the same place for name and line below, a folder
+  made of paper instead of a cover, with the first notebooks looking out. Folders come first.
+- A long press lifts a notebook or a folder; it can be dropped on a folder, on a step of the path or
+  on "Notizen" to go one level up. The target grows, whatever cannot take it stays still.
+- Pinned notebooks come first where they are anyway ("Weiterarbeiten", their folder) and carry the
+  pin. There is no section of their own.
+- One "Importieren" for every file: the app finds out by the content what it is.
+- No counters and no greetings that ask for attention.
+
 ## Editor specifics
 
 - The page floats on the backdrop with a soft shadow; nothing overlaps it permanently except
@@ -130,6 +162,14 @@ Rules:
   page indicator / zoom. Separate small `BnFloatingSurface`s – never a full-width app bar.
 - Selection shows a contextual pill right above/below the selection bounds.
 - When the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
+- **Tools never move under the pen.** Where the toolbar lies and how big it is depends on the window
+  only, never on the tool in use.
+- A popover shows only what the strip beside it does not. A tap that closes a popover, a selection or
+  a text box does nothing else; the pen writes at once.
+- Everything that lies over the page keeps its distance by one shared value (`topReserved`).
+- The page panel opens as a strip and grows to a grid on demand.
+- Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
+  shows nothing.
 
 ## Review checklist (run it on your screenshots before calling a screen done)
 

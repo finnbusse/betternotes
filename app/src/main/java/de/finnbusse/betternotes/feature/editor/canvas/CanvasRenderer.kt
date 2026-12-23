@@ -79,7 +79,13 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         if (!ps.infinite) {
             val sr = vp.screenX(left + e.width)
             val sb = vp.screenY(top + e.height)
-            drawShadow(canvas, sl, st, sr, sb)
+            // Black paper on the dark backdrop: a line shows where it ends, a shadow would not.
+            if (c.colors.pageEdge != 0 && e.pdfAsset == null && e.paperColor == PaperColors.INK) {
+                shadow.color = c.colors.pageEdge
+                canvas.drawRect(sl - c.density, st - c.density, sr + c.density, sb + c.density, shadow)
+            } else {
+                drawShadow(canvas, sl, st, sr, sb)
+            }
             canvas.clipRect(sl, st, sr, sb)
         }
         // 1. paper or PDF background

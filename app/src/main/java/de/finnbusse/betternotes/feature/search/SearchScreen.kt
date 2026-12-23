@@ -96,7 +96,7 @@ import de.finnbusse.betternotes.feature.library.components.typeLabel
  * (text, handwriting, PDF), shows the passage with the match emphasised and opens its page.
  */
 @Composable
-fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val app = LocalAppContainer.current
     val vm: SearchViewModel = viewModel(factory = SearchViewModel.factory(app))
     val chrome = LocalShellChrome.current
@@ -118,7 +118,8 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, onBac
     LaunchedEffect(vm, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.keepComplete() } }
     val open: (String, String?) -> Unit = { docId, pageId ->
         vm.commit()
-        onOpenDocument(docId, pageId)
+        // A page is opened for the words on it, a document for its name.
+        onOpenDocument(docId, pageId, if (pageId != null) query else null)
     }
 
     // Leaving is the end of this search; the next one starts with an empty field. Opening a result

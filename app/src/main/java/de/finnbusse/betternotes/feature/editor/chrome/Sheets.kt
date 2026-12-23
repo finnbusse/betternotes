@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.background
@@ -76,14 +77,18 @@ internal fun EditorSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
     )
 }
 
-/** Serif headline of a sheet (the one serif line of the view) with optional actions at the end. */
+/**
+ * Serif headline of a sheet (the one serif line of the view) with optional actions at the end and
+ * the way [onBack] to the level above it. What follows starts under the title, at 24dp.
+ */
 @Composable
-internal fun SheetHeader(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+internal fun SheetHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 16.dp),
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 8.dp else 24.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (onBack != null) BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack, Modifier.padding(end = 4.dp))
         Text(
             title,
             style = BnTheme.type.headlineSerif,

@@ -19,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import de.finnbusse.betternotes.feature.editor.EditorScreen
 import de.finnbusse.betternotes.feature.editor.SplitViewState
+import de.finnbusse.betternotes.feature.editor.chrome.EditorLayoutState
 import de.finnbusse.betternotes.feature.library.LibraryShell
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -27,7 +28,12 @@ import kotlinx.serialization.Serializable
 data object LibraryRoute
 
 @Serializable
-data class EditorRoute(val docId: String, val pageId: String? = null)
+data class EditorRoute(
+    val docId: String,
+    val pageId: String? = null,
+    /** What was searched for: these words are marked on the page once it is shown. */
+    val query: String? = null,
+)
 
 /** Top-level navigation: library shell and editor. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -47,9 +53,12 @@ fun AppNavHost(
     // saved with the instance state; it ends when the library is shown again.
     val split = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() }
 
-    fun openEditor(docId: String, pageId: String?) {
+    // How the editor is set up outlives switching tabs, too: the page panel and a folded toolbar.
+    val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState() }
+
+    fun openEditor(docId: String, pageId: String?, query: String? = null) {
         scope.launch { app.library.openTab(docId) }
-        navController.navigate(EditorRoute(docId, pageId)) {
+        navController.navigate(EditorRoute(docId, pageId, query)) {
             popUpTo<EditorRoute> { inclusive = true }
             launchSingleTop = true
         }
@@ -65,9 +74,13 @@ fun AppNavHost(
         popExitTransition = { fadeOut(effects) + scaleOut(spatial, targetScale = 0.96f) },
     ) {
         composable<LibraryRoute> {
-            LaunchedEffect(Unit) { split.close() }
+            LaunchedEffect(Unit) {
+                split.close()
+                layout.reset()
+            }
             LibraryShell(
-                onOpenDocument = ::openEditor,
+                onOpenDocument = { docId, pageId -> openEditor(docId, pageId) },
+                onOpenHit = ::openEditor,
                 importPdfUri = importPdfUri,
                 onImportHandled = onImportHandled,
             )
@@ -77,10 +90,12 @@ fun AppNavHost(
             EditorScreen(
                 docId = route.docId,
                 initialPageId = route.pageId,
+                markedWords = route.query,
                 onBack = { if (!navController.popBackStack()) navController.navigate(LibraryRoute) },
                 onSwitchDocument = { openEditor(it, null) },
                 onOpenInNewWindow = onOpenInNewWindow,
                 split = split,
+                layout = layout,
             )
         }
     }

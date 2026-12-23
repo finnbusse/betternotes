@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +64,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -80,6 +83,7 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.PaperBefore
+import de.finnbusse.betternotes.core.data.SearchRepository
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ScrollMode
@@ -112,6 +116,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ContextBarVisibility
 import de.finnbusse.betternotes.feature.editor.chrome.CropBar
 import de.finnbusse.betternotes.feature.editor.chrome.DocumentPill
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.EditorLayoutState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorShortcut
 import de.finnbusse.betternotes.feature.editor.chrome.ExportSheet
 import de.finnbusse.betternotes.feature.editor.chrome.FindPanel
@@ -184,6 +189,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The editor for one document: canvas plus floating chrome.
  *
  * @param initialPageId page to show first (search hit), null = last viewed page
+ * @param markedWords what was searched for: marked on that page once it is there
+ * @param layout what stays the same from one tab to the next
  * @param onBack leave the editor (back to the library)
  * @param onSwitchDocument another tab was chosen; the host navigates to that document
  * @param onOpenInNewWindow open [docId] in a second window (multi-window)
@@ -197,7 +204,10 @@ fun EditorScreen(
     onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
     split: SplitViewState = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() },
+    markedWords: String? = null,
+    layout: EditorLayoutState = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState() },
 ) {
+    val app = LocalAppContainer.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Two documents side by side only on wide windows; on narrower ones the split waits.
         val wide = maxWidth >= SplitDefaults.MinWindowWidth
@@ -213,6 +223,16 @@ fun EditorScreen(
         val stylus = remember { StylusPresence() }
         val first = if (aloneId == null) key(docId) { rememberEditorController(docId, hitPageId, stylus) } else null
         LaunchedEffect(first) { if (first != null) hitPageId = null }
+        // The words of the search hit light up once, when the page has come to rest.
+        var wordsToMark by rememberSaveable(initialPageId, markedWords) { mutableStateOf(markedWords) }
+        LaunchedEffect(first) {
+            val words = wordsToMark ?: return@LaunchedEffect
+            if (first == null || initialPageId == null) return@LaunchedEffect
+            first.pages.first { pages -> pages.any { it.id == initialPageId } }
+            delay(HIT_MARK_DELAY_MS)
+            wordsToMark = null
+            first.markWords(app.search, docId, initialPageId, words)
+        }
         val secondId = split.secondDocId.takeIf { wide }
         val other = (secondId ?: aloneId)?.let { key(it) { rememberEditorController(it, stylus = stylus) } }
         val primary = first ?: other!!
@@ -280,6 +300,7 @@ fun EditorScreen(
             onOpenInNewWindow = onOpenInNewWindow,
             split = host,
             splitTabs = split.secondDocId?.let { SplitTabs(docId, it, split::close) },
+            chrome = rememberEditorChromeState(layout),
             canvas = { canvasModifier, padding ->
                 if (second == null) {
                     EditorCanvas(primary, canvasModifier, padding)
@@ -308,6 +329,16 @@ fun EditorScreen(
         )
     }
 }
+
+/** Shows where the words that match [query] stand on [pageId]; nothing when the index does not know their places. */
+internal suspend fun EditorController.markWords(search: SearchRepository, docId: String, pageId: String, query: String) {
+    val hits = runCatching { search.search(query, docId) }.getOrDefault(emptyList())
+    val regions = hits.filter { it.pageId == pageId }.flatMap { matchingRegions(it.regions, query) }.map { RectF(it.l, it.t, it.r, it.b) }
+    if (regions.isNotEmpty()) flashRegions(pageId, regions)
+}
+
+/** The screen has opened by then, so nobody misses where the words are. */
+private const val HIT_MARK_DELAY_MS = 350L
 
 /** One pane of the split view: its document and controller. */
 internal class SplitPane(val docId: String, val controller: EditorController)
@@ -421,6 +452,9 @@ internal fun EditorScaffold(
     val stickerSaved = stringResource(R.string.editor_sticker_saved)
     val actionFailed = stringResource(R.string.editor_action_failed)
     val recordingFailed = stringResource(R.string.editor_recording_failed)
+    val recordingSaved = stringResource(R.string.editor_recording_saved)
+    val recordingShow = stringResource(R.string.editor_recording_show)
+    val exportSaved = stringResource(R.string.editor_export_saved)
 
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
@@ -471,11 +505,39 @@ internal fun EditorScaffold(
         accepts = { event -> event is IntegrityEvent.StorageLow || panes.any { event.isAbout(it.docId) } },
         onStartOver = { event -> paneOf(event.docId)?.controller?.startOverOnDamagedPage(event.pageId) },
     )
+    // How a recording ended: that it is there and where, or that it broke off.
+    val panesNow by rememberUpdatedState(panes)
+    val splitNow by rememberUpdatedState(split)
     LaunchedEffect(Unit) {
-        app.audio.errors.collect { error ->
-            when (error) {
-                AudioError.RECORDING_FAILED -> message(recordingFailed)
+        var broke = false
+        launch {
+            app.audio.errors.collect { error ->
+                when (error) {
+                    AudioError.RECORDING_FAILED -> {
+                        broke = true
+                        message(recordingFailed)
+                    }
+                }
             }
+        }
+        var running: AudioState.Recording? = null
+        app.audio.state.withoutTicks().collect { state ->
+            val ended = running
+            running = state as? AudioState.Recording
+            if (ended == null || running != null) return@collect
+            // The error comes right behind the end it caused.
+            delay(50)
+            if (!broke && panesNow.any { it.docId == ended.docId }) {
+                scope.launch {
+                    if (snackbar.showSnackbar(recordingSaved, recordingShow, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                        splitNow?.let { host ->
+                            host.panes?.indexOfFirst { it.docId == ended.docId }?.takeIf { it >= 0 }?.let { host.onActivate(it == 1) }
+                        }
+                        chrome.sheet = ChromeSheet.Recordings
+                    }
+                }
+            }
+            broke = false
         }
     }
     LaunchedEffect(toolState.active) {
@@ -503,7 +565,6 @@ internal fun EditorScaffold(
                     // opens once the chrome acts on it.
                     val active = withTimeoutOrNull(500) { snapshotFlow { currentController }.first { it === pane.controller } }
                     if (active != null) {
-                        haptics.longPress()
                         val at = event.position + originOf(pane)
                         chrome.popover = if (event.onSelection) ChromePopover.SelectionMore(Rect(at, 1f)) else ChromePopover.Context(at, event.position, false)
                     }
@@ -815,7 +876,9 @@ internal fun EditorScaffold(
             // In the split view the bar of a recording or playback in either pane stays.
             val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
             val audioShown = chromeShown && audioState.barVisibleFor(audioDoc)
-            val topReserved = topRow + if (audioShown) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
+            // Measured: the player is higher than a pill, and wraps on a phone.
+            var audioBarHeight by remember { mutableIntStateOf(0) }
+            val topReserved = topRow + if (audioShown) maxOf(ChromeDefaults.PillHeight, with(density) { audioBarHeight.toDp() }) + ChromeDefaults.Gap else 0.dp
             // What opens below the top row leaves a toolbar at the top or at the end free.
             val belowTop = topReserved + topDock
             val besideDock = margin + if (anchor == ToolbarAnchor.END) 72.dp - ChromeDefaults.Margin + ChromeDefaults.Gap else 0.dp
@@ -870,7 +933,14 @@ internal fun EditorScaffold(
 
             // Second row: audio transport, find panel, running work.
             if (chromeShown) {
-                AudioBar(audioDoc, Modifier.align(Alignment.TopCenter).padding(top = topRow).graphicsLayer { alpha = secondaryAlpha })
+                AudioBar(
+                    audioDoc,
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topRow, start = margin, end = margin)
+                        .onSizeChanged { if (it.height > 0) audioBarHeight = it.height }
+                        .graphicsLayer { alpha = secondaryAlpha },
+                )
             }
             AnimatedVisibility(
                 chrome.findOpen && chromeShown,
@@ -1224,8 +1294,8 @@ internal fun EditorScaffold(
                                     currentPage?.let { page -> scope.launch { app.pages.setBookmarked(page.id, !page.bookmarked, docId) } }
                                 },
                                 onToggleFingerDrawing = {
-                                    haptics.toggle(!settings.fingerDrawing)
-                                    scope.launch { app.settings.update { it.copy(fingerDrawing = !it.fingerDrawing) } }
+                                    haptics.toggle(!settings.fingersDraw)
+                                    scope.launch { app.settings.update { it.withFingersDrawing(!it.fingersDraw) } }
                                 },
                                 onToggleReadMode = {
                                     chrome.popover = null
@@ -1264,8 +1334,7 @@ internal fun EditorScaffold(
                             paperEditable = pages.any { it.pdfAsset == null },
                             scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,
                             bookmarked = currentPage?.bookmarked == true,
-                            fingerDrawing = settings.fingerDrawing,
-                            fingerDrawingLocked = !settings.stylusSeen,
+                            fingerDrawing = settings.fingersDraw,
                             readMode = chrome.readMode,
                             pageText = hasPageText,
                         )
@@ -1427,6 +1496,7 @@ internal fun EditorScaffold(
             pageCount = pages.size,
             selection = sheet.pageIds,
             onDismiss = { chrome.sheet = null },
+            onSaved = { message(exportSaved) },
         )
         ChromeSheet.Recordings -> RecordingsSheet(docId, currentPage?.id, onDismiss = { chrome.sheet = null })
         ChromeSheet.SideBySide -> NotebookPickerDialog(
@@ -1495,7 +1565,6 @@ private fun PanePageIndicator(
     val pages by controller.pages.collectAsState()
     val pageIndex by controller.currentPageIndex.collectAsState()
     val zoom by controller.zoom.collectAsState()
-    val alpha by animateFloatAsState(if (active) 1f else 0.45f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "paneIndicator")
     if (pages.isEmpty()) return
     val infinite = document?.type == DocumentType.WHITEBOARD || pages.getOrNull(pageIndex)?.isInfinite == true
     PageIndicator(
@@ -1504,6 +1573,7 @@ private fun PanePageIndicator(
         zoom = zoom,
         infinite = infinite,
         onClick = { onClick(infinite) },
-        modifier = modifier.graphicsLayer { this.alpha = alpha },
+        modifier = modifier,
+        quiet = !active,
     )
 }

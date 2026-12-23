@@ -14,9 +14,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +43,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -73,6 +72,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,6 +122,7 @@ import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
+import de.finnbusse.betternotes.feature.library.components.SelectionMark
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.TocEntry
@@ -130,6 +131,7 @@ import de.finnbusse.betternotes.feature.pdf.tableOfContents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -228,7 +230,7 @@ internal sealed interface OverviewLayout {
 }
 
 /** One action on the selected pages. */
-internal class SelectionAction(@DrawableRes val icon: Int, val label: String, val onClick: () -> Unit)
+internal class SelectionAction(@DrawableRes val icon: Int, val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
 
 /** Splits [actions] into those shown as buttons in [slots] places and those behind a "more" button. */
 internal fun <T> splitForSlots(actions: List<T>, slots: Int): Pair<List<T>, List<T>> {
@@ -452,7 +454,7 @@ private fun NotebookOverview(
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
     val hasStates = hasEarlierStates(pages.singleOrNull { it.id in selected })
     val selectionActions = buildList {
-        add(SelectionAction(R.drawable.ms_content_copy, stringResource(R.string.action_duplicate)) {
+        add(SelectionAction(R.drawable.ms_library_add, stringResource(R.string.action_duplicate)) {
             change {
                 actions.duplicate(selected.toList())
                 selection = null
@@ -464,7 +466,6 @@ private fun NotebookOverview(
                 stringResource(if (allBookmarked) R.string.editor_menu_bookmark_remove else R.string.editor_menu_bookmark_add),
             ) { change { actions.setBookmarked(selected.toList(), !allBookmarked) } },
         )
-        add(SelectionAction(R.drawable.ms_delete, stringResource(R.string.action_delete)) { confirmDelete = true })
         add(SelectionAction(R.drawable.ms_ios_share, stringResource(R.string.editor_menu_export)) { onExport(pages.filter { it.id in selected }.map { it.id }) })
         add(SelectionAction(R.drawable.ms_description, stringResource(R.string.editor_pages_paper)) { mode = OverviewMode.ChangePaper(selected.toList()) })
         if (canTransfer) {
@@ -476,6 +477,7 @@ private fun NotebookOverview(
                 if (panel != null) statesOf = selected.single() else mode = OverviewMode.EarlierStates(selected.single())
             })
         }
+        add(SelectionAction(R.drawable.ms_delete, stringResource(R.string.action_delete), destructive = true) { confirmDelete = true })
     }
     val actionsEnabled = selected.isNotEmpty() && !transferring
     // Where the "+" of the editor puts new pages, too.
@@ -598,7 +600,7 @@ private fun NotebookOverview(
                             contentPadding = if (panel != null) {
                                 PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
                             } else {
-                                PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp)
+                                PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp)
                             },
                             compact = panel != null,
                             onTap = { page ->
@@ -821,11 +823,12 @@ private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, o
 }
 
 @Composable
-private fun MenuItem(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean = false, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     DropdownMenuItem(
-        text = { Text(label) },
+        text = { Text(label, color = if (destructive) scheme.error else scheme.onSurface) },
         onClick = onClick,
-        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp)) },
+        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp), if (destructive) scheme.error else scheme.onSurfaceVariant) },
     )
 }
 
@@ -845,7 +848,7 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
                 containerColor = BnTheme.floating,
             ) {
                 rest.forEach { action ->
-                    MenuItem(action.icon, action.label) {
+                    MenuItem(action.icon, action.label, destructive = action.destructive) {
                         open = false
                         action.onClick()
                     }
@@ -870,10 +873,7 @@ private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: ()
         if (current > 0 && !shown) listState.scrollToItem((current - 2).coerceAtLeast(0))
     }
     Column {
-        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
-            SheetHeader(stringResource(R.string.editor_contents), Modifier.weight(1f))
-        }
+        SheetHeader(stringResource(R.string.editor_contents), onBack = onBack)
         Spacer(Modifier.height(8.dp))
         LazyColumn(
             state = listState,
@@ -1004,10 +1004,7 @@ internal fun PaperPanel(
 ) {
     var spec by remember { mutableStateOf(initial) }
     Column(modifier) {
-        Row(Modifier.padding(start = if (onBack != null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
-            SheetHeader(title, Modifier.weight(1f))
-        }
+        SheetHeader(title, onBack = onBack)
         // The choices scroll; the button that ends them is always in sight.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             header()
@@ -1047,18 +1044,54 @@ private class GridReorderState(private val grid: LazyGridState, private val onSw
         return true
     }
 
+    /** The middle of the lifted cell in the grid; it stays under the finger while the grid scrolls. */
+    private var centre by mutableStateOf<Offset?>(null)
+
     fun drag(amount: Offset) {
         dragged += amount
+        makeRoom()
+    }
+
+    /** Gives the lifted cell the place it is held over. */
+    private fun makeRoom() {
         val item = draggingItem ?: return
         val size = item.size.toSize()
         val centre = item.offset.toOffset() + draggingOffset + Offset(size.width / 2f, size.height / 2f)
+        this.centre = centre
         val target = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index != item.index && it.contains(centre) } ?: return
+        // The grid holds on to its first cell when cells change places: when that is one of the two it would jump.
+        val first = grid.firstVisibleItemIndex
+        if (item.index == first || target.index == first) grid.requestScrollToItem(first, grid.firstVisibleItemScrollOffset)
         onSwap(item.index, target.index)
         draggingIndex = target.index
     }
 
+    /** Scrolls while the lifted cell is held near the top or bottom, faster towards the edge; until it is let go. */
+    suspend fun scrollAtEdges(edge: Float, fastest: Float) {
+        snapshotFlow { draggingIndex != null && centre?.let { speedAt(it.y, edge, fastest) != 0f } == true }.collectLatest { near ->
+            while (near) {
+                withFrameNanos { }
+                val speed = centre?.let { speedAt(it.y, edge, fastest) } ?: 0f
+                if (speed == 0f || grid.scrollBy(speed) == 0f) break
+                makeRoom()
+            }
+        }
+    }
+
+    private fun speedAt(y: Float, edge: Float, fastest: Float): Float {
+        val top = grid.layoutInfo.viewportStartOffset + edge
+        val bottom = grid.layoutInfo.viewportEndOffset - edge
+        return when {
+            bottom <= top -> 0f
+            y < top -> -fastest * ((top - y) / edge).coerceAtMost(1f)
+            y > bottom -> fastest * ((y - bottom) / edge).coerceAtMost(1f)
+            else -> 0f
+        }
+    }
+
     fun end() {
         draggingIndex = null
+        centre = null
         dragged = Offset.Zero
         initialOffset = Offset.Zero
     }
@@ -1104,6 +1137,8 @@ private fun PageGrid(
         // On the main thread whatever dispatcher the composition uses: scrolling lays out at once.
         currentItemScrollTarget(index, fullyVisibleItems(info))?.let { withContext(Dispatchers.Main.immediate) { gridState.scrollToItem(it) } }
     }
+    val density = LocalDensity.current
+    LaunchedEffect(reorder, density) { with(density) { reorder.scrollAtEdges(edge = 64.dp.toPx(), fastest = 12.dp.toPx()) } }
     LazyVerticalGrid(
         columns = columns,
         state = gridState,
@@ -1186,7 +1221,7 @@ private fun PageCell(
     Column(
         modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(if (current || selected == true) BnTheme.cardSelected else BnTheme.card)
+            .background(if (selected ?: current) BnTheme.cardSelected else BnTheme.card)
             .clickable(onClick = onClick)
             .padding(10.dp),
     ) {
@@ -1199,20 +1234,7 @@ private fun PageCell(
                     .clip(RoundedCornerShape(12.dp)),
                 widthPx = 360,
             )
-            if (selected != null) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .size(24.dp)
-                        .background(if (selected) scheme.primary else BnTheme.floating, CircleShape)
-                        // white on a white page would not be there at all
-                        .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outline, CircleShape)),
-                    Alignment.Center,
-                ) {
-                    if (selected) BnIcon(R.drawable.ms_check, null, Modifier.size(16.dp), scheme.onPrimary)
-                }
-            }
+            if (selected != null) SelectionMark(selected, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

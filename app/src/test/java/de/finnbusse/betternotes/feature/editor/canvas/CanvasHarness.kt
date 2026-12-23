@@ -104,7 +104,7 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         waitUntil(message = "the canvas works with the settings") {
             val classifier = controller.input.classifier
             controller.toolState.value == app.settings.toolState.value &&
-                classifier.fingerDraws == (s.fingerDrawing || !s.stylusSeen) && classifier.palmRejection == s.palmRejection &&
+                classifier.fingerDraws == s.fingersDraw && classifier.palmRejection == s.palmRejection &&
                 controller.slots.all { it.ground.adapts == s.adaptInk }
         }
     }

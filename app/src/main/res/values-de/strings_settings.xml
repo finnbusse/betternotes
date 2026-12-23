@@ -41,7 +41,7 @@
     <string name="settings_size_a5">A5</string>
     <string name="settings_size_a3">A3</string>
     <string name="settings_size_letter">Letter</string>
-    <string name="settings_size_tablet">Bildschirm</string>
+    <string name="settings_size_tablet">Tablet</string>
     <string name="settings_size_square">Quadrat</string>
     <string name="settings_scroll">Blätterrichtung</string>
     <string name="settings_scroll_vertical">Vertikal</string>
@@ -55,8 +55,8 @@
     <string name="settings_hwr_ready">Bereit, funktioniert offline</string>
     <string name="settings_hwr_failed">Konnte nicht geladen werden</string>
     <string name="settings_hwr_delete">Entfernen</string>
-    <string name="settings_hwr_index">Handschrift indexieren</string>
-    <string name="settings_hwr_index_text">Macht handgeschriebene Notizen in der Suche auffindbar</string>
+    <string name="settings_hwr_index">Handschrift durchsuchbar machen</string>
+    <string name="settings_hwr_index_text">Die Suche findet dann auch, was du mit der Hand schreibst</string>
     <string name="settings_personal">Persönlich</string>
     <string name="settings_name">Dein Name</string>
     <string name="settings_name_text">Für die Begrüßung auf Start</string>
@@ -103,27 +103,25 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_licenses">Open-Source-Lizenzen</string>
     <string name="settings_licenses_text">Schriften und Bibliotheken, mit denen BetterNotes gebaut ist</string>
-    <string name="settings_finger_no_stylus">Finger zeichnen, bis du einen Stift benutzt – dann kannst du wählen</string>
     <string name="settings_accent_text">Färbt die Hauptschaltfläche, Schalter und das aktive Werkzeug</string>
     <string name="settings_accent_dynamic_text">Kommt vom Hintergrundbild, solange dynamische Farben an sind</string>
-    <string name="settings_accent_preview">Vorschau</string>
     <string name="settings_auto_backup">Automatisches Backup</string>
     <string name="settings_auto_backup_off">Täglich in einen Ordner deiner Wahl, drei bleiben</string>
     <string name="settings_auto_backup_running">Backup läuft …</string>
-    <string name="settings_auto_backup_folder_gone">Der Ordner ist nicht mehr erreichbar – wähle ihn neu</string>
-    <string name="settings_auto_backup_failed">Der Versuch am %s ist fehlgeschlagen – er wird wiederholt</string>
+    <string name="settings_auto_backup_folder_gone">Der Ordner ist nicht mehr erreichbar. Wähle ihn neu.</string>
+    <string name="settings_auto_backup_failed">Der Versuch am %s ist fehlgeschlagen und wird wiederholt</string>
     <string name="settings_auto_backup_last">Letztes Backup: %s</string>
     <string name="settings_auto_backup_incomplete">Letztes Backup: %1$s. Teile von %2$s ließen sich nicht lesen.</string>
     <string name="settings_auto_backup_pending">Das erste Backup entsteht, sobald du die App verlässt</string>
     <string name="settings_auto_backup_folder">Backup-Ordner</string>
     <string name="settings_auto_backup_folder_none">Kein Ordner gewählt</string>
     <!-- Backup destinations (1.2) -->
-    <string name="settings_folder_backup">Backup in einen Ordner</string>
+    <string name="settings_folder_backup">Automatisch in einen Ordner</string>
     <string name="settings_folder_backup_text">Einmal am Tag, wenn sich die Bibliothek geändert hat, landet ein vollständiges Backup in einem Ordner deiner Wahl. Die neuesten drei bleiben.</string>
-    <string name="settings_server_backup">Backup auf einen Server</string>
+    <string name="settings_server_backup">Automatisch auf einen Server</string>
     <string name="settings_server_backup_text">Sichert geänderte Notizhefte auf deinem Schulserver (IServ) oder einem anderen WebDAV-Server wie Nextcloud. Hochgeladen wird nur, was sich geändert hat, und die Version davor bleibt auf dem Server.</string>
     <string name="settings_backup_off">Aus</string>
-    <string name="settings_server_off">Aus – zum Beispiel auf IServ oder Nextcloud</string>
+    <string name="settings_server_off">Aus. Möglich sind zum Beispiel IServ oder Nextcloud.</string>
     <string name="settings_server_running">Backup läuft … %d %%</string>
     <string name="settings_server_running_plain">Backup läuft …</string>
     <string name="settings_server_last">Letztes Backup: %s</string>
@@ -141,13 +139,13 @@
     <string name="settings_server_problem_password">Gib dein Passwort noch einmal ein</string>
     <string name="settings_server_problem_wrong_password">Benutzername oder Passwort stimmen nicht</string>
     <string name="settings_server_problem_address">Die Serveradresse wurde nicht gefunden</string>
-    <string name="settings_server_problem_connection">Keine Verbindung zum Server – es wird erneut versucht</string>
+    <string name="settings_server_problem_connection">Keine Verbindung zum Server. Es wird erneut versucht.</string>
     <string name="settings_server_problem_certificate">Dem Zertifikat des Servers wird nicht vertraut</string>
     <string name="settings_server_problem_insecure">Nur verschlüsselte Adressen (https://) sind erlaubt</string>
     <string name="settings_server_problem_webdav">Unter dieser Adresse gibt es keinen WebDAV-Zugang</string>
     <string name="settings_server_problem_permission">Du darfst in diesen Ordner nicht schreiben</string>
     <string name="settings_server_problem_quota">Dein Speicher auf dem Server ist voll</string>
-    <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt – es wird erneut versucht</string>
+    <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt. Es wird erneut versucht.</string>
     <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Notizhefte des anderen Geräts auf dem Server. Unterscheidet sich ein Notizheft, gilt die neuere Version, und die andere bleibt 30 Tage erhalten.</string>
     <string name="settings_server_problem_empty">Deine Bibliothek ist leer, deshalb blieb das Backup auf dem Server, wie es ist</string>
     <string name="settings_server_problem_index_lost">Die Liste der Notizhefte auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Notizheften im Ordner neu aufbauen; gelöscht wird keines.</string>
@@ -167,7 +165,7 @@
     <string name="settings_server_problem_storage">Die Bibliothek konnte nicht gelesen werden, oder der Speicher dieses Geräts ist voll</string>
     <string name="settings_server_problem_no_backup">In diesem Ordner gibt es noch kein Backup</string>
     <string name="settings_server_problem_damaged">Das Backup auf dem Server ist unvollständig oder stammt aus einer neueren App-Version</string>
-    <string name="settings_server_problem_server">Der Server hat einen Fehler gemeldet – es wird erneut versucht</string>
+    <string name="settings_server_problem_server">Der Server hat einen Fehler gemeldet. Es wird erneut versucht.</string>
 
     <string name="settings_server_kind_iserv">IServ</string>
     <string name="settings_server_kind_webdav">WebDAV</string>
@@ -179,10 +177,11 @@
     <string name="settings_server_password">Passwort</string>
     <string name="settings_server_password_keep">Unverändert</string>
     <string name="settings_server_folder">Ordner auf dem Server</string>
-    <string name="settings_server_test">Verbindung testen</string>
     <string name="settings_server_testing">Wird getestet …</string>
     <string name="settings_server_test_ok">Verbunden. Das Backup kann geschrieben werden.</string>
     <string name="settings_server_remove">Server entfernen</string>
+    <string name="settings_server_remove_title">Server entfernen?</string>
+    <string name="settings_server_remove_text">Was dort liegt, bleibt auf dem Server. Neue Änderungen werden dort nicht mehr gesichert.</string>
     <string name="settings_server_password_note">Das Passwort wird nur auf diesem Gerät verschlüsselt gespeichert und ist nie Teil eines Backups.</string>
 
     <string name="settings_server_restore_loading">Der Server wird abgefragt …</string>

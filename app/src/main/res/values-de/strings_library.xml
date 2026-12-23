@@ -209,7 +209,7 @@
     <string name="library_goodnotes_reason_password">Mit Passwort geschützt</string>
     <string name="library_goodnotes_reason_damaged">Beschädigt oder unvollständig</string>
     <string name="library_goodnotes_reason_not_pdf">Dieses Format wird nicht unterstützt</string>
-    <string name="library_goodnotes_reason_goodnotes">GoodNotes-Format – als PDF exportieren</string>
+    <string name="library_goodnotes_reason_goodnotes">GoodNotes-Format, bitte als PDF exportieren</string>
     <string name="library_goodnotes_reason_space">Nicht genug freier Speicher</string>
     <string name="library_goodnotes_reason_unsafe">Ungültiger Name im Archiv</string>
     <string name="library_goodnotes_row_running">Import läuft</string>

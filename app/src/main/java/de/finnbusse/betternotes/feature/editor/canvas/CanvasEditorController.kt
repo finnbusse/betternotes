@@ -80,6 +80,8 @@ data class CanvasColors(
     val pullContent: Int = 0xFF1C1B19.toInt(),
     val pullShadow: Int = 0x38000000,
     val onInk: Int = 0xFFFFFFFF.toInt(),
+    /** Outline of black paper on a dark backdrop, where no shadow shows its edge; 0 = none. */
+    val pageEdge: Int = 0,
 )
 
 /**
@@ -758,6 +760,8 @@ class CanvasEditorController internal constructor(
             again = true
         }
         if (input.overlayAnimating() || flashes.isNotEmpty()) {
+            // The marks end by the time of the frame, drawn or not.
+            flashes.removeAll { nanos / 1_000_000 - it.startMs > CanvasInput.FLASH_MS }
             host?.invalidateOverlay()
             again = true
         }
@@ -891,7 +895,7 @@ class CanvasEditorController internal constructor(
     override fun flashRegions(pageId: String, regions: List<RectF>) {
         val ps = slotsById[pageId] ?: return
         if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
-        flashes += Flash(pageId, regions.map { RectF(it) }, System.currentTimeMillis())
+        flashes += Flash(pageId, regions.map { RectF(it) }, android.os.SystemClock.uptimeMillis())
         requestFrame()
         invalidate()
     }

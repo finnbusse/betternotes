@@ -248,7 +248,7 @@ class EarlierStatesScreenTest {
     fun phone() {
         seed()
         open(chrome = EditorChromeState().apply { sheet = ChromeSheet.Pages })
-        compose.onNodeWithText("Auswählen").performClick()
+        compose.onNodeWithContentDescription("Auswählen").performClick()
         settle()
         compose.onNodeWithText("1").performClick()
         settle()

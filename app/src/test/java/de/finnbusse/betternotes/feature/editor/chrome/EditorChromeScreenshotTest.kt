@@ -54,12 +54,10 @@ import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
-import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.screenshot
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
-import java.io.File
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -433,9 +431,6 @@ class EditorSheetsScreenshotTest {
             ExportContent(stage, ExportFormat.PDF, {}, ExportRange.ALL, {}, true, {}, 24, 3, {}, {}, {}, {}, {})
         }
     }
-
-    @Test
-    fun exportDone() = exportShot("sheet_export_done", ExportStage.Done(ExportResult.Success(File("Analysis II.pdf"), "application/pdf")))
 
     @Test
     fun exportOptions() = exportShot("sheet_export_options", ExportStage.Options)

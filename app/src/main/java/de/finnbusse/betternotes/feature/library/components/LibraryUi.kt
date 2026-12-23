@@ -42,6 +42,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -52,6 +54,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
@@ -525,10 +528,25 @@ fun LibraryTextField(
     onDone: (() -> Unit)? = null,
 ) = BnTextField(value, onValueChange, modifier, placeholder, onDone)
 
-/** Remembers a text field value with the whole [initial] text selected, ready to be replaced. */
+/**
+ * The field for the name of something new, with a [suggestion] in it. Nothing opens the keyboard
+ * by itself, it would cover the choices below; but whoever taps the field can type at once: the
+ * suggestion is then selected as a whole.
+ */
 @Composable
-fun rememberSelectedText(initial: String): androidx.compose.runtime.MutableState<TextFieldValue> =
-    remember(initial) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+fun SuggestedNameField(value: TextFieldValue, onValueChange: (TextFieldValue) -> Unit, suggestion: String, onDone: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    // One frame later than the tap, which puts the cursor where it landed.
+    LaunchedEffect(focused) {
+        if (focused && value.text == suggestion) onValueChange(value.copy(selection = TextRange(0, value.text.length)))
+    }
+    LibraryTextField(value, onValueChange, Modifier.onFocusChanged { focused = it.isFocused }, placeholder = suggestion, onDone = onDone)
+}
+
+/** Remembers the text of a [SuggestedNameField]. */
+@Composable
+fun rememberSuggestedName(suggestion: String): MutableState<TextFieldValue> =
+    remember(suggestion) { mutableStateOf(TextFieldValue(suggestion, TextRange(suggestion.length))) }
 
 /** Short text input (names, titles). The field is focused and its content selected (see [BnTextInputDialog]). */
 @Composable

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -123,7 +124,9 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = chrome.contentPadding)
                 .padding(bottom = 40.dp)
-                .widthIn(max = 720.dp),
+                .wrapContentWidth(Alignment.Start)
+                .widthIn(max = 720.dp)
+                .fillMaxWidth(),
         ) {
             Group(R.string.settings_appearance, first = true) {
                 Block(stringResource(R.string.settings_theme)) {
@@ -146,13 +149,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
             }
 
             Group(R.string.settings_input) {
-                // Until a pen has been used fingers always draw; show that and keep the switch disabled.
-                SwitchRow(
-                    R.string.settings_finger,
-                    if (settings.stylusSeen) R.string.settings_finger_text else R.string.settings_finger_no_stylus,
-                    settings.fingerDrawing || !settings.stylusSeen,
-                    enabled = settings.stylusSeen,
-                ) { on -> vm.update { it.copy(fingerDrawing = on) } }
+                SwitchRow(R.string.settings_finger, R.string.settings_finger_text, settings.fingersDraw) { on -> vm.update { it.withFingersDrawing(on) } }
                 SwitchRow(R.string.settings_palm, R.string.settings_palm_text, settings.palmRejection) { on -> vm.update { it.copy(palmRejection = on) } }
                 Block(stringResource(R.string.settings_stylus_button)) {
                     ChoiceRow(
@@ -301,7 +298,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
             onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
             onChooseFolder = { chooseFolder() },
         ) { sheet = null }
-        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet { sheet = null }
+        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
         SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
         null -> Unit
     }
@@ -382,7 +379,7 @@ private fun PressureBlock(value: Float, onChange: (Float) -> Unit) {
 }
 
 /**
- * Accent swatches with a small live preview of the resulting look. A line says what the accent
+ * Accent swatches; the whole app is their preview. A line says what the accent
  * colours and, while dynamic colour decides it, why the swatches cannot be chosen.
  */
 @Composable
@@ -413,14 +410,6 @@ internal fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (Acc
                         },
                     )
                 }
-            }
-            // With wallpaper colours the running theme is the preview.
-            val preview = if (enabled) brandColorScheme(settings.accent, dark) else MaterialTheme.colorScheme
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.height(32.dp).background(preview.primary, CircleShape).padding(horizontal = 14.dp), Alignment.Center) {
-                    Text(stringResource(R.string.settings_accent_preview), style = MaterialTheme.typography.labelLarge, color = preview.onPrimary)
-                }
-                MaterialTheme(colorScheme = preview) { Switch(checked = true, onCheckedChange = null) }
             }
         }
     }
