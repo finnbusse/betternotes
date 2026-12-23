@@ -133,8 +133,16 @@ pub mod quantum {
     pub const TIME: f32 = 8.0;
     /// Largest stored position magnitude in lattice steps.
     pub const POS_LIMIT: f32 = 1_073_741_824.0;
+    /// Largest stored position magnitude in pt (about 1.5 km).
+    pub const POS_RANGE: f32 = POS_LIMIT / POS;
     /// Largest stored time in lattice steps (about 35 minutes).
     pub const TIME_LIMIT: f32 = 16_777_216.0;
+
+    /// The coordinate closest to `v` that ink can be stored at; NaN stays NaN.
+    #[inline]
+    pub fn storable(v: f32) -> f32 {
+        v.clamp(-POS_RANGE, POS_RANGE)
+    }
 
     /// All pressure values; a table so every code path produces bit-identical floats cheaply.
     const PRESSURES: [f32; 1024] = {

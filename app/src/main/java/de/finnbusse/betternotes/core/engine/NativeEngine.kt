@@ -407,7 +407,11 @@ object NativeEngine {
      */
     @JvmStatic external fun selectionStrokeStyle(page: Long, out: FloatArray): Int
 
-    /** Applies an affine transform to the selected elements (stroke widths scale with the mean scale). */
+    /**
+     * Applies an affine transform to the selected elements (stroke widths scale with the mean
+     * scale). Returns false, changing nothing, when it would lose the selection: a matrix that is
+     * not invertible or that moves an element out of the range of numbers.
+     */
     @JvmStatic external fun selectionTransform(page: Long, matrix: FloatArray, outDirty: FloatArray): Boolean
 
     /** Recolours selected strokes (highlighters keep their layer; pencil strokes take the RGB of [argb] and keep their tone). */

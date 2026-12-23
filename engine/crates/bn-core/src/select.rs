@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
-use crate::geom::{point_in_polygon, Affine, Rect, Vec2};
+use crate::geom::{point_in_polygon, vec2, Affine, Rect, Vec2};
 use crate::hit;
 use crate::model::{BoxElement, Brush, Element, ElementList, Sample, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::{Page, PageState, DIRTY_MARGIN};
@@ -94,6 +94,21 @@ fn tight_bounds(element: &Element) -> Rect {
     }
 }
 
+/// True when `matrix` maps the element to where there are numbers. [`transformed`] would lose a
+/// part of any other: the points of a stroke, or the place of a box.
+fn stays_finite(element: &Element, matrix: &Affine) -> bool {
+    match element {
+        Element::Stroke(stroke) => {
+            let b = stroke.bounds();
+            let corners = [vec2(b.l, b.t), vec2(b.r, b.t), vec2(b.r, b.b), vec2(b.l, b.b)];
+            // The points of a shape an older version stretched can lie far outside of its bounds.
+            let points = stroke.shape.iter().flat_map(|shape| &shape.points);
+            (b.is_empty() || corners.iter().all(|p| matrix.apply(*p).is_finite())) && points.into_iter().all(|p| matrix.apply(*p).is_finite())
+        }
+        Element::Box(b) => b.matrix.then(matrix).is_finite(),
+    }
+}
+
 /// Applies `matrix` to an element, giving the result the id `id` and optionally a new time.
 fn transformed(element: &Element, matrix: &Affine, id: u64, created_ms: Option<i64>) -> Element {
     match element {
@@ -164,7 +179,8 @@ impl PageState {
     /// Adds `source` elements, mapped through `matrix`, on top of the page with fresh ids and
     /// selects them. One undo step.
     fn add_copies(&mut self, source: &[Arc<Element>], matrix: &Affine, created_ms: Option<i64>) -> (usize, Rect) {
-        if source.is_empty() || self.read_only {
+        // Nothing is copied when a copy would lie where there are no numbers.
+        if source.is_empty() || self.read_only || !source.iter().all(|e| stays_finite(e, matrix)) {
             return (0, Rect::EMPTY);
         }
         let mut elements = self.elements.clone();
@@ -262,6 +278,8 @@ impl Page {
     // -----------------------------------------------------------------------------------------
 
     /// Applies an affine map to the selected elements. Stroke widths scale with the mean scale.
+    /// Nothing changes when the map would lose the selection: it collapses the plane or moves an
+    /// element to where there are no numbers.
     pub fn selection_transform(&self, matrix: &Affine) -> Result<Rect> {
         if !matrix.is_finite() {
             return Err(EngineError::arg("non-finite transform"));
@@ -269,7 +287,12 @@ impl Page {
         if matrix.invert().is_none() || *matrix == Affine::IDENTITY {
             return Ok(Rect::EMPTY); // a collapsed selection could never be recovered
         }
-        Ok(self.mutate(|state| state.edit_selected(|e| Some(transformed(e, matrix, e.id(), None)))))
+        Ok(self.mutate(|state| {
+            if !state.elements.iter().filter(|e| state.is_selected(e.id())).all(|e| stays_finite(e, matrix)) {
+                return Rect::EMPTY;
+            }
+            state.edit_selected(|e| Some(transformed(e, matrix, e.id(), None)))
+        }))
     }
 
     /// Style of the selected strokes: `(common colour, mean nominal width)`. The colour is `None`
@@ -425,7 +448,6 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::vec2;
     use crate::model::{kind, Brush, ShapeKind};
     use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_SKIP_SELECTED};
     use crate::testutil::{line_samples, stroke_data, temp_dir};
@@ -528,6 +550,40 @@ mod tests {
         assert_eq!(view.elements[0].as_stroke().expect("stroke").samples[0].pos(), vec2(10.0, 20.0));
         assert!(page.selection_ids().is_empty(), "undo clears the selection");
         assert!(page.selection_set_color(0xFF00_0000).is_empty(), "nothing selected, nothing changes");
+    }
+
+    /// Whatever is done to a selection, the page can be saved and read again.
+    #[test]
+    fn a_selection_is_never_moved_to_where_there_are_no_numbers() {
+        let page = Page::open(&temp_dir("select-far").join("p.bnp")).expect("open");
+        let corners = [vec2(100.0, 200.0), vec2(180.0, 200.0), vec2(180.0, 260.0), vec2(100.0, 260.0)];
+        let shape = crate::model::ShapeMeta { kind: ShapeKind::Rectangle, points: corners.to_vec() };
+        page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.0, line_samples(vec2(10.0, 10.0), vec2(50.0, 10.0), 1.0))));
+        page.add_stroke(|id| Stroke::new(StrokeData { shape: Some(shape.clone()), ..stroke_data(id, Brush::Shape, 1.0, shapes::shape_samples(&shape)) }));
+        page.add_box(kind::IMAGE, Affine::translation(150.0, 20.0), 40.0, 30.0, "{}".into(), 77).expect("box");
+        page.select_all(kind::ALL);
+        let wide = Affine { a: 1e25, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+        for _ in 0..3 {
+            page.selection_transform(&wide).expect("finite");
+        }
+        for _ in 0..3 {
+            page.selection_duplicate(3e38, -3e38).expect("finite");
+        }
+        let clipboard = page.selection_copy();
+        for at in [vec2(3e38, 3e38), vec2(-3e38, 0.0)] {
+            page.paste(&clipboard, at, 1).expect("finite");
+        }
+        assert!(page.save().expect("save"));
+        let reloaded = crate::storage::load(page.path()).expect("the page can be read again");
+        let stored = |elements: &ElementList| crate::storage::encode(elements, 0);
+        assert_eq!(stored(&reloaded.elements), stored(&page.view().elements));
+
+        // What does not fit does not change anything.
+        let (page, _) = self::page();
+        page.select_all(kind::ALL);
+        let before = page.revision();
+        assert!(page.selection_transform(&Affine { a: 3e38, ..Affine::IDENTITY }).expect("finite").is_empty());
+        assert_eq!(page.revision(), before);
     }
 
     #[test]

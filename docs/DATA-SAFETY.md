@@ -50,6 +50,11 @@ length, packed length, CRC-32 of the packed body) followed by an LZ4 block.
   or narrowed. `engine/crates/bn-core/testdata/page-1.0.bnp` and `page-1.1.bnp` were written by
   those versions' own engines and must keep opening. *Test:*
   `pages_of_every_released_version_open_healthy_and_are_kept_when_saved`, `UpgradeTest`.
+- The encoder never writes a number the decoder refuses. Moving or scaling a selection to where
+  there are no numbers (factors of 10^38, no gesture gets there) changes nothing, and should a
+  broken number reach a page by any other way, it is stored as an ordinary one, so that it cannot
+  cost the rest of the page. *Test:* `a_number_that_is_none_does_not_make_the_page_unreadable`,
+  `a_selection_is_never_moved_to_where_there_are_no_numbers`.
 
 ### Saving (`storage::save`)
 

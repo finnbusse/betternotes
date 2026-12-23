@@ -4,7 +4,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::geom::{vec2, Affine, Rect, Vec2};
-use crate::model::{Sample, ShapeKind, ShapeMeta};
+use crate::model::{quantum, Sample, ShapeKind, ShapeMeta};
 
 /// Largest deviation of the ellipse polyline from the true ellipse, in pt.
 const ELLIPSE_TOLERANCE: f32 = 0.01;
@@ -79,9 +79,14 @@ pub fn shape_samples(shape: &ShapeMeta) -> Vec<Sample> {
 }
 
 /// Maps the key points of a shape through an affine transform. All shape kinds are closed
-/// under affine maps (an ellipse stays an ellipse given by conjugate radii).
+/// under affine maps (an ellipse stays an ellipse given by conjugate radii). Like the samples,
+/// no point ends up farther out than ink can be stored.
 pub fn transform_shape(shape: &ShapeMeta, matrix: &Affine) -> ShapeMeta {
-    ShapeMeta { kind: shape.kind, points: shape.points.iter().map(|p| matrix.apply(*p)).collect() }
+    let mapped = |p: &Vec2| {
+        let p = matrix.apply(*p);
+        vec2(quantum::storable(p.x), quantum::storable(p.y))
+    };
+    ShapeMeta { kind: shape.kind, points: shape.points.iter().map(mapped).collect() }
 }
 
 /// The shape of `kind` spanned from `first` to `latest` (drag-to-create of the shape tool):
