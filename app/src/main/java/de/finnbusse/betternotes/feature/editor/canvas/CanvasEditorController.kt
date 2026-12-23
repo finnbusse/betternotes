@@ -1410,6 +1410,7 @@ class CanvasEditorController internal constructor(
     override fun setReplay(range: ReplayRange?) {
         if (range == replay) return
         replay = range
+        var seen = false
         for (ps in slots) {
             val ep = ps.engine ?: continue
             val changed = engineCall {
@@ -1419,9 +1420,11 @@ class CanvasEditorController internal constructor(
             if (changed) {
                 if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0] - 1f, dirty[1] - 1f, dirty[2] + 1f, dirty[3] + 1f)
                 refreshBoxes(ps, force = true)
+                seen = seen || isPageVisible(ps)
             }
         }
-        invalidate()
+        // Many ticks a second, and most of them change no ink.
+        if (seen) invalidate()
     }
 
     // ------------------------------------------------------------------ lifecycle
