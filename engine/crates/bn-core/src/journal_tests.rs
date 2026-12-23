@@ -233,6 +233,95 @@ fn whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_ever
     assert!(recovered * 4 > looked_at, "the log hardly ever mattered: {recovered} of {looked_at}");
 }
 
+/// Lines of page text move from page to page while every page may be logged and saved at any time.
+/// Whenever it ends, and by whatever, each word is on one of the pages.
+#[test]
+fn what_moves_between_pages_is_on_one_of_them_at_every_step() {
+    const WORDS: u32 = 30;
+    let path = |k: usize| PathBuf::from(format!("/docs/d/pages/{k}.bnp"));
+    let open_all = |disk: &SimDisk| -> Vec<Arc<Page>> { (0..3).map(|k| Page::open_on(disk.shared(), &path(k)).expect("open")).collect() };
+    let words = |page: &Page| -> Vec<u32> {
+        payload(page, 1).map(|text| text.split(' ').filter_map(|word| word.parse().ok()).collect()).unwrap_or_default()
+    };
+    let put = |page: &Page, words: &[u32]| {
+        let text: Vec<String> = words.iter().map(u32::to_string).collect();
+        page.set_box_payload(1, text.join(" "));
+    };
+    let mut ends = 0;
+    for seed in 0..150 {
+        let mut rng = Rng(900 + seed);
+        let disk = SimDisk::default();
+        let pages = open_all(&disk);
+        for (k, page) in pages.iter().enumerate() {
+            text(page, "");
+            put(page, &(k as u32 * 10..k as u32 * 10 + 10).collect::<Vec<u32>>());
+            page.save().expect("save");
+        }
+        let start = disk.steps();
+        // The pages in the order they are to be written, move after move.
+        let mut order: Vec<Arc<Page>> = Vec::new();
+        for _ in 0..70 {
+            let page = &pages[index(&mut rng, 3)];
+            match index(&mut rng, 10) {
+                0..=2 => {
+                    let k = index(&mut rng, 2);
+                    let (front, back) = (&pages[k], &pages[k + 1]);
+                    pages.iter().for_each(|page| page.move_begin());
+                    let (mut a, mut b) = (words(front), words(back));
+                    let pushed = rng.unit() < 0.5;
+                    if pushed {
+                        let kept = a.len() - (1 + index(&mut rng, 4)).min(a.len());
+                        b.splice(0..0, a.split_off(kept));
+                    } else {
+                        let taken = (1 + index(&mut rng, 4)).min(b.len());
+                        a.extend(b.drain(..taken));
+                    }
+                    // Whichever changes first in memory.
+                    put(back, &b);
+                    put(front, &a);
+                    pages.iter().for_each(|page| page.move_end());
+                    let mut turn = vec![0, 1, 2];
+                    if pushed {
+                        turn.reverse();
+                    }
+                    order.extend(turn.into_iter().map(|k| pages[k].clone()));
+                }
+                3..=5 if !order.is_empty() => {
+                    let next = order.remove(0);
+                    next.move_done();
+                    next.log_changes(true).expect("log");
+                }
+                6 => page.log_changes(false).expect("log"),
+                7 => page.log_changes(true).expect("log"),
+                8 => {
+                    page.save().expect("save");
+                }
+                _ => drop(page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.4, line_samples(vec2(1.0, 1.0), vec2(9.0, 9.0), 4.0))))),
+            }
+        }
+        let all: Vec<u32> = (0..WORDS).collect();
+        for steps in start..=disk.steps() {
+            for (left, what) in [(disk.after_power_cut(steps, &mut rng), "power cut"), (disk.after_kill(steps), "killed")] {
+                let found: std::collections::BTreeSet<u32> = open_all(&left).iter().flat_map(|page| words(page)).collect();
+                let missing: Vec<&u32> = all.iter().filter(|word| !found.contains(word)).collect();
+                assert!(missing.is_empty(), "seed {seed}, {what} at step {steps}: {missing:?} are gone");
+                ends += 1;
+            }
+        }
+        // And in the end everything is there, once.
+        for page in order {
+            page.move_done();
+        }
+        for page in &pages {
+            page.save().expect("save");
+        }
+        let left = open_all(&disk.after_kill(disk.steps()));
+        assert_eq!(left.iter().flat_map(|page| words(page)).collect::<Vec<u32>>(), all, "seed {seed}");
+        assert!(pages.iter().zip(&left).all(|(page, left)| !page.is_dirty() && ids(page) == ids(left)), "seed {seed}");
+    }
+    println!("{ends} ends");
+}
+
 // ---------------------------------------------------------------------------------------------
 // One guarantee at a time, on the real disk
 // ---------------------------------------------------------------------------------------------

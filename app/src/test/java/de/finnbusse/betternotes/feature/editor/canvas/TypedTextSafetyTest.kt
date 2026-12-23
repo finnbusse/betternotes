@@ -189,11 +189,20 @@ class TypedTextSafetyTest {
         settled()
         c.finishTextEditing()
         settled()
+        val pulled = disk.seen.size
+        // all of it at once back and forth
+        repeat(2) {
+            c.undo()
+            settled()
+            c.redo()
+            settled()
+        }
         runBlocking { app.pageStore.flushAll() }
         disk.after = null
 
         assertTrue("$pushed writes while pushing", pushed > 6)
-        assertTrue("${disk.seen.size} writes in all", disk.seen.size > pushed + 3)
+        assertTrue("$pulled writes in all while typing", pulled > pushed + 3)
+        assertTrue("${disk.seen.size} writes in all", disk.seen.size > pulled + 3)
         for ((i, copy) in disk.seen.withIndex()) {
             val found = copy.flatMap { page -> textsIn(page) }.flatMap { it.text.split(' ', '\n') }.toHashSet()
             assertEquals("missing after write $i of ${disk.seen.size}", emptyList<String>(), words.filter { it !in found })
@@ -201,6 +210,26 @@ class TypedTextSafetyTest {
         // nothing twice in the end
         val story = Pagination.joinAll(c.slots.indices.flatMap { onDisk(it) }).text
         assertEquals(words, story.split(' ', '\n').filter { it.isNotEmpty() })
+    }
+
+    @Test
+    fun ofTwoPagesFirstTheOneThatGotLines() {
+        fun page(from: Int, to: Int) = (from until to).joinToString("\n") { "Zeile $it mit ein paar Worten" }
+        // pushed on, page by page
+        assertEquals(listOf(2, 1, 0), PageText.safeOrder(listOf(page(0, 12), page(12, 20), page(20, 24)), listOf(page(0, 10), page(10, 18), page(18, 24))))
+        // pulled back
+        assertEquals(listOf(0, 1, 2), PageText.safeOrder(listOf(page(0, 8), page(8, 18), page(18, 24)), listOf(page(0, 10), page(10, 20), page(20, 24))))
+        // the last page gave everything it had
+        assertEquals(listOf(0, 1), PageText.safeOrder(listOf(page(0, 8), page(8, 9)), listOf(page(0, 9), "")))
+        // onto a page that was empty
+        assertEquals(listOf(1, 0), PageText.safeOrder(listOf(page(0, 12), ""), listOf(page(0, 10), page(10, 12))))
+        // more than a page: what the second page had is on the third
+        assertEquals(listOf(2, 1, 0), PageText.safeOrder(listOf(page(0, 24), page(24, 26), ""), listOf(page(0, 10), page(10, 20), page(20, 26))))
+        // undone: the first page loses what was typed there and gets its lines back, the second one gets back what was deleted there
+        assertEquals(
+            listOf(0, 1),
+            PageText.safeOrder(listOf("neu\n" + page(0, 9), page(9, 14)), listOf(page(0, 10), page(10, 20))),
+        )
     }
 
     private fun settled() {
@@ -249,6 +278,9 @@ class TypedTextSafetyTest {
         override fun log(handle: Long, sync: Boolean) = write { NativeEngine.pageLog(handle, sync) }
         override fun draft(handle: Long, id: Long, payload: String?, height: Float) = NativeEngine.pageDraft(handle, id, payload, height)
         override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
+        override fun moveBegin(handle: Long) = NativeEngine.pageMoveBegin(handle)
+        override fun moveEnd(handle: Long) = NativeEngine.pageMoveEnd(handle)
+        override fun moveDone(handle: Long) = NativeEngine.pageMoveDone(handle)
     }
 
     private fun replacePageStore(engine: PageStore.Engine) {

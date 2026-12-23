@@ -255,6 +255,24 @@ object NativeEngine {
     /** What the log did for the page when it was opened: the sum of the `RECOVERY_*` bits. */
     @JvmStatic external fun pageRecovery(page: Long): Int
 
+    /**
+     * Content is about to move between this page and others (call it for each of them, then change
+     * them, then [pageMoveEnd] for each). Until [pageMoveDone] the page keeps changing in memory,
+     * but [pageLog] and [pageSave] write it as it was before, so that nothing is gone from its file
+     * and its log before it is safe with another page.
+     */
+    @JvmStatic external fun pageMoveBegin(page: Long)
+
+    /** See [pageMoveBegin]. */
+    @JvmStatic external fun pageMoveEnd(page: Long)
+
+    /**
+     * What this page gave away in the oldest move that is not written yet is safe with the others:
+     * [pageLog] and [pageSave] write the page as it was after that move, or later. Exactly one
+     * call per page and move, in the order of the moves.
+     */
+    @JvmStatic external fun pageMoveDone(page: Long)
+
     /** What [pageOpen] found on disk: one of the `HEALTH_*` constants. */
     @JvmStatic external fun pageHealth(page: Long): Int
 

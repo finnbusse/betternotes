@@ -86,6 +86,10 @@ pub(crate) struct PageState {
     pub(crate) read_only: bool,
     /// Text in open text boxes, see [`Page::set_draft`].
     drafts: Arc<Vec<Draft>>,
+    /// While content moves to another page: what may be on the disk of this one until its turn
+    /// comes, then what comes next, each with its revision. See [`Page::move_begin`].
+    moves: VecDeque<(Content, u64)>,
+    moving: bool,
 }
 
 impl PageState {
@@ -179,6 +183,11 @@ impl PageState {
     fn content(&self) -> Content {
         Content { elements: self.elements.clone(), next_id: self.next_id, drafts: self.drafts.clone() }
     }
+
+    /// What may be written to the disk now, with its revision.
+    fn for_disk(&self) -> (Content, u64) {
+        self.moves.front().cloned().unwrap_or_else(|| (self.content(), self.revision))
+    }
 }
 
 /// A page of a document, shared between the page handle and running sessions.
@@ -256,6 +265,8 @@ impl Page {
             epoch: 0,
             read_only: health.is_read_only(),
             drafts: Arc::default(),
+            moves: VecDeque::new(),
+            moving: false,
         };
         let view = Arc::new(PageView { elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
         Ok(Arc::new(Page {
@@ -375,7 +386,8 @@ impl Page {
     /// The content with its revision when it is not in the page file yet.
     fn unsaved(&self) -> Option<(Content, u64)> {
         let state = lock(&self.state);
-        (!state.read_only && state.revision != state.saved_revision).then(|| (state.content(), state.revision))
+        let (content, revision) = state.for_disk();
+        (!state.read_only && revision != state.saved_revision).then_some((content, revision))
     }
 
     /// Replaces the page file by one with `content`. The log is told before, so it leads from the
@@ -385,7 +397,7 @@ impl Page {
         let prepared = storage::prepare(&*self.disk, &self.path, &bytes)?;
         let announced = {
             let mut log = lock(&self.log);
-            let now = lock(&self.state).content();
+            let (now, _) = lock(&self.state).for_disk();
             log.announce(FilePrint::of(&bytes), content, &now)
         };
         let Ok(unsynced) = announced else {
@@ -419,10 +431,7 @@ impl Page {
     /// deletes the log. Returns the revision that was written.
     fn replace_file_and_log(&self) -> Result<u64> {
         let mut log = lock(&self.log);
-        let (content, revision) = {
-            let state = lock(&self.state);
-            (state.content(), state.revision)
-        };
+        let (content, revision) = lock(&self.state).for_disk();
         let bytes = storage::encode(&content.elements, content.next_id);
         storage::prepare(&*self.disk, &self.path, &bytes)?.commit()?;
         log.overtaken(FilePrint::of(&bytes), content);
@@ -451,7 +460,7 @@ impl Page {
                 if state.read_only {
                     return Ok(());
                 }
-                state.content()
+                state.for_disk().0
             };
             log.write(&now)?
         };
@@ -495,6 +504,42 @@ impl Page {
                     state.drafts = Arc::new(others.chain([draft]).collect());
                 }
             }
+        }
+    }
+
+    /// Content is about to move between this page and others. Every page has a file and a log of
+    /// its own, which anybody may write at any time; until [`Page::move_done`] they get the page as
+    /// it is now, so that nothing is gone from here on the disk before it is safe there.
+    pub fn move_begin(&self) {
+        let mut state = lock(&self.state);
+        if std::mem::replace(&mut state.moving, true) {
+            return;
+        }
+        let now = (state.content(), state.revision);
+        match state.moves.back_mut() {
+            // An earlier move is not written yet. What was done after it belongs to its end.
+            Some(last) => *last = now,
+            None => state.moves.push_back(now),
+        }
+    }
+
+    /// The content has moved ([`Page::move_begin`]).
+    pub fn move_end(&self) {
+        let mut state = lock(&self.state);
+        if std::mem::replace(&mut state.moving, false) {
+            let now = (state.content(), state.revision);
+            state.moves.push_back(now);
+        }
+    }
+
+    /// Whatever this page gave away in the oldest move that is not written yet is safe on the
+    /// other pages: from now on this page may be written as it was after that move, or later.
+    /// Called once per page and move, in the order of the moves.
+    pub fn move_done(&self) {
+        let mut state = lock(&self.state);
+        state.moves.pop_front();
+        if state.moves.len() < 2 && !state.moving {
+            state.moves.clear();
         }
     }
 

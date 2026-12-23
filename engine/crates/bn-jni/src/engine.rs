@@ -181,6 +181,12 @@ native!(fn pageRecovery(_env, handle: jlong) -> jint = 0; {
     Ok(jint::from(recovery.recovered) | jint::from(recovery.kept) << 1)
 });
 
+native!(fn pageMoveBegin(_env, handle: jlong) -> () = (); { page(handle)?.move_begin(); Ok(()) });
+
+native!(fn pageMoveEnd(_env, handle: jlong) -> () = (); { page(handle)?.move_end(); Ok(()) });
+
+native!(fn pageMoveDone(_env, handle: jlong) -> () = (); { page(handle)?.move_done(); Ok(()) });
+
 native!(fn pageFileCheck(env, path: JString<'l>, full: jboolean) -> jint = 0; {
     let path = string(env, &path)?;
     Ok(storage::check_file(Path::new(&path), full != JNI_FALSE) as jint)

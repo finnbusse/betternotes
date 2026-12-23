@@ -159,6 +159,11 @@ class PageStore(
         fun log(handle: Long, sync: Boolean) = Unit
         fun draft(handle: Long, id: Long, payload: String?, height: Float) = Unit
         fun recovery(handle: Long): Int = 0
+
+        /** `NativeEngine.pageMoveBegin`, `pageMoveEnd` and `pageMoveDone`. */
+        fun moveBegin(handle: Long) = Unit
+        fun moveEnd(handle: Long) = Unit
+        fun moveDone(handle: Long) = Unit
     }
 
     private object NativeEngineAccess : Engine {
@@ -171,6 +176,9 @@ class PageStore(
         override fun log(handle: Long, sync: Boolean) = NativeEngine.pageLog(handle, sync)
         override fun draft(handle: Long, id: Long, payload: String?, height: Float) = NativeEngine.pageDraft(handle, id, payload, height)
         override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
+        override fun moveBegin(handle: Long) = NativeEngine.pageMoveBegin(handle)
+        override fun moveEnd(handle: Long) = NativeEngine.pageMoveEnd(handle)
+        override fun moveDone(handle: Long) = NativeEngine.pageMoveDone(handle)
     }
 
     private class Entry(var refs: Int) {
@@ -437,20 +445,35 @@ class PageStore(
     }
 
     /**
-     * Runs [change], which moves content from page to page (the lines of page text). Every page has
-     * a log of its own, so they cannot change as one: they are written in the order [change]
-     * returns, each safe before the next. With the page that receives something in front of the one
-     * that gives it, what moves is on one of them or on both whenever the app ends, never on none.
+     * Runs [change], which moves content between [pages] (the lines of page text). Every page has
+     * a file and a log of its own, so they cannot change as one; and any of them may be saved at
+     * any time. Until its turn comes the disk gets a page as it was before. The turns are in the
+     * order [change] returns: with the page that receives something in front of the one that gives
+     * it, what moves is on one of them or on both whenever the app ends, never on none.
+     * Main thread; does not wait for the disk.
      */
-    fun moveContent(change: () -> List<EnginePage>) {
-        logs.hold()
-        var pages = emptyList<EnginePage>()
+    fun moveContent(pages: Collection<EnginePage>, change: () -> List<EnginePage>) {
+        if (moving) {
+            change()
+            return
+        }
+        val held = pages.distinct().filter { page -> !page.discarded && runCatching { engine.moveBegin(page.handle) }.isSuccess }
+        moving = true
+        var order = emptyList<EnginePage>()
         try {
-            pages = change()
+            order = change()
         } finally {
-            logs.inOrder(pages)
+            moving = false
+            held.forEach { page -> runCatching { engine.moveEnd(page.handle) } }
+            if (held.isNotEmpty()) logs.move((order + held).distinct().filter { it in held })
         }
     }
+
+    /** True inside [moveContent]. */
+    private var moving = false
+
+    /** Returns when what [moveContent] moved is safe where it is now: a page it left may be deleted. */
+    suspend fun awaitMoved() = withContext(io) { logs.awaitMoves() }
 
     private fun retryDelay(attempt: Int): Long = retryDelaysMs.getOrElse(attempt) { retryDelaysMs.lastOrNull() ?: 60_000 }
 
@@ -633,7 +656,7 @@ class PageStore(
      */
     private suspend fun saveNow(page: EnginePage): Boolean {
         if (page.discarded) return true
-        logs.awaitOrder()
+        logs.awaitMoves()
         val written = try {
             engine.save(page.handle)
         } catch (e: CancellationException) {

@@ -202,7 +202,11 @@ internal class PageText(private val c: CanvasEditorController) {
     private fun deletePage(ps: PageSlot) {
         if (c.slots.size <= 1) return
         val id = ps.id
-        c.scope.launch { c.app.pages.deletePages(c.docId, listOf(id)) }
+        c.scope.launch {
+            // What was on it is safe on the page it went to.
+            c.app.pageStore.awaitMoved()
+            c.app.pages.deletePages(c.docId, listOf(id))
+        }
     }
 
     // ------------------------------------------------------------------ starting
@@ -441,9 +445,10 @@ internal class PageText(private val c: CanvasEditorController) {
         val caretStory = caret ?: if (editing) ed.caret() else -1
         val first = slices[0]
         val target = if (caretStory >= 0) Pagination.locate(caretStory, cuts, prefer) else null
-        c.app.pageStore.moveContent {
+        val written = if (unchangedFrom >= 0) unchangedFrom else consumed
+        val changed = links.take(written)
+        c.app.pageStore.moveContent(changed.mapNotNull { it.first.engine }) {
             // other pages: the new slices, then the pages whose text moved up entirely
-            val written = if (unchangedFrom >= 0) unchangedFrom else consumed
             for (k in 1 until written) {
                 val (ps, item) = links[k]
                 val old = item.text ?: continue
@@ -461,9 +466,8 @@ internal class PageText(private val c: CanvasEditorController) {
             } else {
                 write(start, startItem, first.copy(flow = first.flow?.copy(ownsPage = startItem.text?.flow?.ownsPage == true)))
             }
-            // whoever got text is safe before whoever gave it: lines pulled up go to the front, lines pushed on to the back
-            val pages = links.take(written).mapNotNull { it.first.engine }
-            if (first.text.length >= base.text.length) pages else pages.asReversed()
+            val before = changed.mapIndexed { k, (_, item) -> if (k == 0) base.text else item.text?.text.orEmpty() }
+            safeOrder(before, List(written) { k -> slices.getOrNull(k)?.text.orEmpty() }).mapNotNull { changed[it].first.engine }
         }
         if (target != null && (target.first != 0 || !editing)) {
             val (ps, _) = links.getOrNull(target.first) ?: return true
@@ -699,9 +703,10 @@ internal class PageText(private val c: CanvasEditorController) {
         }
         var editSlot: PageSlot? = null
         var editId = 0L
-        c.app.pageStore.moveContent {
-            val frames = c.slots.filter { it.engine != null }.mapNotNull { ps -> frameOn(ps, s.story)?.let { ps to it } }
-            for ((ps, item) in frames) {
+        moving(s.story) {
+            for (ps in c.slots) {
+                if (ps.engine == null) continue
+                val item = frameOn(ps, s.story) ?: continue
                 val json = target.frames[ps.id]
                 val payload = when {
                     json != null -> decode(json)
@@ -716,7 +721,6 @@ internal class PageText(private val c: CanvasEditorController) {
                     editId = item.id
                 }
             }
-            frames.mapNotNull { it.first.engine }
         }
         val ps = editSlot
         if (ps != null) {
@@ -788,8 +792,14 @@ internal class PageText(private val c: CanvasEditorController) {
 
     /** Undoes or redoes [group] (one page-text editing session). */
     fun step(group: FlowGroup, undo: Boolean) {
-        val parts = if (undo) group.parts.asReversed() else group.parts
         val missing = ArrayList<Pair<FlowPart, FrameRecord>>()
+        for (part in group.parts) c.slot(part.pageId)?.let(c::loadNow)
+        moving(group.story) { stepParts(group, undo, missing) }
+        if (missing.isNotEmpty()) recreate(missing.sortedBy { it.first.position })
+    }
+
+    private fun stepParts(group: FlowGroup, undo: Boolean, missing: MutableList<Pair<FlowPart, FrameRecord>>) {
+        val parts = if (undo) group.parts.asReversed() else group.parts
         for (part in parts) {
             val target = if (undo) part.before else part.after
             val ps = c.slot(part.pageId)
@@ -808,7 +818,19 @@ internal class PageText(private val c: CanvasEditorController) {
                 deletePage(ps)
             }
         }
-        if (missing.isNotEmpty()) recreate(missing.sortedBy { it.first.position })
+    }
+
+    /**
+     * Runs [change], which moves lines of [story] from page to page, so that they are on the disk
+     * with at least one of the pages at every moment (`PageStore.moveContent`).
+     */
+    private fun moving(story: String, change: () -> Unit) = c.app.pageStore.moveContent(c.slots.mapNotNull { it.engine }) {
+        fun texts() = c.slots.filter { it.engine != null }.associateWith { frameOn(it, story)?.text?.text.orEmpty() }
+        val before = texts()
+        change()
+        val after = texts()
+        val pages = before.keys.filter { before[it] != after[it] }.sortedBy { it.index }
+        safeOrder(pages.map(before::getValue), pages.map { after[it].orEmpty() }).mapNotNull { pages[it].engine }
     }
 
     /** Sets the story frame of [ps] to [record] (or removes it) directly, outside any undo step. */
@@ -860,6 +882,30 @@ internal class PageText(private val c: CanvasEditorController) {
     // ------------------------------------------------------------------ geometry
 
     companion object {
+        /**
+         * In which order pages of a story that follow one another are written after lines moved
+         * between them, by their texts [before] and [after]: of two neighbours always first the
+         * one that got lines from the other. Returns indices.
+         */
+        fun safeOrder(before: List<String>, after: List<String>): List<Int> {
+            val order = ArrayList<Int>()
+            for (k in before.indices) {
+                if (k > 0 && !gaveToFront(before, after, k)) order.add(order.indexOf(k - 1), k) else order += k
+            }
+            return order
+        }
+
+        /** True when the first lines of page [k] are now on the page in front of it. */
+        private fun gaveToFront(before: List<String>, after: List<String>, k: Int): Boolean {
+            val lastBefore = before[k - 1].takeLast(LOOK)
+            if (lastBefore.isNotEmpty() && lastBefore in after[k] && lastBefore !in after[k - 1]) return false
+            val first = before[k].take(LOOK)
+            return first.isNotEmpty() && (k until after.size).none { first in after[it] }
+        }
+
+        /** Characters by which lines are recognised on another page. */
+        private const val LOOK = 32
+
         /** Page margin of page text (2 cm). */
         const val MARGIN = 56.7f
         const val IDLE_MS = 700L
