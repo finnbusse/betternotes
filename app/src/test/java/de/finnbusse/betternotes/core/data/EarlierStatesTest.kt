@@ -146,6 +146,42 @@ class EarlierStatesTest {
     }
 
     @Test
+    fun whatIsErasedInGrowingPiecesIsKeptAsItWasBeforeTheFirst() {
+        write(40)
+        pass(MINUTE)
+        // The first piece is not much by itself; the second is much of what was left.
+        for (count in listOf(9, 12, 19)) {
+            erase(count)
+            pass(MINUTE)
+        }
+        assertTrue("the page before the first piece went: ${kept()}", 40 in kept())
+        assertTrue("the draft is not needed any more", files.earlierDrafts.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun whatIsErasedBeforeAndAfterAPauseIsKeptAsItWasBefore() {
+        write(40)
+        pass(MINUTE)
+        erase(5)
+        pass(HOUR)
+        erase(20)
+        assertEquals("before the first piece went, and as the pause left it", listOf(35, 40), kept())
+    }
+
+    @Test
+    fun whatIsErasedAcrossAPauseIsStillCountedFromTheFirst() {
+        write(40)
+        pass(MINUTE)
+        erase(5)
+        pass(HOUR)
+        erase(3)
+        assertEquals("as the pause left it", listOf(35), kept())
+        pass(MINUTE)
+        erase(4)
+        assertEquals("a quarter is gone now, seen from the first piece", listOf(35, 40), kept())
+    }
+
+    @Test
     fun correctingWhileWritingKeepsNothing() {
         write(12)
         repeat(20) {

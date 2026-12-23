@@ -139,17 +139,27 @@ class EarlierStates(
                 if (now.rawLength >= peak.head.rawLength || now.rawLength > watch.low + watch.low / 10 + GROWN_BYTES) forgetPeak(pageId, watch)
             }
             if (replaced == null || replaced.head.isEmpty || replaced.head == now) return
+            // Much is gone since the draft was made: it is the fullest state, more than what this save replaced.
+            val peak = watch.peak
+            if (peak != null && !watch.peakKept && isMuchLess(peak.head, now) && keep(docId, pageId, files.earlierDraft(pageId), peak) != null) {
+                watch.keptAt = up
+                watch.peakKept = true
+                files.earlierDraft(pageId).delete()
+            }
             val source = files.previousPageFile(docId, pageId)
             val stood = wall() - replaced.savedAt
             when {
                 stood !in 0 until limits.sessionGapMs || up - watch.keptAt >= limits.everyMs || (watch.peak?.let { !watch.peakKept } != false && isMuchLess(replaced.head, now)) -> {
                     if (keep(docId, pageId, source, replaced) == null) return
                     watch.keptAt = up
-                    forgetPeak(pageId, watch)
-                    if (now.rawLength < replaced.head.rawLength) {
-                        watch.peak = replaced
-                        watch.peakKept = true
-                        watch.low = now.rawLength
+                    // A draft from before still has more on it.
+                    if (watch.peak == null || watch.peakKept) {
+                        forgetPeak(pageId, watch)
+                        if (now.rawLength < replaced.head.rawLength) {
+                            watch.peak = replaced
+                            watch.peakKept = true
+                            watch.low = now.rawLength
+                        }
                     }
                 }
                 watch.peak == null && now.rawLength < replaced.head.rawLength -> {
@@ -163,12 +173,6 @@ class EarlierStates(
                     watch.peakKept = false
                     watch.low = now.rawLength
                 }
-            }
-            val peak = watch.peak
-            if (peak != null && !watch.peakKept && isMuchLess(peak.head, now) && keep(docId, pageId, files.earlierDraft(pageId), peak) != null) {
-                watch.keptAt = up
-                watch.peakKept = true
-                files.earlierDraft(pageId).delete()
             }
         } catch (e: Exception) {
             // The page itself is saved; whatever is wrong here must not look like a failed save.
