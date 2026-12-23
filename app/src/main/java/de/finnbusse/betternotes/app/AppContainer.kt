@@ -122,6 +122,16 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val pdfImporter: PdfImporter by lazy { DefaultPdfImporter(this) }
 
     /**
+     * The first page of every document: one query for all the small pictures of the library, and it
+     * still knows them when the library comes back. If it fails, it starts again with the next visit.
+     */
+    val firstPages: StateFlow<Map<String, PageEntity>> by lazy {
+        pages.observeFirstPages()
+            .catch { Log.w("AppContainer", "reading the first pages failed: ${it.javaClass.simpleName}") }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }
+
+    /**
      * Whether Google Play services can provide the document scanner. Asked once per process and
      * off the main thread (the answer takes a binder call), the first time the editor wants it.
      */
@@ -134,16 +144,6 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val backdrops: BackdropSource by lazy { BackdropSource(this) }
     val rasterizer: PageRasterizer by lazy { CanvasPageRasterizer(this) }
     val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer) }
-
-    /**
-     * The first page of every document: one query for all the small pictures of the library, and it
-     * still knows them when the library comes back. If it fails, it starts again with the next visit.
-     */
-    val firstPages: StateFlow<Map<String, PageEntity>> by lazy {
-        pages.observeFirstPages()
-            .catch { Log.w("AppContainer", "reading the first pages failed: ${it.javaClass.simpleName}") }
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-    }
     val audio: AudioController by lazy { DefaultAudioController(this) }
     val handwriting: HandwritingRecognizer by lazy { HandwritingRecognizer(this) }
     val indexer: ContentIndexer by lazy { ContentIndexer(this) }
