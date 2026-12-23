@@ -29,6 +29,7 @@ import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import de.finnbusse.betternotes.feature.widget.WidgetSource
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -153,6 +154,9 @@ class LibraryViewModel(
     fun setPinned(ids: Collection<String>, pinned: Boolean) = launch {
         ids.forEach { library.setFavorite(it, pinned) }
     }
+
+    /** Asks the launcher to place a widget that shows [source]. */
+    fun addToHomeScreen(source: WidgetSource) = launch { app.widgets.pin(source) }
 
     fun setCoverColor(ids: Collection<String>, coverColor: Int) = launch {
         ids.forEach { library.setCoverColor(it, coverColor) }

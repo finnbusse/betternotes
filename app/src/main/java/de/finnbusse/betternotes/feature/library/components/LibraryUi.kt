@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -467,16 +468,21 @@ fun LibraryMenuLabel(text: String) = SectionLabel(text, Modifier.padding(start =
 // Sheets and dialogs
 // ---------------------------------------------------------------------------------------------
 
-/** Bottom sheet in the app's look: pane-coloured, large radius, serif headline, IME aware. */
+/**
+ * Bottom sheet in the app's look: pane-coloured, large radius, serif headline, IME aware.
+ * With [toTheEdge] the content reaches the lower edge of the screen: a list that scrolls there
+ * keeps [LibrarySheetPadding] and the navigation bar free at its own end.
+ */
 @Composable
 fun LibrarySheet(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
+    state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { dismissible }),
+    toTheEdge: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { dismissible })
     ModalBottomSheet(
         onDismissRequest = { if (dismissible) onDismiss() },
         modifier = modifier,
@@ -490,9 +496,9 @@ fun LibrarySheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .windowInsetsPadding(if (toTheEdge) WindowInsets.ime else WindowInsets.navigationBars.union(WindowInsets.ime))
                 .padding(horizontal = LibrarySheetPadding)
-                .padding(bottom = 24.dp),
+                .padding(bottom = if (toTheEdge) 0.dp else 24.dp),
         ) {
             Text(title, style = BnTheme.type.headlineSerif, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.size(16.dp))

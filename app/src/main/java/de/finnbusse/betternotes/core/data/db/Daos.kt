@@ -127,6 +127,10 @@ interface PageDao {
     @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
     suspend fun getFirst(docId: String): PageEntity?
 
+    /** The page at [index], counted from 0; null when there are fewer. */
+    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1 OFFSET :index")
+    suspend fun getAt(docId: String, index: Int): PageEntity?
+
     @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
     fun observeFirst(docId: String): Flow<PageEntity?>
 

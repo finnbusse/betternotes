@@ -78,6 +78,7 @@ import de.finnbusse.betternotes.feature.library.create.NewNotebookSheet
 import de.finnbusse.betternotes.feature.library.create.NewWhiteboardSheet
 import de.finnbusse.betternotes.feature.library.notes.TagChip
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
+import de.finnbusse.betternotes.feature.widget.WidgetSource
 
 /** Maps a context-menu choice to its effect. [onSelect] enters the multi-select mode, where offered. */
 @Composable
@@ -97,6 +98,7 @@ fun rememberDocumentActionHandler(
                 DocumentAction.COLOR -> actions.show(Overlay.CoverColor(setOf(doc.id), doc.coverColor))
                 DocumentAction.MOVE -> actions.show(Overlay.MoveDocuments(setOf(doc.id), doc.folderId))
                 DocumentAction.DUPLICATE -> actions.vm.duplicate(listOf(doc.id)) { copyFormat.format(it) }
+                DocumentAction.HOME_SCREEN -> actions.vm.addToHomeScreen(WidgetSource.Notebook(doc.id))
                 DocumentAction.EXPORT -> actions.show(Overlay.Export(doc))
                 DocumentAction.DELETE -> actions.vm.trash(listOf(doc.id))
             }

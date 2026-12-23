@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -28,6 +29,25 @@ data object LibraryRoute
 
 @Serializable
 data class EditorRoute(val docId: String, val pageId: String? = null)
+
+/**
+ * Opens what a widget, a shortcut or another window asked for. A notebook that is on screen
+ * already stays as it is; one that is gone leads to the library.
+ */
+suspend fun NavHostController.openFromOutside(app: AppContainer, route: EditorRoute) {
+    val document = app.library.getDocument(route.docId)
+    if (document == null || document.trashedAt != null) {
+        popBackStack<LibraryRoute>(inclusive = false)
+        return
+    }
+    app.library.openTab(route.docId)
+    val entry = currentBackStackEntry?.takeIf { it.destination.hasRoute<EditorRoute>() }
+    if (route.pageId == null && entry?.toRoute<EditorRoute>()?.docId == route.docId) return
+    navigate(route) {
+        popUpTo<EditorRoute> { inclusive = true }
+        launchSingleTop = true
+    }
+}
 
 /** Top-level navigation: library shell and editor. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

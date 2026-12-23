@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -63,7 +64,7 @@ import de.finnbusse.betternotes.feature.library.LibraryDragState
 import de.finnbusse.betternotes.feature.library.libraryDrag
 
 /** What can be done with a document from its context menu or the selection bar. */
-enum class DocumentAction { SELECT, PIN, RENAME, TAGS, COLOR, MOVE, DUPLICATE, EXPORT, DELETE }
+enum class DocumentAction { SELECT, PIN, RENAME, TAGS, COLOR, MOVE, DUPLICATE, HOME_SCREEN, EXPORT, DELETE }
 
 enum class FolderAction { RENAME, COLOR, MOVE, DELETE }
 
@@ -444,9 +445,17 @@ fun DocumentMenu(
         BnListGroup {
             if (selectable) LibraryMenuItem(stringResource(R.string.library_action_select), R.drawable.ms_checklist, pick(DocumentAction.SELECT))
             LibraryMenuItem(stringResource(R.string.action_duplicate), R.drawable.ms_library_add, pick(DocumentAction.DUPLICATE))
+            if (canPinWidgets()) LibraryMenuItem(stringResource(R.string.widget_add), R.drawable.ms_add_to_home_screen, pick(DocumentAction.HOME_SCREEN))
             LibraryMenuItem(stringResource(R.string.library_action_trash), R.drawable.ms_delete, pick(DocumentAction.DELETE), destructive = true)
         }
     }
+}
+
+/** Whether the launcher takes widgets from the app. */
+@Composable
+private fun canPinWidgets(): Boolean {
+    val widgets = LocalAppContainer.current.widgets
+    return remember(widgets) { widgets.canPin() }
 }
 
 @Composable

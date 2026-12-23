@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widgets on the home screen, and placing them from the app. -->
+<resources>
+    <string name="widget_notebook">Heft</string>
+    <string name="widget_notebook_text">Ein Heft, aufgeschlagen, wo du warst.</string>
+
+    <string name="widget_page_of">Seite %1$d von %2$d</string>
+    <string name="widget_page">Seite %1$d</string>
+    <string name="widget_new_page_in">Neue Seite in %1$s</string>
+    <string name="widget_none">Noch kein Heft</string>
+    <string name="widget_choose">Heft aussuchen</string>
+    <string name="widget_in_trash">Im Papierkorb</string>
+    <string name="widget_deleted">Heft gelöscht</string>
+    <string name="widget_choose_other">Anderes Heft aussuchen</string>
+
+    <string name="widget_choose_notebook">Welches Heft?</string>
+    <string name="widget_no_notebooks">Noch kein Heft</string>
+    <string name="widget_no_notebooks_text">Leg in der App eins an, dann kannst du es hierher holen.</string>
+
+    <string name="widget_add">Auf den Startbildschirm</string>
+</resources>

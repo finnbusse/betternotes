@@ -31,6 +31,7 @@ import de.finnbusse.betternotes.app.AppNavHost
 import de.finnbusse.betternotes.app.EditorRoute
 import de.finnbusse.betternotes.app.LibraryGate
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.app.openFromOutside
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
@@ -40,7 +41,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var importPdfUri by mutableStateOf<Uri?>(null)
-    private var pendingDocId by mutableStateOf<String?>(null)
+    private var pending by mutableStateOf<EditorRoute?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -70,15 +71,11 @@ class MainActivity : ComponentActivity() {
                     Surface(Modifier.fillMaxSize(), color = BnTheme.backdrop) {
                         val navController = rememberNavController()
                         LibraryGate(container) {
-                            val docId = pendingDocId
-                            LaunchedEffect(docId) {
-                                if (docId != null) {
-                                    container.library.openTab(docId)
-                                    navController.navigate(EditorRoute(docId)) {
-                                        popUpTo<EditorRoute> { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                    pendingDocId = null
+                            val route = pending
+                            LaunchedEffect(route) {
+                                if (route != null) {
+                                    navController.openFromOutside(container, route)
+                                    pending = null
                                 }
                             }
                             AppNavHost(
@@ -133,18 +130,30 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         val container = appContainer
-        container.scope.launch { container.pageStore.flushAll() }
+        container.scope.launch {
+            container.pageStore.flushAll()
+            container.widgets.onAppLeft()
+        }
     }
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        intent.getStringExtra(EXTRA_DOC_ID)?.let { pendingDocId = it }
+        val docId = intent.getStringExtra(EXTRA_DOC_ID)
+        if (docId != null && intent.action == ACTION_NEW_PAGE) {
+            intent.action = Intent.ACTION_MAIN
+            lifecycleScope.launch {
+                appContainer.awaitLibrary()
+                pending = EditorRoute(docId, runCatching { QuickCreate.freshPage(appContainer, docId) }.getOrNull())
+            }
+            return
+        }
+        if (docId != null) pending = EditorRoute(docId)
         shortcutType(intent.action)?.let { type ->
             // Consumed once: a recreated activity must not create a second document.
             intent.action = Intent.ACTION_MAIN
             lifecycleScope.launch {
                 appContainer.awaitLibrary()
-                pendingDocId = runCatching { QuickCreate.create(appContainer, type) }.getOrNull()
+                pending = runCatching { EditorRoute(QuickCreate.create(appContainer, type)) }.getOrNull()
             }
             return
         }
@@ -173,6 +182,10 @@ class MainActivity : ComponentActivity() {
         /** Launcher shortcut actions (`res/xml/shortcuts.xml`). */
         const val ACTION_NEW_NOTEBOOK = "de.finnbusse.betternotes.action.NEW_NOTEBOOK"
         const val ACTION_NEW_WHITEBOARD = "de.finnbusse.betternotes.action.NEW_WHITEBOARD"
+
+        /** Widgets: open the notebook [EXTRA_DOC_ID] where it was left, or at a fresh page at its end. */
+        const val ACTION_OPEN = "de.finnbusse.betternotes.action.OPEN"
+        const val ACTION_NEW_PAGE = "de.finnbusse.betternotes.action.NEW_PAGE"
 
         /** The document type a launcher shortcut [action] creates, or null. */
         fun shortcutType(action: String?): DocumentType? = when (action) {

@@ -90,6 +90,7 @@ class PageRepository(
     suspend fun getPages(docId: String): List<PageEntity> = pages.getForDocument(docId)
     suspend fun getPage(id: String): PageEntity? = pages.get(id)
     suspend fun getFirstPage(docId: String): PageEntity? = pages.getFirst(docId)
+    suspend fun getPageAt(docId: String, index: Int): PageEntity? = pages.getAt(docId, index)
 
     /** The spec new pages of [docId] get by default: that of the page before [position], else the document defaults. */
     suspend fun defaultSpec(docId: String, position: Int): PageSpec {

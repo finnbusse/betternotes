@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widgets on the home screen, and placing them from the app. -->
+<resources>
+    <string name="widget_notebook">Notebook</string>
+    <string name="widget_notebook_text">A notebook, open where you left it.</string>
+
+    <string name="widget_page_of">Page %1$d of %2$d</string>
+    <string name="widget_page">Page %1$d</string>
+    <string name="widget_new_page_in">New page in %1$s</string>
+    <string name="widget_none">No notebook yet</string>
+    <string name="widget_choose">Choose a notebook</string>
+    <string name="widget_in_trash">In the trash</string>
+    <string name="widget_deleted">Notebook deleted</string>
+    <string name="widget_choose_other">Choose another notebook</string>
+
+    <string name="widget_choose_notebook">Which notebook?</string>
+    <string name="widget_no_notebooks">No notebook yet</string>
+    <string name="widget_no_notebooks_text">Create one in the app first, then you can put it here.</string>
+
+    <string name="widget_add">Add to home screen</string>
+</resources>

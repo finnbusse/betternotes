@@ -31,6 +31,7 @@ import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
+import de.finnbusse.betternotes.feature.widget.Widgets
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -132,6 +133,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val audio: AudioController by lazy { DefaultAudioController(this) }
     val handwriting: HandwritingRecognizer by lazy { HandwritingRecognizer(this) }
     val indexer: ContentIndexer by lazy { ContentIndexer(this) }
+
+    /** The widgets on the home screen. */
+    val widgets: Widgets by lazy { Widgets(this) }
 
     /** Automatic backups into a user-chosen folder (Settings › Data). */
     val autoBackup: AutoBackup by lazy { AutoBackup(this) }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_pane">#1E1D1B</color>
+    <color name="widget_card">#2D2B29</color>
+    <color name="widget_floating">#2D2B29</color>
+    <color name="widget_well">#383633</color>
+    <color name="widget_edge">#B33F3D39</color>
+    <color name="widget_ink">#F3F0EA</color>
+    <color name="widget_on_ink">#1C1B19</color>
+    <color name="widget_text">#EDEAE4</color>
+    <color name="widget_text_quiet">#B5B1A9</color>
+    <color name="widget_press">#24F3F0EA</color>
+    <color name="widget_press_on_ink">#331C1B19</color>
+</resources>

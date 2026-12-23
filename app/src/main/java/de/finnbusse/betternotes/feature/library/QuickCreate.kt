@@ -43,4 +43,18 @@ object QuickCreate {
         )
         return doc.id
     }
+
+    /**
+     * A page to go on writing at the end of notebook [docId]: a new one, or the last one when
+     * nothing was ever written on it. Null when [docId] is no notebook of the library with pages.
+     */
+    suspend fun freshPage(app: AppContainer, docId: String): String? {
+        val doc = app.library.getDocument(docId)
+        if (doc == null || doc.trashedAt != null || doc.type == DocumentType.WHITEBOARD) return null
+        // A page has a file from its first stroke on.
+        val saved = app.pageStore.flushAll()
+        val last = app.pages.getPageAt(docId, doc.pageCount - 1)
+        if (saved && last != null && last.pdfAsset == null && app.files.pageFiles(docId, last.id).isEmpty()) return last.id
+        return app.pages.addPage(docId).id
+    }
 }
