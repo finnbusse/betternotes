@@ -81,7 +81,7 @@ internal class SplitNarrowE2ETest : SplitViewTestBase() {
     }
 
     private fun tapTab(title: String) {
-        compose.onNode(hasText(title) and hasClickAction()).performClick()
+        awaitNode(hasText(title) and hasClickAction()).performClick()
         compose.waitForIdle()
     }
 
@@ -167,7 +167,7 @@ internal class SplitNarrowE2ETest : SplitViewTestBase() {
         turn(wide, 2)
         for (round in 1..3) {
             // Whichever of the two is faster, the tab's row or the new composition.
-            compose.onNode(hasText("Mechanik") and hasClickAction()).performTouchInput { longClick() }
+            awaitNode(hasText("Mechanik") and hasClickAction()).performTouchInput { longClick() }
             compose.waitForIdle()
             compose.onNode(hasText(text(R.string.editor_tab_close)) and hasClickAction()).performClick()
             waitUntil(message = "second notebook alone") { compose.waitForIdle(); shown() == listOf(b.id) && route == b.id }
