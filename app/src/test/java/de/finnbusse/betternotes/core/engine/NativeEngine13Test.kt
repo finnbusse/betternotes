@@ -1,0 +1,278 @@
+package de.finnbusse.betternotes.core.engine
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.feature.pdf.PdfFixtures
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.float
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Calls every function that came with version 1.3 once for real, across JNI into the Rust engine
+ * built for the host. What they do in detail is tested in the engine; here names, signatures and
+ * the layout of the arrays have to fit.
+ */
+@RunWith(AndroidJUnit4::class)
+class NativeEngine13Test {
+    private val dir: File = Files.createTempDirectory("bn-engine-13").toFile()
+    private val openPages = mutableListOf<Long>()
+    private val dirty = FloatArray(4)
+
+    /** Millimetres on the screen per pt when a page is shown in its true size. */
+    private val trueSize = 25.4f / 72f
+
+    @After
+    fun tearDown() {
+        openPages.forEach { NativeEngine.pageClose(it) }
+        dir.deleteRecursively()
+    }
+
+    private fun open(name: String = "page.bnp"): Long = NativeEngine.pageOpen(File(dir, name).path).also { openPages += it }
+
+    /** Samples of a quick pen (500 pt/s) about 2 pt apart along the line through [corners] (`x, y` pairs). */
+    private fun samples(vararg corners: Float): FloatArray {
+        val points = mutableListOf(corners[0] to corners[1])
+        for (i in 2 until corners.size step 2) {
+            val (x, y) = points.last()
+            val steps = maxOf(1, (Math.hypot((corners[i] - x).toDouble(), (corners[i + 1] - y).toDouble()) / 2).toInt())
+            for (s in 1..steps) points += x + (corners[i] - x) * s / steps to y + (corners[i + 1] - y) * s / steps
+        }
+        return points.flatMapIndexed { i, (x, y) -> listOf(x, y, 0.5f, 0f, i * 4f) }.toFloatArray()
+    }
+
+    private fun begin(page: Long, brush: Int = NativeEngine.BRUSH_BALLPOINT, width: Float = 1.5f, timeMs: Long = 1_000): Long =
+        NativeEngine.strokeBegin(page, brush, 0xFF102030.toInt(), width, 1f, 0, timeMs)
+
+    private fun add(stroke: Long, samples: FloatArray): FloatArray = NativeEngine.strokeAdd(stroke, samples, samples.size / 5, null, 0)
+
+    private fun draw(page: Long, samples: FloatArray, timeMs: Long): Long {
+        val stroke = begin(page, timeMs = timeMs)
+        add(stroke, samples)
+        return NativeEngine.strokeEnd(stroke, dirty)
+    }
+
+    /** A word of five round letters, 10 pt tall, that starts at [x] and stands on the line [y]. */
+    private fun word(page: Long, x: Float, y: Float, timeMs: Long): LongArray = LongArray(5) { letter ->
+        val circle = FloatArray(26) { i ->
+            val angle = i / 2 * 2 * PI / 12
+            if (i % 2 == 0) x + 6f + 14f * letter + 5f * cos(angle).toFloat() else y - 5f + 5f * sin(angle).toFloat()
+        }
+        draw(page, samples(*circle), timeMs + 300L * letter)
+    }
+
+    /** The picture in [delta] is complete in itself: a reset with everything in the tail. */
+    private fun assertPicture(delta: FloatArray) {
+        assertArrayEquals("reset, nothing frozen", floatArrayOf(1f, 0f), delta.copyOf(2), 0f)
+        var at = 3
+        repeat(delta[2].toInt()) { at += 1 + 2 * delta[at].toInt() }
+        assertEquals("contours fill the array", delta.size, at)
+        assertTrue(delta[2] >= 1f && delta.all { it.isFinite() })
+    }
+
+    private fun assertNothingDirty() = assertTrue(dirty.all { it.isNaN() })
+
+    @Test
+    fun theLibraryIsTheOneOfThisVersion() {
+        assertEquals(5, NativeEngine.ABI)
+        assertEquals(NativeEngine.ABI, NativeEngine.abiVersion())
+    }
+
+    @Test
+    fun aStrokeRunsAlongTheSetSquare() {
+        val page = open()
+        // The long edge lies on y = 400 with the tip above it; 5 pt are less than 3 mm.
+        val pose = floatArrayOf(300f, 400f, 0f)
+        val guide = FloatArray(5)
+        assertEquals(NativeEngine.SET_SQUARE_NO_EDGE, NativeEngine.setSquareCatch(pose, 200f, 440f, trueSize, 2f, guide))
+        assertTrue(guide.all { it.isNaN() })
+        assertEquals(NativeEngine.SET_SQUARE_LONG_EDGE, NativeEngine.setSquareCatch(pose, 200f, 405f, trueSize, 2f, guide))
+        val half = NativeEngine.SET_SQUARE_LENGTH / 2
+        assertArrayEquals("half a stroke width outside", floatArrayOf(300f - half, 401f, 300f + half, 401f, 0f), guide, 1e-3f)
+
+        val stroke = begin(page, width = 2f)
+        add(stroke, samples(200f, 405f, 250f, 396f, 350f, 407f))
+        NativeEngine.strokeSetGuide(stroke, guide)
+        assertEquals("the stroke is rebuilt", 1f, NativeEngine.strokeAdd(stroke, FloatArray(0), 0, null, 0)[0], 0f)
+        assertThrows(IllegalStateException::class.java) { NativeEngine.strokeSetGuide(stroke, FloatArray(5) { Float.NaN }) }
+        assertTrue(NativeEngine.strokeEnd(stroke, dirty) > 0)
+        assertTrue(NativeEngine.pageContentBounds(page, dirty))
+        assertTrue("a straight line on the edge", dirty[1] > 398.5f && dirty[3] < 403.5f)
+
+        // Moved by hand it catches its angle, the line just drawn and the printed line at 400.
+        val shown = FloatArray(3)
+        val grid = floatArrayOf(0f, 0f, 10f, 10f)
+        val caught = NativeEngine.setSquareSnap(page, floatArrayOf(300f, 402f, 1f), 300f, 402f, grid, false, shown)
+        assertEquals(NativeEngine.SET_SQUARE_SNAP_ANGLE or NativeEngine.SET_SQUARE_SNAP_LINE or NativeEngine.SET_SQUARE_SNAP_GRID, caught)
+        assertArrayEquals(pose, shown, 0f)
+        assertEquals(0, NativeEngine.setSquareSnap(page, floatArrayOf(300f, 402f, 40.4f), 300f, 402f, null, true, shown))
+        assertArrayEquals("settled on a whole degree", floatArrayOf(300f, 402f, 40f), shown, 0f)
+    }
+
+    @Test
+    fun elementsAreCopiedToAnotherPage() {
+        val (source, target) = open() to open("other.bnp")
+        val first = draw(source, samples(10f, 20f, 60f, 24f), timeMs = 100)
+        val second = draw(source, samples(10f, 40f, 60f, 44f), timeMs = 200)
+        assertEquals(2 to 1, NativeEngine.pageInkSince(source, 100) to NativeEngine.pageInkSince(source, 101))
+
+        val down = floatArrayOf(1f, 0f, 0f, 1f, 0f, 100f)
+        val copies = NativeEngine.pageCopyElements(source, longArrayOf(second, 4711, first), target, down, dirty)
+        assertEquals("in z-order, with their creation times", listOf(100L, 200L), copies.map { NativeEngine.elementTime(target, it) })
+        assertEquals(copies[0], NativeEngine.elementHit(target, 35f, 122f, 1f, NativeEngine.KIND_STROKE))
+        assertTrue("only the copies are dirty", dirty[1] > 110f && dirty[3] < 155f)
+        assertEquals("the source keeps its ink", 2, NativeEngine.pageElementCount(source, NativeEngine.KIND_ALL))
+        assertTrue("one step", NativeEngine.undo(target, dirty) && !NativeEngine.canUndo(target))
+        assertEquals(0, NativeEngine.pageCopyElements(source, longArrayOf(4711), target, down, dirty).size)
+        assertNothingDirty()
+        assertThrows(IllegalStateException::class.java) { NativeEngine.pageCopyElements(source, copies, target, FloatArray(6), dirty) }
+    }
+
+    @Test
+    fun aRecognisedShapeGlidesIntoPlace() {
+        val stroke = begin(open())
+        add(stroke, samples(20f, 20f, 120f, 22f, 121f, 80f, 19f, 79f, 20f, 21f))
+        assertEquals("no shape, nothing to show", 0, NativeEngine.strokeMorph(stroke, 0f).size)
+        assertEquals(NativeEngine.SHAPE_RECTANGLE, NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL))
+        val steps = listOf(0f, 0.5f, 1f).map { NativeEngine.strokeMorph(stroke, it) }
+        steps.forEach(::assertPicture)
+        assertFalse(steps[0].contentEquals(steps[1]) || steps[1].contentEquals(steps[2]))
+        assertArrayEquals("it ends as the shape", NativeEngine.strokeAdd(stroke, FloatArray(0), 0, null, 0), steps[2], 0f)
+        NativeEngine.strokeCancel(stroke)
+    }
+
+    @Test
+    fun inkIsScratchedOut() {
+        val page = open()
+        val word = word(page, 100f, 200f, timeMs = 1_000)
+        val runs = FloatArray(18) { i -> if (i % 2 == 0) (if (i % 4 == 0) 94f else 178f) else 190.5f + i / 2 }
+        val scratch = draw(page, samples(*runs), timeMs = 60_000)
+        assertEquals("a letter is no scratch", 0, NativeEngine.scratchErase(page, word[4], trueSize, dirty))
+        assertNothingDirty()
+        assertEquals(word.size, NativeEngine.scratchErase(page, scratch, trueSize, dirty))
+        assertTrue(dirty[0] < 95f && dirty[2] > 177f)
+        assertEquals(0, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
+        assertTrue(NativeEngine.undo(page, dirty))
+        assertEquals("the word is back, and the scratch as ink", word.size + 1, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
+    }
+
+    @Test
+    fun roomIsMadeBetweenTwoLines() {
+        val page = open()
+        val lines = List(3) { line -> word(page, 60f, 100f + 30f * line, timeMs = 1_000L + 5_000 * line) }
+        val out = FloatArray(NativeEngine.SPREAD_HEADER + NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
+        val below = NativeEngine.spreadPlan(page, 100f, 110f, out)
+        assertArrayEquals(lines[1] + lines[2], below)
+        val (split, aboveBottom, belowTop, lineCount) = out
+        assertTrue("the gap is between the lines", split in 100f..120f && split in aboveBottom..belowTop)
+        assertEquals(2f, lineCount, 0f)
+        assertTrue("one column", out[4].isNaN() && out[5].isNaN())
+        assertEquals("the lower end of the second line", 130f, out[NativeEngine.SPREAD_HEADER], 2f)
+
+        // The second line moves down, the third one is gone (to another page, usually).
+        assertTrue(NativeEngine.spreadApply(page, lines[1], 40f, lines[2], dirty))
+        assertTrue(dirty[1] < 121f && dirty[3] > 169f)
+        assertEquals(lines[1][0], NativeEngine.elementHit(page, 71f, 165f, 1f, NativeEngine.KIND_ALL))
+        assertEquals(10, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
+        assertTrue(NativeEngine.undo(page, dirty))
+        assertEquals("one step", 15, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
+        assertFalse(NativeEngine.spreadApply(page, longArrayOf(4711), 40f, LongArray(0), dirty))
+        assertNothingDirty()
+        assertThrows(IllegalStateException::class.java) { NativeEngine.spreadApply(page, below, Float.NaN, LongArray(0), dirty) }
+    }
+
+    @Test
+    fun aShapeIsChangedAtItsCorners() {
+        val page = open()
+        val stroke = begin(page, brush = NativeEngine.BRUSH_SHAPE)
+        add(stroke, samples(100f, 100f))
+        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_LINE)
+        add(stroke, floatArrayOf(180f, 160f, 0.5f, 0f, 4f))
+        val line = NativeEngine.strokeEnd(stroke, dirty)
+        val freehand = draw(page, samples(10f, 10f, 40f, 14f), timeMs = 2_000)
+        assertNull("no corners", NativeEngine.shapePoints(page, freehand))
+        val points = checkNotNull(NativeEngine.shapePoints(page, line))
+        assertArrayEquals("the two ends", floatArrayOf(100f, 100f), points.copyOf(2), 0f)
+        assertEquals(4, points.size)
+
+        // Its second end is dragged to a place where it is nearly horizontal.
+        points[2] = 220f
+        points[3] = 101f
+        val shown = FloatArray(2)
+        assertEquals(NativeEngine.CORNER_ANGLE, NativeEngine.shapeSnap(page, line, points, 1, null, shown))
+        assertArrayEquals(floatArrayOf(220f, 100f), shown, 0.01f)
+        shown.copyInto(points, 2)
+        val outline = NativeEngine.shapeOutline(page, line, points)
+        assertPicture(outline)
+        assertTrue(NativeEngine.shapeSetPoints(page, line, points, dirty))
+        assertTrue("old and new place are dirty", dirty[2] > 220f && dirty[3] > 101f)
+        assertArrayEquals(points, NativeEngine.shapePoints(page, line), 0f)
+        assertArrayEquals("exactly as it was shown", outline, NativeEngine.shapeOutline(page, line, points), 0f)
+        assertFalse("there already", NativeEngine.shapeSetPoints(page, line, points, dirty))
+        assertNothingDirty()
+        assertThrows(IllegalStateException::class.java) { NativeEngine.shapeSnap(page, line, points, 2, null, shown) }
+    }
+
+    @Test
+    fun graphsAreDrawnAsInk() {
+        val term = "0,5x^2 - 3x + 1"
+        assertEquals(NativeEngine.PLOT_OK, NativeEngine.plotCheck(term))
+        assertEquals("the end of the term", NativeEngine.PLOT_INCOMPLETE or (4 shl 8), NativeEngine.plotCheck("2x +"))
+        val spec = """
+            origin 170.04 226.72
+            ticks 28.34 28.34
+            units 1 0.5
+            area 0 113.36 340.08 340.08
+            axes ff1f1f1f 0.9
+            graph ff1f1f1f 1.4 solid $term
+        """.trimIndent()
+        val preview = ByteBuffer.wrap(NativeEngine.plotPreview(spec)).order(ByteOrder.LITTLE_ENDIAN)
+        assertThrows(IllegalStateException::class.java) { NativeEngine.plotPreview("graph") }
+
+        val page = open()
+        val added = NativeEngine.plotCommit(page, spec, 5_000, dirty)
+        assertTrue("two axes, their ticks and numbers, a graph", added > 20)
+        assertEquals("as many strokes as were shown", added, preview.int)
+        assertEquals(added, NativeEngine.selectionIds(page).size)
+        assertTrue(dirty[0] < 1f && dirty[2] > 339f)
+
+        val axes = FloatArray(10)
+        assertTrue(NativeEngine.plotReadAxes(page, axes))
+        assertArrayEquals(floatArrayOf(170.04f, 226.72f, 28.34f, 28.34f, 1f, 0.5f, 0f, 113.36f, 340.08f, 340.08f), axes, 0.05f)
+        assertTrue(NativeEngine.selectionClear(page, dirty))
+        assertFalse("nothing selected", NativeEngine.plotReadAxes(page, axes))
+        assertTrue(axes.all { it.isNaN() })
+    }
+
+    @Test
+    fun printedLinesOfAPdfAreFound() {
+        val pdf = PdfFixtures.copy("fixture.pdf", dir).path
+        val rows = Json.parseToJsonElement(NativePdf.textRows(pdf, 0)).jsonArray.map { it.jsonObject }
+        assertTrue(rows.isNotEmpty())
+        for (row in rows) {
+            val (l, t, r, b) = listOf("l", "t", "r", "b").map { row.getValue(it).jsonPrimitive.float }
+            val words = row.getValue("w").jsonArray.map { it.jsonPrimitive.float }
+            assertTrue("a box on the page of 600 x 800 pt", l in 0f..r && r <= 600f && t in 0f..b && b <= 800f)
+            assertEquals("from the first word to the last", l to r, words.first() to words.last())
+            assertEquals("both ends of every word", 0, words.size % 2)
+        }
+        assertEquals("no such page", "[]", NativePdf.textRows(pdf, 99))
+        assertThrows(IllegalStateException::class.java) { NativePdf.textRows(File(dir, "missing.pdf").path, 0) }
+    }
+}
