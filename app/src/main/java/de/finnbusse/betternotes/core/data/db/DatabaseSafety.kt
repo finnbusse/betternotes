@@ -42,12 +42,14 @@ object DatabaseSafety {
     private const val USER_VERSION_OFFSET = 60L
     private val SUFFIXES = listOf("", "-wal", "-shm", "-journal")
     private val UPGRADE_COPY = Regex("v(\\d+)-.*")
+    private val COPY = Regex("^(v\\d+|damaged|unknown)-")
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     fun directory(context: Context): File = File(context.noBackupFilesDir, DIR)
 
-    /** The copies that exist, oldest first. */
-    fun copies(context: Context): List<File> = directory(context).listFiles { file -> file.isDirectory }?.sortedBy { it.name }.orEmpty()
+    /** The copies of this kind that exist, oldest first. Those of the healthy database next to them are `DatabaseCopies`' own. */
+    fun copies(context: Context): List<File> =
+        directory(context).listFiles { file -> file.isDirectory && COPY.containsMatchIn(file.name) }?.sortedBy { it.name }.orEmpty()
 
     /**
      * The schema version stored in the database file [db]: null when there is no file, 0 for a
