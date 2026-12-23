@@ -12,11 +12,15 @@ use crate::model::kind;
 
 /// Width and least height of a gutter in writing heights: spaces between words line up over two
 /// or three lines, a wide gap or a long one does not come about by chance.
-const GUTTERS: [(f32, f32); 3] = [(1.6, 15.0), (3.0, 8.0), (5.0, SIDE_BY_SIDE)];
+const GUTTERS: [(f32, f32); 3] = [(2.0, 12.0), (3.0, 8.0), (5.0, SIDE_BY_SIDE)];
+/// Gutters of one page are about equally long: at least this share of the longest one.
+const SAME_LENGTH: f32 = 0.75;
 /// Narrowest column in pt (2.5 cm) and in writing heights.
 const COLUMN_WIDTH: (f32, f32) = (72.0, 6.0);
 /// Shortest stretch in writing heights in which two columns stand side by side, about four lines.
 const SIDE_BY_SIDE: f32 = 5.0;
+/// How far from a column in writing heights a press still belongs to it.
+const NEAR: f32 = 3.0;
 /// A hole of this many writing heights ends a column.
 const HOLE: f32 = 5.0;
 /// The space between two lines of a paragraph is at most this many writing heights.
@@ -24,7 +28,9 @@ const LINE_SPACE: f32 = 2.5;
 /// Share of a column that is written on.
 const FILLED: f32 = 0.6;
 /// The page is searched for gutters in at most this many steps from left to right.
-const MAX_CELLS: usize = 2048;
+const MAX_CELLS: usize = 1024;
+/// At most this many strips are looked at more closely, the longest first.
+const MAX_STRIPS: usize = 32;
 
 /// The column that was pressed.
 pub(super) struct Column {
@@ -34,8 +40,52 @@ pub(super) struct Column {
     pub beside: Vec<bool>,
 }
 
+/// Finds the columns beside the point `(x, y)`; a NaN `x` asks for the whole width of the page.
+pub(super) fn find(parts: &[Part], unit: f32, x: f32, y: f32) -> Column {
+    let mut column = Column { sides: [f32::NAN; 2], beside: vec![false; parts.len()] };
+    if !(x.is_finite() && y.is_finite()) {
+        return column;
+    }
+    let field = Field::new(parts, unit, x, y);
+    let gutters = field.gutters();
+    for (side, right) in [false, true].into_iter().enumerate() {
+        let from_press = |g: &Gutter| (g.strip.center().x - x).abs();
+        let on_side = gutters.iter().filter(|g| (g.strip.center().x >= x) == right);
+        let closest = on_side.min_by(|a, b| from_press(a).total_cmp(&from_press(b)));
+        // An image alone beside the text is no column: it goes where most of it lies.
+        let Some(Gutter { strip, pressed, other }) = closest.filter(|g| g.other.has_ink) else { continue };
+        for (beside, part) in column.beside.iter_mut().zip(parts).filter(|(_, part)| stands_in_column(part)) {
+            let center = part.area.center().y;
+            *beside |= is_beside(&part.area, strip, right) && center >= other.area.t && center <= other.area.b;
+        }
+        let edges = if right { (pressed.area.r, other.area.l) } else { (pressed.area.l, other.area.r) };
+        column.sides[side] = (edges.0 + edges.1) * 0.5;
+    }
+    column
+}
+
+/// False for what goes across columns or between them: highlighters over a gutter, the paper,
+/// lines down the page.
+fn stands_in_column(part: &Part) -> bool {
+    let is_upright = part.role == Role::Pole && part.area.width() <= 0.1 * part.area.height();
+    part.role != Role::None && !is_upright && !part.is_paper()
+}
+
+/// True when `area` stands on the given side of the gutter, within its height.
+fn is_beside(area: &Rect, gutter: &Rect, right: bool) -> bool {
+    let center = area.center().y;
+    center >= gutter.t && center <= gutter.b && if right { area.l >= gutter.l } else { area.r <= gutter.r }
+}
+
+/// A strip without ink between two columns.
+struct Gutter {
+    strip: Rect,
+    /// The column on the side of the press and the one on the other side.
+    pressed: Run,
+    other: Run,
+}
+
 /// A run of content on one side of a gutter, without holes.
-#[derive(Clone, Copy)]
 struct Run {
     area: Rect,
     /// How much of its height is written on.
@@ -44,132 +94,134 @@ struct Run {
     has_ink: bool,
 }
 
-impl Run {
-    fn is_column(&self, unit: f32) -> bool {
-        self.area.width() >= COLUMN_WIDTH.0.max(COLUMN_WIDTH.1 * unit) && self.filled >= FILLED * self.area.height()
-    }
+/// The ink that can stand in the way of a gutter, seen from the press.
+struct Field {
+    /// Bounds of the ink from top to bottom, and whether it is a stroke.
+    ink: Vec<(Rect, bool)>,
+    /// Bounds of all of it.
+    page: Rect,
+    unit: f32,
+    x: f32,
+    y: f32,
 }
 
-/// True for lines that run down the page between columns or along the margin.
-fn is_upright(part: &Part) -> bool {
-    part.role == Role::Pole && part.area.width() <= 0.1 * part.area.height()
-}
-
-/// Finds the columns beside the point `(x, y)`; a NaN `x` asks for the whole width of the page.
-pub(super) fn find(parts: &[Part], unit: f32, x: f32, y: f32) -> Column {
-    let mut column = Column { sides: [f32::NAN; 2], beside: vec![false; parts.len()] };
-    if !(x.is_finite() && y.is_finite()) {
-        return column;
+impl Field {
+    fn new(parts: &[Part], unit: f32, x: f32, y: f32) -> Field {
+        let stands = parts.iter().filter(|part| stands_in_column(part) && part.role != Role::Marker);
+        let mut ink: Vec<(Rect, bool)> = stands.map(|p| (p.ink(), p.element.kind_bit() & kind::STROKES != 0)).collect();
+        ink.sort_by(|a, b| a.0.t.total_cmp(&b.0.t));
+        let page = ink.iter().fold(Rect::EMPTY, |acc, (area, _)| acc.union(area));
+        Field { ink, page, unit, x, y }
     }
-    // What can stand in the way of a gutter, from top to bottom.
-    let mut order: Vec<usize> = (0..parts.len())
-        .filter(|i| !matches!(parts[*i].role, Role::None | Role::Marker) && !is_upright(&parts[*i]) && !parts[*i].is_paper())
-        .collect();
-    order.sort_by(|a, b| parts[*a].area.t.total_cmp(&parts[*b].area.t));
-    let gutters = gutters(parts, &order, unit, y);
-    for (side, right) in [false, true].into_iter().enumerate() {
-        // The nearest gutter on this side of the press.
-        let mut candidates: Vec<&Rect> = gutters.iter().filter(|g| (g.center().x >= x) == right).collect();
-        candidates.sort_by(|a, b| (a.center().x - x).abs().total_cmp(&(b.center().x - x).abs()));
-        for gutter in candidates {
-            let pressed = run_at(parts, &order, gutter, !right, unit, y, 3.0 * unit);
-            let other = run_at(parts, &order, gutter, right, unit, y, 0.0);
-            let (Some(pressed), Some(other)) = (pressed, other) else { continue };
-            let shared = pressed.area.b.min(other.area.b) - pressed.area.t.max(other.area.t);
-            if shared < SIDE_BY_SIDE * unit || !pressed.is_column(unit) || !other.is_column(unit) {
-                continue;
+
+    /// The gutters at the height of the press.
+    fn gutters(&self) -> Vec<Gutter> {
+        let apart = COLUMN_WIDTH.0.max(COLUMN_WIDTH.1 * self.unit);
+        let mut gutters: Vec<Gutter> = Vec::new();
+        for strip in self.free_strips().into_iter().take(MAX_STRIPS) {
+            // Strips closer together than a column are in the same gap; the longest of them is
+            // what the lines on both sides keep clear of. Short ones are holes in a column.
+            let is_apart = |g: &Gutter| strip.l >= g.strip.r + apart || strip.r <= g.strip.l - apart;
+            let is_long = |g: &Gutter| strip.height() >= SAME_LENGTH * g.strip.height();
+            if gutters.iter().all(|g| is_apart(g) && is_long(g)) {
+                gutters.extend(self.gutter(self.without_rows(strip)));
             }
-            // An image alone beside the text is no column: it goes where most of it lies.
-            if other.has_ink {
-                for (i, part) in parts.iter().enumerate().filter(|(_, p)| p.role != Role::None && !is_upright(p) && !p.is_paper()) {
-                    let center = part.area.center().y;
-                    column.beside[i] |= is_beside(part, gutter, right) && center >= other.area.t && center <= other.area.b;
+        }
+        gutters
+    }
+
+    /// The strips without ink that pass the press, each as high as it is free, the longest first.
+    fn free_strips(&self) -> Vec<Rect> {
+        let (page, unit) = (self.page, self.unit);
+        if page.is_empty() {
+            return Vec::new();
+        }
+        let cell = (0.125 * unit).max(page.width() / (MAX_CELLS - 1) as f32);
+        let cell_of = |x: f32| (((x - page.l) / cell) as usize).min(MAX_CELLS - 1);
+        // How far up and down from the press the page is free in each cell.
+        let mut free = vec![(page.t, page.b); cell_of(page.r) + 1];
+        for (area, _) in &self.ink {
+            for (top, bottom) in &mut free[cell_of(area.l)..=cell_of(area.r)] {
+                if area.t < self.y {
+                    *top = top.max(area.b.min(self.y));
                 }
-                column.sides[side] =
-                    if right { (pressed.area.r + other.area.l) * 0.5 } else { (pressed.area.l + other.area.r) * 0.5 };
-            }
-            break;
-        }
-    }
-    column
-}
-
-/// True when the part stands on the given side of the gutter, within its height.
-fn is_beside(part: &Part, gutter: &Rect, right: bool) -> bool {
-    let center = part.area.center().y;
-    center >= gutter.t && center <= gutter.b && if right { part.area.l >= gutter.l } else { part.area.r <= gutter.r }
-}
-
-/// The strips without ink that pass the height `y`, each as high as it is free.
-fn gutters(parts: &[Part], order: &[usize], unit: f32, y: f32) -> Vec<Rect> {
-    let page = order.iter().fold(Rect::EMPTY, |acc, i| acc.union(&parts[*i].area));
-    if page.is_empty() {
-        return Vec::new();
-    }
-    let cell = (0.25 * unit).max(page.width() / (MAX_CELLS - 1) as f32);
-    let cell_of = |x: f32| (((x - page.l) / cell) as usize).min(MAX_CELLS - 1);
-    // How far up and down from `y` the page is free in each cell.
-    let mut free = vec![(f32::NEG_INFINITY, f32::INFINITY); cell_of(page.r) + 1];
-    for i in order {
-        let area = parts[*i].ink();
-        for (top, bottom) in &mut free[cell_of(area.l.max(page.l))..=cell_of(area.r.min(page.r))] {
-            if area.t < y {
-                *top = top.max(area.b.min(y));
-            }
-            if area.b > y {
-                *bottom = bottom.min(area.t.max(y));
+                if area.b > self.y {
+                    *bottom = bottom.min(area.t.max(self.y));
+                }
             }
         }
+        let mut found: Vec<Rect> = Vec::new();
+        for (width, height) in GUTTERS {
+            let width = ((width * unit / cell).ceil() as usize).max(1);
+            let first = found.len();
+            for (start, window) in free.windows(width).enumerate() {
+                let (t, b) = window.iter().fold((page.t, page.b), |(t, b), f| (t.max(f.0), b.min(f.1)));
+                let strip = Rect { l: page.l + start as f32 * cell, t, r: page.l + (start + width) as f32 * cell, b };
+                if b - t < height * unit || strip.l < page.l + COLUMN_WIDTH.0 || strip.r > page.r - COLUMN_WIDTH.0 {
+                    continue;
+                }
+                match found[first..].last_mut() {
+                    // The same strip, one cell further.
+                    Some(last) if last.t == t && last.b == b && strip.l <= last.r => last.r = strip.r,
+                    _ => found.push(strip),
+                }
+            }
+        }
+        found.sort_by(|a, b| b.height().total_cmp(&a.height()).then(b.width().total_cmp(&a.width())));
+        found
     }
-    let edge = COLUMN_WIDTH.0;
-    let mut found: Vec<Rect> = Vec::new();
-    for (width, height) in GUTTERS {
-        let width = ((width * unit / cell).ceil() as usize).max(1);
-        let first = found.len();
-        for (start, window) in free.windows(width).enumerate() {
-            let (top, bottom) = window.iter().fold((f32::NEG_INFINITY, f32::INFINITY), |(t, b), f| (t.max(f.0), b.min(f.1)));
-            let strip = Rect { l: page.l + start as f32 * cell, t: top, r: page.l + (start + width) as f32 * cell, b: bottom };
-            if bottom - top < height * unit || strip.l < page.l + edge || strip.r > page.r - edge {
+
+    /// Shortens a strip that ends at a letter to the whole row this letter is in, with its tall
+    /// letters and dots: a line below both columns belongs to neither.
+    fn without_rows(&self, strip: Rect) -> Rect {
+        let mut shorter = strip;
+        for (end, _) in self.ink.iter().filter(|(a, _)| a.l <= strip.r && a.r >= strip.l) {
+            let is_above = end.b <= self.y;
+            let is_further = if is_above { end.b < strip.t } else { end.t > strip.b };
+            if is_further {
                 continue;
             }
-            match found[first..].last_mut() {
-                // The same strip, one cell further.
-                Some(last) if last.t == top && last.b == bottom && strip.l <= last.r => last.r = strip.r,
-                _ => found.push(strip),
+            let in_row = |a: &Rect| a.b.min(end.b) - a.t.max(end.t) >= 0.5 * a.height().min(end.height());
+            for (area, _) in self.ink.iter().filter(|(a, _)| in_row(a)) {
+                if is_above {
+                    shorter.t = shorter.t.max(area.b.min(self.y));
+                } else {
+                    shorter.b = shorter.b.min(area.t.max(self.y));
+                }
             }
         }
+        shorter
     }
-    // Of the strips in the same gap the largest is the gutter: a narrow one can go on through
-    // a space between two words above or below the columns.
-    let size = |strip: &Rect| strip.width() * (strip.b.min(page.b) - strip.t.max(page.t));
-    found.sort_by(|a, b| size(b).total_cmp(&size(a)));
-    let mut gutters: Vec<Rect> = Vec::new();
-    for strip in found {
-        if gutters.iter().all(|g| strip.l >= g.r || strip.r <= g.l) {
-            gutters.push(strip);
-        }
-    }
-    gutters
-}
 
-/// The content on one side of `gutter` around the height `y`, or at most `slack` away from it.
-fn run_at(parts: &[Part], order: &[usize], gutter: &Rect, right: bool, unit: f32, y: f32, slack: f32) -> Option<Run> {
-    let mut run: Option<Run> = None;
-    let passes = |run: &Run| run.area.t <= y + slack && run.area.b >= y - slack;
-    for part in order.iter().map(|i| &parts[*i]).filter(|p| is_beside(p, gutter, right)) {
-        let has_ink = part.element.kind_bit() & kind::STROKES != 0;
-        match &mut run {
-            Some(current) if part.area.t <= current.area.b + HOLE * unit => {
-                // Lines of a paragraph fill the space between them.
-                let below = part.area.b - current.area.b.max(part.area.t);
-                let space = (part.area.t - current.area.b).max(0.0);
-                current.filled += below.max(0.0) + if space <= LINE_SPACE * unit { space } else { 0.0 };
-                current.area.extend(&part.area);
-                current.has_ink |= has_ink;
-            }
-            Some(current) if passes(current) => break,
-            _ => run = Some(Run { area: part.area, filled: part.area.height(), has_ink }),
-        }
+    /// The strip as a gutter, when there are columns on both sides of it at the press.
+    fn gutter(&self, strip: Rect) -> Option<Gutter> {
+        let is_left = strip.center().x < self.x;
+        let pressed = self.column_at(&strip, is_left, NEAR * self.unit)?;
+        let other = self.column_at(&strip, !is_left, 0.0)?;
+        let shared = pressed.area.b.min(other.area.b) - pressed.area.t.max(other.area.t);
+        (shared >= SIDE_BY_SIDE * self.unit).then_some(Gutter { strip, pressed, other })
     }
-    run.filter(passes)
+
+    /// The column on one side of the gutter that is at most `slack` above or below the press.
+    fn column_at(&self, gutter: &Rect, right: bool, slack: f32) -> Option<Run> {
+        let mut run: Option<Run> = None;
+        let passes = |run: &Run| run.area.t <= self.y + slack && run.area.b >= self.y - slack;
+        let below = self.ink.partition_point(|(area, _)| area.t <= gutter.b);
+        for (area, is_stroke) in self.ink[..below].iter().filter(|(area, _)| is_beside(area, gutter, right)) {
+            match &mut run {
+                Some(current) if area.t <= current.area.b + HOLE * self.unit => {
+                    // Lines of a paragraph fill the space between them.
+                    let space = (area.t - current.area.b).max(0.0);
+                    current.filled += (area.b - current.area.b.max(area.t)).max(0.0);
+                    current.filled += if space <= LINE_SPACE * self.unit { space } else { 0.0 };
+                    current.area.extend(area);
+                    current.has_ink |= is_stroke;
+                }
+                Some(current) if passes(current) => break,
+                _ => run = Some(Run { area: *area, filled: area.height(), has_ink: *is_stroke }),
+            }
+        }
+        let width = COLUMN_WIDTH.0.max(COLUMN_WIDTH.1 * self.unit);
+        run.filter(|run| passes(run) && run.area.width() >= width && run.filled >= FILLED * run.area.height())
+    }
 }

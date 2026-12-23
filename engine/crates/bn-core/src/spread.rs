@@ -20,7 +20,11 @@
 
 mod blocks;
 mod columns;
+mod drawings;
+mod index;
+mod lines;
 mod parts;
+mod signs;
 #[cfg(test)]
 mod tests;
 
@@ -128,18 +132,19 @@ pub fn plan(view: &PageView, x: f32, y: f32) -> SpreadPlan {
 }
 
 /// The free strip between two blocks that is closest to `y`, open at the top and at the bottom
-/// of the page. Below the last block there is nothing to move, so a point in the last block
-/// finds the strip above it.
+/// of the page. A point in the last block finds the strip above it: there is nothing to move
+/// below the last block, unless an image lies there.
 fn closest_gap(blocks: &[Block], unit: f32, y: f32) -> (f32, f32) {
     let mut taken: Vec<(f32, f32)> = blocks.iter().filter_map(|b| b.solid).collect();
     taken.sort_by(|a, b| a.0.total_cmp(&b.0));
     let last_end = blocks.iter().filter(|b| b.solid.is_some()).fold(f32::NEG_INFINITY, |acc, b| acc.max(b.ink.b));
+    let has_more = |from: f32| blocks.iter().any(|b| b.solid.is_none() && !b.is_loose && b.at >= from);
     let mut best = (f32::NEG_INFINITY, taken.first().map_or(f32::INFINITY, |t| t.0));
     let mut end = f32::NEG_INFINITY;
     for (index, (_, bottom)) in taken.iter().enumerate() {
         end = end.max(*bottom);
         let next = taken.get(index + 1).map_or(f32::INFINITY, |t| t.0);
-        let is_gap = if next.is_finite() { next - end >= MIN_GAP * unit } else { y > last_end };
+        let is_gap = if next.is_finite() { next - end >= MIN_GAP * unit } else { y > last_end || has_more(end) };
         let distance = |(from, to): (f32, f32)| (from - y).max(y - to).max(0.0);
         if is_gap && distance((end, next)) < distance(best) {
             best = (end, next);
@@ -209,8 +214,8 @@ impl Page {
     /// place in the z-order and its creation time. Unknown ids are skipped, and an id in both
     /// lists is removed. Returns the dirty area, `None` when nothing changed.
     ///
-    /// `dy` is rounded to the grid positions are stored on, so moving back by the same distance
-    /// restores every position exactly. Fails, changing nothing, when it is not finite or would
+    /// `dy` is rounded to the grid that ink is stored on, so moving back by the same distance
+    /// restores every stroke exactly. Fails, changing nothing, when it is not finite or would
     /// move ink further than a page file can store.
     pub fn spread(&self, moved: &[u64], dy: f32, removed: &[u64]) -> Result<Option<Rect>> {
         if !dy.is_finite() {

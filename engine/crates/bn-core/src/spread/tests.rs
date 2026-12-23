@@ -1,214 +1,19 @@
 //! Making room, on pages written the way a hand writes: letters with ascenders, descenders and
 //! dots, formulas, drawings, highlighters, columns.
 
+mod sheet;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::{plan, SpreadPlan};
-use crate::geom::{vec2, Affine, Rect, Vec2};
-use crate::model::{kind, Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_POLYLINE};
+use self::sheet::{Content, Sheet, H};
+use super::plan;
+use crate::geom::{vec2, Rect, Vec2};
+use crate::model::{kind, Brush, Sample, ShapeKind, Stroke};
 use crate::page::Page;
-use crate::shapes::shape_samples;
 use crate::storage;
 use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
-
-/// Height of a small letter.
-const H: f32 = 8.0;
-
-/// A page that is written on, remembering which strokes belong to what.
-struct Sheet {
-    page: Arc<Page>,
-    rng: Rng,
-    clock: i64,
-    items: Vec<(String, Vec<u64>)>,
-}
-
-impl Sheet {
-    fn new(name: &str) -> Sheet {
-        let page = Page::open(&temp_dir(name).join("page")).expect("page");
-        Sheet { page, rng: Rng(0x5EED), clock: 1_700_000_000_000, items: Vec::new() }
-    }
-
-    fn remember(&mut self, item: &str, id: u64) -> u64 {
-        match self.items.iter_mut().find(|(name, _)| name == item) {
-            Some((_, ids)) => ids.push(id),
-            None => self.items.push((item.to_string(), vec![id])),
-        }
-        id
-    }
-
-    fn stroke(&mut self, item: &str, brush: Brush, width: f32, samples: Vec<Sample>) -> u64 {
-        self.clock += 300;
-        let created_ms = self.clock;
-        let (id, _) = self.page.add_stroke(|id| Stroke::new(StrokeData { created_ms, ..stroke_data(id, brush, width, samples) }));
-        self.remember(item, id)
-    }
-
-    /// A pen stroke through the points, `(right, up)` of `at` in letter heights.
-    fn pen(&mut self, item: &str, at: Vec2, size: f32, points: &[(f32, f32)]) -> u64 {
-        let mut samples: Vec<Sample> = Vec::new();
-        let place = |p: (f32, f32)| vec2(at.x + p.0 * size, at.y - p.1 * size);
-        for pair in points.windows(2) {
-            samples.extend(line_samples(place(pair[0]), place(pair[1]), 1.5));
-        }
-        self.stroke(item, Brush::Ballpoint, 1.4, samples)
-    }
-
-    fn line(&mut self, item: &str, from: Vec2, to: Vec2) -> u64 {
-        let samples = line_samples(from, to, 2.0);
-        self.stroke(item, Brush::Ballpoint, 1.4, samples)
-    }
-
-    fn highlight(&mut self, item: &str, from: Vec2, to: Vec2, width: f32) -> u64 {
-        let samples = line_samples(from, to, 4.0);
-        self.stroke(item, Brush::Highlighter, width, samples)
-    }
-
-    /// A shape as the shape tool makes it.
-    fn shape(&mut self, item: &str, shape: ShapeKind, points: Vec<Vec2>) -> u64 {
-        let meta = ShapeMeta { kind: shape, points };
-        let (samples, created_ms) = (shape_samples(&meta), self.clock);
-        let (id, _) = self.page.add_stroke(|id| {
-            let data = stroke_data(id, Brush::Ballpoint, 1.4, samples);
-            Stroke::new(StrokeData { created_ms, flags: STROKE_POLYLINE, shape: Some(meta), ..data })
-        });
-        self.remember(item, id)
-    }
-
-    fn boxed(&mut self, item: &str, kind_bit: u32, area: Rect) -> u64 {
-        let matrix = Affine::translation(area.l, area.t);
-        let id = self.page.add_box(kind_bit, matrix, area.width(), area.height(), "{}".to_string(), self.clock).expect("box");
-        self.remember(item, id)
-    }
-
-    /// Writes `text` with its baseline at `at`; returns the right end.
-    fn write(&mut self, item: &str, at: Vec2, size: f32, text: &str) -> f32 {
-        let mut x = at.x;
-        for letter in text.chars() {
-            let wobble = self.rng.range(-0.08, 0.08) * size;
-            let at = vec2(x, at.y + wobble);
-            let mut width = 0.7;
-            let dot = |x: f32, y: f32| [(x, y), (x + 0.04, y - 0.04)];
-            match letter {
-                ' ' => {}
-                'b' | 'd' | 'f' | 'h' | 'k' | 'l' | 't' | 'A'..='Z' | '0'..='9' => {
-                    let top = if letter.is_ascii_lowercase() { 1.9 } else { 1.6 };
-                    self.pen(item, at, size, &[(0.0, top), (0.05, 0.1), (0.3, 0.0), (0.6, 0.5), (0.3, 0.9), (0.1, 0.5)]);
-                }
-                'g' | 'j' | 'p' | 'q' | 'y' => {
-                    self.pen(item, at, size, &[(0.0, 1.0), (0.3, 0.1), (0.6, 1.0), (0.5, -0.6), (0.1, -0.7), (0.0, -0.3)]);
-                }
-                'ß' => {
-                    self.pen(item, at, size, &[(0.0, -0.6), (0.1, 1.7), (0.5, 1.6), (0.2, 0.9), (0.6, 0.4), (0.2, 0.0)]);
-                }
-                '.' => {
-                    self.pen(item, at, size, &dot(0.1, 0.05));
-                }
-                ',' => {
-                    self.pen(item, at, size, &[(0.2, 0.05), (0.05, -0.3)]);
-                }
-                '-' => {
-                    self.pen(item, at, size, &[(0.0, 0.5), (0.7, 0.55)]);
-                }
-                '=' => {
-                    self.pen(item, at, size, &[(0.0, 0.65), (0.7, 0.68)]);
-                    self.pen(item, at, size, &[(0.0, 0.35), (0.7, 0.33)]);
-                }
-                '+' => {
-                    self.pen(item, at, size, &[(0.0, 0.5), (0.8, 0.5)]);
-                    self.pen(item, at, size, &[(0.4, 0.95), (0.4, 0.05)]);
-                }
-                _ => {
-                    self.pen(item, at, size, &[(0.0, 0.9), (0.1, 0.1), (0.35, 0.0), (0.6, 0.9), (0.65, 0.05)]);
-                }
-            }
-            match letter {
-                'i' | 'j' => {
-                    self.pen(item, at, size, &dot(0.2, 1.6));
-                }
-                'ä' | 'ö' | 'ü' => {
-                    self.pen(item, at, size, &dot(0.1, 1.5));
-                    self.pen(item, at, size, &dot(0.5, 1.5));
-                }
-                _ => {}
-            }
-            if letter == ' ' {
-                width = 1.0;
-            }
-            x += (width + 0.2) * size;
-        }
-        x
-    }
-
-    /// Lines of text, one item each, named "`item` 1", "`item` 2" and so on.
-    fn paragraph(&mut self, item: &str, at: Vec2, spacing: f32, lines: &[&str]) {
-        for (i, line) in lines.iter().enumerate() {
-            self.write(&format!("{item} {}", i + 1), vec2(at.x, at.y + i as f32 * spacing), H, line);
-        }
-    }
-
-    fn plan(&self, x: f32, y: f32) -> SpreadPlan {
-        plan(&self.page.view(), x, y)
-    }
-
-    fn ids(&self, item: &str) -> &[u64] {
-        &self.items.iter().find(|(name, _)| name == item).unwrap_or_else(|| panic!("no item {item}")).1
-    }
-
-    fn area(&self, item: &str) -> Rect {
-        let ids = self.ids(item);
-        self.page.view().elements.iter().filter(|e| ids.contains(&e.id())).fold(Rect::EMPTY, |acc, e| acc.union(&e.bounds()))
-    }
-
-    /// The items below, in the order they were made; panics when an item is cut.
-    fn items_below(&self, plan: &SpreadPlan) -> Vec<&str> {
-        let below: HashSet<u64> = plan.below.iter().copied().collect();
-        let mut found = Vec::new();
-        for (item, ids) in &self.items {
-            let count = ids.iter().filter(|id| below.contains(id)).count();
-            assert!(count == 0 || count == ids.len(), "{item} is cut: {count} of {} strokes are below {}", ids.len(), plan.split);
-            if count > 0 {
-                found.push(item.as_str());
-            }
-        }
-        found
-    }
-
-    /// Checks what must hold for every plan and returns the items below the point.
-    #[track_caller]
-    fn below(&self, x: f32, y: f32) -> Vec<&str> {
-        let plan = self.plan(x, y);
-        let view = self.page.view();
-        let order: Vec<u64> = view.elements.iter().map(|e| e.id()).filter(|id| plan.below.contains(id)).collect();
-        assert_eq!(plan.below, order, "in z-order");
-        assert_eq!(plan.line_ends.len(), plan.below.len());
-        if !plan.below.is_empty() {
-            assert!(plan.split.is_finite());
-            for (id, end) in plan.below.iter().zip(&plan.line_ends) {
-                let element = view.elements.iter().find(|e| e.id() == *id).expect("exists");
-                assert!(element.bounds().b <= end + 4.0, "an element reaches below the end of its line");
-            }
-        }
-        self.items_below(&plan)
-    }
-
-    /// Asks at every height for `x` and checks that items are never cut and only ever leave the
-    /// part below as the point moves down.
-    #[track_caller]
-    fn sweep(&self, x: f32) {
-        let mut last: Option<HashSet<u64>> = None;
-        for step in 0..450 {
-            let y = step as f32 * 2.0;
-            self.below(x, y);
-            let below: HashSet<u64> = self.plan(x, y).below.into_iter().collect();
-            if x.is_nan() {
-                assert!(last.is_none_or(|last| below.is_subset(&last)), "something came back at {y}");
-                last = Some(below);
-            }
-        }
-    }
-}
 
 const TEXT: [&str; 6] = [
     "Die Ableitung gibt an, wie",
@@ -448,6 +253,13 @@ fn images_and_text_boxes_go_where_most_of_them_lies() {
     assert_eq!(sheet.below(100.0, 250.0), ["text"]);
     sheet.sweep(100.0);
 
+    // An image below the last line can be moved away from it, wherever the line is pressed.
+    let mut sheet = Sheet::new("spread-image-below");
+    sheet.write("line", vec2(60.0, 100.0), H, "Skizze:");
+    sheet.boxed("image", kind::IMAGE, Rect { l: 60.0, t: 120.0, r: 300.0, b: 250.0 });
+    sheet.highlight("image", vec2(100.0, 200.0), vec2(150.0, 210.0), 10.0);
+    assert_eq!(sheet.below(100.0, 99.0), ["image"]);
+
     // A photographed page under everything stays, whatever is written on it.
     let mut sheet = Sheet::new("spread-paper");
     sheet.boxed("scan", kind::IMAGE, Rect { l: 0.0, t: 0.0, r: 595.0, b: 842.0 });
@@ -620,8 +432,89 @@ fn spreading_removes_what_moved_to_another_page() {
     assert_eq!(sheet.page.revision(), revision);
 }
 
-/// Whatever is on the page, the parts of an item are never separated from the line they are in,
-/// and the room above is free.
+/// Everything that belongs together stays together wherever the page is pressed, and what does
+/// not can be pulled apart, in any order.
+#[test]
+fn formulas_drawings_and_text_stay_whole_and_can_be_pulled_apart() {
+    for seed in 1..=60u64 {
+        let mut sheet = Sheet::new("spread-content");
+        sheet.rng = Rng(seed * 104_729);
+        let mut y = 30.0;
+        let mut names: Vec<String> = Vec::new();
+        for i in 0..9 {
+            let content = Content::ALL[(sheet.rng.unit() * 9.0) as usize];
+            let is_text = sheet.rng.unit() < 0.4;
+            let name = if is_text { format!("{i} text") } else { format!("{i} {content:?}") };
+            if is_text {
+                let words = 2 + (sheet.rng.unit() * 6.0) as usize;
+                sheet.write_words(&name, vec2(60.0, y + 3.0 * H), words);
+            } else {
+                sheet.add(&name, content, vec2(60.0, y + 1.5 * H));
+            }
+            // Items follow each other as closely as lines of text.
+            y = sheet.area(&name).b;
+            names.push(name);
+        }
+        for i in 1..names.len() {
+            let gap = (sheet.area(&names[i - 1]).b + sheet.area(&names[i]).t) * 0.5;
+            assert_eq!(sheet.below(100.0, gap), names[i..], "page {seed}, above {}", names[i]);
+        }
+        sheet.sweep(100.0);
+    }
+}
+
+#[test]
+fn lines_of_any_length_distance_and_slope_are_told_apart() {
+    for seed in 1..=80u64 {
+        let mut sheet = Sheet::new("spread-random-lines");
+        sheet.rng = Rng(seed * 7919);
+        let (spacing, slope) = (sheet.rng.range(2.4, 4.0) * H, sheet.rng.range(-0.03, 0.03));
+        let baseline = |line: usize, x: f32| 100.0 + spacing * line as f32 + slope * x;
+        for line in 0..10 {
+            let words = 1 + (sheet.rng.unit() * 9.0) as usize;
+            let mut x = 40.0 + sheet.rng.range(0.0, 20.0);
+            for _ in 0..words {
+                x = sheet.write_words(&format!("line {line}"), vec2(x, baseline(line, x)), 1);
+            }
+        }
+        for line in 1..10 {
+            let below = sheet.below(60.0, baseline(line, 60.0) - 0.45 * H - 0.5 * spacing);
+            assert_eq!(below.len(), 10 - line, "page {seed}, above line {line}: {below:?}");
+        }
+    }
+}
+
+#[test]
+fn columns_of_any_shape_are_moved_one_by_one() {
+    let mut wrong = Vec::new();
+    for seed in 1..=60u64 {
+        let mut sheet = Sheet::new("spread-random-columns");
+        sheet.rng = Rng(seed * 15_485_863);
+        let spacing = sheet.rng.range(2.4, 3.6) * H;
+        let shift = sheet.rng.range(-0.5, 0.5) * spacing;
+        let mut edge: f32 = 0.0;
+        for line in 0..8 {
+            let words = 3 + (sheet.rng.unit() * 3.0) as usize;
+            edge = edge.max(sheet.write_words(&format!("left {line}"), vec2(40.0, 100.0 + spacing * line as f32), words));
+        }
+        let start = edge + sheet.rng.range(2.0, 7.0) * H;
+        for line in 0..8 {
+            let words = 3 + (sheet.rng.unit() * 3.0) as usize;
+            sheet.write_words(&format!("right {line}"), vec2(start, 100.0 + shift + spacing * line as f32), words);
+        }
+        for line in 1..8 {
+            let y = 100.0 + spacing * line as f32 - 0.45 * H - 0.5 * spacing;
+            for (side, x, y) in [("left", 80.0, y), ("right", start + 40.0, y + shift)] {
+                let below = sheet.below(x, y);
+                if below.len() != 8 - line || below.iter().any(|item| !item.starts_with(side)) {
+                    wrong.push(format!("page {seed}, {side} column above line {line}: {below:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn content_can_move_up_by_the_reported_room() {
     let mut sheet = Sheet::new("spread-room");
@@ -667,6 +560,34 @@ fn twenty_thousand_strokes_are_planned_and_moved() {
     assert!(found.lines > 90 && found.below.len() > 9_000, "{} lines, {} strokes", found.lines, found.below.len());
     assert!(page.spread(&found.below, 20.0, &[]).expect("applies").is_some());
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+/// Pages full of one kind of stroke: whatever it is taken for, the work stays bounded.
+#[test]
+fn scribbles_are_planned_in_time() {
+    let letter = [vec2(3.0, 5.0), vec2(6.0, 0.0)];
+    let kinds: [(&str, &[Vec2]); 5] = [
+        ("letters", &letter),
+        ("flat", &[vec2(30.0, 0.0)]),
+        ("upright", &[vec2(0.0, 40.0)]),
+        ("diagonal", &[vec2(40.0, 40.0)]),
+        ("closed", &[vec2(4.0, 10.0), vec2(0.0, 20.0), vec2(1.0, 1.0)]),
+    ];
+    for (name, path) in kinds {
+        let page = Page::open(&temp_dir("spread-scribbles").join("page")).expect("page");
+        let mut rng = Rng(77);
+        for i in 0..10_000 {
+            let at = vec2(rng.range(0.0, 595.0), rng.range(0.0, 842.0));
+            // Letters in between, so that the writing keeps its height.
+            let path = if i % 2 == 0 { &letter } else { path };
+            let points: Vec<Vec2> = std::iter::once(at).chain(path.iter().map(|p| at + *p)).collect();
+            let samples = points.windows(2).flat_map(|w| line_samples(w[0], w[1], 3.0)).collect();
+            page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 1.2, samples)));
+        }
+        let start = Instant::now();
+        plan(&page.view(), 200.0, 400.0);
+        assert!(start.elapsed().as_secs() < 3, "{name}: {:?}", start.elapsed());
+    }
 }
 
 #[test]
