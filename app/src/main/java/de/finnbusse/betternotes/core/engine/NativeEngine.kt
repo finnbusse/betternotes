@@ -893,9 +893,10 @@ object NativeEngine {
 
     /**
      * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
-     * as [plotCommit] would add them. About a millisecond for usual functions; the number of
-     * evaluations per graph has a fixed limit, so even the wildest one takes a tenth of a second
-     * at most. Call it off the main thread all the same.
+     * as [plotCommit] would add them. About a millisecond for usual functions. The number of
+     * evaluations per graph has a fixed limit, so even the wildest one comes to an end, but with a
+     * term of the greatest length that can take some tenths of a second: call it off the main
+     * thread.
      *
      * @param spec position, units, terms, colours and widths as text, one line per item; the format
      *   is described at `bn-core/src/plot/mod.rs`. Throws when it cannot be read (check terms with
