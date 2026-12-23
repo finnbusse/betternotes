@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.net.Uri
+import android.util.Log
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +36,7 @@ import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import de.finnbusse.betternotes.feature.editor.render.TextFonts
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -92,7 +94,13 @@ class CanvasEditorController internal constructor(
 ) : EditorController(), TileSource {
     internal val context = app.context
     internal val density = context.resources.displayMetrics.density
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t ->
+            // A refused write (storage full, database busy or closing) must never take the app down
+            // with ink on the page: the strokes are in the engine and saved by the page store.
+            Log.e("CanvasEditorController", "background task failed", t)
+        },
+    )
     internal val viewport = Viewport(density)
     internal val animator = ViewportAnimator(viewport)
     internal val tiles = TileCache(this, SharedPages.TILE_BUDGET)
