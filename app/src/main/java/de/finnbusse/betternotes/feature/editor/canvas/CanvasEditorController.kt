@@ -224,11 +224,12 @@ class CanvasEditorController internal constructor(
 
     /**
      * Bookkeeping after an engine mutation of [ps]: invalidates tiles in [d], refreshes box
-     * elements, records [steps] undo steps and schedules the save.
+     * elements, records [steps] undo steps and schedules the save. [layer] is the only layer of
+     * tiles the mutation can have changed, null when it can be both.
      */
-    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true) {
-        if (isDirty(d)) tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-        refreshBoxes(ps, force = true)
+    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null) {
+        if (isDirty(d)) invalidateInk(ps, d, layer)
+        refreshBoxes(ps)
         if (steps > 0) {
             // page text records its steps itself (one undo step for all pages of an editing session)
             if (record) {
@@ -237,9 +238,15 @@ class CanvasEditorController internal constructor(
             ps.engine?.let { app.pageStore.markChanged(it) }
         }
         if (ps.index == viewport.centerPage()) updatePageTextFlag()
-        if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this))
+        if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this, layer))
         updateHistoryFlags()
         invalidate()
+    }
+
+    /** The ink in the area [d] of [ps] is out of date, in one [layer] of the tiles or (null) in both. */
+    private fun invalidateInk(ps: PageSlot, d: FloatArray, layer: Int?) {
+        if (layer == null) tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        else tiles.invalidateLayer(ps.slot, layer, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
     }
 
     /** Another controller changed a page this controller may show (same document in another window). */
@@ -247,8 +254,8 @@ class CanvasEditorController internal constructor(
         if (disposed) return
         val ps = slotsById[change.pageId] ?: return
         if (ps.engine == null) return
-        change.dirty?.let { d -> tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f) }
-        refreshBoxes(ps, force = true)
+        change.dirty?.let { d -> invalidateInk(ps, d, change.layer) }
+        refreshBoxes(ps)
         if (selectionState.slot === ps) selectionState.verify(ps)
         if (textEditor.editingSlot === ps && ps.boxes.none { it.id == textEditor.editingId }) textEditor.cancel()
         invalidate()
@@ -261,7 +268,7 @@ class CanvasEditorController internal constructor(
 
     internal fun refreshBoxes(ps: PageSlot, force: Boolean = false) {
         val ep = ps.engine ?: return
-        val rev = engineCall { NativeEngine.pageRevision(ep.handle) } ?: return
+        val rev = engineCall { NativeEngine.pageBoxesRevision(ep.handle) } ?: return
         if (!force && rev == ps.boxesRevision) return
         ps.boxesRevision = rev
         val count = engineCall { NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0
@@ -274,7 +281,7 @@ class CanvasEditorController internal constructor(
             return
         }
         val json = engineCall { NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: return
-        // Most mutations (ink) leave the boxes alone: skip parsing, keep laid-out items.
+        // Selecting ink counts as a change as well: skip parsing, keep laid-out items.
         if (json == ps.boxesJson) return
         ps.boxesJson = json
         ps.boxes = BoxItem.update(ps.boxes, json)
