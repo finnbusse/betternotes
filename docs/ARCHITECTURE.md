@@ -87,7 +87,8 @@ feature-specific persistence (recordings) uses its DAO directly.
   generation (`.prev`), damaged files it set aside (`.damaged-<time>`) and, while the page has
   changes that are not saved yet, its log (`.log`); what is guaranteed about all of this is
   written down in `docs/DATA-SAFETY.md`.
-  Deleted pages and recordings (`trash/`) and earlier states of pages (`earlier/`) lie outside `docs/`.
+  Deleted pages and recordings (`trash/`), earlier states of pages (`earlier/`) and libraries that a
+  restore replaced (`replaced/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore.
 
@@ -232,12 +233,18 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `ensureAsset` (an image pasted into another notebook brings its file along).
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
 - `AppContainer.librarySafety` (`LibrarySafety`, parts in `core/data/safety/`): the library is rebuilt
-  when the database misses what the files hold. `upkeep()` is the daily check and copy of the
-  database, a plain function for whoever owns the time for heavy work; `describe()` when the app
-  leaves the screen. Three rules for code that changes the library: whoever deletes rows of
+  when the database misses what the files hold. `settleLeftovers()` is what `BetterNotesApp` does first
+  in the background (page logs, `TrashStore.settle`, `LeftoverRecordings`), `afterStart()` what follows.
+  `upkeep()` is the daily check and copy of the database, `describe()` writes the descriptions; both
+  are called by `Upkeep`. `makeRoom` lets the parts give way in the one order (`StorageOrder`): whoever
+  keeps copies of something puts them into that list. Four rules for code that changes the library: whoever deletes rows of
   documents or pages for good notes it first (`DocumentFiles.notes`, the repositories do); whoever
   puts files of a new document or page in place before its row adds the id to `DocumentFiles.busy`
-  first; whoever replaces the whole library calls `onLibraryReplaced()`.
+  first; whoever replaces the whole library calls `onLibraryReplaced()`; whoever takes a file without
+  a row for lost asks the trash first (`TrashIndex`).
+- `AppContainer.upkeep` (`Upkeep`): the one owner of the work after the app was left. `watch()` from
+  `MainActivity`; new work gets a step in `onAppLeft`, or a worker that runs `inTurn { … }` and stops
+  when `undisturbed()` says so. The turn is taken before `restoreLock`, never while holding it.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
   answer is no. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
@@ -405,11 +412,10 @@ Other additions in 1.2 (all additive, with defaults):
   `Documents/BetterNotes` (`MediaStoreFolder`; Android 8 and 9 `DocumentsFolder` with permission).
   Same archives as the server backup: `LibraryArchives` builds them, `ArchiveRestore` brings them
   back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn, sparing)` is one bounded piece of
-  work without a timer of its own; `TabletCopyWorker` is the only caller, and a common owner of
-  background work can take its place. `AutoBackup.watchAppBackground` tells it when the app comes and
-  goes.
+  work without a timer of its own; `TabletCopyWorker` is the only caller, and `Upkeep` tells it when
+  the app comes and goes.
 - `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
-  `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 14.
+  `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 17.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only

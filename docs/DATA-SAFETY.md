@@ -7,40 +7,63 @@ The rule behind everything here: **a note that was saved once is never lost, dam
 by something emptier**, whatever happens (crash, update, full storage, damaged file, a new
 feature). Where that cannot be guaranteed, this document says so in section 12.
 
+How it fits together, from the pen outwards:
+
+1. Ink is in the **page log** some milliseconds after the pen is lifted, in the **page file** some
+   seconds later, and the file before that one stays as the **previous generation** (sections 2, 3, 14).
+2. The **database** knows which page belongs where. When it is lost, the library is **rebuilt** from
+   copies of it, from what every notebook says about itself, or from the page files alone (section 15).
+3. What the user deletes goes to the **trash**, what he changes leaves **earlier states**, and a restore
+   keeps the **library before** it (sections 6, 16, 17).
+4. **Copies outside the app** outlive the app and the tablet: `Documents/BetterNotes` without any
+   set-up, a folder or a server when the user chooses one (sections 13, 17).
+5. The parts know of each other, so that none undoes what another one keeps (section 18).
+
 Tests named below live in
 `engine/crates/bn-core/src/storage_tests.rs` (Rust),
 `app/src/test/java/de/finnbusse/betternotes/core/data/DataSafetyTest.kt`,
 `…/core/data/db/DatabaseSafetyTest.kt`, `…/core/engine/PageStoreTest.kt` and
-`…/UpgradeTest.kt`; those about backups in `…/feature/settings/`, those of section 15 in
+`…/UpgradeTest.kt`; those about backups in `…/feature/settings/`, those of sections 15 and 18 in
 `…/core/data/safety/`, those of section 16 in `…/core/data/` and `…/feature/editor/`; section 14
 names its own.
 
 ## 1. Where the notes are
 
-| What | Where | Written by | Lost = |
-| --- | --- | --- | --- |
-| Page content (ink, text, image placement) | `files/docs/<doc>/pages/<page>.bnp` | engine (`storage.rs`) through `PageStore` | the page |
-| Previous generation of a page | `…/<page>.bnp.prev` | engine, on every save | nothing (safety net) |
-| Damaged page files that were set aside | `…/<page>.bnp.damaged-<unix ms>` | engine | nothing (kept for a repair) |
-| A save in progress | `…/<page>.bnp.tmp-<pid>-<n>` | engine | nothing |
-| Page log: what is not in the page file yet (section 14) | `…/<page>.bnp.log` | engine (`journal.rs`) through `PageLogs` | the last seconds of writing |
-| Page logs that were set aside | `…/<page>.bnp.log.damaged-<unix ms>` | engine | nothing (kept for a repair) |
-| Library: folders, documents, page list, tags, tabs, recordings, search index | `databases/betternotes.db` (Room, WAL) | repositories | the structure of the library |
-| Images and imported PDF files | `files/docs/<doc>/assets/` | canvas, PDF importer | the image / PDF background |
-| Recordings | `files/docs/<doc>/audio/<id>.aac` (`.m4a` up to 1.1) | audio | the recording |
-| Stickers | `files/stickers/` | chrome | the sticker |
-| Deleted pages and recordings | `files/trash/<doc>/<id>/` | `TrashStore` | what was deleted in the last 30 days |
-| Earlier states of pages | `files/earlier/<doc>/<page>/` | `EarlierStates` | nothing (copies) |
-| Settings and tool state | `files/datastore/settings.preferences_pb` | `SettingsRepository` | a few choices |
-| Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | re-creatable | nothing |
-| What a document is: title, folder path, tags, trash, page list, recordings | `files/docs/<doc>/notebook.json` | `LibraryDescriber` | nothing (safety net, section 15) |
-| Folders and tags | `files/library.json` | `LibraryDescriber` | nothing (safety net) |
-| What the user deleted for good | `files/docs/.deleted.json` | `DeletionNotes` | deleted things may come back |
-| Database safety copies, damaged databases | `no_backup/db-safety/` | `DatabaseCopies`, `DatabaseSafety` | nothing (safety net) |
-| How long something has been in the trash | `files/trash/clock.json` | `RetentionClock` | the 30 days begin again |
-| Libraries that a restore replaced (30 days) | `files/replaced/<token>/` | `ReplacedLibraries` | the way back (section 17) |
-| The copy on this tablet | shared storage, `Documents/BetterNotes/<date>-<id>/` | `TabletCopy` | the copy, made again |
-| What the app knows about that copy | `no_backup/tablet_copy.json`, `tablet_copy_files.json` | `TabletCopy` | nothing (read from the folder again) |
+`files/`, `databases/`, `no_backup/` and `cache/` are folders of the app that nobody else can read.
+
+| What | Where | Written by | Stays | Lost = |
+| --- | --- | --- | --- | --- |
+| **The notes** | | | | |
+| Page content (ink, text, image placement) | `files/docs/<doc>/pages/<page>.bnp` | engine (`storage.rs`) through `PageStore` | until the page is deleted | the page |
+| Page log: what is not in the page file yet (section 14) | `…/<page>.bnp.log` | engine (`journal.rs`) through `PageLogs` | seconds; 256 KB or four times the page | the last seconds of writing |
+| Library: folders, documents, page list, tags, tabs, recordings, search index | `databases/betternotes.db` (Room, WAL) | repositories | | what does not fit into the descriptions; it is rebuilt (section 15) |
+| Images and imported PDF files | `files/docs/<doc>/assets/` | canvas, PDF importer | with the notebook | the image / PDF background |
+| Recordings | `files/docs/<doc>/audio/<id>.aac` (`.m4a` up to 1.1) | audio | until deleted | the recording |
+| Stickers | `files/stickers/` | chrome | until deleted | the sticker |
+| Deleted pages and recordings (section 16) | `files/trash/<doc>/<id>/` | `TrashStore` | 30 days, no limit by size | what was deleted in the last 30 days |
+| Settings and tool state | `files/datastore/settings.preferences_pb` | `SettingsRepository` | | a few choices |
+| **Safety nets inside the app** | | | | losing one costs nothing by itself |
+| Previous generation of a page | `…/<page>.bnp.prev` | engine, on every save | one per page | |
+| Damaged page files and logs that were set aside | `…/<page>.bnp.damaged-<unix ms>`, `…/<page>.bnp.log.damaged-<unix ms>` | engine | until the page is deleted (kept for a repair) | |
+| A save in progress | `…/<page>.bnp.tmp-<pid>-<n>` | engine | until the next save of the page | |
+| Earlier states of pages (section 16) | `files/earlier/<doc>/<page>/` | `EarlierStates` | 30 days; 50 states and 30 MB a page, 300 MB and a tenth of the free storage in all | |
+| What a document is: title, folder path, tags, trash, page list, recordings (section 15) | `files/docs/<doc>/notebook.json` | `LibraryDescriber` | with the notebook; about 130 bytes a page | |
+| Folders and tags | `files/library.json` | `LibraryDescriber` | one file | |
+| What the user deleted for good | `files/docs/.deleted.json` | `DeletionNotes` | until every copy knows it (section 15) | deleted things may come back |
+| Copies of the database | `no_backup/db-safety/daily-…`, `update-…`, `v<n>-…` | `DatabaseCopies`, `DatabaseSafety` | 3 daily, 2 of updates, 2 of each of 2 older layouts | |
+| Damaged databases | `no_backup/db-safety/damaged-…` | `DatabaseSafety` | the last 2 | |
+| What the keeper of the library remembers | `no_backup/db-safety/state.json`, `described.json` | `LibrarySafety`, `LibraryDescriber` | one file each | the day is checked again |
+| Storage put aside for a full tablet | `no_backup/db-safety/reserve.bin` | `StorageReserve` | 4 MB, gives way last | |
+| How long something has been in the trash | `files/trash/clock.json` | `RetentionClock` | one file | the 30 days begin again |
+| Libraries that a restore replaced (section 17) | `files/replaced/<token>/` | `ReplacedLibraries` | 30 days of use; only when 512 MB stay free | the way back |
+| A restore in progress (section 4) | `files/restore.journal`, `files/restore-staging/`, `files/*.bak`, `files/*.undone` | `BackupManager` | until the restore is over | |
+| **Copies outside the app** | | | | the copy, made again |
+| The copy on this tablet (section 17) | shared storage, `Documents/BetterNotes/<date>-<id>/` | `TabletCopy` | two versions of a notebook; a tenth of the storage, at most 2 GB, stays free | |
+| Backups in a folder the user chose | `BetterNotes-Auto-….zip` | `AutoBackup` | the last 3 | |
+| The copy on a server (section 13) | WebDAV folder | `ServerBackup` | two versions of a notebook, others 30 days | |
+| What the app knows about these copies | `no_backup/tablet_copy.json`, `tablet_copy_files.json`, `server_backup_state.json`, `server_backup_files.json` | `TabletCopy`, `ServerBackup` | one file each | read from the copy again |
+| **Can be made again** | | | | |
+| Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | | go first when storage runs low | nothing |
 
 ## 2. Page files
 
@@ -119,8 +142,9 @@ undo and backups are for.
 - `PageStore.SAVE_DEBOUNCE_MS` (1.2 s) after the last change of a page, and at the latest
   `PageStore.SAVE_MAX_WAIT_MS` (5 s) after a change was made, even while the user keeps writing
   without a pause. *Test:* `PageStoreTest.changesThatKeepComingDoNotPutTheSaveOffForEver`.
-- At once (`PageStore.flushAll`) when: an activity stops (`MainActivity.onStop`, the editor's
-  `ON_STOP`, which also commits a text box that is being edited), the system reports low memory
+- At once (`PageStore.flushAll`) when: the app is left (`Upkeep.onAppLeft`, section 18), an activity
+  stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
+  edited), the system reports low memory
   or that the app left the screen (`BetterNotesApp.onTrimMemory` / `onLowMemory`), before a
   document is duplicated, moved to the trash, exported, backed up or restored over, and when a
   document is opened in a second window.
@@ -150,7 +174,8 @@ holds as far as the device honours `fsync`: file content and the rename are sync
 
 ### When saving fails (storage full, I/O error)
 
-- The page stays dirty in memory; nothing on disk is touched.
+- The page stays dirty in memory; nothing on disk is touched. What can be spared makes room at once
+  (section 18, "When storage runs low").
 - Saving is repeated after 2 s, 5 s, 15 s, 30 s, 60 s and then every 60 s for as long as the
   process lives, also after the editor was closed: a page whose save fails is kept open in the
   engine instead of being closed with unsaved ink. Every `flushAll` tries as well.
@@ -245,18 +270,21 @@ interruption leaves something harmless:
 | Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
 | Scan of a worksheet | the scanner's PDF stays in the cache until its pages are in the notebook, or the user was told that they could not be (`PdfInserts`) | the scan has to be made again; nothing else is touched |
-| Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, take over the settings, delete the previous files; each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start, before the library opens |
+| Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, take over the settings, put the previous files aside for 30 days (section 17); each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start, before the library opens |
 
 A restore that is finished at the next start does everything the restore itself would have done:
 it repeats renames a power cut took back, brings the settings of the backup, and tells the server
-backup that the library was replaced, so notebooks missing from it are not taken for deleted ones.
+backup and the copy on this tablet that the library was replaced, so notebooks missing from it are not
+taken for deleted ones.
 Until the new tables are on disk (or the previous files back in place) the journal and the
-previous files stay, and another restore is refused. The journal also stays until the server
-backup's note about the restore is on disk. While there is a journal the library may be between
-two states: whoever backs it up brings the restore to its end first, waiting for others who are
+previous files stay, and another restore is refused. The journal also stays until the notes of the
+server backup and of the copy on this tablet about the restore are on disk. While there is a journal
+the library may be between two states: whoever backs it up brings the restore to its end first, waiting for others who are
 busy with the library (`BackupManager.recoverInterruptedRestore`, `settleRestore`), and backs up
-nothing if that fails. That matters because the system may start the process for a waiting server
-backup before the user opens the app. *Tests:*
+nothing if that fails. That matters because the system may start the process for a waiting
+backup before the user opens the app. *Tests:* `InterruptedRestoreTest` (the app is killed after every
+single change on disk that a restore, the way back to the library before it, and their recovery at the
+next start make: one of the two libraries is whole and the other one can still be had),
 `BackupIntegrityTest.aRestoreFinishedAtTheNextStartTellsTheServerBackup`,
 `…theRestoreIsNotOverUntilTheServerBackupKnowsOfIt`,
 `…renamesAPowerCutTookBackAreRepeatedAtTheNextStart`,
@@ -327,7 +355,7 @@ what was typed or written on them (`missingPages`). **The check reports and neve
   `RetentionClockTest`, `TrashClockTest`, `LibraryViewModelTest.theFirstLookAtTheTrashDeletesNothing`,
   `…aWrongDateEmptiesNothingFromTheTrash`.
 - What was deleted for good is noted before it goes, so that rebuilding the library does not bring
-  it back (section 15).
+  it back (section 15) and the copies outside the app know that it was no loss (section 18).
 - `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)` is the safe way to delete from
   the trash: inside one transaction it deletes only what is in the trash at that moment and was
   put there at or before `trashedBefore`, and it skips documents with a page open anywhere. A
@@ -346,7 +374,7 @@ what was typed or written on them (`missingPages`). **The check reports and neve
 
 | | Process death | Power loss | Storage full / I/O error | Damaged file | App update | Older backup restored |
 | --- | --- | --- | --- | --- | --- | --- |
-| Page files | old or new complete file, the page log has the rest; loss window of section 3 | same, as far as `fsync` holds | save fails, page stays in memory, retried, user told | restored from previous generation or read-only; file kept | format 1 read for ever; `UpgradeTest` | page files of 1.0/1.1 archives open (`UpgradeTest`) |
+| Page files and logs | old or new complete file, the page log has the rest; loss window of section 3 | same, as far as `fsync` holds | save fails, page stays in memory, retried, user told; what can be spared makes room | restored from previous generation or read-only; file kept | format 1 read for ever; `UpgradeTest` | page files of 1.0/1.1 archives open (`UpgradeTest`) |
 | Database | transaction all or nothing | same; a commit that returned is on disk | the write fails, the transaction rolls back; copies make room | kept, and the library rebuilt from a copy, the descriptions or the page files; user told | copy before every version and every migration; no destructive fallback | tables replaced in one transaction; archives of a newer schema are refused |
 | Assets, recordings, stickers | complete or not there; a recording up to its last frame | same; a recording up to its last second | the feature reports the failure; what was recorded stays | missing ones are found by the library check | untouched (hashes compared in `UpgradeTest`) | replaced with the archive's files |
 | Thumbnails | rebuilt | rebuilt | rebuilt later | rebuilt | rebuilt | cleared and rebuilt |
@@ -358,6 +386,7 @@ what was typed or written on them (`missingPages`). **The check reports and neve
 | Trash (notebooks) | one-column change, atomic | same | nothing changes | n/a | untouched | as in the archive |
 | Trash (pages, recordings) | finished at the next start; the page is in the notebook or in the trash, never in neither | same | the page is not deleted, the user is told | kept with all its files | 1.0 and 1.1 had none | as in the archive; empty for archives before 1.2 |
 | Earlier states | a cut-short copy is never taken for a state | same | none is kept, the save itself goes first; old ones make room | not offered; the page itself is untouched | 1.0 and 1.1 had none | stay on the device |
+| Library before a restore | renamed, never copied; finished at the next start | same | not kept when 512 MB would not stay free, said before the restore; never goes for lack of storage | files are kept as they are | 1.0 and 1.1 kept none | the one that is replaced is kept in its turn |
 | Copy on this tablet | the copy that was there stays whole, the next run finishes | same | what is there stays; older versions give way, never the only copy; user told | found within a week of use, made again from the library | n/a | what the copy held stays for 30 days |
 
 ## 8. Updates and old versions
@@ -405,13 +434,14 @@ what was typed or written on them (`missingPages`). **The check reports and neve
 | --- | --- | --- |
 | App update | kept | kept |
 | Uninstall, "keep app data" ticked (Android 10 or newer offers it because of `android:hasFragileUserData="true"`) | kept; back after reinstalling | kept |
-| Uninstall without keeping data, or "clear storage" | gone from the app; the copy in `Documents/BetterNotes` stays and brings them back as they were at the last copy (section 14; Android 8 and 9 only when it was switched on), as does any other in-app backup | back from the cloud backup when it is switched on |
+| Uninstall without keeping data, or "clear storage" | gone from the app; the copy in `Documents/BetterNotes` stays and brings them back as they were at the last copy (section 17; Android 8 and 9 only when it was switched on), as does any other in-app backup | back from the cloud backup when it is switched on |
 | Move to a new device, Android 12 or newer | transferred (`data_extraction_rules.xml`, device transfer: all files and the database) | transferred |
 | Move to a new device, Android 11 or older | **not transferred** (the old rules carry what the cloud backup carries); use the in-app backup | transferred |
 | Google cloud backup and restore | **not included** (25 MB quota; a database without its files would restore broken documents) | included |
 | Factory reset, lost or broken device | **gone**, the copy on the tablet too, unless an in-app backup lies somewhere else (Settings › Backup, automatic backups into a chosen folder) | back from the cloud backup when it is switched on |
 
-Database safety copies and thumbnails are in no backup and no transfer.
+The copies of the database, what the app knows about its copies elsewhere, and thumbnails are in no
+backup and no transfer (`no_backup/`, `cache/`).
 *Test:* `DatabaseSafetyTest.theSystemAsksBeforeItDeletesTheNotesOnUninstall`.
 
 ## 10. Telling the user (`AppContainer.integrity`)
@@ -478,9 +508,9 @@ Plain statements of what is not guaranteed today.
   could not be opened); it is not treated as damage because it may pass.
 - **The previous generation is best effort on full storage:** if the copy fails, the save still
   goes on and `.prev` stays one generation older.
-- **Set-aside files are never cleaned up.** `.damaged-<time>` files and folders without a
-  document row stay until the document is deleted. They are counted by the library check;
-  there is no screen to inspect or remove them.
+- **Set-aside files are never cleaned up.** `.damaged-<time>` files, of pages and of logs, stay until
+  their page or document is deleted. They are counted by the library check; there is no screen to
+  inspect or remove them.
 - **Ink that a move cannot carry along comes later.** If a page's newest changes cannot be
   saved or copied right after a move was committed (`PageRepository.transferPages`), the moved
   page has the state saved just before the move. The changes are not dropped: the page stays in
@@ -506,6 +536,9 @@ Plain statements of what is not guaranteed today.
   storage that was put aside provides once. If that was used up as well, the app cannot open the
   library until something is deleted elsewhere. Nothing is lost by that.
 - **What is not finished is not safe yet:** the lists in section 3 and at the end of section 14.
+- **What only the database knows.** Open tabs, the search index and where a notebook was last looked at
+  are in its copies (one a day), not in the descriptions. After a loss they are as old as the last
+  copy; no note depends on them.
 - **Deleted for ever is for ever.** "Delete for ever", "empty trash" and the end of the 30 days
   delete the files. Only a backup helps then.
 - **What earlier states do not hold.** A state is what a save replaced: ink of the last seconds
@@ -522,8 +555,9 @@ Plain statements of what is not guaranteed today.
 - **A second window that still shows a page** at the moment it is deleted: a line finished there
   in the instant between the last save and the page leaving that window is only kept if the
   deletion is taken back while the window is open.
-- **The trash of notebooks that are gone for good** is in the file and folder backups, not in the
-  server backup, which keeps one archive per notebook.
+- **Deleted pages of notebooks that are gone for good** are in the file and folder backups, not in the
+  server backup and not in the copy on this tablet: both keep one archive per notebook, which goes 30
+  days after the notebook.
 - **A restore on a tablet without room.** The library a restore replaces is kept for 30 days
   (section 17), unless less than 512 MB would stay free: then the user is told before he confirms,
   and what was newer than the backup is gone once the restore has finished.
@@ -531,20 +565,25 @@ Plain statements of what is not guaranteed today.
   reset, when the storage itself fails, or when somebody deletes `Documents/BetterNotes`. It is as
   old as the last run: normally minutes to an hour, at most a day of use while the app is left now
   and then; what was written since is not in it. Whoever can open files on the tablet can read it.
-- **A full tablet** gets no complete copy (it is told, section 17), and a library that takes more than
-  half of the storage never does. The notebooks used last are copied first.
+- **A full tablet** gets no complete copy (the user is told, section 17), and a library that takes more
+  than half of the storage never does. The notebooks used last are copied first. When storage runs low
+  the ways back get shorter: earlier states and older versions go, the oldest first (section 18).
+- **A notebook that is lost here without a trace** (its folder and its row, by a fault of the storage or
+  of this app) is asked about by the copies elsewhere, and stays in them until the user answers. If he
+  confirms that it was deleted although it was not, its 30 days begin.
 - **Copies of earlier installations** that belong to nobody stay in `Documents/BetterNotes` until the
   user deletes them with a file manager; Android lets the app delete only files it still owns.
-- **The backup archive** (folder and server backup, `BackupFiles`) leaves out `.tmp-` and
+- **The backup archive** (`BackupFiles`: file, folder and server backup, the copy on this tablet)
+  leaves out the page logs, earlier states and what the app writes down for itself, as well as `.tmp-` and
   `.part` leftovers and set-aside `.damaged-` files, and carries `.prev` only for a page whose
   file is not readable. A file the storage does not give back stops neither the file export nor the
   automatic folder backup: the previous generation of the page is taken if it is good, otherwise
   an empty page file goes in, which a restore shows as a damaged page and not as an empty one;
   other files are left out. The result dialog and the rows in Settings name the notebooks, and the
-  newest automatic backup that lacks nothing is kept beyond the usual three. The server backup
-  treats such files the same way (section 13). When a save is failing, the file export still
-  writes the last saved state of that page and says so in its result dialog; the server backup
-  uploads the last saved state, names the document in its status line and tries again. The
+  newest automatic backup that lacks nothing is kept beyond the usual three. The server backup and
+  the copy on this tablet treat such files the same way (section 13). When a save is failing, the
+  file export still writes the last saved state of that page and says so in its result dialog; the
+  server backup uploads the last saved state, names the document in its status line and tries again. The
   automatic folder backup writes the last saved state without a notice (the failing save itself
   is reported).
 - **Cut-off archives.** A restore, from a file or from the server, accepts an archive only if the
@@ -573,8 +612,6 @@ Plain statements of what is not guaranteed today.
 
 ## 13. Server backup
 
-(What is in the trash of a notebook is part of the notebook's archive, see section 14.)
-
 `ServerBackup` keeps every notebook as an archive of its own in a WebDAV folder. `index.json`,
 written last, names every archive and is the one thing that decides what survives: the clean-up
 deletes only archives an index named (or this device uploaded) that the new index no longer
@@ -600,11 +637,13 @@ the index it found is a set of pure functions (`ServerMerge`).
   of the library that cannot be read, or whose bytes changed although its size and time did not,
   counts the same, stickers included. A good version that only an interrupted sync brought to the
   server, named by no index yet, is kept as well. The status line names the notebook.
+- **Deleted pages and recordings** are part of the archive of their notebook (section 16).
 - **Missing notebooks.** A notebook that is gone here is marked deleted only when the server's
-  entry is exactly the version this device had, and stays restorable for 30 days. Notebooks that
-  were in the trash need no question; others do when they are many at once: all, more than half of
-  what this device had, or ten. Until the user answers they stay as they are, with the folders and
-  tags they were in, and everything else is backed up.
+  entry is exactly the version this device had, and stays restorable for 30 days. Notebooks the user
+  deleted for good (the library noted it, section 15) and those that were in the trash need no
+  question. Any other one does, even a single one: it may have been lost. And so do many at once
+  whatever was noted: all, more than half of what this device had, or ten. Until the user answers they
+  stay as they are, with the folders and tags they were in, and everything else is backed up.
 - **A full server.** What does not fit waits, smaller archives are still tried, and the index says
   what is there. First, and once per sync, versions and deleted notebooks whose 30 days are over
   make room; nothing else is ever deleted for that.
@@ -619,6 +658,9 @@ the index it found is a set of pure functions (`ServerMerge`).
   library writes no index and is tried again, and does not note its uploads as this device's own
   (it would delete them, and they hold what the restore took away). A restore that was cut short
   is finished or taken back before a sync looks at the library (section 4).
+- **A library that had to be rebuilt** (section 15) is backed up like any other, and the version from
+  before stays for 30 days beside it, of every notebook that was rebuilt and of the folders and tags
+  (`onNotebooksRebuilt`). While it could not be rebuilt completely, nothing is synced.
 - **Bringing notebooks back.** Every archive is checked for being complete (section 12) before
   anything of it reaches the library, the whole library or a single notebook as a copy. An archive
   that is missing or damaged costs a full restore only that version: the one before it takes its
@@ -704,10 +746,14 @@ saved the page, against 36 MB for the saves as they are plus 0.9 MB of log.
 | --- | --- |
 | Opening a page (`storage::open`) | the log is applied, the page is saved right after and the log goes |
 | Start of the app, `flushAll` for the first time in a process (`PageStore.settleLogs`) | every page of the library an ended process left a log for is opened and saved, so the files, thumbnails and the search are complete before anybody copies them |
-| Duplicate, move, trash, export, folder backup, server backup, restore | call `flushAll` first; `hasUnsavedChanges` refuses the copy when a page could not be saved |
+| Duplicate, move, trash, export, folder backup, server backup, copy on this tablet, restore | call `flushAll` first; `hasUnsavedChanges` refuses the copy when a page could not be saved |
 | Archives (`BackupFiles`) | never contain a log, a set-aside log or a temporary file |
 | Moving pages to another notebook, deleting pages or documents | `DocumentFiles.pageFiles` / `deletePageFiles` include the logs, a delayed write cannot bring a deleted page's log back |
-| Restore of a backup | replaces the folders with their logs; a log that turned up beside a restored page would not name it |
+| Deleted pages (`TrashStore`) | what the log has is saved first, so the trash holds a complete page file and no log |
+| Going back to an earlier state (`pageTakeOver`) | is one entry in the log like a stroke, so it holds when the app ends right after |
+| Rebuilding the library | a page that has nothing but a log is a page; its ink is on it when it is opened |
+| Lost pages (`LostAndFound`) | a log beside a page without a row is applied before the page is compared with anything |
+| Restore of a backup | replaces the folders with their logs, after everything was saved into the page files; a log that turned up beside a restored page would not name it |
 | Library check | a log is no finding; set-aside logs are counted with the damaged files |
 | Start over on a damaged page | its log is kept with its files |
 
@@ -716,7 +762,8 @@ saved the page, against 36 MB for the saves as they are plus 0.9 MB of log.
 `aBackupHasWhatOnlyTheLogHadAndNeverTheLogItself`,
 `theLibraryCheckIsCalmAboutLogsAndCountsThoseThatWereKept`,
 `logsAreLeftAloneWhileTheLibraryIsNotReadyAndWhenNobodyKnowsThePage`),
-`ServerBackupLogTest.theServerGetsWhatOnlyTheLogHadAndNeverTheLog`.
+`ServerBackupLogTest.theServerGetsWhatOnlyTheLogHadAndNeverTheLog`, `TabletCopyPartsTest`,
+`PartsMeetTest`.
 
 ### Text that is being typed
 
@@ -811,8 +858,9 @@ tablet went backwards. *Tests:* `LibraryDescriberTest`, `DatabaseCopiesTest`,
 ### When the copies are made
 
 `LibrarySafety.upkeep()` checks and copies the database: a plain function that does one bounded
-piece of work, starts nothing itself and costs nothing when the day is done. The app calls it when
-it leaves the screen (and once after the start when there is no copy at all). A database that opens
+piece of work, starts nothing itself and costs nothing when the day is done. `Upkeep` calls it when
+the app was left and before every other heavy work (section 18), and the start calls it once when
+there is no copy at all. A database that opens
 but fails the check is replaced at the next start like an unreadable one; the damaged file is kept
 in `damaged-<date>`. It stays in use as long as it lists a document that is not described yet.
 *Test:* `LibraryRebuildTest.aDatabaseThatOpensButFailsTheCheckIsReplacedAtTheNextStart`.
@@ -866,7 +914,12 @@ opened (`PageStore`) and once a day for all pages. *Tests:*
 Before rows and files go, the deletion is noted on disk. Without that note a document or page whose
 row is missing comes back: **the app rather brings back too much than too little.** A note that a row
 contradicts (the deletion failed or was undone by a power cut) is dropped. Notes go once every copy
-of the database is newer than them and no file is left. *Tests:* `DeletionTest`,
+of the database is newer than them, no file is left, and neither the server nor the copy on this
+tablet still has the notebook: those tell by the note that it was not lost (section 13).
+
+What lies in the trash is not noted, since it can come back: the trash itself says that it was deleted
+(`TrashIndex`). Pages and recordings are noted when they leave the trash for good, blank pages at once.
+*Tests:* `DeletionTest`,
 `LibraryDescriberTest.aDescriptionNeverBringsADeletedNotebookBack`.
 
 ### Starting without storage left
@@ -876,11 +929,10 @@ of the database is newer than them and no file is left. *Tests:* `DeletionTest`,
   (`WriteAheadLog`). *Tests:* `DatabaseCopiesTest.theLibraryOpensAlthoughNoCopyCanBeMade`,
   `…onlyAMigrationWaitsForItsCopy`.
 - SQLite needs some kilobytes to open a database that was closed properly, and any storage at all to
-  change it. With less than 8 MB free, what can be made again gives way before the database is
-  opened: all copies of the database but the newest, pictures of pages, shared exports, and 4 MB that
-  were put aside for this moment (`StorageReserve`). The same happens when a page cannot be saved for
-  lack of storage. *Test:* `DatabaseCopiesTest.aFullTabletMakesRoomAndTouchesNoNote`.
-- With less than 100 MB free no copy is made and only the newest stays
+  change it. With less than 8 MB free the parts give way before the database is opened (section 18,
+  "When storage runs low"), at the very end 4 MB that were put aside for this moment
+  (`StorageReserve`). *Test:* `DatabaseCopiesTest.aFullTabletMakesRoomAndTouchesNoNote`.
+- When 100 MB would not stay free, no copy is made and only the newest stays
   (`…withLittleStorageNoCopyIsMadeAndOnlyTheNewestStays`). Copies and descriptions count as used
   storage in the settings.
 
@@ -940,8 +992,8 @@ files/trash/clock.json                  RetentionClock (section 6)
 - The same path is taken by pages that page text gives back and by copies that are taken back.
   Only a page with nothing on it, no PDF, no damaged file and no earlier state is deleted without
   a trace; the snackbar brings it back all the same.
-- **How long, how much.** 30 days like notebooks. There is no limit by size and none by low
-  storage: this is the only copy. The space counts in Settings › Storage.
+- **How long, how much.** 30 days like notebooks, by the same clock (section 6). There is no limit by
+  size and none by low storage: this is the only copy. The space counts in Settings › Storage.
 - **Who else deletes.** Nobody deletes single images or PDFs of a notebook: they go with the
   notebook (`TrashStore.detach` first takes along what the trash needs). Whoever adds a clean-up
   of unused images has to ask `TrashStore` and `EarlierStates.assetsOf` first. *Test:*
@@ -980,13 +1032,14 @@ menu of a page: "Frühere Stände", only when there are some.
 ### In backups
 
 - **Deleted pages and recordings: yes.** The file and folder backup hold `files/trash/` (without
-  the clock), the server backup puts what was deleted from a notebook into its archive. A restore
+  the clock); the server backup and the copy on this tablet put what was deleted from a notebook into
+  its archive. A restore
   exchanges the trash together with the notebooks, in the same journal, and puts it back when it
   fails. A file in the trash that cannot be read does not make a backup "incomplete".
 - **Earlier states: no.** They can be 300 MB that change with every lesson. They stay on the
   device, also through a restore: a page that is in both libraries keeps its states, so what was
   written after the backup can still be found.
-- *Tests:* `BackupOfDeletedPagesTest`.
+- *Tests:* `BackupOfDeletedPagesTest`, `TabletCopyPartsTest`.
 
 ### What one tap can take away
 
@@ -1009,9 +1062,10 @@ dialog that says in plain words what will be gone.
 | Delete a folder | asks | its notebooks are in the trash; sub-folders are gone |
 | Delete a tag | asks, with the number of notebooks | gone (the notebooks are not touched) |
 | Delete for ever, empty the trash | asks | gone; a backup |
-| Restore a backup | asks | the library before is gone, except earlier states |
+| Restore a backup | asks | the library before is kept for 30 days, "Back to the state before" (section 17) |
+| Delete the library kept from before a restore | asks | gone |
 | Remove a server, switch a backup off | what is on the server or in the folder stays | set it up again |
-| Confirm that notebooks missing here were deleted (server backup) | the sentence above the button says how many and what it means | 30 days on the server |
+| Confirm that notebooks missing here were deleted (server backup, copy on this tablet) | the sentence above the button says how many and what it means | 30 days on the server and in the copy |
 | Remove the handwriting model | | loaded again; no notes in it |
 | Cancel an import | only the document this import was making | import again |
 
@@ -1034,16 +1088,18 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
   notebook), further ones go only after the new index is in place. The index is exchanged through a
   second file, so there is a readable one at every moment. A kill or a power cut at any point leaves
   the copy that was there; the next run goes on from what is finished.
-- **What never goes into it.** An empty library is not copied. Many notebooks missing at once (more
-  than half, or ten) are asked about, as with the server; until then they stay. A deleted notebook
+- **What never goes into it.** An empty library is not copied, nor one that could not be rebuilt.
+  Notebooks that are gone without a note of their deletion, and many at once (more than half, or ten),
+  are asked about as with the server (section 13); until then they stay. What was rebuilt never pushes
+  out the version from before. A deleted notebook
   and the versions a restore pushed out stay for 30 days of use (`UsageClock`: a day counts when the
   app is used, a clock that jumps adds two days at most). A damaged page counts as in section 13: the
   archive that still has it is kept.
 - **What the clean-up may delete:** archives that an index of this very installation named or that
   this installation noted before writing them, and nothing else. A folder the app cannot see
   completely any more is left as it is, and a new one begins.
-- **When.** After the app has left the screen (`TabletCopyWorker`), never while it is on the screen
-  or records: a run ends as soon as the user is back. It starts at once when the last complete copy
+- **When.** After the app has left the screen (`TabletCopyWorker`, section 18), never while it is on
+  the screen or records: a run ends as soon as the user is back. It starts at once when the last complete copy
   is a day old, on the charger 3 minutes after a change, on battery at the earliest an hour after the
   last one (four after one that wrote more than 100 MB), and not with a low battery. Reading
   handwriting for the search is not a change.
@@ -1051,8 +1107,8 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
   one that is damaged is made again from the library at once. On battery a run reads about 200 MB for
   this, the rest waits for the charger. "Checked" in the settings means: every current archive was
   compared within the last two weeks.
-- **Room.** A tenth of the storage, at most 2 GB, stays free. When it gets tight, versions that are
-  not current go first, the oldest first, then nothing: the only copy of a notebook is never deleted
+- **Room.** A tenth of the storage, at most 2 GB, stays free. When it gets tight (section 18), versions
+  that are not current go first, the oldest first, then nothing: the only copy of a notebook is never deleted
   to make room. The settings say how many notebooks are copied, and the library says it once.
 - **Way back.** The empty library and Settings › Data › "Copy on this tablet" show what is there: the
   copy of this installation, those of earlier ones the app can still see (after "clear storage" on
@@ -1084,3 +1140,83 @@ of something. Whether there is room to keep the library (512 MB must stay free a
 restore) is said before the user confirms.
 
 *Tests:* `ReplacedLibraryTest`, `TabletCopyViewModelTest.afterRestoringAFileTheSettingsLeadBackToTheStateBefore`.
+
+## 18. How the parts meet
+
+Each part above keeps the notes safe against one kind of accident. This section is about two of them
+at once: none may take for a loss what another one did on purpose, or for superfluous what another
+one needs.
+
+### Who tells whom
+
+| Question | Answered by |
+| --- | --- |
+| A page file, folder or recording has no row. Lost or deleted? | `DeletionNotes` (deleted for good) and `TrashIndex` (in the trash). Whoever brings something back asks both: `LibraryRebuild`, `LostAndFound`, `LostPages`, `LeftoverRecordings`. In doubt it comes back |
+| A notebook is not in the library any more. May a copy elsewhere forget it? | `DeletionNotes`. Not noted: the server backup and the copy on this tablet ask the user |
+| The library was rebuilt. Is it the newest state? | Perhaps not: `LibraryRebuild` announces what it brings back, and both copies keep the version before |
+| Is the library complete right now? | `LibrarySafety.isComplete`, `BackupManager.recoverInterruptedRestore`. If not, nobody copies it |
+| Whose library is this? | after a restore `DeletionNotes` gives it a new name; copies of the database, descriptions and notes of the one before are not used for it, both copies elsewhere begin a new generation, and open pages and logs are dropped |
+| May an earlier state go? | only while its page can be read, in the notebook or in the trash |
+| Is an image still used? | `TrashStore` and `EarlierStates.assetsOf` are asked before the folder of a notebook goes |
+
+- **Rebuilding does not empty the trash and does not undo it.** Whatever the library is rebuilt from, a
+  deleted page or recording stays deleted and can still be put back; what left the trash for good
+  does not come back with an old copy of the database.
+- **A page that is open stays one page.** The windows that show it share it. When it is deleted
+  they stop saving, when it comes back they go on with it, and an earlier state shows in all of them
+  and is taken back in all of them; nothing they had in memory is written over it.
+- **A restore exchanges everything that belongs together** (notebooks, trash, stickers, tables, logs)
+  and leaves alone what does not: earlier states stay for the pages both libraries have, and the
+  library before goes aside with its trash and with the ink that was only in a log.
+
+*Tests:* `PartsMeetTest`, `InterruptedRestoreTest`, `StorageOrderTest` in `…/core/data/safety/`,
+`LostLibraryCopiesTest`, `TabletCopyPartsTest` in `…/feature/settings/`, `…/app/UpkeepTest`.
+
+### When the app starts
+
+`BetterNotesApp` and `LibrarySafety`: finish or take back an interrupted restore; copy the database
+before a new version of the app opens it; rebuild what it misses; show the library. Then, in the
+background and one after the other (`settleLeftovers`, `afterStart`): what the logs have goes into the
+page files, interrupted deletions are finished (`TrashStore.settle`), recordings nobody stopped are
+completed, lost pages are looked for, the descriptions begin to follow the database, and the library
+check looks at the result. Each step relies on
+the one before: a log is on its page before anybody compares files, and what belongs into the trash is
+there before anybody looks for lost pages.
+
+### One thing after the other
+
+After the app was left there is a lot to do and little time: the system may stop the process, and the
+battery is the user's. `app/Upkeep.kt` is the one owner of this time.
+
+1. **At once:** pages that are only in memory are saved, the library is described. From here on
+   nothing can be lost by the end of the process.
+2. **Queued with the system** (WorkManager): the backup into a folder when it is due, the copy on the
+   tablet, the backup to a server.
+3. **Directly after it:** the copy of the database, once a day of use, and the age of the libraries
+   kept from before a restore.
+
+The heavy work takes turns (`Upkeep.inTurn`): the copy of the database, the copy on the tablet, the
+backup into a folder and the making of archives for a server never run at the same time, whoever
+started them. Uploading is outside of it, since a slow net must not hold up the rest. The copy on the
+tablet and the backup into a folder stop when the app is on the screen again and are queued anew when
+it is left; a backup into a folder that is more than a day and a half old goes on, or a tablet that is
+never left alone for long would never have one. Neither of the two starts while a lesson is recorded.
+A backup to a server that is under way when the user comes back is finished. *Tests:* `UpkeepTest`.
+
+### When storage runs low
+
+The parts give way in one order (`StorageOrder`), and after every step it is asked whether there is
+enough, so nothing goes that would not have had to:
+
+1. pictures of pages, and shared exports older than an hour;
+2. earlier states, the oldest first, never those of a page that cannot be read;
+3. older copies of the database; the newest stays;
+4. the 4 MB that were put aside, only when the library cannot be opened or ink cannot be saved;
+5. older versions in the copy on this tablet, the oldest first; the current one of a notebook stays.
+
+This happens before the database is opened with less than 8 MB free, when a page cannot be saved
+(until 100 MB are free), and once a day before the database is copied. **Never in this list:** page
+files, their logs and previous generations, the trash, a library kept from before a restore, the
+newest copy of anything. Each of them can be the only copy there is; when nothing else is left, the
+user is told that the tablet is full. *Tests:* `StorageOrderTest`,
+`DatabaseCopiesTest.aFullTabletMakesRoomAndTouchesNoNote`, `TabletCopySafetyTest`.
