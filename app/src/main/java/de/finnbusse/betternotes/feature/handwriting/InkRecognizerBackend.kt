@@ -149,9 +149,13 @@ internal class MlKitInkBackend(private val context: Context) : InkRecognizerBack
     }
 }
 
-/** Suspends until the task completes; cancelling the coroutine abandons (not cancels) the task. */
-private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
+/**
+ * Suspends until the task completes; cancelling the coroutine abandons (not cancels) the task. A
+ * task that ML Kit itself cancels is a failure like any other: as the cancellation of the waiting
+ * coroutine it would end the indexer, which nobody ended.
+ */
+internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
     addOnSuccessListener { cont.resume(it) }
     addOnFailureListener { cont.resumeWithException(it) }
-    addOnCanceledListener { cont.cancel() }
+    addOnCanceledListener { cont.resumeWithException(IllegalStateException("cancelled by ML Kit")) }
 }

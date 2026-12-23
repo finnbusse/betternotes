@@ -307,7 +307,8 @@ class ContentIndexerTest {
         val first = ContentIndexer(scope, db.searchDao(), container.search, db.pageDao(), db.documentDao(), settings, r, source, saved, timing)
         first.start()
         eventually(message = "both pages") { source.readCount("p1") == 1 && source.readCount("p2") == 1 }
-        eventually(message = "state stored") { db.searchDao().getIndexState("p2") != null }
+        // The latest change comes first, so p1 is the last one to be written down.
+        eventually(message = "states stored") { listOf("p1", "p2").all { db.searchDao().getIndexState(it) != null } }
         first.stop()
 
         // Next app start: a new indexer must not open every page again.
