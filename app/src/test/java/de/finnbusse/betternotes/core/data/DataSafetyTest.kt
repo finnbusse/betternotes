@@ -1,8 +1,10 @@
 package de.finnbusse.betternotes.core.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
+import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageHealth
 import de.finnbusse.betternotes.core.engine.PageUnreadableException
@@ -273,6 +275,32 @@ class DataSafetyTest {
     }
 
     private fun assertSame(expected: Any?, actual: Any?) = org.junit.Assert.assertSame(expected, actual)
+
+    @Test
+    fun aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently() {
+        val (docId, blank) = notebook()
+        val (lost, imported, startedOver) = runBlocking { (0 until 3).map { app.pages.addPage(docId).id } }
+        writeStroke(docId, lost, 100f)
+        runBlocking {
+            app.pageStore.awaitClosed()
+            app.search.setPageText(docId, lost, SearchKind.HANDWRITING, "Impulserhaltung")
+            // The text of a PDF says nothing about whether somebody wrote on the page.
+            app.search.setPageText(docId, imported, SearchKind.PDF, "Aufgabe 1")
+            app.search.setPageText(docId, startedOver, SearchKind.TEXT, "alt")
+        }
+        assertTrue(runBlocking { app.libraryCheck.run() }.missingPages.none { it.pageId == lost })
+        // A page the user started over on keeps its old file under another name.
+        File(app.files.pagesDir(docId), "$startedOver.bnp.damaged-1").writeBytes(byteArrayOf(1))
+        app.files.deletePageFiles(docId, lost)
+
+        val report = runBlocking { app.libraryCheck.run() }
+        assertEquals(listOf(PageRef(docId, lost)), report.missingPages)
+        assertFalse(PageRef(docId, blank) in report.missingPages)
+        assertTrue(report.hasProblems)
+        val event = pending().last { it is IntegrityEvent.LibraryCheck }
+        assertEquals(IntegrityEvent.LibraryCheck(report), event)
+        assertEquals("some files are missing", R.string.safety_check_missing, event.messageRes)
+    }
 
     @Test
     fun aHealthyLibraryPassesTheCheckSilently() {

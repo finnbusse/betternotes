@@ -51,6 +51,13 @@ class SettingsRowsScreenshotTest {
             }
             BnListGroup {
                 AutoBackupRows(
+                    AutoBackupState(enabled = true, folderUri = folder, folderName = "Backups", lastSuccessAt = last, incomplete = listOf("Mathe", "Physik", "Bio", "Chemie", "Latein")),
+                    {},
+                    {},
+                )
+            }
+            BnListGroup {
+                AutoBackupRows(
                     AutoBackupState(enabled = true, folderUri = folder, folderName = "Backups", lastSuccessAt = last, lastAttemptAt = last, lastError = AutoBackupError.FOLDER_UNAVAILABLE),
                     {},
                     {},

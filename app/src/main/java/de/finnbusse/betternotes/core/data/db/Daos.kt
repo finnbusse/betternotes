@@ -363,4 +363,11 @@ interface SafetyDao {
 
     @Query("SELECT * FROM recordings")
     suspend fun getRecordings(): List<RecordingEntity>
+
+    /**
+     * Pages somebody has typed or written on, as far as the search index knows: it holds text of
+     * these kinds only for content it read from the page file.
+     */
+    @Query("SELECT DISTINCT page_id FROM search_index WHERE kind IN ('${SearchKind.TEXT}', '${SearchKind.HANDWRITING}')")
+    suspend fun getWrittenPageIds(): List<String>
 }

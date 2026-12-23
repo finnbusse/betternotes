@@ -7,8 +7,12 @@ import android.net.Uri
 import android.util.Base64
 import androidx.sqlite.db.SupportSQLiteDatabase
 import de.finnbusse.betternotes.BuildConfig
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ToolState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -25,8 +29,9 @@ import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.EOFException
 import java.io.File
-import java.io.FilterInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -36,6 +41,7 @@ import java.util.UUID
 import java.time.format.DateTimeFormatter
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -49,6 +55,23 @@ data class BackupManifest(
     val createdAt: Long = 0,
     val documents: Int = 0,
     val tables: List<String> = emptyList(),
+    /**
+     * How many user files (`files/…`) the archive holds at least (since 1.2; null before). An
+     * archive with fewer is incomplete. The archive a server restore puts together keeps the
+     * number of its first part and holds more.
+     */
+    val files: Int? = null,
+)
+
+/** What a backup that was written holds. */
+data class BackupContent(
+    /** False: some changes could not be saved first; their pages are in the backup as last saved. */
+    val allSaved: Boolean = true,
+    /**
+     * Titles of the notebooks with files the storage did not give back. Everything that can be
+     * read is in the backup; those pages are missing, damaged or from before their last save.
+     */
+    val incomplete: List<String> = emptyList(),
 )
 
 enum class RestoreFailure {
@@ -80,7 +103,8 @@ sealed interface RestoreResult {
  * Restoring never puts existing data at risk: the archive is unpacked and validated in a staging
  * directory first; only then are the file trees swapped by rename and the tables replaced in a
  * single transaction. If anything fails the previous library is put back, and a journal file
- * lets [recoverInterruptedRestore] do the same after a process death.
+ * lets [recoverInterruptedRestore] do the same after a process death or a power cut: each step is
+ * on disk before the next one relies on it, and the previous files go last.
  */
 class BackupManager(
     private val app: AppContainer,
@@ -91,8 +115,6 @@ class BackupManager(
     private val filesDir: File get() = app.files.docsRoot.parentFile!!
     private val stagingDir: File get() = File(filesDir, "restore-staging")
     private val journalFile: File get() = File(filesDir, "restore.journal")
-    private val docsBackup: File get() = File(filesDir, "docs.bak")
-    private val stickersBackup: File get() = File(filesDir, "stickers.bak")
 
     @Serializable
     private data class SettingsFile(val app: AppSettings = AppSettings(), val tools: ToolState = ToolState())
@@ -125,10 +147,10 @@ class BackupManager(
     // ------------------------------------------------------------------- export
 
     /**
-     * Writes a backup to [destination]. Returns null when writing failed, otherwise whether every
-     * change was saved before (see [exportTo]).
+     * Writes a backup to [destination]. Returns null when writing failed, otherwise what it holds
+     * (see [exportTo]).
      */
-    suspend fun export(destination: Uri, onProgress: (Float) -> Unit = {}): Boolean? = withContext(io) {
+    suspend fun export(destination: Uri, onProgress: (Float) -> Unit = {}): BackupContent? = withContext(io) {
         try {
             val output = app.context.contentResolver.openOutputStream(destination, "wt") ?: return@withContext null
             output.use { exportTo(it, onProgress) }
@@ -141,21 +163,38 @@ class BackupManager(
         }
     }
 
-    /** Writes the backup archive to [output] (not closed). */
     /**
-     * Writes the backup archive to [output] (not closed). Returns false when some changes could
-     * not be saved first (`PageStore.flushAll`): the archive is complete and consistent, but
-     * holds those pages as they were last saved.
+     * Writes the backup archive to [output] (not closed).
+     *
+     * One bad file must not cost the backup of everything else. A page file the storage does not
+     * give back is left out and its previous generation taken; without a good one an empty page
+     * file goes in, so a restore shows the page as damaged and not as an empty healthy one. The
+     * notebooks concerned are in [BackupContent.incomplete].
      */
-    suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}): Boolean {
+    suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}): BackupContent {
         val allSaved = app.pageStore.flushAll()
-        withContext(io) {
+        return withContext(io) {
             val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir).flatMap { (name, root) ->
                 BackupFiles.select(root).map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }
             }
-            writeArchive(output, ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = files, settings = true), onProgress = onProgress)
+            val unreadable = LinkedHashSet<File>()
+            val everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = files, settings = true)
+            writeArchive(output, everything, onUnreadable = { unreadable += it }, onProgress = onProgress)
+            // On disk before anybody relies on it (or deletes an older one). A provider that takes
+            // the bytes through a pipe has nothing to sync.
+            if (output is FileOutputStream) runCatching { output.fd.sync() }
+            BackupContent(allSaved, unreadable.mapNotNull { ownerOf(it) }.distinct())
         }
-        return allSaved
+    }
+
+    /** What the user knows the library file [file] as part of; null when it belongs to nothing any more. */
+    private suspend fun ownerOf(file: File): String? {
+        val path = file.relativeTo(filesDir).invariantSeparatorsPath.split('/')
+        if (path.first() == "stickers") return app.context.getString(R.string.editor_stickers_title)
+        val pageId = DocumentFiles.pageIdOf(file.name)
+        // The page may have been deleted while the backup was written.
+        if (pageId != null && app.db.pageDao().get(pageId) == null) return null
+        return path.getOrNull(1)?.let { app.db.documentDao().get(it) }?.title
     }
 
     /** Which rows of a table go into an archive: `SELECT * FROM t WHERE [where]` (null = all rows). */
@@ -186,15 +225,19 @@ class BackupManager(
      * Writes an archive in the backup format holding the rows and files of [selection] to
      * [output] (not closed). All rows are read in one transaction, so they describe one moment.
      * Blocking; save open pages first (`PageStore.flushAll`).
+     *
+     * With [onUnreadable] a file that cannot be read is not the end of the archive: it is told
+     * about and handled as [exportTo] says. Without it, reading errors are thrown.
      */
     internal fun writeArchive(
         output: OutputStream,
         selection: ArchiveSelection,
         observer: ArchiveObserver? = null,
+        onUnreadable: ((File) -> Unit)? = null,
         onProgress: (Float) -> Unit = {},
     ): BackupManifest {
-        val files = selection.files
-        val totalBytes = files.sumOf { it.second.length() }.coerceAtLeast(1L)
+        val files = if (onUnreadable == null) selection.files else readable(selection.files, onUnreadable)
+        val totalBytes = files.sumOf { it.second?.length() ?: 0L }.coerceAtLeast(1L)
         val zip = ZipOutputStream(BufferedOutputStream(output))
         zip.setLevel(Deflater.BEST_SPEED)
 
@@ -222,6 +265,7 @@ class BackupManager(
                     createdAt = System.currentTimeMillis(),
                     documents = documents,
                     tables = written,
+                    files = files.size,
                 )
             }
             zip.putNextEntry(ZipEntry(MANIFEST))
@@ -251,15 +295,14 @@ class BackupManager(
         for ((name, file) in files) {
             zip.putNextEntry(ZipEntry(name))
             observer?.fileStart(name)
-            file.inputStream().use { input ->
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
+            if (file != null) {
+                val whole = read(file, buffer, tolerant = onUnreadable != null) { read ->
                     zip.write(buffer, 0, read)
                     observer?.fileBytes(buffer, read)
                     written += read
                     onProgress((written.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f))
                 }
+                if (!whole) onUnreadable?.invoke(file)
             }
             zip.closeEntry()
         }
@@ -267,6 +310,54 @@ class BackupManager(
         zip.flush()
         onProgress(1f)
         return manifest
+    }
+
+    /**
+     * Reads [file] into [buffer] piece by piece. Returns false when reading fails and [tolerant]
+     * is set (what was read before that has been passed on); errors of [onRead] are always thrown.
+     */
+    private inline fun read(file: File, buffer: ByteArray, tolerant: Boolean, onRead: (Int) -> Unit): Boolean {
+        val input = try {
+            file.inputStream()
+        } catch (e: IOException) {
+            if (tolerant) return false else throw e
+        }
+        input.use {
+            while (true) {
+                val read = try {
+                    input.read(buffer)
+                } catch (e: IOException) {
+                    if (tolerant) return false else throw e
+                }
+                if (read < 0) return true
+                onRead(read)
+            }
+        }
+    }
+
+    /**
+     * [files] as they can be archived: [onUnreadable] is told of every page file that is damaged
+     * or cannot be read and of every other file that cannot be read. Null in place of a file: an
+     * empty entry (see [exportTo]).
+     */
+    private fun readable(files: List<Pair<String, File>>, onUnreadable: (File) -> Unit): List<Pair<String, File?>> {
+        return files.mapNotNull { entry ->
+            val (name, file) = entry
+            val opens = try {
+                file.inputStream().use { it.read() }
+                true
+            } catch (e: IOException) {
+                false
+            }
+            val page = DocumentFiles.pageIdOf(file.name) != null && file.name.endsWith(DocumentFiles.PAGE_EXTENSION)
+            if (!opens || (page && BackupFiles.isDamagedPage(file))) onUnreadable(file)
+            when {
+                opens -> entry
+                !page -> null
+                BackupFiles.isReadable(File(file.path + DocumentFiles.PREVIOUS_SUFFIX)) -> null
+                else -> name to null
+            }
+        }
     }
 
     /** Shows [observer] the rows [writeArchive] would write for [selection], without writing anything. */
@@ -328,16 +419,20 @@ class BackupManager(
         app.pageStore.flushAll()
         return withContext(io) {
             recoverInterruptedRestoreBlocking()
+            // An earlier restore that cannot be finished or taken back yet still needs its files.
+            if (journalFile.exists()) return@withContext RestoreResult.Failed(RestoreFailure.IO)
             val staging = stagingDir
             staging.deleteRecursively()
             try {
                 // 1. Unpack and validate; the live library is not touched yet.
                 val manifest = try {
-                    unpack(input, staging, totalBytes) { onProgress(it * 0.8f) }
+                    unpack(input, staging, totalBytes) { onProgress(it * 0.7f) }
                 } catch (e: BackupFormatException) {
                     return@withContext RestoreResult.Failed(e.reason)
                 } catch (e: IOException) {
-                    return@withContext RestoreResult.Failed(if (e is java.util.zip.ZipException) RestoreFailure.CORRUPT else RestoreFailure.IO)
+                    // An archive that ends in the middle of an entry is damaged, too.
+                    val damaged = e is ZipException || e is EOFException
+                    return@withContext RestoreResult.Failed(if (damaged) RestoreFailure.CORRUPT else RestoreFailure.IO)
                 }
                 val currentTables = userTables(app.db.openHelper.readableDatabase)
                 val tableFiles = LinkedHashMap<String, File>()
@@ -356,20 +451,27 @@ class BackupManager(
                     return@withContext RestoreResult.Failed(RestoreFailure.CORRUPT)
                 }
 
-                // 2. Swap files, then replace the tables in one transaction.
-                val stagedDocs = File(staging, "files/docs").apply { mkdirs() }
-                val stagedStickers = File(staging, "files/stickers").apply { mkdirs() }
-                val docs = app.files.docsRoot
-                val stickers = app.files.stickersDir
+                // 2. The new files are on disk before anything moves, the journal before the first
+                // rename, the renames before the tables that rely on them.
+                val token = UUID.randomUUID().toString()
+                try {
+                    trees.forEach { it.staged.mkdirs() }
+                    var synced = 0
+                    val files = File(staging, "files")
+                    val total = files.walk().count { it.isFile }.coerceAtLeast(1)
+                    DurableFiles.syncTree(files) { onProgress(0.7f + 0.1f * ++synced / total) }
+                    // Leftovers must not be taken for the library of this restore.
+                    if (!trees.all { it.backup.deleteRecursively() }) throw IOException("leftovers cannot be deleted")
+                    DurableFiles.write(journalFile, json.encodeToString(Journal(token)))
+                } catch (e: IOException) {
+                    return@withContext RestoreResult.Failed(RestoreFailure.IO)
+                }
                 // Open pages hold the old content and would write it over the restored files.
                 app.pageStore.invalidateAll()
-                val token = UUID.randomUUID().toString()
-                journalFile.writeText(json.encodeToString(Journal(token)))
+
+                // 3. Swap files, then replace the tables in one transaction.
                 try {
-                    move(docs, docsBackup)
-                    move(stickers, stickersBackup)
-                    move(stagedDocs, docs)
-                    move(stagedStickers, stickers)
+                    swapFiles()
                     replaceTables(currentTables, tableFiles, token)
                 } catch (e: Exception) {
                     // A commit that failed half-way must not leave a transaction open on the connection.
@@ -377,12 +479,10 @@ class BackupManager(
                     rollBackFiles()
                     return@withContext RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
                 }
-                finishRestore()
-                // Notebooks on the server that the restored library lacks were not deleted here.
-                runCatching { app.serverBackup.onLibraryReplaced() }
+                finishRestore { CommitDurability.committedToDisk(app.db) }
                 onProgress(0.95f)
 
-                // 3. Preferences travel with the backup.
+                // 4. Preferences travel with the backup.
                 val settings = File(staging, SETTINGS)
                 if (settings.isFile) {
                     runCatching { json.decodeFromString<SettingsFile>(settings.readText()) }.getOrNull()?.let { saved ->
@@ -420,32 +520,65 @@ class BackupManager(
             return
         }
         val token = runCatching { json.decodeFromString<Journal>(journal.readText()).token }.getOrNull().orEmpty()
-        val committed = token.isNotEmpty() && committedToken(app.db.openHelper.readableDatabase) == token && File(filesDir, "docs").isDirectory
-        if (committed) finishRestore() else rollBackFiles()
-        stagingDir.deleteRecursively()
+        val committed = token.isNotEmpty() && committedToken(app.db.openHelper.readableDatabase) == token
+        if (committed) {
+            // Restored files that are still staged: a power cut took their renames back.
+            if (runCatching { swapFiles() }.isFailure) return
+        }
+        if (committed && trees.first().live.isDirectory) {
+            // The commit is an earlier process's (or an older version's): make sure of it here.
+            finishRestore { CommitDurability.flushLog(app.db) }
+        } else {
+            rollBackFiles()
+        }
+        if (!journal.exists()) stagingDir.deleteRecursively()
     }
 
-    /** The transaction committed: drop the previous files and derived caches. */
-    private fun finishRestore() {
-        docsBackup.deleteRecursively()
-        stickersBackup.deleteRecursively()
+    /** One of the file trees a restore replaces: the live one, the previous one, the restored one. */
+    private class Tree(val live: File, val backup: File, val staged: File)
+
+    private val trees: List<Tree>
+        get() = listOf("docs", "stickers").map { Tree(File(filesDir, it), File(filesDir, "$it.bak"), File(stagingDir, "files/$it")) }
+
+    /**
+     * Puts the staged files in place and keeps the current ones next to them. Can be repeated: a
+     * tree that is not staged any more is in place already.
+     */
+    private fun swapFiles() {
+        for (tree in trees) {
+            if (!tree.staged.isDirectory) continue
+            // With the previous files set aside, whatever is live is not the library.
+            if (tree.backup.exists()) tree.live.deleteRecursively() else move(tree.live, tree.backup)
+            move(tree.staged, tree.live)
+        }
+        DurableFiles.syncDirectory(File(stagingDir, "files"))
+        DurableFiles.syncDirectory(filesDir)
+    }
+
+    /**
+     * The transaction committed: drop the previous files and derived caches. While the commit
+     * could still be lost ([onDisk] says no) the previous files and the journal stay, and the
+     * next start decides again.
+     */
+    private fun finishRestore(onDisk: () -> Boolean) {
+        val done = onDisk()
+        if (done) trees.forEach { it.backup.deleteRecursively() }
         File(app.context.cacheDir, "thumbs").deleteRecursively()
-        journalFile.delete()
+        // Notebooks on the server that the restored library lacks were not deleted here.
+        runCatching { app.serverBackup.onLibraryReplaced() }
+        if (done) journalFile.delete()
     }
 
     /** The transaction did not commit: put the previous files back. */
     private fun rollBackFiles() {
-        val docs = File(filesDir, "docs")
-        val stickers = File(filesDir, "stickers")
-        if (docsBackup.exists()) {
-            docs.deleteRecursively()
-            docsBackup.renameTo(docs)
+        for (tree in trees) {
+            if (!tree.backup.exists()) continue
+            tree.live.deleteRecursively()
+            tree.backup.renameTo(tree.live)
         }
-        if (stickersBackup.exists()) {
-            stickers.deleteRecursively()
-            stickersBackup.renameTo(stickers)
-        }
-        journalFile.delete()
+        DurableFiles.syncDirectory(filesDir)
+        // While previous files are not back in place, the next start has to try again.
+        if (trees.none { it.backup.exists() }) journalFile.delete()
     }
 
     private fun replaceTables(currentTables: List<String>, tableFiles: Map<String, File>, token: String) {
@@ -517,12 +650,15 @@ class BackupManager(
     private fun unpack(input: InputStream, target: File, totalBytes: Long, onProgress: (Float) -> Unit): BackupManifest {
         target.mkdirs()
         val root = target.canonicalFile
-        val counting = CountingInputStream(input)
+        val archive = ArchiveInput(input)
         var manifest: BackupManifest? = null
+        var entries = 0L
+        var files = 0
         val buffer = ByteArray(64 * 1024)
-        val zip = ZipInputStream(BufferedInputStream(counting))
+        val zip = ZipInputStream(BufferedInputStream(archive))
         while (true) {
             val entry = zip.nextEntry ?: break
+            entries++
             // The manifest comes first; anything else is not ours and is not unpacked at all.
             if (manifest == null && entry.name != MANIFEST) throw BackupFormatException(RestoreFailure.NOT_A_BACKUP)
             val out = File(root, entry.name).canonicalFile
@@ -538,15 +674,20 @@ class BackupManager(
                     val read = zip.read(buffer)
                     if (read < 0) break
                     sink.write(buffer, 0, read)
-                    if (totalBytes > 0) onProgress((counting.count.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f))
+                    if (totalBytes > 0) onProgress((archive.count.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f))
                 }
             }
             if (entry.name == MANIFEST) {
                 // Fail fast, before unpacking gigabytes this version cannot use.
                 manifest = validate(runCatching { json.decodeFromString<BackupManifest>(out.readText()) }.getOrNull())
+            } else if (entry.name.startsWith(FILES_DIR)) {
+                files++
             }
         }
-        return validate(manifest)
+        val valid = validate(manifest)
+        // Cut off between two entries, or an entry in the middle that cannot be found any more.
+        if (archive.declaredEntries() != entries || files < (valid.files ?: 0)) throw BackupFormatException(RestoreFailure.CORRUPT)
+        return valid
     }
 
     private fun validate(manifest: BackupManifest?): BackupManifest {
@@ -571,15 +712,8 @@ class BackupManager(
         if (!from.exists()) from.mkdirs()
         if (from.renameTo(to)) return
         if (!from.copyRecursively(to, overwrite = true)) throw IOException("Could not move ${from.name}")
+        DurableFiles.syncTree(to)
         from.deleteRecursively()
-    }
-
-    private class CountingInputStream(input: InputStream) : FilterInputStream(input) {
-        var count = 0L
-            private set
-
-        override fun read(): Int = super.read().also { if (it >= 0) count++ }
-        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count += it }
     }
 
     // ----------------------------------------------------------------- database
@@ -657,6 +791,7 @@ class BackupManager(
         internal const val MANIFEST = "manifest.json"
         internal const val SETTINGS = "settings.json"
         internal const val DB_DIR = "db/"
+        private const val FILES_DIR = "files/"
         private const val BLOB = "\$blob"
         private const val MARKER_TABLE = "restore_marker"
     }

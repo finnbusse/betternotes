@@ -72,6 +72,12 @@
     <string name="settings_goodnotes_text">Übernimm deine Notizbücher als PDFs, samt Ordnern</string>
     <string name="settings_backup_done_text">Bewahre die Datei an einem sicheren Ort auf, zum Beispiel in deinem Cloud-Speicher.</string>
     <string name="settings_backup_done_unsaved_text">Bewahre die Datei an einem sicheren Ort auf. Deine letzten Änderungen auf einigen Seiten konnten noch nicht gespeichert werden, deshalb enthält die Sicherung diese Seiten im zuletzt gespeicherten Stand.</string>
+    <string name="settings_backup_done_incomplete">Teile von %1$s ließen sich nicht lesen. Sie fehlen im Backup oder sind in einem früheren Stand enthalten.</string>
+    <string name="settings_backup_title_quoted">„%1$s“</string>
+    <plurals name="settings_backup_titles_more">
+        <item quantity="one">%1$d weiteren Notizbuch</item>
+        <item quantity="other">%1$d weiteren Notizbüchern</item>
+    </plurals>
     <string name="settings_backup_failed_title">Backup fehlgeschlagen</string>
     <string name="settings_backup_failed_text">Die Datei konnte nicht geschrieben werden. Prüfe den freien Speicher am gewählten Ort.</string>
     <string name="settings_restore_confirm_title">Bibliothek ersetzen?</string>
@@ -103,6 +109,7 @@
     <string name="settings_auto_backup_folder_gone">Der Ordner ist nicht mehr erreichbar – wähle ihn neu</string>
     <string name="settings_auto_backup_failed">Der Versuch am %s ist fehlgeschlagen – er wird wiederholt</string>
     <string name="settings_auto_backup_last">Letztes Backup: %s</string>
+    <string name="settings_auto_backup_incomplete">Letztes Backup: %1$s. Teile von %2$s ließen sich nicht lesen.</string>
     <string name="settings_auto_backup_pending">Das erste Backup entsteht, sobald du die App verlässt</string>
     <string name="settings_auto_backup_folder">Backup-Ordner</string>
     <string name="settings_auto_backup_folder_none">Kein Ordner gewählt</string>

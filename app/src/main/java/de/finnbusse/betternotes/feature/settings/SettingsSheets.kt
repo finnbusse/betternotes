@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.settings
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import android.content.Context
 import android.content.Intent
+import android.icu.text.ListFormatter
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -166,7 +168,10 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
         is BackupState.Restoring -> ProgressSheet(R.string.settings_backup_restoring, R.string.settings_backup_restoring_text, current.progress)
         is BackupState.Exported -> InfoDialog(
             R.string.settings_backup_done_title,
-            stringResource(if (current.allSaved) R.string.settings_backup_done_text else R.string.settings_backup_done_unsaved_text),
+            listOfNotNull(
+                stringResource(if (current.content.allSaved) R.string.settings_backup_done_text else R.string.settings_backup_done_unsaved_text),
+                current.content.incomplete.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.settings_backup_done_incomplete, titleList(it)) },
+            ).joinToString(" "),
             vm::dismissBackup,
         )
         BackupState.ExportFailed -> InfoDialog(R.string.settings_backup_failed_title, stringResource(R.string.settings_backup_failed_text), vm::dismissBackup)
@@ -198,6 +203,15 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
             onDismiss = vm::dismissBackup,
         )
     }
+}
+
+/** Titles in quotes for the middle of a sentence; after the third only how many there are. */
+@Composable
+internal fun titleList(titles: List<String>): String {
+    val shown = titles.take(3).map { stringResource(R.string.settings_backup_title_quoted, it) }
+    val more = titles.size - shown.size
+    val rest = if (more > 0) listOf(pluralStringResource(R.plurals.settings_backup_titles_more, more, more)) else emptyList()
+    return ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(shown + rest)
 }
 
 /** The library was replaced: the app restarts so every cache starts from the restored data. */
