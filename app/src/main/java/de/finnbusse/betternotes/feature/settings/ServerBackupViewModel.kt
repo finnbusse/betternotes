@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.feature.settings.backup.ConnectionResult
 import de.finnbusse.betternotes.feature.settings.backup.IServ
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
+import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
 import de.finnbusse.betternotes.feature.settings.backup.ServerConfig
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
@@ -37,7 +38,7 @@ sealed interface ServerRestoreState {
     data class Restored(val manifest: BackupManifest) : ServerRestoreState
     data class RestoreFailed(val problem: ServerProblem, val remote: RemoteBackup) : ServerRestoreState
 
-    /** A notebook was chosen: current or previous version as a copy. */
+    /** A notebook was chosen: one of its versions comes back as a copy. */
     data class PickVersion(val remote: RemoteBackup, val document: RemoteDocument) : ServerRestoreState
     data class CopyRunning(val remote: RemoteBackup) : ServerRestoreState
     data class CopyDone(val remote: RemoteBackup, val title: String) : ServerRestoreState
@@ -61,14 +62,19 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
     fun backUpNow() = server.backUpNow()
     fun signOut() = server.signOut()
 
-    /** Answers the problem the server backup reports: take over the folder, or confirm missing notebooks. */
+    /** Answers what the server backup asks: take over the folder, rebuild its index, or confirm missing notebooks. */
     fun resolve() {
-        when (server.status.value.problem) {
+        val status = server.status.value
+        when (status.problem) {
             ServerProblem.OTHER_DEVICE -> viewModelScope.launch {
                 if (server.takeOver() == null) server.backUpNow()
             }
-            ServerProblem.MANY_MISSING -> {
-                server.allowMissing()
+            ServerProblem.INDEX_LOST -> {
+                server.rebuildIndex()
+                server.backUpNow()
+            }
+            null -> if (status.missing > 0) {
+                server.confirmMissing()
                 server.backUpNow()
             }
             else -> Unit
@@ -151,10 +157,10 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
         _restore.value = ServerRestoreState.PickVersion(remote, document)
     }
 
-    fun restoreCopy(remote: RemoteBackup, document: RemoteDocument, previous: Boolean) {
+    fun restoreCopy(remote: RemoteBackup, document: RemoteDocument, version: RemoteVersion) {
         _restore.value = ServerRestoreState.CopyRunning(remote)
         viewModelScope.launch {
-            val result = server.restoreCopy(document, previous)
+            val result = server.restoreCopy(version)
             _restore.value = result.fold(
                 { ServerRestoreState.CopyDone(remote, document.title) },
                 { ServerRestoreState.CopyFailed(remote, server.problemOf(it)) },

@@ -144,13 +144,21 @@
     <string name="settings_server_problem_permission">Du darfst in diesen Ordner nicht schreiben</string>
     <string name="settings_server_problem_quota">Dein Speicher auf dem Server ist voll</string>
     <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt – es wird erneut versucht</string>
-    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Notizbücher des anderen Geräts auf dem Server.</string>
+    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Notizbücher des anderen Geräts auf dem Server. Unterscheidet sich ein Notizbuch, gilt die neuere Version, und die andere bleibt 30 Tage erhalten.</string>
     <string name="settings_server_problem_empty">Deine Bibliothek ist leer, deshalb blieb das Backup auf dem Server, wie es ist</string>
-    <string name="settings_server_problem_many_missing">Viele Notizbücher vom Server fehlen hier, deshalb wurde auf dem Server nichts geändert. Wenn du sie gelöscht hast, sichere trotzdem: Sie bleiben noch 30 Tage auf dem Server wiederherstellbar.</string>
-    <string name="settings_server_allow_missing">Trotzdem sichern</string>
-    <plurals name="settings_server_held_back">
-        <item quantity="one">%d Notizbuch konnte noch nicht gesichert werden. Es wird erneut versucht.</item>
-        <item quantity="other">%d Notizbücher konnten noch nicht gesichert werden. Es wird erneut versucht.</item>
+    <string name="settings_server_problem_index_lost">Die Liste der Notizbücher auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Notizbüchern im Ordner neu aufbauen; gelöscht wird keines.</string>
+    <string name="settings_server_rebuild_index">Liste neu aufbauen</string>
+    <plurals name="settings_server_missing">
+        <item quantity="one">%d Notizbuch vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30 Tage wiederherstellbar.</item>
+        <item quantity="other">%d Notizbücher vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30 Tage wiederherstellbar.</item>
+    </plurals>
+    <string name="settings_server_confirm_missing">Ja, ich habe sie gelöscht</string>
+    <string name="settings_server_waiting">Von %s ist noch nicht alles gesichert. Es wird erneut versucht.</string>
+    <string name="settings_server_damaged">Ein Teil von %s ist auf diesem Gerät nicht lesbar. Alles andere ist gesichert, und ältere Versionen bleiben auf dem Server.</string>
+    <string name="settings_server_name">„%s“</string>
+    <plurals name="settings_server_names">
+        <item quantity="one">„%1$s“ und %2$d weiteren</item>
+        <item quantity="other">„%1$s“ und %2$d weiteren</item>
     </plurals>
     <string name="settings_server_problem_storage">Die Bibliothek konnte nicht gelesen werden, oder der Speicher dieses Geräts ist voll</string>
     <string name="settings_server_problem_no_backup">In diesem Ordner gibt es noch kein Backup</string>
@@ -181,11 +189,15 @@
     <string name="settings_server_restore_summary">Backup vom %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Alles wiederherstellen</string>
     <string name="settings_server_restore_notebooks">Notizbücher</string>
+    <string name="settings_server_trashed">Im\u00A0Papierkorb</string>
+    <string name="settings_server_deleted">Gelöscht</string>
+    <string name="settings_server_deleted_until">Gelöscht, noch bis %s</string>
     <string name="settings_server_restore_retry">Erneut versuchen</string>
     <string name="settings_server_restoring_text">Das Backup wird vom Server geladen. Deine Bibliothek wird erst ersetzt, wenn alles angekommen ist.</string>
     <string name="settings_server_copy_title">%s (wiederhergestellt)</string>
     <string name="settings_server_copy_current">Aktuelle Version</string>
     <string name="settings_server_copy_previous">Vorherige Version</string>
+    <string name="settings_server_copy_kept">Weitere Version</string>
     <string name="settings_server_copy_text">Das Notizbuch kommt als Kopie in deine Bibliothek; es wird nichts ersetzt.</string>
     <string name="settings_server_copy_done">„%s“ ist jetzt in deiner Bibliothek</string>
     <string name="settings_server_copy_failed">Das Notizbuch konnte nicht wiederhergestellt werden</string>

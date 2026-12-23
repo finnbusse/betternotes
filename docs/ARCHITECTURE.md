@@ -232,9 +232,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `.damaged-<ms>` files, `.bnp.prev` only when the page file itself is not readable.
   `BackupManager.exportTo` returns `BackupContent`: whether everything was saved first and which
   notebooks had files that could not be read (the export dialog and the automatic backup's row say
-  so; `writeArchive(onUnreadable = …)` skips such files, the server backup does not). A restore
-  refuses an archive that was cut off (`ArchiveInput`, `BackupManifest.files`). The server backup holds back a document whose ink is not on disk yet or that has a
-  damaged page file, keeping the copy the server already has. `BackupManager.FORMAT` and
+  so). `writeArchive(onUnreadable = …)` works around such files; the server backup decides about
+  them itself before it writes (`LibraryScan`), always uploads what is on disk and keeps the
+  archive that still holds a page that got damaged (docs/DATA-SAFETY.md, section 13). A restore
+  refuses an archive that was cut off (`ArchiveInput`, `BackupManifest.files`). `BackupManager.FORMAT` and
   `RemoteIndex.FORMAT` stay 1: 1.2 writes page files, tables and settings that 1.0 and 1.1 read
   (the page format is unchanged, new settings keys are ignored by `ignoreUnknownKeys`).
 
@@ -280,6 +281,7 @@ Other additions in 1.2 (all additive, with defaults):
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
   `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
+  `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read.
   `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,

@@ -23,10 +23,10 @@ enum class ServerProblem {
     EMPTY_LIBRARY,
 
     /**
-     * Many notebooks the server holds are suddenly missing here (a damaged database, an older
-     * backup restored): nothing was changed on the server until the user confirms.
+     * The folder holds archives (or this device wrote an index there), but `index.json` is
+     * missing or unreadable: nothing is changed until the user has it rebuilt.
      */
-    MANY_MISSING,
+    INDEX_LOST,
 
     /** Local storage could not be read or written (full disk). */
     LOCAL_STORAGE,
@@ -83,7 +83,19 @@ data class ServerConfig(
     }
 }
 
-/** One archive on the server and the generation before it. */
+/** One archive on the server and what it holds. */
+@Serializable
+data class RemoteVersion(
+    val archive: String = "",
+    val fingerprint: String = "",
+    val size: Long = 0,
+    /** When its content was last changed (the clock of the device that wrote it). */
+    val modifiedAt: Long = 0,
+    /** Server time since when it is kept ([RemoteDocument.kept]); null until a server time is known. */
+    val keptSince: Long? = null,
+)
+
+/** The library part (folders, tags, stickers, settings): its archive and older ones. */
 @Serializable
 data class RemoteArchive(
     val archive: String = "",
@@ -91,7 +103,12 @@ data class RemoteArchive(
     val size: Long = 0,
     val previous: String? = null,
     val previousSize: Long = 0,
-)
+    /** Library parts of other devices that this one replaced (see [RemoteDocument.kept]). */
+    val kept: List<RemoteVersion> = emptyList(),
+) {
+    val current: RemoteVersion get() = RemoteVersion(archive, fingerprint, size)
+    val previousVersion: RemoteVersion? get() = previous?.let { RemoteVersion(it, size = previousSize) }
+}
 
 @Serializable
 data class RemoteFolder(val id: String, val parentId: String? = null, val name: String = "")
@@ -99,7 +116,11 @@ data class RemoteFolder(val id: String, val parentId: String? = null, val name: 
 @Serializable
 data class RemoteTag(val id: String, val name: String = "")
 
-/** A document as listed in the index. */
+/**
+ * A document as listed in the index. The flat fields describe its current version, the one a
+ * full restore brings. [previous] is the generation before it, pushed out by the next upload.
+ * [kept] are versions no upload pushes out; how they get there and leave is in `ServerMerge.kt`.
+ */
 @Serializable
 data class RemoteDocument(
     val id: String,
@@ -114,15 +135,29 @@ data class RemoteDocument(
     val previous: String? = null,
     val previousSize: Long = 0,
     val previousModifiedAt: Long? = null,
+    /** Versions that stay for [ServerMerge.RETENTION_MS] of server time whatever is uploaded. */
+    val kept: List<RemoteVersion> = emptyList(),
+    /**
+     * Files of the current version that could not be read when it was archived (a damaged page
+     * without an intact previous generation). While there are any, nothing in [kept] expires.
+     */
+    val damaged: List<String> = emptyList(),
     /**
      * The notebook was in this device's library and is gone from it (deleted, or lost). Its
-     * archives stay on the server for [ServerBackup.TOMBSTONE_RETENTION_MS] of server time, so it
+     * archives stay on the server for [ServerMerge.RETENTION_MS] of server time, so it
      * can still be restored as a copy; a full restore leaves it out.
      */
     val deleted: Boolean = false,
     /** Server time (its Date header) when [deleted] was first seen; null while unknown. */
     val deletedAt: Long? = null,
-)
+) {
+    val current: RemoteVersion get() = RemoteVersion(archive, fingerprint, size, modifiedAt)
+
+    val previousVersion: RemoteVersion? get() = previous?.let { RemoteVersion(it, size = previousSize, modifiedAt = previousModifiedAt ?: 0) }
+
+    /** Everything that can be restored of this notebook: the current version first, then the one before, then the kept ones. */
+    val versions: List<RemoteVersion> get() = (listOfNotNull(current, previousVersion) + kept.sortedByDescending { it.modifiedAt }).distinctBy { it.archive }
+}
 
 /**
  * `index.json`: the library structure and where every archive is. Written last by each sync, so
@@ -147,6 +182,17 @@ data class RemoteIndex(
     /** The notebooks a full restore brings back (not those deleted on the device that wrote it). */
     val liveDocuments: List<RemoteDocument> get() = documents.filter { !it.deleted }
 
+    /**
+     * Every notebook the server can bring back, as the restore list shows them: the library as
+     * it is, newest first, then what is in the trash or was deleted.
+     */
+    val restorable: List<RemoteDocument> get() = documents.sortedWith(compareBy<RemoteDocument> { it.trashed || it.deleted }.thenByDescending { it.modifiedAt })
+
+    /** Names of all archives this index refers to; the only complete files a clean-up may delete later. */
+    val archives: Set<String>
+        get() = (listOfNotNull(library.current, library.previousVersion) + library.kept + documents.flatMap { it.versions })
+            .mapTo(HashSet()) { it.archive }.apply { remove("") }
+
     /** Bytes of the current generation of what a full restore brings back. */
     val size: Long get() = library.size + liveDocuments.sumOf { it.size }
 
@@ -170,22 +216,35 @@ data class SyncState(
     val libraryFingerprint: String? = null,
     /** The index this device wrote (or restored) last. */
     val indexWriteId: String? = null,
-    /** Archives that reached the server completely, with their sizes (resume after interruption). */
+    /**
+     * Names of archives this device brought to the server that no index of it accounts for yet,
+     * with their sizes (0 while not known to be complete): an interrupted sync goes on from
+     * them, and a clean-up may delete them.
+     */
     val uploaded: Map<String, Long> = emptyMap(),
-    /** "size:modified:sha256" per library file, so unchanged files are not read again. */
-    val fileHashes: Map<String, String> = emptyMap(),
+    /**
+     * For each notebook the archive this device last wrote or restored: the version its own copy
+     * descends from. Uploading over exactly that archive is an update, over any other one a
+     * conflict; and only a notebook whose server entry is that archive can be marked deleted when
+     * it disappears here. Empty after the library was replaced.
+     */
+    val base: Map<String, String> = emptyMap(),
+    /** The same for the library part. */
+    val libraryBase: String? = null,
+    /** Counts how often the library was replaced by a restore; a sync notices one in between. */
+    val libraryGeneration: Int = 0,
     val documents: Int = 0,
     val bytes: Long = 0,
-    /**
-     * Ids of the notebooks this device had at its last sync. Only these become tombstones when
-     * they disappear here; notebooks the server got from elsewhere (another device before a
-     * take-over, a library replaced by a restore) are carried over unchanged. Null: unknown yet.
-     */
-    val knownDocs: Set<String>? = null,
-    /** The user confirmed that many missing notebooks are meant to go (see [ServerProblem.MANY_MISSING]). */
-    val allowMissing: Boolean = false,
-    /** Notebooks the last sync could not upload (unsaved ink, a damaged page); they are retried. */
-    val heldBack: Int = 0,
+    /** Notebooks that vanished here in large number: carried over until the user answers. */
+    val missing: Set<String> = emptySet(),
+    /** Those of them the user confirmed to have deleted. */
+    val missingConfirmed: Set<String> = emptySet(),
+    /** The user answered [ServerProblem.INDEX_LOST]: the next sync rebuilds the index. */
+    val rebuildIndex: Boolean = false,
+    /** Titles of notebooks whose newest ink was not on disk, or that could not be archived; tried again. */
+    val waiting: List<String> = emptyList(),
+    /** Titles of notebooks with a page that cannot be read (everything else of them is backed up). */
+    val damaged: List<String> = emptyList(),
 )
 
 /** What the settings show about the server backup. */
@@ -200,8 +259,12 @@ data class ServerBackupStatus(
     val progress: Float? = null,
     val documents: Int = 0,
     val bytes: Long = 0,
-    /** Notebooks whose server copy is older than the notebook (see [SyncState.heldBack]). */
-    val heldBack: Int = 0,
+    /** Number of notebooks the user is asked about (see [SyncState.missing]). */
+    val missing: Int = 0,
+    /** See [SyncState.waiting]. */
+    val waiting: List<String> = emptyList(),
+    /** See [SyncState.damaged]. */
+    val damaged: List<String> = emptyList(),
 )
 
 /** Result of "Test connection". [address] is the address that answered (IServ: the working form). */

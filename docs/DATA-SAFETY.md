@@ -412,16 +412,16 @@ Plain statements of what is not guaranteed today.
   once the restore has finished; no copy of the replaced library is kept.
 - **The backup archive** (folder and server backup, `BackupFiles`) leaves out `.tmp-` and
   `.part` leftovers and set-aside `.damaged-` files, and carries `.prev` only for a page whose
-  file is not readable. A file the storage does not give back does not stop the file export or the
+  file is not readable. A file the storage does not give back stops neither the file export nor the
   automatic folder backup: the previous generation of the page is taken if it is good, otherwise
   an empty page file goes in, which a restore shows as a damaged page and not as an empty one;
   other files are left out. The result dialog and the row in Settings name the notebooks, and the
-  newest automatic backup that lacks nothing is kept beyond the usual three. When a save is
-  failing, the file export still writes the last saved state of that page and says so in its
-  result dialog; the server backup keeps the server's
-  copy of such a document (and of a document with a damaged page file) until it is whole again.
-  The automatic folder backup writes the last saved state without a notice (the failing save
-  itself is reported).
+  newest automatic backup that lacks nothing is kept beyond the usual three. The server backup
+  treats such files the same way (section 13). When a save is failing, the file export still
+  writes the last saved state of that page and says so in its result dialog; the server backup
+  uploads the last saved state, names the document in its status line and tries again. The
+  automatic folder backup writes the last saved state without a notice (the failing save itself
+  is reported).
 - **Cut-off archives.** A restore accepts an archive only if the record at the end of the ZIP is
   there and counts as many entries as were read, and if no fewer files were unpacked than
   `BackupManifest.files` says (archives before 1.2 do not say). It does not notice a backup that
@@ -431,3 +431,56 @@ Plain statements of what is not guaranteed today.
 - **PDF backgrounds** cannot be rendered in unit tests (no platform PDF renderer), so
   `UpgradeTest` proves that the PDF file is unchanged and that pages draw their own content,
   not that the background appears.
+- **A page file that vanished altogether** (a file system repaired after a crash) cannot be told
+  from a page nobody wrote on yet: the server backup then uploads the notebook without it. The
+  archive before stays as the previous version, but only until the next upload.
+- **Folders and tags of another device** that backed up into the same server folder are not
+  merged: this device's are current, the others stay on the server for 30 days without being
+  offered. Its notebooks come back at the top level.
+- **Silent damage in an unchanged notebook** is noticed by the server backup within a day of
+  use, not in the same sync. The server's copy is not affected.
+
+## 13. Server backup
+
+`ServerBackup` keeps every notebook as an archive of its own in a WebDAV folder. `index.json`,
+written last, names every archive and is the one thing that decides what survives: the clean-up
+deletes only archives an index named (or this device uploaded) that the new index no longer
+names, and unfinished uploads of this app. Foreign files are never touched. What a sync makes of
+the index it found is a set of pure functions (`ServerMerge`).
+
+- **Update or conflict.** The device remembers per notebook which archive its own copy descends
+  from (`SyncState.base`: last written or restored there). Uploading over exactly that archive is
+  an update, and the archive before stays as the *previous* version until the next upload. Over
+  any other archive it is a conflict: the server's version, the one before it and this device's
+  version go to the *kept* versions, and the newer one (`modifiedAt`) is current, the one a full
+  restore brings. When this device's version lost and the user writes on, it wins from then on,
+  even if the other device's clock is ahead.
+- **Kept versions** stay for 30 days of the server's clock (its `Date` header), whatever is
+  uploaded meanwhile; without a server time nothing expires. The restore sheet offers them all.
+- **Damaged pages.** A page that cannot be read and has no intact previous generation does not
+  hold its notebook back: it is archived as it is (as an empty file when it cannot be read at
+  all, so that it is never mistaken for an empty page), and the archive that still holds the good
+  page is kept until the notebook is whole again; only then do its 30 days start. Any other file
+  of the library that cannot be read, or whose bytes changed although its size and time did not,
+  counts the same. The status line names the notebook.
+- **Missing notebooks.** A notebook that is gone here is marked deleted only when the server's
+  entry is exactly the version this device had, and stays restorable for 30 days. Notebooks that
+  were in the trash need no question; many others at once (more than half, or ten) do. Until the
+  user answers they stay as they are, and everything else is backed up.
+- **A lost index.** When `index.json` is missing or unreadable although the folder holds archives
+  of this app (or this device wrote an index there), nothing is changed and the user is told. On
+  request the index is made again from the archives: each one tells in its first kilobytes which
+  notebook it holds; the newest version is current, all others are kept for 30 days. An
+  unreadable index file is set aside, not overwritten. Restoring works without an index too.
+  Archives nobody names (another device's unfinished sync) are taken into the index as well.
+- **A restore meanwhile** (`SyncState.libraryGeneration`): a sync that was planned from the old
+  library writes no index and is tried again.
+- **Reading.** `LibraryScan` remembers hash and check of every file by size and time for a day.
+  An unchanged notebook is not read at all; after one stroke a sync reads the page that changed
+  and, for the archive, the files of that notebook. Once a day every file is read and verified
+  again, because failing flash changes neither size nor time. Whatever goes into an archive is
+  compared with what was seen, so damage in a changed notebook is found at once.
+
+*Tests:* `ServerMergeTest` (the rules, and random turns of two devices with wrong clocks),
+`ServerBackupSafetyTest` (each point above against a WebDAV server), `ServerBackupTest` (a sync cut
+short at any request).

@@ -58,7 +58,9 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
+import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
+import de.finnbusse.betternotes.feature.settings.backup.ServerMerge
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import kotlin.math.roundToInt
 
@@ -84,7 +86,13 @@ internal fun folderBackupStatus(state: AutoBackupState): String = when {
     else -> stringResource(R.string.settings_auto_backup_pending)
 }
 
-/** The status line of the server backup: off, running, the problem in plain words, or the last backup. */
+/** “Analysis II”, or “Analysis II” and 2 more. */
+@Composable
+private fun namesOf(titles: List<String>): String =
+    if (titles.size == 1) stringResource(R.string.settings_server_name, titles[0])
+    else pluralStringResource(R.plurals.settings_server_names, titles.size - 1, titles[0], titles.size - 1)
+
+/** The status line of the server backup: off, running, what is wrong or asked in plain words, or the last backup. */
 @Composable
 internal fun serverBackupStatus(status: ServerBackupStatus): String = when {
     !status.config.configured -> stringResource(R.string.settings_server_off)
@@ -93,15 +101,17 @@ internal fun serverBackupStatus(status: ServerBackupStatus): String = when {
     status.passwordUnreadable -> stringResource(R.string.settings_server_problem_password)
     !status.config.enabled -> stringResource(R.string.settings_backup_off)
     status.problem != null -> stringResource(problemText(status.problem))
-    status.heldBack > 0 -> pluralStringResource(R.plurals.settings_server_held_back, status.heldBack, status.heldBack)
+    status.missing > 0 -> pluralStringResource(R.plurals.settings_server_missing, status.missing, status.missing)
+    status.waiting.isNotEmpty() -> stringResource(R.string.settings_server_waiting, namesOf(status.waiting))
+    status.damaged.isNotEmpty() -> stringResource(R.string.settings_server_damaged, namesOf(status.damaged))
     status.lastSuccessAt != null -> stringResource(R.string.settings_server_last, dateTime(status.lastSuccessAt))
     else -> stringResource(R.string.settings_server_pending)
 }
 
-/** True when [serverBackupStatus] is a sentence about a problem: it is then shown in full, never cut. */
+/** True when [serverBackupStatus] tells or asks more than the last backup: it is then shown in full, never cut. */
 internal fun serverStatusIsProblem(status: ServerBackupStatus): Boolean =
     status.config.configured && !status.running &&
-        (status.passwordUnreadable || (status.config.enabled && (status.problem != null || status.heldBack > 0)))
+        (status.passwordUnreadable || (status.config.enabled && (status.problem != null || status.missing > 0 || status.waiting.isNotEmpty() || status.damaged.isNotEmpty())))
 
 internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.PASSWORD_NEEDED -> R.string.settings_server_problem_password
@@ -116,7 +126,7 @@ internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.LOCKED -> R.string.settings_server_problem_locked
     ServerProblem.OTHER_DEVICE -> R.string.settings_server_problem_other_device
     ServerProblem.EMPTY_LIBRARY -> R.string.settings_server_problem_empty
-    ServerProblem.MANY_MISSING -> R.string.settings_server_problem_many_missing
+    ServerProblem.INDEX_LOST -> R.string.settings_server_problem_index_lost
     ServerProblem.LOCAL_STORAGE -> R.string.settings_server_problem_storage
     ServerProblem.NO_BACKUP -> R.string.settings_server_problem_no_backup
     ServerProblem.DAMAGED -> R.string.settings_server_problem_damaged
@@ -289,7 +299,7 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
         is ServerRestoreState.PickVersion -> VersionSheet(
             document = current.document,
             onDismiss = { vm.backToList(current.remote) },
-            onPick = { previous -> vm.restoreCopy(current.remote, current.document, previous) },
+            onPick = { version -> vm.restoreCopy(current.remote, current.document, version) },
         )
         else -> Unit
     }
@@ -303,7 +313,7 @@ internal fun ServerOverview(
     onWifiOnly: (Boolean) -> Unit,
     onAccount: () -> Unit,
     onRestore: () -> Unit,
-    /** The action that answers [ServerBackupStatus.problem] (take over the folder, confirm missing notebooks). */
+    /** The action that answers what the status line asks (see [ServerBackupViewModel.resolve]). */
     onResolve: () -> Unit,
 ) {
     val haptics = rememberHaptics()
@@ -358,10 +368,11 @@ internal fun ServerOverview(
     }
     val resolve = when (status.problem) {
         ServerProblem.OTHER_DEVICE -> R.string.settings_server_take_over
-        ServerProblem.MANY_MISSING -> R.string.settings_server_allow_missing
+        ServerProblem.INDEX_LOST -> R.string.settings_server_rebuild_index
+        null -> if (status.missing > 0) R.string.settings_server_confirm_missing else null
         else -> null
     }
-    if (resolve != null && status.config.enabled) {
+    if (resolve != null && status.config.enabled && !status.running) {
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onResolve, shapes = ButtonDefaults.shapes()) { Text(stringResource(resolve)) }
     }
@@ -512,10 +523,10 @@ internal fun ServerRestoreContent(
             if (index.documents.isNotEmpty()) {
                 FieldLabel(stringResource(R.string.settings_server_restore_notebooks))
                 BnListGroup {
-                    index.documents.filter { !it.trashed }.sortedByDescending { it.modifiedAt }.forEach { doc ->
+                    index.restorable.forEach { doc ->
                         BnListRow(
                             headline = doc.title,
-                            supporting = stringResource(R.string.settings_server_summary, dateTime(doc.modifiedAt), Formatter.formatShortFileSize(context, doc.size)),
+                            supporting = describe(doc),
                             icon = R.drawable.ms_description,
                             onClick = if (state is ServerRestoreState.CopyRunning) null else ({ onPick(remote, doc) }),
                         )
@@ -546,29 +557,54 @@ private fun Message(text: String, error: Boolean = false) {
     )
 }
 
-/** Restore one notebook as a copy: its current version or the one before. */
+/** When a version was last changed, and its size. */
 @Composable
-private fun VersionSheet(document: RemoteDocument, onDismiss: () -> Unit, onPick: (previous: Boolean) -> Unit) {
-    val context = LocalContext.current
+private fun describe(version: RemoteVersion): String {
+    val size = Formatter.formatShortFileSize(LocalContext.current, version.size)
+    return if (version.modifiedAt > 0) stringResource(R.string.settings_server_summary, dateTime(version.modifiedAt), size) else size
+}
+
+/** The same for the current version of a notebook, and whether it is in the trash or deleted. */
+@Composable
+private fun describe(document: RemoteDocument): String {
+    val gone = when {
+        document.deletedAt != null -> stringResource(
+            R.string.settings_server_deleted_until,
+            DateUtils.formatDateTime(LocalContext.current, document.deletedAt + ServerMerge.RETENTION_MS, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
+        )
+        document.deleted -> stringResource(R.string.settings_server_deleted)
+        document.trashed -> stringResource(R.string.settings_server_trashed)
+        else -> return describe(document.current)
+    }
+    return stringResource(R.string.settings_server_summary, describe(document.current), gone)
+}
+
+/** Restore one notebook as a copy: its current version, the one before, or one that is kept. */
+@Composable
+private fun VersionSheet(document: RemoteDocument, onDismiss: () -> Unit, onPick: (RemoteVersion) -> Unit) {
     LibrarySheet(document.title, onDismiss) {
-        Explainer(R.string.settings_server_copy_text)
-        BnListGroup {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { VersionList(document, onPick) }
+    }
+}
+
+@Composable
+internal fun VersionList(document: RemoteDocument, onPick: (RemoteVersion) -> Unit) {
+    Explainer(R.string.settings_server_copy_text)
+    BnListGroup {
+        document.versions.forEach { version ->
+            val current = version.archive == document.archive
             BnListRow(
-                headline = stringResource(R.string.settings_server_copy_current),
-                supporting = stringResource(R.string.settings_server_summary, dateTime(document.modifiedAt), Formatter.formatShortFileSize(context, document.size)),
-                icon = R.drawable.ms_description,
-                onClick = { onPick(false) },
+                headline = stringResource(
+                    when {
+                        current -> R.string.settings_server_copy_current
+                        version.archive == document.previous -> R.string.settings_server_copy_previous
+                        else -> R.string.settings_server_copy_kept
+                    },
+                ),
+                supporting = describe(version),
+                icon = if (current) R.drawable.ms_description else R.drawable.ms_history,
+                onClick = { onPick(version) },
             )
-            if (document.previous != null) {
-                BnListRow(
-                    headline = stringResource(R.string.settings_server_copy_previous),
-                    supporting = document.previousModifiedAt?.let {
-                        stringResource(R.string.settings_server_summary, dateTime(it), Formatter.formatShortFileSize(context, document.previousSize))
-                    } ?: Formatter.formatShortFileSize(context, document.previousSize),
-                    icon = R.drawable.ms_history,
-                    onClick = { onPick(true) },
-                )
-            }
         }
     }
 }
