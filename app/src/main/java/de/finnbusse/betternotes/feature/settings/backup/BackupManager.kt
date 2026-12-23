@@ -19,6 +19,7 @@ import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ToolState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -396,8 +397,18 @@ class BackupManager(
         }
     }
 
-    /** The preferences as stored in `settings.json`. */
-    internal fun settingsJson(): String = json.encodeToString(SettingsFile(app.settings.settings.value, app.settings.toolState.value))
+    /**
+     * The preferences as stored in `settings.json`: those on disk. What the app has in memory are
+     * the defaults for a moment when the system has just started the process for a backup. Blocking.
+     */
+    internal fun settingsJson(): String {
+        val (settings, tools) = try {
+            runBlocking { app.settings.stored() }
+        } catch (e: IOException) {
+            app.settings.settings.value to app.settings.toolState.value
+        }
+        return json.encodeToString(SettingsFile(settings, tools))
+    }
 
     // ------------------------------------------------------------------ restore
 

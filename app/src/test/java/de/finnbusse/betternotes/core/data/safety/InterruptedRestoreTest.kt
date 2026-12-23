@@ -45,14 +45,20 @@ class InterruptedRestoreTest {
     /** Everything the app has on disk, at this instant. */
     private fun image(name: String): File = File(images, name).also { to ->
         to.deleteRecursively()
-        filesDir.copyRecursively(File(to, "files"))
-        library.database.parentFile!!.copyRecursively(File(to, "databases"))
+        copy(filesDir, File(to, "files"))
+        copy(library.database.parentFile!!, File(to, "databases"))
+    }
+
+    /** With the times of the files: the recovery tells by them what was written after the exchange. */
+    private fun copy(from: File, to: File) {
+        from.copyRecursively(to, overwrite = true)
+        from.walk().filter { it.isFile }.forEach { File(to, it.relativeTo(from).path).setLastModified(it.lastModified()) }
     }
 
     private fun put(image: File) {
         for ((dir, from) in listOf(filesDir to "files", library.database.parentFile!! to "databases")) {
             dir.listFiles().orEmpty().forEach { it.deleteRecursively() }
-            File(image, from).copyRecursively(dir, overwrite = true)
+            copy(File(image, from), dir)
         }
     }
 

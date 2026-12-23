@@ -43,7 +43,7 @@ class ReplacedLibraryTest : TabletCopyTestBase() {
 
         assertTrue(runBlocking { manager.restoreReplaced(replaced.id) } is RestoreResult.Success)
         assertEquals(before, content())
-        assertEquals("Kim", app.settings.settings.value.displayName)
+        assertEquals("Kim", runBlocking { app.settings.loaded() }.displayName)
         assertTrue(app.files.stickersDir.resolve("star.png").isFile)
         // The one that was there in between is kept in its turn, and nothing twice.
         val next = kept().single()
