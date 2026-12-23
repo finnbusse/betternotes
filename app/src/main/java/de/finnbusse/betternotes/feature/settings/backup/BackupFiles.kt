@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import java.io.File
 
@@ -15,11 +16,15 @@ import java.io.File
  *   itself does not pass the engine's full check (missing, damaged anywhere, truncated). Then it is the
  *   best copy there is, and a restore lets the engine take it over exactly as on this device.
  *   For a healthy page it would only double the archive.
+ * - From the trash neither what is just being deleted for good, nor its clock: on another device,
+ *   or later on this one, everything in it has its full time again ([TrashStore]).
  */
 internal object BackupFiles {
+    private const val TRASH = "trash"
+    private const val TRASH_CLOCK = "clock.json"
 
     /**
-     * The files below [root] (a document directory, `docs` or `stickers`) that belong in an
+     * The files below [root] (a document directory, `docs`, `stickers` or `trash`) that belong in an
      * archive. [readable] tells whether a page file is ([isReadable], or what is known about it).
      */
     fun select(root: File, readable: (File) -> Boolean = ::isReadable): List<File> =
@@ -28,7 +33,7 @@ internal object BackupFiles {
     /** True when [file] belongs in an archive (see the class comment). */
     fun belongs(file: File, readable: (File) -> Boolean = ::isReadable): Boolean {
         val name = file.name
-        if (name.endsWith(".part")) return false
+        if (name.endsWith(".part") || name == TRASH_CLOCK && file.parentFile?.name == TRASH || file.parentFile?.name.orEmpty().startsWith(TrashStore.GOING)) return false
         val pageId = DocumentFiles.pageIdOf(name) ?: return true
         val suffix = name.substring(pageId.length + DocumentFiles.PAGE_EXTENSION.length)
         return when {

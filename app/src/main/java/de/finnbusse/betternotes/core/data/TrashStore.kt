@@ -441,6 +441,21 @@ class TrashStore(
 
     private suspend fun refreshQuietly() = refresh()
 
+    /**
+     * Runs [block], which exchanges the whole library and the trash with it, while nobody deletes
+     * or puts back anything. The other trash has its own clock.
+     */
+    internal suspend fun <T> exchange(block: suspend () -> T): T = lock.withLock {
+        try {
+            block()
+        } finally {
+            withContext(NonCancellable) {
+                clock.reload()
+                refreshQuietly()
+            }
+        }
+    }
+
     /** Bytes of everything in the trash that is not part of a notebook any more. */
     fun sizeBytes(): Long = files.trashRoot.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
@@ -671,17 +686,19 @@ class TrashStore(
         order.forEachIndexed { index, id -> if (now[id] != index) pages.setPosition(id, index) }
     }
 
-    private companion object {
-        const val TAG = "TrashStore"
-        const val ABOUT = "about.json"
-        const val SEARCH = "search.json"
-        const val ASSETS = "assets"
+    internal companion object {
+        private const val TAG = "TrashStore"
+        private const val ABOUT = "about.json"
+        private const val SEARCH = "search.json"
+        private const val ASSETS = "assets"
+
+        /** In front of the name of a folder that is being deleted for good. */
         const val GOING = ".going-"
 
         /** Neighbours a page remembers on either side: enough to find its place when most of them are gone too. */
-        const val NEIGHBOURS = 50
+        private const val NEIGHBOURS = 50
 
-        val json = Json {
+        private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
