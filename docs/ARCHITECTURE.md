@@ -89,6 +89,8 @@ feature-specific persistence (recordings) uses its DAO directly.
   generation (`.prev`), damaged files it set aside (`.damaged-<time>`) and, while the page has
   changes that are not saved yet, its log (`.log`); what is guaranteed about all of this is
   written down in `docs/DATA-SAFETY.md`.
+  Folders below `docs/` whose name begins with a dot are no documents: a copy that is being made
+  (`.copy-<id>`), a notebook that is being deleted (`.going-<id>`).
   Deleted pages and recordings (`trash/`), earlier states of pages (`earlier/`) and libraries that a
   restore replaced (`replaced/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
@@ -116,7 +118,9 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
    `no_backup/db-safety/v<old>-<date>/`, the last two copies of each of the last two versions are
    kept. If the copy cannot be made the database is not opened. A database SQLite reports as
    corrupt is copied the same way before the framework replaces it
-   (`DatabaseSafety.OpenHelperFactory`), and the library is rebuilt (`app/LibrarySafety.kt`).
+   (`DatabaseSafety.OpenHelperFactory`), and the library is rebuilt (`app/LibrarySafety.kt`). So is
+   one that only the app cannot read (`core/data/db/LibraryReading.kt`): a new table or a column with a
+   fixed set of names belongs into the list there.
 5. **Older apps and newer data.** An app never opens a database of a higher schema version, and
    `BackupManager` refuses archives with a higher `dbVersion` or `format`.
 6. `BackupManager` keeps a table `restore_marker` in the same database file that is not a Room
@@ -241,7 +245,9 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
 - `AppContainer.librarySafety` (`LibrarySafety`, parts in `core/data/safety/`): the library is rebuilt
   when the database misses what the files hold. `settleLeftovers()` is what `BetterNotesApp` does first
-  in the background (page logs, `TrashStore.settle`, `LeftoverRecordings`), `afterStart()` what follows.
+  in the background (unfinished copies and deletions, page logs, `TrashStore.settle`,
+  `LeftoverRecordings`), `afterStart()` what follows. `ensureComplete()` says whether the library may be
+  shown, `open()` shows it; otherwise `libraryState` is `BLOCKED`.
   `upkeep()` is the daily check and copy of the database, `describe()` writes the descriptions; both
   are called by `Upkeep`. `makeRoom` lets the parts give way in the one order (`StorageOrder`): whoever
   keeps copies of something puts them into that list. Four rules for code that changes the library: whoever deletes rows of
@@ -254,7 +260,7 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   when `undisturbed()` says so. The turn is taken before `restoreLock`, never while holding it.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
-  answer is no. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
+  answer is no. Whoever cleans up after a transaction that failed asks `failedCommitIsGone(db)` first. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
   are on disk before the rows that need them.
 - UI: `IntegrityNotices` (`core/ui/components/IntegrityNotices.kt`) shows pending events as
   calm snackbars: the editor takes the events of its document (with "Start over" for a damaged
@@ -341,8 +347,8 @@ and in exports, and `BackdropPicturesTest` draws pages to look at.
 Additions in 1.2 for taking mistakes back (`docs/DATA-SAFETY.md`, "What can be taken back";
 additive):
 
-- `AppContainer.trash` (`TrashStore`): `deletePages`, `deleteRecording`, `restore`,
-  `deleteForever`, `expire`, `items`. `PageRepository.deletePages` and the recordings sheet go
+- `AppContainer.trash` (`TrashStore`, one folder of it `TrashFolder`): `deletePages`, `deleteRecording`,
+  `restore`, `deleteForever`, `expire`, `items`. `PageRepository.deletePages` and the recordings sheet go
   through it. Whoever exchanges the library runs inside `exchange`; `settle` once after the start,
   before anything looks for files without rows.
 - `AppContainer.earlierStates` (`EarlierStates`): asked by `PageStore` around every save. `tidy`
@@ -431,7 +437,8 @@ Other additions in 1.2 (all additive, with defaults):
   Same archives as the server backup: `LibraryArchives` builds them, `ArchiveRestore` brings them
   back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn, sparing)` is one bounded piece of
   work without a timer of its own; `TabletCopyWorker` is the only caller, and `Upkeep` tells it when
-  the app comes and goes.
+  the app comes and goes. `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still
+  be brought back from it.
 - `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
   `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 17.
 
