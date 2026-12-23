@@ -107,13 +107,18 @@ class ServerBackupScreenshotTest {
         BnListGroup { BackupDestinationRows(folder, ok.copy(waiting = listOf("Analysis II", "Physik Mechanik", "Chemie")), {}, {}) }
     }
 
-    /** What the server backup asks and tells beyond "last backup", and the versions of a notebook. */
+    /** What the server backup asks, the restore list with notebooks that are gone here, and the versions of one. */
     @Composable
-    private fun Questions(titles: List<String>) {
-        Page(titles[0]) { ServerOverview(ok.copy(missing = 12), {}, {}, {}, {}, {}) }
-        Page(titles[0]) { ServerOverview(ok.copy(problem = ServerProblem.INDEX_LOST), {}, {}, {}, {}, {}) }
-        Page(titles[0]) { ServerOverview(ok.copy(problem = ServerProblem.OTHER_DEVICE), {}, {}, {}, {}, {}) }
-        Page(titles[1]) { VersionList(conflicted) {} }
+    private fun Questions() {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Page("Backup to a server") { ServerOverview(ok.copy(missing = 12), {}, {}, {}, {}, {}) }
+                Page("Analysis II") { VersionList(conflicted) {} }
+            }
+            Column(Modifier.weight(1f)) {
+                Page("Restore from the server") { ServerRestoreContent(ServerRestoreState.Ready(remote), {}, {}, { _, _ -> }, {}, {}) }
+            }
+        }
     }
 
     @Composable
@@ -157,14 +162,29 @@ class ServerBackupScreenshotTest {
     fun serverPagesDark() = shot("settings_server_pages_dark", dark = true) { Pages() }
 
     @Test
-    fun serverQuestions() = shot("settings_server_questions") { Questions(listOf("Backup to a server", "Analysis II")) }
+    fun serverQuestions() = shot("settings_server_questions") { Questions() }
 
     @Test
-    fun serverQuestionsDark() = shot("settings_server_questions_dark", dark = true) { Questions(listOf("Backup to a server", "Analysis II")) }
+    fun serverQuestionsDark() = shot("settings_server_questions_dark", dark = true) { Questions() }
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
-    fun serverQuestionsPhoneGerman() = shot("settings_de_server_questions_phone") { Questions(listOf("Backup auf einen Server", "Analysis II")) }
+    fun serverIndexLostPhoneGerman() = shot("settings_de_server_index_lost_phone") {
+        Page("Backup auf einen Server") { ServerOverview(ok.copy(problem = ServerProblem.INDEX_LOST), {}, {}, {}, {}, {}) }
+    }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun serverMissingPhoneGerman() = shot("settings_de_server_missing_phone") {
+        Page("Backup auf einen Server") { ServerOverview(ok.copy(missing = 12), {}, {}, {}, {}, {}) }
+    }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun serverRestoreListPhoneGerman() = shot("settings_de_server_restore_phone") {
+        Page("Analysis II") { VersionList(conflicted) {} }
+        Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Ready(remote), {}, {}, { _, _ -> }, {}, {}) }
+    }
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
@@ -173,7 +193,6 @@ class ServerBackupScreenshotTest {
         Page("Server") {
             ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/mustermann/", user = "mustermann"), {}, explain = true, passwordStored = false, test = ConnectionTestState.Idle)
         }
-        Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Restoring(0.35f, true), {}, {}, { _, _ -> }, {}, {}) }
     }
 
     @Test

@@ -182,7 +182,7 @@
     <string name="settings_server_restore_summary">Backup vom %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Alles wiederherstellen</string>
     <string name="settings_server_restore_notebooks">Notizbücher</string>
-    <string name="settings_server_trashed">Im Papierkorb</string>
+    <string name="settings_server_trashed">Im\u00A0Papierkorb</string>
     <string name="settings_server_deleted">Gelöscht</string>
     <string name="settings_server_deleted_until">Gelöscht, noch bis %s</string>
     <string name="settings_server_restore_retry">Erneut versuchen</string>

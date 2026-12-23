@@ -182,7 +182,7 @@
     <string name="settings_server_restore_summary">Backup from %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Restore everything</string>
     <string name="settings_server_restore_notebooks">Notebooks</string>
-    <string name="settings_server_trashed">In the trash</string>
+    <string name="settings_server_trashed">In\u00A0the\u00A0trash</string>
     <string name="settings_server_deleted">Deleted</string>
     <string name="settings_server_deleted_until">Deleted, kept until %s</string>
     <string name="settings_server_restore_retry">Try again</string>
