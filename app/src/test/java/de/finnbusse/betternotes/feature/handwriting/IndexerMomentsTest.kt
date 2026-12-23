@@ -2,6 +2,9 @@ package de.finnbusse.betternotes.feature.handwriting
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity.Companion.TEXT_ONLY
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -156,6 +159,24 @@ class IndexerMomentsTest {
     }
 
     @Test
+    fun typingOnTheKeyboardOfTheScreenCountsAsWritingToo() = rigTest { rig ->
+        rig.notebook("a", "a0")
+        rig.notebook("b", "b0")
+        rig.settled()
+        rig.write("a", "a0", 1)
+        // Its keys reach no window of the app; the text box is saved every few seconds.
+        rig.presence.open("b").show(0, 0) { "b0" }
+        repeat(60) {
+            rig.typed["b0"] = "Satz $it"
+            rig.save("b", "b0")
+            delay(5_000)
+        }
+        assertEquals(emptyList<String>(), rig.reads)
+        delay(minute)
+        assertEquals("wort1", rig.handwriting("a0"))
+    }
+
+    @Test
     fun nothingRunsBesidePlayback() = rigTest { rig ->
         rig.notebook("d", "p0")
         rig.settled()
@@ -261,6 +282,18 @@ class IndexerMomentsTest {
     }
 
     @Test
+    fun aSearchDoesNotWorkOnTheThreadOfTheScreen() = rigTest { rig ->
+        rig.notebook("d", "p0")
+        rig.settled()
+        rig.write("d", "p0", 1)
+        val indexers = rig.scope.coroutineContext[ContinuationInterceptor]
+        val used = HashSet<ContinuationInterceptor?>()
+        rig.backend.onLine = { used += currentCoroutineContext()[ContinuationInterceptor] }
+        rig.indexer.catchUp()
+        assertEquals(setOf(indexers), used)
+    }
+
+    @Test
     fun aSearchInOneNotebookLeavesTheOthersForLater() = rigTest { rig ->
         rig.notebook("a", "a0")
         rig.notebook("b", "b0")
@@ -302,19 +335,55 @@ class IndexerMomentsTest {
     fun aBacklogWaitsForPowerAndIsHandedOver() = rigTest { rig ->
         rig.library(40)
         rig.powered = false
+        rig.typed["p7"] = "getippt"
         rig.presence.shown()
         rig.indexer.start()
         delay(60 * minute)
         assertEquals(0, rig.backend.lines.size)
-        assertEquals(1, rig.backlogs)
+        assertEquals("typed text does not wait for the handwriting", "getippt", rig.search.getPageText("p7", "text"))
+        assertEquals("every page once", 40, rig.reads.size)
+        assertEquals(emptyList<String>(), rig.inkReads)
 
-        // At night, while the tablet charges.
+        // At night, on the charger.
         rig.presence.hidden()
         delay(minute)
         assertEquals("not in the burst either", 0, rig.backend.lines.size)
+        assertEquals(1, rig.backlogs)
         assertTrue(rig.indexer.workOff(8 * minute))
         assertEquals(40, rig.backend.lines.toSet().size)
         assertEquals("wort39", rig.handwriting("p39"))
+    }
+
+    @Test
+    fun whoeverOpensTheAppEndsTheWorkOnTheCharger() = rigTest(SlowBackend(lineMs = 1_000)) { rig ->
+        rig.library(30)
+        rig.presence.shown()
+        rig.indexer.start()
+        delay(1_000)
+        rig.presence.hidden()
+        delay(minute)
+        assertEquals(1, rig.backlogs)
+        val work = async { rig.indexer.workOff(8 * minute) }
+        delay(5_500)
+        rig.presence.shown()
+        assertTrue("nothing to come back for on a timer", work.await())
+        val then = rig.backend.lines.size
+        assertTrue(then in 1..6)
+        delay(30_000)
+        assertTrue(rig.backend.lines.size <= then + 1)
+        // What is left is handed over once more when the app leaves, not at every glance at it.
+        rig.presence.hidden()
+        delay(minute)
+        assertEquals(2, rig.backlogs)
+        repeat(5) {
+            rig.presence.shown()
+            delay(1_000)
+            rig.presence.hidden()
+            delay(minute)
+        }
+        assertEquals(2, rig.backlogs)
+        assertTrue(rig.indexer.workOff(8 * minute))
+        assertEquals(30, rig.backend.lines.toSet().size)
     }
 
     @Test

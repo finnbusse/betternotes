@@ -116,7 +116,8 @@ internal data class IndexerTiming(
  *   while and stops at the next line when it is.
  * - **A backlog** (an imported library, a new language, a new model) is worked off in small
  *   portions while the user is idle and the battery charges or is well filled, the rest by
- *   [IndexBacklogWorker] while the tablet charges unused.
+ *   [IndexBacklogWorker] on the charger while the app is not in front. What was typed on those
+ *   pages does not wait for that.
  * - **When somebody searches**, [catchUp] does everything that is missing at once, latest change
  *   first. So a search never misses something because of the rules above.
  *
@@ -152,7 +153,7 @@ class ContentIndexer internal constructor(
     private val playing: () -> Boolean = { false },
     /** True when the battery charges or is well filled. */
     private val powered: () -> Boolean = { true },
-    /** Has [workOff] called while the tablet charges unused. */
+    /** Has [workOff] called on the charger. */
     private val scheduleBacklog: () -> Unit = {},
     /** Where files are read and written. */
     private val io: CoroutineContext = Dispatchers.IO,
@@ -185,6 +186,9 @@ class ContentIndexer internal constructor(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val settingsKnown = CompletableDeferred<Unit>()
 
+    /** Where pages are worked on; a search calls from the main thread. */
+    private val background = scope.coroutineContext.minusKey(Job)
+
     /** One page at a time, whoever asks (the worker, a search, the backlog). */
     private val onePage = Mutex()
 
@@ -193,6 +197,10 @@ class ContentIndexer internal constructor(
 
     /** When each notebook was last saved in this process. */
     private val savedAt = ConcurrentHashMap<String, Long>()
+
+    /** When anything was. Keys of the keyboard on the screen reach no window of the app: typing shows only here. */
+    @Volatile
+    private var lastSaveAt = Long.MIN_VALUE / 2
 
     /** Notebooks that were saved since the worker last looked for pages in them. */
     private val unseen: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -207,10 +215,13 @@ class ContentIndexer internal constructor(
     @Volatile
     private var look = true
 
+    /** [scheduleBacklog] was called and the backlog is not worked off yet. */
+    @Volatile
+    private var backlogScheduled = false
+
     // Of the worker alone.
     private var busyRounds = 0
     private var burstOf: Long? = null
-    private var backlogScheduled = false
     private var pruned = false
 
     private val _revision = MutableStateFlow(0L)
@@ -220,6 +231,9 @@ class ContentIndexer internal constructor(
 
     private enum class Outcome {
         DONE,
+
+        /** The typed text is in the index, the handwriting is still to come. */
+        TEXT_DONE,
 
         /** Stopped, or the page or the language changed meanwhile: still to be done. */
         AGAIN,
@@ -273,6 +287,7 @@ class ContentIndexer internal constructor(
         written += page.pageId
         unseen += page.docId
         val now = clock()
+        lastSaveAt = now
         val rested = restsAt(page.docId, savedAt.put(page.docId, now)) <= now
         // While a notebook is written in, the worker sleeps through its saves.
         if (rested) wake.trySend(Unit)
@@ -320,6 +335,8 @@ class ContentIndexer internal constructor(
         null
     }
 
+    private fun lastActivityAt(): Long = maxOf(presence.lastInputAt, lastSaveAt)
+
     private suspend fun besideTheUser(): Long? {
         val now = clock()
         val resting = savedAt.mapValues { restsAt(it.key, it.value) }.filterValues { it > now }
@@ -327,7 +344,7 @@ class ContentIndexer internal constructor(
         val rested = unseen.filterNot { it in resting }
         if (!look && rested.isEmpty()) return nextRested
 
-        val quietAt = presence.lastInputAt + timing.quietMs
+        val quietAt = lastActivityAt() + timing.quietMs
         if (quietAt > now || playing()) {
             // Whoever keeps writing is asked less and less often.
             val pause = if (busyRounds == 0) 0 else (timing.quietMs shl minOf(busyRounds, 3)).coerceAtMost(timing.restMs)
@@ -339,25 +356,26 @@ class ContentIndexer internal constructor(
         unseen -= rested.toSet()
 
         val handwriting = handwritingWanted()
-        val due = due(handwriting, skipDocs = resting.keys.toList()).filterNot { presence.isOnScreen(it.id) }
+        suspend fun waiting(handwriting: Boolean) =
+            due(handwriting, skipDocs = resting.keys.toList()).filterNot { presence.isOnScreen(it.id) }
+        val due = waiting(handwriting)
         if (due.isEmpty()) return nextRested
         val (fresh, earlier) = due.partition { it.id in written }
-        val since = presence.lastInputAt
-        val undisturbed = { presence.inFront && presence.lastInputAt == since && searches.get() == 0 && !playing() }
+        val since = lastActivityAt()
+        val undisturbed = { presence.inFront && lastActivityAt() == since && searches.get() == 0 && !playing() }
         // Reading typed text costs next to nothing: only handwriting makes a backlog.
         val backlog = handwriting && earlier.size > timing.batchSize
-        if (!backlog) backlogScheduled = false
-        if (!backlog || fresh.isNotEmpty()) {
-            work(if (backlog) fresh else due, handwriting, undisturbed)
+        val cheap = if (backlog) fresh.ifEmpty { waiting(handwriting = false) } else due
+        if (cheap.isNotEmpty()) {
+            work(cheap, handwriting && (!backlog || fresh.isNotEmpty()), undisturbed)
             look = true
             return clock()
         }
-        handOverBacklog()
         if (!powered()) return nextRested
         val idleAt = since + timing.restMs
         look = true
         if (idleAt > now) return idleAt
-        work(earlier.take(timing.batchSize), handwriting, undisturbed)
+        work(earlier.take(timing.batchSize), handwriting = true, undisturbed)
         return clock() + timing.restMs
     }
 
@@ -371,6 +389,8 @@ class ContentIndexer internal constructor(
         failed.clear()
         val until = from + timing.burstMs
         val stillAway = { presence.hiddenAt == since && searches.get() == 0 && clock() < until }
+        // Costs nothing when it already happened: what was written last is to be in the database.
+        source.flush()
         val handwriting = handwritingWanted()
         while (stillAway()) {
             val due = due(handwriting)
@@ -394,8 +414,9 @@ class ContentIndexer internal constructor(
     }
 
     /**
-     * Works off a backlog for up to [forMs] as long as the app is not in front. Returns true when
-     * nothing is left to do.
+     * Works off a backlog for up to [forMs]. False when the time was too short for all of it.
+     * True when nothing is left to do or somebody opened the app: then it goes on beside the user,
+     * and what is left is handed over again when the app leaves the screen.
      */
     internal suspend fun workOff(forMs: Long): Boolean {
         if (!started.get()) return false
@@ -403,13 +424,16 @@ class ContentIndexer internal constructor(
         val until = clock() + forMs
         val going = { !presence.inFront && searches.get() == 0 && clock() < until }
         try {
-            while (true) {
+            while (!presence.inFront) {
                 val handwriting = handwritingWanted()
                 val due = due(handwriting)
-                if (due.isEmpty()) return true
+                if (due.isEmpty()) break
                 if (!going()) return false
                 work(due, handwriting, going)
             }
+            backlogScheduled = false
+            lookAgain()
+            return true
         } finally {
             recognizer.release()
         }
@@ -420,8 +444,8 @@ class ContentIndexer internal constructor(
      * latest change first. [revision] tells when there is something new to find. Returns when
      * nothing is missing; cancel it when the search is left, what was done stays done.
      */
-    suspend fun catchUp(docId: String? = null) {
-        if (!started.get()) return
+    suspend fun catchUp(docId: String? = null) = withContext(background) {
+        if (!started.get()) return@withContext
         settingsKnown.await()
         searches.incrementAndGet()
         try {
@@ -486,7 +510,7 @@ class ContentIndexer internal constructor(
         }
         when (outcome) {
             Outcome.DONE -> written -= page.id
-            Outcome.AGAIN -> Unit
+            Outcome.TEXT_DONE, Outcome.AGAIN -> Unit
             Outcome.FAILED -> failed[page.id] = page.modifiedAt
         }
     }
@@ -514,9 +538,10 @@ class ContentIndexer internal constructor(
             if (handwriting) return Outcome.AGAIN
             // Remembered on disk, so the page is not read again after the next app start.
             val state = PageIndexStateEntity(page.id, page.docId, page.modifiedAt, PageIndexStateEntity.TEXT_ONLY)
-            return store(page, state, typed.takeUnless { textStored }, null) {
+            val stored = store(page, state, typed.takeUnless { textStored }, null) {
                 remember(page.id, known.indexed(before, state, typed, null))
             }
+            return if (stored == Outcome.DONE && handwritingAvailable(language)) Outcome.TEXT_DONE else stored
         }
 
         val keys = if (memory == null) emptyList() else snapshot.lines.map(LineKey::of)

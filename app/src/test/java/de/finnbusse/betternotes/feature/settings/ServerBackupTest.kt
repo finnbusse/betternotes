@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.settings
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -85,6 +86,15 @@ class ServerBackupTest : ServerBackupTestBase() {
         runBlocking { app.library.markOpened(ids[1]) }
         server.log.clear()
         sync()
+        assertEquals(0, puts("$root/docs/"))
+
+        // Nor do pages whose handwriting was recognised after the notebook was closed.
+        runBlocking {
+            val page = app.pages.getFirstPage(ids[1])!!
+            app.search.setPageContent(PageIndexStateEntity(page.id, ids[1], page.modifiedAt, "de-DE"), "", "Integral", null)
+        }
+        server.log.clear()
+        assertEquals(SyncOutcome.Done, sync())
         assertEquals(0, puts("$root/docs/"))
 
         // One page changed: exactly that notebook goes up.

@@ -87,7 +87,7 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recordings by remember(docId) { audio.observeRecordings(docId) }.collectAsStateWithLifecycle(emptyList())
-    val audioState by audio.state.collectAsStateWithLifecycle()
+    val audioState by remember(audio) { audio.state.withoutTicks() }.collectAsStateWithLifecycle(audio.state.value.withoutTicks())
     val snackbar = remember { SnackbarHostState() }
     val startFailed = stringResource(R.string.audio_start_failed)
     val shareTitle = stringResource(R.string.audio_share_chooser)

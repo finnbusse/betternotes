@@ -184,7 +184,7 @@ internal class IndexerRig(
             val left = n.toFloat() + dx
             val top = 25f * n + dy
             val all = List(strokes) { s ->
-                InkStroke(n.toLong(), List(12) { i -> InkPoint(left + s * 40 + i * 3f, top + (i * 7 + n) % 18, s * 900L + i * (8L + n % 5)) })
+                InkStroke(n.toLong(), List(12) { i -> InkPoint(left + s * 40 + i * (3f + n * 0.02f), top + (i * 7 + n) % 18, s * 900L + i * (8L + n % 5)) })
             }
             val points = all.flatMap { it.points }
             return InkLine(InkBounds(points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y }), all)

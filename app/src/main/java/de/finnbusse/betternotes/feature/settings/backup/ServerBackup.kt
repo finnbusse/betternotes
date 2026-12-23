@@ -1500,8 +1500,12 @@ class ServerBackup(
         /** View state that changes by just opening a notebook; it travels with the next real change. */
         val VOLATILE_COLUMNS = setOf("lastOpenedAt", "viewState", "lastPageIndex")
 
-        /** Open tabs, and tag names (they belong to the library part; the links count). */
-        val SKIP_TABLES = setOf("open_tabs", "tags")
+        /**
+         * Open tabs, tag names (they belong to the library part; the links count) and the search
+         * index: it is made from the pages, mostly after a notebook was closed, and does not make
+         * a notebook another one that would have to be uploaded again.
+         */
+        val SKIP_TABLES = setOf("open_tabs", "tags", "search_index", "page_index_state")
 
         /** Which rows of [table] belong to the document [docId]. */
         fun documentRows(table: String, columns: Set<String>, docId: String): BackupManager.RowFilter? = when {
