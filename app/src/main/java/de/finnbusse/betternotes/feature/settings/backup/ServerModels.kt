@@ -190,6 +190,8 @@ data class RemoteIndex(
     val folders: List<RemoteFolder> = emptyList(),
     val tags: List<RemoteTag> = emptyList(),
     val documents: List<RemoteDocument> = emptyList(),
+    /** SHA-256 of archives, by name; only the copy on this tablet fills it ([TabletCopy]). */
+    val checksums: Map<String, String> = emptyMap(),
 ) {
     /** The notebooks a full restore brings back (not those deleted on the device that wrote it). */
     val liveDocuments: List<RemoteDocument> get() = documents.filter { !it.deleted }
@@ -250,6 +252,8 @@ data class SyncState(
     val missing: Set<String> = emptySet(),
     /** Those of them the user confirmed to have deleted. */
     val missingConfirmed: Set<String> = emptySet(),
+    /** Notebooks that came back after the database had lost them ([ServerBackup.onNotebooksRebuilt]) and were not uploaded since. */
+    val rebuilt: Set<String> = emptySet(),
     /** The user answered [ServerProblem.INDEX_LOST]: the next sync rebuilds the index. */
     val rebuildIndex: Boolean = false,
     /** Titles of notebooks whose newest ink was not on disk, or that could not be archived; tried again. */

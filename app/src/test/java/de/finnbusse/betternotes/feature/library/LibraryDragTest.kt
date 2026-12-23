@@ -152,4 +152,27 @@ class LibraryDragTest {
             Dispatchers.resetMain()
         }
     }
+
+    /** Not only what was dragged: a selection moved with the sheet comes from folders nobody remembers either. */
+    @Test
+    fun movingWithTheSheetCanBeTakenBack() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val app = testContainer()
+        try {
+            val folder = app.library.createFolder("Mathe")
+            val a = app.library.createDocument(DocumentType.NOTEBOOK, "A")
+            val b = app.library.createDocument(DocumentType.NOTEBOOK, "B", folderId = folder.id)
+            val vm = LibraryViewModel(app)
+            vm.moveDocuments(listOf(a.id, b.id), null)
+            val event = withTimeout(10_000) { vm.events.first() } as LibraryEvent.Moved
+            assertEquals(1, event.count)
+            assertNull(event.folderName)
+            assertEquals(mapOf(b.id to folder.id), event.undo)
+            vm.undoMove(event.undo!!)
+            withTimeout(10_000) { while (app.library.getDocument(b.id)?.folderId != folder.id) delay(10) }
+        } finally {
+            app.db.close()
+            Dispatchers.resetMain()
+        }
+    }
 }

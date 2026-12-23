@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Picture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.Spannable
@@ -153,6 +155,11 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private var imeBottom = 0
     private val d = FloatArray(4)
 
+    /** What is typed goes into the log of the page while the box is open ([keepDraft]). */
+    private val main = Handler(Looper.getMainLooper())
+    private var draftDue = false
+    private val draftNow = Runnable { keepDraft() }
+
     /** Adds a new text box at page point ([px], [py]) and starts editing it (see [PageRequests] for a page still loading). */
     fun createAt(ps: PageSlot, ep: EnginePage, px: Float, py: Float, payload: TextPayload, centred: Boolean) {
         finish()
@@ -294,6 +301,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
         this.isNew = isNew
         base = payload
         original = item.element.payload
+        // An empty new box is no box if the app ends now.
+        if (isNew) ps.engine?.let { c.app.pageStore.draft(it, id, "") }
         boxW = item.element.w
         boxH = item.element.h
         item.m.copyInto(m)
@@ -421,6 +430,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
             }
             s?.let { RichText.renumber(it) }
             if (flow != null) c.pageText.onTextChanged()
+            draftSoon()
             view?.post { ensureVisible(); view?.let { checkGround(it) } }
             publish()
         }
@@ -598,14 +608,61 @@ internal class TextEditor(private val c: CanvasEditorController) {
             // the story shares its font, base size, colour and whether it adapts on all pages
             c.pageText.onBoxStyleChanged(base)
         }
+        draftSoon()
         et.invalidate()
         et.requestLayout()
         publish()
     }
 
+    /** At most one [keepDraft] every [DRAFT_MS], however fast somebody types. */
+    private fun draftSoon() {
+        if (draftDue) return
+        draftDue = true
+        main.postDelayed(draftNow, DRAFT_MS)
+    }
+
+    /**
+     * Keeps the text as it is now safe without committing it: nothing on the page changes and there
+     * is no undo step, but if the app ends before the box is left, the text is on the page when it
+     * is opened again (`PageStore.draft`).
+     */
+    fun keepDraft() {
+        main.removeCallbacks(draftNow)
+        draftDue = false
+        val et = view ?: return
+        val ep = editingSlot?.engine ?: return
+        val payload = RichText.toPayload(et.text, base)
+        when {
+            payload.flow != null -> c.app.pageStore.draft(ep, editingId, encode(payload))
+            payload.text.isBlank() -> c.app.pageStore.draft(ep, editingId, "")
+            else -> c.app.pageStore.draft(ep, editingId, encode(payload), et.layout?.let { boxHeight(it, payload) } ?: 0f)
+        }
+    }
+
+    /** The text is on the page now, or the box is gone. */
+    private fun dropDraft(page: EnginePage?, id: Long) {
+        main.removeCallbacks(draftNow)
+        draftDue = false
+        if (page != null) c.app.pageStore.draft(page, id, null)
+    }
+
+    private fun encode(payload: TextPayload) = ElementJson.encodeToString(TextPayload.serializer(), payload)
+
+    private fun boxHeight(layout: android.text.Layout, payload: TextPayload): Float =
+        max(RichText.measuredHeight(layout, payload), payload.fontSize * 1.2f + 2 * payload.padding)
+
     /** Commits the edit session (one undo group) and removes the overlay. */
     fun finish() {
         c.requests.dropText()
+        val page = editingSlot?.engine
+        val id = editingId
+        if (view == null) return
+        commit()
+        // Only now: until the text is on the page, the draft has it.
+        dropDraft(page, id)
+    }
+
+    private fun commit() {
         val et = view ?: return
         val ps = editingSlot ?: return
         val ep = ps.engine
@@ -614,7 +671,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         if (payload.flow != null) {
             // page text: the frame keeps its box; emptiness and the undo step are the flow's business
             var n = 0
-            val json = ElementJson.encodeToString(TextPayload.serializer(), payload)
+            val json = encode(payload)
             if (ep != null && json != original && c.engineCall { NativeEngine.elementSetPayload(ep.handle, editingIdBefore, json) } == true) n++
             Affine.mapBounds(m, 0f, 0f, boxW, boxH, d)
             d[0] -= 2f; d[1] -= 2f; d[2] += 2f; d[3] += 2f
@@ -634,10 +691,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 steps++
             }
         } else {
-            val json = ElementJson.encodeToString(TextPayload.serializer(), payload)
+            val json = encode(payload)
             if (json != original && c.engineCall { NativeEngine.elementSetPayload(ep.handle, editingIdBefore, json) } == true) steps++
             val layout = RichText.layout(RichText.toSpannable(payload), payload, boxW)
-            val h = max(RichText.measuredHeight(layout, payload), payload.fontSize * 1.2f + 2 * payload.padding)
+            val h = boxHeight(layout, payload)
             if (kotlin.math.abs(h - boxH) > 0.5f && c.engineCall { NativeEngine.elementSetBox(ep.handle, editingIdBefore, boxW, h, null) } == true) {
                 steps++
                 Affine.mapBounds(m, 0f, 0f, boxW, max(h, boxH), d)
@@ -652,7 +709,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
     /** Removes the overlay without committing (page removed). */
     fun cancel() {
         val flow = isFlow
+        val page = editingSlot?.engine
+        val id = editingId
         close()
+        dropDraft(page, id)
         if (flow) c.pageText.onEditorCancelled()
     }
 
@@ -712,6 +772,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
     }
 
     private companion object {
+        /** Typed text is in the log of the page after this time, and a moment later on the disk. */
+        const val DRAFT_MS = 700L
         const val DEFAULT_WIDTH = 260f
         const val MIN_WIDTH = 80f
         const val STICKY_RADIUS = 10f

@@ -86,8 +86,13 @@ feature-specific persistence (recordings) uses its DAO directly.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
 - Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
-  generation (`.prev`) and damaged files it set aside (`.damaged-<time>`); what is guaranteed
-  about all of this is written down in `docs/DATA-SAFETY.md`.
+  generation (`.prev`), damaged files it set aside (`.damaged-<time>`) and, while the page has
+  changes that are not saved yet, its log (`.log`); what is guaranteed about all of this is
+  written down in `docs/DATA-SAFETY.md`.
+  Folders below `docs/` whose name begins with a dot are no documents: a copy that is being made
+  (`.copy-<id>`), a notebook that is being deleted (`.going-<id>`).
+  Deleted pages and recordings (`trash/`), earlier states of pages (`earlier/`) and libraries that a
+  restore replaced (`replaced/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore.
 
@@ -113,11 +118,16 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
    `no_backup/db-safety/v<old>-<date>/`, the last two copies of each of the last two versions are
    kept. If the copy cannot be made the database is not opened. A database SQLite reports as
    corrupt is copied the same way before the framework replaces it
-   (`DatabaseSafety.OpenHelperFactory`).
+   (`DatabaseSafety.OpenHelperFactory`), and the library is rebuilt (`app/LibrarySafety.kt`). So is
+   one that only the app cannot read (`core/data/db/LibraryReading.kt`): a new table or a column with a
+   fixed set of names belongs into the list there.
 5. **Older apps and newer data.** An app never opens a database of a higher schema version, and
    `BackupManager` refuses archives with a higher `dbVersion` or `format`.
 6. `BackupManager` keeps a table `restore_marker` in the same database file that is not a Room
    entity; migrations leave it alone.
+7. **What is new in the tables goes into the descriptions as well.** A column the user would miss
+   belongs into `NotebookDescription` or `LibraryDescription` (`core/data/safety/Descriptions.kt`,
+   additive, with a default), or a rebuilt library lacks it.
 
 ## 4. Engine (Rust)
 
@@ -211,6 +221,16 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `FILE_*` constants. A page whose file cannot be read opens empty and read-only; the engine
   ignores changes to it (`strokeBegin`/`eraseBegin` throw, `elementAdd` returns 0, `pageSave`
   writes nothing).
+- `NativeEngine` (ABI 7), the page log: `pageLog` (everything that changed, appended and synced;
+  never on the main thread), `pageDraft` (text that is being typed), `pageRecovery` and the
+  `RECOVERY_*` constants, `pageMoveBegin` / `pageMoveEnd` / `pageMoveDone` (content that moves
+  between pages). Features do not call them: `PageStore.markChanged` writes the log (`PageLogs`),
+  `PageStore.draft` is for an open text editor, and whoever takes content from one page and puts it
+  on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
+  page). `PageStore.settleLogs` looks after the logs an earlier process left; `flushAll` does it too.
+- `LeftoverRecordings` (`feature/audio`) completes recordings that ended with the process, once
+  after the start. New recordings are ADTS files (`AdtsAudio`, `.aac`).
+- A new file a page or a row refers to is written with `DurableFiles.write` / `copy`, never in place.
 - `PageStore`: `EnginePage.health` / `.readOnly` (`PageHealth`), `acquire(…, allowReadOnly)`
   (throws `PageUnreadableException` for an unreadable page unless asked for it),
   `resetDamagedPage`, `flush`/`flushAll` returning whether everything is on disk,
@@ -224,9 +244,24 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`,
   `ensureAsset` (an image pasted into another notebook brings its file along).
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
+- `AppContainer.librarySafety` (`LibrarySafety`, parts in `core/data/safety/`): the library is rebuilt
+  when the database misses what the files hold. `settleLeftovers()` is what `BetterNotesApp` does first
+  in the background (unfinished copies and deletions, page logs, `TrashStore.settle`,
+  `LeftoverRecordings`), `afterStart()` what follows. `ensureComplete()` says whether the library may be
+  shown, `open()` shows it; otherwise `libraryState` is `BLOCKED`.
+  `upkeep()` is the daily check and copy of the database, `describe()` writes the descriptions; both
+  are called by `Upkeep`. `makeRoom` lets the parts give way in the one order (`StorageOrder`): whoever
+  keeps copies of something puts them into that list. Four rules for code that changes the library: whoever deletes rows of
+  documents or pages for good notes it first (`DocumentFiles.notes`, the repositories do); whoever
+  puts files of a new document or page in place before its row adds the id to `DocumentFiles.busy`
+  first; whoever replaces the whole library calls `onLibraryReplaced()`; whoever takes a file without
+  a row for lost asks the trash first (`TrashIndex`).
+- `AppContainer.upkeep` (`Upkeep`): the one owner of the work after the app was left. `watch()` from
+  `MainActivity`; new work gets a step in `onAppLeft`, or a worker that runs `inTurn { … }` and stops
+  when `undisturbed()` says so. The turn is taken before `restoreLock`, never while holding it.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
-  answer is no. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
+  answer is no. Whoever cleans up after a transaction that failed asks `failedCommitIsGone(db)` first. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
   are on disk before the rows that need them.
 - UI: `IntegrityNotices` (`core/ui/components/IntegrityNotices.kt`) shows pending events as
   calm snackbars: the editor takes the events of its document (with "Start over" for a damaged
@@ -309,6 +344,24 @@ the `...Over` calls. `exportOutlines` returns stored colours. `InkOnPaperTest` a
 hold engine and app together, `InkOnBackdropE2ETest`, `InkGroundE2ETest`, `InkGroundTimingE2ETest`
 (what is shown while a picture is looked at) and `InkOverrideE2ETest` the behaviour on the canvas
 and in exports, and `BackdropPicturesTest` draws pages to look at.
+
+Additions in 1.2 for taking mistakes back (`docs/DATA-SAFETY.md`, "What can be taken back";
+additive):
+
+- `AppContainer.trash` (`TrashStore`, one folder of it `TrashFolder`): `deletePages`, `deleteRecording`,
+  `restore`, `deleteForever`, `expire`, `items`. `PageRepository.deletePages` and the recordings sheet go
+  through it. Whoever exchanges the library runs inside `exchange`; `settle` once after the start,
+  before anything looks for files without rows.
+- `AppContainer.earlierStates` (`EarlierStates`): asked by `PageStore` around every save. `tidy`
+  is one bounded portion of work, started once after the start of the app; it has no job or timer
+  of its own. `AppContainer.pageHistory` (`PageHistory`): `of`, `restore`, `replaced` (the canvas
+  makes one undo step of it).
+- `RetentionClock` (`TrashStore.clock`): how long something has been in the trash without
+  believing the date of the device.
+- `PageTransfer.ofDeletion/ofState/ofPaper` with `PageRepository.undoTransfer`, shown by
+  `offerTransferUndo`: one "Rückgängig" for everything that happens to whole pages.
+- `NativeEngine` (ABI 7): `pageTakeOver` (the content of a page file replaces that of an open page
+  in one undo step) and `pageFilesAlike` (the same elements in two page files).
 
 Other additions in 1.2 (all additive, with defaults):
 
@@ -418,6 +471,16 @@ Other additions in 1.2 (all additive, with defaults):
   `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups. What the indexer
   makes from the pages does not make a notebook a changed one; the text of a PDF does, because only
   the import reads it.
+- Copy on this tablet (`feature/settings/backup/`: `TabletCopy`, `TabletCopyWorker`,
+  `TabletCopyReader`, `SharedFolder`): `AppContainer.tabletCopy`; on by default, in
+  `Documents/BetterNotes` (`MediaStoreFolder`; Android 8 and 9 `DocumentsFolder` with permission).
+  Same archives as the server backup: `LibraryArchives` builds them, `ArchiveRestore` brings them
+  back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn, sparing)` is one bounded piece of
+  work without a timer of its own; `TabletCopyWorker` is the only caller, and `Upkeep` tells it when
+  the app comes and goes. `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still
+  be brought back from it.
+- `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
+  `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 17.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only

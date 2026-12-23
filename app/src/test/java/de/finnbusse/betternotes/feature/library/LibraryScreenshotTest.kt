@@ -448,6 +448,22 @@ class LibraryScreenshotTest {
     }
 
     @Test
+    fun startFirstRunDark() {
+        show(testContainer(), dark = true)
+        capture("library_start_empty_dark")
+    }
+
+    /** The empty library leads to the notebooks of an earlier installation, straight at the folder to show. */
+    @Test
+    fun bringBackFromTheEmptyLibrary() {
+        show(testContainer())
+        compose.onNodeWithText("Hefte aus einer früheren Installation zurückholen").performClick()
+        settle()
+        compose.onNodeWithText("Ordner wählen").assertExists()
+        capture("library_bring_back")
+    }
+
+    @Test
     @Config(qualifiers = PHONE_DE)
     fun phoneFirstRun() {
         show(testContainer())

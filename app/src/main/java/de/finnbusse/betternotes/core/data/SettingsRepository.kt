@@ -59,6 +59,11 @@ class SettingsRepository(
      */
     suspend fun loaded(): AppSettings = store.data.map { decode(it[KEY_SETTINGS]) { AppSettings() } }.first()
 
+    /** Settings and tool state as they are on disk, for a copy of them; see [loaded]. */
+    suspend fun stored(): Pair<AppSettings, ToolState> = store.data.first().let { prefs ->
+        decode(prefs[KEY_SETTINGS]) { AppSettings() } to decode(prefs[KEY_TOOLS]) { ToolState() }
+    }
+
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs ->
             val current = decode(prefs[KEY_SETTINGS]) { AppSettings() }

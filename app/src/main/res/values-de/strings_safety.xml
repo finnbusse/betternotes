@@ -3,15 +3,15 @@
     <string name="safety_page_restored">Eine Seite ließ sich nicht lesen und wurde aus der zuvor gespeicherten Fassung wiederhergestellt. Die beschädigte Datei bleibt erhalten.</string>
     <string name="safety_page_damaged">Diese Seite lässt sich nicht lesen. Sie wird leer angezeigt und kann nicht bearbeitet werden; ihre Datei bleibt unverändert erhalten.</string>
     <string name="safety_page_newer">Diese Seite wurde mit einer neueren Version von BetterNotes geschrieben. Aktualisiere die App, um sie zu öffnen. Es wurde nichts verändert.</string>
-    <string name="safety_save_failing">Eine Seite konnte nicht gespeichert werden. Was du geschrieben hast, bleibt erhalten, und das Speichern wird wiederholt.</string>
-    <string name="safety_save_failing_full">Der Speicher ist voll, deshalb konnte eine Seite nicht gespeichert werden. Was du geschrieben hast, bleibt erhalten. Gib etwas Speicher frei, dann wird automatisch gespeichert.</string>
+    <string name="safety_save_failing">Eine Seite ist noch nicht gespeichert. Lass BetterNotes geöffnet, das Speichern wird wiederholt.</string>
+    <string name="safety_save_failing_full">Der Speicher ist voll. Was du zuletzt geschrieben hast, ist noch nicht gespeichert. Lass BetterNotes geöffnet und gib etwas Speicher frei, dann wird es gespeichert.</string>
     <string name="safety_action_start_over">Neu beginnen</string>
     <string name="safety_save_recovered">Die Seite ist jetzt gespeichert.</string>
     <string name="safety_storage_low">Der Speicher ist fast voll. Gib etwas Speicher frei, damit deine Notizen weiter gespeichert werden können.</string>
     <string name="safety_check_damaged">Einige Seiten lassen sich nicht lesen. Es wurde nichts verändert oder gelöscht.</string>
     <string name="safety_check_missing">Zu einigen Notizen fehlen Dateien. Es wurde nichts verändert oder gelöscht.</string>
-    <string name="safety_database_replaced">Das Verzeichnis deiner Notizen war beschädigt und ließ sich nicht lesen. Die App wurde mit einer leeren Bibliothek gestartet. Deine Seiten und eine Kopie des beschädigten Verzeichnisses sind weiterhin gespeichert; stelle ein Backup wieder her, um deine Bibliothek zurückzubekommen.</string>
-    <string name="safety_moved_page_kept_behind">Eine verschobene Seite konnte ihre letzten Änderungen nicht mitnehmen. Sie bleiben in einer eigenen Datei des Hefts erhalten, aus dem sie kam; es wurde nichts gelöscht.</string>
+    <string name="safety_database_replaced">Die Übersicht deiner Notizen war beschädigt und ließ sich nicht wieder zusammensetzen. Deine Seiten und eine Kopie der Übersicht sind weiterhin gespeichert. Starte die App neu, um es noch einmal zu versuchen, oder stelle ein Backup wieder her.</string>
+    <string name="safety_moved_page_kept_behind">Eine verschobene Seite konnte ihre letzten Änderungen nicht mitnehmen. Es ging nichts verloren: Nach dem nächsten Start der App findest du sie als eigene Seite direkt dahinter.</string>
     <string name="safety_library_closed_title">Deine Notizen sind sicher</string>
-    <string name="safety_library_closed">Eine Wiederherstellung wurde unterbrochen, deshalb bleibt deine Bibliothek noch geschlossen. Ist der Speicher voll, gib zuerst Platz frei.</string>
+    <string name="safety_library_closed">Deine Bibliothek lässt sich gerade nicht öffnen und bleibt deshalb noch geschlossen. Ist der Speicher voll, gib zuerst Platz frei.</string>
 </resources>

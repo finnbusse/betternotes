@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.NewPage
 import de.finnbusse.betternotes.core.data.PdfBackground
+import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.data.newId
@@ -181,7 +182,8 @@ class DefaultPdfImporter internal constructor(
     /**
      * Moves the prepared file into the document's assets, inserts one page per PDF page at
      * [position] and indexes the text (progress 0.3 … 1). The file goes again only when no page
-     * shows it: a caller that is cancelled during the commit does not hear that it worked.
+     * shows it, now or after the next start: a caller that is cancelled during the commit does not
+     * hear that it worked, and a commit that reported an error may have reached the disk.
      */
     private suspend fun addPdfPages(docId: String, position: Int, prepared: Prepared, onProgress: (Float) -> Unit): List<PageEntity> {
         val asset = "pdf-${newId()}.pdf"
@@ -198,7 +200,7 @@ class DefaultPdfImporter internal constructor(
                 }
                 app.pages.addPages(docId, position, pdfPages(asset, prepared.info))
             } catch (e: Exception) {
-                if (runCatching { app.pages.getPages(docId).none { it.pdfAsset == asset } }.getOrDefault(false)) deleteQuietly(target)
+                if (withContext(io) { CommitDurability.failedCommitIsGone(app.db) } && runCatching { app.pages.getPages(docId).none { it.pdfAsset == asset } }.getOrDefault(false)) deleteQuietly(target)
                 throw e
             }
         }

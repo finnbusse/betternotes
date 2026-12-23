@@ -84,6 +84,15 @@ internal class LibraryScan(
         for (item in content.items) known.computeIfPresent(item.name) { _, record -> record.copy(checkedAt = Long.MAX_VALUE) }
     }
 
+    /**
+     * Those of the files [names] in [dir] that an earlier look found and that are gone although
+     * the library still needs them (the caller knows it from the database). They are remembered,
+     * so the next look says so again: until they are back, no archive that has them may go.
+     */
+    fun lost(dir: File, prefix: String, names: Collection<String>): List<String> = names.filter { name ->
+        "$prefix/$name" in known && !File(dir, name).exists() && !File(dir, name + DocumentFiles.PREVIOUS_SUFFIX).exists()
+    }.map { "$prefix/$it" }.onEach { seen += it }
+
     /** After a look at the whole library: forgets files that do not exist any more. */
     fun retainSeen() {
         known.keys.retainAll(seen)

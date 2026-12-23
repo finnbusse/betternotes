@@ -121,7 +121,7 @@
     <string name="library_trash_empty_action">Papierkorb leeren</string>
     <string name="library_trash_empty_title">Papierkorb leeren?</string>
     <string name="library_trash_none_title">Der Papierkorb ist leer</string>
-    <string name="library_trash_retention">Gelöschte Dokumente bleiben %1$d Tage hier. Danach werden sie endgültig entfernt.</string>
+    <string name="library_trash_retention">Was du löschst, bleibt %1$d Tage hier. Danach wird es endgültig entfernt.</string>
     <string name="library_trash_meta">Gelöscht %1$s · %2$s</string>
     <string name="library_time_now">Gerade eben</string>
     <string name="library_time_minutes">vor %1$d Min.</string>

@@ -83,7 +83,7 @@
     <string name="settings_backup_failed_title">Backup fehlgeschlagen</string>
     <string name="settings_backup_failed_text">Die Datei konnte nicht geschrieben werden. Prüfe den freien Speicher am gewählten Ort.</string>
     <string name="settings_restore_confirm_title">Bibliothek ersetzen?</string>
-    <string name="settings_restore_confirm_text">Das Backup vom %1$s mit %2$s ersetzt alles, was gerade in BetterNotes ist. Das lässt sich nicht rückgängig machen.</string>
+    <string name="settings_restore_confirm_text">Das Backup vom %1$s mit %2$s ersetzt alles, was gerade in BetterNotes ist.</string>
     <string name="settings_restore_confirm_action">Ersetzen</string>
     <string name="settings_restore_done_title">Backup wiederhergestellt</string>
     <string name="settings_restore_done_text">BetterNotes startet jetzt neu, damit alles frisch geladen wird.</string>

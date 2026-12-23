@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rebuilding the library from its files (app/LibrarySafety.kt). -->
+<resources>
+    <string name="safety_library_rebuilt">The overview of your notes was damaged and has been put back together. Your notebooks are back.</string>
+    <string name="safety_library_rebuilt_found">Your notebooks have been put back together. Pages whose notebook is unknown are in “Found again”.</string>
+    <string name="safety_documents_back">Some notebooks were missing from your library. They are back.</string>
+    <string name="safety_pages_back">Some pages were missing from their notebook. They are back.</string>
+    <!-- Title of a notebook made of pages whose notebook is unknown. -->
+    <string name="safety_found_title">Found again</string>
+</resources>

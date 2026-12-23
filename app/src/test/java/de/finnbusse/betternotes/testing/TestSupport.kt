@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.testing
 
+import android.os.SystemClock
 import android.content.Context
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -9,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.AppDatabase
@@ -18,6 +20,9 @@ import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** Robolectric qualifiers for the form factors we design for. Use with `@Config(qualifiers = …)`. */
 object Devices {
@@ -34,6 +39,17 @@ object Devices {
 fun testContainer(): AppContainer {
     warmUpNativeGraphics()
     val context = ApplicationProvider.getApplicationContext<Context>()
+    // The app started by the test runner tidies up in the same folders; its library is empty, so what
+    // a test puts there would look left over to it. What it does some seconds later is not waited for:
+    // tests of that start it themselves.
+    (context as? BetterNotesApp)?.let { app ->
+        runBlocking {
+            withTimeout(20_000) {
+                app.startUp.join()
+                app.quietly.cancelAndJoin()
+            }
+        }
+    }
     return AppContainer(context, AppDatabase.inMemory(context))
 }
 
@@ -76,4 +92,17 @@ fun screenshot(
     captureRoboImage("build/outputs/roborazzi/$name.png") {
         TestApp(container, dark, content = content)
     }
+}
+
+/**
+ * As if [this] app had been in use for [days] days: the trash and the earlier states believe that
+ * so much time has passed (`RetentionClock`; without it everything is as fresh as the installation).
+ */
+fun AppContainer.usedFor(days: Long) {
+    val now = System.currentTimeMillis()
+    val passed = days * 24 * 60 * 60 * 1000
+    val uptime = SystemClock.elapsedRealtime()
+    files.trashClock.parentFile!!.mkdirs()
+    files.trashClock.writeText("""{"wall":$now,"elapsed":$passed,"uptime":$uptime,"boot":-1,"stretches":[{"wall":${now - passed},"elapsed":0}]}""")
+    trash.clock.reload()
 }

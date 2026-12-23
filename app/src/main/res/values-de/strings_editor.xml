@@ -108,8 +108,8 @@
     <string name="editor_pages_bookmarked">Mit Lesezeichen</string>
     <string name="editor_pages_no_bookmarks_title">Noch keine Lesezeichen</string>
     <string name="editor_pages_no_bookmarks_message">Setze über das Menü Lesezeichen, um Seiten hier schnell zu finden.</string>
-    <string name="editor_pages_delete_message">Die Seiten und alles darauf werden entfernt. Das lässt sich nicht rückgängig machen.</string>
-    <string name="editor_pages_delete_all_message">Alles wird entfernt und das Heft beginnt wieder mit einer leeren Seite. Das lässt sich nicht rückgängig machen.</string>
+    <string name="editor_pages_delete_message">Was gelöscht ist, liegt noch 30 Tage im Papierkorb.</string>
+    <string name="editor_pages_delete_all_message">Das Heft beginnt wieder mit einer leeren Seite. Was gelöscht ist, liegt noch 30 Tage im Papierkorb.</string>
     <string name="editor_paper_title">Papier</string>
     <string name="editor_paper_template">Vorlage</string>
     <string name="editor_paper_color">Papierfarbe</string>

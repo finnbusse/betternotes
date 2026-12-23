@@ -160,7 +160,8 @@ class LibraryCheck(
             val dir = File(files.peekDocDir(row.docId), "pages")
             val mainName = row.id + DocumentFiles.PAGE_EXTENSION
             val previous = File(dir, mainName + DocumentFiles.PREVIOUS_SUFFIX).takeIf { it.name in pageNames }
-            keptDamaged += pageNames.count { it.startsWith(mainName + DocumentFiles.DAMAGED_MARKER) }
+            // Page files and logs that were set aside.
+            keptDamaged += pageNames.count { DocumentFiles.DAMAGED_MARKER in it }
             val ref = PageRef(row.docId, row.id)
             val main = File(dir, mainName)
             val state = if (mainName in pageNames) check(main, main.path in verifyFully) else NativeEngine.FILE_MISSING
@@ -198,7 +199,7 @@ class LibraryCheck(
                 keptDamaged += pageNames.count { DocumentFiles.DAMAGED_MARKER in it }
             }
         }
-        val orphanDirs = files.docsRoot.list().orEmpty().filter { it !in docIds }.sorted()
+        val orphanDirs = files.documentDirs().orEmpty().filter { it !in docIds }.sorted()
 
         return IntegrityReport(
             checkedAt = started,

@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.audio
 
+import android.util.Log
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.db.RecordingDao
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import java.io.File
@@ -15,7 +17,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,8 +29,11 @@ import kotlinx.coroutines.withContext
 
 /** Thin wrapper around `MediaRecorder`; one instance per recorded segment. */
 internal interface RecorderEngine {
-    /** Starts writing AAC/M4A into [file]. Throws when the recorder cannot start. */
+    /** Starts writing AAC frames into [file] ([AdtsAudio]). Throws when the recorder cannot start. */
     fun start(file: File)
+
+    /** Forces what was recorded so far to the disk. Blocking; any thread, also while the recorder is being stopped. */
+    fun sync() = Unit
 
     /** Peak amplitude since the last call, 0..32767. */
     fun maxAmplitude(): Int
@@ -119,7 +128,12 @@ internal object AudioMath {
  * keeps its replay overlay; [resume] at the end restarts from the beginning, [stopPlayback] closes.
  *
  * Recorder failures while recording end the session in `Idle`; whatever audio was captured is
- * kept when the file can still be finalised, otherwise the partial file is deleted.
+ * kept. Only a file without any sound is deleted.
+ *
+ * A recording does not have to be stopped to be safe (`docs/DATA-SAFETY.md`): its file is complete
+ * at every moment ([AdtsAudio]) and forced to the disk every second, and its row, still without a
+ * duration, is written when it begins. If the process ends, [LeftoverRecordings] adds the duration
+ * at the next start of the app.
  */
 internal class AudioCore(
     private val files: DocumentFiles,
@@ -130,6 +144,8 @@ internal class AudioCore(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** True while somebody sees the level meter or the position: nothing ticks otherwise. */
     private val watched: StateFlow<Boolean> = MutableStateFlow(true),
+    /** Takes a recording out of the notebook (into the trash); without it the row and the file go for good (tests). */
+    private val moveToTrash: (suspend (recordingId: String) -> Unit)? = null,
 ) : AudioController {
 
     private val _state = MutableStateFlow<AudioState>(AudioState.Idle)
@@ -146,7 +162,14 @@ internal class AudioCore(
         val recorder: RecorderEngine,
         val startedAt: Long,
         val startMono: Long,
-    )
+    ) {
+        /** Forces what is recorded to the disk, again and again. */
+        var syncing: Job? = null
+
+        // Under [storeLock]
+        var entered = false
+        var stored = false
+    }
 
     private var session: Session? = null
     private var segment: Segment? = null
@@ -161,7 +184,13 @@ internal class AudioCore(
     /** Serialises "write recording row" so numbering and ordering stay consistent. */
     private val storeLock = Mutex()
 
-    override fun observeRecordings(docId: String): Flow<List<RecordingEntity>> = dao.observeForDocument(docId)
+    private val _unfinished = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Recordings of this process from their beginning until their row is complete. */
+    val unfinished: StateFlow<Set<String>> = _unfinished
+
+    override fun observeRecordings(docId: String): Flow<List<RecordingEntity>> =
+        combine(dao.observeForDocument(docId), _unfinished) { rows, unfinished -> rows.filter { it.id !in unfinished } }.distinctUntilChanged()
 
     // ---------------------------------------------------------------- recording
 
@@ -185,20 +214,23 @@ internal class AudioCore(
         val s = session ?: return false
         val id = newId()
         val file = try {
-            files.audioFile(s.docId, "$id.m4a")
+            files.audioFile(s.docId, id + AdtsAudio.EXTENSION)
         } catch (e: Exception) {
             return false
         }
+        _unfinished.update { it + id }
         val recorder = platform.createRecorder { scope.launch { onRecorderError(id) } }
         try {
             recorder.start(file)
         } catch (e: Throwable) {
             runCatching { recorder.release() }
             file.delete()
+            _unfinished.update { it - id }
             return false
         }
         val seg = Segment(id, file, recorder, platform.wallClockMs(), platform.monotonicMs())
         segment = seg
+        keepSafe(s, seg)
         _state.value = AudioState.Recording(s.docId, id, seg.startedAt, 0, 0f)
         recordTick?.cancel()
         recordTick = tickWhileWatched(RECORD_TICK_MS, ::updateRecording)
@@ -222,46 +254,85 @@ internal class AudioCore(
         return true
     }
 
+    private fun keepSafe(s: Session, seg: Segment) {
+        scope.launch { enter(s, seg) }
+        seg.syncing = scope.launch(io) {
+            while (isActive) {
+                delay(SYNC_MS)
+                runCatching { seg.recorder.sync() }
+            }
+        }
+    }
+
+    /** Writes the row of a recording that has just begun. If that fails, [store] does it. */
+    private suspend fun enter(s: Session, seg: Segment) = storeLock.withLock {
+        if (seg.stored) return@withLock
+        withContext(io) {
+            try {
+                // The name of the file is on the disk before the row that refers to it.
+                seg.file.parentFile?.let(DurableFiles::syncDirectory)
+                dao.upsert(newRow(s, seg))
+                seg.entered = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "a recording was not entered at its beginning: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private suspend fun newRow(s: Session, seg: Segment) = RecordingEntity(
+        id = seg.id,
+        docId = s.docId,
+        pageId = s.pageId,
+        title = platform.defaultTitle(dao.getForDocument(s.docId).size + 1, seg.startedAt),
+        fileName = seg.file.name,
+        startedAt = seg.startedAt,
+        durationMs = 0,
+        sizeBytes = 0,
+    )
+
     /** Stops the running segment and stores it asynchronously. */
     private fun finishSegment() {
         val seg = segment ?: return
         val s = session ?: return
         segment = null
         recordTick?.cancel()
+        seg.syncing?.cancel()
         val elapsed = platform.monotonicMs() - seg.startMono
         val ok = runCatching { seg.recorder.stop() }.isSuccess
         runCatching { seg.recorder.release() }
-        scope.launch { store(s, seg, elapsed, ok) }
+        scope.launch {
+            // The sound is safe in its file. What cannot be entered now (storage full) the next start of the app enters.
+            var attempt = 0
+            while (!store(s, seg, elapsed, ok) && attempt < STORE_RETRY_MS.size) delay(STORE_RETRY_MS[attempt++])
+            _unfinished.update { it - seg.id }
+        }
     }
 
-    private suspend fun store(s: Session, seg: Segment, elapsed: Long, finalised: Boolean) {
-        storeLock.withLock {
-            withContext(io) {
-                try {
-                    if (!finalised || !seg.file.exists() || seg.file.length() == 0L) {
-                        seg.file.delete()
-                        return@withContext
-                    }
-                    val probed = platform.probeDurationMs(seg.file)
-                    val duration = if (probed > 0) probed else elapsed
-                    val index = dao.getForDocument(s.docId).size + 1
-                    dao.upsert(
-                        RecordingEntity(
-                            id = seg.id,
-                            docId = s.docId,
-                            pageId = s.pageId,
-                            title = platform.defaultTitle(index, seg.startedAt),
-                            fileName = seg.file.name,
-                            startedAt = seg.startedAt,
-                            durationMs = duration,
-                            sizeBytes = seg.file.length(),
-                        ),
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
+    /** Completes the row of a recording that has ended. False when that has to be tried again. */
+    private suspend fun store(s: Session, seg: Segment, elapsed: Long, stopped: Boolean): Boolean = storeLock.withLock {
+        withContext(io) {
+            try {
+                val size = seg.file.length()
+                // Only what is too short for a single frame and has none is certainly nothing.
+                val nothing = size == 0L || (!stopped && size <= AdtsAudio.MAX_FRAME_BYTES && AdtsAudio.durationMs(seg.file) == 0L)
+                val row = dao.get(seg.id)
+                if (nothing) {
+                    if (row != null) dao.delete(seg.id)
                     seg.file.delete()
-                }
+                } else if (row != null || !seg.entered) {
+                    DurableFiles.sync(seg.file)
+                    val probed = platform.probeDurationMs(seg.file)
+                    dao.upsert((row ?: newRow(s, seg)).copy(durationMs = if (probed > 0) probed else elapsed, sizeBytes = size))
+                } // else its notebook was deleted meanwhile
+                seg.stored = true
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "a recording could not be stored: ${e.javaClass.simpleName}")
+                false
             }
         }
     }
@@ -466,6 +537,7 @@ internal class AudioCore(
     override suspend fun delete(recordingId: String) {
         (_state.value as? AudioState.Playing)?.let { if (it.recording.id == recordingId) stopPlayback() }
         storeLock.withLock {
+            if (moveToTrash != null) return moveToTrash(recordingId)
             withContext(io) {
                 val rec = dao.get(recordingId) ?: return@withContext
                 dao.delete(recordingId)
@@ -475,6 +547,11 @@ internal class AudioCore(
     }
 
     private companion object {
+        const val TAG = "AudioCore"
+
+        /** A power cut costs this much of a recording. */
+        const val SYNC_MS = 1_000L
+        val STORE_RETRY_MS = longArrayOf(1_000, 5_000, 30_000, 120_000, 600_000)
         const val RECORD_TICK_MS = 50L
         const val PLAY_TICK_MS = 33L
         const val END_SLACK_MS = 50L

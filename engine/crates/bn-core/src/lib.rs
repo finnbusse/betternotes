@@ -3,6 +3,7 @@
 //! Module map:
 //! - [`model`]: samples, strokes, box elements, the persistent element list
 //! - [`storage`]: the `.bnp` page file format
+//! - [`journal`]: the log of a page between two saves
 //! - [`stroke`]: stroke geometry (brush models, smoothing, outlines)
 //! - [`page`]: page state, snapshots, undo history, replay
 //! - [`raster`]: anti-aliased coverage rasteriser
@@ -23,6 +24,7 @@
 #![warn(missing_docs)]
 
 pub mod backdrop;
+mod disk;
 pub mod engine;
 pub mod erase;
 pub mod error;
@@ -30,6 +32,7 @@ pub mod geom;
 pub mod grain;
 pub mod handwriting;
 pub mod hit;
+pub mod journal;
 pub mod model;
 pub mod page;
 pub mod raster;
@@ -45,11 +48,15 @@ mod backdrop_tests;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
+mod journal_tests;
+#[cfg(test)]
 mod paper_tests;
 #[cfg(test)]
 mod pencil_tests;
 #[cfg(test)]
 mod render_tests;
+#[cfg(test)]
+mod sim_disk;
 #[cfg(test)]
 mod storage_tests;
 #[cfg(test)]
@@ -59,4 +66,4 @@ pub use engine::Engine;
 pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
-pub const ABI_VERSION: i32 = 5;
+pub const ABI_VERSION: i32 = 7;

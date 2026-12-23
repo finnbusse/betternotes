@@ -26,6 +26,7 @@ class DefaultAudioController internal constructor(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             io = Dispatchers.IO,
             watched = watched,
+            moveToTrash = { app.trash.deleteRecording(it) },
         ),
         watched,
     )
@@ -41,4 +42,7 @@ class DefaultAudioController internal constructor(
             open = false
         }
     }
+
+    /** True for a recording that is running or whose row is not complete yet. */
+    internal fun isUnfinished(recordingId: String): Boolean = recordingId in core.unfinished.value
 }

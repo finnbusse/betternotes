@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Right after deleting -->
+    <plurals name="undo_pages_deleted">
+        <item quantity="one">Page deleted</item>
+        <item quantity="other">%1$d pages deleted</item>
+    </plurals>
+    <string name="undo_recording_deleted">Recording deleted</string>
+    <string name="undo_sticker_deleted">Sticker deleted</string>
+    <string name="undo_paper_changed">Paper changed</string>
+    <string name="undo_not_deleted">Not deleted, because storage is full.</string>
+
+    <!-- Earlier versions of a page -->
+    <string name="undo_states">Earlier versions</string>
+    <string name="undo_states_text">This is how the page looked before. Earlier versions stay for up to 30 days.</string>
+    <string name="undo_states_none_title">No earlier versions</string>
+    <string name="undo_states_none_text">When you go on writing, BetterNotes remembers how the page looked before.</string>
+    <string name="undo_state_today">Today, %1$s</string>
+    <string name="undo_state_yesterday">Yesterday, %1$s</string>
+    <string name="undo_state_on_day">%1$s, %2$s</string>
+    <string name="undo_state_restore">Restore this version</string>
+    <string name="undo_state_restored">Restored: %1$s</string>
+    <string name="undo_state_no_room">Not restored because the storage is full. The page is unchanged.</string>
+    <string name="undo_state_failed">That didn’t work. The page is unchanged.</string>
+
+    <!-- Deleted pages and recordings in the trash -->
+    <string name="trash_items_header">Pages and recordings</string>
+    <string name="trash_page_number">Page %1$d</string>
+    <string name="trash_restore_all">Restore all</string>
+    <string name="trash_delete_all">Delete all permanently</string>
+    <string name="trash_empty_all_text">Everything in here is deleted permanently. This cannot be undone.</string>
+    <string name="trash_msg_deleted">Deleted permanently</string>
+    <string name="trash_msg_emptied">Trash emptied</string>
+    <string name="trash_msg_restore_failed">That didn’t work. It is still in the trash.</string>
+    <plurals name="trash_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <plurals name="trash_recordings">
+        <item quantity="one">%1$d recording</item>
+        <item quantity="other">%1$d recordings</item>
+    </plurals>
+    <plurals name="trash_delete_pages_title">
+        <item quantity="one">Delete this page permanently?</item>
+        <item quantity="other">Delete %1$d pages permanently?</item>
+    </plurals>
+    <plurals name="trash_delete_recordings_title">
+        <item quantity="one">Delete this recording permanently?</item>
+        <item quantity="other">Delete %1$d recordings permanently?</item>
+    </plurals>
+    <string name="trash_delete_items_title">Delete everything from “%1$s” permanently?</string>
+    <plurals name="trash_msg_pages_restored">
+        <item quantity="one">Page is back in “%2$s”</item>
+        <item quantity="other">%1$d pages are back in “%2$s”</item>
+    </plurals>
+    <plurals name="trash_msg_recordings_restored">
+        <item quantity="one">Recording is back in “%2$s”</item>
+        <item quantity="other">%1$d recordings are back in “%2$s”</item>
+    </plurals>
+</resources>

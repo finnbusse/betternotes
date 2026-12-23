@@ -349,7 +349,12 @@ private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier =
             )
             Spacer(Modifier.height(28.dp))
             QuickCreate(actions, centered = true)
-            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(top = 24.dp))
+            Spacer(Modifier.height(12.dp))
+            // After a reinstall the copies are still on the tablet, and the app may not see them by itself.
+            TextButton(onClick = actions.bringBackNotebooks, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.copy_offer), color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }

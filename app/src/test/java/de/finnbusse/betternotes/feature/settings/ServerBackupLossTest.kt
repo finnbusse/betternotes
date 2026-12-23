@@ -164,7 +164,7 @@ class ServerBackupLossTest : ServerBackupTestBase() {
         takeOverAndSync()
         assertEquals(13, index().liveDocuments.size)
 
-        device.fresh()
+        device.loseLibrary()
         assertEquals(SyncOutcome.Failed(ServerProblem.EMPTY_LIBRARY), sync())
         notebook("Neu")
         repeat(2) { assertEquals(SyncOutcome.Done, sync()) }
@@ -174,11 +174,24 @@ class ServerBackupLossTest : ServerBackupTestBase() {
         assertTrue(mine.all { id -> runBlocking { app.library.getDocument(id) } != null })
     }
 
+    /** Only the database is lost: the notebooks are back before the server is asked anything. */
+    @Test
+    fun aLibraryThatCanBeRebuiltIsNotMissedOnTheServer() {
+        val ids = (1..4).map { notebook("Heft $it") }
+        sync()
+        device.fresh()
+        notebook("Neu")
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(0, backup.status.value.missing)
+        assertTrue(ids.all { id -> runBlocking { app.library.getDocument(id) } != null })
+        assertEquals(5, index().liveDocuments.size)
+    }
+
     @Test
     fun theOnlyNotebookIsAskedAboutToo() {
         val only = notebook("Analysis")
         sync()
-        device.fresh()
+        device.loseLibrary()
         notebook("Neu")
         sync()
         assertEquals(1, backup.status.value.missing)
@@ -196,7 +209,7 @@ class ServerBackupLossTest : ServerBackupTestBase() {
             ids.forEach { app.library.setDocumentTags(it, listOf(tag.id)) }
         }
         sync()
-        device.fresh()
+        device.loseLibrary()
         notebook("Neu")
         sync()
         assertEquals(4, backup.status.value.missing)

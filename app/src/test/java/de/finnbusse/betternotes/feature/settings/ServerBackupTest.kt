@@ -4,6 +4,7 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
+import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -295,8 +296,8 @@ class ServerBackupTest : ServerBackupTestBase() {
         seed()
         sync()
         val before = server.snapshot()
-        // The database was found damaged and the app started empty; the user writes one new note.
-        freshApp()
+        // The database and the notebooks are gone and the app started empty; the user writes one new note.
+        freshApp(wipeFiles = true)
         runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Neu") }
         assertEquals(SyncOutcome.Done, sync())
         assertEquals(3, backup.status.value.missing)
@@ -405,6 +406,8 @@ class ServerBackupTest : ServerBackupTestBase() {
         }
         val dumpB = dump()
         val fileB = exportFile()
+        // An archive has no notes of deletions; here they stand for the tablet on which the user deleted.
+        val notesB = File(app.files.docsRoot, DeletionNotes.FILE_NAME).readBytes()
         // A, and the new notebook that had already arrived when the sync broke off.
         val dumpAWithNew = (dumpA.keys + dumpB.keys).mapNotNull { key ->
             val rows = (dumpA[key] as? List<*>)?.let { (it + (dumpB.getValue(key) as List<*>).filter { row -> new in row.toString() }).map(Any?::toString).sorted() }
@@ -439,6 +442,7 @@ class ServerBackupTest : ServerBackupTestBase() {
             val back = runBlocking { BackupManager(app).restoreFrom(ByteArrayInputStream(fileB), fileB.size.toLong()) }
             assertTrue(back is RestoreResult.Success)
             assertEquals(dumpB, dump())
+            File(app.files.docsRoot, DeletionNotes.FILE_NAME).writeBytes(notesB)
             stateFile.writeBytes(stateAfterFailure)
             freshBackupObject()
             assertEquals("resume after $n", SyncOutcome.Done, sync())

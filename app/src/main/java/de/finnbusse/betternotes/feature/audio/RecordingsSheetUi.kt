@@ -42,7 +42,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -91,6 +93,10 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
     val snackbar = remember { SnackbarHostState() }
     val startFailed = stringResource(R.string.audio_start_failed)
     val shareTitle = stringResource(R.string.audio_share_chooser)
+    val deleted = stringResource(R.string.undo_recording_deleted)
+    val deleteFailed = stringResource(R.string.undo_not_deleted)
+    val restoreFailed = stringResource(R.string.trash_msg_restore_failed)
+    val undo = stringResource(R.string.action_undo)
     var dialog by remember { mutableStateOf<PermissionDialog?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -129,7 +135,18 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
         },
         onRename = { rec, title -> scope.launch { audio.rename(rec.id, title) } },
         onShare = { rec -> shareRecording(context, container.files.audioFile(rec.docId, rec.fileName), rec.title, shareTitle) },
-        onDelete = { rec -> scope.launch { audio.delete(rec.id) } },
+        onDelete = { rec ->
+            scope.launch {
+                audio.delete(rec.id)
+                val item = container.trash.items.value.firstOrNull { it.id == rec.id }
+                if (item == null) {
+                    // Still in the list: its way back could not be written, so it was not deleted.
+                    snackbar.showSnackbar(deleteFailed)
+                } else if (snackbar.showSnackbar(deleted, actionLabel = undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                    if (container.trash.restore(listOf(item)).failed > 0) snackbar.showSnackbar(restoreFailed)
+                }
+            }
+        },
     )
 
     ModalBottomSheet(
@@ -348,7 +365,7 @@ private fun openAppSettings(context: Context) {
 private fun shareRecording(context: Context, file: java.io.File, title: String, chooserTitle: String) {
     val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", file) }.getOrNull() ?: return
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = "audio/mp4"
+        type = if (AdtsAudio.isAdts(file)) "audio/aac" else "audio/mp4"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_TITLE, title)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

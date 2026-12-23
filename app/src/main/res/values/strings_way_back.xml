@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ways back the user is told about: room for ink that is not saved, and notebooks deleted for good that the copy on the tablet still has. -->
+<resources>
+    <string name="safety_action_free_storage">Free up space</string>
+    <plurals name="trash_msg_in_copy">
+        <item quantity="one">%1$d notebook deleted</item>
+        <item quantity="other">%1$d notebooks deleted</item>
+    </plurals>
+    <string name="trash_bring_back">Bring back</string>
+    <plurals name="trash_forever_in_copy">
+        <item quantity="one">A copy stays on this tablet for 30 more days. Until then you can bring the notebook back.</item>
+        <item quantity="other">A copy stays on this tablet for 30 more days. Until then you can bring the notebooks back.</item>
+    </plurals>
+    <plurals name="trash_empty_in_copy">
+        <item quantity="one">One notebook is deleted. A copy stays on this tablet for 30 more days. Until then you can bring it back.</item>
+        <item quantity="other">%1$d notebooks are deleted. A copy stays on this tablet for 30 more days. Until then you can bring them back.</item>
+    </plurals>
+    <string name="trash_empty_all_in_copy">Everything in here is deleted permanently. Only whole notebooks stay in the copy on this tablet for 30 more days.</string>
+</resources>

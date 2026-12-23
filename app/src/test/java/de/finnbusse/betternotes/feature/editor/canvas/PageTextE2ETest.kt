@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.StateRestored
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.LassoMode
@@ -360,6 +361,39 @@ class PageTextE2ETest {
         waitUntil(message = "frames restored") { frames().all { it != null } }
         assertEquals(longText, story())
         assertEquals(1, h.count(NativeEngine.KIND_STROKE, index = 1))
+    }
+
+    @Test
+    fun removedPageTextCanBeFoundWhenUndoIsGone() {
+        c.startPageText()
+        type(longText)
+        finish()
+        assertEquals(3, pageCount())
+        val ids = c.slots.map { it.id }
+        val written = frames().map { it!!.text }
+        // the notebook was put away an hour ago, and is opened again now
+        h.close()
+        runBlocking { app.pageStore.awaitClosed() }
+        ids.forEach { app.files.pageFile(h.docId, it).setLastModified(System.currentTimeMillis() - 3_600_000) }
+        h = CanvasHarness(app, h.docId)
+        waitPages(3)
+        c.slots.forEach { c.loadNow(it) }
+        c.removePageText()
+        waitPages(1)
+        val docId = h.docId
+        h.close()
+        runBlocking { app.pageStore.awaitClosed() }
+        // pages 2 and 3 went into the trash; how they were is with them, and with page 1
+        assertEquals(ids.drop(1).toSet(), app.trash.items.value.map { it.id }.toSet())
+        runBlocking { app.trash.restore(app.trash.items.value) }
+        for ((id, text) in ids.zip(written)) runBlocking {
+            val state = app.pageHistory.of(docId, id).single()
+            assertTrue(app.pageHistory.restore(state) is StateRestored.Done)
+            val there = app.pageStore.withPage(docId, id) { BoxItem.parse(NativeEngine.elementsJson(it.handle, NativeEngine.KIND_TEXT)) }
+            assertEquals(text, there.single().text!!.text)
+        }
+        assertEquals(ids, runBlocking { app.pages.getPages(docId).map { it.id } })
+        h = CanvasHarness(app, docId)
     }
 
     @Test
