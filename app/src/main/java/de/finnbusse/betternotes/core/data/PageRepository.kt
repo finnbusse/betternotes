@@ -141,8 +141,18 @@ class PageRepository(
         created
     }
 
-    /** Deletes pages and their engine files. A paged document may end up empty; callers decide whether to add a blank page. */
+    /**
+     * Deletes pages and their engine files. Only pages of [docId] go: ids of another document (a
+     * selection made elsewhere) are left alone. A paged document may end up empty; callers decide
+     * whether to add a blank page.
+     */
     suspend fun deletePages(docId: String, ids: List<String>) {
+        // A page never changes its document (a move gives it a new id), so this stays true below.
+        val own = pages.getForDocument(docId).map { it.id }.filter { it in ids }
+        if (own.isNotEmpty()) deleteOwnPages(docId, own)
+    }
+
+    private suspend fun deleteOwnPages(docId: String, ids: List<String>) {
         // An open page must not write its file back after it was deleted (pending or closing save).
         ids.forEach { pageStore.discard(it) }
         db.withTransaction {
@@ -194,7 +204,10 @@ class PageRepository(
         documents.touch(docId, System.currentTimeMillis())
     }
 
-    /** Changes paper template/colour/size of pages; null arguments keep the current value. */
+    /**
+     * Changes paper template/colour/size of pages; null arguments keep the current value. With
+     * [docId], pages of any other document are left alone.
+     */
     suspend fun updatePaper(
         ids: List<String>,
         template: PaperTemplate? = null,
@@ -202,12 +215,14 @@ class PageRepository(
         spacing: Float? = null,
         width: Float? = null,
         height: Float? = null,
+        docId: String? = null,
     ) {
         val now = System.currentTimeMillis()
         // Read and write in one transaction, and only the paper columns: a concurrent save
         // (thumbVersion) or move (position) is neither lost nor overwritten.
         db.withTransaction {
             for (it in pages.getMany(ids)) {
+                if (docId != null && it.docId != docId) continue
                 pages.setPaper(
                     id = it.id,
                     template = template ?: it.template,
@@ -221,7 +236,11 @@ class PageRepository(
         }
     }
 
-    suspend fun setBookmarked(id: String, bookmarked: Boolean) = pages.setBookmarked(id, bookmarked)
+    /** Sets the bookmark of a page. With [docId], a page of any other document is left alone. */
+    suspend fun setBookmarked(id: String, bookmarked: Boolean, docId: String? = null) {
+        if (docId != null && pages.get(id)?.docId != docId) return
+        pages.setBookmarked(id, bookmarked)
+    }
 
     // ------------------------------------------------------------ pages between documents
 

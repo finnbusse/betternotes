@@ -264,6 +264,20 @@ open class EditorController {
     /** Replaces the selected ink by a text box containing [text] (handwriting → text). */
     open fun replaceSelectionWithText(text: String) = Unit
 
+    /**
+     * Handwriting → text: replaces what is selected at the call by the text [recognize] reads from
+     * it, false when it finds none. [recognize] gets the page while that selection is the engine's
+     * and must read the ink before it suspends. Exactly that ink is replaced even if the selection
+     * changes while the recogniser works; a selection made meanwhile stays.
+     */
+    open suspend fun convertSelectionToText(recognize: suspend (EnginePage) -> String?): Boolean {
+        val page = selectionPage() ?: return false
+        val text = recognize(page)
+        if (text.isNullOrBlank()) return false
+        replaceSelectionWithText(text)
+        return true
+    }
+
     // ------------------------------------------------------------------ insert
 
     /** Imports the image into the document's assets and places it in the viewport centre, selected. */
@@ -334,12 +348,13 @@ open class EditorController {
     open val events: SharedFlow<EditorEvent> get() = mutableEvents
 
     /**
-     * Called by the canvas when it accepts a contact as input (the pen goes down, or a finger
-     * becomes a tap, stroke or pan; never a palm or a resting hand), before the input is handled
-     * (no allocation; main thread). The split view uses it to make the pane used last the active
-     * one without swallowing the input.
+     * Called by the canvas once per gesture that is really meant for it: the pen goes down, or a
+     * finger became a tap, long press, stroke or pan (never where it only touched, and never for a
+     * palm or the hand that holds the pen), before the gesture is acted on (no allocation; main
+     * thread). The split view uses it to make the pane used last the active one without
+     * swallowing the input.
      */
-    var onTouchDown: (() -> Unit)? = null
+    var onEngaged: (() -> Unit)? = null
 
     /** Writes pending changes to disk (called when the editor stops). */
     open suspend fun flush() = Unit

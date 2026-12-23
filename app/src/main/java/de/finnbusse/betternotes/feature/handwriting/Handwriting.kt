@@ -52,6 +52,15 @@ class HandwritingRecognizer internal constructor(
     /** State of the model for the currently selected language. */
     val status: StateFlow<HwrModelStatus> = _status
 
+    private val _readyLanguage = MutableStateFlow<String?>(null)
+
+    /**
+     * The language whose model was found ready, null when none is. [status] follows a change of
+     * [language] with a delay; whoever recognises for a certain language compares with this
+     * instead, so the model of the old language is never taken for the new one's.
+     */
+    internal val readyLanguage: StateFlow<String?> = _readyLanguage
+
     /** The language tag the recogniser currently works for (`AppSettings.handwritingLanguage`). */
     val language: StateFlow<String> = languageFlow
 
@@ -68,12 +77,19 @@ class HandwritingRecognizer internal constructor(
             language.collect { tag ->
                 // The model of the new language is unknown until checked.
                 if (previous != null && previous != tag && !synchronized(stateLock) { downloadingTag == tag }) {
-                    _status.value = HwrModelStatus.MISSING
+                    publish(tag, HwrModelStatus.MISSING)
                 }
                 previous = tag
                 refreshFor(tag)
             }
         }
+    }
+
+    /** Sets [status] to what was found out about the model of [tag], unless the language changed meanwhile. */
+    private fun publish(tag: String, status: HwrModelStatus) = synchronized(stateLock) {
+        if (language.value != tag) return@synchronized
+        _readyLanguage.value = tag.takeIf { status == HwrModelStatus.READY }
+        _status.value = status
     }
 
     /** Re-reads the model state of the current language (cheap; call when a screen opens). */
@@ -88,7 +104,7 @@ class HandwritingRecognizer internal constructor(
             if (downloadingTag == tag) return
             downloadingTag = tag
         }
-        _status.value = HwrModelStatus.DOWNLOADING
+        publish(tag, HwrModelStatus.DOWNLOADING)
         downloadJob = scope.launch {
             try {
                 if (!backend.isSupported(tag)) throw IllegalArgumentException("unsupported language")
@@ -98,7 +114,7 @@ class HandwritingRecognizer internal constructor(
             } catch (e: Throwable) {
                 Log.w(LOG_TAG, "model download failed: ${e.javaClass.simpleName}")
                 synchronized(stateLock) { if (downloadingTag == tag) downloadingTag = null }
-                if (language.value == tag) _status.value = HwrModelStatus.FAILED
+                publish(tag, HwrModelStatus.FAILED)
                 return@launch
             }
             synchronized(stateLock) { if (downloadingTag == tag) downloadingTag = null }
@@ -114,7 +130,7 @@ class HandwritingRecognizer internal constructor(
             throw e
         } catch (e: Throwable) {
             Log.w(LOG_TAG, "model delete failed: ${e.javaClass.simpleName}")
-            if (language.value == tag) _status.value = HwrModelStatus.FAILED
+            publish(tag, HwrModelStatus.FAILED)
             return
         }
         refreshFor(language.value)
@@ -122,12 +138,15 @@ class HandwritingRecognizer internal constructor(
 
     /**
      * Recognises the selected ink of [page] and joins the lines with newlines; null when the
-     * model is not [HwrModelStatus.READY] or nothing was recognised.
+     * model is not [HwrModelStatus.READY] or nothing was recognised. The ink is read before the
+     * first suspension: what is selected at the call is recognised, whatever is selected later.
      */
     suspend fun recognizeSelection(page: EnginePage): String? {
         if (_status.value != HwrModelStatus.READY) return null
         return try {
-            recognizeLines(page, selectionOnly = true).joinToString("\n") { it.text }.ifBlank { null }
+            val ink = NativeEngine.handwritingLines(page.handle, true)
+            val lines = withContext(Dispatchers.IO) { InkParser.parse(ink) }
+            recognize(lines).joinToString("\n") { it.text }.ifBlank { null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -148,10 +167,17 @@ class HandwritingRecognizer internal constructor(
         return recognize(lines)
     }
 
-    /** Recognises already parsed [lines]; used by the indexer after the page was released. */
-    internal suspend fun recognize(lines: List<InkLine>): List<RecognizedLine> {
-        if (_status.value != HwrModelStatus.READY || lines.isEmpty()) return emptyList()
-        val tag = language.value
+    /** Recognises already parsed [lines] in the current language; empty when its model is not ready. */
+    internal suspend fun recognize(lines: List<InkLine>): List<RecognizedLine> = recognize(lines, language.value).orEmpty()
+
+    /**
+     * Recognises already parsed [lines] in the language [tag]; used by the indexer after the page
+     * was released. Null when the model of that language is not ready, which is something else
+     * than ink without words.
+     */
+    internal suspend fun recognize(lines: List<InkLine>, tag: String): List<RecognizedLine>? {
+        if (_readyLanguage.value != tag) return null
+        if (lines.isEmpty()) return emptyList()
         val result = ArrayList<RecognizedLine>(lines.size)
         var failure: Throwable? = null
         var successes = 0
@@ -198,7 +224,7 @@ class HandwritingRecognizer internal constructor(
             Log.w(LOG_TAG, "model state unavailable: ${e.javaClass.simpleName}")
             HwrModelStatus.FAILED
         }
-        if (language.value == tag) _status.value = newStatus
+        publish(tag, newStatus)
     }
 
     private fun safeSupported(tag: String): Boolean = try {

@@ -34,12 +34,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -176,10 +179,30 @@ internal fun CanvasContextMenu(
     }
 }
 
+/**
+ * What an insert was asked for: the notebook and the place in it. Pickers, the camera and the
+ * scanner answer later, when another pane or page may be the active one; the answer goes here.
+ */
+internal data class InsertTarget(
+    val docId: String,
+    /** The page shown when it was asked; PDF pages go in after it. */
+    val pageIndex: Int,
+    /** Where on the canvas (px, canvas relative) a picture goes; null = the middle of the view. */
+    val at: Offset? = null,
+) {
+    companion object {
+        val Saver: Saver<InsertTarget?, Any> = listSaver(
+            save = { target -> if (target == null) emptyList() else listOf(target.docId, target.pageIndex) + (target.at?.let { listOf(it.x, it.y) } ?: emptyList()) },
+            restore = { v -> if (v.size < 2) null else InsertTarget(v[0] as String, v[1] as Int, if (v.size < 4) null else Offset(v[2] as Float, v[3] as Float)) },
+        )
+    }
+}
+
 /** System pickers behind the insert menu. [importProgress] is non-null while a PDF is being inserted. */
 @Stable
 internal class InsertLaunchers(
-    val pickPhoto: () -> Unit,
+    /** Picks a photo for a place on the canvas (px, canvas relative; null = the middle of the view). */
+    val pickPhoto: (at: Offset?) -> Unit,
     val takePhoto: () -> Unit,
     val pickPdf: () -> Unit,
     private val progress: () -> Float?,
@@ -237,18 +260,19 @@ internal object MlKitWorksheetScanner : WorksheetScanner {
 internal val LocalWorksheetScanner = staticCompositionLocalOf<WorksheetScanner> { MlKitWorksheetScanner }
 
 /**
- * Registers the photo picker, the camera and the PDF picker.
+ * Registers the photo picker, the camera, the PDF picker and the scanner. Each remembers what it
+ * was asked for (also across process death) and hands that back with its answer.
  *
+ * @param target the notebook and page an insert started now is for
  * @param onImage a picked or captured image, ready for `EditorController.insertImage`
- * @param pdfPosition page index at which PDF pages are inserted
+ * @param onPdfInserted [count] pages were inserted into the target's notebook, the first at index `firstIndex`
  * @param onMessage user-facing result of a PDF import (success or friendly failure)
  */
 @Composable
 internal fun rememberInsertLaunchers(
-    docId: String,
-    onImage: (Uri) -> Unit,
-    pdfPosition: () -> Int,
-    onPdfInserted: (firstIndex: Int, count: Int) -> Unit,
+    target: () -> InsertTarget,
+    onImage: (Uri, InsertTarget) -> Unit,
+    onPdfInserted: (InsertTarget, firstIndex: Int, count: Int) -> Unit,
     onMessage: (String) -> Unit,
 ): InsertLaunchers {
     val app = LocalAppContainer.current
@@ -257,9 +281,13 @@ internal fun rememberInsertLaunchers(
     val currentOnImage by rememberUpdatedState(onImage)
     val currentOnMessage by rememberUpdatedState(onMessage)
     val currentOnPdfInserted by rememberUpdatedState(onPdfInserted)
-    val currentPosition by rememberUpdatedState(pdfPosition)
+    val currentTarget by rememberUpdatedState(target)
     var progress by remember { mutableStateOf<Float?>(null) }
     var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoTarget by rememberSaveable(stateSaver = InsertTarget.Saver) { mutableStateOf(null) }
+    var cameraTarget by rememberSaveable(stateSaver = InsertTarget.Saver) { mutableStateOf(null) }
+    var pdfTarget by rememberSaveable(stateSaver = InsertTarget.Saver) { mutableStateOf(null) }
+    var scanTarget by rememberSaveable(stateSaver = InsertTarget.Saver) { mutableStateOf(null) }
     val noCamera = stringResource(R.string.editor_insert_camera_missing)
     val failures = mapOf(
         ImportFailure.PASSWORD_PROTECTED to importFailureMessage(ImportFailure.PASSWORD_PROTECTED),
@@ -268,21 +296,25 @@ internal fun rememberInsertLaunchers(
     )
 
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) currentOnImage(uri)
+        val asked = photoTarget ?: currentTarget()
+        photoTarget = null
+        if (uri != null) currentOnImage(uri, asked)
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val path = cameraFile
+        val asked = cameraTarget ?: currentTarget()
         cameraFile = null
+        cameraTarget = null
         if (saved && path != null) {
-            currentOnImage(FileProvider.getUriForFile(context, context.packageName + ".files", File(path)))
+            currentOnImage(FileProvider.getUriForFile(context, context.packageName + ".files", File(path)), asked)
         } else if (path != null) {
             File(path).delete()
         }
     }
     val importing = stringResource(R.string.editor_pdf_importing)
-    // PDF pages (picked or scanned) go in after the current page through the PDF import. The
-    // scanner's own PDF is a temporary file: it goes once its pages are in (or could not be).
-    fun insertPdf(uri: Uri, scanned: Boolean = false) {
+    // PDF pages (picked or scanned) go in after the page they were asked for through the PDF import.
+    // The scanner's own PDF is a temporary file: it goes once its pages are in (or could not be).
+    fun insertPdf(uri: Uri, asked: InsertTarget, scanned: Boolean = false) {
         if (progress != null) {
             // one import at a time: say so rather than dropping the pages silently
             if (scanned) discardScan(app, context, uri)
@@ -291,7 +323,7 @@ internal fun rememberInsertLaunchers(
         }
         // on the main thread whatever dispatcher the composition uses: the result moves the editor
         scope.launch(Dispatchers.Main.immediate) {
-            val position = currentPosition()
+            val position = asked.pageIndex + 1
             progress = 0f
             var scan: File? = null
             val result = try {
@@ -304,19 +336,21 @@ internal fun rememberInsertLaunchers(
                         shared?.let { FileProvider.getUriForFile(context, context.packageName + ".files", it) }
                     } ?: uri
                 }
-                app.pdfImporter.insertIntoDocument(docId, position, source) { progress = it }
+                app.pdfImporter.insertIntoDocument(asked.docId, position, source) { progress = it }
             } finally {
                 progress = null
                 scan?.let { discardScanFile(app, it) }
             }
             when (result) {
-                is ImportResult.Success -> currentOnPdfInserted(position, result.pageCount)
+                is ImportResult.Success -> currentOnPdfInserted(asked, position, result.pageCount)
                 is ImportResult.Failed -> currentOnMessage(failures.getValue(result.reason))
             }
         }
     }
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) insertPdf(uri)
+        val asked = pdfTarget ?: currentTarget()
+        pdfTarget = null
+        if (uri != null) insertPdf(uri, asked)
     }
     val scanner = LocalWorksheetScanner.current
     // Asking Google Play services takes a binder call: never on the main thread while composing.
@@ -326,14 +360,20 @@ internal fun rememberInsertLaunchers(
     }
     val noScanner = stringResource(R.string.canvas_scan_failed)
     val scanned = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        scanner.pdfOf(result)?.let { insertPdf(it, scanned = true) }
+        val asked = scanTarget ?: currentTarget()
+        scanTarget = null
+        scanner.pdfOf(result)?.let { insertPdf(it, asked, scanned = true) }
     }
     return remember(photo, camera, pdf, scanned, scanAvailable) {
         InsertLaunchers(
-            pickPhoto = { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            pickPhoto = { at ->
+                photoTarget = currentTarget().copy(at = at)
+                photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
             takePhoto = {
                 val file = File(app.files.exportsDir, "camera_${System.currentTimeMillis()}.jpg")
                 cameraFile = file.absolutePath
+                cameraTarget = currentTarget()
                 try {
                     camera.launch(FileProvider.getUriForFile(context, context.packageName + ".files", file))
                 } catch (e: ActivityNotFoundException) {
@@ -341,7 +381,10 @@ internal fun rememberInsertLaunchers(
                     currentOnMessage(noCamera)
                 }
             },
-            pickPdf = { pdf.launch(arrayOf("application/pdf")) },
+            pickPdf = {
+                pdfTarget = currentTarget()
+                pdf.launch(arrayOf("application/pdf"))
+            },
             progress = { progress },
             scan = if (!scanAvailable) null else {
                 {
@@ -349,6 +392,9 @@ internal fun rememberInsertLaunchers(
                     if (activity == null) {
                         currentOnMessage(noScanner)
                     } else {
+                        // The scanner takes a moment to open: what it is for is settled now.
+                        val asked = currentTarget()
+                        scanTarget = asked
                         scanner.start(
                             activity,
                             launch = { request ->
@@ -358,7 +404,7 @@ internal fun rememberInsertLaunchers(
                                     currentOnMessage(noScanner)
                                 }
                             },
-                            onPdf = { insertPdf(it, scanned = true) },
+                            onPdf = { insertPdf(it, asked, scanned = true) },
                             onFailed = { currentOnMessage(noScanner) },
                         )
                     }

@@ -3,10 +3,9 @@ package de.finnbusse.betternotes.feature.editor
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,20 +31,43 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Two documents side by side inside the editor (tablets): which document the second pane shows,
@@ -109,7 +131,7 @@ internal object SplitDefaults {
     /** Width of the area that grabs the divider. */
     val Grab = 32.dp
 
-    /** Height of the grip around the handle; above and below it only the gap takes input. */
+    /** Height of the grip around the handle; above and below it only the gap takes hold. */
     val GrabHeight = 72.dp
 }
 
@@ -142,7 +164,8 @@ internal fun splitGeometry(width: Dp, fraction: Float): Pair<Dp, Dp> {
  * The two canvases of the split view with the divider between them. [padding] is the editor's
  * content padding for the whole window: the first pane takes its start, the second its end.
  * While the divider is dragged only its handle moves; the panes take the new widths once it is
- * let go ([onSettle]), so the canvases are not re-laid out on every frame.
+ * let go ([onSettle]), so the canvases are not re-laid out on every frame. While the pen is near
+ * ([stylus]), a contact on the divider is the hand that writes and moves nothing.
  */
 @Composable
 internal fun SplitPanes(
@@ -152,6 +175,7 @@ internal fun SplitPanes(
     first: @Composable (Modifier, PaddingValues) -> Unit,
     second: @Composable (Modifier, PaddingValues) -> Unit,
     modifier: Modifier = Modifier,
+    stylus: StylusPresence = remember { StylusPresence() },
 ) {
     BoxWithConstraints(modifier) {
         val width = maxWidth
@@ -168,55 +192,47 @@ internal fun SplitPanes(
         )
 
         // The divider: a small handle in the gap, dragged with a finger to resize or to an edge to
-        // close. It takes input only in the gap itself and in a short area around the handle, and
-        // never from the pen: writing near the inner edge of a pane reaches the canvas.
-        var drag by remember { mutableStateOf<Float?>(null) }
-        val shown = drag ?: state.fraction
-        val widthPx = with(density) { width.toPx() }
-        val settle by rememberUpdatedState(onSettle)
+        // close. A wider grip around the handle makes it easy to find; it lies over the inner edges
+        // of the pages, so it shares its input with them: the pen, a tap and a scroll that start
+        // there reach the page, only a sideways pull moves the divider.
         val rtl = direction == LayoutDirection.Rtl
-        val dividerInput = Modifier.pointerInput(widthPx, rtl) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                if (down.type != PointerType.Touch && down.type != PointerType.Mouse) return@awaitEachGesture
-                fun moveBy(delta: Float) {
-                    val dx = if (rtl) -delta else delta
-                    drag = ((drag ?: state.fraction) + dx / widthPx).coerceIn(0f, 1f)
-                }
-                val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                    change.consume()
-                    drag = state.fraction
-                    moveBy(over)
-                } ?: return@awaitEachGesture
-                horizontalDrag(slop.id) { change ->
-                    moveBy(change.positionChange().x)
-                    change.consume()
-                }
-                val released = drag ?: state.fraction
-                drag = null
-                settle(splitSettle(released))
-            }
+        val widthPx = with(density) { width.toPx() }
+        var drag by remember(widthPx, rtl) { mutableStateOf<Float?>(null) }
+        var focused by remember { mutableStateOf(false) }
+        val shown = drag ?: state.fraction
+        val lively = drag != null || focused
+        val settle by rememberUpdatedState(onSettle)
+        val dividerInput: suspend PointerInputScope.(mouse: Boolean) -> Unit = { mouse ->
+            detectSidewaysPull(
+                accepts = { (it.type == PointerType.Touch && !stylus.isNear(it.uptimeMillis)) || (mouse && it.type == PointerType.Mouse) },
+                onPull = { delta -> drag = ((drag ?: state.fraction) + (if (rtl) -delta else delta) / widthPx).coerceIn(0f, 1f) },
+                onEnd = { released ->
+                    val at = drag
+                    drag = null
+                    if (released && at != null) settle(splitSettle(at))
+                },
+            )
         }
-        val handleHeight by animateDpAsState(if (drag != null) 56.dp else 40.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "splitHandle")
-        val handleAlpha by animateFloatAsState(if (drag != null) 1f else 0.7f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "splitHandleAlpha")
-        val description = stringResource(R.string.editor_split_divider)
-        // The gap between the panes, full height (covers no canvas).
-        Box(
-            Modifier
-                .offset(x = width * shown - SplitDefaults.Gap / 2)
-                .width(SplitDefaults.Gap)
-                .fillMaxHeight()
-                .then(dividerInput),
-        )
-        // A wider grip around the visible handle only.
+        val handleHeight by animateDpAsState(if (lively) 56.dp else 40.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "splitHandle")
+        val handleAlpha by animateFloatAsState(if (lively) 1f else 0.7f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "splitHandleAlpha")
+        val inputMode = LocalInputModeManager.current
         Box(
             Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = width * shown - SplitDefaults.Grab / 2)
                 .size(SplitDefaults.Grab, SplitDefaults.GrabHeight)
                 .testTag(SPLIT_DIVIDER_TAG)
-                .semantics { contentDescription = description }
-                .then(dividerInput),
+                .dividerSemantics(state.fraction, rtl) { settle(it) }
+                .onKeyEvent { event ->
+                    val target = dividerKey(event.key, state.fraction, rtl) ?: return@onKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) settle(SplitSettle.Snap(target))
+                    true
+                }
+                .onFocusChanged { focused = it.isFocused }
+                .focusProperties { canFocus = inputMode.inputMode != InputMode.Touch }
+                .focusable()
+                .then(SharedInputElement)
+                .pointerInput(widthPx, rtl) { dividerInput(false) },
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -225,6 +241,109 @@ internal fun SplitPanes(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f * handleAlpha)),
             )
+        }
+        // The gap between the panes, full height (covers no canvas).
+        Box(
+            Modifier
+                .offset(x = width * shown - SplitDefaults.Gap / 2)
+                .width(SplitDefaults.Gap)
+                .fillMaxHeight()
+                .pointerInput(widthPx, rtl) { dividerInput(true) },
+        )
+    }
+}
+
+/**
+ * Follows contacts that [accepts] takes and that pull sideways: [onPull] gets every step in px once
+ * the pull is past the touch slop, [onEnd] whether it was let go (false = cancelled). A contact
+ * that does anything else is left to whoever is underneath; it sees all of it, because nothing is
+ * consumed before the pull begins. Runs in the initial pass, ahead of what lies underneath, so the
+ * step that starts the pull is no longer input for the page.
+ */
+private suspend fun PointerInputScope.detectSidewaysPull(
+    accepts: (PointerInputChange) -> Boolean,
+    onPull: (Float) -> Unit,
+    onEnd: (released: Boolean) -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    if (!accepts(down)) return@awaitEachGesture
+    val slop = viewConfiguration.touchSlop
+    var pulling = false
+    var released = false
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+        if (change.changedToUpIgnoreConsumed()) {
+            released = !change.isConsumed
+            break
+        }
+        if (pulling) {
+            onPull(change.positionChangeIgnoreConsumed().x)
+        } else {
+            val moved = change.position - down.position
+            if (moved.getDistance() <= slop) continue
+            if (abs(moved.x) < abs(moved.y)) return@awaitEachGesture
+            pulling = true
+            onPull(moved.x - moved.x.coerceIn(-slop, slop))
+        }
+        change.consume()
+    }
+    if (pulling) onEnd(released)
+}
+
+/** Lets what lies underneath receive the same input as the pointer handlers of this layout. */
+private data object SharedInputElement : ModifierNodeElement<SharedInputNode>() {
+    override fun create() = SharedInputNode()
+    override fun update(node: SharedInputNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "sharedInput"
+    }
+}
+
+private class SharedInputNode : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+    override fun onCancelPointerInput() = Unit
+    override fun sharePointerInputWithSiblings() = true
+}
+
+/** Where the next step of the divider from [fraction] rests: towards the end for [step] 1, the start for -1; null at the last one. */
+internal fun splitStep(fraction: Float, step: Int): Float? {
+    val snaps = SplitDefaults.SNAPS
+    val here = snaps.indices.minBy { abs(snaps[it] - fraction) }
+    return snaps.getOrNull(here + step)
+}
+
+/**
+ * Where [key] moves the focused divider: the arrows step through its resting places, Home and End
+ * go to the outermost ones (in reading direction). At the last one an arrow leaves it where it is:
+ * a key held too long closes no notebook. Null for keys the divider does not use.
+ */
+private fun dividerKey(key: Key, fraction: Float, rtl: Boolean): Float? = when (key) {
+    Key.DirectionLeft -> splitStep(fraction, if (rtl) 1 else -1) ?: fraction
+    Key.DirectionRight -> splitStep(fraction, if (rtl) -1 else 1) ?: fraction
+    Key.MoveHome -> SplitDefaults.SNAPS.first()
+    Key.MoveEnd -> SplitDefaults.SNAPS.last()
+    else -> null
+}
+
+/** What screen readers say about the divider and offer instead of dragging it. Left and right are the sides of the screen. */
+@Composable
+private fun Modifier.dividerSemantics(fraction: Float, rtl: Boolean, onSettle: (SplitSettle) -> Unit): Modifier {
+    val description = stringResource(R.string.editor_split_divider)
+    val left = ((if (rtl) 1f - fraction else fraction) * 100).roundToInt()
+    val stateText = stringResource(R.string.editor_split_state, left, 100 - left)
+    val wider = stringResource(R.string.editor_split_wider)
+    val narrower = stringResource(R.string.editor_split_narrower)
+    val closeLeft = stringResource(R.string.editor_split_close_left)
+    val closeRight = stringResource(R.string.editor_split_close_right)
+    return semantics {
+        contentDescription = description
+        stateDescription = stateText
+        customActions = buildList {
+            fun offer(label: String, settle: SplitSettle) = add(CustomAccessibilityAction(label) { onSettle(settle); true })
+            splitStep(fraction, if (rtl) -1 else 1)?.let { offer(wider, SplitSettle.Snap(it)) }
+            splitStep(fraction, if (rtl) 1 else -1)?.let { offer(narrower, SplitSettle.Snap(it)) }
+            offer(closeLeft, if (rtl) SplitSettle.KeepFirst else SplitSettle.KeepSecond)
+            offer(closeRight, if (rtl) SplitSettle.KeepSecond else SplitSettle.KeepFirst)
         }
     }
 }

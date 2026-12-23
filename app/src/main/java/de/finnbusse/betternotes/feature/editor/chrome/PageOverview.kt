@@ -61,11 +61,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -118,6 +121,8 @@ import de.finnbusse.betternotes.feature.pdf.TocEntry
 import de.finnbusse.betternotes.feature.pdf.currentTocEntry
 import de.finnbusse.betternotes.feature.pdf.tableOfContents
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -133,7 +138,10 @@ internal fun <T> List<T>.moved(from: Int, to: Int): List<T> {
     return list
 }
 
-/** Page management behind the overview: thin, main-safe wrappers around the repositories. */
+/**
+ * Page management of one notebook behind the overview: thin, main-safe wrappers around the
+ * repositories. Ids of pages that are not in this notebook are left alone, whatever asked for them.
+ */
 @Stable
 internal class PageActions(private val app: AppContainer, private val docId: String) {
     suspend fun add(position: Int, spec: PageSpec? = null): PageEntity = app.pages.addPage(docId, position, spec)
@@ -153,7 +161,7 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
 
     suspend fun move(from: Int, to: Int) = app.pages.movePage(docId, from, to)
 
-    suspend fun setBookmarked(ids: List<String>, bookmarked: Boolean) = ids.forEach { app.pages.setBookmarked(it, bookmarked) }
+    suspend fun setBookmarked(ids: List<String>, bookmarked: Boolean) = ids.forEach { app.pages.setBookmarked(it, bookmarked, docId) }
 
     suspend fun changePaper(ids: List<String>, spec: PageSpec, resize: Boolean) = app.pages.updatePaper(
         ids = ids,
@@ -162,6 +170,7 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
         spacing = spec.spacing,
         width = spec.width.takeIf { resize },
         height = spec.height.takeIf { resize },
+        docId = docId,
     )
 
     suspend fun importPdf(position: Int, uri: Uri, onProgress: (Float) -> Unit): ImportResult =
@@ -284,9 +293,75 @@ internal fun PageOverviewContent(
     /** The current view needs more width than the narrow panel (paper chooser, contents). */
     onNeedsRoom: (Boolean) -> Unit = {},
 ) {
+    // Outside the key: the picker is still open when the other pane becomes the active one, and
+    // its PDF goes into the notebook that asked for it.
+    val pdfPages = rememberPdfPagesImport()
+    // Selection, dialogs and inner views belong to one notebook: the other pane of the split view
+    // starts with none of them.
+    key(docId) {
+        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pdfPages)
+    }
+}
+
+/** Adding the pages of a picked PDF at the end of a notebook, with the progress and failure of each notebook. */
+@Stable
+private class PdfPagesImport(private val app: AppContainer) {
+    val progress = mutableStateMapOf<String, Float>()
+    val failures = mutableStateMapOf<String, ImportFailure>()
+    var pick: (docId: String) -> Unit = {}
+
+    suspend fun insert(docId: String, uri: Uri) {
+        failures -= docId
+        progress[docId] = 0f
+        val result = try {
+            PageActions(app, docId).importPdf(Int.MAX_VALUE, uri) { progress[docId] = it }
+        } finally {
+            progress -= docId
+        }
+        (result as? ImportResult.Failed)?.let { failures[docId] = it.reason }
+    }
+}
+
+@Composable
+private fun rememberPdfPagesImport(): PdfPagesImport {
+    val app = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val import = remember(app) { PdfPagesImport(app) }
+    var askedBy by rememberSaveable { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val docId = askedBy
+        askedBy = null
+        if (uri != null && docId != null) scope.launch { import.insert(docId, uri) }
+    }
+    import.pick = { docId ->
+        askedBy = docId
+        launcher.launch(arrayOf("application/pdf"))
+    }
+    return import
+}
+
+/** The overview of the one notebook [docId]; everything remembered here is about it. */
+@Composable
+private fun NotebookOverview(
+    docId: String,
+    pages: List<PageEntity>,
+    currentIndex: Int,
+    onJump: (Int) -> Unit,
+    onExport: (List<String>) -> Unit,
+    modifier: Modifier,
+    initialSelection: Set<String>?,
+    contents: List<TocEntry>?,
+    initialContents: Boolean,
+    layout: OverviewLayout,
+    onTransferred: (PageTransfer, String) -> Unit,
+    onNeedsRoom: (Boolean) -> Unit,
+    pdfPages: PdfPagesImport,
+) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
-    val scope = rememberCoroutineScope()
+    // What was confirmed for the notebook runs to its end, even when the overview closes or turns
+    // to the other notebook meanwhile.
+    fun change(block: suspend CoroutineScope.() -> Unit) = app.scope.launch(Dispatchers.Main.immediate, block = block)
     val haptics = rememberChromeHaptics()
     val resources = LocalContext.current.resources
     val panel = layout as? OverviewLayout.Panel
@@ -303,22 +378,12 @@ internal fun PageOverviewContent(
     var selection by remember { mutableStateOf(initialSelection) }
     var bookmarksOnly by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var importProgress by remember { mutableStateOf<Float?>(null) }
-    var importError by remember { mutableStateOf<ImportFailure?>(null) }
+    val importProgress = pdfPages.progress[docId]
+    val importError = pdfPages.failures[docId]
     /** Pages waiting for a target notebook, and whether they are moved (else copied). */
     var picking by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
     var transferring by remember { mutableStateOf(false) }
     var transferFailed by remember { mutableStateOf(false) }
-    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                importProgress = 0f
-                val result = actions.importPdf(pages.size, uri) { importProgress = it }
-                importProgress = null
-                importError = (result as? ImportResult.Failed)?.reason
-            }
-        }
-    }
     LaunchedEffect(mode) { onNeedsRoom(mode != OverviewMode.Grid) }
     if (panel != null) {
         // The panel stays open: back first leaves the inner views and the selection.
@@ -333,7 +398,7 @@ internal fun PageOverviewContent(
         if (transferring) return
         transferring = true
         transferFailed = false
-        scope.launch {
+        change {
             try {
                 // In document order, whatever order they were selected in.
                 val ordered = pages.filter { it.id in ids }.map { it.id }
@@ -358,7 +423,7 @@ internal fun PageOverviewContent(
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
     val selectionActions = buildList {
         add(SelectionAction(R.drawable.ms_content_copy, stringResource(R.string.action_duplicate)) {
-            scope.launch {
+            change {
                 actions.duplicate(selected.toList())
                 selection = null
             }
@@ -367,7 +432,7 @@ internal fun PageOverviewContent(
             SelectionAction(
                 if (allBookmarked) R.drawable.ms_bookmark_fill else R.drawable.ms_bookmark,
                 stringResource(if (allBookmarked) R.string.editor_menu_bookmark_remove else R.string.editor_menu_bookmark_add),
-            ) { scope.launch { actions.setBookmarked(selected.toList(), !allBookmarked) } },
+            ) { change { actions.setBookmarked(selected.toList(), !allBookmarked) } },
         )
         add(SelectionAction(R.drawable.ms_delete, stringResource(R.string.action_delete)) { confirmDelete = true })
         add(SelectionAction(R.drawable.ms_ios_share, stringResource(R.string.editor_menu_export)) { onExport(pages.filter { it.id in selected }.map { it.id }) })
@@ -379,7 +444,7 @@ internal fun PageOverviewContent(
     }
     val actionsEnabled = selected.isNotEmpty() && !transferring
     val addBlank = {
-        scope.launch {
+        change {
             val page = actions.add(pages.size)
             haptics.confirm()
             onJump(page.position)
@@ -416,7 +481,7 @@ internal fun PageOverviewContent(
                             onContents = if (toc.isNotEmpty()) ({ mode = OverviewMode.Contents }) else null,
                             onAddBlank = addBlank,
                             onPickPaper = { mode = OverviewMode.NewPagePaper },
-                            onImportPdf = { pickPdf.launch(arrayOf("application/pdf")) },
+                            onImportPdf = { pdfPages.pick(docId) },
                             selectionActions = selectionActions,
                             actionsEnabled = actionsEnabled,
                         )
@@ -450,7 +515,7 @@ internal fun PageOverviewContent(
                             if (selection == null) AddPageButton(
                                 onAddBlank = addBlank,
                                 onPickPaper = { mode = OverviewMode.NewPagePaper },
-                                onImportPdf = { pickPdf.launch(arrayOf("application/pdf")) },
+                                onImportPdf = { pdfPages.pick(docId) },
                             )
                         }
                     }
@@ -505,7 +570,7 @@ internal fun PageOverviewContent(
                                     selection = if (page.id in current) current - page.id else current + page.id
                                 }
                             },
-                            onMove = { from, to -> scope.launch { actions.move(from, to) } },
+                            onMove = { from, to -> change { actions.move(from, to) } },
                         )
                     }
                 }
@@ -536,7 +601,7 @@ internal fun PageOverviewContent(
                     confirmLabel = stringResource(R.string.editor_pages_add),
                     onBack = { mode = OverviewMode.Grid },
                     onConfirm = { spec ->
-                        scope.launch {
+                        change {
                             val page = actions.add(pages.size, spec)
                             mode = OverviewMode.Grid
                             onJump(page.position)
@@ -553,7 +618,7 @@ internal fun PageOverviewContent(
                     confirmLabel = stringResource(R.string.editor_paper_apply),
                     onBack = { mode = OverviewMode.Grid },
                     onConfirm = { spec ->
-                        scope.launch {
+                        change {
                             actions.changePaper(current.ids.filter { id -> pages.firstOrNull { it.id == id }?.pdfAsset == null }, spec, resize = false)
                             selection = null
                             mode = OverviewMode.Grid
@@ -574,7 +639,7 @@ internal fun PageOverviewContent(
             onConfirm = {
                 confirmDelete = false
                 selection = null
-                scope.launch { actions.delete(ids) }
+                change { actions.delete(ids) }
             },
             onDismiss = { confirmDelete = false },
         )

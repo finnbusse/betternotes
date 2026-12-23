@@ -114,7 +114,8 @@ internal fun FindPanel(
 ) {
     val search = LocalAppContainer.current.search
     var query by remember { mutableStateOf(initialQuery) }
-    var hits by remember { mutableStateOf<List<SearchHit>?>(null) }
+    // Hits belong to one notebook; the words stay when the other pane becomes the active one.
+    var hits by remember(docId) { mutableStateOf<List<SearchHit>?>(null) }
     LaunchedEffect(query, docId) {
         if (query.isBlank()) {
             hits = null

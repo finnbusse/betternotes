@@ -259,6 +259,11 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   *Test:* `DataSafetyTest.theTrashKeepsEverythingAndDeletingFromItNeverHitsARestoredOrOpenDocument`.
 - A deleted page takes its previous generation and set-aside files with it.
   *Test:* `DataSafetyTest.aPageTheUserDeletesTakesItsOtherGenerationsWithIt`.
+- **Pages are only deleted in the notebook they were chosen in.** `PageRepository.deletePages`
+  takes the document and leaves ids of any other document alone, so a selection that outlives a
+  change of the notebook (tabs, two notebooks side by side) cannot reach into another one. The
+  editor passes the document to `updatePaper` and `setBookmarked` for the same reason.
+  *Tests:* `PageOwnershipTest`, `SplitAnswersE2ETest`.
 
 ## 7. Failure matrix
 

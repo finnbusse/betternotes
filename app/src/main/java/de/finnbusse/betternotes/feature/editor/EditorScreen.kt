@@ -49,6 +49,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -89,6 +90,7 @@ import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
 import de.finnbusse.betternotes.feature.audio.barVisibleFor
 import de.finnbusse.betternotes.feature.editor.canvas.EditorCanvas
+import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import de.finnbusse.betternotes.feature.editor.canvas.rememberEditorController
 import de.finnbusse.betternotes.feature.editor.chrome.ActionsPill
 import de.finnbusse.betternotes.feature.editor.chrome.AnchoredPopover
@@ -109,6 +111,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.FocusRestoreHandle
 import de.finnbusse.betternotes.feature.editor.chrome.HandwritingModelDialog
 import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
 import de.finnbusse.betternotes.feature.editor.chrome.InsertMenu
+import de.finnbusse.betternotes.feature.editor.chrome.InsertTarget
 import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
 import de.finnbusse.betternotes.feature.editor.chrome.NoticePill
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowActions
@@ -166,6 +169,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The editor for one document: canvas plus floating chrome.
@@ -191,9 +195,15 @@ fun EditorScreen(
         // Narrower while the second pane was the active one: that notebook stays on screen, alone
         // (the split is kept and comes back on a wide window).
         val shownId = split.secondDocId?.takeIf { !wide && split.secondActive } ?: docId
-        val primary = key(shownId) { rememberEditorController(shownId, initialPageId.takeIf { shownId == docId }) }
+        // The page of a search hit is shown once, when its document first opens; a pane created
+        // again later (another width, the other tab and back) returns to where the user was.
+        var hitPageId by rememberSaveable(initialPageId) { mutableStateOf(initialPageId) }
+        // One pen: a hand resting on one pane while the pen is at the other is known in both.
+        val stylus = remember { StylusPresence() }
+        val primary = key(shownId) { rememberEditorController(shownId, hitPageId.takeIf { shownId == docId }, stylus) }
+        LaunchedEffect(primary) { if (shownId == docId) hitPageId = null }
         val secondId = split.secondDocId.takeIf { wide }
-        val second = if (secondId != null) key(secondId) { rememberEditorController(secondId) } else null
+        val second = if (secondId != null) key(secondId) { rememberEditorController(secondId, stylus = stylus) } else null
         val secondActive = second != null && split.secondActive
 
         fun activate(toSecond: Boolean) {
@@ -206,16 +216,17 @@ fun EditorScreen(
             if (leaving.selection.value != null) leaving.clearSelection()
             split.secondActive = toSecond
         }
-        // Input the canvas accepts (the pen, a finger's tap, stroke or pan; never a palm) in the
-        // other pane makes it the active one; the canvas handles it right away, so nothing is lost.
+        // Input meant for the other pane (the pen, or a finger once it is a tap, long press, stroke
+        // or pan; never a resting hand) makes it the active one; the canvas handles it right away,
+        // so nothing is lost.
         DisposableEffect(primary, second) {
             if (second != null) {
-                primary.onTouchDown = { activate(false) }
-                second.onTouchDown = { activate(true) }
+                primary.onEngaged = { activate(false) }
+                second.onEngaged = { activate(true) }
             }
             onDispose {
-                primary.onTouchDown = null
-                second?.onTouchDown = null
+                primary.onEngaged = null
+                second?.onEngaged = null
             }
         }
 
@@ -255,6 +266,7 @@ fun EditorScreen(
             onSwitchDocument = switch,
             onOpenInNewWindow = onOpenInNewWindow,
             split = host,
+            splitTabs = split.secondDocId?.let { SplitTabs(docId, it, split::close) },
             canvas = { canvasModifier, padding ->
                 if (second == null) {
                     EditorCanvas(primary, canvasModifier, padding)
@@ -276,6 +288,7 @@ fun EditorScreen(
                         first = { m, p -> EditorCanvas(primary, m, p) },
                         second = { m, p -> EditorCanvas(second, m, p) },
                         modifier = canvasModifier,
+                        stylus = stylus,
                     )
                 }
             },
@@ -299,6 +312,12 @@ internal class SplitHost(
 )
 
 /**
+ * The two documents of an open split view, also while a narrow window shows only one of them:
+ * their tabs belong together ([onClose] ends the split) whatever the width.
+ */
+internal class SplitTabs(val first: String, val second: String, val onClose: () -> Unit)
+
+/**
  * The floating chrome around a canvas driven by [controller]. Split from [EditorScreen] so the
  * chrome can be previewed and screenshot-tested with any controller and a stand-in [canvas].
  */
@@ -313,6 +332,7 @@ internal fun EditorScaffold(
     chrome: EditorChromeState = rememberEditorChromeState(),
     dockState: ToolbarDockState = rememberToolbarDockState(),
     split: SplitHost? = null,
+    splitTabs: SplitTabs? = null,
     canvas: @Composable (Modifier, PaddingValues) -> Unit = { canvasModifier, padding -> EditorCanvas(controller, canvasModifier, padding) },
 ) {
     val app = LocalAppContainer.current
@@ -322,23 +342,25 @@ internal fun EditorScaffold(
     val snackbar = remember { SnackbarHostState() }
 
     // ------------------------------------------------------------------ state
-    val controllerDocument by controller.document.collectAsState()
-    val storedDocument by remember(docId) { app.library.observeDocument(docId) }.collectAsState(initial = null)
+    // Keyed by what it is read from: when the other pane becomes the active one, not even the
+    // first frame shows (or acts on) the pages, title or selection of the notebook before.
+    val controllerDocument by key(controller) { controller.document.collectAsState() }
+    val storedDocument by key(docId) { remember { app.library.observeDocument(docId) }.collectAsState(initial = null) }
     val document = controllerDocument ?: storedDocument
-    val controllerPages by controller.pages.collectAsState()
-    val storedPages by remember(docId) { app.pages.observePages(docId) }.collectAsState(initial = emptyList())
+    val controllerPages by key(controller) { controller.pages.collectAsState() }
+    val storedPages by key(docId) { remember { app.pages.observePages(docId) }.collectAsState(initial = emptyList()) }
     val pages = controllerPages.ifEmpty { storedPages }
-    val pageIndex by controller.currentPageIndex.collectAsState()
-    val zoom by controller.zoom.collectAsState()
-    val isDrawing by controller.isDrawing.collectAsState()
-    val toolState by controller.toolState.collectAsState()
-    val canUndo by controller.canUndo.collectAsState()
-    val canRedo by controller.canRedo.collectAsState()
-    val selection by controller.selection.collectAsState()
-    val canPaste by controller.canPaste.collectAsState()
-    val textEdit by controller.textEdit.collectAsState()
-    val hasPageText by controller.hasPageText.collectAsState()
-    val cropping by controller.cropping.collectAsState()
+    val pageIndex by key(controller) { controller.currentPageIndex.collectAsState() }
+    val zoom by key(controller) { controller.zoom.collectAsState() }
+    val isDrawing by key(controller) { controller.isDrawing.collectAsState() }
+    val toolState by key(controller) { controller.toolState.collectAsState() }
+    val canUndo by key(controller) { controller.canUndo.collectAsState() }
+    val canRedo by key(controller) { controller.canRedo.collectAsState() }
+    val selection by key(controller) { controller.selection.collectAsState() }
+    val canPaste by key(controller) { controller.canPaste.collectAsState() }
+    val textEdit by key(controller) { controller.textEdit.collectAsState() }
+    val hasPageText by key(controller) { controller.hasPageText.collectAsState() }
+    val cropping by key(controller) { controller.cropping.collectAsState() }
     val settings by app.settings.settings.collectAsState()
     val tabs by remember { app.library.observeTabs() }.collectAsState(initial = emptyList())
     val audioState by app.audio.state.collectAsState()
@@ -349,7 +371,8 @@ internal fun EditorScaffold(
     val title = document?.title.orEmpty()
     val pageActions = remember(app, docId) { PageActions(app, docId) }
     var origin by remember { mutableStateOf(Offset.Zero) }
-    var hwrDialog by remember { mutableStateOf(false) }
+    /** Waiting for the handwriting model: whose selection is to become text once it is there. */
+    var hwrWaiting by remember { mutableStateOf<EditorController?>(null) }
     var recognizing by remember { mutableStateOf(false) }
     val stylusKnownAtOpen = remember { app.settings.settings.value.stylusSeen }
     // Every document on screen: one, or the two panes of the split view (the active one is [controller]).
@@ -389,8 +412,14 @@ internal fun EditorScaffold(
         scope.launch { snackbar.showSnackbar(text) }
     }
 
+    /** The pane showing [id], the active one first (both may show the same document); null when none does. */
+    fun paneOf(id: String): SplitPane? = panes.firstOrNull { it.docId == id && it.controller === controller } ?: panes.firstOrNull { it.docId == id }
+
     // ---------------------------------------------------------------- effects
     LaunchedEffect(docId) { app.library.openTab(docId) }
+    // Menus belong to one pane, sheets and dialogs ask about one notebook: they go with it.
+    DisposableEffect(controller) { onDispose { chrome.popover = null } }
+    DisposableEffect(docId) { onDispose { chrome.closeQuestions() } }
     LaunchedEffect(dockState) {
         // Follow later changes of the stored edge (settings screen, second window), not the initial value.
         app.settings.settings.map { it.toolbarAnchor }.distinctUntilChanged().drop(1).collect { edge ->
@@ -412,7 +441,7 @@ internal fun EditorScaffold(
     IntegrityNotices(
         snackbar,
         accepts = { event -> event is IntegrityEvent.StorageLow || panes.any { event.isAbout(it.docId) } },
-        onStartOver = { event -> (panes.firstOrNull { it.docId == event.docId }?.controller ?: controller).startOverOnDamagedPage(event.pageId) },
+        onStartOver = { event -> paneOf(event.docId)?.controller?.startOverOnDamagedPage(event.pageId) },
     )
     LaunchedEffect(Unit) {
         app.audio.errors.collect { error ->
@@ -441,9 +470,14 @@ internal fun EditorScaffold(
             when (event) {
                 is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                 is EditorEvent.Message -> message(event.text)
-                is EditorEvent.ContextMenu -> if (pane.controller === currentController) {
-                    haptics.longPress()
-                    chrome.popover = ChromePopover.Context(event.position + originOf(pane), event.position, event.onSelection)
+                is EditorEvent.ContextMenu -> {
+                    // The long press may have made this pane the active one just now: the menu
+                    // opens once the chrome acts on it.
+                    val active = withTimeoutOrNull(500) { snapshotFlow { currentController }.first { it === pane.controller } }
+                    if (active != null) {
+                        haptics.longPress()
+                        chrome.popover = ChromePopover.Context(event.position + originOf(pane), event.position, event.onSelection)
+                    }
                 }
                 is EditorEvent.ReplaySeek -> {
                     val playing = (app.audio.state.value as? AudioState.Playing)?.recording
@@ -491,18 +525,22 @@ internal fun EditorScaffold(
     }
 
     // ---------------------------------------------------------------- actions
-    fun convertToText() {
-        if (hwrStatus != HwrModelStatus.READY) {
+    fun convertToText(target: EditorController = controller) {
+        if (app.handwriting.status.value != HwrModelStatus.READY) {
             app.handwriting.refreshStatus()
-            hwrDialog = true
+            hwrWaiting = target
             return
         }
-        val page = controller.selectionPage() ?: return
-        scope.launch {
+        if (target.selection.value == null || panes.none { it.controller === target }) return
+        // Undispatched: what is selected now is read and replaced, whatever is selected or active later.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             recognizing = true
-            val text = app.handwriting.recognizeSelection(page)
-            recognizing = false
-            if (text.isNullOrBlank()) message(nothingRecognized) else controller.replaceSelectionWithText(text)
+            val converted = try {
+                target.convertSelectionToText(app.handwriting::recognizeSelection)
+            } finally {
+                recognizing = false
+            }
+            if (!converted) message(nothingRecognized)
         }
     }
 
@@ -564,11 +602,12 @@ internal fun EditorScaffold(
     }
 
     fun closeTab(id: String) {
-        if (splitPanes != null && (id == splitPanes[0].docId || id == splitPanes[1].docId)) {
-            // A document shown in a pane: the other pane stays, alone.
-            val first = splitPanes[0].docId
-            val second = splitPanes[1].docId
-            split?.onClose()
+        if (splitTabs != null && (id == splitTabs.first || id == splitTabs.second)) {
+            // A document of the split view: the other one stays, alone. The same on a narrow
+            // window, which shows only one of the two for now.
+            val first = splitTabs.first
+            val second = splitTabs.second
+            splitTabs.onClose()
             if (id != first || second != first) {
                 scope.launch {
                     app.library.closeTab(id)
@@ -595,19 +634,24 @@ internal fun EditorScaffold(
         }
     }
 
-    // Where the context menu was opened when "Image" was chosen there; null = viewport centre.
-    var imagePosition by remember { mutableStateOf<Offset?>(null) }
+    // Pickers, camera and scanner answer the notebook that asked, whichever pane is active by then.
     val launchers = rememberInsertLaunchers(
-        docId = docId,
-        onImage = { uri ->
-            controller.insertImage(uri, imagePosition)
-            imagePosition = null
+        target = { InsertTarget(docId, controller.currentPageIndex.value) },
+        onImage = { uri, asked ->
+            val pane = paneOf(asked.docId)
+            if (pane == null) {
+                message(actionFailed)
+            } else {
+                // A picture arrives selected, and only the active pane has a selection.
+                if (pane.controller !== controller && splitPanes != null) split.onActivate(pane === splitPanes[1])
+                pane.controller.insertImage(uri, asked.at)
+            }
         },
-        pdfPosition = { pageIndex + 1 },
-        onPdfInserted = { first, _ ->
-            scope.launch {
+        onPdfInserted = { asked, first, _ ->
+            val shown = paneOf(asked.docId)?.controller
+            if (shown != null) scope.launch {
                 // Scroll once the controller knows the imported pages (they arrive asynchronously).
-                app.pages.getPages(docId).getOrNull(first)?.let { controller.scrollToPageId(it.id) }
+                app.pages.getPages(asked.docId).getOrNull(first)?.let { shown.scrollToPageId(it.id) }
             }
         },
         onMessage = ::message,
@@ -1032,12 +1076,10 @@ internal fun EditorScaffold(
                             actions = InsertActions(
                                 onPhoto = {
                                     chrome.popover = null
-                                    imagePosition = null
-                                    launchers.pickPhoto()
+                                    launchers.pickPhoto(null)
                                 },
                                 onCamera = {
                                     chrome.popover = null
-                                    imagePosition = null
                                     launchers.takePhoto()
                                 },
                                 onSticker = {
@@ -1089,8 +1131,7 @@ internal fun EditorScaffold(
                             },
                             onImage = {
                                 chrome.popover = null
-                                imagePosition = shown.canvasPosition
-                                launchers.pickPhoto()
+                                launchers.pickPhoto(shown.canvasPosition)
                             },
                         )
                         is ChromePopover.Overflow -> OverflowMenu(
@@ -1128,7 +1169,7 @@ internal fun EditorScaffold(
                                     controller.zoomToFit()
                                 },
                                 onToggleBookmark = {
-                                    currentPage?.let { page -> scope.launch { app.pages.setBookmarked(page.id, !page.bookmarked) } }
+                                    currentPage?.let { page -> scope.launch { app.pages.setBookmarked(page.id, !page.bookmarked, docId) } }
                                 },
                                 onToggleFingerDrawing = {
                                     haptics.toggle(!settings.fingerDrawing)
@@ -1223,14 +1264,15 @@ internal fun EditorScaffold(
                                         },
                                         onSaveSticker = {
                                             chrome.popover = null
-                                            scope.launch {
+                                            // Undispatched: the picture shows what is selected now.
+                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                                 val saved = controller.selectionBitmap(512)?.let { UserStickers(app.files).save(it) }
                                                 message(if (saved != null) stickerSaved else actionFailed)
                                             }
                                         },
                                         onShareImage = {
                                             chrome.popover = null
-                                            scope.launch {
+                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                                 val shared = controller.selectionBitmap(2048)?.let { shareBitmap(context, app.files, it) } ?: false
                                                 if (!shared) message(actionFailed)
                                             }
@@ -1353,15 +1395,15 @@ internal fun EditorScaffold(
             },
         )
     }
-    if (hwrDialog) {
+    hwrWaiting?.let { target ->
         HandwritingModelDialog(
             status = hwrStatus,
             onDownload = app.handwriting::downloadModel,
             onReady = {
-                hwrDialog = false
-                convertToText()
+                hwrWaiting = null
+                convertToText(target)
             },
-            onDismiss = { hwrDialog = false },
+            onDismiss = { hwrWaiting = null },
         )
     }
 }

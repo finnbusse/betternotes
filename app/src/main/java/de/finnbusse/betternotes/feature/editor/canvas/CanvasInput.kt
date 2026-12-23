@@ -32,7 +32,7 @@ import kotlin.math.min
  * interactive overlay (wet ink, lasso, cursors, laser, flashes).
  */
 internal class CanvasInput(private val c: CanvasEditorController) : GestureListener {
-    val classifier = GestureClassifier(this)
+    val classifier = GestureClassifier(this, c.stylus)
 
     /** The event being dispatched (set by the host around classifier calls). */
     var event: MotionEvent? = null
@@ -165,19 +165,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         stylusButton = pressed
     }
 
-    // ------------------------------------------------------------------ claims (selection handles)
-
-    /**
-     * The classifier accepted a contact as input for this canvas (pen down, a claim, a finger that
-     * became a tap, stroke or pan; never a palm). Called before it is handled, so the split view
-     * can make this pane the active one and the first stroke lands in it (no allocation).
-     */
-    private fun engaged() {
-        c.onTouchDown?.invoke()
+    /** Before the gesture is acted on, so the split view can make this pane the active one first (no allocation). */
+    override fun onCommit() {
+        c.onEngaged?.invoke()
     }
 
+    // ------------------------------------------------------------------ claims (selection handles)
+
     override fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean {
-        engaged()
         if (c.readOnly) return false
         val sel = c.selectionState
         if (sel.slot == null) return false
@@ -214,7 +209,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ drawing tools
 
     override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) {
-        engaged()
         val e = event
         downTime = e?.eventTime ?: timeMs
         if (kind == PointerKind.STYLUS || kind == PointerKind.ERASER) noteStylus()
@@ -896,7 +890,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onTap(x: Float, y: Float, stylus: Boolean) {
-        engaged()
         if (c.textEditor.isEditing) {
             c.textEditor.finish()
             return
@@ -923,7 +916,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onDoubleTap(x: Float, y: Float) {
-        engaged()
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y))
         val ep = ps?.engine
@@ -946,14 +938,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onLongPress(x: Float, y: Float, onClaim: Boolean) {
-        engaged()
         if (c.readOnly) return
         c.haptic(strong = true)
         c.emit(EditorEvent.ContextMenu(Offset(x, y), onClaim || c.selectionState.hit(x, y) != SelectionGeometry.NONE))
     }
 
     override fun onMultiFingerTap(fingers: Int) {
-        engaged()
         if (c.readOnly) return
         if (fingers == 2) c.undo() else if (fingers == 3) c.redo()
     }
@@ -961,7 +951,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ pan / zoom
 
     override fun onPanBegin() {
-        engaged()
         val wasMoving = c.animator.isRunning
         // GestureClassifier enters PAN before calling here for a one-finger drag; a stylus pan or a
         // second finger arrives in another state
@@ -1034,6 +1023,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     fun hoverExit() {
+        classifier.hoverExit()
         if (!hoverVisible) return
         hoverVisible = false
         c.host?.invalidateOverlay()
