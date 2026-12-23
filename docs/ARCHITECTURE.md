@@ -84,8 +84,9 @@ feature-specific persistence (recordings) uses its DAO directly.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
 - Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
-  generation (`.prev`) and damaged files it set aside (`.damaged-<time>`); what is guaranteed
-  about all of this is written down in `docs/DATA-SAFETY.md`.
+  generation (`.prev`), damaged files it set aside (`.damaged-<time>`) and, while the page has
+  changes that are not saved yet, its log (`.log`); what is guaranteed about all of this is
+  written down in `docs/DATA-SAFETY.md`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore.
 
@@ -203,6 +204,16 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `FILE_*` constants. A page whose file cannot be read opens empty and read-only; the engine
   ignores changes to it (`strokeBegin`/`eraseBegin` throw, `elementAdd` returns 0, `pageSave`
   writes nothing).
+- `NativeEngine` (ABI 6), the page log: `pageLog` (everything that changed, appended and synced;
+  never on the main thread), `pageDraft` (text that is being typed), `pageRecovery` and the
+  `RECOVERY_*` constants, `pageMoveBegin` / `pageMoveEnd` / `pageMoveDone` (content that moves
+  between pages). Features do not call them: `PageStore.markChanged` writes the log (`PageLogs`),
+  `PageStore.draft` is for an open text editor, and whoever takes content from one page and puts it
+  on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
+  page). `PageStore.settleLogs` looks after the logs an earlier process left; `flushAll` does it too.
+- `LeftoverRecordings` (`feature/audio`) completes recordings that ended with the process, once
+  after the start. New recordings are ADTS files (`AdtsAudio`, `.aac`).
+- A new file a page or a row refers to is written with `DurableFiles.write` / `copy`, never in place.
 - `PageStore`: `EnginePage.health` / `.readOnly` (`PageHealth`), `acquire(…, allowReadOnly)`
   (throws `PageUnreadableException` for an unreadable page unless asked for it),
   `resetDamagedPage`, `flush`/`flushAll` returning whether everything is on disk,

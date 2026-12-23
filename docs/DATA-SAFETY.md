@@ -11,7 +11,8 @@ Tests named below live in
 `engine/crates/bn-core/src/storage_tests.rs` (Rust),
 `app/src/test/java/de/finnbusse/betternotes/core/data/DataSafetyTest.kt`,
 `…/core/data/db/DatabaseSafetyTest.kt`, `…/core/engine/PageStoreTest.kt` and
-`…/UpgradeTest.kt`; those about backups in `…/feature/settings/`.
+`…/UpgradeTest.kt`; those about backups in `…/feature/settings/`, those about section 14 are
+named there.
 
 ## 1. Where the notes are
 
@@ -21,9 +22,11 @@ Tests named below live in
 | Previous generation of a page | `…/<page>.bnp.prev` | engine, on every save | nothing (safety net) |
 | Damaged page files that were set aside | `…/<page>.bnp.damaged-<unix ms>` | engine | nothing (kept for a repair) |
 | A save in progress | `…/<page>.bnp.tmp-<pid>-<n>` | engine | nothing |
+| Page log: what is not in the page file yet (section 14) | `…/<page>.bnp.log` | engine (`journal.rs`) through `PageLogs` | the last seconds of writing |
+| Page logs that were set aside | `…/<page>.bnp.log.damaged-<unix ms>` | engine | nothing (kept for a repair) |
 | Library: folders, documents, page list, tags, tabs, recordings, search index | `databases/betternotes.db` (Room, WAL) | repositories | the structure of the library |
 | Images and imported PDF files | `files/docs/<doc>/assets/` | canvas, PDF importer | the image / PDF background |
-| Recordings | `files/docs/<doc>/audio/` | audio | the recording |
+| Recordings | `files/docs/<doc>/audio/<id>.aac` (`.m4a` up to 1.1) | audio | the recording |
 | Stickers | `files/stickers/` | chrome | the sticker |
 | Settings and tool state | `files/datastore/settings.preferences_pb` | `SettingsRepository` | a few choices |
 | Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | re-creatable | nothing |
@@ -119,13 +122,17 @@ that were released a moment earlier. *Test:*
 
 ### What a killed process loses (`kill -9`, crash, battery pulled)
 
-Exactly this, and nothing older:
+Exactly this, and nothing older (section 14 says how):
 
-- on each open page, the changes of the last **5 seconds plus the time one save takes** at
-  most; after the pen has rested for 1.2 seconds, nothing;
-- a stroke that is still being drawn (it reaches the page at pen-up);
-- text in a text box that is still open for editing, back to the moment the box was opened
-  (the editor hands it to the engine when the box is left or the app goes to the background).
+- a stroke, erase or move that is still being drawn (it reaches the page at pen-up), and one
+  finished in the moment before: the few milliseconds until it is in the page log, for a power
+  cut until the sync that follows at once is done (0.2 ms on the build machine; well below 200 ms
+  on slow flash);
+- the text typed in the last second into a text box or page text that is still open;
+- of a running recording the last frame, for a power cut the last second.
+
+While a page log cannot be written (storage full) it is what it was before there were logs: the
+changes of the last 5 seconds plus the time one save takes, and the text since the box was opened.
 
 A save that was running when the process died leaves the previous complete page file (and
 perhaps a `.tmp-` file, removed by the next save of that page). After power loss the same
@@ -249,7 +256,7 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   parsed is replaced by the defaults instead of failing every read from then on; settings are
   not notes. *Test:* `DatabaseSafetyTest.aSettingsFileThatCannotBeParsedFallsBackToTheDefaults`.
 - **Thumbnails** are written to a temporary file and renamed; they are a cache and are rebuilt.
-- **Images, stickers, recordings** are written directly by their features (section 12).
+- **Images, stickers, recordings:** section 14.
 
 ## 6. Trash
 
@@ -279,9 +286,9 @@ what was typed or written on them (`missingPages`). **It reports and never repai
 
 | | Process death | Power loss | Storage full / I/O error | Damaged file | App update | Older backup restored |
 | --- | --- | --- | --- | --- | --- | --- |
-| Page files | old or new complete file; loss window of section 3 | same, as far as `fsync` holds | save fails, page stays in memory, retried, user told | restored from previous generation or read-only; file kept | format 1 read for ever; `UpgradeTest` | page files of 1.0/1.1 archives open (`UpgradeTest`) |
+| Page files | old or new complete file, the page log has the rest; loss window of section 3 | same, as far as `fsync` holds | save fails, page stays in memory, retried, user told | restored from previous generation or read-only; file kept | format 1 read for ever; `UpgradeTest` | page files of 1.0/1.1 archives open (`UpgradeTest`) |
 | Database | transaction all or nothing | same; a commit that returned is on disk | the write fails, the transaction rolls back | copied, then replaced empty; user told | copy before migration; no destructive fallback | tables replaced in one transaction; archives of a newer schema are refused |
-| Assets, recordings, stickers | section 12 | section 12 | the feature reports the failure | missing ones are found by the library check | untouched (hashes compared in `UpgradeTest`) | replaced with the archive's files |
+| Assets, recordings, stickers | complete or not there; a recording up to its last frame | same; a recording up to its last second | the feature reports the failure; what was recorded stays | missing ones are found by the library check | untouched (hashes compared in `UpgradeTest`) | replaced with the archive's files |
 | Thumbnails | rebuilt | rebuilt | rebuilt later | rebuilt | rebuilt | cleared and rebuilt |
 | Settings | old or new file | same | write fails, old file stays | defaults | unknown fields ignored, missing ones default | replaced with the archive's settings |
 | Import | section 4 table | same | importer removes its half-made document | unreadable PDF is refused before anything is created | n/a | n/a |
@@ -296,8 +303,9 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   the app data those versions wrote and compares every document, page, element count, text,
   tag, folder, trash entry, tab, recording, search result, setting and file with what the old
   version saw; pages are rendered, written on, saved and read back.
-- **What 1.2 adds on disk:** `.prev`, `.damaged-<time>` and `.tmp-` files next to page files,
-  and `no_backup/db-safety/`. Page files themselves are byte-compatible.
+- **What 1.2 adds on disk:** `.prev`, `.damaged-<time>`, `.tmp-` and `.log` files next to page
+  files, and `no_backup/db-safety/`. Page files themselves are byte-compatible. New recordings are
+  `.aac` files; 1.0 and 1.1 play whatever file the row names.
 - **1.0 or 1.1 on data written by 1.2** (a backup of 1.2 restored into an old version, or an
   old APK installed over kept data): they read 1.2's page files normally and ignore the extra
   files. Verified in their sources: a page file they cannot read (unknown brush, higher format
@@ -306,7 +314,9 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   generation: a page 1.2 would restore from `.prev` is "could not be opened" for them. A page
   on which the user chose to start over in 1.2 is an ordinary empty page for them too. Old
   versions delete only `<page>.bnp` when a page is deleted; the extra files stay until the
-  document is deleted.
+  document is deleted. They ignore page logs: what an ended 1.2 left only in a log is not visible
+  in them, and once they save the page the log no longer names its file, so a later 1.2 sets it
+  aside instead of applying it (section 14).
 - **Backup marker.** Because of the data-safety work **no marker has to be raised**:
   `BackupManager.FORMAT` stays 1 and the database schema stays 1. Raise `BackupManager.FORMAT`
   when another change of a release writes page content that older versions cannot read (a new
@@ -354,6 +364,7 @@ check runs before any screen exists). Every event carries `messageRes`, a ready 
 | `SaveRecovered(docId, pageId)` | that page is on disk now |
 | `StorageLow(freeBytes)` | less than 50 MB free |
 | `DatabaseReplaced` | the database was unreadable; a copy was kept, the library starts empty |
+| `PageChangesKept(docId, pageId)` | a page log held something that is not on the page and could not be put there; it was kept |
 | `LibraryCheck(report)` | the start-up check found damaged pages or missing files |
 
 ## 11. Golden libraries (release gate)
@@ -414,11 +425,7 @@ Plain statements of what is not guaranteed today.
 - **An unreadable database starts the app with an empty library.** The pages are still on disk
   and a copy of the database is kept, but there is no built-in way to rebuild the library from
   them; the user needs a backup.
-- **Image, sticker and recording files are written in place** by their features, without a
-  temporary file and sync. Power loss right after inserting an image can leave an empty image
-  file while the page refers to it. A recording that is running when the process dies may
-  leave an audio file without an entry.
-- **Text in a text box that is being edited** is only as safe as the editor makes it (section 3).
+- **What is not finished is not safe yet:** the lists in section 3 and at the end of section 14.
 - **Automatic emptying of the trash** depends on the device clock (a clock set a month ahead
   makes everything in the trash look expired). It and "delete for ever" go through
   `deleteTrashedDocuments`, which re-checks in one transaction that each document is still in
@@ -504,3 +511,144 @@ the index it found is a set of pure functions (`ServerMerge`).
 *Tests:* `ServerMergeTest` (the rules, and random turns of two devices with wrong clocks),
 `ServerBackupSafetyTest` (each point above against a WebDAV server), `ServerBackupTest` (a sync cut
 short at any request).
+
+## 14. While the user is still writing
+
+A page file is written a moment after the pen rests, text reached the page when its box was left, a
+recording was finished when it was stopped. All of that is a promise about the future, and a tablet
+whose battery is empty does not keep it. So everything the user makes is on the disk while it is
+being made.
+
+*Tests:* `engine/crates/bn-core/src/journal_tests.rs`, `…/core/engine/PageLogTest.kt`,
+`…/feature/editor/canvas/TypedTextSafetyTest.kt`, `…/canvas/ImageSafetyTest.kt`,
+`…/feature/audio/RecordingSafetyTest.kt`, `…/feature/settings/ServerBackupLogTest.kt`.
+
+### The page log (`<page>.bnp.log`)
+
+Every finished stroke, erase, move, colour change, deletion, undo and redo is appended to the log of
+its page as the difference to the state before (`PageStore.markChanged` → `PageLogs` →
+`NativeEngine.pageLog`). When that call returns, it survives the end of the process; with the sync
+that follows, a power cut. The page file is written as before and stays the only thing the app
+needs: a page without a log, or with one that is of no use, opens as it always did.
+
+- **Never in the way of the pen.** The log is written on an I/O thread after the pen is lifted,
+  nothing happens per input event. There is one sync at a time; whatever is finished during it is
+  written at once and shares the next one, so a slow disk gets fewer syncs, not a queue of them.
+- **The log names the page file it continues**, by length and checksum. Before the page file is
+  replaced, a synced record in the log names the new one as well. So the old file, the new file and
+  the previous generation (after damage) all lead to the newest state, and the log is **never applied
+  to any other file**: not to one an older version of the app wrote, not to one from a backup.
+- **A log is deleted only when the page file has everything**, is synced and so is its folder. A log
+  that holds something the page does not have and that cannot be applied is renamed to
+  `<page>.bnp.log.damaged-<time>` and reported (`IntegrityEvent.PageChangesKept`, "Letzte Änderungen
+  aufbewahrt").
+- **Reading believes nothing:** checksums over every record, its number and the salt of its log. The
+  replay ends at the first record that does not verify; before it nothing is affected.
+- **Bounded:** 256 KB, or four times the page file if that is more. Then it is started anew with the
+  state of now (temporary file, sync, rename). It goes with the save that makes it superfluous, in
+  practice after seconds. A kept `.log.damaged-` file stays until its page or document is deleted,
+  like the other set-aside files.
+- **If it cannot be written** (storage full, I/O error) the app behaves as it did without it: the
+  change is in memory, the save is retried and the user is told when that fails.
+
+*Tests:* a simulated disk that knows what was synced: every step of random work (strokes, erasing,
+undo, saves, restarts of the log, drafts, full storage) is a power cut and an end of the process
+once, and everything confirmed must be there
+(`whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_every_step`, 69,378
+crashes, in 56,332 of them the log was needed); a real process that writes and is killed with
+`SIGKILL` 300 times (`a_killed_process_leaves_every_finished_stroke`);
+`a_log_is_never_applied_to_a_page_file_it_does_not_name`,
+`damage_to_a_log_never_harms_the_page_and_never_deletes_anything`,
+`a_damaged_page_file_loses_nothing_while_the_log_is_there`,
+`a_full_disk_never_costs_anything_that_was_safe`, `a_log_stays_small_and_goes_with_the_page`,
+`PageLogTest.theStoreWorksAsBeforeWhenNoLogCanBeWritten`.
+
+**Why a log and not simply more saves.** Measured on the build machine (`what_saving_costs`; a
+tablet's flash is slower, the relations stay). A save writes the page twice, because the file it
+replaces is kept as the previous generation:
+
+| Page | File | Encoding | One save (median / worst) | One stroke in the log |
+| --- | --- | --- | --- | --- |
+| 20 strokes | 10 KB | 0.2 ms | 4.7 / 7.4 ms | 390 to 570 bytes, 0.01 to 0.07 ms, with sync 0.12 to 0.17 ms |
+| 300 strokes | 91 KB | 0.9 ms | 4.0 / 10.1 ms | same |
+| 5,000 strokes | 1.4 MB | 12.4 ms | 11.8 / 13.0 ms | same |
+
+A lesson of some 2,200 strokes on pages of 600 strokes would write about 780 MB if every pen-up
+saved the page, against 36 MB for the saves as they are plus 0.9 MB of log.
+
+**Whoever touches page files** treats the log like this:
+
+| Place | What happens |
+| --- | --- |
+| Opening a page (`storage::open`) | the log is applied, the page is saved right after and the log goes |
+| Start of the app, `flushAll` for the first time in a process (`PageStore.settleLogs`) | every page of the library an ended process left a log for is opened and saved, so the files, thumbnails and the search are complete before anybody copies them |
+| Duplicate, move, trash, export, folder backup, server backup, restore | call `flushAll` first; `hasUnsavedChanges` refuses the copy when a page could not be saved |
+| Archives (`BackupFiles`) | never contain a log, a set-aside log or a temporary file |
+| Moving pages to another notebook, deleting pages or documents | `DocumentFiles.pageFiles` / `deletePageFiles` include the logs, a delayed write cannot bring a deleted page's log back |
+| Restore of a backup | replaces the folders with their logs; a log that turned up beside a restored page would not name it |
+| Library check | a log is no finding; set-aside logs are counted with the damaged files |
+| Start over on a damaged page | its log is kept with its files |
+
+*Tests:* `PageLogTest` (`savingALogNobodyOpenedHappensBeforeAnyoneCopiesPageFiles`,
+`aMovedPageTakesEverythingAlongAndLeavesNoLog`, `aDeletedPageStaysDeletedWhileItsLogIsBeingWritten`,
+`aBackupHasWhatOnlyTheLogHadAndNeverTheLogItself`,
+`theLibraryCheckIsCalmAboutLogsAndCountsThoseThatWereKept`,
+`logsAreLeftAloneWhileTheLibraryIsNotReadyAndWhenNobodyKnowsThePage`),
+`ServerBackupLogTest.theServerGetsWhatOnlyTheLogHadAndNeverTheLog`.
+
+### Text that is being typed
+
+An open text box or page text goes into the log as a *draft* 0.7 seconds after a key at the latest
+(`TextEditor.draftSoon`, `NativeEngine.pageDraft`). A draft changes nothing on the page and is no undo
+step; leaving the box puts the text on the page as before and the draft is gone. If the app ends
+while the box is open, the text is on the page when it is opened again. An empty box nobody typed
+into leaves nothing. *Tests:* `TypedTextSafetyTest`,
+`text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`.
+
+**Lines that move between pages.** Page text flows: typing on page 1 pushes lines to page 2. Two page
+files cannot change at one moment, so a page that gives lines away is written (log and file) as it
+was before until the page that got them has them on the disk (`PageStore.moveContent`,
+`Page::move_begin`). At every moment a line is on one of the two or on both, never on neither; after
+a crash in these milliseconds it may be there twice. A page that text has left is deleted only after
+that. *Tests:* `what_moves_between_pages_is_on_one_of_them_at_every_step`,
+`TypedTextSafetyTest.noWordIsMissingWhileLinesMoveBetweenPages` (the disk after every single write of
+typing, deleting, undo and redo across pages).
+
+### Recordings
+
+- **The file is a recording at every moment.** AAC frames with a header each (ADTS, `.aac`) instead
+  of MPEG-4, which gets its index only when the recorder is stopped and cannot be played without. It
+  is synced every second.
+- **The row is there from the beginning,** without a duration and hidden until the recording is
+  complete. When nobody stopped it, `LeftoverRecordings` counts the frames at the next start of the
+  app and completes the row; a file whose row could not be written gets one.
+- **Sound is never deleted because something else failed.** If the row cannot be written it is tried
+  again for some minutes and at the next start. Only a file without a single byte goes, or what a
+  recorder that failed left if it is smaller than one frame and holds none.
+- Recordings of 1.0 and 1.1 (`.m4a`) stay as they are and play as before. Backups, copies of a
+  notebook and exports take the file as it is; one that was still running then is completed at the
+  next start of the library that has it.
+- *Tests:* `RecordingSafetyTest`, `AudioCoreTest`.
+
+### Images, stickers, scans
+
+`ImageImport` and `UserStickers.save` write to a temporary file (`.part`, never in a backup), sync it
+and rename it (`DurableFiles`), before the page may refer to it. An image the system could not write
+completely is an error the user is told about, not half an image. Images pasted into another notebook
+and PDF files were handled like this already (section 4). *Tests:* `ImageSafetyTest`,
+`DataSafetyTest`.
+
+### What can still be lost
+
+- What section 3 lists: the stroke under the pen, the last fraction of a second of ink before a power
+  cut, up to a second of typing, up to a second of a recording.
+- **Undo and redo across a deleted page.** When undoing a session of page text has to bring back a page
+  that was deleted for it, the lines of that page are in memory only until it exists again, usually
+  some milliseconds.
+- **A backup that runs while a text box is open** has the box as it was when it was opened; the next
+  one has the rest. The box itself is safe in the log all the time.
+- **Storage full:** the log cannot grow, so the older loss window applies until there is space, also
+  for lines of page text that move between pages just then. The user is told as soon as a save fails.
+- **Hardware that says "written" too early.** Everything here trusts `fsync`.
+- Playing and seeking in `.aac` recordings is Android's work (`MediaPlayer`); the length and the
+  frames are tested here, the player itself only on a device.
