@@ -189,6 +189,12 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
 - Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus
   button/eraser end; hold-to-shape; two-finger tap = undo, three-finger tap = redo.
+- **What the pen has written stays**, however its stroke ends (`InterruptedInputE2ETest`). When the
+  system takes the pen away (`ACTION_CANCEL`, `FLAG_CANCELED`), or the canvas goes while it is down,
+  the stroke is finished as if the pen had been lifted, on a page that is still loading as well;
+  only a touch of less than 100 ms and 3 mm is dropped. A finger the system takes back was a gesture
+  or the hand and leaves nothing (`GestureListener.onDrawCancel(written)`). Undo under the pen
+  finishes the stroke and takes back that one step, so redo has it.
 - Audio replay: the chrome forwards `AudioController.state` to `EditorController.setReplay`; the
   canvas dims later ink via `NativeEngine.replaySet` and emits `EditorEvent.ReplaySeek` on taps.
 - `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails and

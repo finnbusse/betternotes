@@ -57,6 +57,8 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         val cl = controller.input.classifier
         val vc = ViewConfiguration.get(context)
         cl.touchSlop = vc.scaledTouchSlop.toFloat()
+        // about 3 mm: the smallest letters are written in more than the time that counts as well
+        cl.writtenPx = 20f * controller.density
         cl.longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
         // contacts wider than ~22 mm are palms
         cl.palmMajorPx = 22f / 25.4f * resources.displayMetrics.xdpi
@@ -210,7 +212,7 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         return repeated
     }
 
-    /** The gesture under way ends without effect (nothing happens when there is none). */
+    /** The gesture under way ends without effect, except for ink the pen has written (nothing happens when there is none). */
     fun cancelGesture(timeMs: Long = SystemClock.uptimeMillis()) {
         if (!pointersDown) return
         controller.input.classifier.cancel(timeMs)

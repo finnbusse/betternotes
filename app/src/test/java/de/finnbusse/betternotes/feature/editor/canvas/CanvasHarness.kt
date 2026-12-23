@@ -137,12 +137,12 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         if (tilt != 0f) setAxisValue(MotionEvent.AXIS_TILT, tilt)
     }
 
-    private fun obtain(downTime: Long, time: Long, action: Int, ids: IntArray, kinds: Array<PointerKind>, xs: FloatArray, ys: FloatArray, p: Float, major: Float, buttons: Int = 0, tilt: Float = 0f): MotionEvent {
+    private fun obtain(downTime: Long, time: Long, action: Int, ids: IntArray, kinds: Array<PointerKind>, xs: FloatArray, ys: FloatArray, p: Float, major: Float, buttons: Int = 0, tilt: Float = 0f, flags: Int = 0): MotionEvent {
         val props = Array(ids.size) { i -> MotionEvent.PointerProperties().apply { id = ids[i]; toolType = toolType(kinds[i]) } }
         val cs = Array(ids.size) { i -> coords(xs[i], ys[i], p, major, tilt) }
         val stylus = kinds.any { it == PointerKind.STYLUS || it == PointerKind.ERASER }
         val source = if (stylus) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
-        return MotionEvent.obtain(downTime, time, action, ids.size, props, cs, 0, buttons, 1f, 1f, 0, 0, source, 0)
+        return MotionEvent.obtain(downTime, time, action, ids.size, props, cs, 0, buttons, 1f, 1f, 0, 0, source, flags)
     }
 
     fun dispatch(e: MotionEvent) {
@@ -201,6 +201,23 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         clock = t + gapMs
         idle()
     }
+
+    /**
+     * One event of a pen at page points, now: [action] happens at the last of [pts], what comes
+     * before it are its historical samples. [flags]: `MotionEvent.FLAG_*`.
+     */
+    fun pen(action: Int, vararg pts: Pt, flags: Int = 0, kind: PointerKind = PointerKind.STYLUS) {
+        val now = SystemClock.uptimeMillis()
+        if (action == MotionEvent.ACTION_DOWN) penDown = now
+        val (ids, kinds) = intArrayOf(0) to arrayOf(kind)
+        val p = pts.first()
+        val e = obtain(penDown, now - pts.size + 1, action, ids, kinds, floatArrayOf(sx(p.x)), floatArrayOf(sy(p.y)), p.pressure, 4f, 0, p.tilt, flags)
+        for (i in 1 until pts.size) e.addBatch(now - pts.size + 1 + i, arrayOf(coords(sx(pts[i].x), sy(pts[i].y), pts[i].pressure, 4f, pts[i].tilt)), 0)
+        dispatch(e)
+        clock = maxOf(clock, now)
+    }
+
+    private var penDown = 0L
 
     /** A short tap of one pointer at page point. */
     fun tap(x: Float, y: Float, kind: PointerKind = PointerKind.FINGER) {
