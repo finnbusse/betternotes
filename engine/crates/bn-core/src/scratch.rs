@@ -4,9 +4,9 @@
 //! A wrong guess takes ink away that nobody asked to remove, a missed scratch costs a trip to
 //! the eraser. In doubt the stroke therefore stays what it is. It has to pass two tests:
 //!
-//! - It has the shape of a scratch ([`analyse`]). That rules out writing, without a look at the
+//! - It has the shape of a scratch (`analyse`). That rules out writing, without a look at the
 //!   page.
-//! - It runs over writing ([`ScratchArea::scratched_out`]). That rules out drawing: hatching
+//! - It runs over writing (`ScratchArea::scratched_out`). That rules out drawing: hatching
 //!   and shading have the very shape of a scratch, so the ink below decides alone. Lines,
 //!   other hatchings and a contour the pen turned at are signs of a drawing.
 //!

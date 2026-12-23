@@ -1,7 +1,7 @@
 //! Printed lines of a page with their words, for highlighters that follow the text
 //! (`NativePdf.textRows`).
 //!
-//! The shown strings of the page are cut into [`words`], which [`lines`] puts side by side.
+//! The shown strings of the page are cut into `words`, which `lines` puts side by side.
 //! Everything happens in display space, so crop box, rotation, form XObjects and scaled text
 //! need no care here. Print that does not run from left to right on the page as shown (margin
 //! notes, watermarks) is left out.

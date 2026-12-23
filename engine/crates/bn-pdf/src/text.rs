@@ -1,8 +1,8 @@
 //! Best-effort plain text extraction for the search index, and the walk over the text of a page
 //! that it shares with [`rows`](crate::rows).
 //!
-//! [`Walker`] follows the content stream (including form XObjects) and hands every shown string
-//! with its font and position to a [`Sink`]. The sink for plain text decodes the strings through
+//! `Walker` follows the content stream (including form XObjects) and hands every shown string
+//! with its font and position to a `Sink`. The sink for plain text decodes the strings through
 //! the fonts' encodings / `ToUnicode` maps and inserts word breaks from the glyph positions, so
 //! words positioned with `Td`/`Tm`/`TJ` offsets are separated even without space characters.
 

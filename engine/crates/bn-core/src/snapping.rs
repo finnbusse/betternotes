@@ -2,7 +2,7 @@
 //! probably wants them.
 //!
 //! At a threshold the noise of a hand would switch a catch on and off. What has caught already
-//! therefore lets go later than it catches ([`Catch`]). The engine remembers nothing between two
+//! therefore lets go later than it catches (`Catch`). The engine remembers nothing between two
 //! calls for that: the caller passes the raw position of the hand together with what it shows,
 //! and what is shown on a target is being held by it.
 
