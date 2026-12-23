@@ -23,7 +23,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
@@ -162,8 +162,8 @@ internal fun NotebookPickerDialog(
     whiteboards: Boolean = false,
 ) {
     val library = LocalAppContainer.current.library
-    val documents by remember(library) { library.observeDocuments() }.collectAsState(initial = null)
-    val folders by remember(library) { library.observeFolders() }.collectAsState(initial = null)
+    val documents by remember(library) { library.observeDocuments() }.collectAsStateWithLifecycle(initialValue = null)
+    val folders by remember(library) { library.observeFolders() }.collectAsStateWithLifecycle(initialValue = null)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         NotebookPicker(count, move, documents, folders.orEmpty(), excludeDocId, onDismiss, onPick, title = title, openTabs = openTabs, whiteboards = whiteboards)
     }

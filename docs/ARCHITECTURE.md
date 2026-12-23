@@ -173,6 +173,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
   while laying out and drawing (the place of the selection bar, the chrome stepping back).
   `ShellCompositionTest` counts it: a stroke composes nothing at all.
+- Behind another app a screen asks for nothing: whatever comes from the database, the settings or
+  the recorder is collected with `collectAsStateWithLifecycle`. Saving does not hang on it:
+  `ON_STOP` writes the open pages at once (`CoveredEditorTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.

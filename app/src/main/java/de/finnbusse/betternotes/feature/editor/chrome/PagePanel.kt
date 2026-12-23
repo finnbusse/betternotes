@@ -22,7 +22,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.db.PageEntity
@@ -124,7 +124,7 @@ internal class PanelPadding(private val base: PaddingValues, private val panel: 
 @Composable
 internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelLayout {
     val needsRoom = remember { mutableStateOf(false) }
-    val settings by LocalAppContainer.current.settings.settings.collectAsState()
+    val settings by LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle()
     val reveal = animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanel")
     val width = animateDpAsState(
         pagePanelWidth(settings.pagePanelExpanded || needsRoom.value, windowWidth),
@@ -156,7 +156,7 @@ internal fun PageOverviewPanel(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    val settings by app.settings.settings.collectAsState()
+    val settings by app.settings.settings.collectAsStateWithLifecycle()
     val drag = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(open) {

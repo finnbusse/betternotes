@@ -42,9 +42,9 @@ internal abstract class SplitViewTestBase {
     protected lateinit var b: DocumentEntity
     protected val switched = mutableListOf<String>()
 
-    protected fun setUp(ink: Boolean = false) {
+    protected fun setUp(ink: Boolean = false, container: AppContainer = testContainer()) {
         warmUpNativeGraphics()
-        app = testContainer()
+        app = container
         resetSettings(app)
         a = notebook("Mechanik", PaperTemplate.RULED)
         b = notebook("Vokabeln", PaperTemplate.GRID)
