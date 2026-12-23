@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.core.engine
 import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -30,6 +31,10 @@ internal class PageLogs(
     /** Pages whose log is being written, with the number of threads that do. */
     private val writing = HashMap<EnginePage, Int>()
 
+    /** Not 0 while content moves between pages: only [inOrder] writes then, the others wait in [late]. */
+    private var moving = 0
+    private val late = LinkedHashSet<EnginePage>()
+
     /** [page] has changed. Cheap; may be called on the main thread. */
     fun request(page: EnginePage) {
         scope.launch(io) {
@@ -40,6 +45,26 @@ internal class PageLogs(
             }
             if (mine) syncWaiting()
         }
+    }
+
+    /** Nothing is written from now on until [inOrder] has done its part. */
+    fun hold() = synchronized(lock) { moving++ }
+
+    /**
+     * Ends [hold]: writes the logs of [pages] one after the other, each of them safe before the
+     * next one is touched, and then those of the pages that changed meanwhile.
+     */
+    fun inOrder(pages: List<EnginePage>) {
+        // Also counts down when the scope is gone and the block never starts.
+        scope.launch(io) { pages.forEach { write(it, sync = true, ordered = true) } }.invokeOnCompletion {
+            val waited = synchronized(lock) { if (--moving > 0) emptyList() else late.toList().also { late.clear() } }
+            waited.forEach(::request)
+        }
+    }
+
+    /** Saving a page waits for this: its file must not lose what is not safe on the next page yet. */
+    suspend fun awaitOrder() {
+        while (synchronized(lock) { moving > 0 }) delay(2)
     }
 
     /** True while the log of a page that was deleted or replaced is still being written. */
@@ -58,8 +83,12 @@ internal class PageLogs(
         }
     }
 
-    private fun write(page: EnginePage, sync: Boolean) {
+    private fun write(page: EnginePage, sync: Boolean, ordered: Boolean = false) {
         synchronized(lock) {
+            if (moving > 0 && !ordered) {
+                late += page
+                return
+            }
             // Whoever deletes the files of a page marks it first and then asks writesDiscarded.
             if (page.discarded) return
             writing.merge(page, 1, Int::plus)

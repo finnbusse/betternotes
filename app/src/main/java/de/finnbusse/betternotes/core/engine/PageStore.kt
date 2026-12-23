@@ -403,10 +403,10 @@ class PageStore(
     }
 
     /**
-     * Call after every mutation of [page]. Puts it into the log of the page and schedules a save [delayMs] after the last call, but
-     * no later than [SAVE_MAX_WAIT_MS] after the first change that is not on disk yet, so writing
-     * without a pause does not put the save off for ever. If the save fails it is repeated with
-     * growing pauses until it succeeds.
+     * Call after every mutation of [page]. Puts it into the log of the page and schedules a save
+     * [delayMs] after the last call, but no later than [SAVE_MAX_WAIT_MS] after the first change
+     * that is not in the page file yet, so writing without a pause does not put the save off for
+     * ever. If the save fails it is repeated with growing pauses until it succeeds.
      */
     fun markChanged(page: EnginePage, delayMs: Long = SAVE_DEBOUNCE_MS) {
         synchronized(lock) {
@@ -429,12 +429,27 @@ class PageStore(
 
     /**
      * Keeps what is being typed into the text element [id] of [page] safe without changing the
-     * page: see `NativeEngine.pageDraft` for [payload] and [height]. With [log] it goes into the
-     * log now, otherwise with the next change.
+     * page: see `NativeEngine.pageDraft` for [payload] and [height].
      */
-    fun draft(page: EnginePage, id: Long, payload: String?, height: Float = 0f, log: Boolean = true) {
+    fun draft(page: EnginePage, id: Long, payload: String?, height: Float = 0f) {
         if (page.discarded || page.readOnly) return
-        if (runCatching { engine.draft(page.handle, id, payload, height) }.isSuccess && log) logs.request(page)
+        if (runCatching { engine.draft(page.handle, id, payload, height) }.isSuccess) logs.request(page)
+    }
+
+    /**
+     * Runs [change], which moves content from page to page (the lines of page text). Every page has
+     * a log of its own, so they cannot change as one: they are written in the order [change]
+     * returns, each safe before the next. With the page that receives something in front of the one
+     * that gives it, what moves is on one of them or on both whenever the app ends, never on none.
+     */
+    fun moveContent(change: () -> List<EnginePage>) {
+        logs.hold()
+        var pages = emptyList<EnginePage>()
+        try {
+            pages = change()
+        } finally {
+            logs.inOrder(pages)
+        }
     }
 
     private fun retryDelay(attempt: Int): Long = retryDelaysMs.getOrElse(attempt) { retryDelaysMs.lastOrNull() ?: 60_000 }
@@ -618,6 +633,7 @@ class PageStore(
      */
     private suspend fun saveNow(page: EnginePage): Boolean {
         if (page.discarded) return true
+        logs.awaitOrder()
         val written = try {
             engine.save(page.handle)
         } catch (e: CancellationException) {

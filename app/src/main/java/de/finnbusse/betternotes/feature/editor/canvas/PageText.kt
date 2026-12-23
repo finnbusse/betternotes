@@ -439,25 +439,31 @@ internal class PageText(private val c: CanvasEditorController) {
             }
         }
         val caretStory = caret ?: if (editing) ed.caret() else -1
-        // other pages: the new slices, then the pages whose text moved up entirely
-        val written = if (unchangedFrom >= 0) unchangedFrom else consumed
-        for (k in 1 until written) {
-            val (ps, item) = links[k]
-            val old = item.text ?: continue
-            val slice = slices.getOrNull(k) ?: vacant(base)
-            write(ps, item, slice.copy(flow = slice.flow?.copy(ownsPage = old.flow?.ownsPage == true), padding = old.padding))
-        }
         val first = slices[0]
         val target = if (caretStory >= 0) Pagination.locate(caretStory, cuts, prefer) else null
-        if (editing) {
-            internal = true
-            try {
-                ed.replaceContent(first, if (target != null && target.first == 0) target.second else null)
-            } finally {
-                internal = false
+        c.app.pageStore.moveContent {
+            // other pages: the new slices, then the pages whose text moved up entirely
+            val written = if (unchangedFrom >= 0) unchangedFrom else consumed
+            for (k in 1 until written) {
+                val (ps, item) = links[k]
+                val old = item.text ?: continue
+                val slice = slices.getOrNull(k) ?: vacant(base)
+                write(ps, item, slice.copy(flow = slice.flow?.copy(ownsPage = old.flow?.ownsPage == true), padding = old.padding))
             }
-        } else {
-            write(start, startItem, first.copy(flow = first.flow?.copy(ownsPage = startItem.text?.flow?.ownsPage == true)))
+            if (editing) {
+                internal = true
+                try {
+                    ed.replaceContent(first, if (target != null && target.first == 0) target.second else null)
+                } finally {
+                    internal = false
+                }
+                if (written > 1) ed.keepDraft()
+            } else {
+                write(start, startItem, first.copy(flow = first.flow?.copy(ownsPage = startItem.text?.flow?.ownsPage == true)))
+            }
+            // whoever got text is safe before whoever gave it: lines pulled up go to the front, lines pushed on to the back
+            val pages = links.take(written).mapNotNull { it.first.engine }
+            if (first.text.length >= base.text.length) pages else pages.asReversed()
         }
         if (target != null && (target.first != 0 || !editing)) {
             val (ps, _) = links.getOrNull(target.first) ?: return true
@@ -693,22 +699,24 @@ internal class PageText(private val c: CanvasEditorController) {
         }
         var editSlot: PageSlot? = null
         var editId = 0L
-        for (ps in c.slots) {
-            if (ps.engine == null) continue
-            val item = frameOn(ps, s.story) ?: continue
-            val json = target.frames[ps.id]
-            val payload = when {
-                json != null -> decode(json)
-                // not open when the snapshot was taken: as before the session's first change (a
-                // page the flow inserted had no frame then); pages the session never changed stay
-                ps.id in s.before -> s.before[ps.id]?.let { decode(it.json) } ?: item.text?.let { vacant(it) }
-                else -> null
+        c.app.pageStore.moveContent {
+            val frames = c.slots.filter { it.engine != null }.mapNotNull { ps -> frameOn(ps, s.story)?.let { ps to it } }
+            for ((ps, item) in frames) {
+                val json = target.frames[ps.id]
+                val payload = when {
+                    json != null -> decode(json)
+                    // not open when the snapshot was taken: as before the session's first change (a
+                    // page the flow inserted had no frame then); pages the session never changed stay
+                    ps.id in s.before -> s.before[ps.id]?.let { decode(it.json) } ?: item.text?.let { vacant(it) }
+                    else -> null
+                }
+                if (payload != null) write(ps, item, payload)
+                if (ps.id == target.pageId) {
+                    editSlot = ps
+                    editId = item.id
+                }
             }
-            if (payload != null) write(ps, item, payload)
-            if (ps.id == target.pageId) {
-                editSlot = ps
-                editId = item.id
-            }
+            frames.mapNotNull { it.first.engine }
         }
         val ps = editSlot
         if (ps != null) {
