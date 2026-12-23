@@ -479,11 +479,14 @@ class PageStore(
      * for a page that cannot be read unless [allowReadOnly] is set (see [acquire]).
      */
     suspend fun <T> withPage(docId: String, pageId: String, allowReadOnly: Boolean = false, block: suspend (EnginePage) -> T): T {
-        val page = withContext(io) { acquire(docId, pageId, allowReadOnly) }
+        // Kept outside of withContext, which drops its result when the caller was cancelled while
+        // the file was read; the page would stay open for ever.
+        var page: EnginePage? = null
         try {
-            return block(page)
+            withContext(io) { page = acquire(docId, pageId, allowReadOnly) }
+            return block(checkNotNull(page))
         } finally {
-            release(page)
+            page?.let(::release)
         }
     }
 

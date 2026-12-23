@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -177,6 +178,20 @@ class PageStoreTest {
         waiter.join(5_000)
         assertTrue(first === second)
         assertEquals(1, engine.opened.size)
+    }
+
+    @Test
+    fun aPageOpenedForWorkThatWasCancelledMeanwhileIsClosedAgain() = runBlocking {
+        engine.blockOpen = CountDownLatch(1)
+        engine.blockPathContaining = "p1"
+        // A thumbnail that is out of date before its page was read, for example.
+        val work = scope.launch { store.withPage("d1", "p1") { error("cancelled work must not run") } }
+        eventually("being opened") { store.isOpen("p1") }
+        work.cancel()
+        engine.blockOpen!!.countDown()
+        work.join()
+        eventually("closed") { !store.isOpen("p1") && engine.closed == engine.opened.keys }
+        assertFalse(store.isDocumentOpen("d1"))
     }
 
     @Test
