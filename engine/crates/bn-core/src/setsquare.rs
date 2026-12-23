@@ -937,6 +937,7 @@ mod tests {
         assert_eq!(after(32.0, 32.4), 32.0, "too far to catch");
         assert_eq!(after(32.0, 30.0), 30.0, "but it still holds");
         assert_eq!(after(32.3, 30.0), 32.3);
+        assert_eq!(after(32.0, 45.0), 32.0, "another angle does not hold here");
         assert_eq!(after(32.0, f32::NAN), 32.0, "nothing was shown");
         // Between two targets close to each other the nearer one wins in the end.
         let (a, b) = ray(30.6, 150.0);
