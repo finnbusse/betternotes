@@ -46,7 +46,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -169,7 +169,7 @@ class Haptics internal constructor(private val perform: (HapticFeedbackType) -> 
 @Composable
 fun rememberHaptics(): Haptics {
     val feedback = LocalHapticFeedback.current
-    val settings by LocalAppContainer.current.settings.settings.collectAsState()
+    val settings by LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle()
     val enabled = settings.hapticFeedback
     return remember(feedback, enabled) { Haptics { if (enabled) feedback.performHapticFeedback(it) } }
 }

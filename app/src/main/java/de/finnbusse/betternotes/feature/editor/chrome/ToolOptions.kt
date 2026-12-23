@@ -25,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.EraserMode
@@ -221,7 +221,7 @@ internal fun AdaptRow(neutral: Boolean, adapts: Boolean, onChange: (Boolean) -> 
 
 /** The switch for everything (`AppSettings.adaptInk`): without it the ones for pens and selections have no effect. */
 @Composable
-internal fun inkAdaptsAtAll(): Boolean = LocalAppContainer.current.settings.settings.collectAsState().value.adaptInk
+internal fun inkAdaptsAtAll(): Boolean = LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle().value.adaptInk
 
 /** Colour picker page for one palette entry of the pen or the highlighter. */
 @Composable

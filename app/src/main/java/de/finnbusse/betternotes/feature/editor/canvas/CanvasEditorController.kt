@@ -381,6 +381,13 @@ class CanvasEditorController internal constructor(
 
     private fun onPagesChanged(list: List<PageEntity>) {
         mutablePages.value = list
+        // A save changes only the version of a page: the same pages lie at the same places.
+        if (slots.isNotEmpty() && slots.size == list.size && list.indices.all { slots[it].id == list[it].id && slots[it].entity.looksLike(list[it]) }) {
+            list.forEachIndexed { i, entity -> slots[i].entity = entity }
+            // a page that was still opening when the view had already moved on goes now
+            if (viewport.hasSize) ensurePages()
+            return
+        }
         val keep = HashSet<String>()
         for (entity in list) {
             keep += entity.id
@@ -395,9 +402,7 @@ class CanvasEditorController internal constructor(
                 existing.entity = entity
                 // before the tiles are invalidated: their re-render reads the new paper
                 grounds.update(existing)
-                if (old.template != entity.template || old.paperColor != entity.paperColor || old.spacing != entity.spacing ||
-                    old.width != entity.width || old.height != entity.height || old.pdfAsset != entity.pdfAsset || old.pdfPageIndex != entity.pdfPageIndex
-                ) {
+                if (!old.looksLike(entity)) {
                     tiles.invalidate(existing.slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, includePdf = true)
                     existing.pdfPreview = null
                     existing.links = null
@@ -426,6 +431,11 @@ class CanvasEditorController internal constructor(
         relayout(keepAnchor = true)
         tryRestore()
     }
+
+    /** Same size, same paper: neither the layout nor anything drawn under the ink can tell the two apart. */
+    private fun PageEntity.looksLike(other: PageEntity): Boolean =
+        template == other.template && paperColor == other.paperColor && spacing == other.spacing && width == other.width &&
+            height == other.height && pdfAsset == other.pdfAsset && pdfPageIndex == other.pdfPageIndex
 
     private var anchorPageId: String? = null
     private var anchorX = 0f
@@ -835,9 +845,15 @@ class CanvasEditorController internal constructor(
         return i to json
     }
 
+    /** The place this controller wrote last. */
+    private var persisted: Pair<Int, String>? = null
+
     private suspend fun persistNow() {
-        val (i, json) = currentViewState() ?: return
-        app.library.setViewState(docId, i, json)
+        val state = currentViewState() ?: return
+        // Not written again where it is already; another window may have left its own place meanwhile.
+        if (state == persisted && mutableDocument.value?.let { it.lastPageIndex to it.viewState } == state) return
+        app.library.setViewState(docId, state.first, state.second)
+        persisted = state
     }
 
     // ------------------------------------------------------------------ navigation API
@@ -1449,6 +1465,7 @@ class CanvasEditorController internal constructor(
     override fun setReplay(range: ReplayRange?) {
         if (range == replay) return
         replay = range
+        var seen = false
         for (ps in slots) {
             val ep = ps.engine ?: continue
             val changed = engineCall {
@@ -1458,9 +1475,11 @@ class CanvasEditorController internal constructor(
             if (changed) {
                 if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0] - 1f, dirty[1] - 1f, dirty[2] + 1f, dirty[3] + 1f)
                 refreshBoxes(ps, force = true)
+                seen = seen || isPageVisible(ps)
             }
         }
-        invalidate()
+        // Many ticks a second, and most of them change no ink.
+        if (seen) invalidate()
     }
 
     // ------------------------------------------------------------------ lifecycle

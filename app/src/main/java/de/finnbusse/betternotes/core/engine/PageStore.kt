@@ -565,8 +565,7 @@ class PageStore(
         if (written) {
             val now = System.currentTimeMillis()
             try {
-                pageDao.touch(page.pageId, now)
-                documentDao.touch(page.docId, now)
+                documentDao.touchWithPage(page.docId, page.pageId, pageDao, now)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Exception) {

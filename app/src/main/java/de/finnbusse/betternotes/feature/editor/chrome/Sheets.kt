@@ -35,7 +35,6 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
@@ -128,8 +128,8 @@ internal fun ConfirmDialog(
 @Composable
 internal fun DocumentPickerSheet(openDocIds: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val library = LocalAppContainer.current.library
-    val recents by remember(library) { library.observeRecents(40) }.collectAsState(initial = null)
-    val all by remember(library) { library.observeDocuments() }.collectAsState(initial = null)
+    val recents by remember(library) { library.observeRecents(40) }.collectAsStateWithLifecycle(initialValue = null)
+    val all by remember(library) { library.observeDocuments() }.collectAsStateWithLifecycle(initialValue = null)
     EditorSheet(onDismiss) {
         val documents = remember(recents, all) {
             val recentList = recents ?: return@remember null

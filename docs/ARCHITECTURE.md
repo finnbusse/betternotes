@@ -85,6 +85,8 @@ feature-specific persistence (recordings) uses its DAO directly.
   Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
+  The small pictures of the library all take their page from `AppContainer.firstPages`: one query
+  for every notebook, and a notebook seen before has its picture in the first frame.
 - Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
   generation (`.prev`) and damaged files it set aside (`.damaged-<time>`); what is guaranteed
   about all of this is written down in `docs/DATA-SAFETY.md`.
@@ -179,6 +181,23 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   is open, once and at its place, and not at all when it is out of view by then. Pictures picked
   outside the app and page text open their page at once (`loadNow`); ink waits in `CanvasInput`.
   A jump (`scrollToPage`) before the notebook is laid out goes before the stored place.
+- A save costs one page file and one commit: `DocumentDao.touchWithPage` changes the page row and
+  the document row together. The open editor hears about it as new `modifiedAt`/`thumbVersion`
+  values and does nothing with them: pages are laid out and drawn again only when their list, size
+  or paper changed, and the place in the notebook is written only when it is another one
+  (`SaveCostTest`).
+- `EditorScaffold` only declares the state of controller and database; it is about a thousand lines
+  and must not run while somebody writes. What changes with the pen, a selection or a save is read
+  by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
+  while laying out and drawing (the place of the selection bar, the chrome stepping back).
+  `ShellCompositionTest` counts it: a stroke composes nothing at all.
+- The page panel shows what a save changed once the pen has rested for two seconds, one picture
+  for all the saves until then (`pagesOnceThePenRests`); a new page or another paper at once.
+- Behind another app a screen asks for nothing: whatever comes from the database, the settings or
+  the recorder is collected with `collectAsStateWithLifecycle`. Saving does not hang on it:
+  `ON_STOP` writes the open pages at once (`CoveredEditorTest`).
+  The library looks at the clock when the next label changes (`LibraryLogic.nextTimeLabel`), not
+  in an interval, and only while it is seen (`LibraryClockTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
