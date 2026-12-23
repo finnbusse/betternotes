@@ -231,6 +231,10 @@ object NativeEngine {
     /** The term is nested too deeply, or longer than any term anybody would type. */
     const val PLOT_TOO_DEEP = 7
 
+    // Making room (spreadPlan)
+    /** Number of values before the ends of the lines in the result of [spreadPlan]. */
+    const val SPREAD_HEADER = 6
+
     init {
         // Unit tests on the build host load the host build of the engine by absolute path.
         val hostLib = System.getProperty("bn.engine.lib")
@@ -724,25 +728,49 @@ object NativeEngine {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Finds the gap between two lines next to the height [y] and what lies below it: lines of
-     * handwriting by their centre, highlighter strokes with the line they mark, everything else
-     * when it starts below the gap. Changes nothing.
+     * Finds the gap between two lines next to the point ([x], [y]) and what lies below it.
+     * Changes nothing. Ask once when the gesture begins; the answer holds until the page changes.
      *
-     * @param out receives `[split, aboveBottom, belowTop, lineCount]`: the height of the gap, the
-     *   lower end of the content above it, the upper end of the content below it (NaN where
-     *   there is none) and the number of lines of handwriting below. If the array is longer,
-     *   `out[4 + i]` is the lower end of the line or object the i-th returned id belongs to, as
-     *   far as there is room; elements that belong together have the same value.
-     *   `4 + pageElementCount(page, KIND_ALL)` is always enough.
+     * The gap never goes through something that belongs together: a line with its dots, accents,
+     * exponents and highlighter, a formula with its fraction bars, a table, a drawing with its
+     * labels, a frame with the text in it. A point inside one of them gets the closest gap above
+     * or below it. Images and text boxes go with where most of them lies, with everything that is
+     * written on them. Lines down the page, frames around the whole page and scans of a page stay
+     * unless they begin below the gap.
+     *
+     * When something stands beside the point in a column of its own, only the pressed column is
+     * pulled apart; what follows below both columns always moves.
+     *
+     * @param x where the page is pressed; NaN pulls the page apart over its whole width even when
+     *   it has columns
+     * @param y infinite values stand for the ends of the page; NaN finds nothing
+     * @param out receives [SPREAD_HEADER] values, `[split, aboveBottom, belowTop, lineCount, left,
+     *   right]`:
+     *   - `split`: the height of the gap, where a mark can be drawn; NaN on an empty page
+     *   - `aboveBottom`, `belowTop`: the content below can move up by `belowTop - aboveBottom`
+     *     until it touches what stays (zero or less when it touches already). `belowTop` is its
+     *     upper end, NaN when nothing lies below; `aboveBottom` is NaN when nothing is in its way
+     *   - `lineCount`: the number of lines of handwriting below; a formula counts as one
+     *   - `left`, `right`: the edges of the pressed column, NaN where nothing stands beside it
+     *
+     *   If the array is longer, `out[SPREAD_HEADER + i]` is the lower end of the line or object
+     *   the i-th returned id belongs to, as far as there is room; elements that belong together
+     *   have the same value. `SPREAD_HEADER + pageElementCount(page, KIND_ALL)` is always enough.
      * @return the ids below the gap in z-order; empty when nothing lies there
      */
-    @JvmStatic external fun spreadPlan(page: Long, y: Float, out: FloatArray): LongArray
+    @JvmStatic external fun spreadPlan(page: Long, x: Float, y: Float, out: FloatArray): LongArray
 
     /**
      * Moves the elements [moveIds] by [dy] pt (negative = up) and removes the elements
      * [removeIds], which were copied to another page before ([pageCopyElements]), in one undo
-     * step. Ids, z-order and creation times stay. Unknown ids are skipped; an id in both lists
-     * is removed. Returns true when something changed. Throws when [dy] is not finite.
+     * step. Ids, z-order, creation times and the selection stay. Unknown ids are skipped; an id
+     * in both lists is removed.
+     *
+     * [dy] is rounded to 1/256 pt, the grid of stored ink, so moving back by the same distance
+     * restores every stroke exactly. Throws, changing nothing, when [dy] is not finite or so
+     * large that a stroke could no longer be stored.
+     *
+     * @return true when something changed; otherwise there is no undo step
      */
     @JvmStatic external fun spreadApply(page: Long, moveIds: LongArray, dy: Float, removeIds: LongArray, outDirty: FloatArray): Boolean
 
