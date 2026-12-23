@@ -39,6 +39,32 @@ class LineMemoryTest {
     }
 
     @Test
+    fun aStrokeThatMovesWithinItsLineIsNoticedAlsoWithAKeyFromTheFile() {
+        // A small mark in a line of thousands of points, as in 1,25: the size of the line stays the same.
+        fun line(mark: Float, dx: Float = 0f) = InkLine(
+            InkBounds(dx, 0f, dx + 400f, 30f),
+            List(50) { s -> InkStroke(s.toLong(), List(60) { InkPoint(dx + s * 8f + it * 0.1f, it * 0.5f, s * 1_000L + it * 8) }) } +
+                InkStroke(50, List(10) { InkPoint(dx + mark, 26f + it * 0.3f, 60_000L + it * 8) }),
+        )
+        LineMemory(folder.root).save("p", memoryOf(line(200f)))
+        val read = LineMemory(folder.root).load("p")!!
+        assertEquals("text 0", read.textOf(LineKey.of(line(200f))))
+        assertEquals("text 0", read.textOf(LineKey.of(line(200f, dx = 611.37f))))
+        for (by in listOf(-30f, -3f, -0.5f, 0.5f, 3f, 30f)) assertNull("moved by $by", read.textOf(LineKey.of(line(200f + by))))
+    }
+
+    @Test
+    fun remembersHowOftenALineWasRefusedOnThePageAsItIs() {
+        val state = PageIndexStateEntity("p", "d", 7, PageIndexStateEntity.TEXT_ONLY)
+        LineMemory(folder.root).save("p", memoryOf(IndexerRig.line(1)).indexed(null, state, "", IndexedInk("eins", null), refusals = 2))
+        val read = LineMemory(folder.root).load("p")!!
+        assertEquals(2, read.refusalsAt(7))
+        assertEquals(2, read.withLines("de-DE", emptyList()).withoutText().refusalsAt(7))
+        assertEquals("a page that changed gets another chance", 0, read.refusalsAt(8))
+        assertEquals(0, read.indexed(state, state.copy(indexedModifiedAt = 8), "", null).refusalsAt(8))
+    }
+
+    @Test
     fun survivesTheFile() {
         val memory = LineMemory(folder.root)
         val state = PageIndexStateEntity("p", "d", 7, "de-DE")

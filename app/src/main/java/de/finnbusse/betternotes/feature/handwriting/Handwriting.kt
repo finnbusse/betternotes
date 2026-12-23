@@ -31,9 +31,11 @@ internal class LineTexts(
     val texts: List<String?>,
     /** False when it was asked to stop before the last line. */
     val finished: Boolean,
+    /** False when nothing at all can be recognised now: then lines without a text are not to blame. */
+    val works: Boolean,
 )
 
-/** Thrown internally when every line of a request failed to recognise (as opposed to "no text"). */
+/** Thrown internally when nothing can be recognised now and nothing was known (as opposed to "no text"). */
 internal class RecognitionFailedException(cause: Throwable?) : Exception("handwriting recognition failed", cause)
 
 /**
@@ -220,7 +222,8 @@ class HandwritingRecognizer internal constructor(
     /**
      * The text of each of [lines] in the language [tag]; null when its model is not ready. Lines
      * whose text is [known] are not recognised again. [keepGoing] is asked before every line that
-     * needs work, [onText] hears of every line that was recognised. Throws when all of them failed.
+     * needs work, [onText] hears of every line that was recognised. Throws when nothing can be
+     * recognised at all and there is no text to return either.
      */
     internal suspend fun texts(
         lines: List<InkLine>,
@@ -235,6 +238,7 @@ class HandwritingRecognizer internal constructor(
         var successes = 0
         var preContext = ""
         var finished = true
+        var works = true
         beginUse()
         try {
             for ((index, line) in lines.withIndex()) {
@@ -260,20 +264,32 @@ class HandwritingRecognizer internal constructor(
                 texts += text
                 if (!text.isNullOrEmpty()) preContext = text
             }
+            // Lines may be refused; when none was read, the recogniser itself may be the reason.
+            if (successes == 0 && failure != null && finished) works = canRead(tag)
         } finally {
             endUse()
         }
-        if (successes == 0 && failure != null) {
-            Log.w(LOG_TAG, "recognition failed: ${failure.javaClass.simpleName}")
+        if (!works) {
+            Log.w(LOG_TAG, "recognition failed: ${failure?.javaClass?.simpleName}")
             // The model may be gone although it was noted as ready.
             if (notes != null) {
                 notes.note(tag, null)
                 refreshFor(tag)
             }
-            throw RecognitionFailedException(failure)
+            if (texts.all { it == null }) throw RecognitionFailedException(failure)
         }
         while (texts.size < lines.size) texts += null
-        return LineTexts(texts, finished)
+        return LineTexts(texts, finished, works)
+    }
+
+    /** Whether the recogniser reads anything now, asked with a plain stroke like an "l". */
+    private suspend fun canRead(tag: String): Boolean = try {
+        backend.recognize(tag, PLAIN_STROKE, "")
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        false
     }
 
     /** The recognised lines for [texts] (see [LineTexts.texts]) with the boxes of their words; lines without words are left out. */
@@ -342,6 +358,11 @@ class HandwritingRecognizer internal constructor(
 
     companion object {
         private val WHITESPACE = Regex("\\s+")
+
+        private val PLAIN_STROKE = InkLine(
+            InkBounds(0f, 0f, 1f, 20f),
+            listOf(InkStroke(-1, List(21) { InkPoint(it / 20f, it.toFloat(), it * 8L) })),
+        )
 
         /** Tags ML Kit has models for, with native names; filtered by [languages] at runtime. */
         internal val CURATED_LANGUAGES: List<HwrLanguage> = listOf(

@@ -369,8 +369,17 @@ Other additions in 1.2 (all additive, with defaults):
     leaves the screen with a backlog. Typed text of those pages is indexed right away.
   - *Only what changed.* `LineMemory` keeps the recognised text of every line of a page in a small
     file in `cacheDir/handwriting`, found again by a key from the ink itself that survives moving
-    the line. One more line costs one line. A missing or damaged file means recognising again; the
-    folder is held to 8 MB. Text that is already in the index is not written again.
+    the line, but not moving a stroke within it. One more line costs one line. A missing or damaged
+    file means recognising again; the folder is held to 8 MB. Text that is already in the index is
+    not written again. A page counts as changed when its `modifiedAt` is another one than that in
+    `page_index_state`, not only a later one: clocks are set back. Copied pages are due exactly
+    when the original is.
+  - *Lines that cannot be read* do not hold up the others. What is known is stored, the page keeps
+    the state `TEXT_ONLY`, and the next search or the next time the app leaves the screen asks for
+    the missing line alone. After three refusals the page counts as done until it changes. When no
+    line at all was read, the recogniser is asked for a plain stroke: if it cannot read that
+    either, the line is not to blame, nothing is counted, and ML Kit is asked whether the model is
+    still there.
   - *Search.* `ContentIndexer.catchUp` runs while the search or the find panel is open and indexes
     whatever is missing at once, typed text first, then handwriting, latest change first.
     `ContentIndexer.revision` grows with every page; the result lists look again then.
@@ -388,7 +397,9 @@ Other additions in 1.2 (all additive, with defaults):
   `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
   `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read.
-  `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups.
+  `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups. What the indexer
+  makes from the pages does not make a notebook a changed one; the text of a PDF does, because only
+  the import reads it.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only

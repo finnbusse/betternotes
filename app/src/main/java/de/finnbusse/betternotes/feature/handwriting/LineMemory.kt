@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.util.zip.CRC32
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -17,17 +18,35 @@ import kotlin.math.sqrt
  * of every stroke and the moment each point was written: whole numbers that survive moving the
  * line exactly. [form] (size, centre of gravity and spread of the points, first and last height,
  * all relative to the corner of the line) notices what timing cannot: ink that was scaled, turned
- * or stretched. Moving changes those numbers only by rounding.
+ * or stretched. [starts] says where in the line every stroke begins, because a comma that went to
+ * another place is lost among the thousands of points [form] speaks for. Moving the whole line
+ * changes those numbers only by rounding.
  */
-internal class LineKey(val timing: Long, val form: FloatArray) {
+internal class LineKey(
+    val timing: Long,
+    val form: FloatArray,
+    /** Two numbers per stroke, from the corner of the line, in steps of 1/[STEPS] pt. */
+    val starts: ShortArray = ShortArray(0),
+) {
     fun matches(other: LineKey): Boolean =
-        timing == other.timing && form.size == other.form.size && form.indices.all { abs(form[it] - other.form[it]) <= FORM_TOLERANCE }
+        timing == other.timing &&
+            form.size == other.form.size && form.indices.all { abs(form[it] - other.form[it]) <= FORM_TOLERANCE } &&
+            starts.size == other.starts.size && starts.indices.all { abs(starts[it] - other.starts[it]) <= START_TOLERANCE }
 
     companion object {
         const val FORM_SIZE = 9
 
         /** In points of the page. */
         private const val FORM_TOLERANCE = 0.1f
+
+        /** Two bytes hold lines of up to 2000 pt this way. */
+        private const val STEPS = 16
+
+        /** A quarter of a point: less than the pen is wide. */
+        private const val START_TOLERANCE = STEPS / 4
+
+        private fun steps(value: Double): Short =
+            (value * STEPS).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
 
         fun of(line: InkLine): LineKey {
             var hash = -0x340d631b7bdddcdbL
@@ -43,9 +62,14 @@ internal class LineKey(val timing: Long, val form: FloatArray) {
             var sxy = 0.0
             var first = 0f
             var last = 0f
+            val starts = ShortArray(line.strokes.size * 2)
             mix(line.strokes.size.toLong())
-            for (stroke in line.strokes) {
+            for ((index, stroke) in line.strokes.withIndex()) {
                 mix(stroke.points.size.toLong())
+                stroke.points.firstOrNull()?.let {
+                    starts[index * 2] = steps((it.x - line.bounds.left).toDouble())
+                    starts[index * 2 + 1] = steps((it.y - line.bounds.top).toDouble())
+                }
                 for (p in stroke.points) {
                     mix(p.t)
                     val x = (p.x - line.bounds.left).toDouble()
@@ -71,6 +95,7 @@ internal class LineKey(val timing: Long, val form: FloatArray) {
                 floatArrayOf(
                     line.bounds.width, line.bounds.height, mx.toFloat(), my.toFloat(), dx.toFloat(), dy.toFloat(), lean.toFloat(), first, last,
                 ),
+                starts,
             )
         }
     }
@@ -88,9 +113,13 @@ internal class PageMemory(
     private val indexedLanguage: String = "",
     private val textHash: Long = UNKNOWN,
     private val inkHash: Long = UNKNOWN,
+    private val refusals: Int = 0,
 ) {
     /** The recognised text of the line with [key] ("" = no words in it); null when it was not recognised yet. */
     fun textOf(key: LineKey): String? = lines[key.timing]?.firstOrNull { it.first.matches(key) }?.second
+
+    /** How often a line of the page as it was saved at [modifiedAt] could not be read, see [indexed]. */
+    fun refusalsAt(modifiedAt: Long): Int = if (indexedAt == modifiedAt) refusals else 0
 
     private fun describes(state: PageIndexStateEntity?): Boolean =
         state != null && state.indexedModifiedAt == indexedAt && state.language == indexedLanguage
@@ -103,22 +132,24 @@ internal class PageMemory(
 
     /** With these lines instead of the ones before; a page keeps at most [MAX_LINES]. */
     fun withLines(language: String, known: List<Pair<LineKey, String>>) =
-        PageMemory(language, known.take(MAX_LINES).groupBy { it.first.timing }, indexedAt, indexedLanguage, textHash, inkHash)
+        PageMemory(language, known.take(MAX_LINES).groupBy { it.first.timing }, indexedAt, indexedLanguage, textHash, inkHash, refusals)
 
     /** No longer claims to know the typed text in the index, which is about to be written. */
-    fun withoutText() = PageMemory(language, lines, indexedAt, indexedLanguage, UNKNOWN, inkHash)
+    fun withoutText() = PageMemory(language, lines, indexedAt, indexedLanguage, UNKNOWN, inkHash, refusals)
 
     /**
      * After the index was written: it was described by [before] and now is by [now]. [ink] is null
-     * when the handwriting in the index was left as it is.
+     * when the handwriting in the index was left as it is. [refusals]: how often some line of the
+     * page as it is now could not be read.
      */
-    fun indexed(before: PageIndexStateEntity?, now: PageIndexStateEntity, text: String, ink: IndexedInk?) = PageMemory(
+    fun indexed(before: PageIndexStateEntity?, now: PageIndexStateEntity, text: String, ink: IndexedInk?, refusals: Int = 0) = PageMemory(
         language, lines, now.indexedModifiedAt, now.language, hash(text),
         when {
             ink != null -> hash(ink)
             describes(before) -> inkHash
             else -> UNKNOWN
         },
+        refusals,
     )
 
     fun encode(): ByteArray {
@@ -130,11 +161,14 @@ internal class PageMemory(
             out.writeUTF(indexedLanguage)
             out.writeLong(textHash)
             out.writeLong(inkHash)
+            out.writeInt(refusals)
             val all = lines.values.flatten().filter { it.second.length <= MAX_TEXT }
             out.writeInt(all.size)
             for ((key, text) in all) {
                 out.writeLong(key.timing)
                 key.form.forEach(out::writeFloat)
+                out.writeInt(key.starts.size)
+                key.starts.forEach { out.writeShort(it.toInt()) }
                 out.writeUTF(text)
             }
             out.flush()
@@ -144,7 +178,8 @@ internal class PageMemory(
     }
 
     companion object {
-        private const val MAGIC = 0x424E4C31
+        /** Another one for every change of the format: older files are not read. */
+        private const val MAGIC = 0x424E4C32
         private const val NEVER = Long.MIN_VALUE
         private const val UNKNOWN = 0L
         const val MAX_LINES = 2_000
@@ -166,10 +201,13 @@ internal class PageMemory(
                     val indexedLanguage = input.readUTF()
                     val textHash = input.readLong()
                     val inkHash = input.readLong()
+                    val refusals = input.readInt()
                     val lines = List(input.readInt().coerceIn(0, MAX_LINES)) {
-                        LineKey(input.readLong(), FloatArray(LineKey.FORM_SIZE) { input.readFloat() }) to input.readUTF()
+                        val timing = input.readLong()
+                        val form = FloatArray(LineKey.FORM_SIZE) { input.readFloat() }
+                        LineKey(timing, form, ShortArray(input.readInt().coerceIn(0, body)) { input.readShort() }) to input.readUTF()
                     }
-                    PageMemory(language, lines.groupBy { it.first.timing }, indexedAt, indexedLanguage, textHash, inkHash)
+                    PageMemory(language, lines.groupBy { it.first.timing }, indexedAt, indexedLanguage, textHash, inkHash, refusals)
                 }
             }
         } catch (_: IOException) {

@@ -490,7 +490,144 @@ class IndexerMomentsTest {
         }
     }
 
+    // ------------------------------------------------------------ lines that cannot be read
+
+    /** The user goes on, the app is left and opened again, somebody searches. */
+    private suspend fun IndexerRig.aDayGoesBy() = repeat(3) {
+        indexer.catchUp()
+        presence.hidden()
+        delay(minute)
+        presence.shown()
+        delay(5 * minute)
+    }
+
+    @Test
+    fun aLineThatIsRefusedDoesNotHoldUpTheRestOfThePage() = rigTest(notes = ForgetfulNotes()) { rig ->
+        rig.notebook("d", "p0")
+        rig.settled()
+        rig.backend.refuses = { it == 2L }
+        for (n in 1..3) rig.write("d", "p0", n)
+        delay(minute)
+        assertEquals("wort1\nwort3", rig.handwriting("p0"))
+
+        // The first line is rubbed out: its word is not found any more, whatever the second one does.
+        rig.ink["p0"] = listOf(IndexerRig.line(2), IndexerRig.line(3))
+        rig.save("d", "p0")
+        rig.indexer.catchUp()
+        assertEquals("wort3", rig.handwriting("p0"))
+        assertEquals(0, rig.search.search("wort1").size)
+
+        // It is not asked for for ever, and nobody doubts that the model is there.
+        rig.aDayGoesBy()
+        assertEquals("de-DE", rig.languageOf("p0"))
+        val asked = rig.backend.asked.size
+        val reads = rig.reads.size
+        assertTrue("asked for ${rig.backend.asked}", rig.backend.asked.count { it == 2L } <= 6)
+        assertEquals(listOf(1L, 3L), rig.backend.asked.filter { it != 2L })
+        rig.aDayGoesBy()
+        assertEquals(asked, rig.backend.asked.size)
+        assertEquals(reads, rig.reads.size)
+        assertEquals("the model was asked for once", 1, rig.backend.stateQuestions)
+
+        // Only refused lines are left.
+        rig.ink["p0"] = listOf(IndexerRig.line(2))
+        rig.save("d", "p0")
+        rig.indexer.catchUp()
+        assertEquals(0, rig.search.search("wort3").size)
+        rig.aDayGoesBy()
+        assertEquals("de-DE", rig.languageOf("p0"))
+    }
+
+    @Test
+    fun aLineThatFailedOnceIsAskedForAgainAndTheOthersAreNot() = rigTest { rig ->
+        rig.notebook("d", "p0", "p1")
+        rig.settled()
+        var failures = 1
+        rig.backend.refuses = { it == 2L && failures-- > 0 }
+        for (n in 1..3) rig.write("d", "p0", n)
+        delay(minute)
+        assertEquals("what could be read is found at once", "wort1\nwort3", rig.handwriting("p0"))
+        delay(60 * minute)
+        assertEquals("not again and again beside the user", listOf(1L, 2L, 3L), rig.backend.asked)
+
+        rig.indexer.catchUp()
+        assertEquals("p0", rig.search.search("wort2").single().pageId)
+        assertEquals("wort1\nwort2\nwort3", rig.handwriting("p0"))
+        assertEquals("de-DE", rig.languageOf("p0"))
+        rig.aDayGoesBy()
+        assertEquals(listOf(1L, 2L, 3L, 2L), rig.backend.asked)
+
+        // The same without a search, and although the process was killed in between.
+        failures = 1
+        rig.ink["p1"] = listOf(IndexerRig.line(1), IndexerRig.line(2))
+        rig.save("d", "p1")
+        delay(minute)
+        assertEquals("wort1", rig.handwriting("p1"))
+        rig.restart()
+        rig.presence.shown()
+        rig.indexer.start()
+        delay(minute)
+        assertEquals("wort1\nwort2", rig.handwriting("p1"))
+    }
+
+    @Test
+    fun aRecognizerThatDoesNotWorkIsNotTheFaultOfTheLines() = rigTest { rig ->
+        rig.notebook("d", "p0")
+        rig.settled()
+        for (n in 1..3) rig.write("d", "p0", n)
+        delay(minute)
+        rig.backend.broken = true
+        rig.ink["p0"] = (2..5).map { IndexerRig.line(it) }
+        rig.save("d", "p0")
+        // Much longer than a line is given that only it cannot read.
+        repeat(5) { rig.aDayGoesBy() }
+        assertEquals("what is known is right all the same", "wort2\nwort3", rig.handwriting("p0"))
+        rig.backend.broken = false
+        rig.indexer.catchUp()
+        assertEquals((2..5).joinToString("\n") { "wort$it" }, rig.handwriting("p0"))
+        assertEquals("de-DE", rig.languageOf("p0"))
+    }
+
+    @Test
+    fun aModelThatIsGoneIsNoticedOnAPageThatIsMostlyKnown() = rigTest(notes = ForgetfulNotes()) { rig ->
+        rig.notebook("d", "p0")
+        rig.settled()
+        for (n in 1..3) rig.write("d", "p0", n)
+        delay(minute)
+        // Google removed it; nobody told the app.
+        rig.backend.downloadedTags.clear()
+        rig.backend.broken = true
+        rig.write("d", "p0", 4)
+        repeat(5) { rig.aDayGoesBy() }
+        assertEquals(HwrModelStatus.MISSING, rig.recognizer.status.value)
+
+        rig.backend.broken = false
+        rig.recognizer.downloadModel()
+        delay(5 * minute)
+        assertEquals((1..4).joinToString("\n") { "wort$it" }, rig.handwriting("p0"))
+        assertEquals(1, rig.backend.asked.count { it == 1L })
+    }
+
     // ------------------------------------------------------------ things that go on meanwhile
+
+    @Test
+    fun aClockThatWasSetBackHidesNoWords() = rigTest { rig ->
+        rig.notebook("d", "p0")
+        rig.settled()
+        rig.write("d", "p0", 1)
+        // Saved while the clock of the tablet was a day ahead.
+        rig.db.pageDao().touch("p0", 9_000_000_000)
+        delay(minute)
+        assertEquals("wort1", rig.handwriting("p0"))
+        assertEquals(9_000_000_000, rig.db.searchDao().getIndexState("p0")?.indexedModifiedAt)
+
+        rig.write("d", "p0", 2)
+        delay(minute)
+        assertEquals("wort1\nwort2", rig.handwriting("p0"))
+        val reads = rig.reads.size
+        rig.aDayGoesBy()
+        assertEquals("once is enough", reads, rig.reads.size)
+    }
 
     @Test
     fun aRestoreIsWaitedForAndABackupNeverWaits() = rigTest(SlowBackend(lineMs = 1_000)) { rig ->

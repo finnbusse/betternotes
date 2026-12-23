@@ -46,7 +46,10 @@ internal class WatchedDispatcher(private val inner: TestDispatcher) : CoroutineD
     )
 }
 
-/** A recogniser that takes [lineMs] per line and says what it was asked. */
+/**
+ * A recogniser that takes [lineMs] per line and says what it was asked. The stroke by which the
+ * app finds out whether it works at all has a negative number and is not counted.
+ */
 internal class SlowBackend(downloaded: Set<String> = setOf("de-DE"), var lineMs: Long = 40) : InkRecognizerBackend {
     val downloadedTags = downloaded.toMutableSet()
 
@@ -55,6 +58,15 @@ internal class SlowBackend(downloaded: Set<String> = setOf("de-DE"), var lineMs:
     var stateQuestions = 0
     var closed = 0
     var onLine: suspend () -> Unit = {}
+
+    /** Every line of a page it was asked for (the number of the line), read or refused. */
+    val asked = ArrayList<Long>()
+
+    /** Lines it cannot read, by their number. */
+    var refuses: (Long) -> Boolean = { false }
+
+    /** It can read nothing at all. */
+    var broken = false
 
     override fun isSupported(tag: String) = true
 
@@ -74,8 +86,13 @@ internal class SlowBackend(downloaded: Set<String> = setOf("de-DE"), var lineMs:
     override suspend fun recognize(tag: String, line: InkLine, preContext: String): String {
         delay(lineMs)
         onLine()
+        val number = line.strokes.first().id
+        if (number >= 0) asked += number
+        if (broken) throw IllegalStateException("out of memory")
+        if (number < 0) return "l"
+        if (refuses(number)) throw IllegalStateException("cannot read line $number")
         lines += line.bounds.left
-        return "wort${line.strokes.first().id}"
+        return "wort$number"
     }
 
     override fun close() {

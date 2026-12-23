@@ -128,6 +128,11 @@ internal data class IndexerTiming(
  * really ran, `TEXT_ONLY` otherwise. [LineMemory] remembers the text of every line, so a page
  * costs only the lines that are new on it, and what the index holds, so it is not written again
  * unchanged. Without a model, or with the switch off, no ink is read at all.
+ *
+ * A line that cannot be read does not hold up the others: they are stored, and the page stays
+ * `TEXT_ONLY`, so that the line is asked for again with the next search or when the app leaves
+ * the screen. After [MAX_REFUSALS] times it is let be until the page changes. Times when the
+ * recogniser could read nothing at all do not count.
  */
 class ContentIndexer internal constructor(
     private val scope: CoroutineScope,
@@ -208,7 +213,7 @@ class ContentIndexer internal constructor(
     /** Pages saved in this process and not indexed since: what the user worked on, never a backlog. */
     private val written: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** Pages that could not be indexed, with the `modifiedAt` they had: left alone until something changes. */
+    /** Pages that could not be indexed (completely), with the `modifiedAt` they had: left alone until something changes. */
     private val failed = ConcurrentHashMap<String, Long>()
 
     /** Something happened that may have left pages to index. */
@@ -237,6 +242,9 @@ class ContentIndexer internal constructor(
 
         /** Stopped, or the page or the language changed meanwhile: still to be done. */
         AGAIN,
+
+        /** Stored without a line that could not be read. */
+        INCOMPLETE,
         FAILED,
     }
 
@@ -391,8 +399,8 @@ class ContentIndexer internal constructor(
         val stillAway = { presence.hiddenAt == since && searches.get() == 0 && clock() < until }
         // Costs nothing when it already happened: what was written last is to be in the database.
         source.flush()
-        val handwriting = handwritingWanted()
         while (stillAway()) {
+            val handwriting = handwritingWanted()
             val due = due(handwriting)
             val (fresh, earlier) = due.partition { it.id in written }
             val backlog = handwriting && earlier.size > timing.batchSize
@@ -511,7 +519,7 @@ class ContentIndexer internal constructor(
         when (outcome) {
             Outcome.DONE -> written -= page.id
             Outcome.TEXT_DONE, Outcome.AGAIN -> Unit
-            Outcome.FAILED -> failed[page.id] = page.modifiedAt
+            Outcome.INCOMPLETE, Outcome.FAILED -> failed[page.id] = page.modifiedAt
         }
     }
 
@@ -545,8 +553,9 @@ class ContentIndexer internal constructor(
         }
 
         val keys = if (memory == null) emptyList() else snapshot.lines.map(LineKey::of)
+        val sameLanguage = known.language == language
         val texts: MutableList<String?> =
-            if (known.language == language) keys.mapTo(ArrayList()) { known.textOf(it) } else keys.mapTo(ArrayList()) { null }
+            if (sameLanguage) keys.mapTo(ArrayList()) { known.textOf(it) } else keys.mapTo(ArrayList()) { null }
         if (!textStored && snapshot.lines.indices.any { texts.getOrNull(it) == null }) {
             // Typed text does not wait for the handwriting. The note goes first: should the
             // process end in between, it must not vouch for a text that is no longer there.
@@ -578,12 +587,16 @@ class ContentIndexer internal constructor(
         // Null: the language or its model changed meanwhile, which starts a new round by itself.
         if (found == null || !found.finished || !handwritingAvailable(language)) return Outcome.AGAIN
 
+        val whole = null !in found.texts
+        val refusals = if (whole) 0 else (if (sameLanguage) known.refusalsAt(page.modifiedAt) else 0) + (if (found.works) 1 else 0)
+        val done = whole || refusals >= MAX_REFUSALS
         val lines = recognizer.assemble(snapshot.lines, found.texts)
         val ink = IndexedInk(lines.joinToString("\n") { it.text }, WordRegions.toRegionsJson(lines))
-        val state = PageIndexStateEntity(page.id, page.docId, page.modifiedAt, language)
-        return store(page, state, typed.takeUnless { textStored }, ink.takeUnless { known.holdsInk(before, it) }) {
-            remember(page.id, learned().indexed(before, state, typed, ink))
+        val state = PageIndexStateEntity(page.id, page.docId, page.modifiedAt, if (done) language else PageIndexStateEntity.TEXT_ONLY)
+        val stored = store(page, state, typed.takeUnless { textStored }, ink.takeUnless { known.holdsInk(before, it) }) {
+            remember(page.id, learned().indexed(before, state, typed, ink, refusals))
         }
+        return if (stored == Outcome.DONE && !done) Outcome.INCOMPLETE else stored
     }
 
     /** Writes the result of [page] unless the page changed or went away since it was read; [then] runs after it was written. */
@@ -621,6 +634,9 @@ class ContentIndexer internal constructor(
     internal companion object {
         /** Pages looked up at a time. */
         private const val DUE_LIMIT = 64
+
+        /** So often a line may be refused before the page counts as indexed without it. */
+        private const val MAX_REFUSALS = 3
 
         /** New lines after which the memory of a page is written although the page is not finished. */
         private const val SAVE_EVERY_LINES = 20

@@ -6,6 +6,7 @@ import de.finnbusse.betternotes.testing.HandLettering
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -82,6 +83,47 @@ class LineKeyEngineTest {
         NativeEngine.selectAll(page, NativeEngine.KIND_ALL, dirty)
         NativeEngine.selectionTransform(page, floatArrayOf(1.1f, 0f, 0f, 1.1f, 0f, 0f), dirty)
         assertTrue("larger ink is recognised again", known().all { it == null })
+    }
+
+    @Test
+    fun aSmallStrokeThatMovesWithinItsLineIsNoticed() {
+        val text = "der Preis betragt genau zwei Mark und zwanzig Pfennig"
+        write(text, 100f)
+        // A comma in the middle of the line, as in 1,25.
+        val comma = longArrayOf(dot(x = 300f, y = 101f))
+        fun line() = lines().single { line -> line.strokes.any { it.id == comma[0] } }
+        val line = line()
+        assertTrue("${line.strokes.size} strokes of ${lines().map { it.strokes.size }}", line.strokes.size > 50)
+        val memory = PageMemory("de-DE").withLines("de-DE", listOf(LineKey.of(line) to text))
+        fun known() = memory.textOf(LineKey.of(line()))
+        assertEquals(text, known())
+
+        // To and fro: the line is the old one again when the comma is back in its place.
+        for (by in listOf(1f, 3f, 6f, 12f, 30f)) for ((dx, dy) in listOf(by to 0f, 0f to -by.coerceAtMost(6f))) {
+            NativeEngine.selectIds(page, comma, dirty)
+            NativeEngine.selectionTransform(page, floatArrayOf(1f, 0f, 0f, 1f, dx, dy), dirty)
+            assertEquals("the comma still belongs to the line", line.strokes.size, line().strokes.size)
+            assertNull("moved by $dx, $dy", known())
+            NativeEngine.selectionTransform(page, floatArrayOf(1f, 0f, 0f, 1f, -dx, -dy), dirty)
+            assertEquals("moved back by $dx, $dy", text, known())
+        }
+
+        // The whole line, comma and all.
+        NativeEngine.selectAll(page, NativeEngine.KIND_ALL, dirty)
+        NativeEngine.selectionTransform(page, floatArrayOf(1f, 0f, 0f, 1f, 7.77f, 123.45f), dirty)
+        reopen()
+        assertEquals(text, known())
+    }
+
+    /** A short stroke of ten points; returns its id. */
+    private fun dot(x: Float, y: Float): Long {
+        val before = lines().flatMap { it.strokes }.map { it.id }.toSet()
+        val points = FloatArray(50) { k -> when (k % 5) { 0 -> x - k / 5 * 0.1f; 1 -> y + k / 5 * 0.3f; 2 -> 0.5f; 3 -> 0f; else -> k / 5 * 6f } }
+        val s = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 1f, 0, now)
+        NativeEngine.strokeAdd(s, points, 10, null, 0)
+        NativeEngine.strokeEnd(s, dirty)
+        now += 240
+        return lines().flatMap { it.strokes }.map { it.id }.single { it !in before }
     }
 
     @Test
