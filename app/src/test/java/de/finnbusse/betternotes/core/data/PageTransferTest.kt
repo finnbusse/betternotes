@@ -13,6 +13,11 @@ import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -323,5 +328,43 @@ class PageTransferTest {
         assertEquals(before + 1, elementsIn(app.files.pageFile(source, page.id)))
         assertFalse(page.id in app.pages.getPages(source).map { it.id })
         assertEquals(1, app.libraryCheck.run().orphanPageFiles)
+    }
+
+    /** Every page of [docIds] with a PDF background has its page file and its asset. */
+    private fun assertComplete(vararg docIds: String) = runBlocking {
+        for (page in docIds.flatMap { app.pages.getPages(it) }.filter { it.pdfAsset != null }) {
+            assertTrue("the ink of ${page.id}", app.files.pageFile(page.docId, page.id).isFile)
+            assertTrue("the PDF of ${page.id}", app.files.assetFile(page.docId, page.pdfAsset!!).isFile)
+        }
+    }
+
+    @Test
+    fun aCallerThatGoesAwayDuringTheCommitLosesNothing() = runBlocking {
+        val (source, sourcePages) = notebook("Physik")
+        val (target, _) = notebook("Mathe", 1)
+        val page = decorate(source, sourcePages[1])
+        val screen = CoroutineScope(Dispatchers.Default + Job())
+        app.pages.transferFault = { if (it == TransferStep.IN_TRANSACTION) screen.cancel() }
+        screen.launch { app.pages.transferPages(source, listOf(page.id), target, move = true) }.join()
+        app.pages.transferFault = null
+        assertEquals(1, (app.pages.getPages(source) + app.pages.getPages(target)).count { it.pdfAsset != null })
+        assertComplete(source, target)
+    }
+
+    @Test
+    fun anUndoRunsToItsEndWhenTheEditorIsLeft() = runBlocking {
+        val (source, sourcePages) = notebook("Physik")
+        val (target, _) = notebook("Mathe", 1)
+        val page = decorate(source, sourcePages[0])
+        val transfer = app.pages.transferPages(source, listOf(page.id), target, move = true)
+        val screen = CoroutineScope(Dispatchers.Default + Job())
+        app.pages.transferFault = { if (it == TransferStep.IN_TRANSACTION) screen.cancel() }
+        screen.launch { app.pages.undoTransfer(transfer) }.join()
+        app.pages.transferFault = null
+        assertComplete(source, target)
+        val back = app.pages.getPages(source)
+        assertEquals("in its old place", 0, back.indexOfFirst { it.pdfAsset != null })
+        assertEquals(3, back.size)
+        assertEquals(1, app.pages.getPages(target).size)
     }
 }

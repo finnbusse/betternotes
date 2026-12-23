@@ -58,15 +58,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -295,49 +294,27 @@ internal fun PageOverviewContent(
 ) {
     // Outside the key: the picker is still open when the other pane becomes the active one, and
     // its PDF goes into the notebook that asked for it.
-    val pdfPages = rememberPdfPagesImport()
+    val pickPdf = rememberPdfPagesPicker(PdfInserts.of(LocalAppContainer.current))
     // Selection, dialogs and inner views belong to one notebook: the other pane of the split view
     // starts with none of them.
     key(docId) {
-        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pdfPages)
+        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf)
     }
 }
 
-/** Adding the pages of a picked PDF at the end of a notebook, with the progress and failure of each notebook. */
-@Stable
-private class PdfPagesImport(private val app: AppContainer) {
-    val progress = mutableStateMapOf<String, Float>()
-    val failures = mutableStateMapOf<String, ImportFailure>()
-    var pick: (docId: String) -> Unit = {}
-
-    suspend fun insert(docId: String, uri: Uri) {
-        failures -= docId
-        progress[docId] = 0f
-        val result = try {
-            PageActions(app, docId).importPdf(Int.MAX_VALUE, uri) { progress[docId] = it }
-        } finally {
-            progress -= docId
-        }
-        (result as? ImportResult.Failed)?.let { failures[docId] = it.reason }
-    }
-}
-
+/** Picks a PDF whose pages go to the end of a notebook; returns what asks for one. */
 @Composable
-private fun rememberPdfPagesImport(): PdfPagesImport {
-    val app = LocalAppContainer.current
-    val scope = rememberCoroutineScope()
-    val import = remember(app) { PdfPagesImport(app) }
+private fun rememberPdfPagesPicker(inserts: PdfInserts): (docId: String) -> Unit {
     var askedBy by rememberSaveable { mutableStateOf<String?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val docId = askedBy
         askedBy = null
-        if (uri != null && docId != null) scope.launch { import.insert(docId, uri) }
+        if (uri != null && docId != null) inserts.append(docId, uri)
     }
-    import.pick = { docId ->
+    return { docId ->
         askedBy = docId
         launcher.launch(arrayOf("application/pdf"))
     }
-    return import
 }
 
 /** The overview of the one notebook [docId]; everything remembered here is about it. */
@@ -355,7 +332,7 @@ private fun NotebookOverview(
     layout: OverviewLayout,
     onTransferred: (PageTransfer, String) -> Unit,
     onNeedsRoom: (Boolean) -> Unit,
-    pdfPages: PdfPagesImport,
+    onPickPdf: (docId: String) -> Unit,
 ) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
@@ -378,8 +355,10 @@ private fun NotebookOverview(
     var selection by remember { mutableStateOf(initialSelection) }
     var bookmarksOnly by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val importProgress = pdfPages.progress[docId]
-    val importError = pdfPages.failures[docId]
+    val inserts = remember(app) { PdfInserts.of(app) }
+    val importProgress = inserts.progress[docId]
+    val importError = inserts.failures[docId]
+    DisposableEffect(inserts, docId) { onDispose { inserts.failures -= docId } }
     /** Pages waiting for a target notebook, and whether they are moved (else copied). */
     var picking by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
     var transferring by remember { mutableStateOf(false) }
@@ -481,7 +460,7 @@ private fun NotebookOverview(
                             onContents = if (toc.isNotEmpty()) ({ mode = OverviewMode.Contents }) else null,
                             onAddBlank = addBlank,
                             onPickPaper = { mode = OverviewMode.NewPagePaper },
-                            onImportPdf = { pdfPages.pick(docId) },
+                            onImportPdf = { onPickPdf(docId) },
                             selectionActions = selectionActions,
                             actionsEnabled = actionsEnabled,
                         )
@@ -515,7 +494,7 @@ private fun NotebookOverview(
                             if (selection == null) AddPageButton(
                                 onAddBlank = addBlank,
                                 onPickPaper = { mode = OverviewMode.NewPagePaper },
-                                onImportPdf = { pdfPages.pick(docId) },
+                                onImportPdf = { onPickPdf(docId) },
                             )
                         }
                     }

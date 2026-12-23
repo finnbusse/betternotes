@@ -1,5 +1,9 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import de.finnbusse.betternotes.feature.pdf.PdfImporter
+import de.finnbusse.betternotes.feature.pdf.ImportResult
+import de.finnbusse.betternotes.feature.pdf.ImportFailure
+import kotlinx.coroutines.channels.Channel
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
@@ -181,6 +185,93 @@ class ScanInsertTest {
         }
         assertNull(discardScan(app, compose.activity, Uri.parse("content://elsewhere/kept.pdf")))
         assertTrue(outside.exists())
+    }
+
+    /** An importer that waits for [gate] before each insert, then imports for real. */
+    private class SlowImporter(private val real: PdfImporter) : PdfImporter by real {
+        val gate = Channel<Unit>(Channel.UNLIMITED)
+        @Volatile var asked = 0
+        override suspend fun insertIntoDocument(docId: String, position: Int, uri: Uri, onProgress: (Float) -> Unit): ImportResult {
+            asked++
+            gate.receive()
+            return real.insertIntoDocument(docId, position, uri, onProgress)
+        }
+    }
+
+    private fun slowDown(app: de.finnbusse.betternotes.app.AppContainer): SlowImporter = SlowImporter(app.pdfImporter).also { slow ->
+        app.javaClass.getDeclaredField("pdfImporter\$delegate").apply { isAccessible = true }.set(app, lazyOf<PdfImporter>(slow))
+    }
+
+    private fun scanFile(name: String) =
+        PdfFixtures.copy("fixture.pdf", java.io.File(compose.activity.cacheDir, "scanner-$name").apply { mkdirs() }).let { java.io.File(it.parentFile, "$name.pdf").apply { it.renameTo(this) } }
+
+    private class Recorder : PdfInserts.Listener {
+        val inserted = ArrayList<Pair<Int, Int>>()
+        val failed = ArrayList<ImportFailure>()
+        override fun inserted(target: InsertTarget, first: Int, count: Int) { inserted += first to count }
+        override fun failed(reason: ImportFailure) { failed += reason }
+    }
+
+    @Test
+    fun aSecondScanWaitsForTheFirstAndFollowsIt() {
+        warmUpNativeGraphics()
+        val app = testContainer()
+        resetSettings(app)
+        val slow = slowDown(app)
+        val scans = listOf(scanFile("a"), scanFile("b"))
+        val c = scanThroughTheMenu(app, Uri.fromFile(scans[0]))
+        waitUntil(message = "first import") { slow.asked == 1 }
+        val editor = Recorder()
+        PdfInserts.of(app).listen(editor)
+        PdfInserts.of(app).insert(Uri.fromFile(scans[1]), InsertTarget(c.docId, 0), scanned = true, askedBy = editor)
+        repeat(2) { slow.gate.trySend(Unit) }
+        waitUntil(20_000, message = "both scans") { compose.waitForIdle(); c.pages.value.size == 10 }
+        waitUntil(message = "the answer") { editor.inserted.isNotEmpty() }
+        assertEquals(listOf(5 to 4), editor.inserted)
+        assertEquals(listOf(0, 1, 2, 3, 0, 1, 2, 3), c.pages.value.subList(1, 9).map { it.pdfPageIndex })
+        waitUntil(message = "scans deleted") { scans.none { it.exists() } && java.io.File(compose.activity.cacheDir, "scans").listFiles().isNullOrEmpty() }
+    }
+
+    @Test
+    fun aScanGoesInAlsoWhenTheEditorIsLeftMeanwhile() {
+        warmUpNativeGraphics()
+        val app = testContainer()
+        resetSettings(app)
+        val slow = slowDown(app)
+        val open = androidx.compose.runtime.mutableStateOf(true)
+        val doc = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Physik") }
+        val c = CanvasEditorController(app, doc.id, null)
+        controller = c
+        val chrome = EditorChromeState().apply { popover = ChromePopover.Insert }
+        compose.setContent {
+            TestApp(app) {
+                CompositionLocalProvider(LocalWorksheetScanner provides FakeScanner(Uri.fromFile(scanFile("a")))) {
+                    if (open.value) EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                }
+            }
+        }
+        compose.waitForIdle()
+        waitUntil(message = "canvas") { c.slots.size == 1 && c.viewport.hasSize }
+        compose.onNode(hasText(compose.activity.getString(R.string.canvas_insert_scan))).performClick()
+        compose.waitForIdle()
+        waitUntil(message = "import") { slow.asked == 1 }
+        open.value = false
+        compose.waitForIdle()
+        slow.gate.trySend(Unit)
+        waitUntil(20_000, message = "scanned pages") { compose.waitForIdle(); c.pages.value.size == 5 }
+    }
+
+    @Test
+    fun aFailureNobodyWasThereForIsToldToTheNextEditor() {
+        val app = testContainer()
+        val broken = java.io.File(compose.activity.cacheDir, "scanner/broken.pdf").apply { parentFile!!.mkdirs(); writeText("not a pdf") }
+        val doc = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Physik") }
+        val inserts = PdfInserts.of(app)
+        compose.runOnUiThread { inserts.insert(Uri.fromFile(broken), InsertTarget(doc.id, 0), scanned = true, askedBy = Recorder()) }
+        waitUntil(message = "import over") { !inserts.isRunning(doc.id) }
+        val next = Recorder()
+        compose.runOnUiThread { inserts.listen(next) }
+        assertEquals(listOf(ImportFailure.UNREADABLE), next.failed)
     }
 
     @Test

@@ -649,7 +649,8 @@ internal fun EditorScaffold(
         },
         onPdfInserted = { asked, first, _ ->
             val shown = paneOf(asked.docId)?.controller
-            if (shown != null) scope.launch {
+            // On the main thread whatever dispatcher the composition uses: this moves the editor.
+            if (shown != null) scope.launch(Dispatchers.Main.immediate) {
                 // Scroll once the controller knows the imported pages (they arrive asynchronously).
                 app.pages.getPages(asked.docId).getOrNull(first)?.let { shown.scrollToPageId(it.id) }
             }
@@ -841,7 +842,7 @@ internal fun EditorScaffold(
                 )
             }
             val notice = when {
-                launchers.importProgress != null -> stringResource(R.string.editor_pdf_importing)
+                panes.any { launchers.isImporting(it.docId) } -> stringResource(R.string.editor_pdf_importing)
                 recognizing -> stringResource(R.string.editor_hwr_recognizing)
                 else -> null
             }

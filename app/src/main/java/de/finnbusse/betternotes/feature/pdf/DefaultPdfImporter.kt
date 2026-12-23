@@ -180,29 +180,44 @@ class DefaultPdfImporter internal constructor(
 
     /**
      * Moves the prepared file into the document's assets, inserts one page per PDF page at
-     * [position] and indexes the text (progress 0.3 … 1).
+     * [position] and indexes the text (progress 0.3 … 1). The file goes again only when no page
+     * shows it: a caller that is cancelled during the commit does not hear that it worked.
      */
     private suspend fun addPdfPages(docId: String, position: Int, prepared: Prepared, onProgress: (Float) -> Unit): List<PageEntity> {
         val asset = "pdf-${newId()}.pdf"
         val target = app.files.assetFile(docId, asset)
-        withContext(io) {
-            if (!prepared.file.renameTo(target)) {
-                prepared.file.copyTo(target, overwrite = true)
-                prepared.file.delete()
+        val created = withContext(NonCancellable) {
+            try {
+                withContext(io) {
+                    if (!prepared.file.renameTo(target)) {
+                        prepared.file.copyTo(target, overwrite = true)
+                        prepared.file.delete()
+                    }
+                    // On disk before the pages that show it.
+                    DurableFiles.syncTree(target)
+                }
+                app.pages.addPages(docId, position, pdfPages(asset, prepared.info))
+            } catch (e: Exception) {
+                if (runCatching { app.pages.getPages(docId).none { it.pdfAsset == asset } }.getOrDefault(false)) deleteQuietly(target)
+                throw e
             }
-            // On disk before the pages that show it.
-            DurableFiles.syncTree(target)
-        }
-        val created = try {
-            app.pages.addPages(docId, position, pdfPages(asset, prepared.info))
-        } catch (e: Exception) {
-            deleteQuietly(target)
-            throw e
         }
         onProgress(0.35f)
         indexText(docId, target, created) { onProgress(0.35f + 0.65f * it) }
         onProgress(1f)
         return created
+    }
+
+    /**
+     * Finishes the import of [docId], a document made by [importStagedFile] whose end the caller
+     * did not see. Returns false when it is not complete (no pages, or their PDF is missing).
+     */
+    suspend fun completeImport(docId: String): Boolean {
+        val pages = app.pages.getPages(docId)
+        val file = app.files.assetFile(docId, pages.firstOrNull()?.pdfAsset ?: return false)
+        if (withContext(io) { file.length() } == 0L) return false
+        if (pages.all { it.pdfAsset == file.name }) indexText(docId, file, pages.sortedBy { it.pdfPageIndex }) {}
+        return true
     }
 
     /** Adds the PDF text of [pages] (in PDF page order) to the search index; best effort. */

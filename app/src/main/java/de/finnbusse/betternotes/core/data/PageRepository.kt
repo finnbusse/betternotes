@@ -264,6 +264,8 @@ class PageRepository(
      * and [IntegrityEvent.MovedPageKeptBehind] is reported.
      *
      * A move that empties the source leaves it one blank page. Unsaved ink is saved first.
+     * Once begun it runs to its end: a caller that goes away during the commit would not hear
+     * that the pages are in the target, and take their files back.
      *
      * @throws IllegalArgumentException for a transfer that is not allowed
      */
@@ -273,7 +275,9 @@ class PageRepository(
         targetDocId: String,
         move: Boolean,
         position: Int = Int.MAX_VALUE,
-    ): PageTransfer {
+    ): PageTransfer = withContext(NonCancellable) { transfer(sourceDocId, ids, targetDocId, move, position) }
+
+    private suspend fun transfer(sourceDocId: String, ids: List<String>, targetDocId: String, move: Boolean, position: Int): PageTransfer {
         require(sourceDocId != targetDocId) { "source and target are the same document" }
         val source = documents.get(sourceDocId)
         val target = documents.get(targetDocId)
@@ -380,17 +384,22 @@ class PageRepository(
             }
             return result
         } finally {
-            // Not committed: the target never knew these files.
-            if (written.isNotEmpty()) withContext(NonCancellable + io) { written.forEach { it.delete() } }
+            // Not committed: the target never knew these files. A commit that reported an error is
+            // asked about; without an answer they stay.
+            if (written.isNotEmpty() && runCatching { pages.getMany(newIds.values.toList()).isEmpty() }.getOrDefault(false)) {
+                withContext(io) { written.forEach { it.delete() } }
+            }
         }
     }
 
     /**
      * Takes back a move made by [transferPages]: the pages return to their old positions in the
      * source and a blank page added in their place goes again (unless something was written on
-     * it). A copy is taken back by deleting the copies.
+     * it). A copy is taken back by deleting the copies. Runs to its end like the transfer.
      */
-    suspend fun undoTransfer(transfer: PageTransfer) {
+    suspend fun undoTransfer(transfer: PageTransfer) = withContext(NonCancellable) { takeBack(transfer) }
+
+    private suspend fun takeBack(transfer: PageTransfer) {
         val present = pages.getForDocument(transfer.targetDocId).map { it.id }.toSet()
         val ids = transfer.pageIds.filter { it in present }
         if (ids.isEmpty()) return

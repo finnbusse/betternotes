@@ -27,12 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -64,11 +64,9 @@ import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
-import de.finnbusse.betternotes.feature.pdf.ImportResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Fills offered for sticky notes (soft, readable with dark text). */
@@ -198,19 +196,17 @@ internal data class InsertTarget(
     }
 }
 
-/** System pickers behind the insert menu. [importProgress] is non-null while a PDF is being inserted. */
+/** System pickers behind the insert menu. [isImporting] is true while PDF pages for a notebook are on their way. */
 @Stable
 internal class InsertLaunchers(
     /** Picks a photo for a place on the canvas (px, canvas relative; null = the middle of the view). */
     val pickPhoto: (at: Offset?) -> Unit,
     val takePhoto: () -> Unit,
     val pickPdf: () -> Unit,
-    private val progress: () -> Float?,
+    val isImporting: (docId: String) -> Boolean,
     /** Scans a worksheet into PDF pages; null when the scanner is not available on this device. */
     val scan: (() -> Unit)? = null,
-) {
-    val importProgress: Float? get() = progress()
-}
+)
 
 /**
  * Scans worksheets with the camera and hands back one PDF. The real one is the ML Kit document
@@ -277,12 +273,10 @@ internal fun rememberInsertLaunchers(
 ): InsertLaunchers {
     val app = LocalAppContainer.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val currentOnImage by rememberUpdatedState(onImage)
     val currentOnMessage by rememberUpdatedState(onMessage)
     val currentOnPdfInserted by rememberUpdatedState(onPdfInserted)
     val currentTarget by rememberUpdatedState(target)
-    var progress by remember { mutableStateOf<Float?>(null) }
     var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
     var photoTarget by rememberSaveable(stateSaver = InsertTarget.Saver) { mutableStateOf(null) }
     var cameraTarget by rememberSaveable(stateSaver = InsertTarget.Saver) { mutableStateOf(null) }
@@ -294,6 +288,7 @@ internal fun rememberInsertLaunchers(
         ImportFailure.UNREADABLE to importFailureMessage(ImportFailure.UNREADABLE),
         ImportFailure.IO to importFailureMessage(ImportFailure.IO),
     )
+    val currentFailures by rememberUpdatedState(failures)
 
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val asked = photoTarget ?: currentTarget()
@@ -311,42 +306,19 @@ internal fun rememberInsertLaunchers(
             File(path).delete()
         }
     }
-    val importing = stringResource(R.string.editor_pdf_importing)
     // PDF pages (picked or scanned) go in after the page they were asked for through the PDF import.
-    // The scanner's own PDF is a temporary file: it goes once its pages are in (or could not be).
-    fun insertPdf(uri: Uri, asked: InsertTarget, scanned: Boolean = false) {
-        if (progress != null) {
-            // one import at a time: say so rather than dropping the pages silently
-            if (scanned) discardScan(app, context, uri)
-            currentOnMessage(importing)
-            return
-        }
-        // on the main thread whatever dispatcher the composition uses: the result moves the editor
-        scope.launch(Dispatchers.Main.immediate) {
-            val position = asked.pageIndex + 1
-            progress = 0f
-            var scan: File? = null
-            val result = try {
-                // The import never reads the app's private files by path: a scan the scanner left
-                // in the cache is handed over through the app's own FileProvider instead.
-                val source = if (!scanned) uri else withContext(Dispatchers.IO) {
-                    scanCacheFile(context, uri)?.let { file ->
-                        val shared = shareableScan(context, file)
-                        scan = shared ?: file
-                        shared?.let { FileProvider.getUriForFile(context, context.packageName + ".files", it) }
-                    } ?: uri
-                }
-                app.pdfImporter.insertIntoDocument(asked.docId, position, source) { progress = it }
-            } finally {
-                progress = null
-                scan?.let { discardScanFile(app, it) }
-            }
-            when (result) {
-                is ImportResult.Success -> currentOnPdfInserted(asked, position, result.pageCount)
-                is ImportResult.Failed -> currentOnMessage(failures.getValue(result.reason))
-            }
+    val inserts = remember(app) { PdfInserts.of(app) }
+    val editor = remember(inserts) {
+        object : PdfInserts.Listener {
+            override fun inserted(target: InsertTarget, first: Int, count: Int) = currentOnPdfInserted(target, first, count)
+            override fun failed(reason: ImportFailure) = currentOnMessage(currentFailures.getValue(reason))
         }
     }
+    DisposableEffect(inserts, editor) {
+        inserts.listen(editor)
+        onDispose { inserts.unlisten(editor) }
+    }
+    fun insertPdf(uri: Uri, asked: InsertTarget, scanned: Boolean = false) = inserts.insert(uri, asked, scanned, editor)
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val asked = pdfTarget ?: currentTarget()
         pdfTarget = null
@@ -385,7 +357,7 @@ internal fun rememberInsertLaunchers(
                 pdfTarget = currentTarget()
                 pdf.launch(arrayOf("application/pdf"))
             },
-            progress = { progress },
+            isImporting = inserts::isRunning,
             scan = if (!scanAvailable) null else {
                 {
                     val activity = context.findActivity()
@@ -423,12 +395,8 @@ internal fun discardScan(app: AppContainer, context: Context, uri: Uri): Job? {
     return app.scope.launch(Dispatchers.IO) { scanCacheFile(context, uri)?.delete() }
 }
 
-private fun discardScanFile(app: AppContainer, file: File) {
-    app.scope.launch(Dispatchers.IO) { file.delete() }
-}
-
 /** The file at a `file:` [uri] when it lies inside the app's cache (where the scanner writes), else null. Disk access. */
-private fun scanCacheFile(context: Context, uri: Uri): File? = runCatching {
+internal fun scanCacheFile(context: Context, uri: Uri): File? = runCatching {
     if (uri.scheme != "file") return null
     val cache = context.cacheDir.canonicalFile
     val file = File(uri.path ?: return null).canonicalFile
@@ -436,7 +404,7 @@ private fun scanCacheFile(context: Context, uri: Uri): File? = runCatching {
 }.getOrNull()
 
 /** Moves a scan into the cache folder the FileProvider shares (`scans/`); null when it cannot be moved. Disk access. */
-private fun shareableScan(context: Context, file: File): File? {
+internal fun shareableScan(context: Context, file: File): File? {
     val dir = File(context.cacheDir, "scans").apply { mkdirs() }
     if (file.parentFile?.canonicalFile == dir.canonicalFile) return file
     val target = File(dir, file.name)

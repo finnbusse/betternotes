@@ -56,7 +56,8 @@ internal class ImportTally {
  * - files are streamed into the cache one at a time; nothing is loaded into memory;
  * - free space is checked before the run and before and while copying each file;
  * - one failing file is reported and the run goes on;
- * - a cancelled or killed run leaves only complete documents (see [ImportLedger]);
+ * - a cancelled or killed run leaves only complete documents (see [ImportLedger]), and never
+ *   removes one that is complete;
  * - a document already imported from the same path with the same size is skipped.
  */
 internal class GoodNotesImporter(
@@ -74,10 +75,14 @@ internal class GoodNotesImporter(
         val pending = ledger.pending
         if (pending.isEmpty()) return
         withContext(NonCancellable) {
-            // Never touch a document the user has opened since (it could hold their notes, should
-            // the ledger have missed that its import finished).
-            val unfinished = pending.filter { id -> library.getDocument(id)?.let { it.lastOpenedAt == null } == true }
-            runCatching { if (unfinished.isNotEmpty()) library.deleteDocumentsPermanently(unfinished) }
+            for (id in pending) {
+                val doc = library.getDocument(id) ?: continue
+                // Never touch a document the user has opened since (it could hold their notes), nor
+                // one whose import finished without the ledger having noted it: only its entry is
+                // made up for. When that cannot be told, it stays.
+                val complete = doc.lastOpenedAt != null || runCatching { pdf.completeImport(id) }.getOrDefault(true)
+                if (complete) withContext(io) { runCatching { ledger.completePending(id) } } else runCatching { library.deleteDocumentsPermanently(listOf(id)) }
+            }
             withContext(io) {
                 runCatching { ledger.clearPending(pending) }
                 staging.listFiles()?.forEach { it.delete() }
@@ -173,7 +178,7 @@ internal class GoodNotesImporter(
                 folderId = folderId,
                 onCreated = { id ->
                     created = id
-                    withContext(io) { ledger.addPending(id) }
+                    withContext(io) { ledger.addPending(id, ImportLedger.key(entry)) }
                 },
             )
         } catch (e: CancellationException) {
