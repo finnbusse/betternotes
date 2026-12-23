@@ -213,10 +213,10 @@ object NativeEngine {
     /** Nothing but spaces. */
     const val PLOT_EMPTY = 1
 
-    /** The term stops where a number, a variable or a bracket has to follow (`2x +`). */
+    /** A number, a variable or a bracket has to follow, mostly at the end (`2x +`, `(x+)`). */
     const val PLOT_INCOMPLETE = 2
 
-    /** A bracket or a `|` without its partner. */
+    /** A bracket or a `|` without its partner; the position is that of the lonely one. */
     const val PLOT_BRACKET = 3
 
     /** A character or sign that cannot stand there. */
@@ -228,7 +228,7 @@ object NativeEngine {
     /** A number that cannot be read (`1,2,3`). */
     const val PLOT_NUMBER = 6
 
-    /** The term is nested too deeply. */
+    /** The term is nested too deeply, or longer than any term anybody would type. */
     const val PLOT_TOO_DEEP = 7
 
     init {
@@ -846,34 +846,47 @@ object NativeEngine {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Checks a term in x as it is typed (`0,5x^2 - 3x + 1`, `2sin(x)`, `|x|`).
+     * Checks a term in x as it is typed (`0,5x^2 - 3x + 1`, `2sin(x)`, `|x|`, `√x`, `e^(-x²)`,
+     * `f(x) = 1/(x-2)`). Comma and point are decimal signs, signs of multiplication may be left
+     * out, function names are German or English; the grammar is at `bn-core/src/plot/parse.rs`.
      * @return [PLOT_OK], or `code or (position shl 8)` with one of the other `PLOT_*` codes in the
      *   low 8 bits and the index of the character it is about (the length of [expr] when
-     *   something is missing at the end). Never throws for a term, whatever it contains.
+     *   something is missing at the end). Never throws for a term, whatever it contains. A term
+     *   that is fine may still have no value anywhere (`ln(-1)`): its graph is empty.
      */
     @JvmStatic external fun plotCheck(expr: String): Int
 
     /**
      * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
      * as [plotCommit] would add them.
-     * @param spec position, units, terms, colours and widths as text; the format is described at
-     *   `bn-core/src/plot/mod.rs`. Throws when it cannot be read; check terms with [plotCheck]
-     *   first.
+     * About a millisecond for usual functions; the number of evaluations per graph has a fixed
+     * limit, so that no function, however wild, takes long.
+     *
+     * @param spec position, units, terms, colours and widths as text, one line per item; the format
+     *   is described at `bn-core/src/plot/mod.rs`. Throws when it cannot be read (check terms with
+     *   [plotCheck] first, they must not contain a line break), when the axes would be longer than
+     *   10,000 pt, or when a unit of drawn axes has more than four decimals and is no multiple of
+     *   π/12.
      */
     @JvmStatic external fun plotPreview(spec: String): ByteArray
 
     /**
      * Adds what [plotPreview] shows as ordinary strokes in one undo step. They become the
-     * selection. Returns the number of elements added, 0 on a read-only page.
+     * selection. Returns the number of elements added, 0 on a read-only page and when there is
+     * nothing to draw; then nothing changes, the selection included.
      */
     @JvmStatic external fun plotCommit(page: Long, spec: String, timeMs: Long, outDirty: FloatArray): Int
 
     /**
-     * Recognises a coordinate system in the selection by its axes, ticks and numbers.
+     * Recognises a coordinate system drawn by [plotCommit] in the selection by its axes, ticks and
+     * numbers, also after it was moved, stretched or stored. Other ink in the selection does not
+     * matter. A turned one, two at once, and axes or all ticks rubbed out count as none.
      *
      * @param out receives ten floats: origin `x, y`; distance of two ticks on the x and the y axis
-     *   (pt); units per tick on the x and the y axis, NaN where the numbers cannot be read (ask,
-     *   never guess); area of the axes `left, top, right, bottom`. All NaN without axes.
+     *   (pt); units per tick on the x and the y axis, NaN where the numbers cannot be read: fewer
+     *   than two are left, or one of them was changed (ask, never guess); area of the axes
+     *   `left, top, right, bottom`. All NaN without axes. These are the values for the lines
+     *   `origin`, `ticks`, `units` and `area` of a plot without `axes`.
      * @return true when axes were found
      */
     @JvmStatic external fun plotReadAxes(page: Long, out: FloatArray): Boolean

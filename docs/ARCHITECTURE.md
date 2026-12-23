@@ -153,6 +153,13 @@ Principles:
   zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
   changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
   case that made the change necessary to `scratch/corpus.rs`.
+- **Plots are ink**: `plotCommit` draws a coordinate system with its graphs as ordinary strokes
+  (axes and ticks as shapes, numbers in a single-stroke alphabet, graphs as lines of even width)
+  from a text whose format is documented at `bn-core/src/plot/mod.rs`. Nothing about the function
+  is stored. `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
+  numbers with the alphabet and gives a unit only when at least two numbers agree and none
+  contradicts, so a graph never gets a scale the axes do not show. Following a graph has a fixed
+  budget of evaluations (`plot/sample.rs`), no term can hang the preview.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
