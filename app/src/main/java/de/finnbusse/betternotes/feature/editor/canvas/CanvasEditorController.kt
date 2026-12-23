@@ -113,6 +113,7 @@ class CanvasEditorController internal constructor(
     internal val textEditor = TextEditor(this)
     internal val pageText = PageText(this)
     internal val input = CanvasInput(this)
+    internal val requests = PageRequests(this)
     internal val renderer = CanvasRenderer(this)
     internal val renderLevel: Int get() = renderer.renderLevel
 
@@ -140,6 +141,12 @@ class CanvasEditorController internal constructor(
     internal val tools: ToolState get() = mutableToolState.value
 
     private var restored = false
+
+    /** True once the pages are laid out and the view shows the place the notebook was opened at. */
+    internal val isOpened: Boolean get() = restored
+
+    /** The page asked for ([scrollToPage]) before the view was restored: shown instead of the stored place. */
+    private var jump: Int? = null
 
     /** Done once the pages are laid out: an answer from a picker may arrive while the notebook still opens. */
     private val opened = CompletableDeferred<Unit>()
@@ -376,6 +383,7 @@ class CanvasEditorController internal constructor(
             history.dropPage(ps.id)
             if (selectionState.slot === ps) selectionState.reset()
             if (textEditor.editingSlot === ps) textEditor.cancel()
+            requests.onPageGone(ps, failed = false)
             input.onPageGone(ps, failed = false)
             releasePage(ps)
             grounds.remove(ps)
@@ -436,8 +444,10 @@ class CanvasEditorController internal constructor(
         val vp = viewport
         val l = vp.layout
         val target = FloatArray(3)
-        val initial = initialPageId?.let { id -> slots.firstOrNull { it.id == id } }
+        val initial = jump?.let { slots[it.coerceIn(0, slots.lastIndex)] } ?: initialPageId?.let { id -> slots.firstOrNull { it.id == id } }
         val state = doc.viewState?.let { runCatching { ElementJson.decodeFromString<ViewStateJson>(it) }.getOrNull() }
+        jump = null
+        animator.stop()
         when {
             initial != null -> {
                 vp.pageTarget(initial.index, target)
@@ -457,6 +467,7 @@ class CanvasEditorController internal constructor(
         restored = true
         onViewportChanged()
         opened.complete(Unit)
+        requests.onOpened()
     }
 
     internal fun onSizeChanged(w: Int, h: Int) {
@@ -596,13 +607,19 @@ class CanvasEditorController internal constructor(
             }
             ps.loading = false
             if (ep == null) {
-                if (!disposed) input.onPageGone(ps, failed = true)
+                if (!disposed) {
+                    requests.onPageGone(ps, failed = true)
+                    input.onPageGone(ps, failed = true)
+                }
                 return@launch
             }
             if (disposed || ps.closing || slotsById[ps.id] !== ps || ps.engine != null) {
                 // (ps.engine is set when the page was opened synchronously meanwhile, see loadNow)
                 app.pageStore.release(ep)
-                if (!disposed && ps.engine != null && slotsById[ps.id] === ps) pageText.onPageReady(ps)
+                if (!disposed && ps.engine != null && slotsById[ps.id] === ps) {
+                    pageText.onPageReady(ps)
+                    requests.onPageReady(ps)
+                }
                 return@launch
             }
             ps.engine = ep
@@ -612,6 +629,7 @@ class CanvasEditorController internal constructor(
             invalidate()
             input.onPageReady(ps)
             pageText.onPageReady(ps)
+            requests.onPageReady(ps)
             if (ps.index == viewport.centerPage()) updatePageTextFlag()
         }
     }
@@ -766,6 +784,9 @@ class CanvasEditorController internal constructor(
 
     override fun scrollToPage(index: Int, animate: Boolean) {
         val vp = viewport
+        // Pages, document and view size arrive in any order; the place is restored with the last
+        // of them, and what was asked for meanwhile goes before the stored place.
+        if (!restored) jump = index
         if (vp.layout.count == 0 || !vp.hasSize) {
             mutableCurrentPage.value = index
             return
@@ -861,7 +882,7 @@ class CanvasEditorController internal constructor(
         mutableToolState.update(transform)
         val after = mutableToolState.value
         mutableEffectiveTool.value = overrideTool ?: after.active
-        if (before.active != after.active && textEditor.isEditing && after.active != Tool.TEXT) textEditor.finish()
+        if (before.active != after.active && after.active != Tool.TEXT) textEditor.finish()
         input.onToolsChanged()
         toolWrites++
         scope.launch {
@@ -880,6 +901,7 @@ class CanvasEditorController internal constructor(
 
     private fun step(undo: Boolean) {
         if (input.isBusy) input.cancelActive()
+        if (undo && requests.takeBack()) return
         // while page text is edited, undo/redo step through its typing
         if (pageText.stepInSession(undo)) return
         textEditor.finish()
@@ -1041,16 +1063,13 @@ class CanvasEditorController internal constructor(
 
     private fun pasteNow(position: Offset?) {
         if (disposed) return
-        val vp = viewport
-        val sx = position?.x ?: vp.focusX
-        val sy = position?.y ?: vp.focusY
-        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
-        val ep = ps.engine ?: return
-        selectionState.clear()
-        val n = engineCall { NativeEngine.clipboardPaste(ep.handle, toPageX(ps, sx), toPageY(ps, sy), System.currentTimeMillis(), dirty) } ?: 0
-        if (n > 0) {
-            applied(ps, dirty, 1)
-            selectionState.refresh(ps)
+        requests.at(position) { ps, ep, x, y ->
+            selectionState.clear()
+            val n = engineCall { NativeEngine.clipboardPaste(ep.handle, x, y, System.currentTimeMillis(), dirty) } ?: 0
+            if (n > 0) {
+                applied(ps, dirty, 1)
+                selectionState.refresh(ps)
+            }
         }
     }
 
@@ -1128,12 +1147,12 @@ class CanvasEditorController internal constructor(
     }
 
     override fun selectAllOnCurrentPage() {
-        val ps = slots.getOrNull(viewport.centerPage()) ?: return
-        val ep = ps.engine ?: return
-        selectionState.clear()
-        val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
-        if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
-        if (n > 0) selectionState.refresh(ps)
+        requests.at(null) { ps, ep, _, _ ->
+            selectionState.clear()
+            val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
+            if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
+            if (n > 0) selectionState.refresh(ps)
+        }
     }
 
     override suspend fun selectionBitmap(maxSizePx: Int): Bitmap? {
@@ -1251,7 +1270,7 @@ class CanvasEditorController internal constructor(
             val imported = withContext(Dispatchers.IO) { ImageImport.importUri(context, uri, app.files.assetsDir(docId)) }
             // The system may have closed the editor while the picker or the camera was open.
             val placed = imported != null && withTimeoutOrNull(OPEN_TIMEOUT_MS) { opened.await() } != null &&
-                placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), at = position)
+                placePicture(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), position)
             if (!placed) message(R.string.canvas_image_import_failed)
         }
     }
@@ -1261,7 +1280,7 @@ class CanvasEditorController internal constructor(
             val d = images.sticker(assetOrPath.removePrefix(ImagePayload.STICKER_PREFIX))
             val w = d?.intrinsicWidth?.takeIf { it > 0 }?.toFloat() ?: 1f
             val h = d?.intrinsicHeight?.takeIf { it > 0 }?.toFloat() ?: 1f
-            placeImage(ImagePayload(asset = assetOrPath), w, h, maxSide = STICKER_SIZE)
+            placeSticker(ImagePayload(asset = assetOrPath), w, h)
             return
         }
         scope.launch {
@@ -1270,17 +1289,27 @@ class CanvasEditorController internal constructor(
                 message(R.string.canvas_image_import_failed)
                 return@launch
             }
-            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), maxSide = STICKER_SIZE)
+            placeSticker(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat())
         }
     }
 
-    /** Adds an image element of source size [w] x [h] centred on [at] (screen px) or in the viewport and selects it; false when it could not be placed. */
-    private fun placeImage(payload: ImagePayload, w: Float, h: Float, maxSide: Float = 0f, at: Offset? = null): Boolean {
+    private fun placeSticker(payload: ImagePayload, w: Float, h: Float) = requests.at(null) { ps, ep, x, y ->
+        placeImage(ps, ep, payload, w, h, x, y, maxSide = STICKER_SIZE)
+    }
+
+    /** A picture that was picked or taken for this place is never dropped: its page is opened at once. */
+    private fun placePicture(payload: ImagePayload, w: Float, h: Float, at: Offset?): Boolean {
         val vp = viewport
         val sx = at?.x ?: vp.focusX
         val sy = at?.y ?: vp.focusY
         val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return false
         val ep = loadNow(ps) ?: return false
+        return placeImage(ps, ep, payload, w, h, toPageX(ps, sx), toPageY(ps, sy))
+    }
+
+    /** Adds an image element of source size [w] x [h] centred on ([x], [y]) of [ps] and selects it; false when it could not be placed. */
+    private fun placeImage(ps: PageSlot, ep: EnginePage, payload: ImagePayload, w: Float, h: Float, x: Float, y: Float, maxSide: Float = 0f): Boolean {
+        val vp = viewport
         val viewW = (vp.width - vp.padLeft - vp.padRight) / vp.scale
         val viewH = (vp.height - vp.padTop - vp.padBottom) / vp.scale
         var limit = min(viewW, viewH) * 0.6f
@@ -1289,8 +1318,8 @@ class CanvasEditorController internal constructor(
         val f = limit / max(w, h)
         val bw = max(1f, w * f)
         val bh = max(1f, h * f)
-        var cx = toPageX(ps, sx)
-        var cy = toPageY(ps, sy)
+        var cx = x
+        var cy = y
         if (!ps.infinite) {
             cx = cx.coerceIn(bw / 2f, max(bw / 2f, ps.entity.width - bw / 2f))
             cy = cy.coerceIn(bh / 2f, max(bh / 2f, ps.entity.height - bh / 2f))
@@ -1310,13 +1339,12 @@ class CanvasEditorController internal constructor(
     }
 
     override fun insertText(payload: TextPayload, position: Offset?) {
-        val vp = viewport
-        val sx = position?.x ?: vp.focusX
-        val sy = position?.y ?: vp.focusY
-        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
         selectionState.clear()
-        val text = if (tools.adaptInk) payload else payload.copy(exactColor = true)
-        textEditor.createAt(ps, toPageX(ps, sx), toPageY(ps, sy), text, centred = position == null)
+        textEditor.finish()
+        requests.at(position, text = true) { ps, ep, x, y ->
+            val text = if (tools.adaptInk) payload else payload.copy(exactColor = true)
+            textEditor.createAt(ps, ep, x, y, text, centred = position == null)
+        }
     }
 
     // ------------------------------------------------------------------ text editing API

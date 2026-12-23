@@ -85,7 +85,7 @@ fun newNotebook(app: AppContainer, paper: Int = 0xFFFFFFFF.toInt(), template: Pa
  * drives it with synthetic MotionEvents. Coordinates of the helpers are page pt of the page at
  * [pageIndex]; they are converted to view px through the live viewport.
  */
-internal class CanvasHarness(val app: AppContainer, val docId: String, activity: ComponentActivity? = null) {
+internal class CanvasHarness(val app: AppContainer, val docId: String, activity: ComponentActivity? = null, waitForPage: Boolean = true) {
     val activity: ComponentActivity = activity ?: Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
     val controller = CanvasEditorController(app, docId, null)
     val view = CanvasHostView(this.activity, controller)
@@ -94,7 +94,7 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
     init {
         warmUpNativeGraphics()
         this.activity.setContentView(view)
-        waitUntil(message = "page loaded") { view.width > 0 && controller.slots.isNotEmpty() && controller.slots[0].engine != null }
+        waitUntil(message = "page loaded") { view.width > 0 && controller.slots.isNotEmpty() && (controller.slots[0].engine != null || !waitForPage) }
     }
 
     fun slot(index: Int = 0): PageSlot = controller.slots[index]

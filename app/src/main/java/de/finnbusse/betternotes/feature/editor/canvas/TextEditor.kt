@@ -31,6 +31,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.TextPayload
@@ -151,10 +152,9 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private var imeBottom = 0
     private val d = FloatArray(4)
 
-    /** Adds a new text box at page point ([px], [py]) and starts editing it. */
-    fun createAt(ps: PageSlot, px: Float, py: Float, payload: TextPayload, centred: Boolean) {
+    /** Adds a new text box at page point ([px], [py]) and starts editing it (see [PageRequests] for a page still loading). */
+    fun createAt(ps: PageSlot, ep: EnginePage, px: Float, py: Float, payload: TextPayload, centred: Boolean) {
         finish()
-        val ep = ps.engine ?: return
         val maxW = if (ps.infinite) DEFAULT_WIDTH else max(MIN_WIDTH, ps.entity.width - px - 12f)
         val w = if (centred) DEFAULT_WIDTH else minOf(DEFAULT_WIDTH, maxW)
         val layout = RichText.layout(RichText.toSpannable(payload), payload, w)
@@ -601,6 +601,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
 
     /** Commits the edit session (one undo group) and removes the overlay. */
     fun finish() {
+        c.requests.dropText()
         val et = view ?: return
         val ps = editingSlot ?: return
         val ep = ps.engine
