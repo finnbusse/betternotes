@@ -7,9 +7,10 @@ import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
-import de.finnbusse.betternotes.core.data.db.PageSearchText
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.data.safety.NotebookDescription
+import de.finnbusse.betternotes.core.data.safety.SafetyFile
 import de.finnbusse.betternotes.core.data.safety.sameBytes
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
@@ -23,7 +24,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 
@@ -50,10 +50,6 @@ data class TrashRecord(
 ) {
     val id: String get() = page?.id ?: recording?.id.orEmpty()
 }
-
-/** The search index of a deleted page (`search.json`): the text of a PDF is read only once, at the import. */
-@Serializable
-internal data class TrashedSearch(val rows: List<PageSearchText>, val indexedModifiedAt: Long? = null, val language: String? = null)
 
 /** A deleted page or recording that can be put back. [folder] is null for an empty page, which has nothing to keep. */
 data class TrashItem(val record: TrashRecord, val folder: File?) {
@@ -95,7 +91,7 @@ internal enum class TrashStep { DESCRIBED, ROWS_GONE, FILES_BACK, ROWS_BACK }
  *
  * ```
  * <filesDir>/trash/<docId>/<pageId>/about.json      its row, its place, its notebook (TrashRecord)
- * <filesDir>/trash/<docId>/<pageId>/search.json     its search index (TrashedSearch)
+ * <filesDir>/trash/<docId>/<pageId>/search.json     its search index, and the same record again (TrashedSearch)
  * <filesDir>/trash/<docId>/<pageId>/<pageId>.bnp…   every file the engine keeps for it, unchanged
  * <filesDir>/trash/<docId>/<recordingId>/<name>     a recording
  * <filesDir>/trash/<docId>/assets/<name>            images and PDFs of the above, once the notebook is gone
@@ -119,6 +115,8 @@ class TrashStore(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     val clock: RetentionClock = RetentionClock(files.trashClock),
     private val earlier: EarlierStates = EarlierStates(files, clock),
+    /** Name of a notebook of which nothing is known but a page in the trash. */
+    private val foundTitle: () -> String = { "" },
 ) {
     private val documents = db.documentDao()
     private val pages = db.pageDao()
@@ -234,8 +232,7 @@ class TrashStore(
     private fun keep(record: TrashRecord, index: TrashedSearch?): TrashItem? {
         val folder = freeFolder(record.docId, record.id)
         return try {
-            if (index != null) DurableFiles.write(File(folder, SEARCH), json.encodeToString(TrashedSearch.serializer(), index))
-            DurableFiles.write(File(folder, ABOUT), json.encodeToString(TrashRecord.serializer(), record))
+            TrashFolder.write(folder, record, index)
             TrashItem(record, folder)
         } catch (e: IOException) {
             Log.w(TAG, "a deleted page could not be described and stays: ${e.javaClass.simpleName}")
@@ -303,7 +300,7 @@ class TrashStore(
     }
 
     private suspend fun putBack(docId: String, group: List<TrashItem>): TrashRestored {
-        val there = withContext(io) { group.filter { it.folder == null || File(it.folder, ABOUT).isFile } }
+        val there = withContext(io) { group.filter { it.folder == null || File(it.folder, TrashFolder.ABOUT).isFile || contentOf(it.folder).isNotEmpty() } }
         val pageItems = there.filter { it.page != null }.sortedBy { it.page!!.position }
         val soundItems = there.filter { it.recording != null }
         val taken = pages.getMany(pageItems.map { it.id }).mapTo(HashSet()) { it.id }
@@ -318,7 +315,7 @@ class TrashStore(
         val indexes = HashMap<TrashItem, TrashedSearch>()
         withContext(io) {
             for (item in back) {
-                item.folder?.let { folder -> readSearch(folder)?.let { indexes[item] = it } }
+                item.folder?.let { folder -> TrashFolder.readSearch(folder)?.let { indexes[item] = it } }
                 moveOut(docId, item, rows.getValue(item).id)
             }
             for ((item, row) in sounds) {
@@ -420,10 +417,11 @@ class TrashStore(
                 // First: from here on nothing else tells that the page is gone on purpose.
                 val gone = items.filter { it.page != null && it.id !in there }
                 if (gone.isNotEmpty()) files.notes.deleting(pages = gone.associate { it.id to it.docId })
-                items.forEach { item ->
-                    remove(item.folder)
-                    if (item.page != null && item.id !in there) earlier.forget(item.docId, item.id)
-                }
+                val going = items.mapNotNull { takeAway(it.folder) }
+                // Otherwise a power cut would bring them back into the trash, after it was emptied.
+                going.mapNotNull { it.parentFile }.distinct().forEach(DurableFiles::syncDirectory)
+                going.forEach(::clear)
+                items.forEach { if (it.page != null && it.id !in there) earlier.forget(it.docId, it.id) }
                 items.map { it.docId }.distinct().forEach(::sweepAssets)
             }
         }
@@ -484,7 +482,7 @@ class TrashStore(
                     doc.list().orEmpty().filter { it != ASSETS && !it.startsWith(GOING) }.map { File(doc, it) }
                 }
                 val present = folders.map { it.name }.chunked(SQL_CHUNK).flatMapTo(HashSet()) { ids -> db.safetyDao().getPagePlaces(ids).map { it.id } }
-                folders.filter { it.name in present }.mapNotNull(::readItem).forEach { settle(it) }
+                folders.filter { it.name in present }.mapNotNull { readItem(it) }.forEach { settle(it) }
             }
         }
     }
@@ -497,13 +495,31 @@ class TrashStore(
         lock.withLock {
             withContext(io) {
                 files.trashRoot.listFiles { f -> f.isDirectory }?.forEach { doc ->
-                    doc.listFiles { f -> f.isDirectory && f.name.startsWith(GOING) }?.forEach { it.deleteRecursively() }
+                    doc.listFiles { f -> f.isDirectory && f.name.startsWith(GOING) }?.forEach { DurableFiles.deleteTree(it) }
+                    foldersOf(doc.name).forEach { mend(it) }
                 }
                 read().forEach { settle(it) }
                 files.trashRoot.listFiles { f -> f.isDirectory }?.forEach { sweepAssets(it.name) }
             }
         }
         refresh()
+    }
+
+    /** Both copies of the record are there afterwards, and nothing that is not a deleted page or recording. */
+    private suspend fun mend(folder: File) {
+        if (TrashFolder.isWhole(folder) || TrashFolder.isOfLaterVersion(folder)) return
+        val item = readItem(folder)
+        if (item == null) {
+            // Left by a deletion that was cut short before it began: the page is where it was.
+            if (TrashFolder.contentOf(folder)?.isEmpty() == true) remove(folder)
+            return
+        }
+        try {
+            TrashFolder.write(folder, item.record, TrashFolder.readSearch(folder))
+            Log.w(TAG, "the description of a deleted page was written again")
+        } catch (e: IOException) {
+            Log.w(TAG, "the description of a deleted page waits: ${e.javaClass.simpleName}")
+        }
     }
 
     private suspend fun settle(item: TrashItem) {
@@ -551,7 +567,7 @@ class TrashStore(
         val present = needed.map { File(assets, it) }.filter { it.isFile }
         if (present.isEmpty()) return true
         DurableFiles.makeDirectory(target)
-        val moved = present.all { from -> File(target, from.name).let { it.isFile || from.renameTo(it) } }
+        val moved = present.all { from -> File(target, from.name).let { it.isFile || DurableFiles.rename(from, it) } }
         DurableFiles.syncDirectory(target)
         return moved
     }
@@ -567,11 +583,11 @@ class TrashStore(
             val to = File(folder, file.name)
             when {
                 // Leftovers of interrupted saves are not worth keeping: a page file is only replaced by a complete one.
-                DocumentFiles.TEMP_MARKER in file.name -> file.delete()
-                !to.exists() -> file.renameTo(to)
-                sameBytes(file, to) -> file.delete()
+                DocumentFiles.TEMP_MARKER in file.name -> DurableFiles.delete(file)
+                !to.exists() -> DurableFiles.rename(file, to)
+                sameBytes(file, to) -> DurableFiles.delete(file)
                 // Both stay; the one that comes second under the name of a file that was set aside.
-                else -> file.renameTo(freeName(File(folder, "${file.name}${DocumentFiles.DAMAGED_MARKER}${file.lastModified()}")))
+                else -> DurableFiles.rename(file, freeName(File(folder, "${file.name}${DocumentFiles.DAMAGED_MARKER}${file.lastModified()}")))
             }
         }
         DurableFiles.syncDirectory(folder)
@@ -591,7 +607,7 @@ class TrashStore(
     }
 
     private fun rename(from: File, to: File) {
-        if (!from.renameTo(to)) throw IOException("could not move ${from.name}")
+        if (!DurableFiles.rename(from, to)) throw IOException("could not move ${from.name}")
     }
 
     /** Images and PDFs that went into the trash with their notebook come back with the first page that shows them. */
@@ -619,7 +635,7 @@ class TrashStore(
         val dir = files.trashDir(docId)
         val children = dir.listFiles() ?: return
         if (children.any { it.isDirectory && it.name != ASSETS }) return
-        dir.deleteRecursively()
+        DurableFiles.deleteTree(dir)
     }
 
     /** The sound of a recording that is still in the folder of the notebook. */
@@ -628,10 +644,19 @@ class TrashStore(
 
     /** Removes a folder of the trash in one step, so that no half of it is ever taken for a page. */
     private fun remove(folder: File?) {
-        if (folder == null || !folder.isDirectory) return
+        takeAway(folder)?.let(::clear)
+    }
+
+    /** The first half of [remove], after which it is no part of the trash any more. */
+    private fun takeAway(folder: File?): File? {
+        if (folder == null || !folder.isDirectory) return null
         val going = freeName(File(folder.parentFile, GOING + folder.name))
-        (if (folder.renameTo(going)) going else folder).deleteRecursively()
-        folder.parentFile?.let { if (it.list().isNullOrEmpty()) it.delete() }
+        return if (DurableFiles.rename(folder, going)) going else folder
+    }
+
+    private fun clear(folder: File) {
+        DurableFiles.deleteTree(folder)
+        folder.parentFile?.let { if (it.list().isNullOrEmpty()) DurableFiles.delete(it) }
     }
 
     private fun freeFolder(docId: String, id: String): File = freeName(File(files.trashDir(docId), id))
@@ -646,22 +671,25 @@ class TrashStore(
         }
     }
 
-    /** The files of the page or recording itself. */
-    private fun contentOf(folder: File): List<File> = folder.listFiles { f -> f.isFile && f.name != ABOUT && f.name != SEARCH && !f.name.startsWith(".") }?.toList().orEmpty()
+    private fun contentOf(folder: File): List<File> = TrashFolder.contentOf(folder).orEmpty()
 
-    private fun read(): List<TrashItem> =
+    private suspend fun read(): List<TrashItem> =
         files.trashRoot.listFiles { f -> f.isDirectory }.orEmpty().flatMap { read(it.name) }.sortedByDescending { it.deletedAt }
 
-    private fun read(docId: String): List<TrashItem> =
-        files.trashDir(docId).listFiles { f -> f.isDirectory && f.name != ASSETS && !f.name.startsWith(GOING) }.orEmpty().mapNotNull(::readItem)
+    private suspend fun read(docId: String): List<TrashItem> = foldersOf(docId).mapNotNull { readItem(it) }
 
-    private fun readSearch(folder: File): TrashedSearch? = try {
-        json.decodeFromString(TrashedSearch.serializer(), File(folder, SEARCH).readText())
-    } catch (e: IOException) {
-        null
-    } catch (e: IllegalArgumentException) {
-        // The page is indexed again; only the text of a PDF page stays unknown.
-        null
+    private fun foldersOf(docId: String): List<File> =
+        files.trashDir(docId).listFiles { f -> f.isDirectory && f.name != ASSETS && !f.name.startsWith(GOING) }.orEmpty().toList()
+
+    /** What lies in [folder]; made from the files in it when no description can be read. */
+    private suspend fun readItem(folder: File): TrashItem? {
+        TrashFolder.read(folder)?.let { return it }
+        if (contentOf(folder).isEmpty() || TrashFolder.isOfLaterVersion(folder)) return null
+        val docId = folder.parentFile?.name ?: return null
+        val document = documents.get(docId)
+            ?: SafetyFile.read(files.descriptionFile(docId), NotebookDescription.serializer())?.takeIf { it.id == docId }?.document()
+            ?: foldersOf(docId).firstNotNullOfOrNull { TrashFolder.read(it)?.record?.document }
+        return TrashFolder.again(folder, document, foundTitle)
     }
 
     /** True when there is nothing on [page] that anybody could miss. Blocking. */
@@ -718,8 +746,6 @@ class TrashStore(
 
     internal companion object {
         private const val TAG = "TrashStore"
-        private const val ABOUT = "about.json"
-        private const val SEARCH = "search.json"
         const val ASSETS = "assets"
 
         /** In front of the name of a folder that is being deleted for good. */
@@ -728,21 +754,5 @@ class TrashStore(
         /** Neighbours a page remembers on either side: enough to find its place when most of them are gone too. */
         private const val NEIGHBOURS = 50
         private const val SQL_CHUNK = 500
-
-        private val json = Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
-
-        /** What lies in [folder] of the trash. */
-        fun readItem(folder: File): TrashItem? = try {
-            val record = json.decodeFromString(TrashRecord.serializer(), File(folder, ABOUT).readText())
-            TrashItem(record, folder).takeIf { record.id.isNotEmpty() && record.docId == folder.parentFile?.name }
-        } catch (e: IOException) {
-            null
-        } catch (e: IllegalArgumentException) {
-            // Not readable for this version. Nobody shows it, and nobody deletes it.
-            null
-        }
     }
 }

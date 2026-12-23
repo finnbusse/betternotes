@@ -22,21 +22,22 @@ internal object SafetyFile {
         explicitNulls = false
     }
 
-    fun <T> encode(serializer: KSerializer<T>, value: T): String {
-        val text = json.encodeToString(serializer, value)
-        return text + MARK + checksum(text) + "\n"
+    fun <T> encode(serializer: KSerializer<T>, value: T): String = seal(json.encodeToString(serializer, value))
+
+    fun <T> decode(serializer: KSerializer<T>, text: String): T? = try {
+        unseal(text)?.let { json.decodeFromString(serializer, it) }
+    } catch (e: IllegalArgumentException) {
+        null
     }
 
-    fun <T> decode(serializer: KSerializer<T>, text: String): T? {
+    /** [body] with the line that proves later that it is what was written. */
+    fun seal(body: String): String = body + MARK + checksum(body) + "\n"
+
+    /** What was given to [seal]; null when a single bit of it is different, or it was never sealed. */
+    fun unseal(text: String): String? {
         val end = text.lastIndexOf(MARK)
         if (end < 0) return null
-        val body = text.substring(0, end)
-        if (text.substring(end + MARK.length).trim() != checksum(body)) return null
-        return try {
-            json.decodeFromString(serializer, body)
-        } catch (e: IllegalArgumentException) {
-            null
-        }
+        return text.substring(0, end).takeIf { text.substring(end + MARK.length).trim() == checksum(it) }
     }
 
     fun <T> read(file: File, serializer: KSerializer<T>): T? = try {

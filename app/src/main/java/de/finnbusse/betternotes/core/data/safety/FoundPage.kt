@@ -46,8 +46,10 @@ internal class FoundPage(
         }
 
         /** Null when page [pageId] of [docId] has no file with something in it. */
-        fun of(files: DocumentFiles, docId: String, pageId: String): FoundPage? {
-            val main = File(File(files.peekDocDir(docId), "pages"), pageId + DocumentFiles.PAGE_EXTENSION)
+        fun of(files: DocumentFiles, docId: String, pageId: String): FoundPage? = of(files.peekPageFile(docId, pageId), pageId)
+
+        /** The same for the page file [main], wherever it is. */
+        fun of(main: File, pageId: String): FoundPage? {
             val previous = File(main.path + DocumentFiles.PREVIOUS_SUFFIX)
             val log = File(main.path + DocumentFiles.LOG_SUFFIX)
             val modified = listOf(main, previous, log).firstNotNullOfOrNull { file -> file.lastModified().takeIf { it > 0 } } ?: 0

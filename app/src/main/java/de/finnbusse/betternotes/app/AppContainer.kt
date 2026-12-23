@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.app
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.EarlierStates
 import de.finnbusse.betternotes.core.data.IntegrityEvents
@@ -132,7 +133,7 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity) }
 
     /** Deleted pages and recordings, for as long as they can be put back. */
-    val trash: TrashStore by lazy { TrashStore(db, files, pageStore, clock = retentionClock, earlier = earlierStates) }
+    val trash: TrashStore by lazy { TrashStore(db, files, pageStore, clock = retentionClock, earlier = earlierStates) { context.getString(R.string.safety_found_title) } }
     val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore, trash = trash) }
     val pages: PageRepository by lazy { PageRepository(db, files, pageStore, integrity = integrity, trash = trash, history = pageHistory) }
     val search: SearchRepository by lazy { SearchRepository(db) }

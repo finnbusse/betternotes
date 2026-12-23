@@ -66,8 +66,7 @@ class DeletedPagesTest {
     /** Sets back the date of a deletion. */
     private fun deletedDaysAgo(pageId: String, days: Long) {
         val item = trash().first { it.id == pageId }
-        val about = File(item.folder, "about.json")
-        about.writeText(about.readText().replace("\"deletedAt\":${item.deletedAt}", "\"deletedAt\":${item.deletedAt - days * 86_400_000L}"))
+        TrashFolder.write(item.folder!!, item.record.copy(deletedAt = item.deletedAt - days * 86_400_000L), TrashFolder.readSearch(item.folder!!))
     }
 
     private fun assertDense(docId: String) = runBlocking {

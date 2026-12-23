@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.settings
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.TrashFolder
 import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -78,8 +79,7 @@ class BackupOfDeletedPagesTest : ServerBackupTestBase() {
         val pageId = page(docId, 0)
         delete(docId, pageId)
         val item = trash().single()
-        val about = File(item.folder, "about.json")
-        about.writeText(about.readText().replace("\"deletedAt\":${item.deletedAt}", "\"deletedAt\":${item.deletedAt - 60 * DAY}"))
+        TrashFolder.write(item.folder!!, item.record.copy(deletedAt = item.deletedAt - 60 * DAY), TrashFolder.readSearch(item.folder!!))
         // This device has seen the 60 days go by.
         val clock = app.files.trashClock
         val now = System.currentTimeMillis()

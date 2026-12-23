@@ -11,18 +11,28 @@ import java.io.File
  * whoever acts on such a note deletes files. Until then this is how they are recognised.
  */
 internal class TrashIndex private constructor(private val items: List<Entry>) {
-    /** [item] is null when the description cannot be read by this version of the app. */
+    /**
+     * [item] is null when the description cannot be read. Then only what lies in the folder counts:
+     * one with nothing in it is what is left of a deletion that was cut short before it began, and
+     * what the notebook still has is there to stay.
+     */
     private class Entry(val folder: File, val item: TrashItem?) {
-        fun names(id: String): Boolean = item?.let { it.id == id } ?: (folder.name == id || folder.name.replace(NUMBERED, "") == id)
+        private val content: List<String> by lazy { TrashFolder.contentOf(folder).orEmpty().map { it.name } }
+
+        fun names(id: String): Boolean = item?.let { it.id == id }
+            ?: content.any { name -> DocumentFiles.pageIdOf(name)?.let { it == id } ?: (folder.name == id || folder.name.replace(NUMBERED, "") == id) }
+
+        fun namesSound(name: String): Boolean = item?.let { it.recording?.fileName == name } ?: (name in content)
+        val isEmpty: Boolean get() = item == null && content.isEmpty()
     }
 
-    val isEmpty: Boolean get() = items.isEmpty()
+    val isEmpty: Boolean get() = items.all { it.isEmpty }
 
     /** True when page or recording [id] was deleted and can be put back from the trash. */
     fun names(id: String): Boolean = items.any { it.names(id) }
 
     /** True when [file], a sound of the notebook, belongs to a recording in the trash. */
-    fun namesSound(file: File): Boolean = items.any { it.item?.recording?.fileName == file.name }
+    fun namesSound(file: File): Boolean = items.any { it.namesSound(file.name) }
 
     /** The page file of [pageId] in the trash. */
     fun pageFile(pageId: String): File? =
@@ -51,7 +61,7 @@ internal class TrashIndex private constructor(private val items: List<Entry>) {
 
         fun of(files: DocumentFiles, docId: String): TrashIndex = TrashIndex(
             files.trashDir(docId).listFiles { f -> f.isDirectory && f.name != TrashStore.ASSETS && !f.name.startsWith(TrashStore.GOING) }.orEmpty()
-                .map { Entry(it, TrashStore.readItem(it)) },
+                .map { Entry(it, TrashFolder.read(it)) },
         )
 
         /** True when the trash has a file of page [pageId]. Costs one look when it has not. */
