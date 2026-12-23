@@ -11,7 +11,8 @@ Tests named below live in
 `engine/crates/bn-core/src/storage_tests.rs` (Rust),
 `app/src/test/java/de/finnbusse/betternotes/core/data/DataSafetyTest.kt`,
 `…/core/data/db/DatabaseSafetyTest.kt`, `…/core/engine/PageStoreTest.kt` and
-`…/UpgradeTest.kt`; those about backups in `…/feature/settings/`.
+`…/UpgradeTest.kt`; those about backups in `…/feature/settings/`; those of section 14 in
+`…/core/data/` and `…/feature/editor/`.
 
 ## 1. Where the notes are
 
@@ -25,6 +26,8 @@ Tests named below live in
 | Images and imported PDF files | `files/docs/<doc>/assets/` | canvas, PDF importer | the image / PDF background |
 | Recordings | `files/docs/<doc>/audio/` | audio | the recording |
 | Stickers | `files/stickers/` | chrome | the sticker |
+| Deleted pages and recordings | `files/trash/<doc>/<id>/` | `TrashStore` | what was deleted in the last 30 days |
+| Earlier states of pages | `files/earlier/<doc>/<page>/` | `EarlierStates` | nothing (copies) |
 | Settings and tool state | `files/datastore/settings.preferences_pb` | `SettingsRepository` | a few choices |
 | Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | re-creatable | nothing |
 | Database safety copies | `no_backup/db-safety/` | `DatabaseSafety` | nothing (safety net) |
@@ -209,7 +212,9 @@ interruption leaves something harmless:
 | --- | --- | --- |
 | New page / document | row first; the file appears with the first save | a page without a file is an empty page |
 | Save | file first, then `modifiedAt`/thumbnail version of the row | content is safe; the thumbnail refreshes with the next save |
-| Delete page / document for good | rows first (one transaction), files once that is on disk | files without rows: invisible, kept, counted by the library check |
+| Delete document for good | rows first (one transaction), files once that is on disk | files without rows: invisible, kept, counted by the library check |
+| Delete page / recording | its description in the trash (synced), then the row, then the files are renamed into the trash once that is on disk | `TrashStore.settle` at the next start: with a row it was not deleted, without one the files follow into the trash |
+| Put a page / recording back | the files are renamed into the notebook, then the row, then the description goes once that is on disk | the same the other way round (section 14) |
 | Duplicate | files first, rows afterwards (one transaction) | files without rows, as above |
 | Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed once that is on disk | before the commit: pages stay in the source, copied files are removed; after it: stale source files without rows, as above |
 | Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
@@ -255,19 +260,26 @@ what was typed or written on them (`missingPages`). **It reports and never repai
 
 - Moving a document to the trash changes one column (`trashedAt`) and closes its tab. No file
   and no row is deleted; restoring it sets the column back.
-- **Deletion is final in exactly these cases:** the user chooses "delete for ever" on a
-  document in the trash, the user empties the trash, a page is deleted in the page overview
-  (pages do not go through the trash), and the automatic clean-up of the library screen, which
-  removes documents that have been in the trash for more than 30 days
-  (`LibraryLogic.TRASH_RETENTION_DAYS`) each time the library opens. A failed PDF import also
-  removes the half-made document it created itself.
+- Deleted pages and recordings lie in the same trash, see section 14.
+- **Deletion is final in exactly these cases:** the user chooses "delete for ever" on something in
+  the trash, the user empties the trash, and the automatic clean-up of the library screen, which
+  removes what has been in the trash for more than 30 days (`LibraryLogic.TRASH_RETENTION_DAYS`)
+  each time the library opens. A failed PDF import also removes the half-made document it created
+  itself. Section 14 lists what one tap can take away and how it comes back.
+- **The 30 days are counted by what the device can prove**, not by its date (`RetentionClock`,
+  state in `files/trash/clock.json`): while the tablet is on, its uptime counts, whatever the date
+  does; across a restart the difference of the dates counts, but three days at most (or the uptime
+  since). A date set to next year empties nothing. Of the time before its first look the clock
+  knows nothing: after the update to 1.2, after a restore and without the file, everything in the
+  trash has its full 30 days again. The error is always on the side of keeping. *Tests:*
+  `RetentionClockTest`, `LibraryViewModelTest.theFirstLookAtTheTrashDeletesNothing`.
 - `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)` is the safe way to delete from
   the trash: inside one transaction it deletes only what is in the trash at that moment and was
   put there at or before `trashedBefore`, and it skips documents with a page open anywhere. A
   document restored a moment earlier is kept; one that is being restored at the same time is
   either kept or was already gone, never restored and then deleted. `emptyTrash()` uses it.
   *Test:* `DataSafetyTest.theTrashKeepsEverythingAndDeletingFromItNeverHitsARestoredOrOpenDocument`.
-- A deleted page takes its previous generation and set-aside files with it.
+- A deleted page takes its previous generation and set-aside files with it into the trash.
   *Test:* `DataSafetyTest.aPageTheUserDeletesTakesItsOtherGenerationsWithIt`.
 - **Pages are only deleted in the notebook they were chosen in.** `PageRepository.deletePages`
   takes the document and leaves ids of any other document alone, so a selection that outlives a
@@ -287,7 +299,9 @@ what was typed or written on them (`missingPages`). **It reports and never repai
 | Import | section 4 table | same | importer removes its half-made document | unreadable PDF is refused before anything is created | n/a | n/a |
 | Backup export | incomplete archive at the destination, refused by a restore; library untouched | same | export reports failure | the rest is written; the result names the notebook | n/a | n/a |
 | Restore | finished or rolled back at next start | same | rolled back, old library stays | damaged or cut-off archive refused before anything is swapped | n/a | replaces the whole library with the archive's state |
-| Trash | one-column change, atomic | same | nothing changes | n/a | untouched | as in the archive |
+| Trash (notebooks) | one-column change, atomic | same | nothing changes | n/a | untouched | as in the archive |
+| Trash (pages, recordings) | finished at the next start; the page is in the notebook or in the trash, never in neither | same | the page is not deleted, the user is told | kept with all its files | 1.0 and 1.1 had none | as in the archive; empty for archives before 1.2 |
+| Earlier states | a cut-short copy is never taken for a state | same | none is kept, the save itself goes first; old ones make room | not offered; the page itself is untouched | 1.0 and 1.1 had none | stay on the device |
 
 ## 8. Updates and old versions
 
@@ -297,7 +311,8 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   tag, folder, trash entry, tab, recording, search result, setting and file with what the old
   version saw; pages are rendered, written on, saved and read back.
 - **What 1.2 adds on disk:** `.prev`, `.damaged-<time>` and `.tmp-` files next to page files,
-  and `no_backup/db-safety/`. Page files themselves are byte-compatible.
+  and `no_backup/db-safety/`, `files/trash/` and `files/earlier/`. Page files themselves are
+  byte-compatible; those in the two folders are ordinary page files, too.
 - **1.0 or 1.1 on data written by 1.2** (a backup of 1.2 restored into an old version, or an
   old APK installed over kept data): they read 1.2's page files normally and ignore the extra
   files. Verified in their sources: a page file they cannot read (unknown brush, higher format
@@ -306,7 +321,10 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   generation: a page 1.2 would restore from `.prev` is "could not be opened" for them. A page
   on which the user chose to start over in 1.2 is an ordinary empty page for them too. Old
   versions delete only `<page>.bnp` when a page is deleted; the extra files stay until the
-  document is deleted.
+  document is deleted. `files/trash/` and `files/earlier/` do not exist for them: they never look
+  there, their backups leave both out, and a restore of a 1.2 backup unpacks `files/trash/…` into
+  its staging folder, takes `docs` and `stickers` from there and deletes the rest. The library is
+  whole, the deleted pages in that backup are only offered by 1.2.
 - **Backup marker.** Because of the data-safety work **no marker has to be raised**:
   `BackupManager.FORMAT` stays 1 and the database schema stays 1. Raise `BackupManager.FORMAT`
   when another change of a release writes page content that older versions cannot read (a new
@@ -419,12 +437,27 @@ Plain statements of what is not guaranteed today.
   file while the page refers to it. A recording that is running when the process dies may
   leave an audio file without an entry.
 - **Text in a text box that is being edited** is only as safe as the editor makes it (section 3).
-- **Automatic emptying of the trash** depends on the device clock (a clock set a month ahead
-  makes everything in the trash look expired). It and "delete for ever" go through
-  `deleteTrashedDocuments`, which re-checks in one transaction that each document is still in
-  the trash (for the purge: trashed before the retention limit) and not open.
-- **Restoring a backup replaces the whole library.** What was newer than the archive is gone
-  once the restore has finished; no copy of the replaced library is kept.
+- **Deleted for ever is for ever.** "Delete for ever", "empty trash" and the end of the 30 days
+  delete the files. Only a backup helps then.
+- **What earlier states do not hold.** A state is what a save replaced: ink of the last seconds
+  before a page is cleared was never in a file on its own and is only in the undo of the editor. A
+  page that is rewritten for hours has a state every 20 minutes, not every change. With less than
+  50 MB free no new state is kept, and the oldest ones go first when storage gets low. Images of a
+  state are those in its notebook: after a restore of an older backup a state may show a gap where
+  an image was added since.
+- **Page text that was removed page by page.** Pages the running text had added go into the trash
+  as they are at that moment, without the text; it is in their earlier states, which come back
+  with the page. Two steps, not one.
+- **A folder is gone when it is deleted.** Its notebooks lie in the trash and come back at the top
+  level when their folder does not exist any more; sub-folders have to be made again.
+- **A second window that still shows a page** at the moment it is deleted: a line finished there
+  in the instant between the last save and the page leaving that window is only kept if the
+  deletion is taken back while the window is open.
+- **The trash of notebooks that are gone for good** is in the file and folder backups, not in the
+  server backup, which keeps one archive per notebook.
+- **Restoring a backup replaces the whole library**, trash included. What was newer than the
+  archive is gone once the restore has finished; no copy of the replaced library is kept. (Earlier
+  states of pages that are in both libraries stay.)
 - **The backup archive** (folder and server backup, `BackupFiles`) leaves out `.tmp-` and
   `.part` leftovers and set-aside `.damaged-` files, and carries `.prev` only for a page whose
   file is not readable. A file the storage does not give back stops neither the file export nor the
@@ -458,6 +491,8 @@ Plain statements of what is not guaranteed today.
   use, not in the same sync. The server's copy is not affected.
 
 ## 13. Server backup
+
+(What is in the trash of a notebook is part of the notebook's archive, see section 14.)
 
 `ServerBackup` keeps every notebook as an archive of its own in a WebDAV folder. `index.json`,
 written last, names every archive and is the one thing that decides what survives: the clean-up
@@ -504,3 +539,117 @@ the index it found is a set of pure functions (`ServerMerge`).
 *Tests:* `ServerMergeTest` (the rules, and random turns of two devices with wrong clocks),
 `ServerBackupSafetyTest` (each point above against a WebDAV server), `ServerBackupTest` (a sync cut
 short at any request).
+
+## 14. What can be taken back
+
+Nobody notices at once that the wrong page is gone. So a mistake can be taken back right away with
+one tap, and later without knowing how.
+
+### Deleted pages and recordings
+
+`TrashStore`. A page that is deleted leaves the database and lies in a folder of its own, with all
+the engine keeps for it, unchanged:
+
+```
+files/trash/<doc>/<page>/about.json     its row, its neighbours, its notebook as it was
+files/trash/<doc>/<page>/search.json    its search index
+files/trash/<doc>/<page>/<page>.bnp…    the page file, .prev, .damaged-…
+files/trash/<doc>/<recording>/<name>    a recording
+files/trash/<doc>/assets/<name>         images and PDFs of these, once the notebook itself is gone
+files/trash/clock.json                  RetentionClock (section 6)
+```
+
+- **The row decides.** `about.json` is on the disk first, then the row goes in one transaction,
+  and when that is on the disk the files are renamed, never copied. At every instant a page is in
+  its notebook or in the trash; `TrashStore.settle` finishes at the next start what was cut short,
+  in the direction the row says. *Tests:* `DeletedPagesTest.aDeletionCutShortNeverLosesThePage`,
+  `…aRestoreCutShortNeverLosesThePage`, `…aDeletionTheStorageLostBringsTheInkBack`.
+- **What cannot be put back is not deleted.** If the newest ink or the description cannot be
+  written (storage full), the page stays and the user is told. *Test:*
+  `…aPageThatCannotBeDescribedStays`.
+- **"Rückgängig" right after deleting** and "Wiederherstellen" in the trash are the same function:
+  page file, PDF background, bookmark, recordings that began on it, search index and earlier
+  states are as they were, the page is behind the neighbour it had. If the notebook lies in the
+  trash it comes out with the page; if it is gone for good it is made again under its name, with
+  the images the page needs. A page of the same id that is there already (an older backup was
+  restored) is not replaced: both stay. *Tests:* `…undoBringsEverythingBackExactlyWhereItWas`,
+  `…aPageFindsItsPlaceAmongTheOnesThatAreLeft`, `…aPageTakesItsNotebookOutOfTheTrash`,
+  `…aPageOutlivesItsNotebookWithItsImages`, `…anOlderCopyOfThePageInTheNotebookIsNotReplaced`,
+  `TakenBackScreenTest`.
+- The same path is taken by pages that page text gives back and by copies that are taken back.
+  Only a page with nothing on it, no PDF, no damaged file and no earlier state is deleted without
+  a trace; the snackbar brings it back all the same.
+- **How long, how much.** 30 days like notebooks. There is no limit by size and none by low
+  storage: this is the only copy. The space counts in Settings › Storage.
+- **Who else deletes.** Nobody deletes single images or PDFs of a notebook: they go with the
+  notebook (`TrashStore.detach` first takes along what the trash needs). Whoever adds a clean-up
+  of unused images has to ask `TrashStore` and `EarlierStates.assetsOf` first. *Test:*
+  `PageHistoryTest.aPictureStaysForAsLongAsAStateShowsIt`.
+
+### Earlier states of a page
+
+`EarlierStates`, copies of page files in `files/earlier/<doc>/<page>/<kept>-<saved>.bnp`. In the
+menu of a page: "Frühere Stände", only when there are some.
+
+- **When.** After a save, off the main thread, the file that save replaced is copied when it had
+  stood for 10 minutes (the page as it was before this session), when somebody has been writing
+  for 20 minutes since the last state, or when much is gone: at least a quarter of the page, at
+  once or stroke by stroke. The save comes first; a state that cannot be kept never makes a save
+  fail. Cost on the build machine, for a page with 1,200 strokes: 0.07 ms per save (median) next
+  to 4.7 ms for the save itself; 1 ms when a state is kept, 14 ms at worst. Nothing runs between
+  saves.
+- **What stays.** Everything of the last day, then for 30 days the last state of each day, and the
+  fullest one of the day when that has clearly more on it. At most 50 states and 30 MB a page and
+  300 MB in all, and never more than a tenth of the free storage; the oldest go first. Age is
+  counted by the date and by `RetentionClock`, whichever is less. `EarlierStates.tidy` thins once
+  after the start of the app.
+- **Never the only copy.** States of a page go only while the page's own file is there and passes
+  the full check, in the notebook or in the trash. States of pages nobody has any more run out by
+  age. *Tests:* `EarlierStatesTest` (`…theOnlyGoodCopyNeverGoes`, `…theLimitsHold`,
+  `…theyMakeRoomWhenStorageIsLow`, `…aWrongDateDeletesNothing`,
+  `…littleStorageOrAFailureNeverTouchesTheSave`).
+- **Going back** (`PageHistory.restore`) checks the state completely, keeps the present page as a
+  state first, and then puts the content into the open page as one step that undo takes back, in
+  every window. Without room for the present page nothing happens. For a damaged page the
+  unreadable file is set aside, as by "start over". *Tests:* `PageHistoryTest`,
+  `EarlierStatesScreenTest`.
+- States go along when a page moves into another notebook and with a page into the trash. A copy
+  of a page or a notebook starts without any.
+
+### In backups
+
+- **Deleted pages and recordings: yes.** The file and folder backup hold `files/trash/` (without
+  the clock), the server backup puts what was deleted from a notebook into its archive. A restore
+  exchanges the trash together with the notebooks, in the same journal, and puts it back when it
+  fails. A file in the trash that cannot be read does not make a backup "incomplete".
+- **Earlier states: no.** They can be 300 MB that change with every lesson. They stay on the
+  device, also through a restore: a page that is in both libraries keeps its states, so what was
+  written after the backup can still be found.
+- *Tests:* `BackupOfDeletedPagesTest`.
+
+### What one tap can take away
+
+Every place in the app where a tap or a gesture removes something the user made. "Asks" means a
+dialog that says in plain words what will be gone.
+
+| Tap or gesture | At once | Later |
+| --- | --- | --- |
+| Delete pages (panel, overview) | asks; "Rückgängig" | trash, 30 days |
+| Erase, delete or cut a selection, clear by erasing | undo of the editor | earlier states |
+| Undo, then write on (redo is gone) | | earlier states, if a save lay in between and much is gone |
+| Remove page text | undo of the editor | earlier states; pages it gives back also in the trash |
+| Paper of a page or of all pages, also its size | "Rückgängig"; ink outside a smaller page stays in the file | choose the old paper again |
+| Go back to an earlier state | "Rückgängig", undo of the editor | the state before is an earlier state |
+| Copy or move pages | "Rückgängig"; copies go into the trash | move them back |
+| "Neu beginnen" on a damaged page | the unreadable file is kept as `.damaged-…` | earlier states |
+| Delete a recording | asks; "Rückgängig" | trash, 30 days |
+| Delete an own sticker | "Rückgängig"; the file goes when that has disappeared or the sheet is closed | pages that show it have their own copy |
+| Delete a notebook | "Rückgängig" | trash, 30 days |
+| Delete a folder | asks | its notebooks are in the trash; sub-folders are gone |
+| Delete a tag | asks, with the number of notebooks | gone (the notebooks are not touched) |
+| Delete for ever, empty the trash | asks | gone; a backup |
+| Restore a backup | asks | the library before is gone, except earlier states |
+| Remove a server, switch a backup off | what is on the server or in the folder stays | set it up again |
+| Confirm that notebooks missing here were deleted (server backup) | the sentence above the button says how many and what it means | 30 days on the server |
+| Remove the handwriting model | | loaded again; no notes in it |
+| Cancel an import | only the document this import was making | import again |

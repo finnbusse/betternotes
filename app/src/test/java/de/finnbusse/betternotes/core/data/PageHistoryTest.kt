@@ -177,6 +177,31 @@ class PageHistoryTest {
         assertEquals("and back", before, app.pageHistory.of(docId, back).map { it.savedAt })
     }
 
+    /** Whoever cleans up single images one day has to ask the earlier states and the trash first. */
+    @Test
+    fun aPictureStaysForAsLongAsAStateShowsIt() = runBlocking {
+        picture(docId, pageId, "photo.jpg")
+        anHourPasses()
+        RealInk.fill(app, docId, pageId) { handle ->
+            NativeEngine.selectAll(handle, NativeEngine.KIND_IMAGE, FloatArray(4))
+            assertTrue(NativeEngine.selectionDelete(handle, FloatArray(4)))
+        }
+        closed()
+        val other = app.pages.addPage(docId).id
+        app.pages.deletePages(docId, listOf(pageId))
+        app.trash.settle()
+        app.earlierStates.tidy(setOf(other))
+        app.libraryCheck.run()
+        assertTrue(app.files.assetFile(docId, "photo.jpg").isFile)
+        // Even when the notebook goes, as long as the page lies in the trash.
+        app.library.deleteDocumentsPermanently(listOf(docId))
+        app.trash.restore(app.trash.items.value)
+        val state = app.pageHistory.of(docId, pageId).first()
+        app.pageHistory.restore(state)
+        assertEquals(1, app.pageStore.withPage(docId, pageId) { NativeEngine.pageElementCount(it.handle, NativeEngine.KIND_IMAGE) })
+        assertTrue(app.files.assetFile(docId, "photo.jpg").isFile)
+    }
+
     @Test
     fun aCopyStartsWithoutAPast() = runBlocking {
         val copy = app.pages.duplicatePage(pageId)!!

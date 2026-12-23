@@ -86,6 +86,7 @@ feature-specific persistence (recordings) uses its DAO directly.
 - Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
   generation (`.prev`) and damaged files it set aside (`.damaged-<time>`); what is guaranteed
   about all of this is written down in `docs/DATA-SAFETY.md`.
+  Deleted pages and recordings (`trash/`) and earlier states of pages (`earlier/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore.
 
@@ -241,6 +242,24 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   nothing when that returns false. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2
   writes page files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, new
   settings keys are ignored by `ignoreUnknownKeys`).
+
+Additions in 1.2 for taking mistakes back (`docs/DATA-SAFETY.md`, "What can be taken back";
+additive):
+
+- `AppContainer.trash` (`TrashStore`): `deletePages`, `deleteRecording`, `restore`,
+  `deleteForever`, `expire`, `items`. `PageRepository.deletePages` and the recordings sheet go
+  through it. Whoever exchanges the library runs inside `exchange`; `settle` once after the start,
+  before anything looks for files without rows.
+- `AppContainer.earlierStates` (`EarlierStates`): asked by `PageStore` around every save. `tidy`
+  is one bounded portion of work, started once after the start of the app; it has no job or timer
+  of its own. `AppContainer.pageHistory` (`PageHistory`): `of`, `restore`, `replaced` (the canvas
+  makes one undo step of it).
+- `RetentionClock` (`TrashStore.clock`): how long something has been in the trash without
+  believing the date of the device.
+- `PageTransfer.ofDeletion/ofState/ofPaper` with `PageRepository.undoTransfer`, shown by
+  `offerTransferUndo`: one "Rückgängig" for everything that happens to whole pages.
+- `NativeEngine` (ABI 5): `pageTakeOver` (the content of a page file replaces that of an open page
+  in one undo step) and `pageFilesAlike` (the same elements in two page files).
 
 Ink on a paper that changed (1.2, ABI 4; display only, nothing stored changes): a page keeps the
 colours it was written with, and everything that draws it applies `InkContrast.forPaper` again
