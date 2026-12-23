@@ -28,6 +28,9 @@ Tests named below live in
 | Settings and tool state | `files/datastore/settings.preferences_pb` | `SettingsRepository` | a few choices |
 | Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | re-creatable | nothing |
 | Database safety copies | `no_backup/db-safety/` | `DatabaseSafety` | nothing (safety net) |
+| Libraries that a restore replaced (30 days) | `files/replaced/<token>/` | `ReplacedLibraries` | the way back (section 14) |
+| The copy on this tablet | shared storage, `Documents/BetterNotes/<date>-<id>/` | `TabletCopy` | the copy, made again |
+| What the app knows about that copy | `no_backup/tablet_copy.json`, `tablet_copy_files.json` | `TabletCopy` | nothing (read from the folder again) |
 
 ## 2. Page files
 
@@ -286,7 +289,8 @@ what was typed or written on them (`missingPages`). **It reports and never repai
 | Settings | old or new file | same | write fails, old file stays | defaults | unknown fields ignored, missing ones default | replaced with the archive's settings |
 | Import | section 4 table | same | importer removes its half-made document | unreadable PDF is refused before anything is created | n/a | n/a |
 | Backup export | incomplete archive at the destination, refused by a restore; library untouched | same | export reports failure | the rest is written; the result names the notebook | n/a | n/a |
-| Restore | finished or rolled back at next start | same | rolled back, old library stays | damaged or cut-off archive refused before anything is swapped | n/a | replaces the whole library with the archive's state |
+| Restore | finished or rolled back at next start | same | rolled back, old library stays | damaged or cut-off archive refused before anything is swapped | n/a | replaces the whole library with the archive's state; the one before is kept for 30 days (section 14) |
+| Copy on this tablet | the copy that was there stays whole, the next run finishes | same | what is there stays; older versions give way, never the only copy; user told | found within a week of use, made again from the library | n/a | what the copy held stays for 30 days |
 | Trash | one-column change, atomic | same | nothing changes | n/a | untouched | as in the archive |
 
 ## 8. Updates and old versions
@@ -297,7 +301,8 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   tag, folder, trash entry, tab, recording, search result, setting and file with what the old
   version saw; pages are rendered, written on, saved and read back.
 - **What 1.2 adds on disk:** `.prev`, `.damaged-<time>` and `.tmp-` files next to page files,
-  and `no_backup/db-safety/`. Page files themselves are byte-compatible.
+  `no_backup/db-safety/`, `no_backup/tablet_copy*.json`, `files/replaced/` and, in the shared
+  storage, `Documents/BetterNotes/`. Page files themselves are byte-compatible.
 - **1.0 or 1.1 on data written by 1.2** (a backup of 1.2 restored into an old version, or an
   old APK installed over kept data): they read 1.2's page files normally and ignore the extra
   files. Verified in their sources: a page file they cannot read (unknown brush, higher format
@@ -325,11 +330,11 @@ what was typed or written on them (`missingPages`). **It reports and never repai
 | --- | --- | --- |
 | App update | kept | kept |
 | Uninstall, "keep app data" ticked (Android 10 or newer offers it because of `android:hasFragileUserData="true"`) | kept; back after reinstalling | kept |
-| Uninstall without keeping data, or "clear storage" | **gone**; only an in-app backup brings them back | back from the cloud backup when it is switched on |
+| Uninstall without keeping data, or "clear storage" | gone from the app; the copy in `Documents/BetterNotes` stays and brings them back as they were at the last copy (section 14; Android 8 and 9 only when it was switched on), as does any other in-app backup | back from the cloud backup when it is switched on |
 | Move to a new device, Android 12 or newer | transferred (`data_extraction_rules.xml`, device transfer: all files and the database) | transferred |
 | Move to a new device, Android 11 or older | **not transferred** (the old rules carry what the cloud backup carries); use the in-app backup | transferred |
 | Google cloud backup and restore | **not included** (25 MB quota; a database without its files would restore broken documents) | included |
-| Factory reset, lost or broken device | **gone** unless an in-app backup lies somewhere else (Settings › Backup, automatic backups into a chosen folder) | back from the cloud backup when it is switched on |
+| Factory reset, lost or broken device | **gone**, the copy on the tablet too, unless an in-app backup lies somewhere else (Settings › Backup, automatic backups into a chosen folder) | back from the cloud backup when it is switched on |
 
 Database safety copies and thumbnails are in no backup and no transfer.
 *Test:* `DatabaseSafetyTest.theSystemAsksBeforeItDeletesTheNotesOnUninstall`.
@@ -354,6 +359,7 @@ check runs before any screen exists). Every event carries `messageRes`, a ready 
 | `SaveRecovered(docId, pageId)` | that page is on disk now |
 | `StorageLow(freeBytes)` | less than 50 MB free |
 | `DatabaseReplaced` | the database was unreadable; a copy was kept, the library starts empty |
+| `CopyStopped(noSpace)` | the copy on this tablet has stopped: at once when the tablet is full, otherwise after three days; told once, until it works again (`strings_copy.xml`) |
 | `LibraryCheck(report)` | the start-up check found damaged pages or missing files |
 
 ## 11. Golden libraries (release gate)
@@ -413,7 +419,7 @@ Plain statements of what is not guaranteed today.
   the notice is the one of the library check.
 - **An unreadable database starts the app with an empty library.** The pages are still on disk
   and a copy of the database is kept, but there is no built-in way to rebuild the library from
-  them; the user needs a backup.
+  them; the user needs a backup. The empty library offers the copy on this tablet (section 14).
 - **Image, sticker and recording files are written in place** by their features, without a
   temporary file and sync. Power loss right after inserting an image can leave an empty image
   file while the page refers to it. A recording that is running when the process dies may
@@ -423,8 +429,17 @@ Plain statements of what is not guaranteed today.
   makes everything in the trash look expired). It and "delete for ever" go through
   `deleteTrashedDocuments`, which re-checks in one transaction that each document is still in
   the trash (for the purge: trashed before the retention limit) and not open.
-- **Restoring a backup replaces the whole library.** What was newer than the archive is gone
-  once the restore has finished; no copy of the replaced library is kept.
+- **A restore on a tablet without room.** The library a restore replaces is kept for 30 days
+  (section 14), unless less than 512 MB would stay free: then the user is told before he confirms,
+  and what was newer than the backup is gone once the restore has finished.
+- **The copy on this tablet is on this tablet.** It does not help when the tablet is lost, broken or
+  reset, when the storage itself fails, or when somebody deletes `Documents/BetterNotes`. It is as
+  old as the last run: normally minutes to an hour, at most a day of use while the app is left now
+  and then; what was written since is not in it. Whoever can open files on the tablet can read it.
+- **A full tablet** gets no complete copy (it is told, section 14), and a library that takes more than
+  half of the storage never does. The notebooks used last are copied first.
+- **Copies of earlier installations** that belong to nobody stay in `Documents/BetterNotes` until the
+  user deletes them with a file manager; Android lets the app delete only files it still owns.
 - **The backup archive** (folder and server backup, `BackupFiles`) leaves out `.tmp-` and
   `.part` leftovers and set-aside `.damaged-` files, and carries `.prev` only for a page whose
   file is not readable. A file the storage does not give back stops neither the file export nor the
@@ -504,3 +519,73 @@ the index it found is a set of pure functions (`ServerMerge`).
 *Tests:* `ServerMergeTest` (the rules, and random turns of two devices with wrong clocks),
 `ServerBackupSafetyTest` (each point above against a WebDAV server), `ServerBackupTest` (a sync cut
 short at any request).
+
+## 14. A copy on this tablet, and the library before a restore
+
+### The copy in `Documents/BetterNotes` (`TabletCopy`)
+
+Without any set-up the app keeps a complete copy of the library in the tablet's shared storage. It
+outlives "clear storage" and an uninstall. Android 10 and newer need no permission for it (files
+are written through `MediaStore`); on Android 8 and 9 it starts when the user switches it on and
+allows it (`WRITE_EXTERNAL_STORAGE`, `maxSdkVersion` 28), otherwise the settings point to the backup
+into a folder. Nothing in it leaves the tablet, and nothing about the server account is in it.
+
+- **Layout.** Each installation writes into a folder of its own, laid out like the one on a server
+  (section 13): an archive per notebook, one for the library part, `index.json` written last, and
+  a text file in German and English that explains the folder. Two installations never mix, and the
+  copy of an earlier one is never written to.
+- **New before old.** An archive is built in the app's cache, written under a new name, read back
+  and compared with its SHA-256; only then the index names it. The version before stays (two of every
+  notebook), further ones go only after the new index is in place. The index is exchanged through a
+  second file, so there is a readable one at every moment. A kill or a power cut at any point leaves
+  the copy that was there; the next run goes on from what is finished.
+- **What never goes into it.** An empty library is not copied. Many notebooks missing at once (more
+  than half, or ten) are asked about, as with the server; until then they stay. A deleted notebook
+  and the versions a restore pushed out stay for 30 days of use (`UsageClock`: a day counts when the
+  app is used, a clock that jumps adds two days at most). A damaged page counts as in section 13: the
+  archive that still has it is kept.
+- **What the clean-up may delete:** archives that an index of this very installation named or that
+  this installation noted before writing them, and nothing else. A folder the app cannot see
+  completely any more is left as it is, and a new one begins.
+- **When.** After the app has left the screen (`TabletCopyWorker`), never while it is on the screen
+  or records: a run ends as soon as the user is back. It starts at once when the last complete copy
+  is a day old, on the charger 3 minutes after a change, on battery at the earliest an hour after the
+  last one (four after one that wrote more than 100 MB), and not with a low battery. Reading
+  handwriting for the search is not a change.
+- **Checked once a week of use.** Every archive is read completely and compared with its checksum;
+  one that is damaged is made again from the library at once. On battery a run reads about 200 MB for
+  this, the rest waits for the charger. "Checked" in the settings means: every current archive was
+  compared within the last two weeks.
+- **Room.** A tenth of the storage, at most 2 GB, stays free. When it gets tight, versions that are
+  not current go first, the oldest first, then nothing: the only copy of a notebook is never deleted
+  to make room. The settings say how many notebooks are copied, and the library says it once.
+- **Way back.** The empty library and Settings › Data › "Copy on this tablet" show what is there: the
+  copy of this installation, those of earlier ones the app can still see (after "clear storage" on
+  some Android versions), and otherwise the system's folder picker, which opens at the folder. Then
+  it is the list and the restore of section 13, everything or single notebooks next to the others,
+  with every archive checked before anything reaches the library. Reading works without an index and
+  without the bookkeeping. A copied folder can be brought back on another tablet in the same way.
+
+*Tests:* `TabletCopyTest`, `TabletCopySafetyTest` (killed at every change to the storage, full at
+every write, foreign and orphaned files, a folder that is gone), `TabletCopyUpkeepTest` (when it
+runs, what it reads, when it speaks up), `TabletCopyViewModelTest` (the ways back),
+`MediaStoreFolderTest` (against a content provider that behaves like the system's).
+
+### The library before a restore (`ReplacedLibraries`)
+
+A restore from a file, a folder, the server or the copy on this tablet keeps the library it replaces
+for 30 days of use, in `files/replaced/<token>/`: the folders as they were (renamed, not copied), an
+archive with the tables and settings, and `replaced.json`, written last. The token is the one in
+the restore journal (section 4). The tables are written down and synced before the restore changes
+anything; if that fails, nothing is replaced. The files are moved there once the new library is
+certain to be on disk, where they were deleted before. A restore that is taken back leaves nothing
+there; one that was cut short after its commit is finished with the replaced library in its place.
+
+"Back to the state before", below "Restore backup" in the settings, brings it back in the same way
+as a backup: it is copied first (so it needs its size in free storage), and the library that is
+there then is kept in its turn. These libraries count in "Storage", go after 30 days of use or when
+the user deletes them, and never by themselves when storage is low, since they may be the only copy
+of something. Whether there is room to keep the library (512 MB must stay free after the
+restore) is said before the user confirms.
+
+*Tests:* `ReplacedLibraryTest`, `TabletCopyViewModelTest.afterRestoringAFileTheSettingsLeadBackToTheStateBefore`.

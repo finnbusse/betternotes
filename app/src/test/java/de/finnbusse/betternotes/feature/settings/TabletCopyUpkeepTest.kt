@@ -2,12 +2,15 @@ package de.finnbusse.betternotes.feature.settings
 
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.settings.backup.CopyOutcome
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopyState
+import de.finnbusse.betternotes.feature.settings.backup.TabletCopyWorker
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +46,32 @@ class TabletCopyUpkeepTest : TabletCopyTestBase() {
         assertEquals("the first", 0L, delay(ago = null))
         assertEquals("not today yet", 0L, delay(ago = 25 * hour, changed = false))
         assertEquals("the clock was put back", 0L, delay(ago = -hour, changed = false))
+    }
+
+    /** Leaving the app is what starts it, without anything set up before. */
+    @Test
+    fun leavingTheAppQueuesARunAndNothingIsQueuedWithoutAReason() {
+        runCatching { WorkManager.initialize(context, Configuration.Builder().setExecutor { it.run() }.build()) }
+        val work = WorkManager.getInstance(context)
+        fun queued() = work.getWorkInfosForUniqueWork(TabletCopyWorker.WORK_NAME).get().filterNot { it.state.isFinished }
+        fun leave() = runBlocking { copy.onAppBackground() }
+        notebook("A")
+        leave()
+        val first = queued().single()
+        assertEquals("the first copy does not wait", 0L, first.initialDelayMillis)
+        assertTrue(first.constraints.requiresStorageNotLow())
+        assertTrue(first.constraints.requiresBatteryNotLow())
+        run()
+        work.cancelUniqueWork(TabletCopyWorker.WORK_NAME).result.get()
+        leave()
+        assertEquals("nothing changed", 0, queued().size)
+        notebook("B")
+        leave()
+        assertTrue("a pause on battery", queued().single().initialDelayMillis > 50 * minute)
+        work.cancelUniqueWork(TabletCopyWorker.WORK_NAME).result.get()
+        runBlocking { copy.setEnabled(false) }
+        leave()
+        assertEquals("switched off", 0, queued().size)
     }
 
     /** A week of use goes by, after which every archive is due for its check. */

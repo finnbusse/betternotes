@@ -308,6 +308,16 @@ Other additions in 1.2 (all additive, with defaults):
   Nextcloud), incremental per-document archives in the backup format, an index written last.
   `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read.
   `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups.
+- Copy on this tablet (`feature/settings/backup/`: `TabletCopy`, `TabletCopyWorker`,
+  `TabletCopyReader`, `SharedFolder`): `AppContainer.tabletCopy`; on by default, in
+  `Documents/BetterNotes` (`MediaStoreFolder`; Android 8 and 9 `DocumentsFolder` with permission).
+  Same archives as the server backup: `LibraryArchives` builds them, `ArchiveRestore` brings them
+  back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn, sparing)` is one bounded piece of
+  work without a timer of its own; `TabletCopyWorker` is the only caller, and a common owner of
+  background work can take its place. `AutoBackup.watchAppBackground` tells it when the app comes and
+  goes.
+- `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
+  `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 14.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only
