@@ -181,7 +181,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   and only then. The frame loop runs while something changes with time and the canvas can be seen;
   every age is counted in uptime against the time of the frame, so what fades ends even if the
   window went away meanwhile, and nothing runs on during a recording with the display off
-  (`OverlayFramesE2ETest`).
+  (`OverlayFramesE2ETest`). The dashes of the lasso (`canvas/LassoLine.kt`) march by the same
+  clock, as fast on a 120 Hz display as at 60 Hz.
 - End-to-end tests drive the real canvas and engine with synthetic MotionEvents
   (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
 - Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus

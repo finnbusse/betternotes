@@ -7,9 +7,21 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import androidx.input.motionprediction.MotionEventPredictor
+import kotlin.math.abs
 
 /** A transparent picture as large as the canvas view. */
 internal fun CanvasHarness.blank(): Bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+
+/** Number of pixels that differ by more than [limit] of 255 in their alpha or in a colour (premultiplied: as much as one sees of it). */
+internal fun differentPixels(a: Bitmap, b: Bitmap, limit: Int): Int {
+    val (pa, pb) = listOf(a, b).map { bmp -> IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) } }
+    return pa.indices.count { i ->
+        if (pa[i] == pb[i]) return@count false
+        val p = pa[i] ushr 24
+        val q = pb[i] ushr 24
+        abs(p - q) > limit || intArrayOf(0, 8, 16).any { abs((pa[i] ushr it and 0xFF) * p - (pb[i] ushr it and 0xFF) * q) > limit * 255 }
+    }
+}
 
 /** Adds up the pixels of every layer that is opened and of every fill of the whole clip. */
 internal class CountingCanvas(bitmap: Bitmap) : Canvas(bitmap) {

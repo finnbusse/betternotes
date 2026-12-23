@@ -1,9 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.Path
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.animation.AnimationUtils
@@ -93,11 +91,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private var erase = 0L
     private val eraseDirty = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
 
-    // lasso (page coords)
-    private var lasso = FloatArray(256)
-    private var lassoN = 0
-    private val lassoPath = Path()
-    private var antsPhase = 0f
+    private val lasso = LassoLine(c)
 
     // gestures
     var isGesturing = false
@@ -127,7 +121,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private val tone = InkTone()
     private val cursor = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val cursorFill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ants = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val laserGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val laserCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -251,8 +244,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             Tool.LASSO -> {
                 op = Op.LASSO
-                lassoN = 0
-                addLasso(px, py)
+                lasso.clear()
+                lasso.add(px, py)
                 c.setDrawing(true)
                 c.requestFrame()
             }
@@ -543,8 +536,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             Op.LASSO -> {
                 val ps = opSlot ?: return
-                for (h in 0 until e.historySize) addLasso(c.toPageX(ps, e.getHistoricalX(idx, h)), c.toPageY(ps, e.getHistoricalY(idx, h)))
-                addLasso(c.toPageX(ps, x), c.toPageY(ps, y))
+                for (h in 0 until e.historySize) lasso.add(c.toPageX(ps, e.getHistoricalX(idx, h)), c.toPageY(ps, e.getHistoricalY(idx, h)))
+                lasso.add(c.toPageX(ps, x), c.toPageY(ps, y))
                 c.host?.invalidateOverlay()
             }
             Op.LASER -> {
@@ -697,14 +690,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.host?.invalidateOverlay()
     }
 
-    private fun addLasso(x: Float, y: Float) {
-        if (lassoN > 0 && hypot(x - lasso[lassoN * 2 - 2], y - lasso[lassoN * 2 - 1]) * c.viewport.scale < 2f) return
-        if (lasso.size < (lassoN + 1) * 2) lasso = lasso.copyOf(lasso.size * 2)
-        lasso[lassoN * 2] = x
-        lasso[lassoN * 2 + 1] = y
-        lassoN++
-    }
-
     override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) {
         stopHold()
         val ps = opSlot
@@ -778,8 +763,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun finishLasso(ps: PageSlot, x: Float, y: Float, tap: Boolean) {
-        if (ps.engine == null) queueLasso(ps, lasso, lassoN, x, y, tap) else select(ps, lasso, lassoN, x, y, tap)
-        lassoN = 0
+        if (ps.engine == null) queueLasso(ps, lasso.points, lasso.n, x, y, tap) else select(ps, lasso.points, lasso.n, x, y, tap)
+        lasso.clear()
         c.host?.invalidateOverlay()
     }
 
@@ -828,7 +813,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         when (op) {
             Op.STROKE -> cancelStroke()
             Op.ERASE -> endErase(opSlot)
-            Op.LASSO -> lassoN = 0
+            Op.LASSO -> lasso.clear()
             Op.LASER -> c.laser.down = false
             Op.PENDING -> pending = null
             else -> Unit
@@ -1096,33 +1081,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         for (p in waiting) wetInk.draw(canvas, p)
         pending?.let { wetInk.draw(canvas, it) }
         wet?.let { wetInk.draw(canvas, it) }
-        if (op == Op.LASSO && lassoN > 1) drawLasso(canvas)
+        if (op == Op.LASSO) opSlot?.let { lasso.draw(canvas, it) }
         drawFlashes(canvas)
         drawLaser(canvas)
         if (hoverVisible && op != Op.STROKE) drawCursor(canvas, s)
-    }
-
-    private fun drawLasso(canvas: Canvas) {
-        val ps = opSlot ?: return
-        lassoPath.rewind()
-        if (c.tools.lassoMode == LassoMode.RECTANGLE) {
-            val x0 = c.toScreenX(ps, lasso[0]); val y0 = c.toScreenY(ps, lasso[1])
-            val x1 = c.toScreenX(ps, lasso[lassoN * 2 - 2]); val y1 = c.toScreenY(ps, lasso[lassoN * 2 - 1])
-            lassoPath.addRect(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1), Path.Direction.CW)
-        } else {
-            for (i in 0 until lassoN) {
-                val x = c.toScreenX(ps, lasso[2 * i])
-                val y = c.toScreenY(ps, lasso[2 * i + 1])
-                if (i == 0) lassoPath.moveTo(x, y) else lassoPath.lineTo(x, y)
-            }
-            lassoPath.close()
-        }
-        val dp = c.density
-        antsPhase = (antsPhase + 0.6f * dp) % (12f * dp)
-        ants.color = c.colors.ink
-        ants.strokeWidth = 1.5f * dp
-        ants.pathEffect = DashPathEffect(floatArrayOf(6f * dp, 6f * dp), -antsPhase)
-        canvas.drawPath(lassoPath, ants)
     }
 
     private fun drawCursor(canvas: Canvas, s: Float) {

@@ -131,22 +131,9 @@ internal class WetInkE2ETest : BackdropCanvas() {
     private fun assertSameInk(what: String) {
         val limited = h.renderOverlay()
         val whole = h.blank().also { h.controller.renderer.drawOverlay(WholePageLayers(it)) }
-        val a = IntArray(limited.width * limited.height)
-        val b = IntArray(a.size)
-        limited.getPixels(a, 0, limited.width, 0, 0, limited.width, limited.height)
-        whole.getPixels(b, 0, whole.width, 0, 0, whole.width, whole.height)
-        var ink = 0
-        var different = 0
-        for (i in a.indices) {
-            if (b[i] != 0) ink++
-            if (a[i] == b[i]) continue
-            val p = Color.alpha(a[i])
-            val q = Color.alpha(b[i])
-            val far = abs(p - q) > EDGE || listOf(Color.red(a[i]) * p - Color.red(b[i]) * q, Color.green(a[i]) * p - Color.green(b[i]) * q, Color.blue(a[i]) * p - Color.blue(b[i]) * q)
-                .any { abs(it) > EDGE * 255 }
-            if (far) different++
-        }
-        assertTrue("$what: there is ink", ink > 5)
+        val nothing = Bitmap.createBitmap(whole.width, whole.height, Bitmap.Config.ARGB_8888)
+        assertTrue("$what: there is ink", differentPixels(whole, nothing, 0) > 5)
+        val different = differentPixels(limited, whole, EDGE)
         if (different == 0) return
         saveForInspection(limited, "wet_limited")
         saveForInspection(whole, "wet_whole")
