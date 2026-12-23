@@ -99,6 +99,15 @@ impl Contours {
         (area * 0.5) as f32
     }
 
+    /// The contours as a picture of their own, in the `strokeAdd` wire format: a reset with
+    /// everything in the tail.
+    pub fn to_wire(&self) -> Vec<f32> {
+        let mut wire = Vec::with_capacity(3 + self.len() + 2 * self.vertex_count());
+        wire.extend_from_slice(&[1.0, 0.0, self.len() as f32]);
+        self.write_wire(0, &mut wire);
+        wire
+    }
+
     /// Appends the contours `from..` in the `strokeAdd` wire format: `len, x0, y0, …` each.
     pub fn write_wire(&self, from: usize, out: &mut Vec<f32>) {
         for i in from..self.len() {

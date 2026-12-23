@@ -149,7 +149,7 @@ fn role_of(stroke: &Stroke, area: &Rect, straight: bool, unit: f32) -> Role {
 /// Bounds of what an element shows, without the thickness of its line.
 fn area_of(element: &Element) -> Rect {
     match element {
-        Element::Stroke(stroke) => Rect::from_points(stroke.samples.iter().map(Sample::pos)),
+        Element::Stroke(stroke) => stroke.path_bounds(),
         Element::Box(b) => b.bounds(),
     }
 }
@@ -159,7 +159,7 @@ fn area_of(element: &Element) -> Rect {
 fn writing_height(elements: &[(&Element, Rect)]) -> f32 {
     let mut heights: Vec<f32> = elements
         .iter()
-        .filter(|(e, _)| e.as_stroke().is_some_and(|s| s.kind_bit() == kind::STROKE && !s.is_polyline()))
+        .filter(|(e, _)| e.as_stroke().is_some_and(|s| s.is_handwriting()))
         .map(|(_, area)| area.height())
         .filter(|height| *height >= 3.0)
         .collect();

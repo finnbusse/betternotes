@@ -346,7 +346,7 @@ impl Page {
         let elements: Vec<Arc<Element>> = view.elements.iter().filter(|e| view.is_selected(e.id())).cloned().collect();
         let bounds = elements.iter().fold(Rect::EMPTY, |acc, e| {
             acc.union(&match e.as_ref() {
-                Element::Stroke(stroke) => Rect::from_points(stroke.samples.iter().map(Sample::pos)),
+                Element::Stroke(stroke) => stroke.path_bounds(),
                 Element::Box(b) => b.bounds(),
             })
         });
@@ -373,12 +373,12 @@ mod tests {
     use crate::geom::vec2;
     use crate::model::{kind, Brush, ShapeKind};
     use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_SKIP_SELECTED};
-    use crate::testutil::{line_samples, stroke_data, temp_dir};
+    use crate::testutil::{line_samples, open_page, stroke_data};
 
     /// Page with three horizontal pen lines (y = 20, 40, 60), a highlighter line (y = 80) and
     /// an image box at (150..190, 20..50).
     fn page() -> (Arc<Page>, Vec<u64>) {
-        let page = Page::open(&temp_dir("select").join("p.bnp")).expect("open");
+        let page = open_page("select");
         let mut ids = Vec::new();
         for (i, brush) in [Brush::Ballpoint, Brush::Fountain, Brush::Felt, Brush::Highlighter].into_iter().enumerate() {
             let y = 20.0 + 20.0 * i as f32;
@@ -514,7 +514,7 @@ mod tests {
         let clipboard = page.selection_copy();
         assert_eq!(clipboard.len(), 2);
         // Source bounds: x 10..110, y 20..80, centre (60, 50).
-        let other = Page::open(&temp_dir("select-paste").join("q.bnp")).expect("open");
+        let other = open_page("select-paste");
         let (count, dirty) = other.paste(&clipboard, vec2(300.0, 400.0), 4242).expect("paste");
         assert_eq!(count, 2);
         assert!(dirty.contains(vec2(300.0, 370.0)) && dirty.contains(vec2(250.0, 430.0)));
@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn shapes_stay_crisp_when_scaled() {
-        let page = Page::open(&temp_dir("select-shape").join("p.bnp")).expect("open");
+        let page = open_page("select-shape");
         let meta = crate::model::ShapeMeta { kind: ShapeKind::Ellipse, points: vec![vec2(50.0, 50.0), vec2(60.0, 50.0), vec2(50.0, 55.0)] };
         let (id, _) = page.add_stroke(|id| {
             let mut data = stroke_data(id, Brush::Shape, 1.0, shapes::shape_samples(&meta));

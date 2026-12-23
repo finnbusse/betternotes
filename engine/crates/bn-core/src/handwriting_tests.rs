@@ -7,7 +7,7 @@ use crate::geom::{vec2, Rect};
 use crate::handwriting::{handwriting_lines, ink_lines};
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_POLYLINE};
 use crate::page::{Page, PageView};
-use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
+use crate::testutil::{handwriting, line_samples, open_page, stroke_data, Rng};
 
 /// The grouping as it was in version 1.2, unchanged: the reference for the byte layout and for
 /// every tie the algorithm breaks.
@@ -143,10 +143,6 @@ mod version_1_2 {
     }
 }
 
-fn open(name: &str) -> Arc<Page> {
-    Page::open(&temp_dir(name).join("p.bnp")).expect("open")
-}
-
 fn add(page: &Page, brush: Brush, created_ms: i64, samples: Vec<Sample>) -> u64 {
     page.add_stroke(|id| Stroke::new(StrokeData { created_ms, ..stroke_data(id, brush, 1.2, samples) })).0
 }
@@ -161,7 +157,7 @@ fn assert_as_before(view: &PageView, what: &str) {
 /// A page with some blocks of handwriting (columns, slanted and crowded lines), written in any
 /// order, with marks, highlighters, shapes and pieces of shapes in between.
 fn random_page(rng: &mut Rng) -> Arc<Page> {
-    let page = open("hw-random");
+    let page = open_page("hw-random");
     let mut time = 1_000_000;
     for _ in 0..1 + (rng.unit() * 5.0) as usize {
         let (x, y) = (rng.range(20.0, 500.0), rng.range(30.0, 700.0));
@@ -209,7 +205,7 @@ fn ties_are_broken_as_in_version_1_2() {
     let mut rng = Rng(99);
     for round in 0..200 {
         // Strokes on a coarse grid: equal distances, equal left edges and equal times abound.
-        let page = open("hw-ties");
+        let page = open_page("hw-ties");
         for _ in 0..40 {
             let mut step = |n: f32| (rng.unit() * n).floor();
             let from = vec2(8.0 * step(12.0), 8.0 * step(8.0));
@@ -222,7 +218,7 @@ fn ties_are_broken_as_in_version_1_2() {
 
 #[test]
 fn odd_pages_are_byte_identical_to_version_1_2() {
-    let page = open("hw-odd");
+    let page = open_page("hw-odd");
     assert_as_before(&page.view(), "empty page");
     let dot = |x: f32, y: f32| vec![Sample::quantized(x, y, 0.5, 0.0, 0.0).expect("finite")];
     add(&page, Brush::Ballpoint, 5, dot(10.0, 10.0));
@@ -235,7 +231,7 @@ fn odd_pages_are_byte_identical_to_version_1_2() {
     assert_as_before(&page.view(), "far away and without samples");
 
     // Times at the ends of their range are no reason to panic.
-    let page = open("hw-times");
+    let page = open_page("hw-times");
     add(&page, Brush::Ballpoint, i64::MIN, line_samples(vec2(0.0, 0.0), vec2(9.0, 9.0), 1.0));
     add(&page, Brush::Ballpoint, i64::MAX, line_samples(vec2(9.0, 0.0), vec2(18.0, 9.0), 1.0));
     assert_eq!(ink_lines(&page.view(), |_| true).len(), 1);
@@ -244,7 +240,7 @@ fn odd_pages_are_byte_identical_to_version_1_2() {
 
 #[test]
 fn a_full_page_is_byte_identical_and_quick() {
-    let page = open("hw-full");
+    let page = open_page("hw-full");
     let mut rng = Rng(3);
     // 20,000 short strokes in 200 lines of 100, committed as one page.
     let strokes: Vec<Stroke> = (0..20_000u64)
@@ -262,7 +258,7 @@ fn a_full_page_is_byte_identical_and_quick() {
 
 #[test]
 fn ink_lines_describe_the_lines() {
-    let page = open("hw-describe");
+    let page = open_page("hw-describe");
     let mut rng = Rng(8);
     let mut expected: Vec<Vec<u64>> = vec![Vec::new(); 3];
     for (time, line) in [2usize, 0, 1].into_iter().enumerate() {

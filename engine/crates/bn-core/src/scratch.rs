@@ -94,7 +94,7 @@ pub fn erase(page: &Page, stroke_id: u64, glass_mm_per_pt: f32) -> (usize, Rect)
     const NOTHING: (usize, Rect) = (0, Rect::EMPTY);
     // The decision is made on a snapshot, so the page is not locked meanwhile.
     let view = page.view();
-    let Some(scratch) = view.elements.iter().rev().find(|e| e.id() == stroke_id).and_then(|e| e.as_stroke()) else {
+    let Some(scratch) = view.stroke(stroke_id) else {
         return NOTHING;
     };
     if !is_pen(scratch) {

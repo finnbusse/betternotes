@@ -2,9 +2,12 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 use crate::geom::{vec2, Vec2};
-use crate::model::{Brush, Sample, StrokeData};
+use crate::model::{Brush, ElementList, Sample, StrokeData};
+use crate::page::Page;
+use crate::storage;
 
 /// Small deterministic generator (xorshift64*), good enough for jitter.
 pub struct Rng(pub u64);
@@ -31,6 +34,17 @@ pub fn temp_dir(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create scratch dir");
     dir
+}
+
+/// A new, empty page in a directory of its own.
+pub fn open_page(name: &str) -> Arc<Page> {
+    Page::open(&temp_dir(name).join("page.bnp")).expect("open")
+}
+
+/// The bytes of a page file with these elements, to compare contents. The next id is left out,
+/// it does not go back with an undo.
+pub fn stored(elements: &ElementList) -> Vec<u8> {
+    storage::encode(elements, 0)
 }
 
 /// Directory for artefacts meant to be looked at (`engine/target/test-out`).

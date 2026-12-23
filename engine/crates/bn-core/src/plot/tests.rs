@@ -10,14 +10,10 @@ use crate::render::{fill_contours, render_tile, Viewport};
 use crate::render_tests::{viewport, write_png};
 use crate::storage::{decode, encode, FORMAT_VERSION};
 use crate::stroke::{polyline_contours, CapStyle};
-use crate::testutil::{temp_dir, Rng};
+use crate::testutil::{open_page, stored, Rng};
 
 /// Two printed squares of 5 mm.
 const CM: f32 = 28.34;
-
-fn open(name: &str) -> Arc<Page> {
-    Page::open(&temp_dir(name).join("p.bnp")).expect("open")
-}
 
 const AXES: &str = "axes ff1f1f1f 0.9\n";
 const PARABOLA: &str = "graph ff1f1f1f 1.4 solid 0,5x^2 - 3x + 1\n";
@@ -96,7 +92,7 @@ fn a_plot_is_described_line_by_line() {
         (changed("area", "area -1e9 0 1e9 200"), "on the page"),
         (changed("area", "area 0 0 10001 200"), "too large"),
     ] {
-        let page = open("plot-errors");
+        let page = open_page("plot-errors");
         let error = page.add_plot(&text, 1).expect_err(&text).to_string();
         assert!(error.contains(why), "{text:?} fails with {error:?}, not {why:?}");
         assert_eq!(preview(&text).expect_err(&text).to_string(), error);
@@ -126,7 +122,7 @@ fn faults_of_terms_carry_code_and_place() {
 
 #[test]
 fn axes_lie_on_squared_paper() {
-    let page = open("plot-axes");
+    let page = open_page("plot-axes");
     let (n, _) = page.add_plot(&(usual() + AXES), 7).expect("plot");
     let strokes = data(&page);
     assert_eq!(n, strokes.len());
@@ -154,7 +150,7 @@ fn axes_lie_on_squared_paper() {
 fn numbers_make_room_for_each_other() {
     // How many numbers there are on the x axis (dots of a decimal point are strokes too).
     let numbers = |tick: f32, units: &str| {
-        let page = open("plot-numbers");
+        let page = open_page("plot-numbers");
         page.add_plot(&(frame(vec2(20.0, 300.0), vec2(tick, 28.34), units, [0.0, 2.0, 300.0 / tick, 0.0]) + "decimal .\n" + AXES), 1).expect("plot");
         let strokes = data(&page);
         let below: Vec<Rect> = strokes
@@ -183,7 +179,7 @@ fn numbers_make_room_for_each_other() {
 
 #[test]
 fn graphs_lie_where_the_axes_say() {
-    let page = open("plot-graphs");
+    let page = open_page("plot-graphs");
     let head = frame(vec2(100.0, 400.0), vec2(28.34, 14.17), "0.5 10", [2.0, 20.0, 8.0, 3.0]);
     page.add_plot(&(head + "graph ff2563eb 1.5 solid 10x² - 25\n"), 1).expect("plot");
     let strokes = data(&page);
@@ -202,7 +198,7 @@ fn graphs_lie_where_the_axes_say() {
 #[test]
 fn nothing_leaves_the_area() {
     for origin in [vec2(200.0, 300.0), vec2(0.0, 0.0), vec2(-900_000.0, 900_000.0)] {
-        let page = open("plot-area");
+        let page = open_page("plot-area");
         let mut plot = frame(origin, vec2(28.34, 28.34), "1 1", [3.0, 2.0, 5.0, 4.0]);
         for term in ["tan(x)", "1/x", "x^x", "e^(20x)", "sin(1/x)", "1000000x", "ln|x|"] {
             plot += &format!("graph ff000000 1 solid {term}\nderivative ff000000 1 dashed {term}\ntangent ff000000 1 dashed 1; {term}\n");
@@ -224,7 +220,7 @@ fn nothing_leaves_the_area() {
 
 #[test]
 fn long_graphs_continue_in_the_next_stroke() {
-    let page = open("plot-long");
+    let page = open_page("plot-long");
     page.add_plot(&(usual() + "graph ff000000 1 solid sin(200x)"), 1).expect("plot");
     let strokes = data(&page);
     assert!(strokes.len() > 1, "{}", strokes.len());
@@ -237,7 +233,7 @@ fn long_graphs_continue_in_the_next_stroke() {
 #[test]
 fn derivatives_and_tangents_follow_their_function() {
     let height_at = |plot: &str, x: f32| {
-        let page = open("plot-derived");
+        let page = open_page("plot-derived");
         page.add_plot(&(usual() + plot), 1).expect("plot");
         let x = (7.0 + x) * CM;
         let found = data(&page).iter().flat_map(|s| s.samples.windows(2).map(|w| (w[0].pos(), w[1].pos())).collect::<Vec<_>>()).find_map(|(a, b)| {
@@ -249,7 +245,7 @@ fn derivatives_and_tangents_follow_their_function() {
     assert!((height_at("tangent ff000000 1 solid 1; x²", 2.0) - 3.0).abs() < 0.01);
     assert!((height_at("tangent ff000000 1 solid 0,5; x²", 0.0) + 0.25).abs() < 0.01);
     for nothing in ["tangent ff000000 1 solid 0; |x|", "tangent ff000000 1 solid -1; ln(x)", "tangent ff000000 1 solid x; x²", "graph ff000000 1 solid ln(0)"] {
-        let page = open("plot-nothing");
+        let page = open_page("plot-nothing");
         assert_eq!(page.add_plot(&(usual() + nothing), 1).expect("plot"), (0, Rect::EMPTY), "{nothing}");
         assert!(!page.can_undo() && page.selection_ids().is_empty());
     }
@@ -257,7 +253,7 @@ fn derivatives_and_tangents_follow_their_function() {
 
 #[test]
 fn dashes_are_strokes_of_their_own() {
-    let page = open("plot-dashes");
+    let page = open_page("plot-dashes");
     page.add_plot(&(usual() + "graph ff000000 1 dashed 1"), 1).expect("plot");
     let strokes = data(&page);
     let gap = |a: &StrokeData, b: &StrokeData| b.samples[0].x - a.samples[a.samples.len() - 1].x;
@@ -265,18 +261,18 @@ fn dashes_are_strokes_of_their_own() {
     assert!(strokes.windows(2).all(|w| (2.5..4.5).contains(&gap(&w[0], &w[1]))));
     assert!((strokes[0].samples[0].x - CM).abs() < 0.01, "begins with a dash");
     // However often a graph goes up and down, the page does not fill up with strokes.
-    let page = open("plot-dashes-many");
+    let page = open_page("plot-dashes-many");
     page.add_plot(&(usual() + "graph ff000000 1 dashed tan(300x)"), 1).expect("plot");
     assert!(data(&page).len() < 5_000, "{}", data(&page).len());
     // With a felt pen the gaps still show.
-    let page = open("plot-dashes-wide");
+    let page = open_page("plot-dashes-wide");
     page.add_plot(&(usual() + "graph ff000000 6 dashed 1"), 1).expect("plot");
     assert!(data(&page).windows(2).all(|w| gap(&w[0], &w[1]) > 2.0 * 6.0));
 }
 
 #[test]
 fn a_plot_is_one_undo_step_and_the_selection() {
-    let page = open("plot-commit");
+    let page = open_page("plot-commit");
     page.add_plot(&(usual() + "graph ff000000 1 solid x"), 1).expect("plot");
     let before = page.view();
     let plot = usual() + AXES + PARABOLA;
@@ -296,14 +292,14 @@ fn a_plot_is_one_undo_step_and_the_selection() {
 
     let after = page.view();
     page.undo().expect("undo");
-    assert!(encode(&page.view().elements, 0) == encode(&before.elements, 0), "one step back");
+    assert!(stored(&page.view().elements) == stored(&before.elements), "one step back");
     page.redo().expect("redo");
-    assert!(encode(&page.view().elements, 0) == encode(&after.elements, 0));
+    assert!(stored(&page.view().elements) == stored(&after.elements));
 }
 
 #[test]
 fn a_read_only_page_takes_no_plot() {
-    let page = open("plot-read-only");
+    let page = open_page("plot-read-only");
     page.mutate(|state| state.read_only = true);
     assert_eq!(page.add_plot(&(usual() + AXES), 1).expect("no error"), (0, Rect::EMPTY));
     assert!(data(&page).is_empty() && page.selection_ids().is_empty() && !page.can_undo());
@@ -312,7 +308,7 @@ fn a_read_only_page_takes_no_plot() {
 #[test]
 fn plots_are_stored_in_the_form_every_version_reads() {
     assert_eq!(FORMAT_VERSION, 1);
-    let page = open("plot-storage");
+    let page = open_page("plot-storage");
     page.add_plot(&(usual() + AXES + PARABOLA + "graph ff000000 1.3 dashed tan(x)"), 9).expect("plot");
     let bytes = encode(&page.view().elements, 1_000);
     let decoded = decode(&bytes).expect("decode");
@@ -323,7 +319,7 @@ fn plots_are_stored_in_the_form_every_version_reads() {
 
 #[test]
 fn a_full_page_takes_a_plot() {
-    let page = open("plot-full");
+    let page = open_page("plot-full");
     page.mutate(|state| {
         let strokes = (0..20_000).map(|i| {
             let (x, y) = ((i % 200) as f32 * 3.0, (i / 200) as f32 * 8.0);
@@ -365,7 +361,7 @@ fn assert_axes(page: &Page, origin: Vec2, tick: Vec2, units: (Option<f64>, Optio
 
 /// The usual coordinate system on a page of its own.
 fn usual_axes(name: &str) -> Arc<Page> {
-    let page = open(name);
+    let page = open_page(name);
     page.add_plot(&(usual() + AXES + PARABOLA), 1).expect("plot");
     page
 }
@@ -387,7 +383,7 @@ fn axes_are_read_back_on_every_scale() {
         for (text, (x, y)) in units {
             for decimal in [',', '.'] {
                 let origin = vec2(400.0, 500.0);
-                let page = open("plot-read");
+                let page = open_page("plot-read");
                 let plot = frame(origin, tick, text, [5.0, 6.0, 7.0, 4.5]) + &format!("decimal {decimal}\n") + AXES + "graph ff000000 1 solid sin(x)";
                 page.add_plot(&plot, 1).expect("plot");
                 let axes = read_axes(&page.view()).unwrap_or_else(|| panic!("{plot}"));
@@ -478,7 +474,7 @@ fn select_writing(page: &Page, area: [f32; 4]) -> usize {
 #[test]
 fn changed_numbers_are_not_read() {
     let ten = |name: &str| {
-        let page = open(name);
+        let page = open_page(name);
         page.add_plot(&(frame(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "10 2.5", [6.0, 4.0, 6.0, 4.0]) + AXES), 1).expect("plot");
         page
     };
@@ -531,7 +527,7 @@ fn changed_numbers_are_not_read() {
 
 #[test]
 fn what_is_no_coordinate_system_is_not_taken_for_one() {
-    let page = open("plot-none");
+    let page = open_page("plot-none");
     assert!(read_axes(&page.view()).is_none(), "empty page");
     // Without its ticks, without one axis, without its numbers.
     let drop = |keep: &dyn Fn(&StrokeData) -> bool| {
@@ -633,7 +629,7 @@ fn bench_plot() {
     time("preview, whole budget (sin(1000x))", &|| show(&(usual() + "graph ff000000 1.4 solid sin(1000x)")));
     time("preview, whole budget, longest term", &|| show(&endless));
     time("the same of its derivative", &|| show(&steepest));
-    time("commit to an empty page", &|| assert!(open("plot-bench-commit").add_plot(&three, 1).expect("plot").0 > 50));
+    time("commit to an empty page", &|| assert!(open_page("plot-bench-commit").add_plot(&three, 1).expect("plot").0 > 50));
     time("read the axes", &|| assert!(read_axes(&page.view()).is_some()));
 }
 
@@ -666,7 +662,7 @@ fn picture(page: &Page, vp: &Viewport, square: f32) -> Vec<u8> {
 /// Writes pictures of plots to `target/test-out/plot-*.png` to be looked at.
 #[test]
 fn plots_to_look_at() {
-    let page = open("plot-look");
+    let page = open_page("plot-look");
     let area = |l: f32, t: f32, r: f32, b: f32| format!("area {} {} {} {}\n", l * CM, t * CM, r * CM, b * CM);
     let mut sheet = String::new();
     sheet += &format!("origin {} {}\nticks {CM} {CM}\nunits 1 1\n", 7.0 * CM, 5.0 * CM);
@@ -682,7 +678,7 @@ fn plots_to_look_at() {
     let vp = viewport(Rect { l: 5.8 * CM, t: 2.8 * CM, r: 10.2 * CM, b: 6.2 * CM }, 9.0);
     write_png("plot-detail.png", &vp, &picture(&page, &vp, CM / 2.0));
 
-    let page = open("plot-look-scales");
+    let page = open_page("plot-look-scales");
     let mut y = 0.0;
     for (ticks, units, decimal, extent) in [
         ((1.0, 1.0), "pi 0.5", ',', 6.0),
@@ -705,7 +701,7 @@ fn plots_to_look_at() {
     write_png("plot-scales-2.png", &vp, &picture(&page, &vp, CM / 2.0));
 
     // The alphabet, small as on the page and large.
-    let page = open("plot-look-digits");
+    let page = open_page("plot-look-digits");
     let mut pen = Pen { origin: dvec2(0.0, 0.0), strokes: Vec::new() };
     let ink = |width: f32| Ink { argb: 0xFF1F_1F1F, width };
     for (text, x, y, height, width) in [

@@ -9,7 +9,7 @@ use crate::geom::{vec2, Affine, Rect, Vec2};
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_POLYLINE};
 use crate::page::Page;
 use crate::shapes::shape_samples;
-use crate::testutil::{line_samples, stroke_data, temp_dir, Rng};
+use crate::testutil::{line_samples, open_page, stroke_data, Rng};
 
 /// Height of a small letter.
 pub const H: f32 = 8.0;
@@ -67,7 +67,7 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn new(name: &str) -> Sheet {
-        let page = Page::open(&temp_dir(name).join("page")).expect("page");
+        let page = open_page(name);
         Sheet { page, rng: Rng(0x5EED), clock: 1_700_000_000_000, items: Vec::new() }
     }
 

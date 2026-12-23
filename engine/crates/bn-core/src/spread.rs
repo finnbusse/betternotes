@@ -201,8 +201,7 @@ fn stays_in_range(element: &Element, dy: f32) -> bool {
     match element {
         Element::Stroke(stroke) => {
             let area = stroke.bounds();
-            let limit = quantum::POS_LIMIT / quantum::POS;
-            area.is_empty() || (area.t + dy >= -limit && area.b + dy <= limit)
+            area.is_empty() || (area.t + dy >= -quantum::POS_RANGE && area.b + dy <= quantum::POS_RANGE)
         }
         Element::Box(b) => (b.matrix.ty + dy).is_finite(),
     }

@@ -280,9 +280,7 @@ impl StrokeSession {
             None if t <= 0.0 => self.builder.outline(),
             None => stroke::build_contours(&self.shape_data(0, draft.shape().clone())),
         };
-        let mut out = vec![1.0, 0.0, contours.len() as f32];
-        contours.write_wire(0, &mut out);
-        out
+        contours.to_wire()
     }
 
     /// Forces shape mode: the stroke becomes the shape `shape` (a `SHAPE_*` code) spanned from

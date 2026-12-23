@@ -133,6 +133,8 @@ pub mod quantum {
     pub const TIME: f32 = 8.0;
     /// Largest stored position magnitude in lattice steps.
     pub const POS_LIMIT: f32 = 1_073_741_824.0;
+    /// Largest stored position magnitude in pt (about 1.5 km).
+    pub const POS_RANGE: f32 = POS_LIMIT / POS;
     /// Largest stored time in lattice steps (about 35 minutes).
     pub const TIME_LIMIT: f32 = 16_777_216.0;
 
@@ -293,6 +295,17 @@ impl StrokeData {
         self.brush == Brush::Shape || self.shape.is_some() || self.flags & STROKE_POLYLINE != 0
     }
 
+    /// True for freehand strokes of the pens: no highlighter, no shapes and nothing cut from
+    /// them.
+    pub fn is_handwriting(&self) -> bool {
+        self.kind_bit() == kind::STROKE && !self.is_polyline() && !self.samples.is_empty()
+    }
+
+    /// Bounds of the centreline, without the thickness of the ink.
+    pub fn path_bounds(&self) -> Rect {
+        Rect::from_points(self.samples.iter().map(Sample::pos))
+    }
+
     /// `KIND_STROKE` or `KIND_HIGHLIGHT`.
     pub fn kind_bit(&self) -> u32 {
         if self.brush == Brush::Highlighter {
@@ -346,7 +359,7 @@ impl Stroke {
     pub fn new(mut data: StrokeData) -> Stroke {
         data.sanitize();
         let reach = data.half_width() * data.brush.max_radius_factor() + 0.1;
-        let bounds = Rect::from_points(data.samples.iter().map(Sample::pos)).inflate(reach);
+        let bounds = data.path_bounds().inflate(reach);
         let ink_radius = data.typical_radius();
         Stroke { data, bounds, ink_radius, outline: OnceLock::new() }
     }

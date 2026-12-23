@@ -9,7 +9,7 @@ use crate::render_tests::{parse_wire, viewport, write_png};
 use crate::session::StrokeSession;
 use crate::shapes::{line_shape, recognize, spanned_shape};
 use crate::stroke::StrokeBuilder;
-use crate::testutil::{curve, draw, temp_dir, Rng};
+use crate::testutil::{curve, draw, open_page, Rng};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
@@ -110,7 +110,7 @@ fn feed(session: &mut StrokeSession, samples: &[Sample]) -> (bool, Contours, Con
 
 /// Draws the path and holds the pen until the shape is found.
 fn hold(drawing: &Drawing, brush: Brush, width: f32) -> Held {
-    let page = Page::open(&temp_dir("morph").join("p.bnp")).expect("open");
+    let page = open_page("morph");
     let mut session = StrokeSession::new(page.clone(), brush, 0xFF20_3040, width, 1.0, 0, 1_000).expect("begin");
     let style = StrokeStyle { brush, width, sensitivity: 1.0, flags: 0 };
     let mut builder = StrokeBuilder::new(style);
@@ -288,7 +288,7 @@ fn it_leads_to_the_shape_as_the_pen_has_changed_it() {
 
 #[test]
 fn strokes_that_were_not_recognised_have_no_way_to_a_shape() {
-    let page = Page::open(&temp_dir("morph-none").join("p.bnp")).expect("open");
+    let page = open_page("morph-none");
     let mut session = StrokeSession::new(page, Brush::Fountain, 0xFF00_0000, 2.0, 1.0, 0, 0).expect("begin");
     assert!(session.morph(0.5).is_empty(), "no sample yet");
     feed(&mut session, &draw(&curve(|t| vec2(20.0 + 90.0 * t, 60.0 + 20.0 * (9.0 * t).sin()), 1.0), 200.0, &mut Rng(1)));

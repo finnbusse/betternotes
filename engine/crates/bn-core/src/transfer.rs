@@ -82,25 +82,16 @@ mod tests {
     use crate::model::{kind, BoxElement, Brush, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_CUT_END};
     use crate::render::{Layer, Paper};
     use crate::render_tests::{fixture, viewport, Fixture};
-    use crate::storage::{self, encode, Health};
-    use crate::testutil::{line_samples, stroke_data, temp_dir, wavy_stroke};
+    use crate::storage::{self, Health};
+    use crate::testutil::{line_samples, open_page, stored, stroke_data, temp_dir, wavy_stroke};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
 
     const SHIFT: Affine = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 40.0, ty: -20.0 };
 
-    fn open(name: &str) -> Arc<Page> {
-        Page::open(&temp_dir(name).join("p.bnp")).expect("open")
-    }
-
     fn ids(page: &Page) -> Vec<u64> {
         page.view().elements.iter().map(|e| e.id()).collect()
-    }
-
-    /// The content as stored; `next_id` is left out, it grows even when a step is undone.
-    fn bytes(elements: &ElementList) -> Vec<u8> {
-        encode(elements, u64::from(u32::MAX))
     }
 
     /// Adds one element of every kind, out of writing order. Returns their ids in z-order.
@@ -131,12 +122,12 @@ mod tests {
 
     #[test]
     fn copies_keep_everything_but_their_id() {
-        let (source, target) = (open("transfer-source"), open("transfer-target"));
+        let (source, target) = (open_page("transfer-source"), open_page("transfer-target"));
         let all = fill(&source);
         target.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Ballpoint, 0.0, 300.0, 1.0)));
         source.select_ids(&all[1..3]);
         target.select_ids(&[1]);
-        let (before, revision) = (bytes(&source.view().elements), source.revision());
+        let (before, revision) = (stored(&source.view().elements), source.revision());
 
         let (copies, dirty) = target.copy_elements(&source.view(), &all, &Affine::IDENTITY).expect("copy");
         assert_eq!(copies, (2..2 + all.len() as u64).collect::<Vec<_>>());
@@ -148,35 +139,35 @@ mod tests {
             assert!(dirty.l <= area.l && dirty.t <= area.t && dirty.r >= area.r && dirty.b >= area.b);
         }
         assert!(!dirty.contains(vec2(20.0, 300.0)), "only the copies are dirty");
-        assert_eq!((bytes(&from.elements), source.revision()), (before, revision), "the source is only read");
+        assert_eq!((stored(&from.elements), source.revision()), (before, revision), "the source is only read");
         assert_eq!((source.selection_ids(), target.selection_ids()), (all[1..3].to_vec(), vec![1]), "selections stay");
 
         // Whatever was copied is stored in the format of today's page files.
         assert!(target.save().expect("save"));
         let reloaded = storage::load(target.path()).expect("load");
-        assert_eq!(bytes(&reloaded.elements), bytes(&to.elements));
+        assert_eq!(stored(&reloaded.elements), stored(&to.elements));
     }
 
     #[test]
     fn a_copy_is_one_undo_step_of_the_target() {
-        let (source, target) = (open("transfer-undo-source"), open("transfer-undo-target"));
+        let (source, target) = (open_page("transfer-undo-source"), open_page("transfer-undo-target"));
         let all = fill(&source);
         fill(&target);
-        let before = bytes(&target.view().elements);
+        let before = stored(&target.view().elements);
         let (copies, dirty) = target.copy_elements(&source.view(), &all, &SHIFT).expect("copy");
-        let after = bytes(&target.view().elements);
+        let after = stored(&target.view().elements);
         assert_ne!(before, after);
         assert_eq!(target.undo(), Some(dirty), "undoing repaints what copying painted");
-        assert_eq!(bytes(&target.view().elements), before);
+        assert_eq!(stored(&target.view().elements), before);
         assert_eq!(target.redo(), Some(dirty));
-        assert_eq!(bytes(&target.view().elements), after);
+        assert_eq!(stored(&target.view().elements), after);
         assert_eq!(ids(&target)[all.len()..], copies);
         assert_eq!(ids(&source), all, "the source has no part in it");
     }
 
     #[test]
     fn a_page_can_be_copied_onto_itself() {
-        let page = open("transfer-self");
+        let page = open_page("transfer-self");
         let all = fill(&page);
         let originals = page.view();
         let picked = [all[7], all[0], all[4]];
@@ -191,12 +182,12 @@ mod tests {
             assert_eq!(view.elements[all.len() + copy].id(), copies[copy]);
         }
         page.undo().expect("one step");
-        assert_eq!(bytes(&page.view().elements), bytes(&originals.elements));
+        assert_eq!(stored(&page.view().elements), stored(&originals.elements));
     }
 
     #[test]
     fn the_matrix_moves_and_scales_the_copies() {
-        let (source, target) = (open("transfer-matrix-source"), open("transfer-matrix-target"));
+        let (source, target) = (open_page("transfer-matrix-source"), open_page("transfer-matrix-target"));
         let line = source.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 2.0, line_samples(vec2(10.0, 10.0), vec2(50.0, 10.0), 1.0)))).0;
         let image = source.add_box(kind::IMAGE, Affine::translation(5.0, 6.0), 40.0, 30.0, String::new(), 1).expect("box");
         let half = Affine { a: 0.5, b: 0.0, c: 0.0, d: 0.5, tx: 100.0, ty: 200.0 };
@@ -211,7 +202,7 @@ mod tests {
 
     #[test]
     fn ids_may_be_unknown_repeated_and_in_any_order() {
-        let (source, target) = (open("transfer-ids-source"), open("transfer-ids-target"));
+        let (source, target) = (open_page("transfer-ids-source"), open_page("transfer-ids-target"));
         assert_eq!(target.copy_elements(&source.view(), &[1, 2], &SHIFT).expect("empty page"), (vec![], Rect::EMPTY));
         let all = fill(&source);
         assert_eq!(target.copy_elements(&source.view(), &[], &SHIFT).expect("no ids"), (vec![], Rect::EMPTY));
@@ -225,7 +216,7 @@ mod tests {
 
     #[test]
     fn matrices_that_would_lose_ink_are_refused() {
-        let (source, target) = (open("transfer-bad-source"), open("transfer-bad-target"));
+        let (source, target) = (open_page("transfer-bad-source"), open_page("transfer-bad-target"));
         let all = fill(&source);
         for bad in [
             Affine { a: f32::NAN, ..SHIFT },
@@ -251,7 +242,7 @@ mod tests {
         std::fs::write(&path, b"not a page").expect("write");
         let damaged = Page::open(&path).expect("open");
         assert_eq!(damaged.health(), Health::Damaged);
-        let good = open("transfer-good");
+        let good = open_page("transfer-good");
         let all = fill(&good);
         assert_eq!(damaged.copy_elements(&good.view(), &all, &SHIFT).expect("ignored"), (vec![], Rect::EMPTY));
         assert_eq!((damaged.revision(), damaged.element_count(kind::ALL)), (0, 0));
@@ -344,13 +335,13 @@ mod tests {
         for handle in handles {
             let page = engine.page(handle).expect("page");
             page.save().expect("save");
-            assert_eq!(bytes(&storage::load(page.path()).expect("load").elements), bytes(&page.view().elements));
+            assert_eq!(stored(&storage::load(page.path()).expect("load").elements), stored(&page.view().elements));
         }
     }
 
     /// A page of 20,000 strokes with 40 samples each.
     fn full_page(name: &str) -> (Arc<Page>, Vec<u64>) {
-        let page = open(name);
+        let page = open_page(name);
         let elements: ElementList = (1..=20_000u64)
             .map(|id| {
                 let at = vec2((id % 100) as f32 * 5.0, (id / 100) as f32 * 4.0);
@@ -366,7 +357,7 @@ mod tests {
     #[test]
     fn full_pages_are_copied_completely() {
         let (source, all) = full_page("transfer-full");
-        let target = open("transfer-full-target");
+        let target = open_page("transfer-full-target");
         let mut shuffled = all.clone();
         shuffled.reverse();
         let (copies, _) = target.copy_elements(&source.view(), &shuffled, &SHIFT).expect("copy");
@@ -383,7 +374,7 @@ mod tests {
     fn bench_copy_elements() {
         let (source, all) = full_page("transfer-bench");
         for count in [100, 1_000, 20_000] {
-            let target = open("transfer-bench-target");
+            let target = open_page("transfer-bench-target");
             let ms = crate::render_tests::time_ms(5, || {
                 std::hint::black_box(target.copy_elements(&source.view(), &all[..count], &SHIFT).expect("copy"));
             });

@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use crate::geom::{closest_on_segment, vec2, Rect, Vec2};
-use crate::model::{quantum, Brush, Element, ElementList, Sample, ShapeKind, WIDTH_RANGE};
+use crate::model::{quantum, Brush, Element, Sample, ShapeKind, WIDTH_RANGE};
 use crate::page::Page;
 use crate::render_tests::{fixture, parse_wire};
 use crate::session::{EdgeGuide, StrokeSession, STROKE_STRAIGHTEN};
 use crate::storage;
 use crate::stroke::{build_contours, Contours};
-use crate::testutil::{draw, handwriting, line_samples, temp_dir, Rng};
+use crate::testutil::{draw, handwriting, line_samples, open_page, stored, Rng};
 
 const FREEHAND: [Brush; 5] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Pencil];
 /// How far the storage lattice may move a point off its edge.
@@ -36,7 +36,7 @@ struct Pen {
 
 impl Pen {
     fn down(name: &str, brush: Brush, width: f32, flags: u32) -> Pen {
-        let page = Page::open(&temp_dir(name).join("p.bnp")).expect("open");
+        let page = open_page(name);
         let session = StrokeSession::new(page.clone(), brush, 0xFF20_3040, width, 1.0, flags, 1_000).expect("begin");
         Pen { page, session, frozen: Contours::new(), tail: Contours::new(), reset: false }
     }
@@ -244,8 +244,7 @@ fn a_released_stroke_and_an_untouched_one_are_stored_byte_for_byte_alike() {
                     pen.add(batch, &[]);
                 }
                 pen.guide(None);
-                let elements: ElementList = std::iter::once(pen.up("released")).collect();
-                storage::encode(&elements, 2)
+                stored(&std::iter::once(pen.up("released")).collect())
             };
             assert_eq!(commit(true), commit(false), "{brush:?}");
         }
@@ -358,7 +357,7 @@ fn bench_guided_stroke() {
     let input = line_samples(vec2(20.0, 80.0), vec2(520.0, 90.0), 0.35);
     let edge = guide(vec2(0.0, 80.0), vec2(500.0, 88.0));
     let flat = flatten(&input);
-    let page = Page::open(&temp_dir("guide-bench").join("p.bnp")).expect("open");
+    let page = open_page("guide-bench");
     let mut calls = 0u32;
     for (name, guide) in [("free", None), ("guided", Some(edge))] {
         let start = std::time::Instant::now();

@@ -64,6 +64,16 @@ impl PageView {
     pub fn is_dimmed(&self, element: &Element) -> bool {
         self.replay.is_some_and(|replay| replay.dims(element.created_ms()))
     }
+
+    /// The element with `id`, looked for from the top, where what was just drawn or touched lies.
+    pub fn element(&self, id: u64) -> Option<&Element> {
+        self.elements.iter().rev().find(|e| e.id() == id).map(Arc::as_ref)
+    }
+
+    /// The stroke with `id`, `None` also for a box.
+    pub fn stroke(&self, id: u64) -> Option<&Stroke> {
+        self.element(id)?.as_stroke()
+    }
 }
 
 /// Mutable state of a page; only accessible inside [`Page::mutate`].
@@ -451,7 +461,7 @@ impl Page {
 
     /// Creation time of the element with `id`, or 0 when unknown.
     pub fn element_time(&self, id: u64) -> i64 {
-        self.view().elements.iter().find(|e| e.id() == id).map_or(0, |e| e.created_ms())
+        self.view().element(id).map_or(0, Element::created_ms)
     }
 
     /// Box elements matching `kind_mask` as the JSON documented at `NativeEngine.elementsJson`.
@@ -592,11 +602,7 @@ fn push_json_string(out: &mut String, s: &str) {
 mod tests {
     use super::*;
     use crate::model::Brush;
-    use crate::testutil::{temp_dir, wavy_stroke};
-
-    fn page(name: &str) -> Arc<Page> {
-        Page::open(&temp_dir(name).join("page.bnp")).expect("open")
-    }
+    use crate::testutil::{open_page, wavy_stroke};
 
     fn add(page: &Page, x: f32, y: f32) -> (u64, Rect) {
         page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Ballpoint, x, y, 1.0)))
@@ -604,7 +610,7 @@ mod tests {
 
     #[test]
     fn save_load_and_dirty_tracking() {
-        let p = page("page-save");
+        let p = open_page("page-save");
         assert!(!p.is_dirty());
         assert!(!p.save().expect("save"), "a clean page writes nothing");
         assert!(!p.path().exists());
@@ -626,7 +632,7 @@ mod tests {
 
     #[test]
     fn undo_redo_restores_snapshots_and_never_reuses_ids() {
-        let p = page("page-undo");
+        let p = open_page("page-undo");
         assert!(!p.can_undo() && p.undo().is_none() && p.redo().is_none());
         let (a, dirty_a) = add(&p, 10.0, 10.0);
         let (b, _) = add(&p, 200.0, 300.0);
@@ -654,7 +660,7 @@ mod tests {
 
     #[test]
     fn undo_history_is_capped() {
-        let p = page("page-undo-cap");
+        let p = open_page("page-undo-cap");
         for i in 0..UNDO_LIMIT + 20 {
             add(&p, i as f32, 0.0);
         }
@@ -668,7 +674,7 @@ mod tests {
 
     #[test]
     fn box_elements_and_json() {
-        let p = page("page-box");
+        let p = open_page("page-box");
         assert!(p.add_box(kind::STROKE, Affine::IDENTITY, 1.0, 1.0, String::new(), 0).is_err());
         let m = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 30.0, ty: 40.0 };
         let image = p.add_box(kind::IMAGE, m, 120.0, 80.0, "{\"asset\":\"a\\\"b.png\"}".into(), 1_700_000_000_000).expect("add");
@@ -707,7 +713,7 @@ mod tests {
 
     #[test]
     fn ink_since_counts_by_creation_time() {
-        let p = page("page-since");
+        let p = open_page("page-since");
         assert_eq!(p.ink_since(i64::MIN), 0, "empty page");
         for created_ms in [100, 300, 200, 300] {
             p.add_stroke(|id| Stroke::new(crate::model::StrokeData { created_ms, ..wavy_stroke(id, Brush::Highlighter, 0.0, 0.0, 1.0) }));
@@ -726,7 +732,7 @@ mod tests {
 
     #[test]
     fn replay_dirty_covers_exactly_the_changed_elements() {
-        let p = page("page-replay");
+        let p = open_page("page-replay");
         let mut bounds = Vec::new();
         for i in 0..4 {
             let (_, b) = p.add_stroke(|id| {
@@ -754,7 +760,7 @@ mod tests {
 
     #[test]
     fn readers_see_consistent_snapshots_during_mutation() {
-        let p = page("page-threads");
+        let p = open_page("page-threads");
         let writer = {
             let p = p.clone();
             std::thread::spawn(move || {

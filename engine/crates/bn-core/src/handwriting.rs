@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use crate::geom::Rect;
-use crate::model::{kind, Sample, Stroke};
+use crate::model::Stroke;
 use crate::page::PageView;
 
 /// A stroke overlapping a line's band by less than this share of the smaller height does not
@@ -47,23 +47,14 @@ impl InkLine {
     }
 }
 
-/// True for freehand strokes of the pens: no highlighter, no shapes and nothing cut from them.
-fn is_handwriting(stroke: &Stroke) -> bool {
-    stroke.kind_bit() == kind::STROKE && !stroke.is_polyline() && !stroke.samples.is_empty()
-}
-
-fn ink_bounds(stroke: &Stroke) -> Rect {
-    Rect::from_points(stroke.samples.iter().map(Sample::pos))
-}
-
 /// Groups the freehand pen strokes of the page that `keep` accepts into lines, in reading order.
 pub(crate) fn ink_lines(view: &PageView, keep: impl Fn(&Stroke) -> bool) -> Vec<InkLine> {
     let mut strokes: Vec<(&Stroke, Rect)> = view
         .elements
         .iter()
         .filter_map(|e| e.as_stroke())
-        .filter(|s| is_handwriting(s) && keep(s))
-        .map(|s| (s, ink_bounds(s)))
+        .filter(|s| s.is_handwriting() && keep(s))
+        .map(|s| (s, s.path_bounds()))
         .collect();
     strokes.sort_by_key(|(s, _)| (s.created_ms, s.id));
 
@@ -169,10 +160,9 @@ pub fn handwriting_lines(view: &PageView, selection_only: bool) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::geom::vec2;
-    use crate::model::{Brush, ShapeKind, ShapeMeta, StrokeData};
+    use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, StrokeData};
     use crate::page::Page;
-    use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
-    use std::sync::Arc;
+    use crate::testutil::{handwriting, line_samples, open_page, stroke_data, Rng};
 
     /// Decoded stroke: id and `(x, y, tMs)` points.
     type DecodedStroke = (u64, Vec<(f32, f32, u32)>);
@@ -210,13 +200,9 @@ mod tests {
         page.add_stroke(|id| Stroke::new(make(id))).0
     }
 
-    fn open(name: &str) -> Arc<Page> {
-        Page::open(&temp_dir(name).join("p.bnp")).expect("open")
-    }
-
     #[test]
     fn lines_come_out_in_reading_order_with_strokes_in_writing_order() {
-        let page = open("hw-lines");
+        let page = open_page("hw-lines");
         let mut rng = Rng(8);
         let mut time = 1_000_000;
         let mut expected: Vec<Vec<u64>> = vec![Vec::new(); 3];
@@ -260,12 +246,12 @@ mod tests {
         assert_eq!(lines[0].strokes.iter().map(|s| s.0).collect::<Vec<_>>(), expected[1][..3]);
         page.selection_clear();
         assert!(decode(&handwriting_lines(&page.view(), true)).is_empty());
-        assert_eq!(handwriting_lines(&open("hw-empty").view(), false), 0u32.to_le_bytes());
+        assert_eq!(handwriting_lines(&open_page("hw-empty").view(), false), 0u32.to_le_bytes());
     }
 
     #[test]
     fn columns_read_left_to_right() {
-        let page = open("hw-columns");
+        let page = open_page("hw-columns");
         let mut rng = Rng(9);
         let mut time = 0;
         // The right column is written before the left one, slightly lower.

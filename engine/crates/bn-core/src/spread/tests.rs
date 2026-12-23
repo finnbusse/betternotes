@@ -12,8 +12,7 @@ use super::plan;
 use crate::geom::{vec2, Rect, Vec2};
 use crate::model::{kind, Brush, Sample, ShapeKind, Stroke};
 use crate::page::Page;
-use crate::storage;
-use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
+use crate::testutil::{handwriting, line_samples, open_page, stored, stroke_data, Rng};
 
 const TEXT: [&str; 6] = [
     "Die Ableitung gibt an, wie",
@@ -380,10 +379,7 @@ fn spreading_is_one_step_and_restores_every_byte() {
     sheet.paragraph("line", vec2(60.0, 100.0), 24.0, &TEXT);
     sheet.boxed("image", kind::IMAGE, Rect { l: 400.0, t: 180.0, r: 500.0, b: 250.0 });
     sheet.page.select_ids(sheet.ids("line 5"));
-    let bytes = || {
-        let view = sheet.page.view();
-        storage::encode(&view.elements, 1_000_000)
-    };
+    let bytes = || stored(&sheet.page.view().elements);
     let before = bytes();
     let order: Vec<(u64, i64)> = sheet.page.view().elements.iter().map(|e| (e.id(), e.created_ms())).collect();
     let plan = sheet.plan(100.0, base(3) - 12.0);
@@ -542,7 +538,7 @@ fn content_can_move_up_by_the_reported_room() {
 
 /// A page of `lines` lines with `per_line` strokes of synthetic handwriting each.
 fn full_page(name: &str, lines: usize, per_line: usize) -> Arc<Page> {
-    let page = Page::open(&temp_dir(name).join("page")).expect("page");
+    let page = open_page(name);
     let mut rng = Rng(77);
     for line in 0..lines {
         for samples in handwriting(vec2(30.0, 40.0 + 22.0 * line as f32), 5.0, per_line, &mut rng) {
@@ -574,7 +570,7 @@ fn scribbles_are_planned_in_time() {
         ("closed", &[vec2(4.0, 10.0), vec2(0.0, 20.0), vec2(1.0, 1.0)]),
     ];
     for (name, path) in kinds {
-        let page = Page::open(&temp_dir("spread-scribbles").join("page")).expect("page");
+        let page = open_page("spread-scribbles");
         let mut rng = Rng(77);
         for i in 0..10_000 {
             let at = vec2(rng.range(0.0, 595.0), rng.range(0.0, 842.0));

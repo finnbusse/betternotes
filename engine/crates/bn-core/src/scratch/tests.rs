@@ -12,9 +12,8 @@ use crate::render::fill_contours;
 use crate::render_tests::{time_ms, viewport, write_png};
 use crate::session::StrokeSession;
 use crate::shapes::{line_shape, shape_samples, spanned_shape};
-use crate::storage;
 use crate::stroke::Contours;
-use crate::testutil::{handwriting, stroke_data, temp_dir, Rng};
+use crate::testutil::{handwriting, stored, stroke_data, temp_dir, Rng};
 
 /// When the scratch begins, epoch ms.
 const NOW: i64 = 1_750_000_000_000;
@@ -51,7 +50,7 @@ fn ids(page: &Page) -> Vec<u64> {
 }
 
 fn bytes(page: &Page) -> Vec<u8> {
-    storage::encode(&page.view().elements, 1_000)
+    stored(&page.view().elements)
 }
 
 /// A scratch over the area `over` (mm).

@@ -306,8 +306,7 @@ mod tests {
     use crate::page::Page;
     use crate::session::StrokeSession;
     use crate::shapes::{line_shape, shape_samples};
-    use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
-    use std::sync::Arc;
+    use crate::testutil::{handwriting, line_samples, open_page, stroke_data, Rng};
 
     /// A page shown at 100 %: one mm of the page is one mm on the screen.
     const TRUE_SIZE: f32 = 25.4 / 72.0;
@@ -315,10 +314,6 @@ mod tests {
 
     fn pose(x: f32, y: f32, degrees: f32) -> Pose {
         Pose { zero: vec2(x, y), degrees }
-    }
-
-    fn page(name: &str) -> Arc<Page> {
-        Page::open(&temp_dir(name).join("p.bnp")).expect("open")
     }
 
     /// The point `along` mm along and `out` mm outside of an edge, seen from its middle.
@@ -421,19 +416,19 @@ mod tests {
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             for broken in [pose(bad, 400.0, 0.0), pose(300.0, bad, 0.0), pose(300.0, 400.0, bad)] {
                 assert!(catch(&broken, p, TRUE_SIZE, 1.0).is_none());
-                let (kept, bits) = snap(&page("setsquare-nan").view(), &broken, p, None, true, None);
+                let (kept, bits) = snap(&open_page("setsquare-nan").view(), &broken, p, None, true, None);
                 assert_eq!((kept.to_array().map(f32::to_bits), bits), (broken.to_array().map(f32::to_bits), 0));
             }
             assert!(catch(&good, vec2(bad, 401.0), TRUE_SIZE, 1.0).is_none());
             assert!(catch(&good, p, bad, 1.0).is_none());
             assert!(catch(&good, p, TRUE_SIZE, bad).is_none());
-            assert_eq!(snap(&page("setsquare-nan").view(), &good, vec2(0.0, bad), None, true, None), (good, 0));
+            assert_eq!(snap(&open_page("setsquare-nan").view(), &good, vec2(0.0, bad), None, true, None), (good, 0));
         }
         assert!(catch(&good, p, 0.0, 1.0).is_none() && catch(&good, p, -1.0, 1.0).is_none());
         // Out of the range of numbers: no guide the stroke session would refuse.
         let edge_of_numbers = pose(f32::MAX, 0.0, 0.0);
         assert!(catch(&edge_of_numbers, vec2(f32::MAX, 0.0), TRUE_SIZE, 1.0).is_none_or(|(_, g)| g.a.is_finite() && g.b.is_finite()));
-        let (kept, _) = snap(&page("setsquare-max").view(), &edge_of_numbers, vec2(f32::MIN, f32::MAX), None, true, None);
+        let (kept, _) = snap(&open_page("setsquare-max").view(), &edge_of_numbers, vec2(f32::MIN, f32::MAX), None, true, None);
         assert!(kept.is_finite());
     }
 
@@ -486,7 +481,7 @@ mod tests {
         let mut rng = Rng(8);
         for (degrees, edge, width) in [(37.0, Edge::Long, 1.4), (45.0, Edge::Left, 2.0), (90.0, Edge::Long, 0.7), (213.0, Edge::Right, 1.4)]
         {
-            let page = page("setsquare-line");
+            let page = open_page("setsquare-line");
             let pose = pose(280.0, 390.5, degrees);
             let (found, guide) = catch(&pose, beside(&pose, edge, -20.0, 2.0), TRUE_SIZE, width).expect("caught");
             assert_eq!(found, edge);
@@ -528,7 +523,7 @@ mod tests {
 
     #[test]
     fn angles_catch_in_steps_of_15_degrees() {
-        let page = page("setsquare-steps");
+        let page = open_page("setsquare-steps");
         for target in (0..360).step_by(15) {
             let target = target as f32;
             for off in [-1.45, -0.3, 0.0, 0.8, 1.45] {
@@ -543,7 +538,7 @@ mod tests {
 
     #[test]
     fn the_full_turn_has_no_seam() {
-        let page = page("setsquare-seam");
+        let page = open_page("setsquare-seam");
         assert_eq!(turned(&page, 359.0, false), (0.0, SNAP_ANGLE));
         assert_eq!(turned(&page, 719.5, false), (0.0, SNAP_ANGLE));
         assert_eq!(turned(&page, -0.4, true), (0.0, SNAP_ANGLE));
@@ -559,7 +554,7 @@ mod tests {
 
     #[test]
     fn letting_go_settles_on_a_whole_degree() {
-        let page = page("setsquare-settle");
+        let page = open_page("setsquare-settle");
         assert_eq!(turned(&page, 37.4, false), (37.4, 0));
         assert_eq!(turned(&page, 37.4, true), (37.0, 0));
         assert_eq!(turned(&page, 37.6, true), (38.0, 0));
@@ -569,7 +564,7 @@ mod tests {
 
     #[test]
     fn the_pivot_stays_when_the_angle_is_corrected() {
-        let page = page("setsquare-pivot");
+        let page = open_page("setsquare-pivot");
         let raw = pose(300.0, 300.0, 31.0);
         let pivot = vec2(420.0, 260.0);
         // The pivot on the set square: distance along the long edge and above it.
@@ -591,7 +586,7 @@ mod tests {
 
     #[test]
     fn edges_catch_parallel_and_perpendicular_to_the_last_line() {
-        let page = page("setsquare-parallel");
+        let page = open_page("setsquare-parallel");
         let (a, b) = ray(-52.6, 150.0);
         add_line(&page, ShapeKind::Line, a, b, 10);
         // Parallel (127.4), perpendicular (37.4) and with a leg in either position (82.4, 172.4).
@@ -622,7 +617,7 @@ mod tests {
 
     #[test]
     fn only_lines_count_as_lines() {
-        let page = page("setsquare-lines");
+        let page = open_page("setsquare-lines");
         let (a, b) = ray(20.0, 60.0);
         add_stroke(&page, Brush::Fountain, line_samples(a, b, 2.0), 10);
         assert_eq!(turned(&page, 21.0, false), (20.0, SNAP_LINE), "a stroke drawn along the set square");
@@ -664,7 +659,7 @@ mod tests {
 
     #[test]
     fn parallels_of_parallels_do_not_drift() {
-        let page = page("setsquare-drift");
+        let page = open_page("setsquare-drift");
         let mut degrees = 37.0;
         for i in 0..200 {
             let pose = pose(300.0 + 0.37 * i as f32, 300.0, degrees);
@@ -683,7 +678,7 @@ mod tests {
 
     #[test]
     fn edges_along_the_axes_catch_printed_lines() {
-        let page = page("setsquare-grid");
+        let page = open_page("setsquare-grid");
         let (grid, mm) = (squares(), MM as f32);
         let line_y = 3.0 + 14.17 * 20.0;
         let line_x = 7.0 + 14.17 * 21.0;
@@ -723,7 +718,7 @@ mod tests {
 
     #[test]
     fn ruled_paper_has_lines_in_one_direction() {
-        let page = page("setsquare-ruled");
+        let page = open_page("setsquare-ruled");
         let ruled = PaperGrid::from_array([0.0, 76.5, 0.0, 25.5]);
         let snapped = |p: Pose, grid: &PaperGrid| snap(&page.view(), &p, p.zero, Some(grid), false, None);
         assert_eq!(snapped(pose(200.0, 126.0, 0.0), &ruled), (pose(200.0, 127.5, 0.0), SNAP_ANGLE | SNAP_GRID));
@@ -752,7 +747,7 @@ mod tests {
 
     #[test]
     fn a_trembling_finger_does_not_flicker_at_a_threshold() {
-        let page = page("setsquare-tremble");
+        let page = open_page("setsquare-tremble");
         let (a, b) = ray(38.2, 150.0);
         add_line(&page, ShapeKind::Line, a, b, 10);
         let mut rng = Rng(12);
@@ -781,7 +776,7 @@ mod tests {
 
     #[test]
     fn what_has_caught_lets_go_later() {
-        let page = page("setsquare-hold");
+        let page = open_page("setsquare-hold");
         let after = |raw: f32, shown: f32| {
             snap(&page.view(), &pose(0.0, 0.0, raw), Vec2::ZERO, None, false, Some(&pose(0.0, 0.0, shown))).0.degrees
         };
@@ -802,7 +797,7 @@ mod tests {
 
     #[test]
     fn a_large_board_is_no_problem() {
-        let page = page("setsquare-board");
+        let page = open_page("setsquare-board");
         let pose = pose(-250_000.0, 310_000.0, 45.0);
         for edge in Edge::ALL {
             let (found, guide) = catch(&pose, beside(&pose, edge, 5.0, 1.0), TRUE_SIZE, 2.0).expect("caught");
@@ -817,7 +812,7 @@ mod tests {
     #[test]
     #[ignore = "benchmark: cargo test -p bn-core --release -- --ignored --nocapture bench"]
     fn bench_set_square() {
-        let page = page("setsquare-bench");
+        let page = open_page("setsquare-bench");
         let mut rng = Rng(21);
         let (a, b) = ray(20.0, 200.0);
         add_line(&page, ShapeKind::Line, a, b, 1);

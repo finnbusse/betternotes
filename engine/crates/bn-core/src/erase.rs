@@ -267,10 +267,10 @@ mod tests {
     use super::*;
     use crate::geom::vec2;
     use crate::model::{Brush, Sample, ShapeKind, ShapeMeta};
-    use crate::testutil::{line_samples, stroke_data, temp_dir};
+    use crate::testutil::{line_samples, open_page, stroke_data};
 
     fn page_with_lines() -> (Arc<Page>, Vec<u64>) {
-        let page = Page::open(&temp_dir("erase").join("p.bnp")).expect("open");
+        let page = open_page("erase");
         let mut ids = Vec::new();
         // Three horizontal pen lines and one highlighter line, 20 pt apart.
         for (i, brush) in [Brush::Ballpoint, Brush::Fountain, Brush::Felt, Brush::Highlighter].into_iter().enumerate() {
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn pixel_eraser_handles_dots_shapes_and_repeated_cuts() {
-        let page = Page::open(&temp_dir("erase-shapes").join("p.bnp")).expect("open");
+        let page = open_page("erase-shapes");
         let dot = Sample::quantized(20.0, 20.0, 0.5, 0.0, 0.0).expect("finite");
         page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 2.0, vec![dot])));
         let corners = [vec2(40.0, 40.0), vec2(140.0, 40.0), vec2(140.0, 100.0), vec2(40.0, 100.0), vec2(40.0, 40.0)];

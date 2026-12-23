@@ -17,7 +17,7 @@ use super::construct::{arrow_head, default_barb, line_shape, shape_samples};
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
 use crate::model::{quantum, Element, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
-use crate::page::{Page, PageView, DIRTY_MARGIN};
+use crate::page::{Page, DIRTY_MARGIN};
 use crate::snapping::{nearest, Catch, PaperGrid, Target, MM};
 use crate::stroke;
 
@@ -84,8 +84,8 @@ fn with_corners(stroke: &StrokeData, coords: &[f32]) -> Option<StrokeData> {
         return None;
     }
     // Farther out a page file cannot hold the samples.
-    const LIMIT: f32 = quantum::POS_LIMIT / quantum::POS;
-    let new: Vec<Vec2> = coords.chunks_exact(2).map(|p| vec2(p[0].clamp(-LIMIT, LIMIT), p[1].clamp(-LIMIT, LIMIT))).collect();
+    let held = |v: f32| v.clamp(-quantum::POS_RANGE, quantum::POS_RANGE);
+    let new: Vec<Vec2> = coords.chunks_exact(2).map(|p| vec2(held(p[0]), held(p[1]))).collect();
     if old.iter().zip(&new).all(|(a, b)| Sample::at(*a) == Sample::at(*b)) {
         return Some(stroke.clone());
     }
@@ -94,11 +94,6 @@ fn with_corners(stroke: &StrokeData, coords: &[f32]) -> Option<StrokeData> {
         kind => ShapeMeta { kind, points: new },
     };
     Some(StrokeData { samples: shape_samples(&shape), shape: Some(shape), ..stroke.clone() })
-}
-
-/// The stroke with `id`, looked for from the top, where shapes that are being edited usually are.
-fn stroke_of(view: &PageView, id: u64) -> Option<&Stroke> {
-    view.elements.iter().rev().find(|e| e.id() == id)?.as_stroke()
 }
 
 /// A place where the shape becomes regular, as seen from a corner next to it.
@@ -247,7 +242,7 @@ impl Page {
     /// second one), the corners of a triangle or polygon. `None` for everything else.
     pub fn shape_points(&self, id: u64) -> Option<Vec<Vec2>> {
         let view = self.view();
-        corners(stroke_of(&view, id)?.shape.as_ref()?).map(<[Vec2]>::to_vec)
+        corners(view.stroke(id)?.shape.as_ref()?).map(<[Vec2]>::to_vec)
     }
 
     /// Where the corner `index` of the shape `id` catches while it is dragged, and what has
@@ -261,7 +256,7 @@ impl Page {
         let point = |i: usize| coords.chunks_exact(2).nth(i).map(|p| vec2(p[0], p[1]));
         let pen = point(index).ok_or_else(|| EngineError::arg(format!("{} floats have no corner {index}", coords.len())))?;
         let view = self.view();
-        let count = stroke_of(&view, id).and_then(|s| corners(s.shape.as_ref()?)).map_or(0, <[Vec2]>::len);
+        let count = view.stroke(id).and_then(|s| corners(s.shape.as_ref()?)).map_or(0, <[Vec2]>::len);
         if coords.len() != 2 * count || !coords.iter().all(|v| v.is_finite()) {
             return Ok((pen, 0));
         }
@@ -281,14 +276,8 @@ impl Page {
     /// not fit them.
     pub fn shape_outline(&self, id: u64, coords: &[f32]) -> Vec<f32> {
         let view = self.view();
-        let Some(data) = stroke_of(&view, id).and_then(|stroke| with_corners(stroke, coords)) else {
-            return Vec::new();
-        };
-        let contours = stroke::build_contours(&data);
-        let mut wire = Vec::with_capacity(3 + contours.len() + 2 * contours.vertex_count());
-        wire.extend_from_slice(&[1.0, 0.0, contours.len() as f32]);
-        contours.write_wire(0, &mut wire);
-        wire
+        let moved = view.stroke(id).and_then(|stroke| with_corners(stroke, coords));
+        moved.map_or_else(Vec::new, |data| stroke::build_contours(&data).to_wire())
     }
 
     /// Moves the corners of the shape `id` to `coords` (`x, y` pairs) as one undo step. Id, place
@@ -319,16 +308,12 @@ impl Page {
 mod tests {
     use super::*;
     use crate::geom::Affine;
-    use crate::model::{kind, Brush, ElementList};
+    use crate::model::{kind, Brush};
     use crate::render::{render_tile, Layer, Viewport};
     use crate::render_tests::parse_wire;
     use crate::shapes::{shape_polyline, spanned_shape};
-    use crate::storage::{encode, Health};
-    use crate::testutil::{line_samples, stroke_data, temp_dir, wavy_stroke, Rng};
-
-    fn open(name: &str) -> Arc<Page> {
-        Page::open(&temp_dir(name).join("p.bnp")).expect("open")
-    }
+    use crate::storage::Health;
+    use crate::testutil::{line_samples, open_page, stored, stroke_data, temp_dir, wavy_stroke, Rng};
 
     fn add(page: &Page, brush: Brush, width: f32, shape: ShapeMeta) -> u64 {
         page.add_stroke(|id| Stroke::new(StrokeData { shape: Some(shape.clone()), ..stroke_data(id, brush, width, shape_samples(&shape)) }))
@@ -339,13 +324,8 @@ mod tests {
         points.iter().flat_map(|p| [p.x, p.y]).collect()
     }
 
-    /// The content as stored; `next_id` is left out, it does not go back with an undo.
-    fn bytes(elements: &ElementList) -> Vec<u8> {
-        encode(elements, u64::from(u32::MAX))
-    }
-
     fn data(page: &Page, id: u64) -> StrokeData {
-        stroke_of(&page.view(), id).expect("stroke").data().clone()
+        page.view().stroke(id).expect("stroke").data().clone()
     }
 
     fn line(a: Vec2, b: Vec2) -> ShapeMeta {
@@ -372,7 +352,7 @@ mod tests {
 
     #[test]
     fn corners_of_shapes_and_nothing_else() {
-        let page = open("edit-points");
+        let page = open_page("edit-points");
         for shape in editable() {
             let id = add(&page, Brush::Shape, 1.5, shape.clone());
             let count = if shape.kind == ShapeKind::Arrow { 2 } else { shape.points.len() };
@@ -393,7 +373,7 @@ mod tests {
         others.push(page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Shape, 1.5, line_samples(a, b, 200.0)))).0);
         others.push(page.add_box(kind::TEXT, Affine::IDENTITY, 50.0, 20.0, "{}".into(), 1).expect("box"));
         others.extend([0, 9_999]);
-        let before = bytes(&page.view().elements);
+        let before = stored(&page.view().elements);
         for id in others {
             assert_eq!(page.shape_points(id), None, "element {id}");
             for coords in [vec![], vec![1.0, 2.0, 3.0, 4.0], vec![1.0; 6], vec![1.0; 8]] {
@@ -402,14 +382,14 @@ mod tests {
             }
             assert_eq!(page.shape_snap(id, &[1.0, 2.0, 3.0, 4.0], 1, None, None).expect("a point"), (vec2(3.0, 4.0), 0));
         }
-        assert_eq!(bytes(&page.view().elements), before);
+        assert_eq!(stored(&page.view().elements), before);
     }
 
     #[test]
     fn every_corner_moves_as_one_undo_step() {
         for (i, shape) in editable().into_iter().enumerate() {
             for brush in [Brush::Shape, Brush::Pencil, Brush::Highlighter] {
-                let page = open("edit-move");
+                let page = open_page("edit-move");
                 page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Fountain, 5.0, 5.0, 1.5)));
                 let id = page
                     .add_stroke(|id| {
@@ -445,9 +425,9 @@ mod tests {
 
                     // Undo and redo, to the byte; and what is saved is what is shown.
                     assert!(page.undo().is_some());
-                    assert_eq!(bytes(&page.view().elements), bytes(&before.elements));
+                    assert_eq!(stored(&page.view().elements), stored(&before.elements));
                     assert!(page.redo().is_some());
-                    assert_eq!(bytes(&page.view().elements), bytes(&after.elements));
+                    assert_eq!(stored(&page.view().elements), stored(&after.elements));
                     page.select_ids(&[id]);
                 }
                 assert!(page.save().expect("save"));
@@ -462,7 +442,7 @@ mod tests {
         let mut rng = Rng(31);
         for brush in [Brush::Shape, Brush::Pencil, Brush::Highlighter] {
             for shape in editable() {
-                let page = open("edit-wet");
+                let page = open_page("edit-wet");
                 let id = add(&page, brush, if brush == Brush::Highlighter { 12.0 } else { 1.7 }, shape);
                 let mut points = page.shape_points(id).expect("corners");
                 for step in 0..12 {
@@ -474,7 +454,7 @@ mod tests {
                     assert!(reset && frozen.is_empty() && !wet.is_empty());
                     assert_eq!(page.shape_set_points(id, &flat(&points)).is_empty(), step == 0, "the first step moves nothing");
                     let view = page.view();
-                    assert_eq!(stroke_of(&view, id).expect("stroke").outline().contours, wet);
+                    assert_eq!(view.stroke(id).expect("stroke").outline().contours, wet);
                 }
             }
         }
@@ -482,7 +462,7 @@ mod tests {
 
     #[test]
     fn nothing_different_is_no_step() {
-        let page = open("edit-same");
+        let page = open_page("edit-same");
         for shape in editable() {
             let id = add(&page, Brush::Shape, 1.5, shape);
             let before = page.view();
@@ -531,7 +511,7 @@ mod tests {
 
     #[test]
     fn the_arrow_head_is_right_after_moving_either_end() {
-        let page = open("edit-arrow");
+        let page = open_page("edit-arrow");
         let id = add(&page, Brush::Shape, 1.5, line_shape(ShapeKind::Arrow, vec2(20.0, 20.0), vec2(60.0, 20.0)));
         for ends in [
             [vec2(20.0, 20.0), vec2(20.0, 220.0)],
@@ -553,7 +533,7 @@ mod tests {
     fn a_larger_arrow_head_stays_larger() {
         // Drawn by hand with a large head, or scaled as a whole.
         let (from, tip) = (vec2(20.0, 20.0), vec2(220.0, 20.0));
-        let page = open("edit-arrow-size");
+        let page = open_page("edit-arrow-size");
         let mut points = vec![from, tip];
         points.extend(arrow_head(from, tip, 36.0));
         let id = add(&page, Brush::Shape, 1.5, closed(ShapeKind::Arrow, &points));
@@ -581,12 +561,12 @@ mod tests {
         let at = vec2(150.0, 150.0);
         for shape in editable() {
             for brush in [Brush::Shape, Brush::Pencil] {
-                let page = open("edit-degenerate");
+                let page = open_page("edit-degenerate");
                 let id = add(&page, brush, 2.0, shape.clone());
                 let count = page.shape_points(id).expect("corners").len();
                 let whole = |points: Vec<Vec2>, least: usize| {
                     assert!(!page.shape_set_points(id, &flat(&points)).is_empty(), "{points:?}");
-                    let stroke_area = stroke_of(&page.view(), id).expect("stroke").outline().bounds;
+                    let stroke_area = page.view().stroke(id).expect("stroke").outline().bounds;
                     assert!(!stroke_area.is_empty() && stroke_area.width() >= 1.9);
                     assert!(inked(&page, at) >= least, "{:?} {points:?}: {} pixels", shape.kind, inked(&page, at));
                     assert_eq!(page.shape_points(id).expect("still a shape"), points);
@@ -608,7 +588,7 @@ mod tests {
     #[test]
     fn corners_far_out_stay_within_the_page_file() {
         for shape in editable() {
-            let page = open("edit-far");
+            let page = open_page("edit-far");
             let id = add(&page, Brush::Shape, 2.0, shape);
             let count = page.shape_points(id).expect("corners").len();
             for far in [3e38f32, -3e38, 4_194_304.5, 1e6] {
@@ -642,7 +622,7 @@ mod tests {
 
     impl Drag {
         fn new(shape: ShapeMeta, index: usize, grid: Option<[f32; 4]>) -> Drag {
-            let page = open("edit-snap");
+            let page = open_page("edit-snap");
             let id = add(&page, Brush::Shape, 1.0, shape);
             let points = page.shape_points(id).expect("corners");
             Drag { page, id, points, index, grid: grid.map(PaperGrid::from_array), shown: None }
@@ -867,7 +847,7 @@ mod tests {
     #[test]
     #[ignore = "benchmark: cargo test -p bn-core --release -- --ignored --nocapture bench"]
     fn bench_shape_corners() {
-        let page = open("edit-bench");
+        let page = open_page("edit-bench");
         let ids: Vec<u64> = editable().into_iter().map(|shape| add(&page, Brush::Shape, 1.5, shape)).collect();
         let grid = PaperGrid::from_array([0.0, 0.0, 14.17, 14.17]);
         for above in [0, 20_000] {
