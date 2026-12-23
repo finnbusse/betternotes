@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import android.graphics.Canvas
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.sun.management.ThreadMXBean
 import de.finnbusse.betternotes.app.AppContainer
@@ -91,6 +92,34 @@ class ScrollFramesE2ETest {
         assertTrue("${started.size} coroutines", started.size <= 1)
         // the set of the undo steps alone would be 400 references
         assertTrue("$bytes bytes a frame", bytes < 1_000)
+    }
+
+    /** What lies around the view is prepared while there is room for it: not again and again when there is none. */
+    @Test
+    fun aCacheTooSmallForTheSurroundingsComesToRest() {
+        goTo(0)
+        for (y in 20..820 step 20) h.stroke(trace(20f, y.toFloat(), 575f, y + 5f, step = 20f))
+        c.setZoom(2.6f, animate = false)
+        h.renderPages()
+        val all = c.tiles.usedBytes
+        // room for what is in view, and for two of the tiles around it
+        c.tiles.trim(all = false)
+        val seen = TileGrid.TILE_PX * TileGrid.TILE_PX * 4L
+        c.tiles.budgetBytes = all / 2 + 2 * seen
+        val canvas = Canvas(h.blank())
+        repeat(3) {
+            scroll(-40f)
+            var frames = 0
+            do {
+                c.renderer.drawPages(canvas)
+                val asks = !c.isRenderIdle
+                waitUntil(message = "tiles") { c.isRenderIdle }
+                h.idle()
+                frames++
+                assertTrue("$frames frames, and tiles are drawn still", frames < 40)
+            } while (asks)
+        }
+        assertTrue("${c.tiles.usedBytes} of $all bytes", c.tiles.usedBytes < all)
     }
 
     @Test

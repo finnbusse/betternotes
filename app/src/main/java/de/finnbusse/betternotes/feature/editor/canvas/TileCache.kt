@@ -118,6 +118,10 @@ class TileCache(
     private var frame = 0L
     private var generation = 0L
 
+    /** Bytes of the tiles this frame and the one before it used, as [inUseFrame] began. */
+    private var inUseBytes = 0L
+    private var inUseFrame = -1L
+
     @Volatile private var shutdown = false
 
     /** Invoked on the main thread after a tile was installed. */
@@ -145,7 +149,7 @@ class TileCache(
 
     /** Starts a new frame: requests issued now outrank older ones; recycles quarantined bitmaps. */
     fun beginFrame() {
-        if (tiles.size() > MAX_TILES) evict()
+        if (tiles.size() > MAX_TILES || bytes > budgetBytes) evict()
         frame++
         synchronized(lock) {
             generation = frame
@@ -167,13 +171,19 @@ class TileCache(
     /** Marks [tile] used this frame. */
     fun touch(tile: Tile) { tile.lastUsedFrame = frame }
 
+    /** Keeps a prefetched [tile] as if it were used, as long as the budget is not exceeded. */
+    fun keep(tile: Tile) { if (bytes <= budgetBytes) tile.lastUsedFrame = frame }
+
     /**
      * Requests (re-)rendering of [key] unless it is ready and not stale (content changes are
      * signalled through [invalidate]). [priority] 0 = visible, 1 = prefetch;
-     * [distance] orders tiles of equal priority (closest to the viewport centre first).
+     * [distance] orders tiles of equal priority (closest to the viewport centre first). A tile that is
+     * only prefetched pushes out tiles nobody uses any more, but not its like: those would be asked
+     * for again, and so on for ever.
      */
     fun request(key: Long, priority: Int, distance: Float) {
         var tile = tiles.get(key)
+        if (priority > 0 && tile?.bitmap == null && !hasRoom()) return
         if (tile == null) {
             tile = Tile(key)
             tiles.put(key, tile)
@@ -198,6 +208,21 @@ class TileCache(
                 lock.notify()
             }
         }
+    }
+
+    /** One more tile fits into the budget, beside those that are being rendered and those in use. */
+    private fun hasRoom(): Boolean {
+        val coming = (synchronized(lock) { queue.size() + inFlight.size } + 1) * TILE_BYTES
+        if (bytes + coming <= budgetBytes) return true
+        if (inUseFrame != frame) {
+            inUseFrame = frame
+            inUseBytes = 0L
+            for (i in 0 until tiles.size()) {
+                val tile = tiles.valueAt(i)
+                if (tile.lastUsedFrame >= frame - 1) inUseBytes += tile.bitmap?.allocationByteCount ?: 0
+            }
+        }
+        return inUseBytes + coming <= budgetBytes
     }
 
     /** Marks tiles of [slot] intersecting the page-local rect as stale (all layers except PDF unless [includePdf]). */
@@ -533,6 +558,7 @@ class TileCache(
     companion object {
         val WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         const val POOL_MAX = 24
+        private const val TILE_BYTES = TileGrid.TILE_PX * TileGrid.TILE_PX * 4L
 
         /** Tiles remembered at most: an empty one costs no bitmap, but an endless page has no end of them. */
         const val MAX_TILES = 2_000

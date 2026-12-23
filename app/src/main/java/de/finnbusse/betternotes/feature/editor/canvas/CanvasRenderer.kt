@@ -180,7 +180,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             }
         }
         if (!canRender) return
-        // prefetch one ring around the viewport
+        // prefetch one ring around the viewport, and keep it
         TileGrid.range(level, visL - size, visT - size, visR + size, visB + size, ps.clipW, ps.clipH, fallbackRange)
         for (row in fallbackRange[1]..fallbackRange[3]) {
             for (col in fallbackRange[0]..fallbackRange[2]) {
@@ -189,6 +189,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
                 val tile = tiles.get(key)
                 if (tile == null || !tile.ready || (tile.stale && !isHeld(ps, layer, col * size, row * size, size))) {
                     tiles.request(key, 1, abs((col + 0.5f) * size - cx) + abs((row + 0.5f) * size - cy))
+                } else {
+                    tiles.keep(tile)
                 }
             }
         }

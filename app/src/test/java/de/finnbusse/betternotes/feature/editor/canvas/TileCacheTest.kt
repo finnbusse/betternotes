@@ -260,6 +260,41 @@ class TileCacheTest {
     }
 
     @Test
+    fun aPrefetchedTilePushesOutOldOnesButNotItsLike() {
+        for (i in 0 until 40) ink(20f + 256f * i, 20f, 200f + 256f * i, 60f)
+        val tiles = open()
+        tiles.budgetBytes = 10L * TileGrid.TILE_PX * TileGrid.TILE_PX * 4
+        fun ready(cols: IntRange) = cols.count { tiles.get(key(TileGrid.LAYER_INK, it))?.bitmap != null }
+
+        /** Frames of a view of four tiles from [col] on, with as many beside it, until nothing more is asked for. */
+        fun look(col: Int, beside: Int): Int {
+            var frames = 0
+            do {
+                tiles.beginFrame()
+                for (i in 0 until 4 + beside) {
+                    val key = key(TileGrid.LAYER_INK, col + i)
+                    val tile = tiles.get(key)
+                    if (tile?.ready == true) tiles.touch(tile) else tiles.request(key, if (i < 4) 0 else 1, 0f)
+                }
+                val asked = !tiles.isIdle
+                waitUntil(message = "idle") { tiles.isIdle }
+                assertTrue("it never ends", ++frames < 20)
+            } while (asked)
+            return frames
+        }
+        look(0, beside = 4)
+        assertEquals(8, ready(0..7))
+        // somewhere else: what is old goes
+        look(12, beside = 4)
+        assertEquals("the view and what is beside it", 8, ready(12..19))
+        // more than fits
+        look(24, beside = 12)
+        assertEquals("the view", 4, ready(24..27))
+        assertEquals("and as many as there is room for", 10, ready(24..39))
+        assertTrue(tiles.usedBytes <= tiles.budgetBytes)
+    }
+
+    @Test
     fun anEndlessPageDoesNotFillTheMemoryWithEmptyTiles() {
         val tiles = open()
         // Far over an empty whiteboard, a screen of 24 tiles at a time.

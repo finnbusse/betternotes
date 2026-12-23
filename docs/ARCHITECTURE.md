@@ -252,7 +252,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   images, the PDF preview, the lifted selection), at most 6 MB per frame, instead of in the frame
   that first shows it. Bitmaps for software canvases (thumbnails, exports) are never uploaded.
 - Memory: the tile cache forgets the longest unused tiles beyond its bytes and beyond 2,000
-  entries. When Android asks for memory, tiles and images (`CanvasHostView.onTrimMemory`) and the
+  entries. What lies around the view is only prepared where it fits in beside what is in use:
+  prefetched tiles that push out each other would be drawn for ever (`ScrollFramesE2ETest`). When Android asks for memory, tiles and images (`CanvasHostView.onTrimMemory`) and the
   thumbnails (`ThumbnailStore`) are given back; both come back from what is on disk.
 - End-to-end tests drive the real canvas and engine with synthetic MotionEvents
   (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
