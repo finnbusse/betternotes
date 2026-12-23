@@ -149,6 +149,23 @@ class TileCacheTest {
         assertTrue(fresh(key(TileGrid.LAYER_INK, 0))!!.sameAs(tiles.get(key(TileGrid.LAYER_INK, 0))!!.bitmap))
     }
 
+    /** Leafed to a page and away again, twice, while one PDF tile takes its time: each time somebody waits to close it. */
+    @Test
+    fun everyoneWhoLetAPageGoIsToldWhenItIsFree() {
+        pdfGate = CountDownLatch(1)
+        val tiles = open()
+        tiles.beginFrame()
+        tiles.request(key(TileGrid.LAYER_PDF, 0), 0, 0f)
+        waitUntil(message = "the PDF at work") { pdfAtWork.get() > 0 }
+        val told = ArrayList<Int>()
+        for (i in 1..3) tiles.dropPage(SLOT) { told += i }
+        assertEquals(emptyList<Int>(), told)
+        pdfGate.countDown()
+        waitUntil(message = "idle") { tiles.isIdle }
+        waitUntil(message = "the last one") { 3 in told }
+        assertEquals(listOf(1, 2, 3), told)
+    }
+
     @Test
     fun tilesAreOnTheirWayToTheGpuBeforeAnyFrameCanShowThem() {
         for (i in 0 until 8) ink(20f + 256f * i, 20f, 200f + 256f * i, 60f)

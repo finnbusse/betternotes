@@ -103,7 +103,8 @@ class TileCache(
     private val quarantine = ArrayList<Bitmap>()
     private val quarantineFrame = ArrayList<Long>()
     private val inFlightPerSlot = HashMap<Int, Int>()
-    private val pendingDrops = HashMap<Int, () -> Unit>()
+    /** Who waits for the last render of a slot. A page can be dropped, come back and be dropped again meanwhile. */
+    private val pendingDrops = HashMap<Int, ArrayList<() -> Unit>>()
     private var bytes = 0L
 
     /** Bitmaps a worker reads the pixels of: neither reused nor recycled meanwhile. */
@@ -275,7 +276,7 @@ class TileCache(
         synchronized(lock) {
             for (i in queue.size() - 1 downTo 0) if (TileGrid.slotOf(queue.keyAt(i)) == slot) queue.removeAt(i)
             if ((inFlightPerSlot[slot] ?: 0) > 0) {
-                pendingDrops[slot] = onIdle
+                pendingDrops.getOrPut(slot) { ArrayList(1) } += onIdle
                 return
             }
         }
@@ -400,7 +401,7 @@ class TileCache(
             }
             // The engine page may be let go from here on: that must not wait for the GPU.
             val dropped = synchronized(lock) { leave(job) }
-            if (dropped != null) main.post(dropped)
+            dropped?.forEach { main.post(it) }
             result.bitmap?.let { uploads.upload(it) }
             main.post { install(result) }
         }
@@ -451,7 +452,7 @@ class TileCache(
     }
 
     /** The worker is done with the page of [job] and its old pixels; returns who waited for that. Called with the [lock]. */
-    private fun leave(job: Job): (() -> Unit)? {
+    private fun leave(job: Job): List<() -> Unit>? {
         job.base?.let { reading -= it.bitmap }
         if (isPdf(job)) {
             pdfAtWork = false
