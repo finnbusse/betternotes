@@ -205,6 +205,8 @@ internal fun SplitPanes(
         val dividerInput: suspend PointerInputScope.(mouse: Boolean) -> Unit = { mouse ->
             detectSidewaysPull(
                 accepts = { (it.type == PointerType.Touch && !stylus.isNear(it.uptimeMillis)) || (mouse && it.type == PointerType.Mouse) },
+                // The finger is the divider's now: what it began on the page below is taken back.
+                onBegin = stylus::takeFingers,
                 onPull = { delta -> drag = ((drag ?: state.fraction) + (if (rtl) -delta else delta) / widthPx).coerceIn(0f, 1f) },
                 onEnd = { released ->
                     val at = drag
@@ -254,14 +256,17 @@ internal fun SplitPanes(
 }
 
 /**
- * Follows contacts that [accepts] takes and that pull sideways: [onPull] gets every step in px once
- * the pull is past the touch slop, [onEnd] whether it was let go (false = cancelled). A contact
- * that does anything else is left to whoever is underneath; it sees all of it, because nothing is
- * consumed before the pull begins. Runs in the initial pass, ahead of what lies underneath, so the
- * step that starts the pull is no longer input for the page.
+ * Follows contacts that [accepts] takes and that pull sideways: once the pull is past the touch
+ * slop comes [onBegin], then [onPull] with every step in px and [onEnd] with whether it was let go
+ * (false = cancelled). [accepts] is asked on every step: a contact that turns out to be the hand
+ * of a pen ends its pull without effect. Whoever is underneath sees every contact to its end, and
+ * nothing is consumed: Compose would keep the rest of the gesture, the pen included, from a canvas
+ * one of whose contacts was consumed. Runs in the initial pass, ahead of what lies underneath, so
+ * the step that starts the pull is no longer input for the page.
  */
 private suspend fun PointerInputScope.detectSidewaysPull(
     accepts: (PointerInputChange) -> Boolean,
+    onBegin: () -> Unit,
     onPull: (Float) -> Unit,
     onEnd: (released: Boolean) -> Unit,
 ) = awaitEachGesture {
@@ -272,6 +277,7 @@ private suspend fun PointerInputScope.detectSidewaysPull(
     var released = false
     while (true) {
         val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+        if (!accepts(change)) break
         if (change.changedToUpIgnoreConsumed()) {
             released = !change.isConsumed
             break
@@ -283,9 +289,9 @@ private suspend fun PointerInputScope.detectSidewaysPull(
             if (moved.getDistance() <= slop) continue
             if (abs(moved.x) < abs(moved.y)) return@awaitEachGesture
             pulling = true
+            onBegin()
             onPull(moved.x - moved.x.coerceIn(-slop, slop))
         }
-        change.consume()
     }
     if (pulling) onEnd(released)
 }

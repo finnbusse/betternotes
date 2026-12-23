@@ -124,6 +124,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** [pages] without [ids]; never empty: deleting everything leaves room for one fresh page. */
 internal fun deletionLeavesEmpty(pages: List<PageEntity>, ids: Collection<String>): Boolean = pages.all { it.id in ids }
@@ -311,9 +312,11 @@ private fun rememberPdfPagesPicker(inserts: PdfInserts): (docId: String) -> Unit
         askedBy = null
         if (uri != null && docId != null) inserts.append(docId, uri)
     }
-    return { docId ->
-        askedBy = docId
-        launcher.launch(arrayOf("application/pdf"))
+    return remember(launcher) {
+        { docId ->
+            askedBy = docId
+            launcher.launch(arrayOf("application/pdf"))
+        }
     }
 }
 
@@ -1004,7 +1007,8 @@ private fun PageGrid(
         val info = snapshotFlow { gridState.layoutInfo }.first { it.totalItemsCount > 0 }
         if (reorder.draggingIndex != null) return@LaunchedEffect
         val index = order.indexOfFirst { it.id == currentPageId }
-        currentItemScrollTarget(index, fullyVisibleItems(info))?.let { gridState.scrollToItem(it) }
+        // On the main thread whatever dispatcher the composition uses: scrolling lays out at once.
+        currentItemScrollTarget(index, fullyVisibleItems(info))?.let { withContext(Dispatchers.Main.immediate) { gridState.scrollToItem(it) } }
     }
     LazyVerticalGrid(
         columns = columns,

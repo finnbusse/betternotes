@@ -1,5 +1,8 @@
 package de.finnbusse.betternotes.feature.editor
 
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -154,5 +157,46 @@ internal class SplitNarrowE2ETest : SplitViewTestBase() {
         assertEquals(listOf(a.id, b.id), shown())
         waitUntil(message = "restored") { compose.waitForIdle(); page() != 0 }
         assertEquals(4, page())
+    }
+
+    /** A tab closed from its menu while the other notebook is the active one: it stays closed. */
+    @Test
+    fun closingTheOtherTabDoesNotBringItBack() {
+        setUp()
+        open(secondActive = true)
+        turn(wide, 2)
+        for (round in 1..3) {
+            // Whichever of the two is faster, the tab's row or the new composition.
+            compose.onNode(hasText("Mechanik") and hasClickAction()).performTouchInput { longClick() }
+            compose.waitForIdle()
+            compose.onNode(hasText(text(R.string.editor_tab_close)) and hasClickAction()).performClick()
+            waitUntil(message = "second notebook alone") { compose.waitForIdle(); shown() == listOf(b.id) && route == b.id }
+            repeat(10) { compose.waitForIdle(); Thread.sleep(20) }
+            assertEquals(listOf(b.id), tabs())
+            if (round == 3) break
+            runBlocking { app.library.openTab(a.id) }
+            compose.runOnUiThread { route = a.id; split.open(b.id) }
+            waitForCanvases(2)
+        }
+    }
+
+    @Test
+    fun whatWasWrittenCanStillBeUndoneAfterTheWindowNarrowed() {
+        setUp()
+        open(secondActive = true)
+        turn(wide, 2)
+        write(right(), line(300f))
+        waitUntil(message = "stroke") { count(right()) == 1 }
+        turn(narrow, 1)
+        assertEquals(listOf(b.id), shown())
+        assertTrue(left().controller.canUndo.value)
+        compose.runOnUiThread { left().controller.undo() }
+        waitUntil(message = "undone") { count(left()) == 0 }
+        turn(wide, 2)
+        assertEquals(listOf(a.id, b.id), shown())
+        assertTrue(right().controller.canRedo.value)
+        // And the pen still writes there.
+        write(right(), line(400f))
+        waitUntil(message = "stroke after turning") { count(right()) == 1 }
     }
 }

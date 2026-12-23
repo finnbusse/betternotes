@@ -38,8 +38,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     var event: MotionEvent? = null
     var predictor: MotionEventPredictor? = null
 
-    /** Pointer index lookup and velocity are provided by the host. */
-    var velocityProvider: (() -> FloatArray)? = null
+    /** The velocity of a pointer (by id), provided by the host. */
+    var velocityProvider: ((pointerId: Int) -> FloatArray)? = null
 
     private enum class Op { NONE, STROKE, ERASE, LASSO, LASER, TEXT, TAP, PENDING }
 
@@ -988,7 +988,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.onViewportSettled()
             return
         }
-        val v = if (fling && !wasPinching) velocityProvider?.invoke() else null
+        val v = if (fling && !wasPinching) velocityProvider?.invoke(classifier.liftedId) else null
         if (vp.scale < vp.minScale || vp.scale > vp.maxScale) {
             c.animator.springBack(lastFocusX, lastFocusY)
         } else if (v != null) {

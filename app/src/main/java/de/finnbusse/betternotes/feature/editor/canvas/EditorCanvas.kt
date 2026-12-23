@@ -1,5 +1,11 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -77,7 +83,7 @@ fun EditorCanvas(
             factory = { ctx -> CanvasHostView(ctx, canvas) },
             // The padding is read while laying out, not while composing: a padding that changes on
             // every frame (the page panel sliding in) moves the page without recomposing anything.
-            modifier = modifier.layout { measurable, constraints ->
+            modifier = modifier.then(CancelledInputElement(canvas)).layout { measurable, constraints ->
                 val p = contentPadding
                 canvas.setContentPadding(
                     p.calculateLeftPadding(layoutDirection).toPx(),
@@ -95,5 +101,26 @@ fun EditorCanvas(
                 }
             },
         )
+    }
+}
+
+/**
+ * Tells the canvas of a cancelled gesture. Compose passes a cancel on only to a view that got the
+ * first contact of the whole window; a pane whose fingers came second would wait for them forever.
+ */
+private data class CancelledInputElement(val canvas: CanvasEditorController) : ModifierNodeElement<CancelledInputNode>() {
+    override fun create() = CancelledInputNode(canvas)
+    override fun update(node: CancelledInputNode) {
+        node.canvas = canvas
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "cancelledInput"
+    }
+}
+
+private class CancelledInputNode(var canvas: CanvasEditorController) : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+    override fun onCancelPointerInput() {
+        canvas.host?.cancelGesture()
     }
 }

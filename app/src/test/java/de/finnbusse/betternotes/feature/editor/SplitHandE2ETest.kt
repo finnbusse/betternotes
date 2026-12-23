@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor
 
+import kotlinx.coroutines.runBlocking
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
@@ -359,5 +360,131 @@ internal class SplitHandE2ETest : SplitViewTestBase() {
         assertTrue(split.secondActive)
         together(MotionEvent.ACTION_CANCEL, 0, l, r)
         compose.waitForIdle()
+    }
+
+    // ------------------------------------------------ gestures that end without a word
+
+    /** A finger scrolls [pane], and the pen writes in it. */
+    private fun assertUsable(pane: CanvasHostView) {
+        pass(700)
+        val before = look(pane)
+        finger(pane, 8f).at(0.5f, 0.6f).down().move(0f, -200f).up()
+        assertTrue("a finger scrolls", before[2] != look(pane)[2])
+        pass(700)
+        waitUntil(message = "the page comes to rest") { compose.waitForIdle(); !pane.controller.animator.isRunning }
+        val strokes = count(pane)
+        pen(pane).at(0.4f, 0.5f).down().move(80f, 0f).up()
+        waitUntil(message = "the pen writes") { count(pane) == strokes + 1 }
+    }
+
+    private fun cancelledTogether(second: Int, steps: Int) {
+        open(fingerDrawing = false)
+        val l = Contact(0, left(), 0.5f, 0.6f, MotionEvent.TOOL_TYPE_FINGER)
+        val r = Contact(1, right(), 0.5f, 0.6f, second)
+        together(MotionEvent.ACTION_DOWN, 0, l)
+        together(MotionEvent.ACTION_POINTER_DOWN, 1, l, r)
+        for (i in 1..steps) {
+            pass(8)
+            together(MotionEvent.ACTION_MOVE, 0, l, r.at(0.5f + i * 0.01f))
+        }
+        val active = split.secondActive
+        together(MotionEvent.ACTION_CANCEL, 0, l, r)
+        // Nobody holds anything down any more: no long press, no menu.
+        pass(1500)
+        assertEquals(active, split.secondActive)
+        assertUsable(right())
+        assertUsable(left())
+    }
+
+    @Test
+    fun aRestingFingerOfTheOtherPaneIsForgottenWithACancelledGesture() = cancelledTogether(MotionEvent.TOOL_TYPE_FINGER, steps = 0)
+
+    @Test
+    fun aPenOnTheOtherPaneIsForgottenWithACancelledGesture() = cancelledTogether(MotionEvent.TOOL_TYPE_STYLUS, steps = 5)
+
+    /** Where the grip of the divider lies over the right page, as a share of that pane. */
+    private val grip = 0.012f
+
+    @Test
+    fun aDividerPulledWhileAHandRestsLeavesBothPanesUsable() {
+        open(fingerDrawing = false)
+        val hand = Contact(0, left(), 0.6f, 0.7f, MotionEvent.TOOL_TYPE_FINGER)
+        val finger = Contact(1, right(), grip, 0.5f, MotionEvent.TOOL_TYPE_FINGER)
+        val fraction = split.fraction
+        together(MotionEvent.ACTION_DOWN, 0, hand)
+        together(MotionEvent.ACTION_POINTER_DOWN, 1, hand, finger)
+        val at = right()
+        for (i in 1..10) {
+            pass(8)
+            together(MotionEvent.ACTION_MOVE, 0, hand, Contact(1, at, grip - i * 0.04f, 0.5f, MotionEvent.TOOL_TYPE_FINGER))
+        }
+        // Held still for a while: no long press on the page under it.
+        val last = Contact(1, at, grip - 0.4f, 0.5f, MotionEvent.TOOL_TYPE_FINGER)
+        pass(1000)
+        together(MotionEvent.ACTION_POINTER_UP, 1, hand, last)
+        compose.waitForIdle()
+        assertTrue("the divider moved", split.fraction != fraction)
+        assertFalse(split.secondActive)
+        together(MotionEvent.ACTION_CANCEL, 0, hand)
+        pass(1500)
+        assertFalse(split.secondActive)
+        assertUsable(right())
+        assertUsable(left())
+    }
+
+    /** The hand comes down on the divider and slides before the pen does: the pen writes, and the divider stays. */
+    private fun thePenAfterAHandOnTheDivider(penLeft: Boolean, slides: Boolean = true) {
+        open(fingerDrawing = false)
+        val pane = if (penLeft) left() else right()
+        val fraction = split.fraction
+        fun hand(i: Int) = Contact(0, right(), if (slides) grip - i * 0.02f else grip, 0.5f, MotionEvent.TOOL_TYPE_FINGER)
+        fun pen(i: Int) = Contact(1, pane, 0.4f + i * 0.02f, 0.3f, MotionEvent.TOOL_TYPE_STYLUS)
+        together(MotionEvent.ACTION_DOWN, 0, hand(0))
+        for (i in 1..4) {
+            pass(8)
+            together(MotionEvent.ACTION_MOVE, 0, hand(i))
+        }
+        together(MotionEvent.ACTION_POINTER_DOWN, 1, hand(4), pen(0))
+        for (i in 1..10) {
+            pass(8)
+            together(MotionEvent.ACTION_MOVE, 0, hand(4 + i), pen(i))
+        }
+        together(MotionEvent.ACTION_POINTER_UP, 1, hand(14), pen(10))
+        together(MotionEvent.ACTION_UP, 0, hand(14))
+        compose.waitForIdle()
+        assertEquals("the divider stays", fraction, split.fraction, 0f)
+        assertEquals(2, canvases().size)
+        waitUntil(message = "the stroke is on the page") { count(pane) == 1 }
+    }
+
+    @Test
+    fun aHandOnTheDividerYieldsToThePenBesideIt() = thePenAfterAHandOnTheDivider(penLeft = true)
+
+    @Test
+    fun aHandOnTheDividerYieldsToThePenUnderIt() = thePenAfterAHandOnTheDivider(penLeft = false)
+
+    @Test
+    fun aHandRestingOnTheDividerLeavesThePageUnderItToThePen() = thePenAfterAHandOnTheDivider(penLeft = false, slides = false)
+
+    /** A finger flings the page it is on, also while another one rests on the other notebook. */
+    @Test
+    fun aFlingHasTheSpeedOfTheFingerThatMadeIt() {
+        open(fingerDrawing = false)
+        runBlocking { repeat(5) { app.pages.addPage(b.id) } }
+        waitUntil(message = "pages") { compose.waitForIdle(); right().controller.slots.size == 6 }
+        val l = Contact(0, left(), 0.5f, 0.6f, MotionEvent.TOOL_TYPE_FINGER)
+        fun r(i: Int) = Contact(1, right(), 0.5f, 0.8f - i * 0.03f, MotionEvent.TOOL_TYPE_FINGER)
+        together(MotionEvent.ACTION_DOWN, 0, l)
+        together(MotionEvent.ACTION_POINTER_DOWN, 1, l, r(0))
+        for (i in 1..12) {
+            pass(8)
+            together(MotionEvent.ACTION_MOVE, 0, l, r(i))
+        }
+        val lifted = right().controller.viewport.docY(0f)
+        together(MotionEvent.ACTION_POINTER_UP, 1, l, r(12))
+        pass(400)
+        together(MotionEvent.ACTION_UP, 0, l)
+        waitUntil(message = "the page comes to rest") { compose.waitForIdle(); !right().controller.animator.isRunning }
+        assertTrue("the page went on", right().controller.viewport.docY(0f) - lifted > 50f)
     }
 }
