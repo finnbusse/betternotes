@@ -11,7 +11,7 @@ Tests named below live in
 `engine/crates/bn-core/src/storage_tests.rs` (Rust),
 `app/src/test/java/de/finnbusse/betternotes/core/data/DataSafetyTest.kt`,
 `…/core/data/db/DatabaseSafetyTest.kt`, `…/core/engine/PageStoreTest.kt` and
-`…/UpgradeTest.kt`.
+`…/UpgradeTest.kt`; those about backups in `…/feature/settings/`.
 
 ## 1. Where the notes are
 
@@ -212,6 +212,7 @@ interruption leaves something harmless:
 | Delete page / document for good | rows first (one transaction), files once that is on disk | files without rows: invisible, kept, counted by the library check |
 | Duplicate | files first, rows afterwards (one transaction) | files without rows, as above |
 | Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed once that is on disk | before the commit: pages stay in the source, copied files are removed; after it: stale source files without rows, as above |
+| Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
 | Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, delete the previous files; each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start |
 
