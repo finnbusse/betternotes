@@ -74,8 +74,13 @@ pub struct Zigzag {
     pub length: f32,
     /// How much of the way was made along the axis: 1 for a straight line, 0 for a circle.
     pub alignment: f32,
+    /// Mean distance from one turn to the next, in page units.
+    pub mean_run: f32,
     /// Mean distance between neighbouring runs, relative to their mean length.
     pub spacing: f32,
+    /// How equal the distances of the runs before and after a run are: 1 when they are, 0 when
+    /// every second run retraces the one before, as it nearly does in "m" and "u".
+    pub evenness: f32,
 }
 
 impl Zigzag {
@@ -113,9 +118,13 @@ impl Zigzag {
 
         let runs: Vec<Run> = turns.windows(2).map(|ends| Run::new(&path[ends[0]..=ends[1]], axis, MIN_END * mm)).collect();
         let across = |run: &Run| run.points[PIECES / 2].dot(axis.perp());
-        let gaps: f32 = runs.windows(2).map(|pair| (across(&pair[0]) - across(&pair[1])).abs()).sum();
+        let mut gaps = [0.0, 0.0];
+        runs.windows(2).enumerate().for_each(|(i, pair)| gaps[i % 2] += (across(&pair[0]) - across(&pair[1])).abs());
+        let mean = |i: usize| gaps[i] / ((runs.len() - i) / 2) as f32;
+        let (even, odd) = (mean(0), mean(1));
         let lengths: f32 = turns.windows(2).map(|ends| run(ends).length()).sum();
-        let spacing = (gaps / (runs.len() - 1) as f32) / (lengths / runs.len() as f32);
+        let mean_run = lengths / runs.len() as f32;
+        let spacing = (gaps[0] + gaps[1]) / (runs.len() - 1) as f32 / mean_run;
         Some(Zigzag {
             length: path_length(path_of_runs),
             turns: turns.iter().map(|i| Turn::new(&path, *i)).collect(),
@@ -124,7 +133,9 @@ impl Zigzag {
             width,
             height,
             alignment,
+            mean_run,
             spacing,
+            evenness: if even.max(odd) > 0.0 { even.min(odd) / even.max(odd) } else { 1.0 },
         })
     }
 
@@ -174,6 +185,13 @@ impl Run {
             .windows(2)
             .filter_map(|w| crossing(w[0], w[1], a, b))
             .any(|p| p.distance(from) >= self.end && p.distance(to) >= self.end)
+    }
+
+    /// True when the segment `a`-`b` goes through the run or not farther than `reach` past it.
+    pub fn meets(&self, a: Vec2, b: Vec2, reach: f32) -> bool {
+        self.bounds.inflate(reach).intersects(&Rect::from_corners(a, b))
+            && (self.points.iter().any(|p| dist_sq_point_segment(*p, a, b) <= reach * reach)
+                || self.points.windows(2).any(|w| crossing(w[0], w[1], a, b).is_some()))
     }
 
     fn touches(&self, p: Vec2, reach: f32) -> bool {

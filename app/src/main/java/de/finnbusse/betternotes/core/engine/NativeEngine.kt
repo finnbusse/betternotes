@@ -713,10 +713,12 @@ object NativeEngine {
      * other strokes the answer is 0. It goes back and forth at least five times in runs of 4 mm
      * or more that lie close together, takes at most 2.5 s and is faster than 80 mm/s on
      * average, and it crosses writing over most of its width. Over a single letter that takes a
-     * quick hand and runs well beyond the letter; words are found far more often. Out go the
-     * strokes that began 600 ms or more before the scratch and lie in the scratched area with
-     * half of their length. Hatching, shading and filling a contour are meant to stay ink, as is
-     * everything in doubt.
+     * quick hand and runs well beyond the letter; words are found far more often. Up and down it
+     * has to be clearly taller than the small letters, with runs closer than a fifth of their
+     * length, because "www" looks the same. Out go the strokes that began 600 ms or more before
+     * the scratch and lie in the scratched area with half of their length, and the dots above
+     * them. Hatching, shading and filling a contour are meant to stay ink, as is everything in
+     * doubt.
      * Highlighters, images and text are never removed; erased strokes leave the selection.
      *
      * @param glassMmPerPt millimetres on the screen per pt of the page at the zoom the stroke was

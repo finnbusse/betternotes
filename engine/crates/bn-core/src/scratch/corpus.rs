@@ -391,6 +391,10 @@ pub fn scratches(rng: &mut Rng) -> Vec<Scene> {
     let diagonal = Scribble { w: around.w.max(ink.height() + 1.0), runs: runs + 2, ..around };
     scenes.push(over("letter, slanted", &single, diagonal, rng.range(-0.75, -0.3), aim, rng));
 
+    let (gap, past, spacing) = (rng.range(2.0, 3.5), rng.range(0.6, 2.0), rng.range(0.13, 0.18));
+    scenes.push(between_neighbours(rng, gap, past));
+    scenes.push(up_and_down(rng, spacing, 2.2));
+
     let mut lines = older.clone();
     lines.extend(write("nase rest", vec2(0.0, 2.8 * size), size, rng));
     let ink = bounds(&lines);
@@ -398,6 +402,63 @@ pub fn scratches(rng: &mut Rng) -> Vec<Scene> {
         Scribble { w: ink.width() + rng.range(0.0, 6.0), h: 3.4 * size, runs: 8 + base.runs / 2, round: rng.range(0.5, 1.5), ..base };
     scenes.push(over("two lines", &lines, both, rng.range(-0.06, 0.06), vec2(ink.center().x, 0.9 * size), rng));
     scenes
+}
+
+/// A scratch over the word in the middle of three, `gap` mm apart, that goes `past` mm beyond
+/// its ends.
+pub fn between_neighbours(rng: &mut Rng, gap: f32, past: f32) -> Scene {
+    let size = rng.range(2.4, 3.6);
+    let older = write(WORDS[(rng.unit() * WORDS.len() as f32) as usize], Vec2::ZERO, size, rng);
+    let ink = bounds(&older);
+    let mut around = moved_to_right(write("wissen", Vec2::ZERO, size, rng), ink.l - gap);
+    let next = write("heiter", Vec2::ZERO, size, rng);
+    let shift = vec2(ink.r + gap - bounds(&next).l, 0.0);
+    around.extend(next.iter().map(|stroke| stroke.iter().map(|p| *p + shift).collect()));
+    let scribble = Scribble {
+        w: ink.width() + 2.0 * past,
+        h: size * rng.range(0.8, 1.5),
+        runs: 7 + (rng.unit() * 4.0) as usize,
+        round: 0.3,
+        ragged: 0.01,
+        arc: rng.range(-0.03, 0.03),
+        back: false,
+    };
+    let stroke = moved(&scribble.path(rng), vec2(ink.center().x, -0.5 * size));
+    Scene { name: "word between two others, past its ends", older, around, stroke }
+}
+
+/// A scratch up and down over a word. `spacing` is the distance of its runs relative to their
+/// length, `height` their length relative to the height of the small letters.
+pub fn up_and_down(rng: &mut Rng, spacing: f32, height: f32) -> Scene {
+    let size = rng.range(2.6, 4.2).max(4.8 / height);
+    let older = write(["nase", "rasen"][(rng.unit() * 2.0) as usize], Vec2::ZERO, size, rng);
+    let ink = bounds(&older);
+    let w = height * size;
+    let runs = ((ink.width() + 1.0) / (spacing * w)).round().max(6.0) as usize;
+    let scribble = Scribble { w, h: ink.width() + 1.0, runs, round: 0.2, ragged: 0.02, arc: 0.0, back: false };
+    let stroke = moved(&turned(&scribble.path(rng), 0.5 * PI - rng.range(0.0, 0.3)), vec2(ink.center().x, -0.5 * size));
+    Scene { name: "word, up and down", older, around: Vec::new(), stroke }
+}
+
+/// A frame with a label in it that is shaded. The ends of the runs are up to `slop` mm off, and
+/// a bit inside.
+pub fn labelled_frame(rng: &mut Rng, slop: f32) -> Scene {
+    let (w, h) = (rng.range(24.0, 45.0), rng.range(12.0, 24.0));
+    let outline = if rng.unit() < 0.3 { ring(w, h) } else { frame(w, h) };
+    let label = write(["2x+3=5", "nase", "heiter", "x=3"][(rng.unit() * 4.0) as usize], Vec2::ZERO, rng.range(2.4, 3.4), rng);
+    let shift = Vec2::ZERO - bounds(&label).center();
+    let older = label.into_iter().map(|stroke| stroke.into_iter().map(|p| p + shift).collect()).collect();
+    let inside: Vec<Vec2> = outline.iter().map(|p| vec2(p.x * (1.0 - 0.8 / w), p.y * (1.0 - 0.8 / h))).collect();
+    let gap = rng.range(0.7, 1.8);
+    let stroke = shading(&inside, rng.range(-0.4, 0.4), gap, slop, rng);
+    let around = if outline.len() == 5 && rng.unit() < 0.5 {
+        // Four lines that do not quite meet.
+        let mut off = || vec2(rng.range(-0.5, 0.5), rng.range(-0.5, 0.5));
+        outline.windows(2).map(|side| vec![side[0] + off(), side[1] + off()]).collect()
+    } else {
+        vec![outline]
+    };
+    Scene { name: "shaded frame with a label", older, around, stroke }
 }
 
 /// The zigzag that fills the inside of `contour`: runs at `angle`, `gap` mm apart, that end up
@@ -586,6 +647,26 @@ pub fn drawings(rng: &mut Rng) -> Vec<Scene> {
         },
         shading(&rect, angle, gap, slop, rng),
     );
+
+    // Waves and springs along an axis, which has ticks and small numbers.
+    let (size, step) = (rng.range(1.4, 2.4), rng.range(4.0, 8.0));
+    let mut axis = vec![vec![vec2(-5.0, 0.0), vec2(65.0, 0.0)]];
+    for i in 0..8 {
+        let x = i as f32 * step;
+        axis.push(vec![vec2(x, -1.0), vec2(x, 1.0)]);
+        axis.extend(write(["2", "3", "5", "7"][i % 4], vec2(x - 0.4 * size, 1.4 + 1.7 * size), size, rng));
+    }
+    let (amplitude, turns) = (rng.range(3.0, 8.0), rng.range(3.0, 8.0));
+    let half = 2.0 * amplitude * rng.range(0.12, 0.3);
+    let wave = dense(|t| vec2(half * t / PI, amplitude * t.sin()), turns * TAU);
+    add("wave over an axis with numbers", axis.clone(), wave);
+    let corners: Vec<Vec2> =
+        (0..=(2.0 * turns) as usize).map(|i| vec2(i as f32 * half, if i % 2 == 0 { -amplitude } else { amplitude })).collect();
+    add("spring over an axis with numbers", axis, rounded(&corners, 0.2));
+
+    let hurry = rng.range(0.0, 1.0);
+    scenes.push(labelled_frame(rng, hurry));
+    let mut add = |name, older: Vec<Vec<Vec2>>, stroke: Vec<Vec2>| scenes.push(Scene { name, older, around: Vec::new(), stroke });
 
     // Strokes that are drawn over again and again to make them bolder.
     let bar =

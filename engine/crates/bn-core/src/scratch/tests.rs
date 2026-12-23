@@ -193,6 +193,7 @@ fn check(table: &Table) {
             // longer than MAX_DURATION. Words have to be found.
             let least = match *name {
                 "letter, loose" | "letter, slanted" | "letter, tight" => 20,
+                "word, up and down" => 60,
                 "word, dense steep runs" => 1,
                 _ => 75,
             };
@@ -402,6 +403,102 @@ fn an_earlier_try_does_not_get_in_the_way() {
         }
         let last = *ids(&page).last().expect("scratch");
         assert_eq!(page.scratch_out(last, GLASS).0, word.len() + 1, "{runs} runs before");
+    }
+}
+
+/// Plays one scene per round, with new noise each time, and returns how often it erased what is
+/// below, and how many strokes around it.
+fn play_scene(rounds: usize, seed: u64, mut scene: impl FnMut(&mut Rng) -> Scene) -> (usize, usize) {
+    let mut rng = Rng(seed);
+    let mut table = Table::new();
+    for _ in 0..rounds {
+        let scene = scene(&mut rng);
+        let speed = rng.range(150.0, 350.0).min(15.0 * mean_run(&scene.stroke));
+        let hand = Hand { speed, rate: 240.0, jitter: rng.range(0.0, 0.05) };
+        play(&mut table, "", &scene, hand, rng.range(0.25, 0.5), &mut rng);
+    }
+    table.values().fold((0, 0), |(erased, beside), tally| (erased + tally.erased, beside + tally.beside))
+}
+
+/// A frame with a word or a term in it that is shaded in a hurry: the hand stops at the frame,
+/// but not exactly.
+#[test]
+fn shading_a_frame_leaves_the_label_in_it() {
+    for (slop, most) in [(0.5, 0), (1.0, 0), (1.5, 1)] {
+        let (erased, _) = play_scene(400, 41, |rng| labelled_frame(rng, slop));
+        assert!(erased * 100 <= 400 * most, "ends off by up to {slop} mm: {erased} labels of 400 erased");
+    }
+}
+
+/// The lines above and below join the ones the pen turns at, even when it does not come near
+/// them.
+#[test]
+fn a_frame_of_four_lines_is_one_outline() {
+    let (erased, _) = play_scene(400, 61, |rng| {
+        let mut scene = std::iter::repeat_with(|| labelled_frame(rng, 1.0)).find(|scene| scene.around.len() == 4).expect("four lines");
+        let area = bounds(&scene.around);
+        let (x, y) = (0.5 * area.width() - 0.4, 0.36 * area.height());
+        let strip = [vec2(-x, -y), vec2(x, -y), vec2(x, y), vec2(-x, y)].map(|p| area.center() + p);
+        scene.stroke = shading(&strip, rng.range(-0.1, 0.1), rng.range(0.7, 1.6), 1.0, rng);
+        scene
+    });
+    assert_eq!(erased, 0);
+}
+
+/// The turns of a scratch that goes past the word lie on the letters of its neighbours. They are
+/// no outline.
+#[test]
+fn neighbours_do_not_hide_a_scratch() {
+    for (gap, past) in [(2.0, 0.6), (2.0, 1.4), (2.0, 2.2), (3.0, 2.2)] {
+        let (erased, beside) = play_scene(200, 43, |rng| between_neighbours(rng, gap, past));
+        assert!(erased >= 190, "{gap} mm between the words, {past} mm past the ends: {erased} of 200 found");
+        assert!(beside <= 20, "{gap} mm between the words, {past} mm past the ends: {beside} strokes beside");
+    }
+}
+
+/// Up and down over a word: the runs are as far apart as those of "www", but far taller than the
+/// letters below. Those of a "www" of the same height as the letters are not.
+#[test]
+fn up_and_down_over_a_word() {
+    for spacing in [0.1, 0.14, 0.18] {
+        let (erased, _) = play_scene(200, 47, |rng| up_and_down(rng, spacing, 2.2));
+        assert!(erased >= 180, "runs {spacing} of their length apart: {erased} of 200 found");
+    }
+    for spacing in [0.13, 0.18] {
+        assert_eq!(play_scene(200, 53, |rng| up_and_down(rng, spacing, 1.1)).0, 0, "no taller than the letters");
+    }
+}
+
+/// A scratch along the small letters does not come near the dots above them.
+#[test]
+fn dots_go_with_their_letters() {
+    let mut rng = Rng(59);
+    let rng = &mut rng;
+    for _ in 0..40 {
+        let page = empty_page();
+        let size = rng.range(2.4, 4.0);
+        let word = write("reise", vec2(20.0, 40.0), size, rng);
+        let ink = bounds(&word);
+        let small = Rect { l: ink.l, t: 40.0 - 0.95 * size, r: ink.r, b: 40.1 };
+        let dot = |x: f32, y: f32| [vec2(x, y), vec2(x + 0.06 * size, y + 0.04 * size)];
+        // The end of a sentence above, right over the word. It is older than the word.
+        let mut stays = vec![add(&page, Brush::Fountain, &dot(ink.center().x, 40.0 - 1.9 * size), FAST, GLASS, 90_000, rng)];
+        for (i, path) in word.iter().enumerate() {
+            add(&page, Brush::Fountain, path, Hand { speed: 60.0, ..FAST }, GLASS, 60_000 - 400 * i as i64, rng);
+        }
+        // An "i" next to it, and a dot over the word that somebody put there much later.
+        for path in write("i", vec2(ink.r + 5.0, 40.0), size, rng) {
+            stays.push(add(&page, Brush::Fountain, &path, Hand { speed: 60.0, ..FAST }, GLASS, 55_000, rng));
+        }
+        stays.push(add(&page, Brush::Fountain, &dot(ink.l + 0.4 * size, 40.0 - 1.5 * size), FAST, GLASS, 5_000, rng));
+
+        let id = add(&page, Brush::Fountain, &scratch_over(small, rng), FAST, GLASS, 0, rng);
+        let before = bytes(&page);
+        let (count, dirty) = page.scratch_out(id, GLASS);
+        assert_eq!((count, ids(&page)), (word.len(), stays));
+        assert!(dirty.contains(word[3][0] * (1.0 / GLASS)), "the dot is in the dirty area");
+        page.undo().expect("one step");
+        assert_eq!(bytes(&page), before);
     }
 }
 
