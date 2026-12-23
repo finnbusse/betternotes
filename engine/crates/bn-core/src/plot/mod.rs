@@ -3,6 +3,8 @@
 
 mod expr;
 mod parse;
+mod polyline;
+mod sample;
 mod token;
 
 pub use expr::{Evaluator, Term};
