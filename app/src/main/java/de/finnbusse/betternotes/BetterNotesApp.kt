@@ -16,8 +16,12 @@ class BetterNotesApp : Application() {
     lateinit var container: AppContainer
         private set
 
-    /** What [onCreate] leaves to the background. */
+    /** What [onCreate] leaves to the background: first what an earlier process left half done. */
     internal lateinit var startUp: Job
+        private set
+
+    /** After [startUp], a moment later: what compares files with rows, and what only looks. */
+    internal lateinit var quietly: Job
         private set
 
     override fun onCreate() {
@@ -36,6 +40,9 @@ class BetterNotesApp : Application() {
             container.awaitLibrary()
             container.indexer.start()
             container.librarySafety.settleLeftovers()
+        }
+        quietly = container.scope.launch {
+            startUp.join()
             container.librarySafety.afterStart()
             // Compare database and files once per process. Reports, never changes anything.
             try {

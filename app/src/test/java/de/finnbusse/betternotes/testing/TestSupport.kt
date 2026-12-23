@@ -18,6 +18,7 @@ import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -37,8 +38,16 @@ fun testContainer(): AppContainer {
     warmUpNativeGraphics()
     val context = ApplicationProvider.getApplicationContext<Context>()
     // The app started by the test runner tidies up in the same folders; its library is empty, so what
-    // a test puts there would look left over to it.
-    runBlocking { withTimeout(20_000) { (context as? BetterNotesApp)?.startUp?.join() } }
+    // a test puts there would look left over to it. What it does some seconds later is not waited for:
+    // tests of that start it themselves.
+    (context as? BetterNotesApp)?.let { app ->
+        runBlocking {
+            withTimeout(20_000) {
+                app.startUp.join()
+                app.quietly.cancelAndJoin()
+            }
+        }
+    }
     return AppContainer(context, AppDatabase.inMemory(context))
 }
 

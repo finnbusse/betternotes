@@ -107,4 +107,16 @@ class StorageOrderTest {
         library.app.librarySafety.makeRoom(Long.MAX_VALUE)
         assertEquals(before, library.app.earlierStates.sizeBytes())
     }
+
+    /** A photo that was just taken for a page lies among the shared files until it is on the page. */
+    @Test
+    fun whatIsOnItsWayToAPageIsNoOldPicture() {
+        library.start()
+        val files = library.app.files
+        val old = File(files.exportsDir, "Physik.pdf").apply { writeText("pdf"); setLastModified(System.currentTimeMillis() - 2 * 60 * 60 * 1000) }
+        val photo = File(files.exportsDir, "camera_1.jpg").apply { writeText("photo") }
+        library.app.librarySafety.makeRoom(Long.MAX_VALUE)
+        assertFalse(old.exists())
+        assertTrue(photo.isFile)
+    }
 }

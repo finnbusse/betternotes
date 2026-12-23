@@ -89,9 +89,13 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** Free bytes on the volume that holds the library. */
     fun freeBytes(): Long = filesDir.usableSpace
 
-    /** Deletes what can be made again: pictures of pages and files that were shared. */
-    fun clearCaches() {
-        for (name in listOf("thumbs", "exports")) File(cacheDir, name).deleteRecursively()
+    /**
+     * Deletes what can be made again: pictures of pages and files that were shared. What came into
+     * the folder of shared files just now may be in use, or a photo that is on its way to a page.
+     */
+    fun clearCaches(now: Long = System.currentTimeMillis()) {
+        File(cacheDir, "thumbs").deleteRecursively()
+        exportsDir.walkBottomUp().filter { it.isFile && now - it.lastModified() !in 0 until IN_USE_MS }.forEach { it.delete() }
     }
 
     /** The directory of [docId] without creating it (for code that only looks, like the library check). */
@@ -166,6 +170,9 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     private fun File.ensureDir(): File = apply { if (!isDirectory) DurableFiles.makeDirectory(this) }
 
     companion object {
+        /** How long a shared file is left alone when room is made. */
+        private const val IN_USE_MS = 60 * 60 * 1000L
+
         private const val DOCS = "docs"
         const val DESCRIPTION = "notebook.json"
         const val LIBRARY_DESCRIPTION = "library.json"
