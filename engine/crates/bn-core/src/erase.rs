@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{dist_sq_point_segment, dist_sq_segment_segment, Rect, Vec2};
-use crate::model::{kind, Element, Stroke, StrokeData, STROKE_CUT_END, STROKE_CUT_START, STROKE_POLYLINE};
+use crate::model::{kind, Element, ElementList, Stroke, StrokeData, STROKE_CUT_END, STROKE_CUT_START, STROKE_POLYLINE};
 use crate::page::{Page, DIRTY_MARGIN};
 
 /// What an erase gesture does to the strokes it touches.
@@ -173,6 +173,21 @@ fn cut_stroke(stroke: &Stroke, capsule: &Capsule) -> Option<Vec<StrokeData>> {
     Some(pieces)
 }
 
+/// The strokes of `kind_mask` the capsule erases or cuts: their places in `elements`, from the
+/// bottom up, and what is left of each (the pieces have no id yet). Runs for every event of the
+/// eraser over everything on the page, so what is not hit is only looked at.
+fn reached(elements: &ElementList, capsule: &Capsule, mode: EraseMode, kind_mask: u32) -> Vec<(usize, Vec<StrokeData>)> {
+    let area = capsule.bounds();
+    let erase = |element: &Element| {
+        let stroke = element.as_stroke().filter(|s| s.kind_bit() & kind_mask != 0 && s.bounds().intersects(&area))?;
+        match mode {
+            EraseMode::Stroke => capsule.touches(stroke).then(Vec::new),
+            EraseMode::Pixel => cut_stroke(stroke, capsule),
+        }
+    };
+    elements.iter().enumerate().filter_map(|(index, element)| Some((index, erase(element)?))).collect()
+}
+
 /// An erase gesture between `eraseBegin` and `eraseEnd`. The whole gesture is one undo step.
 pub struct EraseSession {
     page: Arc<Page>,
@@ -215,28 +230,16 @@ impl EraseSession {
             let mut elements = state.elements.clone();
             let mut dirty = Rect::EMPTY;
             for capsule in &capsules {
-                let area = capsule.bounds();
-                let mut index = 0;
-                while index < elements.len() {
-                    let element = elements[index].clone();
-                    let Some(stroke) = element.as_stroke().filter(|s| s.kind_bit() & kind_mask != 0 && s.bounds().intersects(&area)) else {
-                        index += 1;
-                        continue;
-                    };
-                    let pieces = match mode {
-                        EraseMode::Stroke => capsule.touches(stroke).then(Vec::new),
-                        EraseMode::Pixel => cut_stroke(stroke, capsule),
-                    };
-                    let Some(pieces) = pieces else {
-                        index += 1;
-                        continue;
-                    };
-                    dirty.extend(&stroke.bounds());
-                    elements.remove(index);
+                // How far the strokes behind have moved: a stroke went, its pieces came.
+                let mut shift = 0isize;
+                for (index, pieces) in reached(&elements, capsule, mode, kind_mask) {
+                    let mut at = index.saturating_add_signed(shift);
+                    dirty.extend(&elements.remove(at).bounds());
+                    shift += pieces.len() as isize - 1;
                     for mut piece in pieces {
                         piece.id = state.alloc_id();
-                        elements.insert(index, Arc::new(Element::Stroke(Stroke::new(piece))));
-                        index += 1;
+                        elements.insert(at, Arc::new(Element::Stroke(Stroke::new(piece))));
+                        at += 1;
                     }
                 }
             }
@@ -248,6 +251,7 @@ impl EraseSession {
             } else {
                 state.commit(elements);
             }
+            state.only_ink = true;
             state.prune_selection();
             (dirty.inflate(DIRTY_MARGIN), Some(state.epoch()))
         });
@@ -267,7 +271,7 @@ mod tests {
     use super::*;
     use crate::geom::vec2;
     use crate::model::{Brush, Sample, ShapeKind, ShapeMeta};
-    use crate::testutil::{line_samples, stroke_data, temp_dir};
+    use crate::testutil::{line_samples, stroke_data, temp_dir, wavy_stroke, Rng};
 
     fn page_with_lines() -> (Arc<Page>, Vec<u64>) {
         let page = Page::open(&temp_dir("erase").join("p.bnp")).expect("open");
@@ -406,6 +410,85 @@ mod tests {
         page.undo().expect("the second erase has its own step");
         assert_eq!(strokes(&page).len(), 4);
         assert!(page.can_undo(), "the strokes themselves are still undoable");
+    }
+
+    /// What erasing means, one element after the other: the reference for [`reached`].
+    fn erased_one_by_one(elements: &mut ElementList, capsule: &Capsule, mode: EraseMode, kind_mask: u32, next_id: &mut u64) {
+        let area = capsule.bounds();
+        let mut index = 0;
+        while index < elements.len() {
+            let element = elements[index].clone();
+            let stroke = element.as_stroke().filter(|s| s.kind_bit() & kind_mask != 0 && s.bounds().intersects(&area));
+            let pieces = stroke.and_then(|stroke| match mode {
+                EraseMode::Stroke => capsule.touches(stroke).then(Vec::new),
+                EraseMode::Pixel => cut_stroke(stroke, capsule),
+            });
+            let Some(pieces) = pieces else {
+                index += 1;
+                continue;
+            };
+            elements.remove(index);
+            for mut piece in pieces {
+                piece.id = *next_id;
+                *next_id += 1;
+                elements.insert(index, Arc::new(Element::Stroke(Stroke::new(piece))));
+                index += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn dense_ink_is_erased_like_one_stroke_after_the_other() {
+        let mut rng = Rng(77);
+        for (round, mode) in [EraseMode::Stroke, EraseMode::Pixel].into_iter().cycle().take(12).enumerate() {
+            let page = Page::open(&temp_dir("erase-dense").join("p.bnp")).expect("open");
+            let brushes = [Brush::Ballpoint, Brush::Pencil, Brush::Highlighter, Brush::Fountain];
+            for i in 0..140u32 {
+                let (x, y) = (rng.range(0.0, 160.0), rng.range(0.0, 120.0));
+                page.add_stroke(|id| Stroke::new(wavy_stroke(id, brushes[i as usize % 4], x, y, 1.5)));
+                if i % 20 == 0 {
+                    page.add_box(kind::TEXT, crate::geom::Affine::IDENTITY, 100.0, 100.0, i.to_string(), 0).expect("box");
+                }
+            }
+            let kind_mask = if round % 3 == 0 { kind::STROKE } else { kind::STROKES };
+            let mut expected = page.view().elements.clone();
+            let mut next_id = expected.iter().map(|e| e.id()).max().unwrap_or(0) + 1;
+            let mut session = EraseSession::new(page.clone(), mode, 4.0, kind_mask).expect("session");
+            let mut last: Option<Vec2> = None;
+            let mut p = vec2(rng.range(0.0, 200.0), rng.range(0.0, 130.0));
+            for _ in 0..10 {
+                let points: Vec<f32> = (0..3)
+                    .flat_map(|_| {
+                        p = p + vec2(rng.range(-14.0, 14.0), rng.range(-14.0, 14.0));
+                        [p.x, p.y]
+                    })
+                    .collect();
+                for q in points.chunks_exact(2).map(|q| vec2(q[0], q[1])) {
+                    let capsule = Capsule { a: last.unwrap_or(q), b: q, radius: 4.0 };
+                    erased_one_by_one(&mut expected, &capsule, mode, kind_mask, &mut next_id);
+                    last = Some(q);
+                }
+                session.move_to(&points, 3).expect("move");
+                let elements = page.view().elements.clone();
+                assert_eq!(elements.len(), expected.len());
+                for (got, want) in elements.iter().zip(expected.iter()) {
+                    assert_eq!(got.id(), want.id());
+                    assert_eq!(got.as_stroke().map(|s| s.data()), want.as_stroke().map(|s| s.data()));
+                }
+            }
+            assert!(session.end(), "round {round} erased something");
+        }
+    }
+
+    #[test]
+    fn an_eraser_that_hits_nothing_leaves_the_page_as_it_is() {
+        let (page, _) = page_with_lines();
+        let before = page.view();
+        let mut session = EraseSession::new(page.clone(), EraseMode::Pixel, 3.0, kind::STROKES).expect("session");
+        for i in 0..50 {
+            assert!(session.move_to(&[200.0, 200.0 + i as f32], 1).expect("move").is_empty());
+        }
+        assert!(Arc::ptr_eq(&before, &page.view()), "readers keep the view they have");
     }
 
     #[test]
