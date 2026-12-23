@@ -14,21 +14,10 @@
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
-use crate::geom::{vec2, Affine, Rect};
+use crate::geom::{Affine, Rect};
 use crate::model::Element;
 use crate::page::{Page, PageState, PageView, DIRTY_MARGIN};
-use crate::select::transformed;
-
-/// True when `matrix` maps the element to coordinates a page file can hold.
-fn stays_finite(element: &Element, matrix: &Affine) -> bool {
-    match element {
-        Element::Stroke(stroke) => {
-            let b = stroke.bounds();
-            b.is_empty() || [vec2(b.l, b.t), vec2(b.r, b.t), vec2(b.r, b.b), vec2(b.l, b.b)].iter().all(|p| matrix.apply(*p).is_finite())
-        }
-        Element::Box(b) => b.matrix.then(matrix).is_finite(),
-    }
-}
+use crate::select::{stays_finite, transformed};
 
 impl PageState {
     /// Adds copies of `source`, mapped through `matrix`, on top of the page as one undo step.
@@ -78,7 +67,7 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::Vec2;
+    use crate::geom::{vec2, Vec2};
     use crate::model::{kind, BoxElement, Brush, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_CUT_END};
     use crate::render::{Layer, Paper};
     use crate::render_tests::{fixture, viewport, Fixture};
@@ -234,6 +223,53 @@ mod tests {
         assert_eq!(target.copy_elements(&source.view(), &all, &far).expect("far away").0.len(), all.len());
         assert!(target.save().expect("save"));
         assert_eq!(storage::load(target.path()).expect("the file stays readable").elements.len(), all.len());
+    }
+
+    /// The corners of a shape are plain numbers, not samples: two copies in a row once made them
+    /// infinite, and the saved page could not be read any more.
+    #[test]
+    fn copies_of_copies_of_shapes_can_be_stored() {
+        let shapes = [(ShapeKind::Rectangle, 4), (ShapeKind::Ellipse, 3), (ShapeKind::Line, 2), (ShapeKind::Polygon, 5)];
+        for matrix in [
+            Affine { a: 1e20, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 },
+            Affine { a: 1e20, b: 0.0, c: 1e20, d: -1.0, tx: 0.0, ty: 0.0 },
+            Affine::translation(3e38, -3e38),
+        ] {
+            let page = open_page("transfer-shapes");
+            page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Fountain, 10.0, 20.0, 1.5)));
+            let mut newest: Vec<u64> = shapes
+                .iter()
+                .map(|(kind, corners)| {
+                    let points = (0..*corners).map(|i| vec2(100.0, 200.0) + vec2(80.0, -60.0).rotated(1.1 * i as f32)).collect();
+                    let shape = ShapeMeta { kind: *kind, points };
+                    let samples = crate::shapes::shape_samples(&shape);
+                    page.add_stroke(|id| Stroke::new(StrokeData { shape: Some(shape), ..stroke_data(id, Brush::Shape, 1.0, samples) })).0
+                })
+                .collect();
+            for _ in 0..3 {
+                if let Ok((copies, _)) = page.copy_elements(&page.view(), &newest, &matrix) {
+                    newest = copies;
+                }
+            }
+            assert!(page.save().expect("save"));
+            let reloaded = storage::load(page.path()).expect("the page can be read again");
+            assert_eq!(stored(&reloaded.elements), stored(&page.view().elements), "{matrix:?}");
+        }
+    }
+
+    /// A shape an older version left far outside of what ink can reach.
+    #[test]
+    fn shapes_that_would_overflow_are_refused_as_a_whole() {
+        let page = open_page("transfer-overflow");
+        let shape = ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(1e30, 1e30), vec2(2e30, 0.0)] };
+        let samples = crate::shapes::shape_samples(&shape);
+        let (far, _) = page.add_stroke(|id| Stroke::new(StrokeData { shape: Some(shape), ..stroke_data(id, Brush::Shape, 1.0, samples) }));
+        let (near, _) = page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Fountain, 10.0, 20.0, 1.5)));
+        // The second one would not even be infinite but no number at all.
+        for matrix in [Affine { a: 1e10, ..SHIFT }, Affine { a: 1e10, c: -1e10, ..SHIFT }] {
+            assert!(page.copy_elements(&page.view(), &[near, far], &matrix).is_err(), "{matrix:?}");
+            assert_eq!(ids(&page), [far, near]);
+        }
     }
 
     #[test]

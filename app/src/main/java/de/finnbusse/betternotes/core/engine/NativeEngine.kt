@@ -505,7 +505,11 @@ object NativeEngine {
      */
     @JvmStatic external fun selectionStrokeStyle(page: Long, out: FloatArray): Int
 
-    /** Applies an affine transform to the selected elements (stroke widths scale with the mean scale). */
+    /**
+     * Applies an affine transform to the selected elements (stroke widths scale with the mean
+     * scale). Returns false, changing nothing, when it would lose the selection: a matrix that is
+     * not invertible or that moves an element out of the range of numbers.
+     */
     @JvmStatic external fun selectionTransform(page: Long, matrix: FloatArray, outDirty: FloatArray): Boolean
 
     /** Recolours selected strokes (highlighters keep their layer; pencil strokes take the RGB of [argb] and keep their tone). */
@@ -768,8 +772,10 @@ object NativeEngine {
      * in both lists is removed.
      *
      * [dy] is rounded to 1/256 pt, the grid of stored ink, so moving back by the same distance
-     * restores every stroke exactly. Throws, changing nothing, when [dy] is not finite or so
-     * large that a stroke could no longer be stored.
+     * restores handwriting exactly, up to 65,536 pt from the origin. Shapes are drawn anew from
+     * their corners and may differ by 1/256 pt afterwards; only undo restores them exactly.
+     * Throws, changing nothing, when [dy] is not finite or so large that a stroke could no longer
+     * be stored.
      *
      * @return true when something changed; otherwise there is no undo step
      */

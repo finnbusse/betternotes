@@ -83,9 +83,7 @@ fn with_corners(stroke: &StrokeData, coords: &[f32]) -> Option<StrokeData> {
     if coords.len() != 2 * old.len() || !coords.iter().all(|v| v.is_finite()) {
         return None;
     }
-    // Farther out a page file cannot hold the samples.
-    let held = |v: f32| v.clamp(-quantum::POS_RANGE, quantum::POS_RANGE);
-    let new: Vec<Vec2> = coords.chunks_exact(2).map(|p| vec2(held(p[0]), held(p[1]))).collect();
+    let new: Vec<Vec2> = coords.chunks_exact(2).map(|p| vec2(quantum::storable(p[0]), quantum::storable(p[1]))).collect();
     if old.iter().zip(&new).all(|(a, b)| Sample::at(*a) == Sample::at(*b)) {
         return Some(stroke.clone());
     }

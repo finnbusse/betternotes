@@ -105,7 +105,10 @@ impl Writer {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    fn f32(&mut self, v: f32) {
+    /// Writes a number the way [`Reader::finite`] accepts it. The engine lets no other number
+    /// onto a page; if one got there regardless, it must not cost everything else on the page.
+    fn finite(&mut self, v: f32) {
+        let v = if v.is_nan() { 0.0 } else { v.clamp(f32::MIN, f32::MAX) };
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
@@ -234,7 +237,7 @@ fn encode_stroke(w: &mut Writer, s: &StrokeData) {
     w.varint(s.id);
     w.u8(s.brush as u8);
     w.u32(s.argb);
-    w.f32(s.width);
+    w.finite(s.width);
     w.u8((s.sensitivity * 255.0).round() as u8);
     w.u8(s.flags);
     w.zigzag(s.created_ms);
@@ -244,8 +247,8 @@ fn encode_stroke(w: &mut Writer, s: &StrokeData) {
             w.u8(shape.kind as u8);
             w.varint(shape.points.len() as u64);
             for p in &shape.points {
-                w.f32(p.x);
-                w.f32(p.y);
+                w.finite(p.x);
+                w.finite(p.y);
             }
         }
     }
@@ -290,10 +293,10 @@ fn encode_box(w: &mut Writer, b: &BoxElement) {
     w.varint(b.id);
     w.u8(b.kind as u8);
     for v in b.matrix.to_array() {
-        w.f32(v);
+        w.finite(v);
     }
-    w.f32(b.w);
-    w.f32(b.h);
+    w.finite(b.w);
+    w.finite(b.h);
     w.zigzag(b.created_ms);
     w.varint(b.payload.len() as u64);
     w.buf.extend_from_slice(b.payload.as_bytes());

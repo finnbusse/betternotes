@@ -9,10 +9,10 @@ use std::sync::Arc;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::geom::{vec2, Affine, Rect};
-use crate::model::{kind, Brush, Element, ElementList, Stroke};
+use crate::model::{kind, BoxElement, Brush, Element, ElementList, ShapeKind, ShapeMeta, Stroke, StrokeData};
 use crate::page::Page;
 use crate::storage::{self, check_file, decode, encode, previous_path, FileCheck, Health, DAMAGED_SUFFIX, FORMAT_VERSION, TEMP_SUFFIX};
-use crate::testutil::{temp_dir, wavy_stroke};
+use crate::testutil::{stored, temp_dir, wavy_stroke};
 
 /// A page written by version 1.0 of the app (five strokes, one text box).
 const PAGE_1_0: &[u8] = include_bytes!("../testdata/page-1.0.bnp");
@@ -166,6 +166,31 @@ fn check_file_classifies_without_building_a_page() {
 // ---------------------------------------------------------------------------------------------
 // Generations
 // ---------------------------------------------------------------------------------------------
+
+/// The last line of defence: whatever goes wrong in the engine, one broken number must not make
+/// the rest of the page unreadable.
+#[test]
+fn a_number_that_is_none_does_not_make_the_page_unreadable() {
+    for broken in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mut elements = strokes(3);
+        let shape = ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(broken, 1.0), vec2(2.0, broken)] };
+        elements.push_back(Arc::new(Element::Stroke(Stroke::new(StrokeData { shape: Some(shape), ..wavy_stroke(4, Brush::Shape, 5.0, 5.0, 1.0) }))));
+        let matrix = Affine { a: broken, ty: broken, ..Affine::IDENTITY };
+        elements.push_back(Arc::new(Element::Box(BoxElement {
+            id: 5,
+            kind: kind::IMAGE,
+            matrix,
+            w: broken,
+            h: 1.0,
+            created_ms: 1,
+            payload: "{}".into(),
+        })));
+        let page = decode(&encode(&elements, 6)).expect("readable");
+        assert_eq!(page.elements.len(), 5);
+        let intact = |list: &ElementList| stored(&list.iter().take(3).cloned().collect());
+        assert_eq!(intact(&page.elements), intact(&elements), "the others are as they were");
+    }
+}
 
 #[test]
 fn every_save_keeps_the_file_it_replaces() {
