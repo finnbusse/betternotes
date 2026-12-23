@@ -1,10 +1,13 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,8 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
@@ -56,6 +61,7 @@ import de.finnbusse.betternotes.core.data.db.OpenTab
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -268,8 +274,7 @@ internal class OverflowActions(
     val onFind: () -> Unit,
     val onAudio: () -> Unit,
     val onPages: () -> Unit,
-    val onPaperThisPage: () -> Unit,
-    val onPaperAllPages: () -> Unit,
+    val onPaper: () -> Unit,
     val onToggleScrollMode: () -> Unit,
     val onZoomToFit: () -> Unit,
     val onToggleBookmark: () -> Unit,
@@ -282,6 +287,12 @@ internal class OverflowActions(
     val onSplit: (() -> Unit)? = null,
 )
 
+/**
+ * The document's menu, short enough to take in at a glance: what one reaches for during a lesson as
+ * tiles, read mode, and one row that leads to the rest ([RareOptions]) in the same popover.
+ *
+ * @param paperEditable the document has pages whose paper can be changed (imported PDF pages have none)
+ */
 @Composable
 internal fun OverflowMenu(
     actions: OverflowActions,
@@ -296,64 +307,143 @@ internal fun OverflowMenu(
     pageText: Boolean = false,
     splitOpen: Boolean = false,
 ) {
-    PopoverMenu {
-        BnListGroup {
-            MenuRow(stringResource(R.string.editor_menu_export), icon = R.drawable.ms_ios_share, onClick = actions.onExport)
-            MenuRow(stringResource(R.string.editor_menu_find), icon = R.drawable.ms_search, onClick = actions.onFind)
-            if (compact) {
-                MenuRow(stringResource(R.string.editor_audio), icon = R.drawable.ms_mic, onClick = actions.onAudio)
-                MenuRow(stringResource(R.string.editor_pages), icon = R.drawable.ms_grid_view, onClick = actions.onPages)
-            }
-        }
-        BnListGroup {
-            if (paperEditable) {
-                MenuRow(stringResource(R.string.editor_menu_paper_page), icon = R.drawable.ms_description, onClick = actions.onPaperThisPage)
-            }
-            if (paged) {
-                MenuRow(stringResource(R.string.editor_menu_paper_all), icon = R.drawable.ms_docs, onClick = actions.onPaperAllPages)
-                MenuRow(
-                    stringResource(R.string.editor_menu_scroll),
-                    supporting = stringResource(if (scrollMode == ScrollMode.VERTICAL) R.string.editor_scroll_vertical else R.string.editor_scroll_horizontal),
-                    icon = if (scrollMode == ScrollMode.VERTICAL) R.drawable.ms_swap_vert else R.drawable.ms_swap_horiz,
-                    onClick = actions.onToggleScrollMode,
-                )
-                MenuRow(
-                    stringResource(if (bookmarked) R.string.editor_menu_bookmark_remove else R.string.editor_menu_bookmark_add),
-                    icon = if (bookmarked) R.drawable.ms_bookmark_fill else R.drawable.ms_bookmark,
-                    onClick = actions.onToggleBookmark,
-                )
-                if (pageText) {
-                    MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = actions.onRemovePageText)
+    var more by remember { mutableStateOf(false) }
+    BackHandler(enabled = more) { more = false }
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = more,
+        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
+        label = "overflowMenu",
+    ) { rare ->
+        PopoverMenu {
+            if (rare) {
+                RareOptions(actions, compact, paged, scrollMode, fingerDrawing, fingerDrawingLocked, pageText, onBack = { more = false })
+            } else {
+                OverflowTiles(actions, compact, paged, paperEditable, bookmarked, splitOpen)
+                BnListGroup {
+                    MenuRow(
+                        stringResource(R.string.editor_read_mode),
+                        supporting = stringResource(R.string.editor_read_mode_hint),
+                        icon = R.drawable.ms_auto_stories,
+                        onClick = actions.onToggleReadMode,
+                        trailing = { Switch(checked = readMode, onCheckedChange = null) },
+                    )
+                    MenuRow(
+                        stringResource(R.string.editor_menu_more),
+                        supporting = stringResource(R.string.editor_menu_more_hint),
+                        icon = R.drawable.ms_tune,
+                        onClick = { more = true },
+                        trailing = { BnIcon(R.drawable.ms_chevron_right, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) },
+                    )
                 }
             }
-            MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }
-        BnListGroup {
-            MenuRow(
-                stringResource(R.string.editor_read_mode),
-                supporting = stringResource(R.string.editor_read_mode_hint),
-                icon = R.drawable.ms_auto_stories,
-                onClick = actions.onToggleReadMode,
-                trailing = { Switch(checked = readMode, onCheckedChange = null) },
-            )
-            // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
-            // show that effective state and keep the switch disabled.
-            MenuRow(
-                stringResource(R.string.editor_menu_finger),
-                supporting = stringResource(if (fingerDrawingLocked) R.string.editor_menu_finger_no_stylus else R.string.editor_menu_finger_hint),
-                icon = R.drawable.ms_touch_app,
-                onClick = if (fingerDrawingLocked) null else actions.onToggleFingerDrawing,
-                trailing = { Switch(checked = fingerDrawing || fingerDrawingLocked, onCheckedChange = null, enabled = !fingerDrawingLocked) },
-            )
-            MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
-            MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)
-            actions.onSplit?.let { onSplit ->
-                MenuRow(
-                    stringResource(if (splitOpen) R.string.editor_split_close else R.string.editor_split_choose),
-                    icon = if (splitOpen) R.drawable.ms_crop_landscape else R.drawable.ms_splitscreen_right,
-                    onClick = onSplit,
+    }
+}
+
+/** Never more than six: narrow windows have no room for pages and recordings in the top bar, wide ones do. */
+@Composable
+private fun OverflowTiles(
+    actions: OverflowActions,
+    compact: Boolean,
+    paged: Boolean,
+    paperEditable: Boolean,
+    bookmarked: Boolean,
+    splitOpen: Boolean,
+) {
+    val tiles = buildList<@Composable RowScope.() -> Unit> {
+        if (compact) {
+            if (paged) add { MenuTile(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), actions.onPages) }
+            add { MenuTile(R.drawable.ms_mic, stringResource(R.string.audio_recordings), actions.onAudio) }
+        }
+        add {
+            MenuTile(R.drawable.ms_search, stringResource(R.string.editor_menu_find_short), actions.onFind, description = stringResource(R.string.editor_menu_find))
+        }
+        add {
+            MenuTile(R.drawable.ms_ios_share, stringResource(R.string.action_share), actions.onExport, description = stringResource(R.string.editor_menu_export))
+        }
+        if (paged) {
+            add {
+                MenuTile(
+                    R.drawable.ms_bookmark,
+                    stringResource(R.string.editor_menu_bookmark),
+                    actions.onToggleBookmark,
+                    description = stringResource(if (bookmarked) R.string.editor_menu_bookmark_remove else R.string.editor_menu_bookmark_add),
+                    selected = bookmarked,
+                    selectedIcon = R.drawable.ms_bookmark_fill,
                 )
             }
+        }
+        if (paperEditable) add { MenuTile(R.drawable.ms_description, stringResource(R.string.editor_paper_title), actions.onPaper) }
+        if (!compact) {
+            actions.onSplit?.let { onSplit ->
+                add {
+                    MenuTile(
+                        R.drawable.ms_splitscreen_right,
+                        stringResource(R.string.editor_menu_split),
+                        onSplit,
+                        description = stringResource(if (splitOpen) R.string.editor_split_close else R.string.editor_split_choose),
+                        selected = splitOpen,
+                    )
+                }
+            }
+            add { MenuTile(R.drawable.ms_fullscreen, stringResource(R.string.editor_menu_focus), actions.onFocusMode) }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tiles.chunked(if (tiles.size == 4) 2 else 3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { it() } }
+        }
+    }
+}
+
+/** Second level of the menu: what is set once in a while. */
+@Composable
+private fun RareOptions(
+    actions: OverflowActions,
+    compact: Boolean,
+    paged: Boolean,
+    scrollMode: ScrollMode,
+    fingerDrawing: Boolean,
+    fingerDrawingLocked: Boolean,
+    pageText: Boolean,
+    onBack: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
+        Text(
+            stringResource(R.string.editor_menu_more),
+            style = MaterialTheme.typography.titleSmallEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+    }
+    BnListGroup {
+        if (paged) {
+            MenuRow(
+                stringResource(R.string.editor_menu_scroll),
+                supporting = stringResource(if (scrollMode == ScrollMode.VERTICAL) R.string.editor_scroll_vertical else R.string.editor_scroll_horizontal),
+                icon = if (scrollMode == ScrollMode.VERTICAL) R.drawable.ms_swap_vert else R.drawable.ms_swap_horiz,
+                onClick = actions.onToggleScrollMode,
+            )
+        }
+        MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
+        if (compact) MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
+        // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
+        // show that effective state and keep the switch disabled.
+        MenuRow(
+            stringResource(R.string.editor_menu_finger),
+            supporting = stringResource(if (fingerDrawingLocked) R.string.editor_menu_finger_no_stylus else R.string.editor_menu_finger_hint),
+            icon = R.drawable.ms_touch_app,
+            onClick = if (fingerDrawingLocked) null else actions.onToggleFingerDrawing,
+            trailing = { Switch(checked = fingerDrawing || fingerDrawingLocked, onCheckedChange = null, enabled = !fingerDrawingLocked) },
+        )
+        MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)
+        if (compact) {
+            actions.onSplit?.let { MenuRow(stringResource(R.string.editor_split_choose), icon = R.drawable.ms_splitscreen_right, onClick = it) }
+        }
+        if (paged && pageText) {
+            MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = actions.onRemovePageText)
         }
     }
 }

@@ -12,7 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -229,7 +229,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
 
         compose.onNodeWithContentDescription(text(R.string.action_more)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.editor_split_close)).performClick()
+        compose.onNodeWithContentDescription(text(R.string.editor_split_close)).performClick()
         waitForCanvases(1)
 
         assertNull(split.secondDocId)
@@ -245,7 +245,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         show(split)
         compose.onNodeWithContentDescription(text(R.string.action_more)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.editor_split_choose)).performClick()
+        compose.onNodeWithContentDescription(text(R.string.editor_split_choose)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText(text(R.string.editor_pages_picker_tabs)).assertExistsCompat()
         awaitNode(hasText("Vokabeln") and hasAnyAncestor(isDialog())).performClick()
@@ -308,8 +308,8 @@ class SplitViewNarrowTest {
         assertEquals(0, SharedPages.controllerCount(b.id))
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.action_more)).performClick()
         compose.waitForIdle()
-        assertEquals(0, compose.onAllNodesWithText(compose.activity.getString(R.string.editor_split_choose)).fetchSemanticsNodes().size)
-        assertEquals(0, compose.onAllNodesWithText(compose.activity.getString(R.string.editor_split_close)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.editor_split_choose)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.editor_split_close)).fetchSemanticsNodes().size)
         assertEquals(1, countCanvases())
     }
 

@@ -81,8 +81,11 @@
     <string name="editor_pages">Seiten</string>
     <string name="editor_menu_export">Exportieren und teilen</string>
     <string name="editor_menu_find">Im Dokument suchen</string>
-    <string name="editor_menu_paper_page">Papier dieser Seite</string>
-    <string name="editor_menu_paper_all">Papier aller Seiten</string>
+    <string name="editor_menu_find_short">Suchen</string>
+    <string name="editor_menu_bookmark">Lesezeichen</string>
+    <string name="editor_menu_split">Zwei Hefte</string>
+    <string name="editor_menu_more">Weitere Optionen</string>
+    <string name="editor_menu_more_hint">Ansicht, Finger, Fenster</string>
     <string name="editor_menu_scroll">Blätterrichtung</string>
     <string name="editor_scroll_vertical">Vertikal</string>
     <string name="editor_scroll_horizontal">Horizontal</string>

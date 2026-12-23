@@ -1140,7 +1140,9 @@ internal fun PaperSheet(
     onDismiss: () -> Unit,
     onApply: (ids: List<String>, spec: PageSpec, resize: Boolean, all: Boolean) -> Unit,
 ) {
-    val page = pages.getOrNull(currentIndex) ?: pages.firstOrNull()
+    val current = pages.getOrNull(currentIndex) ?: pages.firstOrNull()
+    // An imported PDF page has no paper to change: start from the first page that has one.
+    val page = current?.takeIf { it.pdfAsset == null } ?: pages.firstOrNull { it.pdfAsset == null } ?: current
     if (page == null) {
         LaunchedEffect(Unit) { onDismiss() }
         return
@@ -1159,7 +1161,8 @@ internal fun PaperSheet(
                 onApply(ids, spec, !page.isInfinite, all)
             },
             header = {
-                if (pages.size > 1) {
+                // "Only this page" makes no sense on an imported PDF page.
+                if (pages.size > 1 && current?.pdfAsset == null) {
                     BnListGroup(Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp)) {
                         BnListRow(
                             headline = stringResource(R.string.editor_paper_all_pages),

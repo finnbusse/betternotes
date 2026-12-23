@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -218,6 +222,62 @@ internal fun MenuRow(
             Spacer(Modifier.width(12.dp))
             trailing()
         }
+    }
+}
+
+/**
+ * Tile of a popover: icon over a short label, for the things one reaches for often (rows are for
+ * the rest). Lay them out in rows of two or three with 8dp gaps.
+ *
+ * @param description what a screen reader says when the short [label] alone is not clear enough
+ * @param selected for tiles that switch something on and off: a neutral darker tone, never ink
+ */
+@Composable
+internal fun RowScope.MenuTile(
+    @DrawableRes icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    description: String? = null,
+    selected: Boolean? = null,
+    @DrawableRes selectedIcon: Int = icon,
+) {
+    val on = selected == true
+    val fill by animateColorAsState(
+        if (on) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "menuTile",
+    )
+    val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.3f)
+    Column(
+        Modifier
+            .weight(1f)
+            .height(76.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(fill)
+            .then(
+                if (selected == null) {
+                    Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+                },
+            )
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        BnIcon(if (on) selectedIcon else icon, null, Modifier.size(22.dp), content)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = if (description != null) Modifier.clearAndSetSemantics {} else Modifier, // [description] says it
+        )
     }
 }
 

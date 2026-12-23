@@ -1177,13 +1177,10 @@ internal fun EditorScaffold(
                                     chrome.popover = null
                                     if (compact) chrome.sheet = ChromeSheet.Pages else chrome.pagePanelOpen = true
                                 },
-                                onPaperThisPage = {
+                                onPaper = {
                                     chrome.popover = null
-                                    chrome.sheet = ChromeSheet.Paper(allPages = false)
-                                },
-                                onPaperAllPages = {
-                                    chrome.popover = null
-                                    chrome.sheet = ChromeSheet.Paper(allPages = true)
+                                    // An imported PDF page has no paper of its own: then it is about the others.
+                                    chrome.sheet = ChromeSheet.Paper(allPages = currentPage?.pdfAsset != null)
                                 },
                                 onToggleScrollMode = {
                                     val next = if (document?.scrollMode == ScrollMode.HORIZONTAL) ScrollMode.VERTICAL else ScrollMode.HORIZONTAL
@@ -1226,7 +1223,7 @@ internal fun EditorScaffold(
                             splitOpen = splitPanes != null,
                             compact = compact,
                             paged = !infinite,
-                            paperEditable = currentPage?.pdfAsset == null,
+                            paperEditable = pages.any { it.pdfAsset == null },
                             scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,
                             bookmarked = currentPage?.bookmarked == true,
                             fingerDrawing = settings.fingerDrawing,

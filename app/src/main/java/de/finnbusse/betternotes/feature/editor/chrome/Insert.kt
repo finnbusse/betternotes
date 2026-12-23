@@ -10,22 +10,15 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -39,15 +32,10 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -61,7 +49,6 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.TextPayload
-import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.handwriting.MlKitStarter
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
@@ -112,52 +99,25 @@ internal class InsertActions(
 internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.padding(12.dp).width(InsertGridWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InsertTile(R.drawable.ms_image, stringResource(R.string.editor_insert_photo), actions.onPhoto)
-            InsertTile(R.drawable.ms_photo_camera, stringResource(R.string.editor_insert_camera), actions.onCamera)
-            actions.onScan?.let { InsertTile(R.drawable.ms_document_scanner, stringResource(R.string.canvas_insert_scan), it, enabled = paged) }
+            MenuTile(R.drawable.ms_image, stringResource(R.string.editor_insert_photo), actions.onPhoto)
+            MenuTile(R.drawable.ms_photo_camera, stringResource(R.string.editor_insert_camera), actions.onCamera)
+            actions.onScan?.let { MenuTile(R.drawable.ms_document_scanner, stringResource(R.string.canvas_insert_scan), it, enabled = paged) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InsertTile(R.drawable.ms_text_fields, stringResource(R.string.editor_insert_text), actions.onText)
-            InsertTile(R.drawable.ms_article, stringResource(R.string.editor_insert_page_text), actions.onPageText, enabled = paged)
-            InsertTile(R.drawable.ms_sticky_note_2, stringResource(R.string.editor_insert_sticky), actions.onSticky)
+            MenuTile(R.drawable.ms_text_fields, stringResource(R.string.editor_insert_text), actions.onText)
+            MenuTile(R.drawable.ms_article, stringResource(R.string.editor_insert_page_text), actions.onPageText, enabled = paged)
+            MenuTile(R.drawable.ms_sticky_note_2, stringResource(R.string.editor_insert_sticky), actions.onSticky)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InsertTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
-            InsertTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
-            InsertTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage, enabled = paged)
+            MenuTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
+            MenuTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
+            MenuTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage, enabled = paged)
         }
     }
 }
 
 /** Three 84 dp tiles and their two gaps. */
 private val InsertGridWidth = 84.dp * 3 + 8.dp * 2
-
-@Composable
-private fun RowScope.InsertTile(@DrawableRes icon: Int, label: String, onClick: () -> Unit, enabled: Boolean = true) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .weight(1f)
-            .height(76.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(ChromeDefaults.wellColor)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        BnIcon(icon, null, Modifier.size(22.dp), if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f))
-        Spacer(Modifier.height(6.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
 
 /** Long-press menu on the canvas: paste and quick inserts at the touched position. */
 @Composable

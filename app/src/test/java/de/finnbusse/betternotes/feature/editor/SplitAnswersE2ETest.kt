@@ -189,7 +189,7 @@ internal class SplitAnswersE2ETest : SplitViewTestBase() {
         val split = SplitViewState(b.id, secondActive = false)
         show(split)
         click(R.string.action_more)
-        compose.onNodeWithText(text(R.string.editor_menu_find)).performClick()
+        click(R.string.editor_menu_find)
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).performTextInput("Drehmoment")
         fun shown(words: String) = compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
