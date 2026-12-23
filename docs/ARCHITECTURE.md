@@ -264,12 +264,34 @@ Other additions in 1.2 (all additive, with defaults):
   windows of 840 dp and wider. `SplitViewState` (second document, divider fraction, active pane)
   is hoisted in `AppNavHost` with `rememberSaveable`, so it survives tab switches, rotation and
   process death, and ends when the library is shown. `EditorScreen` creates one controller per
-  pane and hands `EditorScaffold` the active one (the pane touched last) plus a `SplitHost`; the
-  chrome exists once and acts on the active pane. `EditorController.onTouchDown` (called by the
-  canvas before it handles a down event) switches the active pane without swallowing the touch.
-  The same document in both panes uses the shared pages of `SharedPages`; all live canvases share
-  one tile budget (`SharedPages.TILE_BUDGET`, `TileCache.budgetBytes`).
-  `EditorController.cutSelectionWithPicture` cuts exactly what was selected when asked.
+  pane and hands `EditorScaffold` the active one plus a `SplitHost`; the chrome exists once and
+  acts on the active pane. Below 840 dp the split is only out of sight: opening a tab replaces
+  the notebook shown and never uncovers the other one. The page a search hit leads to is used
+  once, by the document it was opened for.
+  - *Active pane.* `EditorController.onEngaged` switches it, without swallowing the touch. The
+    canvas calls it once per gesture, when `GestureClassifier` commits to one (`onCommit`): pen
+    down at once, a finger when it draws, taps, pans or zooms. A resting hand never commits.
+    `StylusPresence` (one per `EditorScreen`, handed to both controllers) says whether the pen
+    is down, hovering or was just lifted in either pane, so the hand holding it is recognised in
+    the other pane too, however small its contact is. `CanvasHostView` also takes a pen that
+    lands while a hand rests on the other pane, on devices that report both in one event stream.
+    All of it is plain fields: nothing is allocated per event.
+  - *Answers* (picked pictures, scans, paper, page deletion, handwriting to text) go to the
+    notebook they were asked for, whichever pane or tab is active by then: selections and dialogs
+    are keyed by document (`ChromeState.closeQuestions`), pickers remember their `InsertTarget`,
+    and `PageRepository.deletePages`, `setBookmarked` and `updatePaper` leave the pages of any
+    other document alone.
+  - *Divider.* The handle shares its input with the canvases below it: a finger pulling sideways
+    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. TalkBack gets
+    a state and the actions wider, narrower, close left and close right; with a keyboard the
+    arrow keys move it.
+  - The same document in both panes uses the shared pages of `SharedPages`; all live canvases
+    share one tile budget (`SharedPages.TILE_BUDGET`, `TileCache.budgetBytes`).
+  - `EditorController.cutSelectionWithPicture` cuts exactly what was selected when asked, with
+    the picture of exactly that (`Selection.revision` notices a selection that changed meanwhile).
+- `HandwritingRecognizer.readyLanguage` names the language whose model is ready. `status` alone
+  still describes the old model for a moment after the language changed, so the indexer goes by
+  `readyLanguage`; `recognize` returns null for a language that is not ready and the page stays due.
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
   `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
