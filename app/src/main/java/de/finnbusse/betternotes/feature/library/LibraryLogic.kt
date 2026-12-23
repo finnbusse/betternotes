@@ -3,7 +3,9 @@ package de.finnbusse.betternotes.feature.library
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibrarySort
+import de.finnbusse.betternotes.core.model.StartSort
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -91,6 +93,21 @@ object LibraryLogic {
         return result
     }
 
+    /**
+     * The notebooks that show in the picture of each folder: the first [count] of [documents] that
+     * lie in it or anywhere below it.
+     */
+    fun folderPapers(foldersById: Map<String, FolderEntity>, documents: List<DocumentEntity>, count: Int = 3): Map<String, List<DocumentEntity>> {
+        val papers = HashMap<String, MutableList<DocumentEntity>>()
+        for (doc in documents) {
+            for (folder in folderPath(doc.folderId, foldersById)) {
+                val own = papers.getOrPut(folder.id) { ArrayList(count) }
+                if (own.size < count) own += doc
+            }
+        }
+        return papers
+    }
+
     // ---------------------------------------------------------------- documents
 
     fun sort(
@@ -105,10 +122,52 @@ object LibraryLogic {
         )
     }
 
+    /** Pinned documents come first; the order among them and among the others stays. */
+    fun pinnedFirst(documents: List<DocumentEntity>): List<DocumentEntity> = documents.sortedByDescending { it.favorite }
+
+    /**
+     * What Start shows in a grid with [columns]. The first shelf has [rows] rows; pinned notebooks
+     * open it, and it grows by a row before they crowd out what was opened last. The folders and the notebooks outside of
+     * them follow, as at the top level of the notes. With a [type] there is only the first shelf.
+     */
+    fun startShelves(
+        data: LibraryData,
+        type: DocumentType?,
+        sort: StartSort,
+        columns: Int,
+        rows: Int,
+        nameOrder: Comparator<String> = String.CASE_INSENSITIVE_ORDER,
+    ): StartShelves {
+        val candidates = pinnedFirst(startDocuments(data.documents, type, sort, nameOrder))
+        val pinned = candidates.count { it.favorite }
+        val others = (candidates.size - pinned).coerceAtMost(1)
+        val lines = maxOf(rows, (pinned + others + columns - 1) / columns)
+        val next = candidates.take(lines * columns)
+        if (type != null) return StartShelves(next)
+        val shown = next.mapTo(HashSet()) { it.id }
+        val loose = candidates.filter { doc -> doc.id !in shown && (doc.folderId == null || doc.folderId !in data.foldersById) }
+        return StartShelves(next, buildFolderTree(data.folders, data.documents, nameOrder), loose)
+    }
+
+    /** The documents Start offers to go on with; [type] narrows them to one kind (null = all). */
+    fun startDocuments(
+        documents: List<DocumentEntity>,
+        type: DocumentType?,
+        sort: StartSort,
+        nameOrder: Comparator<String> = String.CASE_INSENSITIVE_ORDER,
+    ): List<DocumentEntity> {
+        val shown = if (type == null) documents else documents.filter { it.type == type }
+        return when (sort) {
+            // Never opened ones (fresh import, restored backup) follow, latest change first.
+            StartSort.OPENED -> shown.sortedWith(compareByDescending<DocumentEntity> { it.lastOpenedAt ?: Long.MIN_VALUE }.thenByDescending { it.modifiedAt })
+            StartSort.TITLE -> sort(shown, LibrarySort.TITLE, nameOrder)
+        }
+    }
+
     /**
      * Documents the notes browser shows for [folderId]. Without a filter these are the documents
      * directly in the folder; with an active filter the folder is searched including all of its
-     * sub folders (so "all PDFs tagged Mathe" works from anywhere).
+     * sub folders (so "all PDFs tagged Mathe" works from anywhere). Pinned ones come first.
      */
     fun visibleDocuments(
         data: LibraryData,
@@ -129,7 +188,7 @@ object LibraryLogic {
             }
             inPlace && matches(doc, data.documentTags[doc.id].orEmpty(), filter)
         }
-        return sort(matching, sort, nameOrder)
+        return pinnedFirst(sort(matching, sort, nameOrder))
     }
 
     fun matches(document: DocumentEntity, tags: List<TagEntity>, filter: DocumentFilter): Boolean {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarArrangement
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Surface
@@ -51,18 +52,17 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.FolderNode
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryDragState
-import de.finnbusse.betternotes.feature.library.folderDropTarget
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
 import de.finnbusse.betternotes.feature.library.components.ColorDot
+import de.finnbusse.betternotes.feature.library.folderDropTarget
 
 @get:StringRes
 internal val LibrarySection.label: Int
     get() = when (this) {
         LibrarySection.HOME -> R.string.library_nav_home
         LibrarySection.NOTES -> R.string.library_nav_notes
-        LibrarySection.FAVORITES -> R.string.library_nav_favorites
         LibrarySection.SEARCH -> R.string.library_nav_search
         LibrarySection.TRASH -> R.string.library_nav_trash
         LibrarySection.SETTINGS -> R.string.library_nav_settings
@@ -72,13 +72,13 @@ internal val LibrarySection.label: Int
 internal fun LibrarySection.icon(selected: Boolean): Int = when (this) {
     LibrarySection.HOME -> if (selected) R.drawable.ms_home_fill else R.drawable.ms_home
     LibrarySection.NOTES -> if (selected) R.drawable.ms_note_stack_fill else R.drawable.ms_note_stack
-    LibrarySection.FAVORITES -> if (selected) R.drawable.ms_star_fill else R.drawable.ms_star
     LibrarySection.SEARCH -> if (selected) R.drawable.ms_search_fill else R.drawable.ms_search
     LibrarySection.TRASH -> if (selected) R.drawable.ms_delete_fill else R.drawable.ms_delete
     LibrarySection.SETTINGS -> if (selected) R.drawable.ms_settings_fill else R.drawable.ms_settings
 }
 
-private val PrimarySections = listOf(LibrarySection.HOME, LibrarySection.NOTES, LibrarySection.FAVORITES, LibrarySection.SEARCH)
+/** Search is not a place but a tool: it sits at the top right of each of them. */
+private val PrimarySections = LibrarySection.entries.filter { it.isPlace }
 
 internal val NavExpandedWidth = 232.dp
 internal val NavCollapsedWidth = 54.dp
@@ -136,12 +136,17 @@ internal fun NavColumn(
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            PrimarySections.forEach { section ->
-                val selected = nav.section == section && !(section == LibrarySection.NOTES && expanded && nav.folderId != null)
+            // The drawer of a phone starts with the folders: the places are in the bar below.
+            if (onToggle != null) PrimarySections.forEach { section ->
+                // An open folder or tag is marked further down instead.
+                val inside = section == LibrarySection.NOTES && expanded && (nav.folderId != null || nav.filter.tagIds.size == 1)
+                val selected = nav.marked == section && !inside
                 NavItem(
                     label = stringResource(section.label),
-                    selected = selected,
+                    selected = selected || (section == LibrarySection.NOTES && drag?.isOver(null) == true),
                     expanded = expanded,
+                    // The notes are the top level: what is dropped here leaves its folder.
+                    modifier = if (section == LibrarySection.NOTES) Modifier.folderDropTarget(drag, null) else Modifier,
                     onClick = {
                         if (section == LibrarySection.NOTES) nav.openFolder(null) else nav.open(section)
                         onNavigated()
@@ -160,7 +165,7 @@ internal fun NavColumn(
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
         listOf(LibrarySection.TRASH, LibrarySection.SETTINGS).forEach { section ->
             val selected = nav.section == section
             NavItem(
@@ -177,6 +182,9 @@ internal fun NavColumn(
     }
 }
 
+/** While searching the place one came from stays marked: back leads there. */
+private val LibraryNavigator.marked: LibrarySection get() = if (section == LibrarySection.SEARCH) place else section
+
 @Composable
 private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder: () -> Unit, onNavigated: () -> Unit, drag: LibraryDragState?) {
     val tree = remember(data.folders, data.documents) { LibraryLogic.buildFolderTree(data.folders, data.documents) }
@@ -190,11 +198,11 @@ private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder:
     }
     rows.forEach { node ->
         val id = node.folder.id
-        val selected = nav.section == LibrarySection.NOTES && nav.folderId == id
+        val selected = nav.marked == LibrarySection.NOTES && nav.folderId == id
         val unfolded = id in open || id in path
         NavItem(
             label = node.folder.name,
-            selected = selected || drag?.hovered == id,
+            selected = selected || drag?.isOver(id) == true,
             expanded = true,
             modifier = Modifier.folderDropTarget(drag, id),
             indent = 16.dp * node.depth.coerceAtMost(4),
@@ -230,7 +238,7 @@ private fun TagEntries(data: LibraryData, nav: LibraryNavigator, onManageTags: (
         BnIconButton(R.drawable.ms_tune, stringResource(R.string.library_tags_manage), onManageTags, size = 36.dp, iconSize = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     data.tags.forEach { tag ->
-        val selected = nav.section == LibrarySection.NOTES && nav.filter.tagIds == setOf(tag.id)
+        val selected = nav.marked == LibrarySection.NOTES && nav.filter.tagIds == setOf(tag.id)
         NavItem(
             label = tag.name,
             selected = selected,
@@ -304,16 +312,16 @@ private fun NavItem(
     }
 }
 
-/** Bottom navigation of compact windows: the four main destinations; the rest lives in the drawer. */
+/** Bottom navigation of compact windows: the two places; the rest lives in the drawer. */
 @Composable
 internal fun CompactNavBar(nav: LibraryNavigator, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    ShortNavigationBar(modifier = modifier, containerColor = Color.Transparent, contentColor = scheme.onSurfaceVariant) {
+    ShortNavigationBar(modifier = modifier, arrangement = ShortNavigationBarArrangement.Centered, containerColor = Color.Transparent, contentColor = scheme.onSurfaceVariant) {
         PrimarySections.forEach { section ->
-            val selected = nav.section == section
+            val selected = nav.place == section
             ShortNavigationBarItem(
                 selected = selected,
-                onClick = { if (section == LibrarySection.NOTES && selected) nav.openFolder(null) else nav.open(section) },
+                onClick = { if (nav.section == LibrarySection.NOTES && section == LibrarySection.NOTES) nav.openFolder(null) else nav.open(section) },
                 icon = { BnIcon(section.icon(selected), null, Modifier.size(22.dp)) },
                 label = { Text(stringResource(section.label), maxLines = 1) },
                 colors = ShortNavigationBarItemDefaults.colors(

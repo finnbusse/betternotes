@@ -88,7 +88,7 @@ class InkAdaptionScreenshotTest {
     private fun settings(dark: Boolean) {
         val container = testContainer()
         setting(container, true)
-        show(container, dark, { SettingsScreen(Modifier) }) {
+        show(container, dark, { SettingsScreen() }) {
             val row = onNodeWithText("Tinte an den Untergrund anpassen")
             row.performScrollTo()
             // and the row after it, so the switch is not at the very edge of the picture
@@ -156,11 +156,12 @@ class InkAdaptionScreenshotTest {
             show(fixture.container, dark, { Editor(fixture, fixture.controller(Tool.LASSO, info), EditorChromeState()) }) {
                 onNodeWithContentDescription("Farbe").performClick()
                 settle()
-                val toggle = onNodeWithContentDescription(if (adaption == InkAdaption.NONE) "Farbige Tinte ändert sich nie" else label)
+                val toggle = onNodeWithContentDescription(label)
                 when (adaption) {
                     InkAdaption.AUTOMATIC -> toggle.assertIsEnabled().assertIsSelected()
                     InkAdaption.EXACT -> toggle.assertIsEnabled().assertIsNotSelected()
-                    InkAdaption.NONE -> toggle.assertIsNotEnabled()
+                    // Coloured ink never changes: no switch that could not do anything.
+                    InkAdaption.NONE -> toggle.assertDoesNotExist()
                 }
                 shot("adapt_selection_${adaption.name.lowercase()}" + if (dark) "_dark" else "")
             }
@@ -183,9 +184,11 @@ class InkAdaptionScreenshotTest {
             show(fixture.container, false, { Editor(fixture, fixture.controller(Tool.LASSO, info), EditorChromeState()) }) {
                 onNodeWithContentDescription("Farbe").performClick()
                 settle()
-                val toggle = onNodeWithContentDescription(if (adaption == InkAdaption.NONE) "Farbige Tinte ändert sich nie" else label).fetchSemanticsNode()
-                val root = onRoot().fetchSemanticsNode().boundsInRoot
-                assertTrue("beside the colours, not off the screen: ${toggle.boundsInRoot}", toggle.boundsInRoot.right < root.right && toggle.boundsInRoot.width > 200f)
+                if (adaption != InkAdaption.NONE) {
+                    val toggle = onNodeWithContentDescription(label).fetchSemanticsNode()
+                    val root = onRoot().fetchSemanticsNode().boundsInRoot
+                    assertTrue("beside the colours, not off the screen: ${toggle.boundsInRoot}", toggle.boundsInRoot.right < root.right && toggle.boundsInRoot.width > 200f)
+                }
                 shot("adapt_selection_${adaption.name.lowercase()}_phone")
             }
         }

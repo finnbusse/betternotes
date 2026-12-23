@@ -52,6 +52,12 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     var touchSlop = 12f
     var palmMajorPx = 160f
     var fingerDraws = false
+
+    /**
+     * A finger that draws but rests in one place opens the menu too: what it began is taken back.
+     * Off for tools that must not be interrupted (an eraser has already erased, a laser points).
+     */
+    var longPressWhileDrawing = false
     var stylusPans = false
     var palmRejection = true
     var tapTimeoutMs = 300L
@@ -415,6 +421,13 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             State.FINGER_PENDING -> {
                 longPressFired = true
                 commit()
+                listener.onLongPress(px[primaryId], py[primaryId], false)
+                state = State.IGNORE
+            }
+            State.FINGER_DRAW -> if (longPressWhileDrawing) {
+                longPressFired = true
+                commit()
+                listener.onDrawCancel()
                 listener.onLongPress(px[primaryId], py[primaryId], false)
                 state = State.IGNORE
             }

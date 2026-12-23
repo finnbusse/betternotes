@@ -92,6 +92,13 @@ internal fun ExportSheet(
             }
         }
     }
+    fun share(result: ExportResult.Success) {
+        try {
+            context.startActivity(app.exporter.shareIntent(result))
+        } catch (e: ActivityNotFoundException) {
+            stage = ExportStage.Failed(null)
+        }
+    }
     EditorSheet(onDismiss) {
         ExportContent(
             stage = stage,
@@ -112,15 +119,11 @@ internal fun ExportSheet(
                         is ExportResult.Failed -> ExportStage.Failed(result.message)
                         null -> ExportStage.Failed(null)
                     }
+                    // Asked for once is enough; the sheet stays behind it for "save as".
+                    (stage as? ExportStage.Done)?.let { share(it.result) }
                 }
             },
-            onShare = { result ->
-                try {
-                    context.startActivity(app.exporter.shareIntent(result))
-                } catch (e: ActivityNotFoundException) {
-                    stage = ExportStage.Failed(null)
-                }
-            },
+            onShare = ::share,
             onSave = { result ->
                 val extension = result.file.extension.ifEmpty { if (format == ExportFormat.PDF) "pdf" else "png" }
                 save.launch(title.ifBlank { "BetterNotes" } + "." + extension)
@@ -170,7 +173,7 @@ internal fun ExportContent(
 ) {
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Column(modifier) {
-        SheetHeader(stringResource(R.string.editor_export_title))
+        SheetHeader(stringResource(R.string.action_share))
         AnimatedContent(
             targetState = stage,
             contentKey = { it::class },
@@ -216,7 +219,7 @@ internal fun ExportContent(
                                     Text(stringResource(R.string.editor_print), maxLines = 1)
                                 }
                             }
-                            PrimaryButton(stringResource(R.string.editor_export_start), onExport)
+                            PrimaryButton(stringResource(R.string.action_share), onExport)
                         }
                     }
                     is ExportStage.Running -> {

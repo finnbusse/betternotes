@@ -902,6 +902,8 @@ class CanvasEditorController internal constructor(
     // ------------------------------------------------------------------ history
 
     override fun undo() = step(undo = true)
+    override fun onPressTaken(timeMs: Long) = input.onPressTaken(timeMs)
+
     override fun redo() = step(undo = false)
 
     private fun step(undo: Boolean) {

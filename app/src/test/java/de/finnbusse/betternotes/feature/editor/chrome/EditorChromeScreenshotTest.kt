@@ -427,12 +427,6 @@ class EditorSheetsScreenshotTest {
     @Test
     fun stickersOwnEmpty() = sheetShot("sheet_stickers_own", fraction = 0.6f) { StickerSheetContent({}, initialCategory = StickerCatalog.categories.size) }
 
-    @Test
-    fun documents() = sheetShot("sheet_documents", fraction = 0.6f) { fixture ->
-        val all = runBlocking { fixture.container.db.documentDao().getMany(fixture.container.db.tabDao().getAll().map { it.docId }) }
-        DocumentPickerContent(all, setOf(fixture.document.id), {})
-    }
-
     // Inspection mode keeps the wavy indicator still; an endless animation would stall the capture.
     private fun exportShot(name: String, stage: ExportStage, dark: Boolean = false) = sheetShot(name, dark, fraction = 0.6f) {
         CompositionLocalProvider(LocalInspectionMode provides true) {

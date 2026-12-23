@@ -1,9 +1,5 @@
 package de.finnbusse.betternotes.feature.editor
 
-import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
-import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
-import de.finnbusse.betternotes.core.ui.components.isAbout
-import de.finnbusse.betternotes.core.data.IntegrityEvent
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -43,11 +39,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -55,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -71,6 +68,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -79,13 +77,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.TextPayload
-import de.finnbusse.betternotes.core.model.ToolbarAnchor
-import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
+import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
+import de.finnbusse.betternotes.core.ui.components.isAbout
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.audio.AudioBar
 import de.finnbusse.betternotes.feature.audio.AudioError
 import de.finnbusse.betternotes.feature.audio.AudioState
@@ -101,10 +105,10 @@ import de.finnbusse.betternotes.feature.editor.chrome.CanvasContextMenu
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.ChromePopover
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeSheet
+import de.finnbusse.betternotes.feature.editor.chrome.CompactWidth
 import de.finnbusse.betternotes.feature.editor.chrome.ContextBarLayout
 import de.finnbusse.betternotes.feature.editor.chrome.ContextBarVisibility
 import de.finnbusse.betternotes.feature.editor.chrome.CropBar
-import de.finnbusse.betternotes.feature.editor.chrome.DocumentPickerSheet
 import de.finnbusse.betternotes.feature.editor.chrome.DocumentPill
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorShortcut
@@ -116,32 +120,26 @@ import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
 import de.finnbusse.betternotes.feature.editor.chrome.InsertMenu
 import de.finnbusse.betternotes.feature.editor.chrome.InsertTarget
 import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
+import de.finnbusse.betternotes.feature.editor.chrome.NotebookPickerDialog
 import de.finnbusse.betternotes.feature.editor.chrome.NoticePill
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowActions
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
-import de.finnbusse.betternotes.feature.editor.chrome.NotebookPickerDialog
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
-import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
-import de.finnbusse.betternotes.feature.editor.chrome.CompactWidth
 import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
-import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
-import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
-import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
-import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
+import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverSide
-import de.finnbusse.betternotes.feature.editor.chrome.SystemClipboard
-import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.RenameDialog
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionActions
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionBar
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionMoreActions
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionMoreMenu
 import de.finnbusse.betternotes.feature.editor.chrome.StickerSheet
+import de.finnbusse.betternotes.feature.editor.chrome.SystemClipboard
 import de.finnbusse.betternotes.feature.editor.chrome.TextFormatBar
 import de.finnbusse.betternotes.feature.editor.chrome.TextMenu
 import de.finnbusse.betternotes.feature.editor.chrome.ToolOptions
@@ -151,19 +149,24 @@ import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDock
 import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.UserStickers
 import de.finnbusse.betternotes.feature.editor.chrome.emojiPayload
+import de.finnbusse.betternotes.feature.editor.chrome.isVertical
 import de.finnbusse.betternotes.feature.editor.chrome.matchingRegions
+import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
 import de.finnbusse.betternotes.feature.editor.chrome.openLink
+import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
+import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
+import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
 import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.replaySeekTarget
 import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
 import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
+import de.finnbusse.betternotes.feature.editor.chrome.toolbarLayout
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
-import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -498,7 +501,8 @@ internal fun EditorScaffold(
                     val active = withTimeoutOrNull(500) { snapshotFlow { currentController }.first { it === pane.controller } }
                     if (active != null) {
                         haptics.longPress()
-                        chrome.popover = ChromePopover.Context(event.position + originOf(pane), event.position, event.onSelection)
+                        val at = event.position + originOf(pane)
+                        chrome.popover = if (event.onSelection) ChromePopover.SelectionMore(Rect(at, 1f)) else ChromePopover.Context(at, event.position, false)
                     }
                 }
                 is EditorEvent.ReplaySeek -> {
@@ -763,10 +767,11 @@ internal fun EditorScaffold(
                 val action = shortcutFor(event.key, event.isCtrlPressed, event.isShiftPressed, textEdit != null)
                 action != null && shortcut(action)
             }
-            .pointerInput(Unit) {
+            .pointerInput(panes) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    chrome.onRootPress(down.position + origin)
+                    // A tap beside a menu closes it and leaves no dot on the page.
+                    if (chrome.onRootPress(down.position + origin)) panes.forEach { it.controller.onPressTaken(down.uptimeMillis) }
                 }
             },
     ) {
@@ -775,21 +780,31 @@ internal fun EditorScaffold(
         val anchor = dockState.effectiveAnchor
         val pagePanelOpen = pagePanelShown(chrome.pagePanelOpen, windowWidth, chrome.focusMode)
         val pagePanel = rememberPagePanelLayout(pagePanelOpen, windowWidth)
+        val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
         val topChrome = ChromeDefaults.Margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
+        // The room a toolbar at the top or bottom takes with any tool, also while it is collapsed:
+        // neither the page nor what keeps clear of the toolbar moves when a tool is chosen.
+        val sideInsets = insets.calculateStartPadding(layoutDirection) + insets.calculateEndPadding(layoutDirection)
+        fun toolbarAlong(width: Dp) = toolbarLayout(vertical = false, maxWidth = width - sideInsets - pagePanel.space - margin * 2, maxHeight = maxHeight, toolState)
+        val twoRows by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
+            derivedStateOf { !anchor.isVertical && !toolbarAlong(windowWidth).single }
+        }
+        val dockRoom = ChromeDefaults.PillHeight + ChromeDefaults.Gap + if (twoRows) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
+        val topDock = if (anchor == ToolbarAnchor.TOP) dockRoom else 0.dp
+        val bottomDock = if (anchor == ToolbarAnchor.BOTTOM) dockRoom else 0.dp
         // The panel's room is animated: it is read only while laying out (PanelPadding), so its
         // slide moves the page and the chrome without recomposing either.
         val chromePadding = PaddingValues(
             start = insets.calculateStartPadding(layoutDirection) + if (anchor == ToolbarAnchor.START) 72.dp else 0.dp,
             end = insets.calculateEndPadding(layoutDirection) + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
-            top = insets.calculateTopPadding() + topChrome,
-            bottom = insets.calculateBottomPadding() + if (anchor == ToolbarAnchor.BOTTOM) topChrome else ChromeDefaults.Margin,
+            top = insets.calculateTopPadding() + topChrome + topDock,
+            bottom = insets.calculateBottomPadding() + ChromeDefaults.Margin + bottomDock,
         )
         val canvasPadding = remember(chromePadding, pagePanel) { PanelPadding(chromePadding, pagePanel) }
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
         canvas(Modifier.fillMaxSize(), canvasPadding)
 
         Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
-            val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
             // Same rule as the audio bar itself: playback of another document's recording shows nothing.
             val chromeShown = !chrome.focusMode
@@ -797,12 +812,18 @@ internal fun EditorScaffold(
             val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
             val audioShown = chromeShown && audioState.barVisibleFor(audioDoc)
             val topReserved = topRow + if (audioShown) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
+            // What opens below the top row leaves a toolbar at the top or at the end free.
+            val belowTop = topReserved + topDock
+            val besideDock = margin + if (anchor == ToolbarAnchor.END) 72.dp - ChromeDefaults.Margin + ChromeDefaults.Gap else 0.dp
+            // Room for a message above whatever is at the bottom.
+            val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             val textEditing = textEdit != null
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
-            val dockWidth = with(LocalDensity.current) { dockState.size.width.toDp() }
             // Derived: the chrome recomposes when the answer flips, not on every frame of the slide.
-            val indicatorOnTop by remember(anchor, windowWidth, dockWidth, pagePanel) {
-                derivedStateOf { anchor == ToolbarAnchor.BOTTOM && (windowWidth - pagePanel.space - dockWidth) / 2 < 120.dp }
+            val indicatorOnTop by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
+                derivedStateOf {
+                    anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - pagePanel.space - toolbarAlong(windowWidth).length) / 2 < 112.dp
+                }
             }
             val fade = fadeIn(effects) + scaleIn(spatial, initialScale = 0.94f)
             val fadeAway = fadeOut(effects) + scaleOut(spatial, targetScale = 0.94f)
@@ -824,7 +845,7 @@ internal fun EditorScaffold(
                             onClose = ::closeTab,
                             onTabMenu = { id, bounds -> chrome.popover = ChromePopover.TabMenu(id, bounds) },
                             onAdd = { chrome.sheet = ChromeSheet.Documents },
-                            maxTabWidth = if (compact) 120.dp else 180.dp,
+                            compact = compact,
                         )
                     }
                     Spacer(Modifier.width(ChromeDefaults.Gap))
@@ -850,13 +871,14 @@ internal fun EditorScaffold(
             AnimatedVisibility(
                 chrome.findOpen && chromeShown,
                 // Below the audio bar when one is shown, so the two never overlap.
-                Modifier.align(Alignment.TopEnd).padding(top = topReserved, start = margin, end = margin),
+                Modifier.align(Alignment.TopEnd).padding(top = belowTop, start = margin, end = besideDock),
                 enter = fade,
                 exit = fadeAway,
             ) {
                 FindPanel(
                     docId = docId,
                     onClose = { chrome.findOpen = false },
+                    foldOnHit = compact,
                     onOpenHit = { hit, query ->
                         controller.scrollToPage(hit.pageIndex)
                         val regions = matchingRegions(hit.regions, query).map { RectF(it.l, it.t, it.r, it.b) }
@@ -869,7 +891,7 @@ internal fun EditorScaffold(
                 recognizing -> stringResource(R.string.editor_hwr_recognizing)
                 else -> null
             }
-            AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = topReserved), enter = fade, exit = fadeAway) {
+            AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = belowTop), enter = fade, exit = fadeAway) {
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
             }
 
@@ -935,6 +957,8 @@ internal fun EditorScaffold(
                     topReserved = topReserved,
                     bottomReserved = margin + if (indicatorOnTop) 0.dp else ChromeDefaults.PillHeight,
                     modifier = Modifier.graphicsLayer { alpha = toolbarAlpha },
+                    collapsed = chrome.toolbarCollapsed,
+                    length = { edge, maxWidth, maxHeight -> toolbarLayout(edge.isVertical, maxWidth, maxHeight, toolState).length },
                     onBounds = { chrome.dockBounds = it },
                 ) { edge, maxWidth, maxHeight ->
                     ToolPill(
@@ -957,6 +981,7 @@ internal fun EditorScaffold(
                             onPageText = if (infinite) null else ({ controller.startPageText() }),
                             onActiveToolBounds = { chrome.activeToolBounds = it },
                             onInsertBounds = { chrome.insertBounds = it },
+                            onFullStrip = { chrome.fullStrip = it },
                         ),
                     )
                 }
@@ -981,7 +1006,7 @@ internal fun EditorScaffold(
             // Stylus hint, just above a bottom toolbar.
             AnimatedVisibility(
                 chrome.stylusHint,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap * 2 + 56.dp),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = messageRoom + ChromeDefaults.Gap),
                 enter = fade,
                 exit = fadeAway,
             ) {
@@ -996,7 +1021,7 @@ internal fun EditorScaffold(
             // Selection / crop bar next to the selection.
             val shownSelection = rememberLastNonNull(selection)
             if (shownSelection != null) {
-                ContextBarLayout(shownSelection.bounds.translate(canvasOrigin), topInset = topRow - margin) {
+                ContextBarLayout(shownSelection.bounds.translate(canvasOrigin), topInset = topRow - margin + topDock, bottomInset = bottomDock) {
                     ContextBarVisibility(selection != null && !shownSelection.transforming && !textEditing && !isDrawing) {
                         if (cropping) {
                             CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })
@@ -1038,7 +1063,7 @@ internal fun EditorScaffold(
                 if (imeVisible) {
                     Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = margin, vertical = ChromeDefaults.Gap)) { bar() }
                 } else {
-                    ContextBarLayout(shownText.bounds.translate(canvasOrigin), topInset = topRow - margin) { bar() }
+                    ContextBarLayout(shownText.bounds.translate(canvasOrigin), topInset = topRow - margin + topDock, bottomInset = bottomDock) { bar() }
                 }
             }
 
@@ -1047,7 +1072,7 @@ internal fun EditorScaffold(
                 FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
             }
 
-            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap))
+            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = messageRoom))
         }
 
         // Page overview as a side panel on wide windows; the chrome above keeps clear of it.
@@ -1096,6 +1121,7 @@ internal fun EditorScaffold(
                             onUpdate = controller::updateTools,
                             initialEditColor = shown.editColor,
                             paperColor = currentPage?.let(controller::groundColor) ?: PaperColors.WHITE,
+                            stripShown = chrome.fullStrip,
                         )
                         ChromePopover.Insert -> InsertMenu(
                             actions = InsertActions(
@@ -1397,13 +1423,18 @@ internal fun EditorScaffold(
             openTabs = tabs.map { it.docId }.filter { it != docId },
             whiteboards = true,
         )
-        ChromeSheet.Documents -> DocumentPickerSheet(
-            openDocIds = tabs.map { it.docId }.toSet(),
+        ChromeSheet.Documents -> NotebookPickerDialog(
+            count = 0,
+            move = false,
+            excludeDocId = docId,
             onDismiss = { chrome.sheet = null },
-            onPick = { id ->
+            onPick = { picked ->
                 chrome.sheet = null
-                if (id != docId) onSwitchDocument(id)
+                onSwitchDocument(picked.id)
             },
+            title = stringResource(R.string.editor_documents_title),
+            openTabs = tabs.map { it.docId }.filter { it != docId },
+            whiteboards = true,
         )
         null -> Unit
     }

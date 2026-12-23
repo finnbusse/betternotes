@@ -330,6 +330,32 @@ class InteractionLogicTest {
     }
 
     @Test
+    fun longPressWhileTheFingerDrawsOpensTheMenu() {
+        val r = Recorder()
+        val g = classifier(r).apply { fingerDraws = true; longPressWhileDrawing = true }
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
+        g.tick(200)
+        g.tick(600)
+        g.up(0, 10f, 10f, 700)
+        assertEquals(listOf("draw:FINGER", "drawCancel", "longPress(false)"), r.log)
+
+        // an eraser is not interrupted, and neither is a stroke that has set off
+        r.log.clear()
+        g.longPressWhileDrawing = false
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 2000)
+        g.tick(2600)
+        g.up(0, 10f, 10f, 2700)
+        assertEquals(false, "longPress(false)" in r.log)
+        r.log.clear()
+        g.longPressWhileDrawing = true
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 4000)
+        g.move(0, 90f, 90f, 4100); g.endMove(4100)
+        g.tick(4700)
+        g.up(0, 90f, 90f, 4800)
+        assertEquals(false, "longPress(false)" in r.log)
+    }
+
+    @Test
     fun claimsRouteToSelection() {
         val r = Recorder().apply { claim = true }
         val g = classifier(r)

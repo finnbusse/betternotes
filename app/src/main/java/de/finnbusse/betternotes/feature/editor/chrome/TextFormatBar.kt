@@ -88,65 +88,65 @@ internal fun TextFormatBar(
 ) {
     val haptics = rememberChromeHaptics()
     BnFloatingSurface(modifier) {
-        Row(
-            Modifier.padding(ChromeDefaults.PillPadding).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StyleToggles(info, onFormat)
-            Hairline()
-            BnIconButton(
-                R.drawable.ms_text_decrease,
-                stringResource(R.string.editor_text_smaller),
-                {
-                    haptics.tick()
-                    onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = false)))
-                },
-                size = 40.dp,
-            )
-            Text(
-                info.fontSize.toInt().toString(),
-                style = BnTheme.type.numeral.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 28.dp),
-            )
-            BnIconButton(
-                R.drawable.ms_text_increase,
-                stringResource(R.string.editor_text_larger),
-                {
-                    haptics.tick()
-                    onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = true)))
-                },
-                size = 40.dp,
-            )
-            Hairline()
-            MenuButton(R.drawable.ms_format_color_text, stringResource(R.string.editor_text_color), TextMenuKind.COLOR, onMenu, underline = info.color)
-            MenuButton(R.drawable.ms_ink_highlighter, stringResource(R.string.editor_text_highlight), TextMenuKind.HIGHLIGHT, onMenu)
-            BnIconButton(
-                alignIcon(info.align),
-                stringResource(R.string.editor_text_align),
-                {
-                    haptics.tick()
-                    onFormat(TextFormat.Align((info.align + 1) % 3))
-                },
-            )
-            MenuButton(
-                if (info.list == 2) R.drawable.ms_format_list_numbered else if (info.list >= 3) R.drawable.ms_checklist else R.drawable.ms_format_list_bulleted,
-                stringResource(R.string.editor_text_list),
-                TextMenuKind.LIST,
-                onMenu,
-                active = info.list != 0,
-            )
-            MenuButton(R.drawable.ms_format_size, stringResource(R.string.editor_text_font), TextMenuKind.FONT, onMenu)
-            // page text flows over the paper: a sticky-note background has no meaning there
-            if (!info.pageText) {
-                MenuButton(
-                    R.drawable.ms_sticky_note_2,
-                    stringResource(R.string.editor_text_note),
-                    TextMenuKind.NOTE,
-                    onMenu,
-                    active = info.background != 0,
-                    activeIcon = R.drawable.ms_sticky_note_2_fill,
+        Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
+            val scroll = rememberScrollState()
+            Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                StyleToggles(info, onFormat)
+                Hairline()
+                BnIconButton(
+                    R.drawable.ms_text_decrease,
+                    stringResource(R.string.editor_text_smaller),
+                    {
+                        haptics.tick()
+                        onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = false)))
+                    },
+                    size = 40.dp,
                 )
+                Text(
+                    info.fontSize.toInt().toString(),
+                    style = BnTheme.type.numeral.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(min = 28.dp),
+                )
+                BnIconButton(
+                    R.drawable.ms_text_increase,
+                    stringResource(R.string.editor_text_larger),
+                    {
+                        haptics.tick()
+                        onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = true)))
+                    },
+                    size = 40.dp,
+                )
+                Hairline()
+                MenuButton(R.drawable.ms_format_color_text, stringResource(R.string.editor_text_color), TextMenuKind.COLOR, onMenu, underline = info.color)
+                MenuButton(R.drawable.ms_ink_highlighter, stringResource(R.string.editor_text_highlight), TextMenuKind.HIGHLIGHT, onMenu)
+                BnIconButton(
+                    alignIcon(info.align),
+                    stringResource(R.string.editor_text_align),
+                    {
+                        haptics.tick()
+                        onFormat(TextFormat.Align((info.align + 1) % 3))
+                    },
+                )
+                MenuButton(
+                    if (info.list == 2) R.drawable.ms_format_list_numbered else if (info.list >= 3) R.drawable.ms_checklist else R.drawable.ms_format_list_bulleted,
+                    stringResource(R.string.editor_text_list),
+                    TextMenuKind.LIST,
+                    onMenu,
+                    active = info.list != 0,
+                )
+                MenuButton(R.drawable.ms_format_size, stringResource(R.string.editor_text_font), TextMenuKind.FONT, onMenu)
+                // page text flows over the paper: a sticky-note background has no meaning there
+                if (!info.pageText) {
+                    MenuButton(
+                        R.drawable.ms_sticky_note_2,
+                        stringResource(R.string.editor_text_note),
+                        TextMenuKind.NOTE,
+                        onMenu,
+                        active = info.background != 0,
+                        activeIcon = R.drawable.ms_sticky_note_2_fill,
+                    )
+                }
             }
             Hairline()
             BnIconButton(R.drawable.ms_check, stringResource(R.string.action_done), onDone)

@@ -90,12 +90,15 @@ enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SHAPE, TEXT, LASER, PAN }
 enum class PenStyle {
     FOUNTAIN, BALLPOINT, FELT, PENCIL;
 
-    /** Colour and width a pen starts with, also for settings saved before the style existed. */
+    /**
+     * Colour and width a pen starts with, also for settings saved before the style existed: one of
+     * the palette and of the width presets, so the toolbar shows what is chosen.
+     */
     val defaultConfig: PenConfig
         get() = when (this) {
-            FOUNTAIN -> PenConfig(0xFF1B2A4A.toInt(), 1.6f)
-            BALLPOINT -> PenConfig(0xFF1F1F1F.toInt(), 1.2f)
-            FELT -> PenConfig(0xFFD9483B.toInt(), 2.4f)
+            FOUNTAIN -> PenConfig(0xFF1B4FD8.toInt(), 1.4f)
+            BALLPOINT -> PenConfig(0xFF1F1F1F.toInt(), 1.4f)
+            FELT -> PenConfig(0xFFD9483B.toInt(), 2.6f)
             // graphite: the tone comes from the pressure, so the plain ink black of the palette reads as pencil
             PENCIL -> PenConfig(0xFF1F1F1F.toInt(), 1.4f)
         }
@@ -190,6 +193,10 @@ enum class ToolbarAnchor { TOP, BOTTOM, START, END }
 @Serializable
 enum class LibrarySort { MODIFIED, CREATED, TITLE }
 
+/** Order of the documents on Start. */
+@Serializable
+enum class StartSort { OPENED, TITLE }
+
 @Serializable
 enum class LibraryLayout { GRID, LIST }
 
@@ -228,6 +235,7 @@ data class AppSettings(
     val defaultScrollMode: ScrollMode = ScrollMode.VERTICAL,
     val librarySort: LibrarySort = LibrarySort.MODIFIED,
     val libraryLayout: LibraryLayout = LibraryLayout.GRID,
+    val startSort: StartSort = StartSort.OPENED,
     /** BCP-47 tag of the handwriting recognition model, e.g. "de-DE". */
     val handwritingLanguage: String = "de-DE",
     val handwritingIndexing: Boolean = true,

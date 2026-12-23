@@ -45,12 +45,22 @@ import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import kotlinx.coroutines.launch
 
 internal object PagePanelDefaults {
-    /** The narrow strip: one column of thumbnails and a row of four tools. */
+    /**
+     * The panel grows with the window. At the least it is one column of thumbnails and a row of
+     * four tools; from a tablet in landscape on there are two columns.
+     */
     val NarrowWidth = 208.dp
-    val ExpandedWidth = 392.dp
+    val NarrowMaxWidth = 376.dp
+    const val NARROW_FRACTION = 0.22f
 
-    /** Smallest cell of the expanded grid (three columns at the full width). */
-    val GridCell = 104.dp
+    /** The same panel as a grid: three columns on a tablet in landscape, four on a larger screen. */
+    val ExpandedWidth = 392.dp
+    val ExpandedMaxWidth = 616.dp
+    const val EXPANDED_FRACTION = 0.36f
+
+    /** Smallest cells of the two forms. */
+    val NarrowCell = 116.dp
+    val GridCell = 128.dp
 
     /** Share of the window the expanded panel may take at most, so the page stays usable. */
     const val MAX_FRACTION = 0.45f
@@ -59,9 +69,10 @@ internal object PagePanelDefaults {
 /** Width of the page panel in a window [windowWidth] wide. */
 internal fun pagePanelWidth(expanded: Boolean, windowWidth: Dp): Dp =
     if (expanded) {
-        min(PagePanelDefaults.ExpandedWidth, windowWidth * PagePanelDefaults.MAX_FRACTION).coerceAtLeast(PagePanelDefaults.NarrowWidth)
+        val wide = (windowWidth * PagePanelDefaults.EXPANDED_FRACTION).coerceIn(PagePanelDefaults.ExpandedWidth, PagePanelDefaults.ExpandedMaxWidth)
+        min(wide, windowWidth * PagePanelDefaults.MAX_FRACTION).coerceAtLeast(PagePanelDefaults.NarrowWidth)
     } else {
-        PagePanelDefaults.NarrowWidth
+        (windowWidth * PagePanelDefaults.NARROW_FRACTION).coerceIn(PagePanelDefaults.NarrowWidth, PagePanelDefaults.NarrowMaxWidth)
     }
 
 /** A swipe of [offsetPx] towards the edge (of a panel [widthPx] wide) at [velocity] px/s closes the panel. */

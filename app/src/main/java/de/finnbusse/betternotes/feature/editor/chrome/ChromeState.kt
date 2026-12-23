@@ -80,6 +80,9 @@ internal class EditorChromeState {
     var insertBounds by mutableStateOf(Rect.Zero)
     var dockBounds by mutableStateOf(Rect.Zero)
 
+    /** All quick settings of the active tool are in sight in the toolbar (reported by it). */
+    var fullStrip by mutableStateOf(false)
+
     /** Bounds of the open popover (not observed, only hit-tested). */
     var popoverBounds: Rect? = null
 
@@ -97,13 +100,17 @@ internal class EditorChromeState {
     /**
      * Called for every pointer press anywhere in the editor: presses outside close the popover.
      * Presses on the popover's own anchor are left to that button, which toggles it.
+     *
+     * @return whether this press closed one; a tap that does so does nothing else
      */
-    fun onRootPress(position: Offset) {
-        val open = popover ?: return
+    fun onRootPress(position: Offset): Boolean {
+        val open = popover ?: return false
         val insidePopover = popoverBounds?.contains(position) == true
         val insideDock = (open is ChromePopover.ToolOptions || open == ChromePopover.Insert) && dockBounds.contains(position)
         val onAnchor = open !is ChromePopover.Context && anchorOf(open).contains(position)
-        if (!insidePopover && !insideDock && !onAnchor) popover = null
+        if (insidePopover || insideDock || onAnchor) return false
+        popover = null
+        return true
     }
 
     /** Opens [next], or closes it when the same kind of popover is already open (button toggles). */
@@ -116,7 +123,7 @@ internal class EditorChromeState {
         if (tool != active) {
             popover = null
             select(tool)
-        } else if (tool.hasOptions) {
+        } else if (tool.hasOptions(fullStrip)) {
             popover = if (popover is ChromePopover.ToolOptions) null else ChromePopover.ToolOptions(tool)
         }
     }
@@ -146,9 +153,15 @@ internal class EditorChromeState {
     }
 }
 
-/** Tools whose settings live in a popover (text formatting appears while editing instead). */
-internal val Tool.hasOptions: Boolean
-    get() = this != Tool.TEXT && this != Tool.PAN
+/**
+ * Tools with settings in a popover (text formatting appears while editing instead). What the
+ * lasso and the laser pointer have to offer is already there while [fullStrip].
+ */
+internal fun Tool.hasOptions(fullStrip: Boolean): Boolean = when (this) {
+    Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SHAPE -> true
+    Tool.LASSO, Tool.LASER -> !fullStrip
+    Tool.TEXT, Tool.PAN -> false
+}
 
 @Composable
 internal fun rememberEditorChromeState(): EditorChromeState = remember { EditorChromeState() }

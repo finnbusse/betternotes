@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.chrome
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,10 +31,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 internal val ToolbarAnchor.isVertical: Boolean
     get() = this == ToolbarAnchor.START || this == ToolbarAnchor.END
@@ -71,7 +74,11 @@ internal fun nearestAnchor(
     }
 }
 
-/** Top-left corner of a toolbar of [size] resting at [anchor] inside [container]. */
+/**
+ * Top-left corner of a toolbar of [size] resting at [anchor] inside [container]. Along its edge it
+ * is centred as if it were [length] long, whatever tool makes it shorter just now: so its first
+ * button stays where it is. [centred] (0..1) moves it to the middle by its own size (collapsed).
+ */
 internal fun restingOffset(
     anchor: ToolbarAnchor,
     container: IntSize,
@@ -80,11 +87,15 @@ internal fun restingOffset(
     topReserved: Int,
     bottomReserved: Int,
     rtl: Boolean = false,
+    length: Int = 0,
+    centred: Float = 1f,
 ): IntOffset {
-    val centredX = (container.width - size.width) / 2
+    val middleX = (container.width - size.width) / 2
+    val edge = (container.width - maxOf(length, size.width)) / 2
+    val centredX = lerp(if (rtl) container.width - edge - size.width else edge, middleX, centred)
     val bandTop = topReserved
-    val bandBottom = container.height - bottomReserved
-    val centredY = (bandTop + (bandBottom - bandTop - size.height) / 2).coerceAtLeast(margin)
+    val band = container.height - bottomReserved - bandTop
+    val centredY = (bandTop + lerp((band - maxOf(length, size.height)) / 2, (band - size.height) / 2, centred)).coerceAtLeast(margin)
     val leftX = margin
     val rightX = container.width - size.width - margin
     return when (anchor) {
@@ -136,6 +147,9 @@ internal fun ToolbarDock(
     topReserved: Dp,
     bottomReserved: Dp,
     modifier: Modifier = Modifier,
+    collapsed: Boolean = false,
+    /** Length the toolbar is placed by at an edge, see [restingOffset]. */
+    length: (anchor: ToolbarAnchor, maxWidth: Dp, maxHeight: Dp) -> Dp = { _, _, _ -> 0.dp },
     onBounds: (Rect) -> Unit = {},
     content: @Composable (anchor: ToolbarAnchor, maxWidth: Dp, maxHeight: Dp) -> Unit,
 ) {
@@ -150,7 +164,15 @@ internal fun ToolbarDock(
         val topPx = with(density) { topReserved.roundToPx() }
         val bottomPx = with(density) { bottomReserved.roundToPx() }
 
-        fun rest(anchor: ToolbarAnchor) = restingOffset(anchor, container, state.size, marginPx, topPx, bottomPx, rtl)
+        val availableWidth = maxWidth - margin * 2
+        val fullHeight = maxHeight
+        fun roomHeight(anchor: ToolbarAnchor) = if (anchor.isVertical) fullHeight - topReserved - bottomReserved else fullHeight
+        val centred = animateFloatAsState(if (collapsed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "collapsed")
+
+        fun rest(anchor: ToolbarAnchor): IntOffset {
+            val lengthPx = with(density) { length(anchor, availableWidth, roomHeight(anchor)).roundToPx() }
+            return restingOffset(anchor, container, state.size, marginPx, topPx, bottomPx, rtl, lengthPx, centred.value)
+        }
         val currentRest by rememberUpdatedState(::rest)
         val currentContainer by rememberUpdatedState(container)
         val currentRtl by rememberUpdatedState(rtl)
@@ -175,8 +197,6 @@ internal fun ToolbarDock(
         }
 
         val anchor = state.effectiveAnchor
-        val availableWidth = maxWidth - margin * 2
-        val fullHeight = maxHeight
         Box(
             Modifier
                 .offset {
@@ -224,12 +244,7 @@ internal fun ToolbarDock(
                     )
                 },
         ) {
-            val vertical = anchor.isVertical
-            content(
-                anchor,
-                availableWidth,
-                if (vertical) fullHeight - topReserved - bottomReserved else fullHeight,
-            )
+            content(anchor, availableWidth, roomHeight(anchor))
         }
     }
 }

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -147,6 +148,7 @@ internal fun SelectionBar(
     val hasColor = hasInk || info.kinds and NativeEngine.KIND_TEXT != 0
     var mode by remember(info.pageId) { mutableStateOf(SelectionBarMode.MAIN) }
     if (mode == SelectionBarMode.COLOR && !hasColor || mode == SelectionBarMode.WIDTH && !hasInk) mode = SelectionBarMode.MAIN
+    BackHandler(enabled = mode != SelectionBarMode.MAIN) { mode = SelectionBarMode.MAIN }
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     val haptics = rememberChromeHaptics()
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -196,33 +198,22 @@ internal fun SelectionBar(
                                 )
                             }
                         }
-                        Hairline()
-                        val adapts = inkAdaptsAtAll()
-                        val automatic = info.adaption == InkAdaption.AUTOMATIC
-                        QuietToggleButton(
-                            R.drawable.ms_contrast,
-                            stringResource(
-                                when {
-                                    !adapts -> R.string.editor_adapt_off_everywhere
-                                    info.adaption == InkAdaption.NONE -> R.string.editor_adapt_coloured
-                                    else -> R.string.editor_adapt
+                        // Coloured ink never changes, and nothing does while that is off in the settings.
+                        if (inkAdaptsAtAll() && info.adaption != InkAdaption.NONE) {
+                            val automatic = info.adaption == InkAdaption.AUTOMATIC
+                            Hairline()
+                            QuietToggleButton(
+                                R.drawable.ms_contrast,
+                                stringResource(R.string.editor_adapt),
+                                selected = automatic,
+                                onClick = {
+                                    haptics.toggle(!automatic)
+                                    actions.onAdapt(!automatic)
                                 },
-                            ),
-                            selected = automatic && adapts,
-                            enabled = adapts && info.adaption != InkAdaption.NONE,
-                            onClick = {
-                                haptics.toggle(!automatic)
-                                actions.onAdapt(!automatic)
-                            },
-                            selectedIcon = R.drawable.ms_contrast_fill,
-                            text = stringResource(
-                                when {
-                                    !adapts -> R.string.editor_adapt_off_everywhere
-                                    info.adaption == InkAdaption.NONE -> R.string.editor_adapt_coloured_short
-                                    else -> R.string.editor_adapt_short
-                                },
-                            ),
-                        )
+                                selectedIcon = R.drawable.ms_contrast_fill,
+                                text = stringResource(R.string.editor_adapt_short),
+                            )
+                        }
                     }
                     SelectionBarMode.WIDTH -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
@@ -291,7 +282,7 @@ internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreAction
         }
         BnListGroup {
             if (hasInk) {
-                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_translate, onClick = actions.onConvertToText)
+                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_text_fields, onClick = actions.onConvertToText)
             }
             MenuRow(stringResource(R.string.editor_selection_sticker), icon = R.drawable.ms_add_reaction, onClick = actions.onSaveSticker)
             MenuRow(stringResource(R.string.editor_selection_share), icon = R.drawable.ms_ios_share, onClick = actions.onShareImage)

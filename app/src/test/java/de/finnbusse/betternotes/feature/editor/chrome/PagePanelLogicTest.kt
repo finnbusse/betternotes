@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
@@ -119,10 +120,22 @@ class PagePanelLogicTest {
 
     @Test
     fun panelWidthLeavesRoomForThePage() {
-        assertEquals(PagePanelDefaults.NarrowWidth, pagePanelWidth(expanded = false, windowWidth = 1280.dp))
-        assertEquals(PagePanelDefaults.ExpandedWidth, pagePanelWidth(expanded = true, windowWidth = 1280.dp))
+        assertEquals(PagePanelDefaults.NarrowWidth, pagePanelWidth(expanded = false, windowWidth = 840.dp))
         assertEquals(288.dp, pagePanelWidth(expanded = true, windowWidth = 640.dp))
         assertTrue(pagePanelWidth(expanded = true, windowWidth = 400.dp) >= PagePanelDefaults.NarrowWidth)
+    }
+
+    @Test
+    fun panelGrowsWithTheWindow() {
+        // Cells between the panel's 12 dp margins, 8 dp apart, as the adaptive grid counts them.
+        fun columns(expanded: Boolean, window: Dp): Int {
+            val cell = if (expanded) PagePanelDefaults.GridCell else PagePanelDefaults.NarrowCell
+            return ((pagePanelWidth(expanded, window) - 24.dp + 8.dp) / (cell + 8.dp)).toInt()
+        }
+        assertEquals(listOf(1, 2, 2), listOf(840.dp, 1280.dp, 1700.dp).map { columns(expanded = false, it) })
+        assertEquals(listOf(2, 3, 4), listOf(840.dp, 1280.dp, 1700.dp).map { columns(expanded = true, it) })
+        assertTrue("a fifth of a large screen, not a sliver", pagePanelWidth(false, 1700.dp) > 1700.dp * 0.2f)
+        assertTrue(pagePanelWidth(true, 3000.dp) <= PagePanelDefaults.ExpandedMaxWidth)
     }
 
     @Test

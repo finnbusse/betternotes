@@ -3,6 +3,9 @@ package de.finnbusse.betternotes.feature.library.goodnotes
 import android.content.Intent
 import android.net.Uri
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.feature.library.importing.FileFormat
+import de.finnbusse.betternotes.feature.library.importing.PickedFile
+import de.finnbusse.betternotes.feature.library.importing.PickedSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -14,7 +17,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.WeakHashMap
 
-/** State of the GoodNotes import, shared by the sheet and the library's progress row. */
+/** State of an import that runs in the background, shared by the sheet and the library's progress row. */
 sealed interface GoodNotesImportState {
     data object Idle : GoodNotesImportState
 
@@ -32,7 +35,7 @@ sealed interface GoodNotesImportState {
 }
 
 /**
- * Runs GoodNotes imports in the application scope: leaving the screen or rotating does not stop
+ * Runs imports of many files (GoodNotes exports, several files picked at once) in the application scope: leaving the screen or rotating does not stop
  * them. One import at a time; get the instance with [GoodNotesImport.of].
  */
 class GoodNotesImport internal constructor(
@@ -50,15 +53,21 @@ class GoodNotesImport internal constructor(
     }
 
     /** Imports the "Export All" zip at [uri] (picked with `OpenDocument`). */
-    fun importZip(uri: Uri) = start(uri) {
-        ZipSource { app.context.contentResolver.openInputStream(uri) ?: throw IOException("cannot open") }
+    fun importZip(uri: Uri) = start(listOf(uri)) { listOf(zip(uri)) }
+
+    /** Imports [files], several or an archive among them, into the folder [folderId]. */
+    fun importFiles(files: List<PickedFile>, folderId: String?) = start(files.map { it.uri }, folderId) {
+        val (archives, others) = files.partition { it.format == FileFormat.ARCHIVE }
+        listOfNotNull(others.takeIf { it.isNotEmpty() }?.let { PickedSource(app.context, it) }) + archives.map { zip(it.uri) }
     }
 
+    private fun zip(uri: Uri) = ZipSource { app.context.contentResolver.openInputStream(uri) ?: throw IOException("cannot open") }
+
     /** Imports the export folder at [treeUri] (picked with `OpenDocumentTree`). */
-    fun importFolder(treeUri: Uri) = start(treeUri) { DocumentTreeSource(app.context.contentResolver, treeUri) }
+    fun importFolder(treeUri: Uri) = start(listOf(treeUri)) { listOf(DocumentTreeSource(app.context.contentResolver, treeUri)) }
 
     /** Runs an import from any source (tests). */
-    internal fun start(source: ImportSource) = start(null) { source }
+    internal fun start(source: ImportSource) = start(emptyList()) { listOf(source) }
 
     /** Stops the running import; documents finished so far stay, the unfinished one is removed. */
     fun cancel() {
@@ -75,16 +84,16 @@ class GoodNotesImport internal constructor(
         job?.join()
     }
 
-    private fun start(uri: Uri?, source: () -> ImportSource) {
+    private fun start(uris: List<Uri>, folderId: String? = null, sources: () -> List<ImportSource>) {
         if (_state.value is GoodNotesImportState.Running) return
         _state.value = GoodNotesImportState.Running(ImportProgress.Scanning)
         val previous = job
         job = app.scope.launch {
             previous?.join()
-            val held = uri?.let(::holdPermission) ?: false
+            val held = uris.filter(::holdPermission)
             val tally = ImportTally()
             try {
-                importer.run(source(), tally) { _state.value = GoodNotesImportState.Running(it) }
+                for (source in sources()) importer.run(source, tally, folderId) { _state.value = GoodNotesImportState.Running(it) }
                 _state.value = GoodNotesImportState.Finished(tally.summary())
             } catch (e: CancellationException) {
                 _state.value = GoodNotesImportState.Finished(tally.summary(), cancelled = true)
@@ -94,7 +103,7 @@ class GoodNotesImport internal constructor(
             } catch (e: Exception) {
                 _state.value = GoodNotesImportState.Finished(tally.summary(), problem = SourceProblem.UNREADABLE)
             } finally {
-                if (held && uri != null) withContext(NonCancellable) { releasePermission(uri) }
+                withContext(NonCancellable) { held.forEach(::releasePermission) }
             }
         }
     }

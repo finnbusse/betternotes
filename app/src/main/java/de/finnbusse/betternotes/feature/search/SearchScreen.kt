@@ -1,8 +1,9 @@
 package de.finnbusse.betternotes.feature.search
 
-import de.finnbusse.betternotes.core.ui.components.DelayedLoading
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ButtonDefaults
@@ -30,7 +32,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -61,6 +63,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -77,20 +80,23 @@ import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.library.components.DocumentPreview
+import de.finnbusse.betternotes.feature.library.components.HeaderButton
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
-import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
 import de.finnbusse.betternotes.feature.library.components.typeLabel
 
 /**
- * Suche: one field, instant results grouped by document. Each hit says where it was found
+ * Suche: opened from the top right corner of the library. One field in place of the title, instant
+ * results grouped by document. Each hit says where it was found
  * (text, handwriting, PDF), shows the passage with the match emphasised and opens its page.
  */
 @Composable
-fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, modifier: Modifier = Modifier) {
+fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val app = LocalAppContainer.current
     val vm: SearchViewModel = viewModel(factory = SearchViewModel.factory(app))
     val chrome = LocalShellChrome.current
@@ -115,53 +121,43 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, modif
         onOpenDocument(docId, pageId)
     }
 
+    // Leaving is the end of this search; the next one starts with an empty field. Opening a result
+    // is not leaving: back from the document shows the results again.
+    val leave = {
+        vm.setQuery("")
+        keyboard?.hide()
+        onBack()
+    }
+    BackHandler(onBack = leave)
+
     Column(modifier.fillMaxSize().imePadding()) {
-        PaneHeader(title = stringResource(R.string.library_nav_search))
-        TextField(
-            value = query,
-            onValueChange = vm::setQuery,
-            modifier = Modifier
-                .padding(horizontal = chrome.contentPadding)
-                .padding(top = 4.dp)
-                .widthIn(max = 760.dp)
-                .fillMaxWidth()
-                .focusRequester(focus)
-                .onPreviewKeyEvent { event ->
-                    when {
-                        event.type != KeyEventType.KeyDown -> false
-                        event.key == Key.Escape && query.isNotEmpty() -> {
-                            vm.setQuery("")
-                            true
-                        }
-                        event.key == Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
-                        else -> false
-                    }
-                },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.titleMedium,
-            placeholder = { Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { BnIcon(R.drawable.ms_search, null, Modifier.padding(start = 8.dp).size(22.dp)) },
-            trailingIcon = if (query.isNotEmpty()) {
-                { BnIconButton(R.drawable.ms_close, stringResource(R.string.search_clear), { vm.setQuery("") }, Modifier.padding(end = 4.dp)) }
-            } else {
-                null
+        PaneHeaderRow(
+            navigation = { HeaderButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), leave) },
+            title = {
+                SearchField(
+                    query = query,
+                    onQuery = vm::setQuery,
+                    onSearch = {
+                        vm.commit()
+                        keyboard?.hide()
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .onPreviewKeyEvent { event ->
+                            when {
+                                event.type != KeyEventType.KeyDown -> false
+                                event.key == Key.Escape && query.isNotEmpty() -> {
+                                    vm.setQuery("")
+                                    true
+                                }
+                                event.key == Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                                else -> false
+                            }
+                        },
+                )
             },
-            shape = CircleShape,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    vm.commit()
-                    keyboard?.hide()
-                },
-            ),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = BnTheme.card,
-                unfocusedContainerColor = BnTheme.card,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedLeadingIconColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
         )
         when {
             query.isBlank() -> Idle(
@@ -175,16 +171,68 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, modif
             )
             // The first results are on their way: show nothing rather than a premature "nothing found".
             state.groups.isEmpty() && !state.settled -> DelayedLoading(Modifier.fillMaxSize())
-            state.groups.isEmpty() -> Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
-                EmptyState(
-                    icon = R.drawable.ms_search,
-                    title = stringResource(R.string.search_none_title),
-                    message = stringResource(R.string.search_none_text, query.trim()),
-                )
+            state.groups.isEmpty() -> Column(Modifier.padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp).fillMaxSize()) {
+                // Handwriting that was never read cannot be found: say so instead of "not there".
+                if (indexing && modelStatus != HwrModelStatus.READY) {
+                    Spacer(Modifier.height(16.dp))
+                    ModelHint(modelStatus, vm::downloadModel)
+                }
+                Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
+                    EmptyState(
+                        icon = R.drawable.ms_search,
+                        title = stringResource(R.string.search_none_title),
+                        message = stringResource(R.string.search_none_text, query.trim()),
+                    )
+                }
             }
             // While typing on, the previous results stay until the new ones arrive.
             else -> Results(state, folderNames, open)
         }
+    }
+}
+
+/** As tall as the buttons beside it (a plain `TextField` is taller), so the header keeps its height. */
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val style = MaterialTheme.typography.titleMedium
+    BasicTextField(
+        value = query,
+        onValueChange = onQuery,
+        modifier = modifier.height(48.dp),
+        singleLine = true,
+        textStyle = style.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(scheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        interactionSource = interaction,
+    ) { field ->
+        TextFieldDefaults.DecorationBox(
+            value = query,
+            innerTextField = field,
+            enabled = true,
+            singleLine = true,
+            visualTransformation = VisualTransformation.None,
+            interactionSource = interaction,
+            placeholder = { Text(stringResource(R.string.search_hint), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { BnIcon(R.drawable.ms_search, null, Modifier.padding(start = 4.dp).size(22.dp)) },
+            trailingIcon = if (query.isNotEmpty()) {
+                { BnIconButton(R.drawable.ms_close, stringResource(R.string.search_clear), { onQuery("") }) }
+            } else {
+                null
+            },
+            shape = CircleShape,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = BnTheme.card,
+                unfocusedContainerColor = BnTheme.card,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                focusedLeadingIconColor = scheme.onSurface,
+                unfocusedLeadingIconColor = scheme.onSurfaceVariant,
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        )
     }
 }
 

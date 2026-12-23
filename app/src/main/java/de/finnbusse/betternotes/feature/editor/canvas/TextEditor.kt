@@ -21,8 +21,8 @@ import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.ViewGroup
 import android.view.KeyEvent
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -38,13 +38,14 @@ import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.render.FlowLineSpan
 import de.finnbusse.betternotes.feature.editor.render.FontStyleSpan
 import de.finnbusse.betternotes.feature.editor.render.GroundPainter
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkContrastSpan
-import de.finnbusse.betternotes.feature.editor.render.Pagination
 import de.finnbusse.betternotes.feature.editor.render.ListMarkerSpan
+import de.finnbusse.betternotes.feature.editor.render.Pagination
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import kotlin.math.ceil
 import kotlin.math.max
@@ -222,7 +223,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
         publish()
     }
 
-    /** Scrolls so the caret line of the edited text is visible (above the keyboard). */
+    /** What the text bar takes above the on-screen keyboard. */
+    private val textBarRoom: Float get() = ChromeDefaults.TextBarRoom.value * c.density
+
+    /** Scrolls so the caret line of the edited text is visible (above the keyboard and the text bar). */
     fun revealCaret() {
         val et = view ?: return
         val ps = editingSlot ?: return
@@ -235,7 +239,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         val vp = c.viewport
         val margin = 48f * c.density
         val minY = vp.padTop + margin
-        val maxY = vp.height - imeBottom - margin
+        val maxY = vp.height - imeBottom - if (imeBottom > 0) max(margin, textBarRoom) else margin
         val dy = when {
             bottom > maxY -> bottom - maxY + (maxY - minY) * 0.3f
             top < minY -> top - minY - (maxY - minY) * 0.3f
@@ -457,7 +461,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         val vp = c.viewport
         val heightPt = max(boxH, et.height.toFloat())
         val bottom = c.toScreenY(ps, m[5] + heightPt * Affine.scaleX(m))
-        val limit = vp.height - imeBottom - 16f * c.density
+        val limit = vp.height - imeBottom - textBarRoom
         if (imeBottom > 0 && bottom > limit) {
             val dy = bottom - limit
             val top = c.toScreenY(ps, m[5])

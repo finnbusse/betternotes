@@ -78,7 +78,7 @@ private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, FOLDER_BACKUP, SER
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
+fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, modifier: Modifier = Modifier) {
     val app = LocalAppContainer.current
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -103,6 +103,13 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     }
     val chooseFolder = { runCatching { folderPicker.launch(autoBackup.folderUri?.let(Uri::parse)) } }
     LaunchedEffect(Unit) { vm.refresh() }
+    // A backup picked with the library's import button: it is described and confirmed here.
+    LaunchedEffect(restoreFrom) {
+        if (restoreFrom != null) {
+            vm.inspectBackup(restoreFrom)
+            onRestoreHandled()
+        }
+    }
 
     Column(modifier.fillMaxSize()) {
         PaneHeader(title = stringResource(R.string.library_nav_settings))

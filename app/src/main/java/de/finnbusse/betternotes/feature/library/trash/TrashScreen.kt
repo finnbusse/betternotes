@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library.trash
 
+import androidx.compose.foundation.layout.offset
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
             title = stringResource(R.string.library_nav_trash),
             actions = {
                 if (data.trash.isNotEmpty()) {
-                    TextButton(onClick = { actions.show(Overlay.EmptyTrash) }, shapes = ButtonDefaults.shapes()) {
+                    TextButton(onClick = { actions.show(Overlay.EmptyTrash) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.offset(x = 12.dp)) {
                         Text(stringResource(R.string.library_trash_empty_action), color = scheme.onSurfaceVariant)
                     }
                 }

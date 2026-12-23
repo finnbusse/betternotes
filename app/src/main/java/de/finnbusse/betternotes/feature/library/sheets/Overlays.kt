@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.library.sheets
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +91,7 @@ fun rememberDocumentActionHandler(
         { action, doc ->
             when (action) {
                 DocumentAction.SELECT -> select?.invoke(doc)
-                DocumentAction.FAVORITE -> actions.vm.setFavorite(listOf(doc.id), !doc.favorite)
+                DocumentAction.PIN -> actions.vm.setPinned(listOf(doc.id), !doc.favorite)
                 DocumentAction.RENAME -> actions.show(Overlay.RenameDocument(doc))
                 DocumentAction.TAGS -> actions.show(Overlay.EditTags(setOf(doc.id)))
                 DocumentAction.COLOR -> actions.show(Overlay.CoverColor(setOf(doc.id), doc.coverColor))
@@ -174,7 +175,10 @@ fun LibraryOverlays(
                 vm.moveFolder(overlay.folder.id, it)
                 onDismiss()
             },
-            onCreateFolder = null,
+            onCreateFolder = { name ->
+                vm.createFolder(name, null, DEFAULT_COVER_COLOR) { folder -> vm.moveFolder(overlay.folder.id, folder.id) }
+                onDismiss()
+            },
         )
         is Overlay.EditTags -> TagAssignSheet(overlay.ids, data, actions, onDismiss)
         Overlay.ManageTags -> TagManagerSheet(data, actions, onDismiss)
@@ -237,7 +241,8 @@ private fun NewFolderDialog(onDismiss: () -> Unit, onCreate: (name: String, colo
 
 /**
  * Chooses a destination folder. A tap picks immediately. Folders in [excluded] are not offered
- * (a folder cannot move into itself). [onCreateFolder] adds "Neuer Ordner" when non-null.
+ * (a folder cannot move into itself). [onCreateFolder] makes a folder with the given name and
+ * picks it; [createLabel] says what that does.
  */
 @Composable
 fun FolderPickerSheet(
@@ -247,7 +252,8 @@ fun FolderPickerSheet(
     excluded: Set<String>,
     onDismiss: () -> Unit,
     onPick: (folderId: String?) -> Unit,
-    onCreateFolder: ((name: String) -> Unit)?,
+    onCreateFolder: (name: String) -> Unit,
+    @StringRes createLabel: Int = R.string.library_move_create,
 ) {
     val rows = remember(data.folders, data.documents, excluded) {
         LibraryLogic.flatten(LibraryLogic.buildFolderTree(data.folders, data.documents)).filter { it.folder.id !in excluded }
@@ -266,21 +272,19 @@ fun FolderPickerSheet(
                 }
             }
         }
-        if (onCreateFolder != null) {
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = { creating = true }, shapes = ButtonDefaults.shapes()) {
-                BnIcon(R.drawable.ms_create_new_folder, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.library_new_folder))
-            }
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = { creating = true }, shapes = ButtonDefaults.shapes()) {
+            BnIcon(R.drawable.ms_create_new_folder, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.library_new_folder))
         }
     }
-    if (creating && onCreateFolder != null) {
+    if (creating) {
         TextInputDialog(
             title = stringResource(R.string.library_new_folder),
             initial = "",
             placeholder = stringResource(R.string.library_field_name),
-            confirmLabel = stringResource(R.string.library_move_create),
+            confirmLabel = stringResource(createLabel),
             onDismiss = { creating = false },
             onConfirm = {
                 creating = false

@@ -16,16 +16,16 @@ import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.TextPayload
-import de.finnbusse.betternotes.feature.editor.render.InkContrast
-import de.finnbusse.betternotes.feature.editor.render.TextLinks
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.render.GroundPainter
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkTone
-import kotlinx.coroutines.launch
+import de.finnbusse.betternotes.feature.editor.render.TextLinks
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.launch
 
 /**
  * Turns classified gestures into tool actions: wet ink strokes (pens, highlighter, shapes with
@@ -149,6 +149,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private val holdCheck = Runnable { checkHold() }
 
+    /** Time of the last press that closed a menu, see [onPressTaken]. */
+    private var takenPress = -1L
+
+    /** The stroke in progress began by closing something: if it ends as a tap, it leaves no ink. */
+    private var closing = false
+
     val isBusy: Boolean get() = op != Op.NONE
 
     /** "Pull for a new page" at the end of the document. */
@@ -160,8 +166,17 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val s = c.settings
         classifier.fingerDraws = s.fingerDrawing || !s.stylusSeen
         classifier.stylusPans = c.tools.active == Tool.PAN
+        classifier.longPressWhileDrawing = c.tools.active != Tool.ERASER && c.tools.active != Tool.LASER
         classifier.palmRejection = s.palmRejection
         c.host?.invalidateOverlay()
+    }
+
+    /**
+     * The press at [timeMs] closed a menu above the canvas. A tap that closes something (a menu, a
+     * selection, a text being edited) does nothing else; a stroke begun with it still counts.
+     */
+    fun onPressTaken(timeMs: Long) {
+        takenPress = timeMs
     }
 
     fun setStylusButton(pressed: Boolean) {
@@ -220,6 +235,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         opTool = tool
         startX = x
         startY = y
+        closing = downTime == takenPress || c.selectionState.slot != null || c.textEditor.isEditing
         c.textEditor.finish()
         val vp = c.viewport
         val docX = vp.docX(x)
@@ -676,7 +692,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val ps = opSlot
         when (op) {
             Op.STROKE -> {
-                if (tap && handleTap(x, y)) {
+                if (tap && (closing || handleTap(x, y))) {
                     cancelStroke()
                 } else {
                     endStroke()
@@ -699,7 +715,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val p = pending
                 pending = null
                 // a tap may still open a link; everything else is kept for the page
-                if (p != null && !(tap && handleTap(x, y))) {
+                if (p != null && !(tap && (closing || handleTap(x, y)))) {
                     p.tap = tap
                     p.endX = c.toPageX(p.slot, x)
                     p.endY = c.toPageY(p.slot, y)
@@ -949,8 +965,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onMultiFingerTap(fingers: Int) {
-        if (c.readOnly) return
-        if (fingers == 2) c.undo() else if (fingers == 3) c.redo()
+        if (c.readOnly || fingers !in 2..3) return
+        c.haptic()
+        if (fingers == 2) c.undo() else c.redo()
     }
 
     // ------------------------------------------------------------------ pan / zoom

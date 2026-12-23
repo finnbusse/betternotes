@@ -91,9 +91,9 @@ internal class InsertActions(
 )
 
 /**
- * Content of the "+" popover: a calm 3 x 3 grid of neutral tiles, one row each for pictures
- * (photo, camera, scan), writing, and the rest. Without the scanner the first row holds two
- * wider tiles, so the grid stays a complete rectangle.
+ * Content of the "+" popover: a calm grid of neutral tiles, one row each for pictures (photo,
+ * camera, scan), writing, and the rest. A whiteboard has no pages: what belongs to them is left
+ * out there, and the grid stays a complete rectangle.
  */
 @Composable
 internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifier = Modifier) {
@@ -101,17 +101,20 @@ internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifi
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MenuTile(R.drawable.ms_image, stringResource(R.string.editor_insert_photo), actions.onPhoto)
             MenuTile(R.drawable.ms_photo_camera, stringResource(R.string.editor_insert_camera), actions.onCamera)
-            actions.onScan?.let { MenuTile(R.drawable.ms_document_scanner, stringResource(R.string.canvas_insert_scan), it, enabled = paged) }
+            if (paged) actions.onScan?.let { MenuTile(R.drawable.ms_document_scanner, stringResource(R.string.canvas_insert_scan), it) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MenuTile(R.drawable.ms_text_fields, stringResource(R.string.editor_insert_text), actions.onText)
-            MenuTile(R.drawable.ms_article, stringResource(R.string.editor_insert_page_text), actions.onPageText, enabled = paged)
+            if (paged) MenuTile(R.drawable.ms_article, stringResource(R.string.editor_insert_page_text), actions.onPageText)
             MenuTile(R.drawable.ms_sticky_note_2, stringResource(R.string.editor_insert_sticky), actions.onSticky)
+            if (!paged) MenuTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MenuTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
-            MenuTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf, enabled = paged)
-            MenuTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage, enabled = paged)
+        if (paged) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MenuTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
+                MenuTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf)
+                MenuTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage)
+            }
         }
     }
 }

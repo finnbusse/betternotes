@@ -7,7 +7,12 @@ import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 
 /** Top-level destinations of the library shell. */
-enum class LibrarySection { HOME, NOTES, FAVORITES, SEARCH, TRASH, SETTINGS }
+enum class LibrarySection {
+    HOME, NOTES, SEARCH, TRASH, SETTINGS;
+
+    /** The two places one lives in; the others are visited from there, and back returns to it. */
+    val isPlace: Boolean get() = this == HOME || this == NOTES
+}
 
 /** Window width buckets the shell adapts to (see `docs/DESIGN.md`, Layout). */
 enum class WidthClass { COMPACT, MEDIUM, EXPANDED }
@@ -31,6 +36,9 @@ data class LibraryData(
     val foldersById: Map<String, FolderEntity> = folders.associateBy { it.id }
     val isEmpty: Boolean get() = documents.isEmpty() && folders.isEmpty()
 
+    /** For each folder the notebooks that show in its picture: the newest ones in it or below it. */
+    val folderPapers: Map<String, List<DocumentEntity>> by lazy { LibraryLogic.folderPapers(foldersById, documents) }
+
     fun tagsOf(docId: String): List<TagEntity> = documentTags[docId].orEmpty()
 }
 
@@ -44,6 +52,16 @@ data class FolderNode(
     val documentCount: Int,
     /** Documents inside the folder and all of its sub folders. */
     val totalCount: Int,
+)
+
+/** What Start shows below its greeting; every notebook appears once. */
+@Immutable
+data class StartShelves(
+    /** To go on with: what is pinned, then what was opened last. */
+    val next: List<DocumentEntity> = emptyList(),
+    /** The top level of the library, without what [next] shows already. */
+    val folders: List<FolderNode> = emptyList(),
+    val loose: List<DocumentEntity> = emptyList(),
 )
 
 /** Type and tag filter of the notes browser. Tags combine with AND. */
@@ -78,6 +96,8 @@ sealed interface LibraryEvent {
     data class DeletedForever(val count: Int) : LibraryEvent
     /** [undo] (document → folder it came from) is set when the move can be undone from the snackbar. */
     data class Moved(val count: Int, val folderName: String?, val undo: Map<String, String?>? = null) : LibraryEvent
+    /** The folder [id] moved into the folder [targetName] (null = out of all folders); [from] is where it was. */
+    data class FolderMoved(val id: String, val name: String, val targetName: String?, val from: String?) : LibraryEvent
     data class Duplicated(val count: Int) : LibraryEvent
     data class FolderDeleted(val name: String, val trashedDocuments: Int) : LibraryEvent
     data object ExportFailed : LibraryEvent

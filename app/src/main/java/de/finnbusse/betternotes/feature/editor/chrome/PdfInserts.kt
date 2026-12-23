@@ -94,14 +94,14 @@ internal class PdfInserts private constructor(private val app: AppContainer) {
         }
     }
 
-    /** Adds the pages of the PDF at [uri] at the end of [docId] (page overview). */
-    fun append(docId: String, uri: Uri) {
+    /** Adds the pages of the PDF at [uri] to [docId] as its page [position] and the following ones (page overview). */
+    fun add(docId: String, position: Int, uri: Uri) {
         inTurn { waitForTurn ->
             failures -= docId
             progress[docId] = 0f
             val result = try {
                 waitForTurn()
-                PageActions(app, docId).importPdf(Int.MAX_VALUE, uri) { progress[docId] = it }
+                PageActions(app, docId).importPdf(position, uri) { progress[docId] = it }
             } finally {
                 progress -= docId
             }

@@ -1,8 +1,5 @@
 package de.finnbusse.betternotes.feature.library
 
-import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
-import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
-import de.finnbusse.betternotes.core.data.IntegrityEvent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,6 +43,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,18 +60,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.ui.components.BnPane
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
+import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.library.components.DragLabel
 import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.ShellChrome
-import de.finnbusse.betternotes.feature.library.components.DragLabel
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.PdfImportSheet
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
 import de.finnbusse.betternotes.feature.library.home.HomeScreen
+import de.finnbusse.betternotes.feature.library.importing.PickedFiles
 import de.finnbusse.betternotes.feature.library.notes.NotesScreen
 import de.finnbusse.betternotes.feature.library.sheets.LibraryOverlays
 import de.finnbusse.betternotes.feature.library.shell.CompactNavBar
@@ -88,11 +90,11 @@ import kotlinx.coroutines.launch
 
 /**
  * Top-level destination outside the editor: adaptive navigation (a column on the backdrop on
- * tablets, a bottom bar plus drawer on compact windows) with the sections Start, Notizen,
- * Favoriten, Suche, Papierkorb and Einstellungen.
+ * tablets, a bottom bar plus drawer on compact windows) with the places Start and Notizen, the
+ * search at their top right, Papierkorb and Einstellungen.
  *
  * @param onOpenDocument open a notebook / whiteboard / PDF in the editor, optionally at a page
- * @param importPdfUri a PDF handed to the app by another app (VIEW/SEND intent) to import, or null
+ * @param importPdfUri a file handed to the app by another app (VIEW/SEND intent) to import, or null
  */
 @Composable
 fun LibraryShell(
@@ -133,24 +135,34 @@ internal fun LibraryShell(
         }
     }
 
-    // PDF import: from the picker and from other apps (share / open with).
-    var importFolder by remember { mutableStateOf<String?>(null) }
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importPdf(uri, importFolder) { onOpenDocument(it, null) }
-    }
+    // One import for every kind of file: from the picker and from other apps (share / open with).
+    // The folder outlives the app being put aside while the picker is open.
+    var importFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var importOpen by rememberSaveable { mutableStateOf(false) }
+    var restoreFrom by remember { mutableStateOf<Uri?>(null) }
+    fun import(uris: List<Uri>, folderId: String?) = vm.importFiles(
+        uris,
+        folderId,
+        onImported = { onOpenDocument(it, null) },
+        onBackground = { importOpen = true },
+        onBackup = {
+            restoreFrom = it
+            nav.open(LibrarySection.SETTINGS)
+        },
+    )
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { import(it, importFolder) }
     LaunchedEffect(importPdfUri) {
         if (importPdfUri != null) {
-            vm.importPdf(importPdfUri, null) { onOpenDocument(it, null) }
+            import(listOf(importPdfUri), null)
             onImportHandled()
         }
     }
 
-    // GoodNotes import: created here so a run the process did not finish is cleaned up early.
+    // The background import is created here so a run the process did not finish is cleaned up early.
     remember(app) { GoodNotesImport.of(app) }
-    var goodNotesOpen by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val drag = remember(vm) {
-        LibraryDragState(onDrop = { payload, folderId -> vm.dropDocuments(payload.ids, folderId) }, onEnterTarget = haptics::tick)
+        LibraryDragState(onDrop = vm::drop, onEnterTarget = haptics::tick)
     }
 
     val actions = remember(vm, nav) {
@@ -159,11 +171,11 @@ internal fun LibraryShell(
             nav = nav,
             show = { overlay = it },
             openDocument = { onOpenDocument(it.id, null) },
-            importPdf = { folderId ->
+            importFiles = { folderId ->
                 importFolder = folderId
-                runCatching { pdfPicker.launch(arrayOf("application/pdf")) }
+                runCatching { filePicker.launch(PickedFiles.PICKER_TYPES) }
             },
-            importGoodNotes = { goodNotesOpen = true },
+            showImport = { importOpen = true },
             drag = drag,
         )
     }
@@ -172,7 +184,7 @@ internal fun LibraryShell(
         vm.events.collect { event ->
             snackbar.currentSnackbarData?.dismiss()
             launch {
-                val undoable = event is LibraryEvent.Trashed || (event is LibraryEvent.Moved && event.undo != null)
+                val undoable = event is LibraryEvent.Trashed || (event is LibraryEvent.Moved && event.undo != null) || event is LibraryEvent.FolderMoved
                 val undo = if (undoable) resources.getString(R.string.action_undo) else null
                 val result = snackbar.showSnackbar(
                     message = event.message(resources),
@@ -182,6 +194,7 @@ internal fun LibraryShell(
                 if (result == SnackbarResult.ActionPerformed) {
                     if (event is LibraryEvent.Trashed) vm.restore(event.ids, announce = false)
                     if (event is LibraryEvent.Moved) event.undo?.let(vm::undoMove)
+                    if (event is LibraryEvent.FolderMoved) vm.moveFolder(event.id, event.from, announce = false)
                 }
             }
         }
@@ -218,6 +231,7 @@ internal fun LibraryShell(
         val chrome = remember(widthClass, drawer) {
             ShellChrome(widthClass, if (widthClass == WidthClass.COMPACT) ({ scope.launch { drawer.open() } }) else null)
         }
+        val places = rememberSaveableStateHolder()
         val pane: @Composable (Modifier) -> Unit = { paneModifier ->
             val fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             val fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -231,16 +245,20 @@ internal fun LibraryShell(
                         },
                         label = "section",
                     ) { section ->
-                        when (section) {
-                            LibrarySection.HOME -> HomeScreen(data, actions)
-                            LibrarySection.NOTES -> NotesScreen(data, actions, favoritesOnly = false)
-                            LibrarySection.FAVORITES -> NotesScreen(data, actions, favoritesOnly = true)
-                            LibrarySection.SEARCH -> SearchScreen(onOpenDocument)
-                            LibrarySection.TRASH -> TrashScreen(data, actions)
-                            LibrarySection.SETTINGS -> SettingsScreen()
+                        // Coming back, a place looks as it was left.
+                        places.SaveableStateProvider(section.name) {
+                            when (section) {
+                                LibrarySection.HOME -> HomeScreen(data, actions)
+                                LibrarySection.NOTES -> NotesScreen(data, actions)
+                                LibrarySection.SEARCH -> SearchScreen(onOpenDocument, onBack = { nav.back(data.foldersById) })
+                                LibrarySection.TRASH -> TrashScreen(data, actions)
+                                LibrarySection.SETTINGS -> SettingsScreen(restoreFrom, onRestoreHandled = { restoreFrom = null })
+                            }
                         }
                     }
-                    BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                    // In narrow panes a message would cover the + button of the notes: it sits above it there.
+                    val aboveButton = nav.section == LibrarySection.NOTES && widthClass != WidthClass.EXPANDED
+                    BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (aboveButton) 92.dp else 12.dp))
                 }
             }
         }
@@ -252,7 +270,8 @@ internal fun LibraryShell(
                 onToggle = onToggle,
                 onNewFolder = { overlay = Overlay.NewFolder(null) },
                 onManageTags = { overlay = Overlay.ManageTags },
-                drag = if (widthClass == WidthClass.COMPACT) null else drag,
+                // In the drawer nothing can be dragged to it.
+                drag = drag.takeIf { widthClass != WidthClass.COMPACT },
                 modifier = navModifier,
                 onNavigated = onNavigated,
             )
@@ -264,6 +283,7 @@ internal fun LibraryShell(
                     drawerState = drawer,
                     drawerContent = {
                         ModalDrawerSheet(
+                            drawerState = drawer, // closes it on back
                             modifier = Modifier.width(304.dp),
                             drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                             drawerContainerColor = BnTheme.backdrop,
@@ -301,9 +321,9 @@ internal fun LibraryShell(
                 }
             }
 
-            if (widthClass != WidthClass.COMPACT) DragLabel(drag)
-            PdfImportSheet(vm, onPickAnother = { actions.importPdf(importFolder) })
-            if (goodNotesOpen) GoodNotesImportSheet(onDismiss = { goodNotesOpen = false })
+            DragLabel(drag)
+            PdfImportSheet(vm, onPickAnother = { actions.importFiles(importFolder) })
+            if (importOpen) GoodNotesImportSheet(onDismiss = { importOpen = false })
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }
     }
@@ -317,6 +337,11 @@ private fun LibraryEvent.message(resources: android.content.res.Resources): Stri
         resources.getQuantityString(R.plurals.library_msg_moved_to, count, count, folderName)
     } else {
         resources.getQuantityString(R.plurals.library_msg_moved_root, count, count)
+    }
+    is LibraryEvent.FolderMoved -> if (targetName != null) {
+        resources.getString(R.string.library_msg_folder_moved_to, name, targetName)
+    } else {
+        resources.getString(R.string.library_msg_folder_moved_root, name)
     }
     is LibraryEvent.Duplicated -> resources.getQuantityString(R.plurals.library_msg_duplicated, count, count)
     is LibraryEvent.FolderDeleted -> if (trashedDocuments > 0) {

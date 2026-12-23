@@ -2,9 +2,9 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -33,8 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
@@ -42,6 +40,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +64,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -304,18 +305,20 @@ internal fun PageOverviewContent(
     }
 }
 
-/** Picks a PDF whose pages go to the end of a notebook; returns what asks for one. */
+/** Picks a PDF whose pages go to a place in a notebook; returns what asks for one. */
 @Composable
-private fun rememberPdfPagesPicker(inserts: PdfInserts): (docId: String) -> Unit {
+private fun rememberPdfPagesPicker(inserts: PdfInserts): (docId: String, position: Int) -> Unit {
     var askedBy by rememberSaveable { mutableStateOf<String?>(null) }
+    var askedAt by rememberSaveable { mutableIntStateOf(0) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val docId = askedBy
         askedBy = null
-        if (uri != null && docId != null) inserts.append(docId, uri)
+        if (uri != null && docId != null) inserts.add(docId, askedAt, uri)
     }
     return remember(launcher) {
-        { docId ->
+        { docId, position ->
             askedBy = docId
+            askedAt = position
             launcher.launch(arrayOf("application/pdf"))
         }
     }
@@ -336,7 +339,7 @@ private fun NotebookOverview(
     layout: OverviewLayout,
     onTransferred: (PageTransfer, String) -> Unit,
     onNeedsRoom: (Boolean) -> Unit,
-    onPickPdf: (docId: String) -> Unit,
+    onPickPdf: (docId: String, position: Int) -> Unit,
 ) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
@@ -368,11 +371,9 @@ private fun NotebookOverview(
     var transferring by remember { mutableStateOf(false) }
     var transferFailed by remember { mutableStateOf(false) }
     LaunchedEffect(mode) { onNeedsRoom(mode != OverviewMode.Grid) }
-    if (panel != null) {
-        // The panel stays open: back first leaves the inner views and the selection.
-        BackHandler(enabled = mode != OverviewMode.Grid || selection != null) {
-            if (mode != OverviewMode.Grid) mode = OverviewMode.Grid else selection = null
-        }
+    // Back first leaves the inner views and the selection, then closes the overview.
+    BackHandler(enabled = mode != OverviewMode.Grid || selection != null) {
+        if (mode != OverviewMode.Grid) mode = OverviewMode.Grid else selection = null
     }
 
     fun transfer(target: DocumentEntity) {
@@ -426,9 +427,11 @@ private fun NotebookOverview(
         }
     }
     val actionsEnabled = selected.isNotEmpty() && !transferring
+    // Where the "+" of the editor puts new pages, too.
+    val behindCurrent = (currentIndex + 1).coerceIn(0, pages.size)
     val addBlank = {
         change {
-            val page = actions.add(pages.size)
+            val page = actions.add(behindCurrent)
             haptics.confirm()
             onJump(page.position)
         }
@@ -464,12 +467,12 @@ private fun NotebookOverview(
                             onContents = if (toc.isNotEmpty()) ({ mode = OverviewMode.Contents }) else null,
                             onAddBlank = addBlank,
                             onPickPaper = { mode = OverviewMode.NewPagePaper },
-                            onImportPdf = { onPickPdf(docId) },
+                            onImportPdf = { onPickPdf(docId, behindCurrent) },
                             selectionActions = selectionActions,
                             actionsEnabled = actionsEnabled,
                         )
                     } else {
-                        // On narrow sheets "Contents" is an icon, so the title and the other chips keep their room.
+                        // On a phone the tools are icons, as in the side panel: chips would push the title out.
                         val narrowHeader = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 600.dp.roundToPx() }
                         SheetHeader(stringResource(R.string.editor_pages)) {
                             if (toc.isNotEmpty() && selection == null) {
@@ -484,22 +487,25 @@ private fun NotebookOverview(
                                     )
                                 }
                             }
-                            BnChip(
-                                label = stringResource(R.string.editor_pages_bookmarks),
-                                selected = bookmarksOnly,
-                                onClick = { bookmarksOnly = !bookmarksOnly },
-                                icon = R.drawable.ms_bookmark,
-                            )
-                            BnChip(
-                                label = stringResource(R.string.editor_pages_select),
-                                selected = selection != null,
-                                onClick = { selection = if (selection == null) emptySet() else null },
-                            )
-                            if (selection == null) AddPageButton(
-                                onAddBlank = addBlank,
-                                onPickPaper = { mode = OverviewMode.NewPagePaper },
-                                onImportPdf = { onPickPdf(docId) },
-                            )
+                            val toggleBookmarks = { bookmarksOnly = !bookmarksOnly }
+                            val toggleSelect = { selection = if (selection == null) emptySet() else null }
+                            if (narrowHeader) {
+                                BookmarksButton(bookmarksOnly, toggleBookmarks)
+                                SelectButton(selection != null, toggleSelect)
+                            } else {
+                                BnChip(
+                                    label = stringResource(R.string.editor_pages_bookmarks),
+                                    selected = bookmarksOnly,
+                                    onClick = toggleBookmarks,
+                                    icon = R.drawable.ms_bookmark,
+                                )
+                                BnChip(label = stringResource(R.string.editor_pages_select), selected = selection != null, onClick = toggleSelect)
+                            }
+                            if (selection == null) {
+                                val pickPaper = { mode = OverviewMode.NewPagePaper }
+                                val importPdf = { onPickPdf(docId, behindCurrent) }
+                                if (narrowHeader) AddPageMenuButton(addBlank, pickPaper, importPdf) else AddPageButton(addBlank, pickPaper, importPdf)
+                            }
                         }
                     }
                     val messagePadding = Modifier.padding(horizontal = if (panel != null) 16.dp else 24.dp, vertical = 8.dp)
@@ -536,7 +542,7 @@ private fun NotebookOverview(
                             columns = when {
                                 panel == null -> GridCells.Adaptive(136.dp)
                                 panel.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
-                                else -> GridCells.Fixed(1)
+                                else -> GridCells.Adaptive(PagePanelDefaults.NarrowCell)
                             },
                             contentPadding = if (panel != null) {
                                 PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
@@ -554,6 +560,7 @@ private fun NotebookOverview(
                                 }
                             },
                             onMove = { from, to -> change { actions.move(from, to) } },
+                            onHold = { page -> selection = setOf(page.id) },
                         )
                     }
                 }
@@ -585,7 +592,7 @@ private fun NotebookOverview(
                     onBack = { mode = OverviewMode.Grid },
                     onConfirm = { spec ->
                         change {
-                            val page = actions.add(pages.size, spec)
+                            val page = actions.add(behindCurrent, spec)
                             mode = OverviewMode.Grid
                             onJump(page.position)
                         }
@@ -684,21 +691,9 @@ private fun PanelTools(
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!selecting) AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
             if (!selecting) {
-                BnIconButton(
-                    R.drawable.ms_bookmark,
-                    stringResource(R.string.editor_pages_bookmarks),
-                    onToggleBookmarks,
-                    selected = bookmarksOnly,
-                    selectedIcon = R.drawable.ms_bookmark_fill,
-                )
+                BookmarksButton(bookmarksOnly, onToggleBookmarks)
             }
-            BnIconButton(
-                R.drawable.ms_checklist,
-                stringResource(R.string.editor_pages_select),
-                onToggleSelect,
-                selected = selecting,
-                selectedIcon = R.drawable.ms_checklist_fill,
-            )
+            SelectButton(selecting, onToggleSelect)
             if (selecting) {
                 SelectionActionButtons(selectionActions, slots - 1, actionsEnabled)
             } else if (onContents != null) {
@@ -708,7 +703,15 @@ private fun PanelTools(
     }
 }
 
-/** "Add page" of the panel: one icon button whose menu offers a blank page, a chosen paper or PDF pages. */
+@Composable
+private fun BookmarksButton(on: Boolean, onClick: () -> Unit) =
+    BnIconButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), onClick, selected = on, selectedIcon = R.drawable.ms_bookmark_fill)
+
+@Composable
+private fun SelectButton(on: Boolean, onClick: () -> Unit) =
+    BnIconButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), onClick, selected = on, selectedIcon = R.drawable.ms_checklist_fill)
+
+/** "Add page" where room is short: one icon button whose menu offers a blank page, a chosen paper or PDF pages. */
 @Composable
 private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImportPdf: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -919,14 +922,17 @@ internal fun PaperPanel(
     header: @Composable () -> Unit = {},
 ) {
     var spec by remember { mutableStateOf(initial) }
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    Column(modifier) {
         Row(Modifier.padding(start = if (onBack != null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
             SheetHeader(title, Modifier.weight(1f))
         }
-        header()
-        PaperPicker(spec, { spec = it }, showSize = showSize)
-        Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.End) {
+        // The choices scroll; the button that ends them is always in sight.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            header()
+            PaperPicker(spec, { spec = it }, showSize = showSize)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp), horizontalArrangement = Arrangement.End) {
             PrimaryButton(confirmLabel, { onConfirm(spec) })
         }
     }
@@ -948,6 +954,9 @@ private class GridReorderState(private val grid: LazyGridState, private val onSw
     /** Translation of the lifted cell relative to the slot it currently occupies. */
     val draggingOffset: Offset
         get() = draggingItem?.let { initialOffset + dragged - it.offset.toOffset() } ?: Offset.Zero
+
+    /** Whether the lifted cell stayed where it was, but for a shaky finger. */
+    val still: Boolean get() = dragged.getDistance() < (draggingItem?.size?.width ?: 0) / 8f
 
     fun start(position: Offset): Boolean {
         val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.contains(position) } ?: return false
@@ -989,6 +998,8 @@ private fun PageGrid(
     compact: Boolean,
     onTap: (PageEntity) -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
+    /** A page was held and let go where it was. */
+    onHold: (PageEntity) -> Unit,
 ) {
     val haptics = rememberChromeHaptics()
     val gridState = rememberLazyGridState()
@@ -1002,6 +1013,7 @@ private fun PageGrid(
         }
     }
     val currentOnMove by rememberUpdatedState(onMove)
+    val currentOnHold by rememberUpdatedState(onHold)
     val enabled by rememberUpdatedState(reorderEnabled)
     LaunchedEffect(currentPageId) {
         // Keep the current page in view as the document scrolls; jumps are instant, also in long notebooks.
@@ -1033,9 +1045,14 @@ private fun PageGrid(
                     onDragEnd = {
                         val from = dragStart
                         val to = reorder.draggingIndex
+                        val still = reorder.still
                         reorder.end()
                         dragStart = null
-                        if (from != null && to != null && from != to) currentOnMove(from, to)
+                        if (from != null && to != null && from != to) {
+                            currentOnMove(from, to)
+                        } else if (from != null && still) {
+                            order.getOrNull(from)?.let(currentOnHold)
+                        }
                     },
                     onDragCancel = {
                         reorder.end()

@@ -14,13 +14,13 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 /** Whether the ink and text of a selection adapts to what lies under it (`InkContrast`). */
 enum class InkAdaption {
@@ -238,6 +238,9 @@ open class EditorController {
 
     open fun undo() = Unit
     open fun redo() = Unit
+
+    /** The press at [timeMs] (uptime) closed a menu above the canvas: as a tap it does nothing else. */
+    open fun onPressTaken(timeMs: Long) = Unit
 
     // ------------------------------------------------------------------ selection
 

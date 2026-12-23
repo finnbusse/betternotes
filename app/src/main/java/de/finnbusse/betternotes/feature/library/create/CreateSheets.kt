@@ -83,10 +83,9 @@ fun CreateFabMenu(
     onExpandedChange: (Boolean) -> Unit,
     onNotebook: () -> Unit,
     onWhiteboard: () -> Unit,
-    onImportPdf: () -> Unit,
+    onImport: () -> Unit,
     onFolder: () -> Unit,
     modifier: Modifier = Modifier,
-    onImportGoodNotes: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
@@ -134,9 +133,8 @@ fun CreateFabMenu(
                 contentColor = scheme.onSurface,
             )
         }
-        if (onImportGoodNotes != null) entry(R.string.library_goodnotes_entry, R.drawable.ms_move_to_inbox, onImportGoodNotes)
-        entry(R.string.library_new_folder, R.drawable.ms_create_new_folder, onFolder)
-        entry(R.string.library_import_pdf, R.drawable.ms_upload_file, onImportPdf)
+        entry(R.string.library_import, R.drawable.ms_upload_file, onImport)
+        entry(R.string.library_field_folder, R.drawable.ms_create_new_folder, onFolder)
         entry(R.string.type_whiteboard, R.drawable.ms_draw_abstract, onWhiteboard)
         entry(R.string.type_notebook, R.drawable.ms_book, onNotebook)
     }
@@ -144,7 +142,7 @@ fun CreateFabMenu(
 
 /** A row that shows where the new document goes and opens the folder picker. */
 @Composable
-private fun FolderField(data: LibraryData, folderId: String?, onPick: (String?) -> Unit) {
+private fun FolderField(data: LibraryData, actions: LibraryActions, folderId: String?, onPick: (String?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val name = data.foldersById[folderId]?.name ?: stringResource(R.string.library_folder_root)
     BnListGroup {
@@ -166,7 +164,11 @@ private fun FolderField(data: LibraryData, folderId: String?, onPick: (String?) 
                 picking = false
                 onPick(it)
             },
-            onCreateFolder = null,
+            onCreateFolder = { name ->
+                picking = false
+                actions.vm.createFolder(name, null, DEFAULT_COVER_COLOR) { onPick(it.id) }
+            },
+            createLabel = R.string.action_create,
         )
     }
 }
@@ -198,7 +200,7 @@ fun NewNotebookSheet(
             FieldLabel(stringResource(R.string.library_field_color))
             PaletteSwatches(cover, { cover = it })
             FieldLabel(stringResource(R.string.library_field_folder))
-            FolderField(data, folderId) { folderId = it }
+            FolderField(data, actions, folderId) { folderId = it }
             PaperPicker(
                 spec = spec,
                 onSpecChange = { spec = it },
@@ -266,7 +268,7 @@ fun NewWhiteboardSheet(
                 }
             }
             FieldLabel(stringResource(R.string.library_field_folder))
-            FolderField(data, folderId) { folderId = it }
+            FolderField(data, actions, folderId) { folderId = it }
         }
         Spacer(Modifier.height(20.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
@@ -317,8 +319,8 @@ fun <T> ChoiceRow(
 }
 
 /**
- * Progress and failure of a PDF import. Visible only while an import runs or after it failed;
- * a successful import opens the new document directly.
+ * Progress and failure of the import of one document. Visible only while an import runs or after
+ * it failed; a successful import opens the new document directly.
  */
 @Composable
 fun PdfImportSheet(vm: LibraryViewModel, onPickAnother: () -> Unit) {
@@ -342,11 +344,15 @@ fun PdfImportSheet(vm: LibraryViewModel, onPickAnother: () -> Unit) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
-        is PdfImportState.Failed -> {
-            val (title, text) = when (current.reason) {
-                ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_title to R.string.library_import_locked_text
-                ImportFailure.UNREADABLE -> R.string.library_import_unreadable_title to R.string.library_import_unreadable_text
-                ImportFailure.IO -> R.string.library_import_io_title to R.string.library_import_io_text
+        is PdfImportState.Failed, is PdfImportState.Unsupported -> {
+            val (title, text) = when (current) {
+                is PdfImportState.Failed -> when (current.reason) {
+                    ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_title to R.string.library_import_locked_text
+                    ImportFailure.UNREADABLE -> R.string.library_import_unreadable_title to R.string.library_import_unreadable_text
+                    ImportFailure.IO -> R.string.library_import_io_title to R.string.library_import_io_text
+                }
+                is PdfImportState.Unsupported if current.goodNotes -> R.string.library_import_goodnotes_title to R.string.library_import_goodnotes_text
+                else -> R.string.library_import_unsupported_title to R.string.library_import_unsupported_text
             }
             LibrarySheet(stringResource(title), onDismiss = vm::dismissImport) {
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

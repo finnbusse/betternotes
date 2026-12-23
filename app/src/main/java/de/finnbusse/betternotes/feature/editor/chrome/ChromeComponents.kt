@@ -43,8 +43,8 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -79,6 +80,9 @@ internal object ChromeDefaults {
 
     /** Height of a pill holding standard buttons. */
     val PillHeight = ButtonSize + PillPadding * 2
+
+    /** Room above the keyboard for the text bar docked there and a little air: typed text keeps clear of it. */
+    val TextBarRoom = Gap + PillHeight + 16.dp
 
     val PopoverShape = RoundedCornerShape(28.dp)
     val CardShape = RoundedCornerShape(20.dp)
@@ -190,27 +194,31 @@ internal fun MenuRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     headlineStyle: androidx.compose.ui.text.TextStyle? = null,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dim = if (enabled) 1f else DisabledAlpha
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            BnIcon(icon, null, Modifier.size(22.dp), if (selected) scheme.onSurface else scheme.onSurfaceVariant)
+            val tint = if (destructive) scheme.error else if (selected) scheme.onSurface else scheme.onSurfaceVariant
+            BnIcon(icon, null, Modifier.size(22.dp), tint.copy(alpha = dim))
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 headline,
                 style = headlineStyle ?: if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
-                color = scheme.onSurface,
+                color = (if (destructive) scheme.error else scheme.onSurface).copy(alpha = dim),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -263,7 +271,7 @@ internal fun RowScope.MenuTile(
                 },
             )
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -271,7 +279,8 @@ internal fun RowScope.MenuTile(
         Spacer(Modifier.height(6.dp))
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            // Set a little tighter than usual: "Umbenennen" has to fit beside two others.
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

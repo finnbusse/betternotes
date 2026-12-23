@@ -3,14 +3,18 @@ package de.finnbusse.betternotes.feature.library
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,14 +26,16 @@ import de.finnbusse.betternotes.core.model.LibraryLayout
 import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
-import java.util.concurrent.TimeUnit
 
 private const val TABLET_DE = "de-w1280dp-h800dp-land-mdpi"
 private const val TABLET_EN = "en-w1280dp-h800dp-land-mdpi"
@@ -171,7 +177,9 @@ class LibraryScreenshotTest {
     @Test
     fun notesSelection() {
         show(seeded(), section(LibrarySection.NOTES))
-        compose.onNodeWithContentDescription("Auswählen").performClick()
+        compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
+        settle()
+        compose.onNodeWithText("Auswählen").performClick()
         compose.onNodeWithText("Biologie LK").performClick()
         compose.onNodeWithText("Einkaufsliste").performClick()
         capture("library_notes_selection")
@@ -222,9 +230,69 @@ class LibraryScreenshotTest {
     }
 
     @Test
-    fun favorites() {
-        show(seeded(), section(LibrarySection.FAVORITES))
-        capture("library_favorites")
+    fun notesListWithFolders() {
+        val container = seeded()
+        runBlocking { container.settings.update { it.copy(libraryLayout = LibraryLayout.LIST) } }
+        show(container, section(LibrarySection.NOTES))
+        capture("library_notes_list_folders")
+        runBlocking { container.settings.update { it.copy(libraryLayout = LibraryLayout.GRID) } }
+    }
+
+    /** Holds [title], moves it over [target] and calls [held] before it is let go. */
+    private fun dragOnto(title: String, target: String, held: () -> Unit) {
+        val card = compose.onAllNodesWithText(title).onFirst()
+        val from = card.fetchSemanticsNode().boundsInRoot.center
+        // On a phone the navigation, with the same folders, waits outside of the window.
+        val to = compose.onAllNodesWithText(target).fetchSemanticsNodes().map { it.boundsInRoot }.last { it.left >= 0f && !it.isEmpty }.center
+        card.performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            repeat(12) { moveBy((to - from) / 12f) }
+        }
+        settle()
+        held()
+        card.performTouchInput { up() }
+        settle()
+    }
+
+    @Test
+    fun aNotebookIsDraggedIntoAFolderOnStart() {
+        val container = seeded()
+        show(container)
+        dragOnto("Einkaufsliste", "Reisen") { capture("library_start_drag") }
+        val folder = runBlocking { container.library.observeFolders().first().single { it.name == "Reisen" } }
+        assertEquals(listOf("Einkaufsliste"), runBlocking { container.library.observeDocumentsInFolder(folder.id).first().map { it.title } })
+        compose.onNodeWithText("Rückgängig").assertIsDisplayed()
+        capture("library_start_dropped")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneFolderIsDraggedIntoAnother() {
+        val container = seeded()
+        show(container, section(LibrarySection.NOTES), dark = true)
+        dragOnto("Reisen", "Privat") { capture("library_notes_phone_drag_dark") }
+        val folders = runBlocking { container.library.observeFolders().first() }
+        assertEquals("Privat", folders.single { it.id == folders.single { f -> f.name == "Reisen" }.parentId }.name)
+    }
+
+    @Test
+    fun aNotebookIsDraggedOutOfItsFolderOntoThePath() {
+        val container = seeded()
+        show(container, section(LibrarySection.NOTES, ids.analysis))
+        val card = compose.onNodeWithText("Übungsblatt 7")
+        val from = card.fetchSemanticsNode().boundsInRoot.center
+        // The path is the last one of the two; the other is the folder in the navigation.
+        val to = compose.onAllNodesWithText("Uni").onLast().fetchSemanticsNode().boundsInRoot.center
+        card.performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            repeat(12) { moveBy((to - from) / 12f) }
+        }
+        capture("library_folder_drag_out")
+        card.performTouchInput { up() }
+        settle()
+        assertEquals(ids.uni, runBlocking { container.library.observeDocuments().first().single { it.title == "Übungsblatt 7" }.folderId })
     }
 
     @Test
@@ -341,6 +409,39 @@ class LibraryScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE_DE)
+    fun phoneStartOptions() {
+        show(seeded())
+        compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
+        capture("library_start_phone_options")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneStartDark() {
+        show(seeded(), dark = true)
+        capture("library_start_phone_dark")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneStartFiltered() {
+        show(seeded())
+        compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
+        settle()
+        compose.onNodeWithText("Whiteboards").performClick()
+        capture("library_start_phone_filtered")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneNotesOptions() {
+        show(seeded(), section(LibrarySection.NOTES), dark = true)
+        compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
+        capture("library_notes_phone_options_dark")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
     fun phoneSettings() {
         show(seeded(), section(LibrarySection.SETTINGS))
         capture("library_settings_phone")
@@ -353,4 +454,63 @@ class LibraryScreenshotTest {
         capture("library_start_empty_phone")
     }
 
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneDocumentMenu() {
+        show(seeded(), section(LibrarySection.NOTES))
+        compose.onNodeWithText("Ideen").performTouchInput { longClick() }
+        capture("library_notes_phone_menu")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneFolder() {
+        val container = seeded()
+        show(container, section(LibrarySection.NOTES, ids.analysis))
+        compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
+        capture("library_folder_phone_options")
+        compose.onNodeWithContentDescription("Ordneroptionen").performClick()
+        capture("library_folder_phone_menu")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phonePinnedOnStartHasItsMenu() {
+        show(seeded())
+        compose.onAllNodesWithText("Ideen").onFirst().performScrollTo().performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithText("In den Papierkorb").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneBackClosesTheDrawerAndNothingElse() {
+        val nav = section(LibrarySection.NOTES, null)
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.setContent {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            Shell(seeded(), nav, dark = false, accent = AccentColor.INK)
+        }
+        settle()
+        compose.onNodeWithContentDescription("Navigation öffnen").performClick()
+        settle()
+        compose.onNodeWithText("Papierkorb").assertIsDisplayed()
+        compose.runOnUiThread { back.onBackPressed() }
+        settle()
+        compose.onNodeWithText("Papierkorb").assertIsNotDisplayed()
+        assertEquals(LibrarySection.NOTES, nav.section)
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_DE)
+    fun phoneTagFromTheDrawerIsInSight() {
+        val container = seeded()
+        val nav = section(LibrarySection.NOTES)
+        show(container, nav)
+        compose.onNodeWithContentDescription("Navigation öffnen").performClick()
+        settle()
+        compose.onAllNodesWithText("Wichtig").onLast().performClick()
+        capture("library_notes_phone_tag")
+        assertEquals(1, nav.filter.tagIds.size)
+    }
 }

@@ -123,4 +123,32 @@ class LibraryViewModelTest {
         val titles = withTimeout(10_000) { vm.data.first { it.documents.size == 2 } }.documents.map { it.title }.toSet()
         assertEquals(setOf("Ideen", "Ideen (Kopie)"), titles)
     }
+
+    @Test
+    fun movingFromTheSheetCanBeUndoneAndReportsOnlyWhatMoved() = runBlocking {
+        val uni = app.library.createFolder("Uni")
+        val inside = app.library.createDocument(DocumentType.NOTEBOOK, "Schon da", uni.id)
+        val loose = app.library.createDocument(DocumentType.NOTEBOOK, "Lose")
+        val vm = LibraryViewModel(app)
+        vm.moveDocuments(listOf(inside.id, loose.id), uni.id)
+        val moved = vm.nextEvent() as LibraryEvent.Moved
+        assertEquals(LibraryEvent.Moved(1, "Uni", undo = mapOf(loose.id to null)), moved)
+        vm.undoMove(moved.undo!!)
+        awaitUntil { app.library.getDocument(loose.id)?.folderId == null }
+        assertEquals(uni.id, app.library.getDocument(inside.id)?.folderId)
+    }
+
+    @Test
+    fun aMovedFolderSaysWhereItWentAndComesBack() = runBlocking {
+        val uni = app.library.createFolder("Uni")
+        val mathe = app.library.createFolder("Mathe")
+        val vm = LibraryViewModel(app)
+        vm.moveFolder(mathe.id, null)
+        vm.moveFolder(mathe.id, uni.id)
+        // Moving it to where it is already says nothing.
+        assertEquals(LibraryEvent.FolderMoved(mathe.id, "Mathe", "Uni", from = null), vm.nextEvent())
+        assertEquals(uni.id, app.library.getFolder(mathe.id)?.parentId)
+        vm.moveFolder(mathe.id, null, announce = false)
+        awaitUntil { app.library.getFolder(mathe.id)?.parentId == null }
+    }
 }

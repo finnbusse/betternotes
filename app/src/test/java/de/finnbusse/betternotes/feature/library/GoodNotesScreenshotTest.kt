@@ -113,11 +113,8 @@ class GoodNotesScreenshotTest {
     // ---------------------------------------------------------------- the sheet
 
     @Test
-    fun startFromCreateMenu() {
-        shell(testContainer().also { LibraryTestData.seed(it) }, LibraryNavigator(LibrarySection.NOTES))
-        compose.onNodeWithContentDescription("Neu erstellen").performClick()
-        settle()
-        compose.onNodeWithText("Aus GoodNotes importieren").performClick()
+    fun start() {
+        sheet(GoodNotesImportState.Idle, dark = false)
         capture("goodnotes_start")
     }
 

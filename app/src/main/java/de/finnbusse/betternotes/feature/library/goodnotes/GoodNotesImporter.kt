@@ -90,7 +90,8 @@ internal class GoodNotesImporter(
         }
     }
 
-    suspend fun run(source: ImportSource, tally: ImportTally, onProgress: (ImportProgress) -> Unit) {
+    /** Imports [source] into the folder [target] (null = top level); its own folders are made in there. */
+    suspend fun run(source: ImportSource, tally: ImportTally, target: String? = null, onProgress: (ImportProgress) -> Unit) {
         recoverInterrupted()
         onProgress(ImportProgress.Scanning)
         val entries = withContext(io) { source.scan() }
@@ -105,7 +106,7 @@ internal class GoodNotesImporter(
                     // The same path twice in one archive: the first one counts.
                     entry.key in queue -> tally.skipped++
                     entry.size > SourceNames.MAX_ENTRY_BYTES -> tally.failed += FailedFile(entry.key, GoodNotesFailure.DAMAGED)
-                    alreadyImported(entry) -> tally.skipped++
+                    !source.always && alreadyImported(entry) -> tally.skipped++
                     else -> queue[entry.key] = entry
                 }
             }
@@ -117,7 +118,7 @@ internal class GoodNotesImporter(
             return
         }
 
-        val folders = Folders()
+        val folders = Folders(target?.takeIf { id -> library.getFolders().any { it.id == id } })
         val visited = HashSet<String>()
         var done = 0
         onProgress(ImportProgress.Importing(0, total, queue.values.first().name))
@@ -249,13 +250,13 @@ internal class GoodNotesImporter(
     }
 
     /** Library folders for export paths; folders made by this run that stay empty are removed again. */
-    private inner class Folders {
+    private inner class Folders(private val target: String?) {
         private var all: MutableList<FolderEntity>? = null
         private val cache = HashMap<List<String>, String>()
         private val created = ArrayList<String>()
 
         suspend fun idFor(path: List<String>): String? {
-            if (path.isEmpty()) return null
+            if (path.isEmpty()) return target
             cache[path]?.let { return it }
             val parent = idFor(path.dropLast(1))
             val folders = all ?: library.getFolders().toMutableList().also { all = it }

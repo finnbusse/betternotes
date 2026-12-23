@@ -37,6 +37,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -119,6 +121,8 @@ internal fun FindPanel(
     onOpenHit: (SearchHit, query: String) -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
+    /** On a phone the list would lie over the page it just jumped to: it folds until the words change or the field is tapped. */
+    foldOnHit: Boolean = false,
 ) {
     val app = LocalAppContainer.current
     val search = app.search
@@ -142,7 +146,25 @@ internal fun FindPanel(
             snapshotFlow { query }.conflate().collect { app.indexer.catchUp(docId) }
         }
     }
-    FindPanelContent(query, { query = it }, hits, onClose, { onOpenHit(it, query) }, modifier)
+    var folded by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    FindPanelContent(
+        query = query,
+        onQueryChange = {
+            query = it
+            folded = false
+        },
+        hits = hits,
+        onClose = onClose,
+        onOpenHit = {
+            keyboard?.hide()
+            folded = foldOnHit
+            onOpenHit(it, query)
+        },
+        modifier = modifier,
+        folded = folded,
+        onUnfold = { folded = false },
+    )
 }
 
 @Composable
@@ -154,6 +176,9 @@ internal fun FindPanelContent(
     onOpenHit: (SearchHit) -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = true,
+    /** The hits are put away; "show hits" brings them back. */
+    folded: Boolean = false,
+    onUnfold: () -> Unit = {},
 ) {
     val focus = remember { FocusRequester() }
     val scheme = MaterialTheme.colorScheme
@@ -181,6 +206,22 @@ internal fun FindPanelContent(
             }
             when {
                 hits == null -> Unit
+                folded && hits.isNotEmpty() -> Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(onClick = onUnfold)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        pluralStringResource(R.plurals.editor_find_hits, hits.size, hits.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BnIcon(R.drawable.ms_keyboard_arrow_down, null, Modifier.size(20.dp), scheme.onSurfaceVariant)
+                }
                 hits.isEmpty() -> Text(
                     stringResource(R.string.editor_find_none),
                     style = MaterialTheme.typography.bodyMedium,

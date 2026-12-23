@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,9 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -69,7 +69,8 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 /**
  * Top-left pill: back, the open documents as tabs (the active one carries the title – tap to
  * rename – and a close button) and "+" to open another document. Tabs slide and fade when one
- * is opened or closed.
+ * is opened or closed. On a phone ([compact]) there is room for one name: the other open
+ * documents are the first ones behind "+".
  */
 @Composable
 internal fun DocumentPill(
@@ -83,11 +84,13 @@ internal fun DocumentPill(
     onTabMenu: (docId: String, anchor: Rect) -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
-    maxTabWidth: Dp = 180.dp,
+    compact: Boolean = false,
 ) {
+    val maxTabWidth = if (compact) CompactTabWidth else TabMaxWidth
     val others = tabs.any { it.docId != activeDocId }
     // The active document is always shown, even before its tab row arrives from the database.
-    val entries = if (tabs.any { it.docId == activeDocId }) tabs else tabs + OpenTab(activeDocId, tabs.size, title, DocumentType.NOTEBOOK, 0)
+    val all = if (tabs.any { it.docId == activeDocId }) tabs else tabs + OpenTab(activeDocId, tabs.size, title, DocumentType.NOTEBOOK, 0)
+    val entries = if (compact) all.filter { it.docId == activeDocId } else all
     val listState = rememberLazyListState()
     val activeIndex = entries.indexOfFirst { it.docId == activeDocId }
     LaunchedEffect(activeIndex, entries.size) {
@@ -121,6 +124,12 @@ internal fun DocumentPill(
     }
 }
 
+/** Widest label of a tab. */
+private val TabMaxWidth = 180.dp
+
+/** The same on a phone, where name, close button and "+" share the row with the actions. */
+private val CompactTabWidth = 96.dp
+
 /** Narrowest label of a tab; enough for a short word, never a cut-off fragment. */
 private val TabMinWidth = 64.dp
 
@@ -128,10 +137,10 @@ private val TabMinWidth = 64.dp
 private val FadeEdge = 28.dp
 
 /**
- * Fades the content out towards an edge behind which the list continues, so a cut-off tab
- * reads as "more" instead of as a clipped word.
+ * Fades the content out towards an edge behind which it continues, so a cut-off tab or button
+ * reads as "more" instead of as a clipped one.
  */
-internal fun Modifier.fadingEdges(state: LazyListState): Modifier = this
+internal fun Modifier.fadingEdges(state: ScrollableState): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
@@ -201,7 +210,7 @@ private fun TabChip(
                 R.drawable.ms_close,
                 stringResource(R.string.editor_tab_close),
                 onClose,
-                size = 36.dp,
+                size = 40.dp,
                 iconSize = 18.dp,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

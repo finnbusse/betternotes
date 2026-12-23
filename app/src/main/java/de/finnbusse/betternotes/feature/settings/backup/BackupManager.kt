@@ -884,6 +884,27 @@ class BackupManager(
     }
 
     companion object {
+        /** True when [input] is a backup of this app (its manifest is the first entry). */
+        internal fun isBackup(input: InputStream): Boolean = ZipInputStream(input.buffered()).use { zip ->
+            // A manifest is a few hundred bytes; whatever goes on for longer is not one.
+            zip.nextEntry?.name == MANIFEST && runCatching {
+                val text = zip.readNBytesCompat(MAX_MANIFEST_BYTES).decodeToString()
+                (Json.parseToJsonElement(text) as? JsonObject)?.get("app") == JsonPrimitive(APP_ID)
+            }.getOrDefault(false)
+        }
+
+        private fun InputStream.readNBytesCompat(limit: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            while (out.size() < limit) {
+                val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+                if (n < 0) break
+                out.write(buffer, 0, n)
+            }
+            return out.toByteArray()
+        }
+
+        private const val MAX_MANIFEST_BYTES = 1 shl 20
         const val APP_ID = "BetterNotes"
         const val FORMAT = 1
         const val MIME_TYPE = "application/zip"
