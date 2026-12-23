@@ -87,6 +87,12 @@ data class TextPayload(
     val padding: Float = 6f,
     /** Set on page text ("flow frames", see [TextFlow]); null for ordinary text boxes. */
     val flow: TextFlow? = null,
+    /**
+     * Always draw the text in its stored colours. False: black, white and grey text is shown
+     * readable on whatever lies under it (`InkContrast`). The counterpart of
+     * `NativeEngine.STROKE_EXACT` for ink; versions before 1.2 ignore it.
+     */
+    val exactColor: Boolean = false,
 )
 
 /**

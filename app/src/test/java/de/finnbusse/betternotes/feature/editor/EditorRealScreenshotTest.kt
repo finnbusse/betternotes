@@ -81,7 +81,7 @@ class EditorRealScreenshotTest {
         val probe = Bitmap.createBitmap(c.viewport.width.toInt().coerceAtLeast(1), c.viewport.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         repeat(20) {
             c.renderer.drawPages(Canvas(probe))
-            waitUntil(message = "tiles") { c.tiles.isIdle }
+            waitUntil(message = "tiles") { c.isRenderIdle }
             compose.waitForIdle()
         }
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")

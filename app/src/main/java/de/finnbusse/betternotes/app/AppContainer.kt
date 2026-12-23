@@ -17,6 +17,7 @@ import de.finnbusse.betternotes.core.ui.ThumbnailStore
 import de.finnbusse.betternotes.feature.audio.AudioController
 import de.finnbusse.betternotes.feature.audio.DefaultAudioController
 import de.finnbusse.betternotes.feature.editor.chrome.MlKitWorksheetScanner
+import de.finnbusse.betternotes.feature.editor.render.BackdropSource
 import de.finnbusse.betternotes.feature.editor.render.CanvasPageRasterizer
 import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
 import de.finnbusse.betternotes.feature.handwriting.ContentIndexer
@@ -91,6 +92,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
         scope.async(Dispatchers.IO) { MlKitWorksheetScanner.isAvailable(this@AppContainer.context) }
     }
     val exporter: DocumentExporter by lazy { DefaultDocumentExporter(this) }
+
+    /** What lies under the ink of the pages (images, notes, PDF): for the canvas, thumbnails and exports. */
+    val backdrops: BackdropSource by lazy { BackdropSource(this) }
     val rasterizer: PageRasterizer by lazy { CanvasPageRasterizer(this) }
     val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer) }
     val audio: AudioController by lazy { DefaultAudioController(this) }

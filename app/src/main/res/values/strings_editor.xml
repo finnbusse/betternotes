@@ -30,6 +30,11 @@
     <string name="editor_color_shade">Saturation and brightness</string>
     <string name="editor_color_hue">Hue</string>
     <string name="editor_color_hex">Hex code</string>
+    <string name="editor_adapt">Adapt automatically</string>
+    <string name="editor_adapt_on">Black and white stay readable everywhere</string>
+    <string name="editor_adapt_exact">Keeps exactly this colour everywhere</string>
+    <string name="editor_adapt_coloured">Coloured ink never changes</string>
+    <string name="editor_adapt_off_everywhere">Switched off in the settings</string>
     <string name="editor_highlighter_straighten">Draw straight</string>
     <string name="editor_highlighter_straighten_hint">Nearly straight strokes snap to a line</string>
     <string name="editor_eraser_stroke">Stroke</string>

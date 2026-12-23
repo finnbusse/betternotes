@@ -149,6 +149,11 @@ data class ToolState(
     val laserColor: Int = 0xFFFF3B30.toInt(),
     val laserMode: LaserMode = LaserMode.TRAIL,
     val recentColors: List<Int> = emptyList(),
+    /**
+     * New ink, shapes and text boxes in black, white or grey are shown readable on whatever lies
+     * under them. False: they keep exactly the chosen colour everywhere.
+     */
+    val adaptInk: Boolean = true,
 ) {
     val pen: PenConfig get() = pens[penStyle] ?: penStyle.defaultConfig
 
@@ -203,6 +208,12 @@ data class AppSettings(
     /** 0 = pressure ignored, 1 = full pressure response. */
     val pressureSensitivity: Float = 0.7f,
     val motionPrediction: Boolean = true,
+    /**
+     * Black, white and grey ink and text is shown readable on its ground (`InkContrast`). False:
+     * everything is shown exactly as chosen, on every page, in thumbnails and exports. Nothing
+     * stored depends on it.
+     */
+    val adaptInk: Boolean = true,
     val hapticFeedback: Boolean = true,
     val keepScreenOn: Boolean = false,
     val toolbarAnchor: ToolbarAnchor = ToolbarAnchor.BOTTOM,

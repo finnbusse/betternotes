@@ -90,7 +90,7 @@ class InkOnBackdropE2ETest {
         val id = NativeEngine.elementAdd(this.h.handle, kind, floatArrayOf(1f, 0f, 0f, 1f, l, t), w, h, payload, 1L)
         assertTrue(id != 0L)
         this.h.controller.applied(this.h.slot(), floatArrayOf(l, t, l + w, t + h), 1)
-        this.h.idle()
+        waitUntil(message = "ground") { this.h.controller.isRenderIdle }
     }
 
     private fun page(): PageEntity = runBlocking { app.pages.getFirstPage(docId)!! }

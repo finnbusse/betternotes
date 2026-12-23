@@ -23,6 +23,8 @@ import kotlin.math.min
  * Works without any View; all work happens on background dispatchers.
  */
 class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
+    override val look: String get() = if (app.settings.settings.value.adaptInk) LOOK else LOOK + "x"
+
     private val images by lazy { ImageCache(app.context, app.files, 24 * 1024 * 1024) }
 
     init {
@@ -85,7 +87,9 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
     }
 
     private suspend fun drawContent(canvas: Canvas, page: PageEntity, ep: EnginePage, options: RenderOptions, area: RectF, scale: Float, rasterInk: Boolean, bitmapCanvas: Boolean) {
-        val paper = inkPaper(page, options)
+        val boxes = BoxItem.parse(NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT))
+        // A PDF page left out here is under the ink all the same: an export puts the original there.
+        val ground = app.backdrops.ground(page, inkPaper(page, options), boxes, app.settings.settings.value.adaptInk)
         // Recorded canvases (PdfDocument) may keep references to drawn bitmaps: never reuse or recycle them there.
         // 1. paper or PDF background
         val pdf = page.pdfAsset
@@ -108,34 +112,49 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
             )
         }
         // 2./3. images and text
-        val boxes = BoxItem.parse(NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT))
         if (boxes.isNotEmpty()) {
             val painter = BoxPainter(images)
-            for (item in boxes) painter.draw(canvas, page.docId, item, scale, 1f, blocking = true, paper = paper)
+            for (item in boxes) painter.draw(canvas, page.docId, item, scale, 1f, blocking = true, placeholderColor = 0, ground = ground)
         }
         // 4. highlighter, 5. ink
-        val blend = Paint(Paint.FILTER_BITMAP_FLAG).also { InkGeometry.highlighterBlend(it, paper) }
+        val parts = GroundPainter()
         if (rasterInk) {
-            val flags = InkContrast.renderFlags(paper)
-            drawTiles(canvas, ep, NativeEngine.LAYER_HIGHLIGHT, area, scale, blend, bitmapCanvas, flags)
-            drawTiles(canvas, ep, NativeEngine.LAYER_INK, area, scale, Paint(Paint.FILTER_BITMAP_FLAG), bitmapCanvas, flags)
+            drawTiles(canvas, ep, NativeEngine.LAYER_HIGHLIGHT, area, scale, bitmapCanvas, ground) { bmp, dst ->
+                parts.highlight(canvas, ground, dst.left, dst.top, dst.right, dst.bottom) { canvas.drawBitmap(bmp, null, dst, it) }
+            }
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            drawTiles(canvas, ep, NativeEngine.LAYER_INK, area, scale, bitmapCanvas, ground) { bmp, dst -> canvas.drawBitmap(bmp, null, dst, paint) }
         } else {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
             val highlights = InkGeometry.parseOutlines(NativeEngine.exportOutlines(ep.handle, NativeEngine.LAYER_HIGHLIGHT))
             if (highlights.isNotEmpty()) {
-                canvas.saveLayer(area, blend)
-                val p = Paint(Paint.ANTI_ALIAS_FLAG)
-                for (s in highlights) { p.color = s.argb or (0xFF shl 24); canvas.drawPath(s.path, p) }
-                canvas.restore()
+                parts.highlight(canvas, ground, area.left, area.top, area.right, area.bottom) { blend ->
+                    canvas.saveLayer(area, blend)
+                    for (s in highlights) { p.color = s.argb or (0xFF shl 24); canvas.drawPath(s.path, p) }
+                    canvas.restore()
+                }
             }
-            val ink = InkGeometry.parseOutlines(NativeEngine.exportOutlines(ep.handle, NativeEngine.LAYER_INK))
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            // the stored colours, shown by the rule the tiles follow (NativeEngine.RENDER_PAPER)
-            for (s in ink) { p.color = InkContrast.shown(s.argb, paper); canvas.drawPath(s.path, p) }
+            // in the colours the tiles have (NativeEngine.RENDER_PAPER)
+            for (s in InkGeometry.parseOutlines(NativeEngine.exportOutlinesOver(ep.handle, NativeEngine.LAYER_INK, ground.flags, ground.native), toned = true)) {
+                p.color = s.argb
+                if (s.other == s.argb) {
+                    canvas.drawPath(s.path, p)
+                    continue
+                }
+                // The stroke lies across a border: each part is drawn in its colour.
+                for (inside in arrayOf(false, true)) {
+                    canvas.save()
+                    parts.clip(canvas, ground, s.level, inside)
+                    p.color = if (inside) s.other else s.argb
+                    canvas.drawPath(s.path, p)
+                    canvas.restore()
+                }
+            }
         }
     }
 
-    /** Renders [layer] in 512 px tiles at [scale] with the render [flags] and draws them in page units. */
-    private fun drawTiles(canvas: Canvas, ep: EnginePage, layer: Int, area: RectF, scale: Float, paint: Paint, reuse: Boolean, flags: Int) {
+    /** Renders [layer] in 512 px tiles at [scale] and has [draw] put each on [canvas] at its place (page units). */
+    private inline fun drawTiles(canvas: Canvas, ep: EnginePage, layer: Int, area: RectF, scale: Float, reuse: Boolean, ground: InkGround, draw: (Bitmap, RectF) -> Unit) {
         val tile = TILE
         val buffer = ByteBuffer.allocateDirect(tile * tile * 4).order(ByteOrder.nativeOrder())
         var bitmap: Bitmap? = null
@@ -146,14 +165,14 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
             var x = area.left
             while (x < area.right) {
                 buffer.clear()
-                val drawn = NativeEngine.renderTile(ep.handle, layer, x, y, scale, tile, tile, buffer, flags)
+                val drawn = NativeEngine.renderTileOver(ep.handle, layer, x, y, scale, tile, tile, buffer, ground.flags, ground.native)
                 if (drawn != 0) {
                     val bmp = (if (reuse) bitmap else null) ?: Bitmap.createBitmap(tile, tile, Bitmap.Config.ARGB_8888).also { if (reuse) bitmap = it }
                     EnginePixels.copy(buffer, bmp)
                     dst.set(x, y, x + sizePt, y + sizePt)
                     canvas.save()
                     canvas.clipRect(x, y, min(x + sizePt, area.right), min(y + sizePt, area.bottom))
-                    canvas.drawBitmap(bmp, null, dst, paint)
+                    draw(bmp, dst)
                     canvas.restore()
                 }
                 x += sizePt
@@ -164,6 +183,8 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
     }
 
     private companion object {
+        /** Changes with everything that makes pages look different without a change of the page. */
+        const val LOOK = "b1"
         const val TILE = 512
         const val INFINITE_MARGIN = 24f
 

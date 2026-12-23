@@ -83,8 +83,9 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     fun audioFile(docId: String, name: String): File = File(audioDir(docId), name)
 
     fun thumbsDir(docId: String): File = File(File(cacheDir, "thumbs"), docId).ensureDir()
-    fun thumbFile(docId: String, pageId: String, version: Long, widthPx: Int): File =
-        File(thumbsDir(docId), "${pageId}_${version}_$widthPx.webp")
+    /** [look] names how pages were drawn when the thumbnail was made (`PageRasterizer.look`). */
+    fun thumbFile(docId: String, pageId: String, version: Long, widthPx: Int, look: String = ""): File =
+        File(thumbsDir(docId), "${pageId}_${version}_${look}_$widthPx.webp")
 
     fun deleteDocument(docId: String) {
         File(docsRoot, docId).deleteRecursively()

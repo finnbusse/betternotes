@@ -8,16 +8,25 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Keeps neutral ink readable on its paper: near-black ink on dark paper is drawn near-white and
- * near-white ink on light paper near-black. Only this extreme case changes; coloured inks (and
- * greys that still contrast with the paper) stay exactly as chosen.
+ * Keeps neutral ink readable on its ground: near-black ink on dark ground is drawn near-white and
+ * near-white ink on light ground near-black. Only this extreme case changes; coloured inks (and
+ * greys that still contrast with the ground) stay exactly as chosen.
  *
- * The rule is applied twice. When something is written, the pen colour is adapted to the paper
- * and stored ([forPaper] in `CanvasInput`). And whenever stored ink or text is drawn onto a
- * paper it is applied again, without storing anything ([shown], the engine's
- * `NativeEngine.RENDER_PAPER`): a page that gets a different paper afterwards stays readable,
- * and going back to the old paper shows it exactly as before. The engine implements the same
- * arithmetic (`bn-core/src/render.rs`, `Paper::ink`); `InkOnPaperTest` holds the two together.
+ * The rule is applied only when stored ink or text is drawn ([shown], the engine's
+ * `NativeEngine.RENDER_PAPER`). What is stored is always the colour the user chose, so a page
+ * that gets a different paper, or an image that is moved away, shows its ink as if it had been
+ * written there. (Versions 1.0 and 1.1 stored the adapted colour; that is a neutral like any
+ * other and is shown by the same rule.)
+ *
+ * The ground is the paper ([paperOf]) and, where images, filled boxes or a printed PDF page lie
+ * on it, their light and dark areas ([Backdrop]). On ground of the other kind than the paper the
+ * colour is [flipped]; the area that counts for it depends on the colour ([level]). The engine
+ * implements the same arithmetic (`bn-core/src/render.rs`, `Paper::ink` and `Paper::tone`);
+ * `InkOnPaperTest` and `BackdropTest` hold the two together.
+ *
+ * The user can overrule all of it: everywhere (`AppSettings.adaptInk`), for what is written from
+ * now on (`ToolState.adaptInk`) and for single strokes and texts (`NativeEngine.STROKE_EXACT`,
+ * `TextPayload.exactColor`). What is overruled is drawn [AS_STORED].
  */
 object InkContrast {
     /** Contrasting neutral on dark paper. */
@@ -28,6 +37,15 @@ object InkContrast {
 
     /** In place of a paper: draw colours as they are stored. Never a paper (those are opaque). */
     const val AS_STORED = 0
+
+    /** Ground that stands for everything dark, in between and light ([Backdrop]). */
+    const val DARK_GROUND = 0xFF141414.toInt()
+    const val MIDDLE_GROUND = 0xFF7C7C7C.toInt()
+    const val LIGHT_GROUND = PaperColors.WHITE
+
+    /** The luminance that separates the two sides of [NativeEngine.LEVEL_DARK] and [NativeEngine.LEVEL_LIGHT]. */
+    private const val DARK_BELOW = 110f / 255f
+    private const val LIGHT_FROM = 0.54f
 
     /** Max channel spread of a colour counted as neutral (black/white/grey). */
     private const val NEUTRAL_SPREAD = 36
@@ -58,9 +76,24 @@ object InkContrast {
         return (argb and 0xFF000000.toInt()) or (neutral and 0x00FFFFFF)
     }
 
+    /** True when ground of colour [argb] lies on the dark side of [level]. */
+    fun isBelow(argb: Int, level: Int): Boolean = luminance(argb) < if (level == NativeEngine.LEVEL_DARK) DARK_BELOW else LIGHT_FROM
+
+    /**
+     * The level of a [Backdrop] whose area decides about ink of the stored colour [argb]: on
+     * middle ground it looks either like on light or like on dark ground.
+     */
+    fun level(argb: Int): Int {
+        val middle = forPaper(argb, MIDDLE_GROUND)
+        return if (middle != forPaper(argb, LIGHT_GROUND) && middle == forPaper(argb, DARK_GROUND)) NativeEngine.LEVEL_LIGHT else NativeEngine.LEVEL_DARK
+    }
+
+    /** The colour of ink stored as [argb] inside the area of its [level], on ground of the other kind than [paper]. */
+    fun flipped(argb: Int, paper: Int): Int = forPaper(argb, if (isBelow(paper, level(argb))) LIGHT_GROUND else DARK_GROUND)
+
     /**
      * The paper the ink and text of [page] are seen on, always opaque. A page with a PDF
-     * background counts as white paper whatever its paper colour is.
+     * background is white paper; what is printed on it is part of its [Backdrop].
      */
     fun paperOf(page: PageEntity): Int = (if (page.pdfAsset != null) PaperColors.WHITE else page.paperColor) or OPAQUE
 
@@ -89,6 +122,12 @@ object InkContrast {
     }
 
     private const val OPAQUE = 0xFF000000.toInt()
+
+    /**
+     * The colour the ink of a pen set to [argb] will have on [paper], for its preview, the
+     * swatches and the cursor: [adapt] is the pen's own switch and the one of the app together.
+     */
+    fun preview(argb: Int, paper: Int, adapt: Boolean): Int = if (adapt) forPaper(argb, paper) else argb
 
     /** Default text colour on [paper]. */
     fun textColor(paper: Int): Int = if (PaperColors.isDark(paper)) ON_DARK else ON_LIGHT

@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -124,6 +125,7 @@ internal fun QuietToggleButton(
     @DrawableRes selectedIcon: Int = icon,
     width: Dp = 44.dp,
     height: Dp = 44.dp,
+    enabled: Boolean = true,
 ) {
     val disc by animateColorAsState(
         if (selected) ChromeDefaults.wellSelectedColor else Color.Transparent,
@@ -139,11 +141,14 @@ internal fun QuietToggleButton(
             modifier
                 .size(width, height)
                 .clip(CircleShape)
-                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(36.dp).background(disc, CircleShape))
-            BnIcon(if (selected) selectedIcon else icon, label, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface)
+            Box(Modifier.size(36.dp).alpha(if (enabled) 1f else DisabledAlpha).background(disc, CircleShape))
+            BnIcon(
+                if (selected) selectedIcon else icon, label, Modifier.size(22.dp),
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha),
+            )
         }
     }
 }
@@ -213,7 +218,13 @@ internal fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing:
     }
 }
 
-/** A full-width row with a title, optional supporting line and a switch; the whole row toggles. */
+/** Content that cannot be used at the moment but keeps its place. */
+private const val DisabledAlpha = 0.38f
+
+/**
+ * A full-width row with a title, optional supporting line and a switch; the whole row toggles.
+ * [supportingLines] keeps room for a supporting text that changes with the state.
+ */
 @Composable
 internal fun SwitchRow(
     title: String,
@@ -221,6 +232,9 @@ internal fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     supporting: String? = null,
+    supportingLines: Int = 1,
+    @DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
 ) {
     val haptics = rememberChromeHaptics()
     Row(
@@ -229,6 +243,7 @@ internal fun SwitchRow(
             .clip(RoundedCornerShape(16.dp))
             .toggleable(
                 value = checked,
+                enabled = enabled,
                 role = Role.Switch,
                 onValueChange = {
                     haptics.toggle(it)
@@ -239,15 +254,20 @@ internal fun SwitchRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha)
+        if (icon != null) {
+            BnIcon(icon, null, Modifier.size(22.dp), content)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = content)
             if (supporting != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = supportingLines)
             }
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

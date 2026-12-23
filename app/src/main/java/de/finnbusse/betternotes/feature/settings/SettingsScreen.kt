@@ -156,6 +156,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     )
                 }
                 PressureBlock(settings.pressureSensitivity) { value -> vm.update { it.copy(pressureSensitivity = value) } }
+                SwitchRow(R.string.settings_adapt_ink, R.string.settings_adapt_ink_text, settings.adaptInk) { on -> vm.update { it.copy(adaptInk = on) } }
                 SwitchRow(R.string.settings_prediction, R.string.settings_prediction_text, settings.motionPrediction) { on -> vm.update { it.copy(motionPrediction = on) } }
                 SwitchRow(R.string.settings_haptics, R.string.settings_haptics_text, settings.hapticFeedback) { on -> vm.update { it.copy(hapticFeedback = on) } }
                 SwitchRow(R.string.settings_keep_on, R.string.settings_keep_on_text, settings.keepScreenOn) { on -> vm.update { it.copy(keepScreenOn = on) } }
