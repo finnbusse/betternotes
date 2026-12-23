@@ -60,7 +60,7 @@ fun warmUpNativeGraphics() {
     }
 }
 
-/** Sets settings/tools and waits until the hot flows show them. */
+/** Sets settings/tools and waits until the hot flows show them. For a canvas that is open already: [CanvasHarness.configure]. */
 fun configure(app: AppContainer, settings: (AppSettings) -> AppSettings = { it }, tools: (ToolState) -> ToolState = { it }) {
     runBlocking {
         app.settings.update(settings)
@@ -95,6 +95,18 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         warmUpNativeGraphics()
         this.activity.setContentView(view)
         waitUntil(message = "page loaded") { view.width > 0 && controller.slots.isNotEmpty() && (controller.slots[0].engine != null || !waitForPage) }
+    }
+
+    /** Stores settings and waits until the canvas works with them (it is told a moment after they have changed). */
+    fun configure(settings: (AppSettings) -> AppSettings = { it }, tools: (ToolState) -> ToolState = { it }) {
+        configure(app, settings, tools)
+        val s = app.settings.settings.value
+        waitUntil(message = "the canvas works with the settings") {
+            val classifier = controller.input.classifier
+            controller.toolState.value == app.settings.toolState.value &&
+                classifier.fingerDraws == (s.fingerDrawing || !s.stylusSeen) && classifier.palmRejection == s.palmRejection &&
+                controller.slots.all { it.ground.adapts == s.adaptInk }
+        }
     }
 
     fun slot(index: Int = 0): PageSlot = controller.slots[index]

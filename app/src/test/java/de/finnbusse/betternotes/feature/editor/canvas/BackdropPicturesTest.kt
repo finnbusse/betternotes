@@ -139,10 +139,7 @@ class BackdropPicturesTest {
         return h.renderPages()
     }
 
-    private fun setting(adapt: Boolean) {
-        runBlocking { app.settings.update { it.copy(adaptInk = adapt) } }
-        waitUntil(message = "setting") { app.settings.settings.value.adaptInk == adapt }
-    }
+    private fun setting(adapt: Boolean) = h.configure({ it.copy(adaptInk = adapt) })
 
     private fun sideBySide(a: Bitmap, b: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(a.width + b.width + 20, a.height, Bitmap.Config.ARGB_8888)

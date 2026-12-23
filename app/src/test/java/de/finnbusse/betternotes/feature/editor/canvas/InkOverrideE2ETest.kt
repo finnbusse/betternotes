@@ -58,10 +58,7 @@ internal class InkOverrideE2ETest : BackdropCanvas() {
         waitUntil(message = "ground") { c.isRenderIdle }
     }
 
-    private fun setting(adapt: Boolean) = act {
-        runBlocking { app.settings.update { it.copy(adaptInk = adapt) } }
-        waitUntil(message = "setting") { app.settings.settings.value.adaptInk == adapt }
-    }
+    private fun setting(adapt: Boolean) = act { h.configure({ it.copy(adaptInk = adapt) }) }
 
     private fun select(vararg ids: Long) = act {
         c.selectionState.clear()

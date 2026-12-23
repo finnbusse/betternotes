@@ -368,7 +368,7 @@ class PageTextE2ETest {
         type(words(80))
         finish()
         h.stroke(trace(100f, 150f, 400f, 170f))
-        configure(app, tools = { it.copy(active = Tool.LASSO, lassoMode = LassoMode.FREEFORM) })
+        h.configure(tools = { it.copy(active = Tool.LASSO, lassoMode = LassoMode.FREEFORM) })
         h.stroke(trace(10f, 10f, 585f, 10f, 585f, 830f, 10f, 830f, 10f, 10f))
         val sel = c.selection.value
         assertNotNull(sel)
@@ -417,7 +417,7 @@ class PageTextE2ETest {
         val light = h.countPixels(bmp, 100f, 195f, 300f, 205f) { Color.red(it) > 170 && Color.green(it) > 170 }
         assertTrue("black ink is drawn light on dark paper ($light)", light > 100)
         // coloured ink stays as chosen
-        configure(app, tools = { it.copy(pens = it.pens + (it.penStyle to it.pen.copy(color = 0xFFD9483B.toInt()))) })
+        h.configure(tools = { it.copy(pens = it.pens + (it.penStyle to it.pen.copy(color = 0xFFD9483B.toInt()))) })
         h.stroke(trace(100f, 280f, 300f, 280f))
         val red = h.countPixels(h.renderPages(), 100f, 275f, 300f, 285f) { Color.red(it) > 150 && Color.green(it) < 110 }
         assertTrue("red stays red ($red)", red > 100)

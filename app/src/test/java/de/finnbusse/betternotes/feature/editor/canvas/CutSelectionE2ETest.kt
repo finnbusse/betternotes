@@ -30,7 +30,7 @@ class CutSelectionE2ETest {
         val h = CanvasHarness(app, newNotebook(app).id)
         h.stroke(trace(100f, 100f, 200f, 100f))
         h.stroke(trace(100f, 500f, 200f, 500f))
-        configure(app, tools = { it.copy(active = Tool.LASSO) })
+        h.configure(tools = { it.copy(active = Tool.LASSO) })
         h.stroke(trace(80f, 70f, 220f, 70f, 220f, 130f, 80f, 130f, 80f, 70f))
         waitUntil(message = "first selected") { h.controller.selection.value?.count == 1 }
 
@@ -77,7 +77,7 @@ class CutSelectionE2ETest {
         val h = CanvasHarness(app, newNotebook(app).id)
         h.stroke(trace(100f, 100f, 300f, 100f))
         h.stroke(trace(200f, 300f, 200f, 500f))
-        configure(app, tools = { it.copy(active = Tool.LASSO) })
+        h.configure(tools = { it.copy(active = Tool.LASSO) })
         h.stroke(trace(80f, 70f, 320f, 70f, 320f, 130f, 80f, 130f, 80f, 70f))
         waitUntil(message = "wide stroke selected") { h.controller.selection.value?.count == 1 }
         return h

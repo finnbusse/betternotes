@@ -6,6 +6,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import de.finnbusse.betternotes.app.AppContainer
@@ -15,6 +16,7 @@ import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 
 /** Robolectric qualifiers for the form factors we design for. Use with `@Config(qualifiers = …)`. */
@@ -34,6 +36,16 @@ fun testContainer(): AppContainer {
     val context = ApplicationProvider.getApplicationContext<Context>()
     return AppContainer(context, AppDatabase.inMemory(context))
 }
+
+/**
+ * Waits until [condition] holds while the app goes on: the main looper, and the frames and
+ * coroutines of the composition (what the database or a worker brings in is seen only then).
+ */
+fun ComposeTestRule.waitFor(message: String, timeoutMs: Long = 20_000, condition: () -> Boolean) =
+    waitUntil(timeoutMs, message) {
+        waitForIdle()
+        condition()
+    }
 
 /** App theme + container, as `MainActivity` provides them. Brand colours (no wallpaper colours) for stable images. */
 @Composable

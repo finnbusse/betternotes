@@ -13,5 +13,5 @@
     <string name="safety_database_replaced">Das Verzeichnis deiner Notizen war beschädigt und ließ sich nicht lesen. Die App wurde mit einer leeren Bibliothek gestartet. Deine Seiten und eine Kopie des beschädigten Verzeichnisses sind weiterhin gespeichert; stelle ein Backup wieder her, um deine Bibliothek zurückzubekommen.</string>
     <string name="safety_moved_page_kept_behind">Eine verschobene Seite konnte ihre letzten Änderungen nicht mitnehmen. Sie bleiben in einer eigenen Datei des Hefts erhalten, aus dem sie kam; es wurde nichts gelöscht.</string>
     <string name="safety_library_closed_title">Deine Notizen sind sicher</string>
-    <string name="safety_library_closed">Eine Wiederherstellung wurde unterbrochen, und deine Bibliothek ließ sich noch nicht wieder einsetzen. Bis dahin bleibt sie geschlossen, damit nichts verloren geht. Wenn der Speicher voll ist, gib etwas Platz frei und versuche es noch einmal.</string>
+    <string name="safety_library_closed">Eine Wiederherstellung wurde unterbrochen, deshalb bleibt deine Bibliothek noch geschlossen. Ist der Speicher voll, gib zuerst Platz frei.</string>
 </resources>
