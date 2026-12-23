@@ -1,7 +1,9 @@
 package de.finnbusse.betternotes.feature.editor
 
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
+import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
+import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.components.isAbout
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import android.graphics.RectF
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -263,43 +266,47 @@ fun EditorScreen(
                 else -> onSwitchDocument(id)
             }
         }
-        EditorScaffold(
-            docId = if (secondActive) secondId!! else shownId,
-            controller = if (secondActive) second!! else primary,
-            onBack = {
-                split.close()
-                onBack()
-            },
-            onSwitchDocument = switch,
-            onOpenInNewWindow = onOpenInNewWindow,
-            split = host,
-            splitTabs = split.secondDocId?.let { SplitTabs(docId, it, split::close) },
-            canvas = { canvasModifier, padding ->
-                if (second == null) {
-                    EditorCanvas(primary, canvasModifier, padding)
-                } else {
-                    SplitPanes(
-                        state = split,
-                        padding = padding,
-                        onSettle = { settle ->
-                            when (settle) {
-                                is SplitSettle.Snap -> split.settleAt(settle.fraction)
-                                SplitSettle.KeepFirst -> split.close()
-                                SplitSettle.KeepSecond -> {
-                                    val stays = secondId
-                                    split.close()
-                                    if (stays != null && stays != docId) onSwitchDocument(stays)
+        // What the chrome lays over the canvases, so that wet ink knows where it is not covered.
+        val covers = remember { CanvasCovers() }
+        CompositionLocalProvider(LocalCanvasCovers provides covers) {
+            EditorScaffold(
+                docId = if (secondActive) secondId!! else shownId,
+                controller = if (secondActive) second!! else primary,
+                onBack = {
+                    split.close()
+                    onBack()
+                },
+                onSwitchDocument = switch,
+                onOpenInNewWindow = onOpenInNewWindow,
+                split = host,
+                splitTabs = split.secondDocId?.let { SplitTabs(docId, it, split::close) },
+                canvas = { canvasModifier, padding ->
+                    if (second == null) {
+                        EditorCanvas(primary, canvasModifier, padding)
+                    } else {
+                        SplitPanes(
+                            state = split,
+                            padding = padding,
+                            onSettle = { settle ->
+                                when (settle) {
+                                    is SplitSettle.Snap -> split.settleAt(settle.fraction)
+                                    SplitSettle.KeepFirst -> split.close()
+                                    SplitSettle.KeepSecond -> {
+                                        val stays = secondId
+                                        split.close()
+                                        if (stays != null && stays != docId) onSwitchDocument(stays)
+                                    }
                                 }
-                            }
-                        },
-                        first = { m, p -> EditorCanvas(primary, m, p) },
-                        second = { m, p -> EditorCanvas(second, m, p) },
-                        modifier = canvasModifier,
-                        stylus = stylus,
-                    )
-                }
-            },
-        )
+                            },
+                            first = { m, p -> EditorCanvas(primary, m, p) },
+                            second = { m, p -> EditorCanvas(second, m, p) },
+                            modifier = canvasModifier,
+                            stylus = stylus,
+                        )
+                    }
+                },
+            )
+        }
     }
 }
 
