@@ -149,13 +149,10 @@ impl SimDisk {
         Ok(())
     }
 
-    /// What is on the disk when the process dies after `steps` steps and the system lives on.
+    /// What the next process finds when this one dies after `steps` steps and the system lives on.
+    /// What was not synced is there, and a power cut can still take it away.
     pub fn after_kill(&self, steps: usize) -> SimDisk {
-        let mut contents = self.contents_at(steps);
-        for file in &mut contents.files {
-            file.synced = file.now.clone();
-        }
-        SimDisk::with(contents.files, contents.names)
+        SimDisk::with(self.contents_at(steps))
     }
 
     /// What may be on the disk when the power fails after `steps` steps.
@@ -170,13 +167,11 @@ impl SimDisk {
                 put(&mut names, change);
             }
         }
-        let files = contents.files.iter().map(|file| FileState { now: what_is_left(file, rng), synced: Vec::new() }).collect();
-        SimDisk::with(files, names)
+        let files = contents.files.iter().map(|file| what_is_left(file, rng)).map(|bytes| FileState { synced: bytes.clone(), now: bytes }).collect();
+        SimDisk::with(Contents { files, synced_names: names.clone(), names, pending: Vec::new() })
     }
 
-    fn with(files: Vec<FileState>, names: BTreeMap<PathBuf, usize>) -> SimDisk {
-        let files = files.into_iter().map(|file| FileState { synced: file.now.clone(), now: file.now }).collect();
-        let contents = Contents { files, synced_names: names.clone(), names, pending: Vec::new() };
+    fn with(contents: Contents) -> SimDisk {
         let inner = Inner { initial: contents.clone(), steps: Vec::new(), now: contents, room: None };
         SimDisk { inner: Arc::new(Mutex::new(inner)), interrupt: Arc::default() }
     }

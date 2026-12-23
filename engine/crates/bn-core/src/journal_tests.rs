@@ -211,6 +211,21 @@ fn whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_ever
                     recovered += usize::from(page.recovery().recovered);
                 }
             }
+            // The process ends, the next one opens the page, and then the power fails.
+            for _ in 0..40 {
+                let step = index(&mut rng, steps + 1);
+                let next = disk.after_kill(step);
+                let page = open(&next);
+                if rng.unit() < 0.5 && page.is_dirty() {
+                    page.save().expect("save");
+                }
+                drop(page);
+                for later in 0..=next.steps() {
+                    let left = next.after_power_cut(later, &mut rng);
+                    let what = format!("seed {seed}, life {life}, killed at step {step} of {steps}, power cut at {later}");
+                    promises.check(&promises.cut, step, &picture(&open(&left)), &what);
+                }
+            }
             disk = disk.after_power_cut(index(&mut rng, steps + 1), &mut rng);
         }
     }

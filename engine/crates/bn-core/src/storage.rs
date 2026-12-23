@@ -742,14 +742,20 @@ fn with_log(disk: &dyn Disk, path: &Path, data: PageData, print: FilePrint, heal
         let copy = aside_path(disk, &log_path);
         opened.recovery.kept = write_atomic_on(disk, &copy, &bytes).is_ok();
     }
+    let delete_log = || {
+        // The page file may have got its name from a process that ended before that was on the
+        // disk: a power cut must not take the file back and leave the log deleted.
+        disk.sync_dir(&parent_dir(path));
+        disk.remove(&log_path).is_err()
+    };
     match replayed {
-        Some(content) if content.is(&opened.file) => opened.log_left = disk.remove(&log_path).is_err(),
+        Some(content) if content.is(&opened.file) => opened.log_left = delete_log(),
         Some(content) => {
             opened.content = content;
             opened.recovery.recovered = true;
             opened.log_left = true;
         }
-        None if !log.damaged && log.is_part_of(&data) => opened.log_left = disk.remove(&log_path).is_err(),
+        None if !log.damaged && log.is_part_of(&data) => opened.log_left = delete_log(),
         None => match set_aside_on(disk, &log_path) {
             Ok(_) => opened.recovery.kept = true,
             Err(_) => opened.log_foreign = true,
