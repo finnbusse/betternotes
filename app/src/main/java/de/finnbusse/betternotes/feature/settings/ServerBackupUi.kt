@@ -82,6 +82,8 @@ internal fun folderBackupStatus(state: AutoBackupState): String = when {
     state.running -> stringResource(R.string.settings_auto_backup_running)
     state.lastError == AutoBackupError.FOLDER_UNAVAILABLE -> stringResource(R.string.settings_auto_backup_folder_gone)
     state.lastError == AutoBackupError.WRITE_FAILED -> stringResource(R.string.settings_auto_backup_failed, dateTime(state.lastAttemptAt ?: 0L))
+    state.lastSuccessAt != null && state.incomplete.isNotEmpty() ->
+        stringResource(R.string.settings_auto_backup_incomplete, dateTime(state.lastSuccessAt), titleList(state.incomplete))
     state.lastSuccessAt != null -> stringResource(R.string.settings_auto_backup_last, dateTime(state.lastSuccessAt))
     else -> stringResource(R.string.settings_auto_backup_pending)
 }
@@ -140,6 +142,8 @@ internal fun BackupDestinationRows(folder: AutoBackupState, server: ServerBackup
     BnListRow(
         headline = stringResource(R.string.settings_folder_backup),
         supporting = folderBackupStatus(folder),
+        // Which notebooks a backup lacks must be readable in full.
+        supportingMaxLines = if (folder.incomplete.isNotEmpty()) 4 else 2,
         icon = if (folderUnavailable) R.drawable.ms_folder_off else R.drawable.ms_history,
         onClick = onFolder,
     )

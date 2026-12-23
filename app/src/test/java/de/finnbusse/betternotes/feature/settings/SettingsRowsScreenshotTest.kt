@@ -19,8 +19,10 @@ import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupContent
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.screenshot
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -78,6 +80,18 @@ class SettingsRowsScreenshotTest {
                 Text(backupDoneText(BackupContent(allSaved = true, incomplete = titles)), style = MaterialTheme.typography.bodyMedium)
             }
         }
+    }
+
+    /** The row in Settings › Data tells it too, before anybody opens the sheet. */
+    @Test
+    fun theDestinationRowNeverCallsAnIncompleteBackupADoneOne() {
+        var status = ""
+        screenshot("settings_backup_incomplete_row") {
+            val state = AutoBackupState(enabled = true, folderUri = folder, folderName = "Backups", lastSuccessAt = last, incomplete = listOf("Physik"))
+            status = folderBackupStatus(state)
+            BnListGroup { BackupDestinationRows(state, ServerBackupStatus(), {}, {}) }
+        }
+        assertTrue(status, "“Physik” could not be read" in status)
     }
 
     @Test

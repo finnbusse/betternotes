@@ -429,7 +429,7 @@ Plain statements of what is not guaranteed today.
   file is not readable. A file the storage does not give back stops neither the file export nor the
   automatic folder backup: the previous generation of the page is taken if it is good, otherwise
   an empty page file goes in, which a restore shows as a damaged page and not as an empty one;
-  other files are left out. The result dialog and the row in Settings name the notebooks, and the
+  other files are left out. The result dialog and the rows in Settings name the notebooks, and the
   newest automatic backup that lacks nothing is kept beyond the usual three. The server backup
   treats such files the same way (section 13). When a save is failing, the file export still
   writes the last saved state of that page and says so in its result dialog; the server backup
@@ -439,8 +439,8 @@ Plain statements of what is not guaranteed today.
 - **Cut-off archives.** A restore, from a file or from the server, accepts an archive only if the
   record at the end of the ZIP is there and counts as many entries as were read; a backup file
   also has to hold as many files as `BackupManifest.files` says (archives before 1.2 do not
-  say). It does not notice a backup that
-  was complete but made from a library that already lacked something.
+  say). It does not notice a backup that was complete but made from a library that already
+  lacked something.
 - **The search index of old libraries** is compared right after opening; the content indexer
   is not run by `UpgradeTest`.
 - **PDF backgrounds** cannot be rendered in unit tests (no platform PDF renderer), so

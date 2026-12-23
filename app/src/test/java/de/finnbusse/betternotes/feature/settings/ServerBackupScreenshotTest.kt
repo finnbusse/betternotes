@@ -103,7 +103,7 @@ class ServerBackupScreenshotTest {
         BnListGroup { BackupDestinationRows(folder.copy(running = true), ok.copy(running = true, progress = 0.4f), {}, {}) }
         BnListGroup { BackupDestinationRows(folder, ok.copy(problem = ServerProblem.QUOTA), {}, {}) }
         BnListGroup { BackupDestinationRows(folder, ok.copy(passwordUnreadable = true), {}, {}) }
-        BnListGroup { BackupDestinationRows(folder, ok.copy(damaged = listOf("Analysis II")), {}, {}) }
+        BnListGroup { BackupDestinationRows(folder.copy(incomplete = listOf("Analysis II")), ok.copy(damaged = listOf("Analysis II")), {}, {}) }
         BnListGroup { BackupDestinationRows(folder, ok.copy(waiting = listOf("Analysis II", "Physik Mechanik", "Chemie")), {}, {}) }
     }
 
