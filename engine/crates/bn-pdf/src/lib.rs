@@ -1,4 +1,4 @@
-//! BetterNotes PDF toolkit: inspection, links, text extraction and export composition.
+//! BetterNotes PDF toolkit: inspection, links, text, printed lines and export composition.
 //!
 //! Pure Rust (lopdf); builds for the Linux host and Android. The JSON entry points mirror the
 //! `NativePdf` JNI contract (`app/src/main/java/de/finnbusse/betternotes/core/engine/NativePdf.kt`).
@@ -29,6 +29,11 @@ pub fn inspect_json(path: &str) -> Result<String, String> {
 /// `NativePdf.pageLinks`: link annotations of one page in display space.
 pub fn page_links_json(path: &str, page: i64) -> Result<String, String> {
     no_panic(|| json(&inspect::page_links(path, page)?))
+}
+
+/// `NativePdf.textRows`: printed lines of one page in display space.
+pub fn text_rows_json(path: &str, page: i64) -> Result<String, String> {
+    no_panic(|| json(&rows::text_rows(path, page)?))
 }
 
 /// `NativePdf.extractText`: one string per page of `[from, to)`; never fails.

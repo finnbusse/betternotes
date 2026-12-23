@@ -1,14 +1,18 @@
-//! Best-effort plain text extraction for the search index.
+//! Best-effort plain text extraction for the search index, and the walk over the text of a page
+//! that it shares with [`rows`](crate::rows).
 //!
-//! Walks the content stream (including form XObjects), decodes strings through the fonts'
-//! encodings / `ToUnicode` maps and inserts word breaks from the glyph positions, so words
-//! positioned with `Td`/`Tm`/`TJ` offsets are separated even without space characters.
+//! [`Walker`] follows the content stream (including form XObjects) and hands every shown string
+//! with its font and position to a [`Sink`]. The sink for plain text decodes the strings through
+//! the fonts' encodings / `ToUnicode` maps and inserts word breaks from the glyph positions, so
+//! words positioned with `Td`/`Tm`/`TJ` offsets are separated even without space characters.
 
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
+use std::sync::LazyLock;
 
 use lopdf::content::Content;
-use lopdf::{Dictionary, Document, Encoding, Object, ObjectId};
+use lopdf::{dictionary, Dictionary, Document, Encoding, Object, ObjectId};
 
 use crate::doc::{self, LoadedPdf, MAX_CONTENT_BYTES};
 use crate::geometry::Matrix;
@@ -17,6 +21,10 @@ const MAX_FORM_DEPTH: usize = 6;
 /// Text beyond this many characters per page is dropped (the index does not need more).
 const MAX_PAGE_CHARS: usize = 200_000;
 const MAX_CID_WIDTHS: usize = 65_536;
+/// What reading a content stream costs at least, however short it is.
+const MIN_COST: usize = 256;
+/// Stands for a font whose `/ToUnicode` map cannot be read; it has the standard encoding.
+static UNKNOWN_FONT: LazyLock<Dictionary> = LazyLock::new(|| dictionary! { "Type" => "Font" });
 
 /// Text of pages `[from, to)`; one string per page, empty when nothing could be extracted.
 /// Never fails: unreadable files or pages yield empty strings.
@@ -39,24 +47,26 @@ pub fn extract_text(path: &str, from: i64, to: i64) -> Vec<String> {
 pub fn page_text(pdf: &LoadedPdf, page_id: ObjectId) -> String {
     let d = &pdf.doc;
     let Ok(content) = d.get_page_content_with_limit(page_id, MAX_CONTENT_BYTES) else { return String::new() };
-    let resources = doc::page_resources(d, page_id);
-    let mut extractor = Extractor { doc: d, out: String::new(), last: None, visited_forms: HashSet::new() };
-    extractor.run(&content, resources, Matrix::IDENTITY, 0);
-    let collapsed: String = extractor.out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut walker = Walker::new(d, PlainText { out: String::new(), last: None }, usize::MAX);
+    walker.run(&content, doc::page_resources(d, page_id), Matrix::IDENTITY, 0);
+    let collapsed: String = walker.sink.out.split_whitespace().collect::<Vec<_>>().join(" ");
     collapsed.chars().filter(|c| !c.is_control()).collect()
 }
 
-struct FontInfo<'a> {
-    encoding: Option<Encoding<'a>>,
-    two_byte: bool,
-    first_char: i64,
-    widths: Vec<f64>,
-    cid_widths: HashMap<u32, f64>,
-    default_width: f64,
+/// The glyph widths of a font.
+pub(crate) struct Widths {
+    /// Codes are two bytes long (`Type0` fonts).
+    pub two_byte: bool,
+    pub first_char: i64,
+    /// Widths of the codes from `first_char` on, in 1/1000 of the font size.
+    pub widths: Vec<f64>,
+    pub cid_widths: HashMap<u32, f64>,
+    /// Width of the codes that have none.
+    pub default_width: f64,
 }
 
-impl FontInfo<'_> {
-    fn width(&self, code: u32) -> f64 {
+impl Widths {
+    pub fn width(&self, code: u32) -> f64 {
         if self.two_byte {
             return self.cid_widths.get(&code).copied().unwrap_or(self.default_width);
         }
@@ -73,58 +83,109 @@ impl FontInfo<'_> {
 }
 
 #[derive(Clone, Copy)]
-struct TextState {
-    char_spacing: f64,
-    word_spacing: f64,
-    h_scale: f64,
-    leading: f64,
-    size: f64,
+pub(crate) struct TextState {
+    pub char_spacing: f64,
+    pub word_spacing: f64,
+    pub h_scale: f64,
+    pub leading: f64,
+    pub size: f64,
 }
 
-struct Extractor<'a> {
+/// A string as it is shown on the page.
+pub(crate) struct Run<'r> {
+    pub bytes: &'r [u8],
+    pub state: &'r TextState,
+    /// The text matrix at its start.
+    pub tm: Matrix,
+    pub ctm: Matrix,
+}
+
+impl Run<'_> {
+    /// Calls `each` with the code of every glyph and the place where it starts, in text space
+    /// before horizontal scaling, and returns the place where the next string starts.
+    pub fn glyphs(&self, widths: &Widths, mut each: impl FnMut(u32, f64)) -> f64 {
+        let mut at = 0.0;
+        for code in self.bytes.chunks(if widths.two_byte { 2 } else { 1 }) {
+            let code = code.iter().fold(0, |code, byte| code << 8 | *byte as u32);
+            each(code, at);
+            at += widths.width(code) / 1000.0 * self.state.size + self.state.char_spacing;
+            if !widths.two_byte && code == b' ' as u32 {
+                at += self.state.word_spacing;
+            }
+        }
+        at
+    }
+}
+
+/// Receives the text of a page from a [`Walker`].
+pub(crate) trait Sink<'a> {
+    /// What the sink has to know about a font.
+    type Font;
+
+    fn font(&mut self, doc: &'a Document, font: &'a Dictionary) -> Self::Font;
+
+    /// Takes a string and returns its length in text space before horizontal scaling
+    /// ([`Run::glyphs`]).
+    fn show(&mut self, run: &Run, font: &Self::Font) -> f64;
+
+    /// The text object ended.
+    fn end_text(&mut self) {}
+
+    /// True when the sink needs no more text of the page.
+    fn is_full(&self) -> bool;
+}
+
+/// Follows a content stream with its form XObjects and keeps track of the text state.
+pub(crate) struct Walker<'a, S: Sink<'a>> {
     doc: &'a Document,
-    out: String,
-    /// Device position and font size where the previous glyph run ended.
-    last: Option<(f64, f64, f64)>,
+    pub sink: S,
+    /// Bytes of content that may still be read.
+    budget: usize,
+    /// The fonts used so far, by the address of their dictionary in `doc`.
+    fonts: HashMap<*const Dictionary, Rc<S::Font>>,
     visited_forms: HashSet<ObjectId>,
 }
 
-impl<'a> Extractor<'a> {
-    fn run(&mut self, content: &[u8], resources: Option<&'a Dictionary>, base_ctm: Matrix, depth: usize) {
+impl<'a, S: Sink<'a>> Walker<'a, S> {
+    /// `budget` is the number of bytes of content to read in all; what goes beyond is left out.
+    pub fn new(doc: &'a Document, sink: S, budget: usize) -> Walker<'a, S> {
+        Walker { doc, sink, budget, fonts: HashMap::new(), visited_forms: HashSet::new() }
+    }
+
+    fn font(&mut self, resources: Option<&'a Dictionary>, name: &[u8]) -> Option<Rc<S::Font>> {
+        let fonts = doc::get_dict(self.doc, resources?, b"Font")?;
+        let dict = doc::as_dict(self.doc, fonts.get(name).ok()?)?;
+        if let Some(font) = self.fonts.get(&std::ptr::from_ref(dict)) {
+            return Some(font.clone());
+        }
+        let font = Rc::new(self.sink.font(self.doc, dict));
+        self.fonts.insert(dict, font.clone());
+        Some(font)
+    }
+
+    /// Follows one content stream whose user space is mapped by `base_ctm`.
+    pub fn run(&mut self, content: &[u8], resources: Option<&'a Dictionary>, base_ctm: Matrix, depth: usize) {
+        let Some(budget) = self.budget.checked_sub(content.len().max(MIN_COST)) else { return };
+        self.budget = budget;
         let Ok(content) = Content::decode(content) else { return };
         let d = self.doc;
 
-        // Font dictionaries are cloned so ToUnicode can take precedence over /Encoding.
-        let mut font_dicts: Vec<(Vec<u8>, Dictionary)> = Vec::new();
-        if let Some(fonts) = resources.and_then(|r| doc::get_dict(d, r, b"Font")) {
-            for (name, value) in fonts.iter() {
-                if let Some(font) = doc::as_dict(d, value) {
-                    let mut font = font.clone();
-                    if font.has(b"ToUnicode") {
-                        font.remove(b"Encoding");
-                    }
-                    font_dicts.push((name.clone(), font));
-                }
-            }
-        }
-        let fonts: HashMap<&[u8], FontInfo> = font_dicts.iter().map(|(name, dict)| (name.as_slice(), font_info(d, dict))).collect();
-
         let mut ctm = base_ctm;
-        let mut stack: Vec<(Matrix, TextState, Option<&[u8]>)> = Vec::new();
+        let mut stack = Vec::new();
         let mut state = TextState { char_spacing: 0.0, word_spacing: 0.0, h_scale: 1.0, leading: 0.0, size: 0.0 };
-        let mut font: Option<&[u8]> = None;
+        let mut font: Option<Rc<S::Font>> = None;
         let mut tm = Matrix::IDENTITY;
         let mut tlm = Matrix::IDENTITY;
 
         let num = |o: Option<&Object>| o.and_then(|o| doc::number(d, o)).unwrap_or(0.0);
 
         for op in &content.operations {
-            if self.out.len() > MAX_PAGE_CHARS {
+            if self.sink.is_full() {
                 return;
             }
             let operands = &op.operands;
             match op.operator.as_str() {
-                "q" => stack.push((ctm, state, font)),
+                "q" => stack.push((ctm, state, font.clone())),
                 "Q" => {
                     if let Some((c, s, f)) = stack.pop() {
                         ctm = c;
@@ -140,9 +201,9 @@ impl<'a> Extractor<'a> {
                     tm = Matrix::IDENTITY;
                     tlm = Matrix::IDENTITY;
                 }
-                "ET" => self.separate(),
+                "ET" => self.sink.end_text(),
                 "Tf" => {
-                    font = operands.first().and_then(|o| o.as_name().ok());
+                    font = operands.first().and_then(|o| o.as_name().ok()).and_then(|name| self.font(resources, name));
                     state.size = num(operands.get(1));
                 }
                 "Tc" => state.char_spacing = num(operands.first()),
@@ -171,7 +232,7 @@ impl<'a> Extractor<'a> {
                         tlm = Matrix::translate(0.0, -state.leading).then(&tlm);
                         tm = tlm;
                     }
-                    let Some(info) = font.and_then(|f| fonts.get(f)) else { continue };
+                    let Some(font) = &font else { continue };
                     let shown: Vec<&Object> = match op.operator.as_str() {
                         "\"" => operands.get(2).into_iter().collect(),
                         "TJ" => match operands.first() {
@@ -182,7 +243,10 @@ impl<'a> Extractor<'a> {
                     };
                     for item in shown {
                         match item {
-                            Object::String(bytes, _) => self.show(bytes, info, &state, &mut tm, &ctm),
+                            Object::String(bytes, _) => {
+                                let advance = self.sink.show(&Run { bytes, state: &state, tm, ctm }, font);
+                                tm = Matrix::translate(advance * state.h_scale, 0.0).then(&tm);
+                            }
                             Object::Integer(_) | Object::Real(_) => {
                                 let adjust = num(Some(item));
                                 let dx = -adjust / 1000.0 * state.size * state.h_scale;
@@ -212,7 +276,7 @@ impl<'a> Extractor<'a> {
         if doc::get_name(d, &stream.dict, b"Subtype") != Some(b"Form") {
             return;
         }
-        let Ok(content) = stream.decompressed_content_with_limit(MAX_CONTENT_BYTES).or_else(|_| {
+        let Ok(content) = stream.decompressed_content_with_limit(MAX_CONTENT_BYTES.min(self.budget)).or_else(|_| {
             if stream.dict.has(b"Filter") {
                 Err(())
             } else {
@@ -232,19 +296,41 @@ impl<'a> Extractor<'a> {
         self.run(&content, form_resources, matrix.then(&ctm), depth + 1);
         self.visited_forms.remove(id);
     }
+}
 
+/// Plain text with word breaks.
+struct PlainText {
+    out: String,
+    /// Device position and font size where the previous glyph run ended.
+    last: Option<(f64, f64, f64)>,
+}
+
+struct TextFont<'a> {
+    encoding: Option<Encoding<'a>>,
+    widths: Widths,
+}
+
+impl PlainText {
     fn separate(&mut self) {
         if !self.out.ends_with(' ') && !self.out.is_empty() {
             self.out.push(' ');
         }
     }
+}
 
-    fn show(&mut self, bytes: &[u8], info: &FontInfo, state: &TextState, tm: &mut Matrix, ctm: &Matrix) {
-        let to_device = tm.then(ctm);
+impl<'a> Sink<'a> for PlainText {
+    type Font = TextFont<'a>;
+
+    fn font(&mut self, doc: &'a Document, font: &'a Dictionary) -> TextFont<'a> {
+        TextFont { encoding: encoding(doc, font), widths: widths(doc, font) }
+    }
+
+    fn show(&mut self, run: &Run, font: &TextFont<'a>) -> f64 {
+        let to_device = run.tm.then(&run.ctm);
         let (x, y) = to_device.apply(0.0, 0.0);
         let (dx, dy) = to_device.apply_vector(1.0, 0.0);
         let dir_len = (dx * dx + dy * dy).sqrt();
-        let size = (state.size.abs() * to_device.determinant().abs().sqrt()).max(0.1);
+        let size = (run.state.size.abs() * to_device.determinant().abs().sqrt()).max(0.1);
         if let Some((lx, ly, last_size)) = self.last {
             let reference = size.max(last_size);
             let (gx, gy) = (x - lx, y - ly);
@@ -258,41 +344,52 @@ impl<'a> Extractor<'a> {
             }
         }
 
-        if let Some(encoding) = &info.encoding {
-            if let Ok(text) = Document::decode_text(encoding, bytes) {
+        if let Some(encoding) = &font.encoding {
+            if let Ok(text) = Document::decode_text(encoding, run.bytes) {
                 self.out.push_str(&text);
             }
         }
 
-        // Advance the text matrix by the glyph widths.
-        let mut advance = 0.0;
-        if info.two_byte {
-            for pair in bytes.chunks(2) {
-                let code = if pair.len() == 2 { u16::from_be_bytes([pair[0], pair[1]]) as u32 } else { pair[0] as u32 };
-                advance += info.width(code) / 1000.0 * state.size + state.char_spacing;
-            }
-        } else {
-            for b in bytes {
-                advance += info.width(*b as u32) / 1000.0 * state.size + state.char_spacing;
-                if *b == b' ' {
-                    advance += state.word_spacing;
-                }
-            }
-        }
-        *tm = Matrix::translate(advance * state.h_scale, 0.0).then(tm);
-        let end = tm.then(ctm).apply(0.0, 0.0);
+        let advance = run.glyphs(&font.widths, |_, _| {});
+        let end = Matrix::translate(advance * run.state.h_scale, 0.0).then(&run.tm).then(&run.ctm).apply(0.0, 0.0);
         self.last = Some((end.0, end.1, size));
+        advance
+    }
+
+    fn end_text(&mut self) {
+        self.separate();
+    }
+
+    fn is_full(&self) -> bool {
+        self.out.len() > MAX_PAGE_CHARS
     }
 }
 
-fn font_info<'a>(d: &'a Document, font: &'a Dictionary) -> FontInfo<'a> {
-    let two_byte = doc::get_name(d, font, b"Subtype") == Some(b"Type0");
+/// How the codes of a font are decoded; a `/ToUnicode` map takes precedence over `/Encoding`.
+fn encoding<'a>(d: &'a Document, font: &'a Dictionary) -> Option<Encoding<'a>> {
+    if font.has(b"ToUnicode") {
+        let mut font = font.clone();
+        font.remove(b"Encoding");
+        return match font.get_font_encoding_with_limit(d, MAX_CONTENT_BYTES) {
+            Ok(Encoding::UnicodeMapEncoding(map)) => Some(Encoding::UnicodeMapEncoding(map)),
+            Ok(_) => UNKNOWN_FONT.get_font_encoding(d).ok(),
+            Err(_) => None,
+        };
+    }
     // Two byte fonts without a ToUnicode map (and without a Unicode CMap) cannot be decoded;
     // the standard encoding fallback would only produce garbage.
-    let decodable = !two_byte || font.has(b"ToUnicode") || doc::get_name(d, font, b"Encoding").is_some_and(|n| n.starts_with(b"Uni"));
-    let encoding = if decodable { font.get_font_encoding_with_limit(d, MAX_CONTENT_BYTES).ok() } else { None };
-    let mut info = FontInfo {
-        encoding,
+    let is_decodable = !is_two_byte(d, font) || doc::get_name(d, font, b"Encoding").is_some_and(|n| n.starts_with(b"Uni"));
+    is_decodable.then(|| font.get_font_encoding_with_limit(d, MAX_CONTENT_BYTES).ok()).flatten()
+}
+
+fn is_two_byte(d: &Document, font: &Dictionary) -> bool {
+    doc::get_name(d, font, b"Subtype") == Some(b"Type0")
+}
+
+/// The glyph widths given in a font dictionary.
+pub(crate) fn widths(d: &Document, font: &Dictionary) -> Widths {
+    let two_byte = is_two_byte(d, font);
+    let mut info = Widths {
         two_byte,
         first_char: 0,
         widths: Vec::new(),
