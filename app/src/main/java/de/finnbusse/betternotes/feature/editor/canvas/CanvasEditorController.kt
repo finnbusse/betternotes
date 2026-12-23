@@ -109,7 +109,10 @@ class CanvasEditorController internal constructor(
     internal val images = ImageCache(context, app.files, imageBudget())
     /** Shared with other controllers of the same document (see [SharedPages]). */
     internal val history: History = SharedPages.attach(this)
-    private val historyListener: () -> Unit = { updateHistoryFlags() }
+    private val historyListener: () -> Unit = {
+        pagesStale = true // a page that was kept open for undo may go
+        updateHistoryFlags()
+    }
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
     internal val pageText = PageText(this)
@@ -157,6 +160,19 @@ class CanvasEditorController internal constructor(
     private val opened = CompletableDeferred<Unit>()
     private var disposed = false
     private var persistJob: Job? = null
+
+    /** When the view last changed (uptime ms), and whether that is still to be stored. */
+    private var viewChangedAt = 0L
+    private var viewUnsaved = false
+
+    /** The pages in view and the one in the middle when [ensurePages] last looked for pages to open and to close. */
+    private var ensuredFirst = -1
+    private var ensuredLast = -1
+    private var ensuredCentre = -1
+
+    /** The answer of [ensurePages] may be another one for the same pages in view. */
+    private var pagesStale = true
+
     private val dirty = FloatArray(4)
     private val visible = FloatArray(4)
     private val range = IntArray(2)
@@ -428,6 +444,7 @@ class CanvasEditorController internal constructor(
             PageLayout.build(w, h, mutableDocument.value?.scrollMode ?: ScrollMode.VERTICAL)
         }
         vp.setLayout(layout)
+        pagesStale = true
         animator.snapPages = layout.mode == ScrollMode.HORIZONTAL && !layout.infinite
         if (hadLayout) {
             val anchor = anchorPageId?.let { slotsById[it] }
@@ -557,29 +574,39 @@ class CanvasEditorController internal constructor(
         if (restored) schedulePersist()
     }
 
-    /** Acquires pages near the viewport and releases far ones. */
+    /** Acquires pages near the viewport and releases far ones. Looks for them only when that can have changed: a scroll comes here on every frame. */
     private fun ensurePages() {
         val vp = viewport
         if (slots.isEmpty()) return
         vp.visibleDocRect(visible)
         vp.layout.visibleRange(visible[0], visible[1], visible[2], visible[3], range)
+        val middle = vp.centerPage()
         var first = range[0]
         var last = range[1]
-        if (first > last) { first = vp.centerPage(); last = first }
+        if (first > last) { first = middle; last = first }
+        if (!pagesStale && first == ensuredFirst && last == ensuredLast && middle == ensuredCentre) return
+        pagesStale = false
+        ensuredFirst = first
+        ensuredLast = last
+        ensuredCentre = middle
         if (first in slots.indices && last in slots.indices) presence.show(first, last, pageIdAt)
         val loadFrom = (first - LOAD_AHEAD).coerceAtLeast(0)
         val loadTo = (last + LOAD_AHEAD).coerceAtMost(slots.size - 1)
         // visible pages first, then outwards: the page the user looks at (and writes on) opens first
-        val centre = vp.centerPage().coerceIn(loadFrom, loadTo)
+        val centre = middle.coerceIn(loadFrom, loadTo)
         for (i in (loadFrom..loadTo).sortedBy { kotlin.math.abs(it - centre) + if (it in first..last) 0 else slots.size }) {
             val ps = slots[i]
             if (ps.engine == null && !ps.loading) acquirePage(ps)
         }
-        val pinned = history.pages()
+        val pinned by lazy(LazyThreadSafetyMode.NONE) { history.pages() }
         for (ps in slots) {
             if (ps.engine == null) continue
             if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
-            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps)) continue
+            if (ps.id in pinned) continue
+            if (selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps)) {
+                pagesStale = true // in use for the moment, and nobody says when that ends
+                continue
+            }
             releasePage(ps)
         }
     }
@@ -612,6 +639,7 @@ class CanvasEditorController internal constructor(
                 }
             }
             ps.loading = false
+            pagesStale = true // it may have failed, or come too late
             if (ep == null) {
                 if (!disposed) {
                     requests.onPageGone(ps, failed = true)
@@ -656,6 +684,7 @@ class CanvasEditorController internal constructor(
         } ?: return null
         ps.closing = false
         ps.engine = ep
+        pagesStale = true
         handleBySlot[ps.slot] = ep.handle
         replay?.let { r -> engineCall { NativeEngine.replaySet(ep.handle, r.startMs, r.endMs, r.cursorMs, dirty) } }
         refreshBoxes(ps, force = true)
@@ -664,6 +693,7 @@ class CanvasEditorController internal constructor(
     }
 
     private fun releasePage(ps: PageSlot) {
+        pagesStale = true
         ps.closing = true
         val ep = ps.engine
         ps.engine = null
@@ -769,11 +799,21 @@ class CanvasEditorController internal constructor(
 
     // ------------------------------------------------------------------ view state
 
+    /** Stores the view once it has been left alone for a while: one job waits for that, however often the view changes. */
     private fun schedulePersist() {
-        persistJob?.cancel()
+        viewChangedAt = SystemClock.uptimeMillis()
+        viewUnsaved = true
+        if (persistJob?.isActive == true) return
         persistJob = scope.launch {
-            delay(800)
-            persistNow()
+            while (viewUnsaved) {
+                val wait = viewChangedAt + VIEW_QUIET_MS - SystemClock.uptimeMillis()
+                if (wait > 0) {
+                    delay(wait)
+                } else {
+                    viewUnsaved = false
+                    persistNow()
+                }
+            }
         }
     }
 
@@ -1490,6 +1530,9 @@ class CanvasEditorController internal constructor(
         const val OPEN_TIMEOUT_MS = 10_000L
         const val LOAD_AHEAD = 2
         const val KEEP_AROUND = 5
+
+        /** The view is stored when it has not changed for this long. */
+        const val VIEW_QUIET_MS = 800L
 
         /** Quiet time after the last content padding change before the view counts as settled. */
         const val PADDING_SETTLE_MS = 96L
