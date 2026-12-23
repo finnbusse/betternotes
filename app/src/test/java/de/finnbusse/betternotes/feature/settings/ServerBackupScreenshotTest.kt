@@ -27,6 +27,7 @@ import de.finnbusse.betternotes.feature.settings.backup.RemoteArchive
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
+import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
 import de.finnbusse.betternotes.feature.settings.backup.ServerConfig
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
@@ -56,8 +57,15 @@ class ServerBackupScreenshotTest {
                 RemoteDocument("1", "Analysis II", modifiedAt = last, size = 12_400_000, archive = "1-a.zip", previous = "1-b.zip", previousSize = 12_100_000, previousModifiedAt = last - 86_400_000),
                 RemoteDocument("2", "Geschichte – Weimarer Republik", modifiedAt = last - 3 * 86_400_000L, size = 3_200_000, archive = "2-a.zip"),
                 RemoteDocument("3", "Physik Mechanik", modifiedAt = last - 9 * 86_400_000L, size = 48_000_000, archive = "3-a.zip"),
+                RemoteDocument("4", "Vokabeln Englisch Unit 4", modifiedAt = last - 12 * 86_400_000L, size = 1_100_000, archive = "4-a.zip", trashed = true),
+                RemoteDocument("5", "Chemie Protokolle", modifiedAt = last - 2 * 86_400_000L, size = 7_300_000, archive = "5-a.zip", deleted = true, deletedAt = last - 86_400_000L),
             ),
         ),
+    )
+
+    /** Two tablets wrote in it: the version of the other one is kept next to the usual two. */
+    private val conflicted = remote.index.documents.first().copy(
+        kept = listOf(RemoteVersion("1-c.zip", "c", 11_800_000, last - 5 * 86_400_000L, keptSince = last)),
     )
 
     private fun shot(name: String, dark: Boolean = false, content: @Composable () -> Unit) = screenshot(name, dark = dark) {
@@ -95,6 +103,17 @@ class ServerBackupScreenshotTest {
         BnListGroup { BackupDestinationRows(folder.copy(running = true), ok.copy(running = true, progress = 0.4f), {}, {}) }
         BnListGroup { BackupDestinationRows(folder, ok.copy(problem = ServerProblem.QUOTA), {}, {}) }
         BnListGroup { BackupDestinationRows(folder, ok.copy(passwordUnreadable = true), {}, {}) }
+        BnListGroup { BackupDestinationRows(folder, ok.copy(damaged = listOf("Analysis II")), {}, {}) }
+        BnListGroup { BackupDestinationRows(folder, ok.copy(waiting = listOf("Analysis II", "Physik Mechanik", "Chemie")), {}, {}) }
+    }
+
+    /** What the server backup asks and tells beyond "last backup", and the versions of a notebook. */
+    @Composable
+    private fun Questions(titles: List<String>) {
+        Page(titles[0]) { ServerOverview(ok.copy(missing = 12), {}, {}, {}, {}, {}) }
+        Page(titles[0]) { ServerOverview(ok.copy(problem = ServerProblem.INDEX_LOST), {}, {}, {}, {}, {}) }
+        Page(titles[0]) { ServerOverview(ok.copy(problem = ServerProblem.OTHER_DEVICE), {}, {}, {}, {}, {}) }
+        Page(titles[1]) { VersionList(conflicted) {} }
     }
 
     @Composable
@@ -136,6 +155,16 @@ class ServerBackupScreenshotTest {
 
     @Test
     fun serverPagesDark() = shot("settings_server_pages_dark", dark = true) { Pages() }
+
+    @Test
+    fun serverQuestions() = shot("settings_server_questions") { Questions(listOf("Backup to a server", "Analysis II")) }
+
+    @Test
+    fun serverQuestionsDark() = shot("settings_server_questions_dark", dark = true) { Questions(listOf("Backup to a server", "Analysis II")) }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun serverQuestionsPhoneGerman() = shot("settings_de_server_questions_phone") { Questions(listOf("Backup auf einen Server", "Analysis II")) }
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
