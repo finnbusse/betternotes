@@ -696,8 +696,8 @@ pub fn check_file(path: &Path, full: bool) -> FileCheck {
 /// | readable | any | its content, [`Health::Ok`] |
 /// | missing | missing | an empty page, [`Health::Ok`] |
 /// | damaged or missing | readable | the previous generation, [`Health::Restored`]; a damaged page file is renamed to `…damaged-<time>` and the page file is written again from the previous generation |
-/// | damaged | missing or unreadable | an empty read-only page, [`Health::Damaged`]; nothing is touched |
-/// | missing | unreadable | an empty read-only page, [`Health::Damaged`]; nothing is touched |
+/// | damaged | missing or unreadable | what the log holds when that is the whole page, [`Health::Restored`]; otherwise an empty read-only page, [`Health::Damaged`], and nothing is touched |
+/// | missing | unreadable | the same |
 /// | newer format | any | an empty read-only page, [`Health::Newer`]; nothing is touched |
 ///
 /// What the log of the page ([`crate::journal`]) adds to the file that was read is brought onto the
@@ -734,11 +734,41 @@ pub(crate) fn open_on(disk: &dyn Disk, path: &Path) -> Result<Opened> {
                 Ok(opened)
             }
             // Something is there that nobody can read right now: keep everything for a repair.
-            Err(_) => read_only(Health::Damaged),
+            Err(health) => match whole_in_log(disk, path).filter(|_| health == Health::Damaged) {
+                Some(opened) => {
+                    // The next saves write a previous generation again; this one is not replaced.
+                    let _ = set_aside_on(disk, &previous_path(path));
+                    Ok(opened)
+                }
+                None => read_only(Health::Damaged),
+            },
         },
-        None if main.is_some() => read_only(Health::Damaged),
+        None if main.is_some() => match whole_in_log(disk, path) {
+            Some(opened) => Ok(opened),
+            None => read_only(Health::Damaged),
+        },
         None => Ok(with_log(disk, path, PageData::empty(), FilePrint::NONE, Health::Ok)),
     }
+}
+
+/// The page from its log alone, when no page file can be read: that is possible while the log goes
+/// back to the empty page, which it does until the page was saved a second time. What cannot be
+/// read stays on the disk; the next save sets the page file aside.
+fn whole_in_log(disk: &dyn Disk, path: &Path) -> Option<Opened> {
+    let log_path = journal::log_path(path);
+    let bytes = disk.read(&log_path).ok()?;
+    let log = Log::parse(&bytes);
+    let content = journal::settle_drafts(log.whole()?);
+    let kept = log.damaged && write_atomic_on(disk, &aside_path(disk, &log_path), &bytes).is_ok();
+    Some(Opened {
+        content,
+        health: Health::Restored,
+        file: Content::of(&PageData::empty()),
+        print: FilePrint::NONE,
+        recovery: Recovery { recovered: true, kept },
+        log_left: true,
+        log_foreign: false,
+    })
 }
 
 /// Completes the content `data` of a page file with what its log holds. A log that only repeats

@@ -406,6 +406,19 @@ impl Log {
     pub fn replay(&self, print: &FilePrint, file: &PageData) -> Option<Content> {
         // The last mark for these bytes: whatever led back to them is over.
         let start = self.records.iter().rposition(|r| matches!(r, Record::Mark(p, _) if p == print))?;
+        self.replay_from(start, file)
+    }
+
+    /// The page at the end of the log without any page file: from the last record that describes
+    /// all of it. `None` when every record relies on a file.
+    pub fn whole(&self) -> Option<Content> {
+        let nothing = PageData::empty();
+        let own = |e: &Arc<Element>| e.clone();
+        let start = self.records.iter().rposition(|r| r.state().apply(&[], own).is_some())?;
+        self.replay_from(start, &nothing)
+    }
+
+    fn replay_from(&self, start: usize, file: &PageData) -> Option<Content> {
         let own = |e: &Arc<Element>| e.clone();
         let base: Vec<Arc<Element>> = file.elements.iter().cloned().collect();
         let mut state = self.records[start].state();

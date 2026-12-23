@@ -633,10 +633,94 @@ fn a_damaged_page_file_loses_nothing_while_the_log_is_there() {
     assert_eq!((page.health(), picture(&page)), (Health::Ok, before));
 }
 
+/// A page that was saved only once has no previous generation, but its log still goes back to the
+/// empty page. At every step in which both are there the page file is damaged once.
+#[test]
+fn a_page_saved_only_once_comes_back_from_its_log_when_its_file_is_damaged() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    let mut promised = vec![(0, picture(&page))];
+    let mut log = |page: &Page| {
+        page.log_changes(true).expect("log");
+        promised.push((disk.steps(), picture(page)));
+    };
+    for i in 0..3 {
+        add(&page, 10.0 * i as f32);
+        log(&page);
+    }
+    page.save().expect("save");
+    for i in 3..6 {
+        add(&page, 10.0 * i as f32);
+        log(&page);
+    }
+    drop(page);
+    let (main, mut damaged) = (Path::new(PAGE), 0);
+    for step in 0..=disk.steps() {
+        let left = disk.after_kill(step);
+        let names = left.names();
+        if !names.iter().any(|n| n.ends_with("p.bnp")) {
+            continue;
+        }
+        assert!(!names.iter().any(|n| n.ends_with(".prev")), "{names:?}");
+        let mut bytes = left.shared().read(main).expect("file");
+        let middle = bytes.len() / 2;
+        bytes[middle] ^= 0x10;
+        left.put(main, &bytes);
+        let page = open(&left);
+        // What was written but not confirmed yet may be there already.
+        let latest = promised.iter().rposition(|(at, _)| *at <= step).expect("promised");
+        let found = picture(&page);
+        assert_eq!(page.health(), Health::Restored, "step {step}: {names:?}");
+        assert!(promised[latest..].iter().take(2).any(|(_, state)| *state == found), "step {step}");
+        assert!(page.save().expect("save"));
+        page.close_log();
+        let names = left.names();
+        assert!(names.iter().any(|n| n.contains("p.bnp.damaged-")), "the unreadable file is kept: {names:?}");
+        let again = open(&left);
+        assert_eq!((again.health(), &picture(&again)), (Health::Ok, &found), "step {step}");
+        damaged += 1;
+    }
+    assert!(damaged >= 4, "{damaged}");
+}
+
+/// The same when there is a previous generation that cannot be read either; it is kept as well.
+#[test]
+fn a_page_with_two_unreadable_files_comes_back_from_a_log_that_has_all_of_it() {
+    let path = page_path("log-whole");
+    let page = Page::open(&path).expect("open");
+    add(&page, 5.0);
+    page.log_changes(true).expect("log");
+    page.save().expect("save");
+    add(&page, 15.0);
+    page.save().expect("save");
+    add(&page, 25.0);
+    page.log_changes(true).expect("log");
+    let before = picture(&page);
+    killed(page);
+    std::fs::write(&path, b"garbage").expect("damage");
+    std::fs::write(storage::previous_path(&path), b"more garbage").expect("damage");
+    let page = Page::open(&path).expect("open");
+    assert_eq!((page.health(), picture(&page)), (Health::Restored, before.clone()));
+    for i in 0..3 {
+        page.save().expect("save");
+        add(&page, 40.0 + i as f32);
+    }
+    let names = names(&path);
+    assert!(names.iter().any(|n| n.starts_with("p.bnp.damaged-")) && names.iter().any(|n| n.starts_with("p.bnp.prev.damaged-")), "{names:?}");
+}
+
+/// A log that only says what was added to a page file is of no use without that file.
 #[test]
 fn a_page_nobody_can_read_leaves_its_log_alone() {
     let path = page_path("log-unreadable");
-    page_with_log(&path, 2);
+    let page = Page::open(&path).expect("open");
+    add(&page, 5.0);
+    page.save().expect("save");
+    killed(page);
+    let page = Page::open(&path).expect("open");
+    add(&page, 15.0);
+    page.log_changes(true).expect("log");
+    killed(page);
     std::fs::write(&path, b"garbage").expect("damage");
     let log = std::fs::read(log_path(&path)).expect("log");
     let page = Page::open(&path).expect("open");
