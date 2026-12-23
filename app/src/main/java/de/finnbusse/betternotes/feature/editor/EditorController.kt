@@ -80,6 +80,8 @@ data class TextEditInfo(
     val highlight: Int? = null,
     /** True when the text being edited is page text (flows across pages; no sticky-note fill). */
     val pageText: Boolean = false,
+    /** Whether the whole text adapts to what lies under it; NONE when all of it is coloured. */
+    val adaption: InkAdaption = InkAdaption.AUTOMATIC,
 )
 
 /** A formatting command for the text box being edited (applies to the selection or the typing style). */
@@ -95,6 +97,9 @@ sealed interface TextFormat {
     data class ListStyle(val list: Int) : TextFormat
     data class Highlight(val argb: Int?) : TextFormat
     data class Background(val argb: Int) : TextFormat
+
+    /** Whether the whole text (page text: on all its pages) adapts to what lies under it. */
+    data class Adapt(val adapts: Boolean) : TextFormat
 }
 
 /** Time window of an audio recording being replayed; elements after [cursorMs] are dimmed. */

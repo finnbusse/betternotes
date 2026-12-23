@@ -1059,8 +1059,9 @@ class CanvasEditorController internal constructor(
         val ep = ps.engine ?: return
         var steps = 0
         val d = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
-        if (selectionState.adaption == InkAdaption.EXACT) {
-            // coloured strokes among the exact black ones never were marked; now it matters for them too
+        val exact = selectionState.adaption == InkAdaption.EXACT
+        if (exact) {
+            // what is coloured among the exact black never was marked; now it matters for it too
             if (engineCall { NativeEngine.selectionSetExact(ep.handle, true, dirty) } == true) { steps++; dirty.copyInto(d) }
         }
         if (engineCall { NativeEngine.selectionSetColor(ep.handle, argb, dirty) } == true) { steps++; unionInto(d, dirty) }
@@ -1071,8 +1072,9 @@ class CanvasEditorController internal constructor(
             val t = item.text ?: continue
             if (!item.element.sel) continue
             val spans = if (textOnly) t.spans.map { it.copy(color = null) } else t.spans
-            if (t.color == argb && spans == t.spans) continue
-            val payload = ElementJson.encodeToString(TextPayload.serializer(), t.copy(color = argb, spans = spans))
+            val changed = t.copy(color = argb, spans = spans, exactColor = t.exactColor || exact)
+            if (changed == t) continue
+            val payload = ElementJson.encodeToString(TextPayload.serializer(), changed)
             if (engineCall { NativeEngine.elementSetPayload(ep.handle, item.id, payload) } == true) {
                 steps++
                 unionInto(d, item.bounds)
@@ -1210,12 +1212,16 @@ class CanvasEditorController internal constructor(
     private inline fun replaceSelected(ps: PageSlot, ep: EnginePage, text: String, onDeleted: () -> Unit = {}): Long {
         val b = FloatArray(4)
         if ((engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0) == 0) return 0L
+        // the text looks like the ink it was read from: its colour if it has one, and whether it adapts
+        val color = (engineCall { NativeEngine.selectionStrokeStyle(ep.handle, FloatArray(1)) } ?: 0).takeIf { it != 0 } ?: tools.pen.color
+        val adaption = engineCall { NativeEngine.selectionInk(ep.handle) } ?: 0
+        val exact = if (adaption == 0) !tools.adaptInk else adaption and NativeEngine.INK_ADAPTS == 0
         val deleted = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
         onDeleted()
         val lines = max(1, text.lines().size)
         val fontSize = ((b[3] - b[1]) / lines / 1.35f).coerceIn(10f, 48f)
         val width = max(b[2] - b[0] + 12f, 120f)
-        val payload = TextPayload(text = text, fontSize = fontSize, color = tools.pen.color, exactColor = !tools.adaptInk)
+        val payload = TextPayload(text = text, fontSize = fontSize, color = color, exactColor = exact)
         val layout = RichText.layout(RichText.toSpannable(payload), payload, width)
         val h = RichText.measuredHeight(layout, payload)
         val id = engineCall {

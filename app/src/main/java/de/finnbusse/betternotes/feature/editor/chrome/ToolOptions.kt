@@ -190,23 +190,33 @@ private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolSt
             }
         }
         Spacer(Modifier.height(8.dp))
-        val adapts = inkAdaptsAtAll()
-        SwitchRow(
-            title = stringResource(R.string.editor_adapt),
-            supporting = stringResource(
-                when {
-                    !adapts -> R.string.editor_adapt_off_everywhere
-                    !InkContrast.isNeutral(state.pen.color) -> R.string.editor_adapt_coloured
-                    state.adaptInk -> R.string.editor_adapt_on
-                    else -> R.string.editor_adapt_exact
-                },
-            ),
-            icon = R.drawable.ms_contrast,
-            enabled = adapts && InkContrast.isNeutral(state.pen.color),
-            checked = state.adaptInk && adapts,
-            onCheckedChange = { on -> onUpdate { it.copy(adaptInk = on) } },
-        )
+        AdaptRow(neutral = InkContrast.isNeutral(state.pen.color), adapts = state.adaptInk, onChange = { on -> onUpdate { it.copy(adaptInk = on) } })
     }
+}
+
+/**
+ * "Adapt automatically" under the colours of a pen or text: whether black and white follow what
+ * lies under them. Says why it has no effect when the colour is not [neutral].
+ */
+@Composable
+internal fun AdaptRow(neutral: Boolean, adapts: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val atAll = inkAdaptsAtAll()
+    SwitchRow(
+        title = stringResource(R.string.editor_adapt),
+        supporting = stringResource(
+            when {
+                !atAll -> R.string.editor_adapt_off_everywhere
+                !neutral -> R.string.editor_adapt_coloured
+                adapts -> R.string.editor_adapt_on
+                else -> R.string.editor_adapt_exact
+            },
+        ),
+        icon = R.drawable.ms_contrast,
+        enabled = atAll && neutral,
+        checked = adapts && atAll,
+        onCheckedChange = onChange,
+        modifier = modifier,
+    )
 }
 
 /** The switch for everything (`AppSettings.adaptInk`): without it the ones for pens and selections have no effect. */

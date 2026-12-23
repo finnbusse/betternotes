@@ -8,11 +8,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -180,16 +182,19 @@ internal fun SelectionBar(
                     }
                     SelectionBarMode.COLOR -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
-                        palette.forEach { color ->
-                            ColorSwatch(
-                                color = color,
-                                selected = color == info.strokeColor,
-                                onClick = {
-                                    haptics.tick()
-                                    actions.onRecolor(color)
-                                },
-                                label = stringResource(R.string.editor_color_value, colorToHex(color)),
-                            )
+                        // on a phone the colours scroll beside the toggle
+                        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                            palette.forEach { color ->
+                                ColorSwatch(
+                                    color = color,
+                                    selected = color == info.strokeColor,
+                                    onClick = {
+                                        haptics.tick()
+                                        actions.onRecolor(color)
+                                    },
+                                    label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                                )
+                            }
                         }
                         Hairline()
                         val adapts = inkAdaptsAtAll()
@@ -210,6 +215,13 @@ internal fun SelectionBar(
                                 actions.onAdapt(!automatic)
                             },
                             selectedIcon = R.drawable.ms_contrast_fill,
+                            text = stringResource(
+                                when {
+                                    !adapts -> R.string.editor_adapt_off_everywhere
+                                    info.adaption == InkAdaption.NONE -> R.string.editor_adapt_coloured_short
+                                    else -> R.string.editor_adapt_short
+                                },
+                            ),
                         )
                     }
                     SelectionBarMode.WIDTH -> {
