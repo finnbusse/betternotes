@@ -64,7 +64,8 @@ impl<'a> Words<'a> {
     }
 
     fn fail<T>(&self, what: &str) -> Result<T> {
-        Err(EngineError::arg(format!("{what} in the line {:?} of a plot", self.line)))
+        let start: String = self.line.chars().take(80).collect();
+        Err(EngineError::arg(format!("{what} in the line {start:?} of a plot")))
     }
 
     fn word(&mut self) -> Result<&'a str> {
@@ -108,7 +109,7 @@ impl<'a> Words<'a> {
     fn ink(&mut self) -> Result<Ink> {
         let word = self.word()?;
         let is_colour = word.len() == 8 && word.bytes().all(|b| b.is_ascii_hexdigit());
-        let Some(argb) = Some(word).filter(|_| is_colour).and_then(|w| u32::from_str_radix(w, 16).ok()) else {
+        let Some(argb) = is_colour.then_some(word).and_then(|w| u32::from_str_radix(w, 16).ok()) else {
             return self.fail("no colour");
         };
         let width = self.number()? as f32;

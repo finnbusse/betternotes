@@ -501,8 +501,12 @@ fn changed_numbers_are_not_read() {
     }
     // The comma of 2,5 on the other axis, and a digit moved away.
     let page = ten("plot-comma-gone");
-    let comma = data(&page).iter().find(|s| s.shape.is_none() && s.samples.len() == 2 && s.samples[1].y > s.samples[0].y && s.samples[1].x < s.samples[0].x && s.samples[0].y - s.samples[1].y > -2.0).map(|s| s.id);
-    page.select_ids(&[comma.expect("comma")]);
+    let is_comma = |s: &&StrokeData| {
+        let line: Vec<Vec2> = s.samples.iter().map(|p| p.pos()).collect();
+        s.shape.is_none() && line.len() == 2 && line[1].x < line[0].x && (1.0..2.0).contains(&(line[1].y - line[0].y))
+    };
+    let comma = data(&page).iter().find(is_comma).map(|s| s.id).expect("comma");
+    page.select_ids(&[comma]);
     page.selection_delete();
     assert_eq!(after(&page), Some((x, None)));
     let page = ten("plot-digit-moved");
@@ -616,20 +620,20 @@ fn any_description_is_drawn_or_refused() {
 fn bench_plot() {
     let three = usual() + AXES + PARABOLA + "graph ff2563eb 1.4 solid 2sin(x)\ngraph ffd9483b 1.4 solid 1/(x+3)\n";
     let page = usual_axes("plot-bench");
-    let runs: [(&str, Box<dyn Fn()>); 6] = [
-        ("check of a term", Box::new(|| assert_eq!(check("0,5x^2 - 3x + 1"), 0))),
-        ("preview, axes and three graphs", Box::new(|| drop(preview(&three).expect("plot")))),
-        ("preview, tan(x)", Box::new(|| drop(preview(&(usual() + "graph ff000000 1.4 solid tan(x)")).expect("plot")))),
-        ("preview, whole budget (sin(1000x))", Box::new(|| drop(preview(&(usual() + "graph ff000000 1.4 solid sin(1000x)")).expect("plot")))),
-        ("commit to an empty page", Box::new(|| assert!(open("plot-bench-commit").add_plot(&three, 1).expect("plot").0 > 50))),
-        ("read the axes", Box::new(|| assert!(read_axes(&page.view()).is_some()))),
-    ];
-    for (name, run) in &runs {
-        let n = 50;
-        let start = std::time::Instant::now();
-        (0..n).for_each(|_| run());
-        println!("{name}: {:.3} ms", start.elapsed().as_secs_f64() * 1e3 / f64::from(n));
-    }
+    let endless = usual() + "graph ff000000 1.4 solid " + &"sin(1000x)^3+".repeat(140) + "x";
+    let steepest = endless.replace("graph", "derivative");
+    let time = |name: &str, run: &dyn Fn()| {
+        println!("{name}: {:.3} ms", crate::render_tests::time_ms(50, run));
+    };
+    let show = |plot: &str| drop(preview(plot).expect("plot"));
+    time("check of a term", &|| assert_eq!(check("0,5x^2 - 3x + 1"), 0));
+    time("preview, axes and three graphs", &|| show(&three));
+    time("preview, tan(x)", &|| show(&(usual() + "graph ff000000 1.4 solid tan(x)")));
+    time("preview, whole budget (sin(1000x))", &|| show(&(usual() + "graph ff000000 1.4 solid sin(1000x)")));
+    time("preview, whole budget, longest term", &|| show(&endless));
+    time("the same of its derivative", &|| show(&steepest));
+    time("commit to an empty page", &|| assert!(open("plot-bench-commit").add_plot(&three, 1).expect("plot").0 > 50));
+    time("read the axes", &|| assert!(read_axes(&page.view()).is_some()));
 }
 
 /// Composites a premultiplied tile onto an RGB picture.

@@ -39,7 +39,7 @@ const NARROW: f64 = 1.0 / (1u64 << 24) as f64;
 const CONSTANT: f64 = 0.97;
 /// Half the width of a gap that is too small to be seen (`sin(x)/x` at 0).
 const PINHOLE: f64 = 1.0 / 256.0;
-/// Evaluations of one graph, and the part of them that is kept for steep pieces.
+/// Evaluations of one graph, and the part of them that is kept for tips and steep pieces.
 pub(super) const BUDGET: usize = 30_000;
 const RESERVE: usize = 6_000;
 /// Evaluations that look for a graph between two samples outside the area.
@@ -210,7 +210,8 @@ impl Sampler<'_> {
         const GOLDEN: f64 = 0.618_033_988_749_894_9;
         let mut left = self.knot(to - GOLDEN * (to - from));
         let mut right = self.knot(from + GOLDEN * (to - from));
-        while to - from > finest {
+        // Very far from the origin there may be no number between the two.
+        while to - from > finest && !self.exhausted(4) {
             if let Some(k) = [left, right].into_iter().find(|k| k.defined() && enough(self, k)) {
                 return Some(k);
             }
@@ -663,6 +664,19 @@ mod tests {
         let wave = lines("2sin(1/x)", &SHEET);
         let (low, high) = wave.iter().flatten().fold((0.0f64, 0.0f64), |(low, high), p| (low.min(p.y), high.max(p.y)));
         assert!((low + 2.0 * CM).abs() < 0.05 && (high - 2.0 * CM).abs() < 0.05, "{low} {high}");
+    }
+
+    #[test]
+    fn any_window_ends() {
+        let terms = ["x", "tan(x)", "sin(1/x)", "|x|", "ln|x|", "1/x", "x^x", "√x", "10^300x"];
+        for reach in [1e-300, 1e-12, 1.0, 1e12, 1e300] {
+            for left in [-1e6, -5e3, 0.0, 999_900.0, 1e6 - 1.0] {
+                for width in [1e-9, 1.0, 100.0, 1e4] {
+                    let window = Window { left, right: left + width, top: -200.0, bottom: 100.0, x_per_pt: reach / width, pt_per_y: 10.0 / reach };
+                    terms.iter().for_each(|term| drop(lines(term, &window)));
+                }
+            }
+        }
     }
 
     #[test]

@@ -842,7 +842,8 @@ object NativeEngine {
     /**
      * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
      * as [plotCommit] would add them.
-     * Takes a few milliseconds at most, whatever the functions do.
+     * About a millisecond for usual functions; the number of evaluations per graph has a fixed
+     * limit, so that no function, however wild, takes long.
      *
      * @param spec position, units, terms, colours and widths as text, one line per item; the format
      *   is described at `bn-core/src/plot/mod.rs`. Throws when it cannot be read (check terms with

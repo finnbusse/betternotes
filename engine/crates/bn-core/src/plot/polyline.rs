@@ -163,7 +163,7 @@ pub(super) fn thin_columns(points: &[Point], column: f64) -> Vec<Point> {
 pub(super) fn dashes(points: &[Point], dash: f64, gap: f64) -> Vec<Vec<Point>> {
     let total = length(points);
     let periods = ((total - dash) / (dash + gap)).round();
-    if !(periods >= 1.0) {
+    if periods.is_nan() || periods < 1.0 {
         return vec![points.to_vec()];
     }
     let stretch = total / (periods * (dash + gap) + dash);
