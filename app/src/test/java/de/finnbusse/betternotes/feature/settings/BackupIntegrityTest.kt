@@ -19,9 +19,7 @@ import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
 import de.finnbusse.betternotes.feature.settings.backup.SyncState
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -454,7 +452,7 @@ class BackupIntegrityTest {
         val staging = File(filesDir, "restore-staging").apply { mkdirs() }
         File(staging, "settings.json").writeText("""{"app":{"displayName":"Ada"}}""")
         assertTrue(runBlocking { BackupManager(app).recoverInterruptedRestore() })
-        assertEquals("Ada", runBlocking { withTimeout(10_000) { app.settings.settings.first { it.displayName.isNotEmpty() } } }.displayName)
+        assertEquals("Ada", runBlocking { app.settings.loaded() }.displayName)
         assertFalse(staging.exists())
     }
 
