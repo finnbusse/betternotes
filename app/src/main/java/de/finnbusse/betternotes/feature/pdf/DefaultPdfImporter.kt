@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.NewPage
 import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.PageEntity
@@ -188,6 +189,8 @@ class DefaultPdfImporter internal constructor(
                 prepared.file.copyTo(target, overwrite = true)
                 prepared.file.delete()
             }
+            // On disk before the pages that show it.
+            DurableFiles.syncTree(target)
         }
         val created = try {
             app.pages.addPages(docId, position, pdfPages(asset, prepared.info))

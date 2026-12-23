@@ -206,6 +206,8 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
     override fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
         when {
+            // Only out of sight: what is on screen stays, so the page is there when the user comes back.
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> controller.trimMemory(critical = false)
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> controller.trimMemory(critical = true)
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> controller.trimMemory(critical = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
         }

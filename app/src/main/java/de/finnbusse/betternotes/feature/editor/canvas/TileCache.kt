@@ -78,6 +78,9 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
     private val inFlightPerSlot = HashMap<Int, Int>()
     private val pendingDrops = HashMap<Int, () -> Unit>()
     private var bytes = 0L
+
+    /** What the tiles in memory take up right now. */
+    val usedBytes: Long get() = bytes
     private var frame = 0L
     private var generation = 0L
 

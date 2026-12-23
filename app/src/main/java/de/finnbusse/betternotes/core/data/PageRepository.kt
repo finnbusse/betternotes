@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.data
 
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -154,8 +155,9 @@ class PageRepository(
         }
         // A page that was released a moment ago has finished closing before its files go.
         pageStore.awaitClosed()
-        // With the page go its previous generation and whatever else the engine kept for it.
-        withContext(io) { ids.forEach { files.deletePageFiles(docId, it) } }
+        // With the page go its previous generation and whatever else the engine kept for it. Never
+        // before the deletion is on disk: a power cut would bring back the page without its ink.
+        withContext(io) { if (CommitDurability.committedToDisk(db)) ids.forEach { files.deletePageFiles(docId, it) } }
     }
 
     /**
@@ -170,7 +172,8 @@ class PageRepository(
         val copy = source.copy(id = newId(), position = source.position + 1, createdAt = now, modifiedAt = now, thumbVersion = 0, bookmarked = false)
         withContext(io) {
             val file = files.pageFile(source.docId, source.id)
-            if (file.exists()) file.copyTo(files.pageFile(copy.docId, copy.id), overwrite = true)
+            // On disk before the row: a page that is there has its ink.
+            if (file.exists()) DurableFiles.copy(file, files.pageFile(copy.docId, copy.id))
         }
         db.withTransaction {
             pages.shift(source.docId, copy.position, 1)
@@ -233,9 +236,10 @@ class PageRepository(
      *
      * Crash safety: the pages get new ids. Their files (and assets) are written to the target
      * first; one database transaction then inserts the target rows and – for a move – deletes the
-     * source rows; only after that are the source files removed. Whatever fails, every page lives
-     * in exactly one document (before the commit: the source, files left in the target are
-     * removed; after it: the target, at worst with stale source files on disk). A page whose newest
+     * source rows; only when that commit is on disk are the source files removed. Whatever fails,
+     * even the power, every page lives in exactly one document (before the commit: the source,
+     * files left in the target are removed; after it: the target, at worst with stale source
+     * files on disk). A page whose newest
      * changes cannot be saved or copied right after the commit keeps them: it is not discarded from
      * the [PageStore] (which keeps retrying to write it into its source file), its source files stay,
      * and [IntegrityEvent.MovedPageKeptBehind] is reported.
@@ -277,7 +281,7 @@ class PageRepository(
                 moving.forEach { page ->
                     val from = files.pageFile(sourceDocId, page.id)
                     val to = files.pageFile(targetDocId, newIds.getValue(page.id))
-                    if (from.exists() && (from.length() != to.length() || from.lastModified() > to.lastModified())) atomicCopy(from, to)
+                    if (from.exists() && (from.length() != to.length() || from.lastModified() > to.lastModified())) DurableFiles.copy(from, to)
                 }
             }
             transferFault?.invoke(TransferStep.FILES_COPIED)
@@ -334,7 +338,7 @@ class PageRepository(
                         val from = files.pageFile(sourceDocId, page.id)
                         val to = files.pageFile(targetDocId, newIds.getValue(page.id))
                         if (from.exists() && (from.length() != to.length() || from.lastModified() > to.lastModified())) {
-                            if (runCatching { atomicCopy(from, to) }.isFailure) keep += page.id
+                            if (runCatching { DurableFiles.copy(from, to) }.isFailure) keep += page.id
                         }
                     }
                 }
@@ -345,6 +349,9 @@ class PageRepository(
                     integrity?.report(IntegrityEvent.MovedPageKeptBehind(sourceDocId, page.id, targetDocId, newIds.getValue(page.id)))
                 }
                 withContext(io) {
+                    // Losing the commit in a power cut would bring the pages back to the source: their
+                    // files go only when it is on disk, and stay (unused) otherwise.
+                    if (!CommitDurability.committedToDisk(db)) return@withContext
                     moving.filter { it.id !in keep }.forEach { page ->
                         files.pageFile(sourceDocId, page.id).delete()
                         files.previousPageFile(sourceDocId, page.id).delete()
@@ -403,13 +410,13 @@ class PageRepository(
             if (previous.exists()) {
                 val to = files.previousPageFile(targetDocId, newId)
                 written += to
-                atomicCopy(previous, to)
+                DurableFiles.copy(previous, to)
             }
             val from = files.pageFile(page.docId, page.id)
             if (from.exists()) {
                 val to = files.pageFile(targetDocId, newId)
                 written += to
-                atomicCopy(from, to)
+                DurableFiles.copy(from, to)
             }
             // Images of both generations (only intact files are opened: opening a damaged one repairs it on disk).
             for (copy in listOf(files.pageFile(targetDocId, newId), files.previousPageFile(targetDocId, newId))) {
@@ -424,7 +431,7 @@ class PageRepository(
             // Asset names are unique (random), so an existing file is the same asset.
             if (from.isFile && !to.exists()) {
                 written += to
-                atomicCopy(from, to)
+                DurableFiles.copy(from, to)
             }
         }
         for (page in moving) {
@@ -433,39 +440,6 @@ class PageRepository(
                 runCatching { thumb.copyTo(File(files.thumbsDir(targetDocId), newIds.getValue(page.id) + "_" + thumb.name.removePrefix(prefix)), overwrite = true) }
             }
         }
-    }
-
-    /**
-     * Copies [from] to [to] so that after a power loss [to] is either absent or complete: the
-     * bytes are forced to disk before the rename, and the rename itself before returning. Only
-     * then may the caller commit a database change that relies on it (and delete the source).
-     */
-    private fun atomicCopy(from: File, to: File) {
-        val dir = to.parentFile!!
-        dir.mkdirs()
-        val temp = File(dir, ".${to.name}.part")
-        try {
-            from.inputStream().use { input ->
-                java.io.FileOutputStream(temp).use { output ->
-                    input.copyTo(output, 64 * 1024)
-                    output.flush()
-                    output.fd.sync()
-                }
-            }
-        } catch (e: java.io.IOException) {
-            temp.delete()
-            throw e
-        }
-        if (!temp.renameTo(to)) {
-            temp.delete()
-            throw java.io.IOException("could not write ${to.name}")
-        }
-        syncDirectory(dir)
-    }
-
-    private fun syncDirectory(dir: File) {
-        // Makes the rename durable; a file system that cannot sync folders already orders it.
-        runCatching { java.nio.channels.FileChannel.open(dir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) } }
     }
 
     /** True when the page [page] (with its previous generation [previous]) can be moved or copied. */

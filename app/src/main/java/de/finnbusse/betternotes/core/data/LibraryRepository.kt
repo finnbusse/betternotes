@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.data
 
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.DocumentTagCrossRef
 import de.finnbusse.betternotes.core.data.db.FolderEntity
@@ -219,7 +220,8 @@ class LibraryRepository(
             ids.chunked(SQL_CHUNK).forEach { documents.delete(it) }
         }
         pageStore.awaitClosed()
-        withContext(io) { ids.forEach(files::deleteDocument) }
+        // Files go only when the deletion is on disk; a power cut must not bring back empty documents.
+        withContext(io) { if (CommitDurability.committedToDisk(db)) ids.forEach(files::deleteDocument) }
     }
 
     /**
@@ -246,7 +248,8 @@ class LibraryRepository(
         }
         doomed.forEach(pageStore::discardDocument)
         pageStore.awaitClosed()
-        withContext(io) { doomed.forEach(files::deleteDocument) }
+        // As above: never before the deletion is on disk.
+        withContext(io) { if (doomed.isNotEmpty() && CommitDurability.committedToDisk(db)) doomed.forEach(files::deleteDocument) }
         return doomed
     }
 
@@ -289,6 +292,8 @@ class LibraryRepository(
                 val file = files.pageFile(id, from.id)
                 if (file.exists()) file.copyTo(files.pageFile(copy.id, to.id), overwrite = true)
             }
+            // On disk before the rows: a copy that is there has everything.
+            DurableFiles.syncTree(files.docDir(copy.id))
         }
         db.withTransaction {
             documents.insert(copy)
