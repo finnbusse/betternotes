@@ -220,9 +220,14 @@ class DefaultPdfImporter internal constructor(
         return true
     }
 
-    /** Adds the PDF text of [pages] (in PDF page order) to the search index; best effort. */
+    /**
+     * Adds the PDF text of [pages] (in PDF page order) to the search index; best effort. The
+     * document counts as changed when that is done, not only when its pages came: a backup that
+     * was made in between has none of the text or a part of it, and nobody reads it again.
+     */
     private suspend fun indexText(docId: String, file: File, pages: List<PageEntity>, onProgress: (Float) -> Unit) {
         var from = 0
+        var found = false
         while (from < pages.size) {
             val to = minOf(from + TEXT_BATCH, pages.size)
             val texts = withContext(io) {
@@ -238,8 +243,11 @@ class DefaultPdfImporter internal constructor(
             app.db.withTransaction {
                 for (i in from until to) {
                     val text = texts.getOrNull(i - from).orEmpty()
-                    if (text.isNotBlank()) app.search.setPageText(docId, pages[i].id, SearchKind.PDF, text)
+                    if (text.isBlank()) continue
+                    app.search.setPageText(docId, pages[i].id, SearchKind.PDF, text)
+                    found = true
                 }
+                if (found && to == pages.size) app.db.documentDao().touch(docId, System.currentTimeMillis())
             }
             from = to
             onProgress(from.toFloat() / pages.size)

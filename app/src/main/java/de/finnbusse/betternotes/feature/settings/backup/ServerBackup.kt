@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.DurableFiles
+import de.finnbusse.betternotes.core.data.db.SearchKind
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -1436,7 +1437,7 @@ class ServerBackup(
 
         override fun row(table: String, row: JsonObject) {
             if (table == "documents") document = row
-            if (table in SKIP_TABLES) return
+            if (table in SKIP_TABLES || isMadeFromPages(table, row)) return
             val content = if (table == "documents") JsonObject(row - VOLATILE_COLUMNS) else row
             digest.update("R:$table:$content\n".toByteArray())
         }
@@ -1500,12 +1501,16 @@ class ServerBackup(
         /** View state that changes by just opening a notebook; it travels with the next real change. */
         val VOLATILE_COLUMNS = setOf("lastOpenedAt", "viewState", "lastPageIndex")
 
+        /** Open tabs, tag names (they belong to the library part; the links count), and what the indexer notes for itself. */
+        val SKIP_TABLES = setOf("open_tabs", "tags", "page_index_state")
+
         /**
-         * Open tabs, tag names (they belong to the library part; the links count) and the search
-         * index: it is made from the pages, mostly after a notebook was closed, and does not make
-         * a notebook another one that would have to be uploaded again.
+         * The search index is made from the pages, mostly after a notebook was closed, and does
+         * not make a notebook another one that would have to be uploaded again. Except for the
+         * text of a PDF: it is only read during the import, and nothing makes it a second time.
          */
-        val SKIP_TABLES = setOf("open_tabs", "tags", "search_index", "page_index_state")
+        fun isMadeFromPages(table: String, row: JsonObject): Boolean =
+            table == "search_index" && (row["kind"] as? JsonPrimitive)?.contentOrNull != SearchKind.PDF
 
         /** Which rows of [table] belong to the document [docId]. */
         fun documentRows(table: String, columns: Set<String>, docId: String): BackupManager.RowFilter? = when {

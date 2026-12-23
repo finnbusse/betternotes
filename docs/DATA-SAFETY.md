@@ -553,7 +553,9 @@ the index it found is a set of pure functions (`ServerMerge`).
   again, because failing flash changes neither size nor time. Whatever goes into an archive is
   compared with what was seen, so damage in a changed notebook is found at once. Rows of the
   search index do not count as a change: they are made from the pages, usually after the notebook
-  was closed, and travel with the next real change.
+  was closed, and travel with the next real change. The text of a PDF does count, and the document
+  is marked as changed once the import has read it: nothing makes that text again, and a sync may
+  have run between the pages and their text.
 
 *Tests:* `ServerMergeTest` (the rules, and random turns of two devices with wrong clocks),
 `ServerBackupSafetyTest` and `ServerBackupLossTest` (each point above against a WebDAV server),

@@ -1,8 +1,15 @@
 package de.finnbusse.betternotes.feature.settings
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
+import de.finnbusse.betternotes.feature.pdf.ImportResult
+import de.finnbusse.betternotes.feature.pdf.PdfInfo
+import de.finnbusse.betternotes.feature.pdf.PdfLinkEntry
+import de.finnbusse.betternotes.feature.pdf.PdfPageSize
+import de.finnbusse.betternotes.feature.pdf.PdfToolkit
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
@@ -82,6 +89,65 @@ class ServerBackupLossTest : ServerBackupTestBase() {
         sync()
         assertArrayEquals(pageFile(id).readBytes(), inArchive(entry(id).archive, pageEntry(id)))
         assertTrue(holding(id, newest) > 0)
+    }
+
+    // ----------------------------------------------------------------- text of a PDF
+
+    /** A PDF of 20 pages with a word on each; [onText] runs before the text of a batch is read. */
+    private class Book(val onText: (from: Int) -> Unit) : PdfToolkit {
+        override fun inspect(path: String) = PdfInfo(pageCount = 20, pages = List(20) { PdfPageSize(300f, 400f) })
+        override fun pageLinks(path: String, pageIndex: Int) = emptyList<PdfLinkEntry>()
+        override fun compose(planJson: String) = ""
+        override fun extractText(path: String, from: Int, to: Int): List<String> {
+            onText(from)
+            return (from until to).map { "Mitochondrium Seite$it" }
+        }
+    }
+
+    private fun importBook(onText: (from: Int) -> Unit): String {
+        val pdf = File(context.cacheDir, "Biobuch.pdf").apply { writeText("%PDF-") }
+        return runBlocking { (DefaultPdfImporter(app, Book(onText)).importStagedFile(pdf, "Biobuch", null) as ImportResult.Success).docId }
+    }
+
+    private fun hits(word: String) = runBlocking { app.search.search(word) }.size
+
+    @Test
+    fun aBookThatWasBackedUpBeforeItsTextWasReadCanStillBeSearchedAfterARestore() {
+        val other = notebook("Analysis")
+        val during = ArrayList<SyncOutcome>()
+        // The tablet is put away while the import still runs, once before each half of the text.
+        val book = importBook { during += sync() }
+        assertEquals(listOf<SyncOutcome>(SyncOutcome.Done, SyncOutcome.Done), during)
+        assertEquals(20, hits("Mitochondrium"))
+        assertTrue("the next time the app leaves the screen there is something to do", backup.libraryChanged())
+
+        server.log.clear()
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(1, puts("$root/docs/$book"))
+        assertEquals(0, puts("$root/docs/$other"))
+
+        // Only once: neither the next sync nor what is recognised on its pages brings it up again.
+        runBlocking {
+            for (page in app.pages.getPages(book)) {
+                app.search.setPageContent(PageIndexStateEntity(page.id, book, page.modifiedAt, "de-DE"), "getippt", "Zelle", null)
+            }
+        }
+        server.log.clear()
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(0, puts("$root/docs/"))
+
+        // Text of the PDF counts by itself, also when nothing else of the notebook has changed.
+        runBlocking { app.search.setPageText(book, page(book, 7), SearchKind.PDF, "Mitochondrium Ribosom") }
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(1, puts("$root/docs/$book"))
+
+        switchToRestoredDevice("evening")
+        assertEquals(1, hits("Ribosom"))
+        assertEquals(20, hits("Mitochondrium"))
+        assertEquals(1, hits("Seite19"))
+        server.log.clear()
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals("what was restored is what the server has", 0, puts("$root/docs/"))
     }
 
     // --------------------------------------------------------------- missing notebooks
