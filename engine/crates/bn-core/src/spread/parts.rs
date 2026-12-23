@@ -1,5 +1,7 @@
 //! What each element of a page is to its layout: a letter, a dot, an underline, a drawing.
 
+use std::ops::Range;
+
 use crate::geom::{dist_sq_point_segment, Rect, Vec2};
 use crate::model::{kind, Element, Sample, ShapeKind, Stroke};
 use crate::page::PageView;
@@ -62,12 +64,17 @@ impl Part<'_> {
         self.area.height() > TALL * unit
     }
 
+    /// True for an arrow of the shape tool, as the axes of a plot are: it is never a separator.
+    pub fn is_arrow(&self) -> bool {
+        self.element.as_stroke().and_then(|s| s.shape.as_ref()).is_some_and(|shape| shape.kind == ShapeKind::Arrow)
+    }
+
     /// True for something so tall that the page is written on it or beside it: it never keeps
     /// lines together, and it stays where it is when it begins above the gap.
     pub fn is_paper(&self) -> bool {
         self.area.height() >= PAPER_HEIGHT
             && match self.role {
-                Role::Pole => true,
+                Role::Pole => !self.is_arrow(),
                 Role::Box => self.element.kind_bit() == kind::IMAGE,
                 Role::Figure => self.element.as_stroke().is_some_and(|s| is_closed(s, &self.area) && fills_its_box(s, &self.area)),
                 _ => false,
@@ -190,4 +197,22 @@ pub(super) fn parts(view: &PageView) -> (Vec<Part<'_>>, f32) {
         })
         .collect();
     (parts, unit)
+}
+
+/// The plots among the parts, as ranges of them. `plotCommit` adds all strokes of a plot at once,
+/// so they follow each other and have the same creation time, and two arrows are its axes.
+pub(super) fn plots(parts: &[Part]) -> Vec<Range<usize>> {
+    let drawn = |part: &Part| part.element.as_stroke().filter(|s| s.is_polyline()).map(|s| s.created_ms);
+    let mut found = Vec::new();
+    let mut from = 0;
+    for run in parts.chunk_by(|a, b| drawn(a).is_some() && drawn(a) == drawn(b)) {
+        let mut arrows = run.iter().filter(|part| part.is_arrow());
+        if let (Some(x_axis), Some(y_axis)) = (arrows.next(), arrows.next()) {
+            if x_axis.ink().intersects(&y_axis.ink()) {
+                found.push(from..from + run.len());
+            }
+        }
+        from += run.len();
+    }
+    found
 }

@@ -271,6 +271,23 @@ impl Sheet {
         }
     }
 
+    /// A coordinate system with `ticks`, `tick` pt apart, to the left, above, to the right and
+    /// below its origin, and a graph.
+    pub fn plot(&mut self, item: &str, origin: Vec2, tick: f32, ticks: [u32; 4], term: &str) {
+        self.clock += 300;
+        let [l, t, r, b] = ticks.map(|n| n as f32 * tick);
+        let (x, y) = (origin.x, origin.y);
+        let area = format!("area {} {} {} {}", x - l, y - t, x + r, y + b);
+        let axes = format!("origin {x} {y}\nticks {tick} {tick}\nunits 1 1\n{area}\naxes ff1f1f1f 0.9");
+        let graph = format!("graph ff2563eb 1.4 solid {term}\ntangent ffdc2626 1.4 dashed 1; {term}\n");
+        let before = self.page.view().elements.len();
+        self.page.add_plot(&format!("{axes}\n{graph}"), self.clock).expect("a plot");
+        let new: Vec<u64> = self.page.view().elements.iter().skip(before).map(|e| e.id()).collect();
+        new.into_iter().for_each(|id| {
+            self.remember(item, id);
+        });
+    }
+
     /// Lines of text, one item each, named "`item` 1", "`item` 2" and so on.
     pub fn paragraph(&mut self, item: &str, at: Vec2, spacing: f32, lines: &[&str]) {
         for (i, line) in lines.iter().enumerate() {

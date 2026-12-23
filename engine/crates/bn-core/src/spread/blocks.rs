@@ -6,6 +6,7 @@
 //!
 //! - **drawings**: tall strokes and straight lines that touch each other, with everything inside
 //!   them; a closed shape holds the text it goes around, a bracket the lines next to it
+//! - **plots**: the strokes that one `plotCommit` added are one drawing
 //! - **marks** (dots, accents, commas): the line they are in, else the one that was being written
 //! - **straight strokes**: a fraction bar holds what stands above and below it, an underline
 //!   belongs to the line above it, a minus to its own line

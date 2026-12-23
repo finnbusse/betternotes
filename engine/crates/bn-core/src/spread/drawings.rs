@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::blocks::Layout;
 use super::index::Shelf;
 use super::lines::SHORT_WORD;
-use super::parts::Role;
+use super::parts::{plots, Role};
 use crate::geom::{closest_on_segment, dist_sq_segment_segment, point_in_polygon, Rect, Vec2};
 
 /// Strokes of a drawing touch when they are this close.
@@ -59,7 +59,8 @@ impl Layout<'_> {
         }
     }
 
-    /// Finds the drawings: tall figures, and straight lines where they touch something drawn.
+    /// Finds the drawings: plots, tall figures, and straight lines where they touch something
+    /// drawn.
     pub fn find_drawings(&mut self) {
         let tall = |i: &usize| self.parts[*i].is_tall(self.unit) && !self.parts[*i].is_paper();
         let figures: Vec<usize> = self.with_role(Role::Figure).into_iter().filter(tall).collect();
@@ -69,6 +70,13 @@ impl Layout<'_> {
             pieces.extend(poles.iter().map(|i| (*i, self.area(*i))));
         } else {
             self.join_straight_lines(&poles, &figures, &mut pieces);
+        }
+        for plot in plots(self.parts) {
+            let first = plot.start;
+            for i in plot.filter(|i| self.parts[*i].role != Role::None) {
+                self.groups.join(first, i);
+                pieces.push((i, self.area(i)));
+            }
         }
         for (i, _) in &pieces {
             self.settled[*i] = true;
@@ -134,8 +142,9 @@ impl Layout<'_> {
         for (pole, touched) in poles.iter().zip(touched) {
             let Some((_, lowest)) = touched else { continue };
             let mut area = self.area(*pole);
-            // Below its head, the line in the middle of a T separates two columns.
-            if lowest <= area.t + (3.0 * self.unit).max(0.15 * area.height()) {
+            // Below its head, the line in the middle of a T separates two columns. The axis of a
+            // plot does not, even if it only goes down.
+            if !self.parts[*pole].is_arrow() && lowest <= area.t + (3.0 * self.unit).max(0.15 * area.height()) {
                 area.b = lowest;
             }
             pieces.push((*pole, area));

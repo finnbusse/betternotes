@@ -10,7 +10,7 @@
 //! order they were written in tells them apart: a list grows row by row on both sides at once,
 //! of two columns one was written first. The rows of a list move as a whole.
 
-use super::parts::{Part, Role};
+use super::parts::{plots, Part, Role};
 use crate::geom::Rect;
 use crate::model::kind;
 
@@ -55,7 +55,8 @@ pub(super) fn find(parts: &[Part], unit: f32, x: f32, y: f32) -> Column {
     if !(x.is_finite() && y.is_finite()) {
         return column;
     }
-    let field = Field::new(parts, unit, x, y);
+    let areas = areas(parts);
+    let field = Field::new(parts, &areas, unit, x, y);
     let gutters = field.gutters();
     for (side, right) in [false, true].into_iter().enumerate() {
         let from_press = |g: &Gutter| (g.strip.center().x - x).abs();
@@ -63,9 +64,9 @@ pub(super) fn find(parts: &[Part], unit: f32, x: f32, y: f32) -> Column {
         let closest = on_side.min_by(|a, b| from_press(a).total_cmp(&from_press(b)));
         // An image alone beside the text is no column: it goes where most of it lies.
         let Some(Gutter { strip, pressed, other }) = closest.filter(|g| g.other.has_ink) else { continue };
-        for (beside, part) in column.beside.iter_mut().zip(parts).filter(|(_, part)| stands_in_column(part)) {
-            let center = part.area.center().y;
-            *beside |= is_beside(&part.area, strip, right) && center >= other.area.t && center <= other.area.b;
+        for i in (0..parts.len()).filter(|i| stands_in_column(&parts[*i])) {
+            let center = areas[i].center().y;
+            column.beside[i] |= is_beside(&areas[i], strip, right) && center >= other.area.t && center <= other.area.b;
         }
         let edges = if right { (pressed.area.r, other.area.l) } else { (pressed.area.l, other.area.r) };
         column.sides[side] = (edges.0 + edges.1) * 0.5;
@@ -73,10 +74,21 @@ pub(super) fn find(parts: &[Part], unit: f32, x: f32, y: f32) -> Column {
     column
 }
 
+/// The area each part takes up in its column: its own, that of the whole plot for each stroke of
+/// a plot.
+fn areas(parts: &[Part]) -> Vec<Rect> {
+    let mut areas: Vec<Rect> = parts.iter().map(|part| part.area).collect();
+    for plot in plots(parts) {
+        let whole = areas[plot.clone()].iter().fold(Rect::EMPTY, |acc, area| acc.union(area));
+        areas[plot].fill(whole);
+    }
+    areas
+}
+
 /// False for what goes across columns or between them: highlighters over a gutter, the paper,
 /// lines down the page.
 fn stands_in_column(part: &Part) -> bool {
-    let is_upright = part.role == Role::Pole && part.area.width() <= 0.1 * part.area.height();
+    let is_upright = part.role == Role::Pole && !part.is_arrow() && part.area.width() <= 0.1 * part.area.height();
     part.role != Role::None && !is_upright && !part.is_paper()
 }
 
@@ -112,9 +124,9 @@ struct Ink {
 }
 
 impl Ink {
-    fn new(part: &Part) -> Ink {
+    fn new(part: &Part, area: &Rect) -> Ink {
         let is_stroke = part.element.kind_bit() & kind::STROKES != 0;
-        Ink { area: part.ink(), written: is_stroke.then(|| (part.element.created_ms(), part.element.id())) }
+        Ink { area: area.inflate(part.reach), written: is_stroke.then(|| (part.element.created_ms(), part.element.id())) }
     }
 }
 
@@ -130,9 +142,9 @@ struct Field {
 }
 
 impl Field {
-    fn new(parts: &[Part], unit: f32, x: f32, y: f32) -> Field {
-        let stands = parts.iter().filter(|part| stands_in_column(part) && part.role != Role::Marker);
-        let mut ink: Vec<Ink> = stands.map(Ink::new).collect();
+    fn new(parts: &[Part], areas: &[Rect], unit: f32, x: f32, y: f32) -> Field {
+        let stands = parts.iter().zip(areas).filter(|(part, _)| stands_in_column(part) && part.role != Role::Marker);
+        let mut ink: Vec<Ink> = stands.map(|(part, area)| Ink::new(part, area)).collect();
         ink.sort_by(|a, b| a.area.t.total_cmp(&b.area.t));
         let page = ink.iter().fold(Rect::EMPTY, |acc, ink| acc.union(&ink.area));
         Field { ink, page, unit, x, y }

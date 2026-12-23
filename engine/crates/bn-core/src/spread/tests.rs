@@ -211,6 +211,55 @@ fn drawings_and_frames_are_not_cut() {
     assert_eq!(sheet.below(100.0, 225.0), ["graph", "after"]);
 }
 
+/// Coordinate systems of any form between two paragraphs: only the fourth quadrant, whose axes
+/// meet at the top like the lines of a T, axes longer than half a page, and axes as short as a
+/// word.
+#[test]
+fn plots_are_not_cut() {
+    const CM: f32 = 28.35;
+    let forms = [
+        (CM, [3, 3, 5, 3]),
+        (CM, [0, 4, 6, 0]),
+        (CM, [0, 0, 6, 4]),
+        (CM, [4, 0, 4, 5]),
+        (CM, [4, 0, 0, 4]),
+        (CM, [4, 4, 0, 0]),
+        (CM, [0, 2, 6, 3]),
+        (CM, [3, 8, 3, 7]),
+        (1.5 * CM, [4, 5, 5, 0]),
+        (0.5 * CM, [0, 5, 2, 0]),
+        (0.5 * CM, [0, 4, 2, 5]),
+    ];
+    let terms = ["0,5x^2-1", "-x^2/3", "e^x"];
+    for ((tick, ticks), term) in forms.into_iter().zip(terms.into_iter().cycle()) {
+        let mut sheet = Sheet::new("spread-plot");
+        sheet.write("above 1", vec2(60.0, 60.0), H, "Gegeben ist die Funktion f mit");
+        sheet.write("above 2", vec2(60.0, 84.0), H, "dem Graphen hier unten");
+        let origin = vec2(60.0 + tick * ticks[0] as f32, 125.0 + tick * ticks[1] as f32);
+        sheet.plot("plot", origin, tick, ticks, term);
+        let end = sheet.area("plot").b;
+        sheet.write("below 1", vec2(60.0, end + 35.0), H, "Der Graph hat ein Minimum");
+        sheet.write("below 2", vec2(60.0, end + 59.0), H, "bei Null und ist");
+        for x in [f32::NAN, 69.0, 80.0, origin.x, 160.0] {
+            sheet.sweep(x);
+        }
+        assert_eq!(sheet.below(80.0, 100.0), ["plot", "below 1", "below 2"], "{ticks:?} {term}");
+        assert_eq!(sheet.below(80.0, end + 12.0), ["below 1", "below 2"], "{ticks:?} {term}");
+    }
+}
+
+/// A plot next to a paragraph stays as a whole when the paragraph is pulled apart.
+#[test]
+fn a_plot_beside_the_text_is_not_cut() {
+    let mut sheet = Sheet::new("spread-plot-beside");
+    sheet.paragraph("line", vec2(40.0, 100.0), 24.0, &TEXT);
+    sheet.plot("plot", vec2(380.0, 190.0), 28.35, [3, 4, 4, 2], "0,5x^2-1");
+    for x in [80.0, 380.0, 470.0, f32::NAN] {
+        sheet.sweep(x);
+    }
+    assert_eq!(sheet.below(80.0, base(3) - 12.0), ["line 3", "line 4", "line 5", "line 6"]);
+}
+
 #[test]
 fn shapes_of_the_shape_tool_hold_what_is_in_them() {
     let mut sheet = Sheet::new("spread-shapes");
