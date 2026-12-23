@@ -78,12 +78,13 @@ sealed interface LibraryEvent {
     /** Documents were moved to the trash; can be undone. */
     data class Trashed(val ids: List<String>) : LibraryEvent
     data class Restored(val count: Int) : LibraryEvent
-    data class DeletedForever(val count: Int) : LibraryEvent
+    /** [inCopy]: the copy on the tablet still has all of the notebooks. */
+    data class DeletedForever(val count: Int, val inCopy: Boolean = false) : LibraryEvent
 
     /** Pages or recordings came back into the notebook [title]; [failed] says that some could not. */
     data class ItemsRestored(val pages: Int, val recordings: Int, val title: String, val failed: Boolean) : LibraryEvent
     data class ItemsDeleted(val count: Int) : LibraryEvent
-    data object TrashEmptied : LibraryEvent
+    data class TrashEmptied(val inCopy: Boolean = false) : LibraryEvent
     /** [undo] (document → folder it came from) is set when the move can be undone from the snackbar. */
     data class Moved(val count: Int, val folderName: String?, val undo: Map<String, String?>? = null) : LibraryEvent
     data class Duplicated(val count: Int) : LibraryEvent

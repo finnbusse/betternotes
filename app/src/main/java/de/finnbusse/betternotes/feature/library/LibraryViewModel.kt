@@ -153,25 +153,22 @@ class LibraryViewModel(
         ids.forEach { library.setCoverColor(it, coverColor) }
     }
 
-    fun moveDocuments(ids: Collection<String>, folderId: String?) = launch {
-        library.moveDocuments(ids.toList(), folderId)
-        val name = folderId?.let { library.getFolder(it)?.name }
-        eventChannel.send(LibraryEvent.Moved(ids.size, name))
-    }
-
     /**
-     * Moves the dragged documents into [folderId] (those already there stay) and reports it with
-     * an undo in the snackbar.
+     * Moves documents into [folderId], or out of all folders (those already there stay), and
+     * reports it with an undo in the snackbar.
      */
-    fun dropDocuments(ids: Collection<String>, folderId: String) = launch {
+    fun moveDocuments(ids: Collection<String>, folderId: String?) = launch {
         val moves = DragLogic.moves(ids, ids.mapNotNull { library.getDocument(it) }, folderId)
         if (moves.isEmpty()) return@launch
         library.moveDocuments(moves.keys.toList(), folderId)
-        val name = library.getFolder(folderId)?.name
+        val name = folderId?.let { library.getFolder(it)?.name }
         eventChannel.send(LibraryEvent.Moved(moves.size, name, undo = moves))
     }
 
-    /** Puts documents back into the folders they came from (undo of [dropDocuments]). */
+    /** The dragged documents were let go over the folder [folderId]. */
+    fun dropDocuments(ids: Collection<String>, folderId: String) = moveDocuments(ids, folderId)
+
+    /** Puts documents back into the folders they came from (undo of [moveDocuments]). */
     fun undoMove(moves: Map<String, String?>) = launch {
         DragLogic.undo(moves).forEach { (folderId, ids) -> library.moveDocuments(ids, folderId) }
     }
@@ -202,15 +199,18 @@ class LibraryViewModel(
     fun deleteForever(ids: Collection<String>) = launch {
         if (ids.isEmpty()) return@launch
         val deleted = library.deleteTrashedDocuments(ids.toList())
-        if (deleted.isNotEmpty()) eventChannel.send(LibraryEvent.DeletedForever(deleted.size))
+        if (deleted.isNotEmpty()) eventChannel.send(LibraryEvent.DeletedForever(deleted.size, inCopy(deleted)))
     }
 
     fun emptyTrash() = launch {
-        val count = data.value.trash.size
+        val notebooks = data.value.trash.map { it.id }
         val items = data.value.deleted.size
         library.emptyTrash()
-        if (items > 0) eventChannel.send(LibraryEvent.TrashEmptied) else if (count > 0) eventChannel.send(LibraryEvent.DeletedForever(count))
+        if (items > 0) eventChannel.send(LibraryEvent.TrashEmptied(inCopy(notebooks))) else if (notebooks.isNotEmpty()) eventChannel.send(LibraryEvent.DeletedForever(notebooks.size, inCopy(notebooks)))
     }
+
+    /** Whether the copy on the tablet has all of these notebooks, so that "deleted for good" is not the last word. */
+    suspend fun inCopy(notebooks: Collection<String>): Boolean = app.tabletCopy.holds(notebooks)
 
     /** Puts deleted pages and recordings of one notebook back. */
     fun restoreItems(items: List<TrashItem>) = launch {

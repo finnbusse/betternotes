@@ -266,6 +266,27 @@ class TabletCopyTest : TabletCopyTestBase() {
         assertTrue(copy.status.value.verified)
     }
 
+    /** What the trash says about a notebook that is deleted for good: whether there is still a copy of it. */
+    @Test
+    fun itKnowsWhichNotebooksItStillHas() = runBlocking {
+        val (a, b) = listOf(notebook("A"), notebook("B"))
+        notebook("C")
+        assertFalse("nothing is copied yet", copy.holds(listOf(a)))
+        run()
+        val late = notebook("D")
+        assertTrue(copy.holds(listOf(a, b)))
+        assertFalse("not all of them", copy.holds(listOf(a, late)))
+        delete(a)
+        assertTrue(copy.holds(listOf(a)))
+        run()
+        assertTrue("marked as deleted, and still there", copy.holds(listOf(a)))
+        repeat(32) { pass(1); run() }
+        assertFalse(copy.holds(listOf(a)))
+        assertTrue(copy.holds(listOf(b)))
+        storage.allowed = false
+        assertFalse(copy.holds(listOf(b)))
+    }
+
     @Test
     fun whatTheStorageDoesNotGiveBackAsItWasIsNotACopy() {
         val id = notebook("A")

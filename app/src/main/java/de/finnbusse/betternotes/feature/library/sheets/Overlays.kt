@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -61,6 +62,7 @@ import de.finnbusse.betternotes.feature.library.ExportState
 import de.finnbusse.betternotes.feature.library.LibraryActions
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
+import de.finnbusse.betternotes.feature.library.LibraryViewModel
 import de.finnbusse.betternotes.feature.library.Overlay
 import de.finnbusse.betternotes.feature.library.trash.deleteItemsTitle
 import de.finnbusse.betternotes.feature.library.components.ColorDot
@@ -194,7 +196,11 @@ fun LibraryOverlays(
         )
         is Overlay.DeleteForever -> ConfirmDialog(
             title = pluralStringResource(R.plurals.library_delete_forever_title, overlay.ids.size, overlay.ids.size),
-            message = stringResource(R.string.library_delete_forever_text),
+            message = if (inCopy(vm, overlay.ids)) {
+                pluralStringResource(R.plurals.trash_forever_in_copy, overlay.ids.size)
+            } else {
+                stringResource(R.string.library_delete_forever_text)
+            },
             confirmLabel = stringResource(R.string.library_delete_forever),
             onDismiss = onDismiss,
             onConfirm = {
@@ -214,7 +220,9 @@ fun LibraryOverlays(
         )
         Overlay.EmptyTrash -> ConfirmDialog(
             title = stringResource(R.string.library_trash_empty_title),
-            message = if (data.deleted.isEmpty()) {
+            message = if (inCopy(vm, data.trash.map { it.id })) {
+                if (data.deleted.isEmpty()) pluralStringResource(R.plurals.trash_empty_in_copy, data.trash.size, data.trash.size) else stringResource(R.string.trash_empty_all_in_copy)
+            } else if (data.deleted.isEmpty()) {
                 pluralStringResource(R.plurals.library_trash_empty_text, data.trash.size, data.trash.size)
             } else {
                 stringResource(R.string.trash_empty_all_text)
@@ -228,6 +236,11 @@ fun LibraryOverlays(
         )
     }
 }
+
+/** Whether the copy on the tablet has all of [notebooks]; no until that was looked up, which takes a moment. */
+@Composable
+private fun inCopy(vm: LibraryViewModel, notebooks: Collection<String>): Boolean =
+    produceState(false, notebooks) { value = vm.inCopy(notebooks) }.value
 
 @Composable
 private fun NewFolderDialog(onDismiss: () -> Unit, onCreate: (name: String, colorIndex: Int) -> Unit) {

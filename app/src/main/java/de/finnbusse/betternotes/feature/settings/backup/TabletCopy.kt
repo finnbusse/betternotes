@@ -133,6 +133,14 @@ class TabletCopy internal constructor(
     /** See [ServerBackup.knows]. */
     fun knows(notebook: String): Boolean = loadState().notes.keys.any { it.startsWith("$notebook-") }
 
+    /** Whether the copy has every one of [notebooks], complete and read back: deleted for good, they can still be brought back. */
+    suspend fun holds(notebooks: Collection<String>): Boolean = withContext(io) {
+        val state = loadState()
+        if (notebooks.isEmpty() || !isOn(state) || !folder.allowed) return@withContext false
+        val sound = state.notes.filterValues { it.indexed && !it.damaged }.keys
+        notebooks.all { id -> sound.any { it.startsWith("$id-") } }
+    }
+
     /**
      * The app left the screen: queues a run when there is something to do, some minutes later, or
      * at once when the last complete copy is a day old. Storage that ran low is dealt with here,

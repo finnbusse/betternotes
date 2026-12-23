@@ -78,7 +78,7 @@ object DragLogic {
     fun accepts(payload: DragPayload, folderId: String): Boolean = payload.sourceFolders.any { it != folderId }
 
     /** The documents of [ids] that are not in [folderId] yet, with the folder each comes from (for undo). */
-    fun moves(ids: Collection<String>, documents: List<DocumentEntity>, folderId: String): Map<String, String?> =
+    fun moves(ids: Collection<String>, documents: List<DocumentEntity>, folderId: String?): Map<String, String?> =
         documents.filter { it.id in ids && it.folderId != folderId }.associate { it.id to it.folderId }
 
     /** Undo of [moves]: the documents grouped by the folder they go back to. */
