@@ -13,5 +13,5 @@
     <string name="safety_database_replaced">Die Übersicht deiner Notizen war beschädigt und ließ sich nicht wieder zusammensetzen. Deine Seiten und eine Kopie der Übersicht sind weiterhin gespeichert. Starte die App neu, um es noch einmal zu versuchen, oder stelle ein Backup wieder her.</string>
     <string name="safety_moved_page_kept_behind">Eine verschobene Seite konnte ihre letzten Änderungen nicht mitnehmen. Es ging nichts verloren: Nach dem nächsten Start der App findest du sie als eigene Seite direkt dahinter.</string>
     <string name="safety_library_closed_title">Deine Notizen sind sicher</string>
-    <string name="safety_library_closed">Eine Wiederherstellung wurde unterbrochen, und deine Bibliothek ließ sich noch nicht wieder einsetzen. Bis dahin bleibt sie geschlossen, damit nichts verloren geht. Wenn der Speicher voll ist, gib etwas Platz frei und versuche es noch einmal.</string>
+    <string name="safety_library_closed">Eine Wiederherstellung wurde unterbrochen, deshalb bleibt deine Bibliothek noch geschlossen. Ist der Speicher voll, gib zuerst Platz frei.</string>
 </resources>

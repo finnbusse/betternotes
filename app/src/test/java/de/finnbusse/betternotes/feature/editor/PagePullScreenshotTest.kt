@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -15,13 +15,13 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PagePull
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
-import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
+import de.finnbusse.betternotes.testing.waitFor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -65,7 +65,7 @@ class PagePullScreenshotTest {
             }
         }
         compose.waitForIdle()
-        waitUntil(message = "page") { c.slots.size == 2 && c.slots[1].engine != null && c.host != null && c.viewport.hasSize }
+        compose.waitFor("page") { c.slots.size == 2 && c.slots[1].engine != null && c.host != null && c.viewport.hasSize }
         // rest at the end of the notebook
         val vp = c.viewport
         val r = FloatArray(2)
@@ -100,7 +100,7 @@ class PagePullScreenshotTest {
         val probe = Bitmap.createBitmap(vp.width, vp.height, Bitmap.Config.ARGB_8888)
         repeat(20) {
             c.renderer.drawPages(Canvas(probe))
-            waitUntil(message = "tiles") { c.isRenderIdle }
+            compose.waitFor("tiles") { c.isRenderIdle }
             compose.waitForIdle()
         }
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
@@ -109,7 +109,7 @@ class PagePullScreenshotTest {
         send(MotionEvent.ACTION_UP, y0 - dp * density)
         compose.waitForIdle()
         val want = if (expected == PagePull.Phase.ARMED) 3 else 2
-        waitUntil(message = "$want pages") { compose.waitForIdle(); runBlocking { app.pages.getPages(doc.id).size } == want }
+        compose.waitFor("$want pages") { runBlocking { app.pages.getPages(doc.id).size } == want }
     }
 
     @Test

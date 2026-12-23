@@ -14,5 +14,5 @@
     <string name="safety_database_replaced">The overview of your notes was damaged and could not be put back together. Your pages and a copy of the overview are still stored. Restart the app to try again, or restore a backup.</string>
     <string name="safety_moved_page_kept_behind">A moved page could not take its latest changes along. Nothing was lost: after the next start of the app you will find them as a page of their own right behind it.</string>
     <string name="safety_library_closed_title">Your notes are safe</string>
-    <string name="safety_library_closed">A restore was interrupted, and your library could not be put back in place yet. Until then it stays closed, so nothing gets lost. If the storage is full, free up some space and try again.</string>
+    <string name="safety_library_closed">A restore was interrupted, so your library stays closed for now. If the storage is full, free up some space first.</string>
 </resources>

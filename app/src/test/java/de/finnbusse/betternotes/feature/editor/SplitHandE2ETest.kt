@@ -8,7 +8,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.configure
-import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.testing.Devices
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -368,8 +367,10 @@ internal class SplitHandE2ETest : SplitViewTestBase() {
     private fun assertUsable(pane: CanvasHostView) {
         pass(700)
         val before = look(pane)
-        finger(pane, 8f).at(0.5f, 0.6f).down().move(0f, -200f).up()
+        // downwards: pulled beyond its end, the notebook would get a new page and go there
+        val finger = finger(pane, 8f).at(0.5f, 0.4f).down().move(0f, 200f)
         assertTrue("a finger scrolls", before[2] != look(pane)[2])
+        finger.up()
         pass(700)
         waitUntil(message = "the page comes to rest") { compose.waitForIdle(); !pane.controller.animator.isRunning }
         val strokes = count(pane)
