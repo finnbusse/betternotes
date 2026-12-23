@@ -21,7 +21,7 @@ class ServerBackupWorker(context: Context, params: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result = try {
         when (val outcome = applicationContext.appContainer.serverBackup.sync()) {
             SyncOutcome.Done, SyncOutcome.Skipped -> Result.success()
-            // Held-back notebooks (unsaved ink, a damaged page) are tried again later.
+            // Notebooks whose newest ink was not on disk yet are tried again later.
             SyncOutcome.Busy, is SyncOutcome.Partial -> Result.retry()
             is SyncOutcome.Failed -> if (outcome.problem.transient) Result.retry() else Result.failure()
         }

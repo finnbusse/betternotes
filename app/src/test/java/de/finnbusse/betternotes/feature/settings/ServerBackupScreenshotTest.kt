@@ -44,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 class ServerBackupScreenshotTest {
     private val last = 1_796_029_200_000L
     private val folder = AutoBackupState(enabled = true, folderUri = "content://x/tree/primary%3ABackups", folderName = "Backups", lastSuccessAt = last)
-    private val iserv = ServerConfig(address = "https://webdav.gymnasium-musterstadt.de/", user = "finn.busse", folder = "Files/BetterNotes-Backup", passwordData = "x", enabled = true)
+    private val iserv = ServerConfig(address = "https://webdav.gymnasium-musterstadt.de/", user = "m.mustermann", folder = "Files/BetterNotes-Backup", passwordData = "x", enabled = true)
     private val ok = ServerBackupStatus(config = iserv, lastSuccessAt = last, documents = 24, bytes = 182_000_000)
 
     private val remote = RemoteBackup(
@@ -107,7 +107,7 @@ class ServerBackupScreenshotTest {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 Page("Server") {
                     ServerAccountForm(
-                        form = AccountForm(iserv = true, domain = "gymnasium-musterstadt.de", user = "finn.busse", password = "secret"),
+                        form = AccountForm(iserv = true, domain = "gymnasium-musterstadt.de", user = "m.mustermann", password = "secret"),
                         onFormChange = {},
                         explain = false,
                         passwordStored = true,
@@ -142,7 +142,7 @@ class ServerBackupScreenshotTest {
     fun serverPagesPhoneGerman() = shot("settings_de_server_pages_phone") {
         Page("Backup auf einen Server") { ServerOverview(ok.copy(problem = ServerProblem.OTHER_DEVICE), {}, {}, {}, {}, {}) }
         Page("Server") {
-            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/finn/", user = "finn"), {}, explain = true, passwordStored = false, test = ConnectionTestState.Idle)
+            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/mustermann/", user = "mustermann"), {}, explain = true, passwordStored = false, test = ConnectionTestState.Idle)
         }
         Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Restoring(0.35f, true), {}, {}, { _, _ -> }, {}, {}) }
     }
@@ -152,7 +152,7 @@ class ServerBackupScreenshotTest {
     fun serverAccountAndRestorePhoneGerman() = shot("settings_de_server_account_phone") {
         // The server-type choice and the restore list must fit a phone in German.
         Page("Server") {
-            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/finn/", user = "finn"), {}, explain = false, passwordStored = false, test = ConnectionTestState.Idle)
+            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/mustermann/", user = "mustermann"), {}, explain = false, passwordStored = false, test = ConnectionTestState.Idle)
         }
         Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Ready(remote), {}, {}, { _, _ -> }, {}, {}) }
     }

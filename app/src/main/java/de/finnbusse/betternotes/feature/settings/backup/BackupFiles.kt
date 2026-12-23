@@ -18,19 +18,22 @@ import java.io.File
  */
 internal object BackupFiles {
 
-    /** The files below [root] (a document directory, `docs` or `stickers`) that belong in an archive. */
-    fun select(root: File): List<File> =
-        root.walkTopDown().filter { it.isFile && belongs(it) }.toList()
+    /**
+     * The files below [root] (a document directory, `docs` or `stickers`) that belong in an
+     * archive. [readable] tells whether a page file is ([isReadable], or what is known about it).
+     */
+    fun select(root: File, readable: (File) -> Boolean = ::isReadable): List<File> =
+        root.walkTopDown().filter { it.isFile && belongs(it, readable) }.toList()
 
     /** True when [file] belongs in an archive (see the class comment). */
-    fun belongs(file: File): Boolean {
+    fun belongs(file: File, readable: (File) -> Boolean = ::isReadable): Boolean {
         val name = file.name
         if (name.endsWith(".part")) return false
         val pageId = DocumentFiles.pageIdOf(name) ?: return true
         val suffix = name.substring(pageId.length + DocumentFiles.PAGE_EXTENSION.length)
         return when {
             suffix.isEmpty() -> true
-            suffix == DocumentFiles.PREVIOUS_SUFFIX -> !isReadable(File(file.parentFile, pageId + DocumentFiles.PAGE_EXTENSION))
+            suffix == DocumentFiles.PREVIOUS_SUFFIX -> !readable(File(file.parentFile, pageId + DocumentFiles.PAGE_EXTENSION))
             else -> false // .tmp-…, .damaged-…
         }
     }
@@ -50,8 +53,7 @@ internal object BackupFiles {
 
     /**
      * True when the page file at [page] exists but is damaged (anywhere, body included), truncated
-     * or cannot be read at all. Such a document is not uploaded over the good copy a server may
-     * still hold. (A file of a newer app version is real content and is not counted.)
+     * or cannot be read at all. (A file of a newer app version is real content and is not counted.)
      */
     fun isDamagedPage(page: File): Boolean {
         if (!page.isFile) return false
@@ -66,9 +68,9 @@ internal object BackupFiles {
     }
 
     /**
-     * Not cached: flash damage changes neither length nor modification time, so a result from an
-     * earlier backup says nothing about the bytes now. Backups run in the background, off any
-     * drawing path, and read these files anyway.
+     * Not cached here: flash damage changes neither length nor modification time, so an earlier
+     * result says nothing certain about the bytes now. The folder backup reads every file anyway;
+     * the server backup remembers results for a day and compares what it uploads ([LibraryScan]).
      */
     private fun check(page: File): Int = NativeEngine.pageFileCheck(page.path, true)
 }

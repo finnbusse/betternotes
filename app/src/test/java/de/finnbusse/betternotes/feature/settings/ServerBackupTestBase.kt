@@ -37,6 +37,9 @@ abstract class ServerBackupTestBase {
     protected val root = "/dav/BetterNotes-Backup"
     private val containers = ArrayList<AppContainer>()
 
+    /** How far the clock of the tablets is ahead (days go by). The server has its own. */
+    protected var clockOffset = 0L
+
     /** One tablet: its own files, database and sync state. */
     protected inner class Device(val context: Context) {
         lateinit var app: AppContainer
@@ -55,7 +58,7 @@ abstract class ServerBackupTestBase {
 
         /** The server backup as after an app start. */
         fun reopenBackup() {
-            backup = ServerBackup(app, FakeCipher(), server.client)
+            backup = ServerBackup(app, FakeCipher(), server.client, clock = { System.currentTimeMillis() + clockOffset })
         }
     }
 

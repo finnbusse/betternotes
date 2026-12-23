@@ -2,13 +2,19 @@ package de.finnbusse.betternotes.feature.settings
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.engine.PageHealth
+import de.finnbusse.betternotes.core.engine.PageUnreadableException
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
+import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import de.finnbusse.betternotes.feature.settings.backup.SyncOutcome
+import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -203,6 +209,36 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         assertNotNull(inArchive(entry(broken).archive, pageEntry(broken)))
     }
 
+    @Test
+    fun inkThatCannotBeSavedDelaysOnlyItsOwnNotebook() {
+        val unsaved = notebook("Analysis")
+        val other = notebook("Physik")
+        sync()
+        write(other)
+        // Writing this page fails, as on a full disk: its newest stroke is only in memory.
+        val file = pageFile(unsaved)
+        val aside = File(context.cacheDir, "aside.bnp")
+        val open = app.pageStore.acquire(unsaved, page(unsaved))
+        assertTrue(file.renameTo(aside))
+        File(file, "in the way").mkdirs()
+        RealInk.scribble(open.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 500f)
+        app.pageStore.markChanged(open)
+
+        assertEquals(SyncOutcome.Partial(1), sync())
+        assertEquals(listOf("Analysis"), backup.status.value.waiting)
+        assertArrayEquals(pageFile(other).readBytes(), inArchive(entry(other).archive, pageEntry(other)))
+        // The next background sync is not skipped as "nothing changed".
+        assertTrue(backup.libraryChanged())
+
+        file.deleteRecursively()
+        assertTrue(aside.renameTo(file))
+        assertEquals(SyncOutcome.Done, sync())
+        app.pageStore.release(open)
+        assertEquals(emptyList<String>(), backup.status.value.waiting)
+        assertEquals(2, NativeEngine.pageElementCount(open.handle, NativeEngine.KIND_ALL))
+        assertArrayEquals(file.readBytes(), inArchive(entry(unsaved).archive, pageEntry(unsaved)))
+    }
+
     // ------------------------------------------------------- 6. restore meanwhile
 
     @Test
@@ -245,5 +281,191 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         switchToRestoredDevice("third")
         val restored = runBlocking { app.library.getDocument(theirs)!! }
         assertNull("not in a folder nobody can open", restored.folderId?.takeIf { id -> runBlocking { app.library.getFolder(id) } == null })
+    }
+
+    // ------------------------------------------------------------ the way back
+
+    @Test
+    fun aLostIndexIsRebuiltFromTheArchivesAndEverythingIsRestorable() {
+        val ids = (1..3).map { notebook("Heft $it") }
+        sync()
+        val firstArchive = entry(ids[0]).archive
+        val gone = notebook("Weg")
+        write(ids[0])
+        sync()
+        runBlocking { app.library.deleteDocumentsPermanently(listOf(gone)) }
+        server.files["$root/index.json"] = "<html>".toByteArray()
+
+        assertEquals(SyncOutcome.Failed(ServerProblem.INDEX_LOST), sync())
+        assertEquals(ServerProblem.INDEX_LOST, backup.status.value.problem)
+        val complete = server.list("$root/docs").toSet()
+        write(ids[1])
+        backup.rebuildIndex()
+        assertEquals(SyncOutcome.Done, sync())
+        assertNull(backup.status.value.problem)
+        assertTrue(server.list("$root/docs").toSet().containsAll(complete))
+        // Every archive is in the new index, the damaged file was set aside.
+        assertEquals(complete + entry(ids[1]).archive, index().documents.flatMap { it.versions }.map { it.archive }.toSet())
+        assertEquals(ids.toSet(), index().liveDocuments.map { it.id }.toSet())
+        assertTrue("deleted here, as this device knows", entry(gone).deleted)
+        assertTrue(entry(ids[0]).kept.any { it.archive == firstArchive })
+        assertTrue(server.list(root).any { it.startsWith("index.json.damaged-") })
+        // From here on it is an ordinary folder again.
+        server.clockOffset = 31 * DAY
+        write(ids[2])
+        assertEquals(SyncOutcome.Done, sync())
+        assertFalse(firstArchive in server.list("$root/docs"))
+    }
+
+    @Test
+    fun aNewTabletCanRestoreFromAFolderWithoutAnIndex() {
+        val ids = (1..2).map { notebook("Heft $it") }
+        sync()
+        val pages = ids.associateWith { pageFile(it).readBytes() }
+        for (broken in listOf(null, "<html>".toByteArray())) {
+            if (broken == null) server.files.remove("$root/index.json") else server.files["$root/index.json"] = broken
+            val before = server.files.keys.toSet()
+            switchToRestoredDevice("new-${broken?.size}")
+            assertEquals("restoring writes nothing", before, server.files.keys.toSet())
+            ids.forEach { assertArrayEquals(pages[it], pageFile(it).readBytes()) }
+            // It does not take the folder for a new one either.
+            assertEquals(SyncOutcome.Failed(ServerProblem.INDEX_LOST), sync())
+        }
+        // Another user's empty folder has no backup.
+        server.files.clear()
+        assertEquals(ServerProblem.NO_BACKUP, runBlocking { backup.problemOf(backup.loadRemote().exceptionOrNull()!!) })
+    }
+
+    @Test
+    fun whatAnotherDeviceCouldNotFinishIsTakenIntoTheIndex() {
+        val first = device
+        val shared = notebook("Analysis")
+        sync()
+        switchToRestoredDevice("new")
+        write(shared)
+        val theirs = notebook("Topologie")
+        val newest = pageFile(shared).readBytes()
+        // Its first sync breaks off right before the index is written, then the tablet breaks.
+        server.onRequest = { if (it == "PUT $root/index.json.part") server.failAfter = 0 }
+        assertTrue(sync() is SyncOutcome.Failed)
+        server.onRequest = null
+        server.failAfter = null
+
+        device = first
+        write(shared)
+        repeat(2) { assertEquals(SyncOutcome.Done, sync()) }
+        val versions = entry(shared).versions.map { it.archive }
+        assertTrue(versions.any { newest.contentEquals(inArchive(it, pageEntry(shared))) })
+        assertFalse(entry(theirs).deleted)
+        assertTrue(entry(theirs).archive in server.list("$root/docs"))
+    }
+
+    @Test
+    fun theRestoreListOffersEverythingThatIsRestorable() {
+        val ids = (1..5).map { notebook("Heft $it") }
+        sync()
+        runBlocking { app.library.trashDocuments(listOf(ids[0], ids[1])) }
+        sync()
+        runBlocking { app.library.deleteDocumentsPermanently(listOf(ids[0])) }
+        sync()
+        val list = runBlocking { backup.loadRemote().getOrThrow() }.index.restorable
+        assertEquals(ids.toSet(), list.map { it.id }.toSet())
+        // What is gone from the library comes last and says so.
+        assertEquals(setOf(ids[0], ids[1]), list.takeLast(2).map { it.id }.toSet())
+        assertTrue(list.first { it.id == ids[0] }.deleted)
+        assertTrue(list.first { it.id == ids[1] }.trashed)
+        for (document in list) for (version in document.versions) {
+            val copy = runBlocking { backup.restoreCopy(version).getOrThrow() }
+            assertNull(runBlocking { app.library.getDocument(copy) }!!.trashedAt)
+            assertEquals(NativeEngine.FILE_VALID, NativeEngine.pageFileCheck(pageFile(copy).path, true))
+        }
+    }
+
+    @Test
+    fun aRepairedPageLetsTheOldVersionsGoAfterTheRetentionTime() {
+        val id = notebook("Analysis", pages = 2)
+        sync()
+        val holdsIt = entry(id).archive
+        app.files.previousPageFile(id, page(id)).delete()
+        val good = pageFile(id).readBytes()
+        flipBit(pageFile(id))
+        write(id, 1)
+        sync()
+        assertEquals(listOf("Analysis"), backup.status.value.damaged)
+        server.clockOffset = 60 * DAY
+        write(id, 1)
+        sync()
+        assertTrue(holdsIt in server.list("$root/docs"))
+
+        // The page is whole again (copied back from the server, say).
+        pageFile(id).writeBytes(good)
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(emptyList<String>(), backup.status.value.damaged)
+        assertTrue(holdsIt in server.list("$root/docs"))
+        server.clockOffset = 91 * DAY
+        write(id, 1)
+        sync()
+        assertFalse(holdsIt in server.list("$root/docs"))
+    }
+
+    @Test
+    fun anUnreadablePageComesBackAsADamagedOneNotAsAnEmptyOne() {
+        val id = notebook("Analysis", pages = 2)
+        app.files.previousPageFile(id, page(id)).delete()
+        makeUnreadable(pageFile(id))
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(listOf("Analysis"), backup.status.value.damaged)
+        switchToRestoredDevice("new")
+        val refused = assertThrows(PageUnreadableException::class.java) { app.pageStore.acquire(id, page(id)) }
+        assertEquals(PageHealth.DAMAGED, refused.health)
+    }
+
+    // ------------------------------------------------------------------- speed
+
+    /** The library files the next sync reads, by name inside the document directory. */
+    private fun filesReadBySync(): List<String> {
+        val read = ArrayList<String>()
+        backup.onFileRead = { read += it.substringAfter("/docs/") }
+        assertEquals(SyncOutcome.Done, sync())
+        backup.onFileRead = null
+        return read
+    }
+
+    @Test
+    fun anUnchangedNotebookIsReadOnceADayAtMost() {
+        val ids = (1..4).map { notebook("Heft $it", pages = 5) }
+        sync()
+        assertEquals("nothing changed", emptyList<String>(), filesReadBySync())
+
+        // One stroke: the page that changed, and the notebook's pages once for its archive.
+        write(ids[1], 2)
+        val read = filesReadBySync()
+        assertTrue(read.all { it.startsWith(ids[1]) })
+        assertEquals(1 + 5, read.size)
+        assertEquals(5, read.distinct().size)
+
+        // A new process remembers what was read.
+        device.reopenBackup()
+        assertEquals(emptyList<String>(), filesReadBySync())
+
+        // Once a day every file is verified, changed or not.
+        clockOffset += DAY
+        assertEquals(20, filesReadBySync().distinct().size)
+        assertEquals(emptyList<String>(), filesReadBySync())
+    }
+
+    @Test
+    fun silentDamageIsFoundByTheDailyCheckAndNeverPushesTheGoodVersionOut() {
+        val id = notebook("Analysis")
+        sync()
+        val holdsIt = entry(id).archive
+        app.files.previousPageFile(id, page(id)).delete()
+        flipBit(pageFile(id))
+        clockOffset += DAY
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(listOf("Analysis"), backup.status.value.damaged)
+        server.clockOffset = 90 * DAY
+        repeat(2) { sync() }
+        assertTrue(holdsIt in server.list("$root/docs"))
     }
 }

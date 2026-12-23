@@ -119,16 +119,15 @@ class ServerBackupTest : ServerBackupTestBase() {
         val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
         // A broken save left an empty file: the good copy on the server must stay.
         app.files.pageFile(ids[0], page.id).writeBytes(ByteArray(0))
-        server.log.clear()
-        // The sync is not reported as complete: that notebook's server copy is older.
-        assertEquals(SyncOutcome.Partial(1), sync())
-        assertEquals(0, puts("$root/docs/"))
+        assertEquals(SyncOutcome.Done, sync())
         val after = index().documents.first { it.id == ids[0] }
-        assertEquals(before.archive, after.archive)
-        assertEquals(before.fingerprint, after.fingerprint)
-        assertEquals(1, backup.status.value.heldBack)
-        // The next background sync is not skipped as "nothing changed".
-        assertTrue(backup.libraryChanged())
+        // The rest of the notebook is backed up, and what holds the page is kept until it is whole.
+        assertEquals(listOf("files/docs/${ids[0]}/pages/${page.id}.bnp"), after.damaged)
+        assertTrue(before.archive in after.kept.map { it.archive })
+        assertTrue(server.files.containsKey("$root/docs/${before.archive}"))
+        assertEquals(listOf(before.title), backup.status.value.damaged)
+        // Nothing more can be done about it: the next background sync has nothing to do.
+        assertFalse(backup.libraryChanged())
     }
 
     @Test
@@ -149,11 +148,18 @@ class ServerBackupTest : ServerBackupTestBase() {
         file.setLastModified(modified)
         assertEquals(NativeEngine.FILE_DAMAGED, NativeEngine.pageFileCheck(file.path, true))
 
-        // Backups carry the intact previous generation, and the server copy is not replaced.
+        // Backups carry the intact previous generation, so nothing of the notebook is lost: the
+        // server gets it like any other change, and the version before stays there too.
         assertTrue(BackupFiles.belongs(previous))
         assertTrue(BackupFiles.isDamagedPage(file))
-        assertEquals(SyncOutcome.Partial(1), sync())
+        assertEquals("unchanged by size and time, so only the daily check sees it", SyncOutcome.Done, sync())
         assertEquals(before.archive, index().documents.first { it.id == ids[0] }.archive)
+        clockOffset += DAY
+        assertEquals(SyncOutcome.Done, sync())
+        val after = index().documents.first { it.id == ids[0] }
+        assertEquals(before.archive, after.previous)
+        assertArrayEquals(previous.readBytes(), inArchive(after.archive, "files/docs/${ids[0]}/pages/${previous.name}"))
+        assertTrue(after.damaged.isEmpty())
     }
 
     @Test
@@ -169,7 +175,7 @@ class ServerBackupTest : ServerBackupTestBase() {
         val entry = index().documents.first { it.id == ids[0] }
         assertNotNull(entry.previous)
 
-        val copyId = runBlocking { backup.restoreCopy(entry, previous = true).getOrThrow() }
+        val copyId = runBlocking { backup.restoreCopy(entry.previousVersion!!).getOrThrow() }
         val copy = runBlocking { app.library.getDocument(copyId)!! }
         assertTrue(copy.title.endsWith("(restored)"))
         val copyPage = runBlocking { app.pages.getFirstPage(copyId)!! }
@@ -291,13 +297,15 @@ class ServerBackupTest : ServerBackupTestBase() {
         // The database was found damaged and the app started empty; the user writes one new note.
         freshApp()
         runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Neu") }
-        assertEquals(SyncOutcome.Failed(ServerProblem.MANY_MISSING), sync())
-        assertEquals(before.first.keys, server.files.keys)
-        assertEquals(ServerProblem.MANY_MISSING, backup.status.value.problem)
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(3, backup.status.value.missing)
+        assertTrue(server.files.keys.containsAll(before.first.keys))
+        assertEquals(4, index().liveDocuments.size)
 
         // Only when the user confirms are they marked deleted, and even then their archives stay.
-        backup.allowMissing()
+        backup.confirmMissing()
         assertEquals(SyncOutcome.Done, sync())
+        assertEquals(0, backup.status.value.missing)
         val index = index()
         assertEquals(1, index.liveDocuments.size)
         assertEquals(3, index.documents.count { it.deleted })
@@ -490,7 +498,7 @@ class ServerBackupTest : ServerBackupTestBase() {
         val remote = runBlocking { backup.loadRemote().getOrThrow() }
         assertEquals(3, remote.index.documents.size)
         assertTrue(remote.index.size > 20_000)
-        server.files.remove("$root/index.json")
+        server.files.keys.removeAll { it.startsWith(root) }
         assertEquals(ServerProblem.NO_BACKUP, runBlocking { backup.problemOf(backup.loadRemote().exceptionOrNull()!!) })
     }
 
