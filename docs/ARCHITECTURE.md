@@ -141,6 +141,18 @@ Principles:
   from the start. Only projected samples are stored, an ordinary stroke for every version.
 - **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
+- **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
+  (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
+  vertex of either curve has a partner on the other one, corners first. It is a picture only: the
+  stroke is the shape from the moment of recognition on.
+- **In doubt it stays ink**: `scratchErase` (`bn-core/src/scratch.rs`) removes ink that nobody
+  touched with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
+  (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
+  keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at a
+  contour). The tests play 80 kinds of counter examples at random sizes, speeds, sample rates and
+  zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
+  changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
+  case that made the change necessary to `scratch/corpus.rs`.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain

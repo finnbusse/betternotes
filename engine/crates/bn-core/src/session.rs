@@ -15,7 +15,7 @@ use crate::error::{EngineError, Result};
 use crate::geom::{vec2, Rect, Vec2};
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, WIDTH_RANGE};
 use crate::page::Page;
-use crate::shapes::{self, ShapeDraft};
+use crate::shapes::{self, morph::Morph, ShapeDraft};
 use crate::stroke::{self, pencil, Outline, StrokeBuilder, StrokeStyle};
 
 /// `strokeBegin` flag: replace a nearly straight stroke by a straight one on `strokeEnd`.
@@ -269,11 +269,25 @@ impl StrokeSession {
         kind as i32
     }
 
-    /// Geometry of a stroke in shape mode on its way from the drawn line (`t = 0`) to its shape
-    /// (`t = 1`), see `NativeEngine.strokeMorph`. Stub: reports no geometry, which the caller
-    /// takes as "nothing to show".
-    pub fn morph(&self, _t: f32) -> Vec<f32> {
-        Vec::new()
+    /// Geometry of a recognised stroke on its way from the line as it was drawn (`t = 0`) to its
+    /// shape (`t = 1`), in the layout of [`StrokeSession::add`] as a reset with everything in
+    /// the tail (`NativeEngine.strokeMorph`). Both ends are exactly what `add` reported before
+    /// the recognition and reports after it. Empty for a stroke that is no shape, and for one
+    /// spanned by the shape tool, which never was anything else.
+    pub fn morph(&self, t: f32) -> Vec<f32> {
+        let Mode::Snapped(draft) = &self.mode else {
+            return Vec::new();
+        };
+        let on_the_way = t > 0.0 && t < 1.0;
+        let morph = on_the_way.then(|| Morph::new(&self.builder.samples(), self.builder.style(), draft.shape())).flatten();
+        let contours = match morph {
+            Some(morph) => morph.contours(t),
+            None if t <= 0.0 => self.builder.outline(),
+            None => stroke::build_contours(&self.shape_data(0, draft.shape().clone())),
+        };
+        let mut out = vec![1.0, 0.0, contours.len() as f32];
+        contours.write_wire(0, &mut out);
+        out
     }
 
     /// Forces shape mode: the stroke becomes the shape `shape` (a `SHAPE_*` code) spanned from
