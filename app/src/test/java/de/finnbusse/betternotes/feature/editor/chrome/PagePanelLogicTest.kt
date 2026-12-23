@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
@@ -79,6 +80,23 @@ class PagePanelLogicTest {
     fun withoutRecentsThereAreNoSections() {
         val entries = notebookPickerEntries(documents.map { it.copy(lastOpenedAt = null) }, folders, "current", "", null)
         assertTrue(entries.none { it is PickerEntry.Section })
+    }
+
+    @Test
+    fun rowsHaveLargeCornersOnlyAtTheEndsOfTheirGroup() {
+        val entries = listOf(
+            PickerEntry.Section(recent = true),
+            PickerEntry.Notebook(doc("a", "A"), null, recent = true),
+            PickerEntry.Section(recent = false),
+            PickerEntry.Folder(folder("f", "F"), 1),
+            PickerEntry.Notebook(doc("b", "B"), null),
+            PickerEntry.Notebook(doc("c", "C"), null),
+        )
+        fun shape(top: Int, bottom: Int) = RoundedCornerShape(top.dp, top.dp, bottom.dp, bottom.dp)
+        assertEquals(shape(20, 20), pickerRowShape(entries, 1))
+        assertEquals(shape(20, 6), pickerRowShape(entries, 3))
+        assertEquals(shape(6, 6), pickerRowShape(entries, 4))
+        assertEquals(shape(6, 20), pickerRowShape(entries, 5))
     }
 
     @Test

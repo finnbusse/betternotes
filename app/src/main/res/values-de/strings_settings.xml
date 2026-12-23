@@ -69,14 +69,14 @@
     <string name="settings_backup_restoring">Backup wird wiederhergestellt</string>
     <string name="settings_backup_restoring_text">Das Backup wird zuerst geprüft; deine Bibliothek wird erst ersetzt, wenn alles vollständig ist.</string>
     <string name="settings_backup_done_title">Backup gespeichert</string>
-    <string name="settings_goodnotes_text">Übernimm deine Notizbücher als PDFs, samt Ordnern</string>
+    <string name="settings_goodnotes_text">Übernimm deine Notizhefte als PDFs, samt Ordnern</string>
     <string name="settings_backup_done_text">Bewahre die Datei an einem sicheren Ort auf, zum Beispiel in deinem Cloud-Speicher.</string>
-    <string name="settings_backup_done_unsaved_text">Bewahre die Datei an einem sicheren Ort auf. Deine letzten Änderungen auf einigen Seiten konnten noch nicht gespeichert werden, deshalb enthält die Sicherung diese Seiten im zuletzt gespeicherten Stand.</string>
+    <string name="settings_backup_done_unsaved_text">Bewahre die Datei an einem sicheren Ort auf. Deine letzten Änderungen auf einigen Seiten konnten noch nicht gespeichert werden, deshalb enthält das Backup diese Seiten im zuletzt gespeicherten Stand.</string>
     <string name="settings_backup_done_incomplete">Teile von %1$s ließen sich nicht lesen. Sie fehlen im Backup oder sind in einem früheren Stand enthalten.</string>
     <string name="settings_backup_title_quoted">„%1$s“</string>
     <plurals name="settings_backup_titles_more">
-        <item quantity="one">%1$d weiteren Notizbuch</item>
-        <item quantity="other">%1$d weiteren Notizbüchern</item>
+        <item quantity="one">%1$d weiteren Notizheft</item>
+        <item quantity="other">%1$d weiteren Notizheften</item>
     </plurals>
     <string name="settings_backup_failed_title">Backup fehlgeschlagen</string>
     <string name="settings_backup_failed_text">Die Datei konnte nicht geschrieben werden. Prüfe den freien Speicher am gewählten Ort.</string>
@@ -119,7 +119,7 @@
     <string name="settings_folder_backup">Backup in einen Ordner</string>
     <string name="settings_folder_backup_text">Einmal am Tag, wenn sich die Bibliothek geändert hat, landet ein vollständiges Backup in einem Ordner deiner Wahl. Die neuesten drei bleiben.</string>
     <string name="settings_server_backup">Backup auf einen Server</string>
-    <string name="settings_server_backup_text">Sichert geänderte Notizbücher auf deinem Schulserver (IServ) oder einem anderen WebDAV-Server wie Nextcloud. Hochgeladen wird nur, was sich geändert hat, und die Version davor bleibt auf dem Server.</string>
+    <string name="settings_server_backup_text">Sichert geänderte Notizhefte auf deinem Schulserver (IServ) oder einem anderen WebDAV-Server wie Nextcloud. Hochgeladen wird nur, was sich geändert hat, und die Version davor bleibt auf dem Server.</string>
     <string name="settings_backup_off">Aus</string>
     <string name="settings_server_off">Aus – zum Beispiel auf IServ oder Nextcloud</string>
     <string name="settings_server_running">Backup läuft … %d %%</string>
@@ -131,7 +131,7 @@
     <string name="settings_server_wifi_text">Hochgeladen wird erst, wenn ein WLAN verfügbar ist</string>
     <string name="settings_server_account">Server</string>
     <string name="settings_server_restore">Vom Server wiederherstellen</string>
-    <string name="settings_server_restore_text">Alles oder einzelne Notizbücher als Kopie</string>
+    <string name="settings_server_restore_text">Alles oder einzelne Notizhefte als Kopie</string>
     <string name="settings_server_now">Jetzt sichern</string>
     <string name="settings_server_take_over">Von diesem Gerät aus weiter sichern</string>
     <string name="settings_server_summary">%1$s · %2$s</string>
@@ -146,13 +146,13 @@
     <string name="settings_server_problem_permission">Du darfst in diesen Ordner nicht schreiben</string>
     <string name="settings_server_problem_quota">Dein Speicher auf dem Server ist voll</string>
     <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt – es wird erneut versucht</string>
-    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Notizbücher des anderen Geräts auf dem Server. Unterscheidet sich ein Notizbuch, gilt die neuere Version, und die andere bleibt 30 Tage erhalten.</string>
+    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Notizhefte des anderen Geräts auf dem Server. Unterscheidet sich ein Notizheft, gilt die neuere Version, und die andere bleibt 30 Tage erhalten.</string>
     <string name="settings_server_problem_empty">Deine Bibliothek ist leer, deshalb blieb das Backup auf dem Server, wie es ist</string>
-    <string name="settings_server_problem_index_lost">Die Liste der Notizbücher auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Notizbüchern im Ordner neu aufbauen; gelöscht wird keines.</string>
+    <string name="settings_server_problem_index_lost">Die Liste der Notizhefte auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Notizheften im Ordner neu aufbauen; gelöscht wird keines.</string>
     <string name="settings_server_rebuild_index">Liste neu aufbauen</string>
     <plurals name="settings_server_missing">
-        <item quantity="one">%d Notizbuch vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30 Tage wiederherstellbar.</item>
-        <item quantity="other">%d Notizbücher vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30 Tage wiederherstellbar.</item>
+        <item quantity="one">%d Notizheft vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30 Tage wiederherstellbar.</item>
+        <item quantity="other">%d Notizhefte vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30 Tage wiederherstellbar.</item>
     </plurals>
     <string name="settings_server_confirm_missing">Löschen bestätigen</string>
     <string name="settings_server_waiting">Von %s ist noch nicht alles gesichert. Es wird erneut versucht.</string>
@@ -185,12 +185,12 @@
 
     <string name="settings_server_restore_loading">Der Server wird abgefragt …</string>
     <plurals name="settings_server_notebook_count">
-        <item quantity="one">%1$d\u00A0Notizbuch</item>
-        <item quantity="other">%1$d\u00A0Notizbücher</item>
+        <item quantity="one">%1$d\u00A0Notizheft</item>
+        <item quantity="other">%1$d\u00A0Notizhefte</item>
     </plurals>
     <string name="settings_server_restore_summary">Backup vom %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Alles wiederherstellen</string>
-    <string name="settings_server_restore_notebooks">Notizbücher</string>
+    <string name="settings_server_restore_notebooks">Notizhefte</string>
     <string name="settings_server_trashed">Im\u00A0Papierkorb</string>
     <string name="settings_server_deleted">Gelöscht</string>
     <string name="settings_server_deleted_until">Gelöscht, noch bis %s</string>
@@ -200,8 +200,8 @@
     <string name="settings_server_copy_current">Aktuelle Version</string>
     <string name="settings_server_copy_previous">Vorherige Version</string>
     <string name="settings_server_copy_kept">Weitere Version</string>
-    <string name="settings_server_copy_text">Das Notizbuch kommt als Kopie in deine Bibliothek; es wird nichts ersetzt.</string>
+    <string name="settings_server_copy_text">Das Notizheft kommt als Kopie in deine Bibliothek; es wird nichts ersetzt.</string>
     <string name="settings_server_copy_done">„%s“ ist jetzt in deiner Bibliothek</string>
-    <string name="settings_server_copy_failed">Das Notizbuch konnte nicht wiederhergestellt werden</string>
+    <string name="settings_server_copy_failed">Das Notizheft konnte nicht wiederhergestellt werden</string>
     <string name="settings_server_restore_failed">Es wurde nichts geändert. %s</string>
 </resources>

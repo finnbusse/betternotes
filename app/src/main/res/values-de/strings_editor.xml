@@ -257,10 +257,10 @@
     <string name="editor_split_open">Nebeneinander öffnen</string>
     <string name="editor_split_choose">Nebeneinander …</string>
     <string name="editor_split_close">Teilung beenden</string>
-    <string name="editor_split_divider">Trennlinie zwischen den Notizbüchern</string>
+    <string name="editor_split_divider">Trennlinie zwischen den Heften</string>
     <string name="editor_split_state">Links %1$d %%, rechts %2$d %%</string>
-    <string name="editor_split_wider">Linkes Notizbuch breiter</string>
-    <string name="editor_split_narrower">Linkes Notizbuch schmaler</string>
-    <string name="editor_split_close_left">Linkes Notizbuch schließen</string>
-    <string name="editor_split_close_right">Rechtes Notizbuch schließen</string>
+    <string name="editor_split_wider">Linkes Heft breiter</string>
+    <string name="editor_split_narrower">Linkes Heft schmaler</string>
+    <string name="editor_split_close_left">Linkes Heft schließen</string>
+    <string name="editor_split_close_right">Rechtes Heft schließen</string>
 </resources>

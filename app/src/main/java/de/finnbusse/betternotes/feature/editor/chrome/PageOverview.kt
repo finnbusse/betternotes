@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -1106,7 +1107,9 @@ private fun PageCell(
                         .align(Alignment.TopStart)
                         .padding(6.dp)
                         .size(24.dp)
-                        .background(if (selected) scheme.primary else BnTheme.floating, CircleShape),
+                        .background(if (selected) scheme.primary else BnTheme.floating, CircleShape)
+                        // white on a white page would not be there at all
+                        .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outline, CircleShape)),
                     Alignment.Center,
                 ) {
                     if (selected) BnIcon(R.drawable.ms_check, null, Modifier.size(16.dp), scheme.onPrimary)
