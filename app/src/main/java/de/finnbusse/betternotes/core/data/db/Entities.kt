@@ -184,11 +184,11 @@ data class PageIndexStateEntity(
     val docId: String,
     /** `PageEntity.modifiedAt` of the content that was indexed. */
     val indexedModifiedAt: Long,
-    /** Recognition language, or [TEXT_ONLY] when only the typed text was indexed. */
+    /** Recognition language, or [TEXT_ONLY] when the handwriting was not indexed or not all of it. */
     val language: String,
 ) {
     companion object {
-        /** [language] of pages whose typed text was indexed without handwriting recognition. */
+        /** [language] of pages whose typed text is indexed and whose handwriting is still to come. */
         const val TEXT_ONLY = ""
     }
 }

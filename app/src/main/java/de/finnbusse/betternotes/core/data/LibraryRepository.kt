@@ -309,9 +309,9 @@ class LibraryRepository(
             val sourceModified = sourcePages.associate { it.id to it.modifiedAt }
             indexStates.forEach { state ->
                 val newPage = pageIdMap[state.pageId] ?: return@forEach
-                // Only an index of the page's current content is still valid for the copy.
-                if (state.indexedModifiedAt < (sourceModified[state.pageId] ?: Long.MAX_VALUE)) return@forEach
-                search.upsertIndexState(state.copy(pageId = newPage, docId = copy.id, indexedModifiedAt = now))
+                // The copy needs to be indexed exactly when the original does.
+                val behind = sourceModified.getValue(state.pageId) - state.indexedModifiedAt
+                search.upsertIndexState(state.copy(pageId = newPage, docId = copy.id, indexedModifiedAt = now - behind))
             }
         }
         return copy.id

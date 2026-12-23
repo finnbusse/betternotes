@@ -309,6 +309,8 @@ class PageRepository(
             }
             transferFault?.invoke(TransferStep.FILES_COPIED)
             val indexStates = search.getIndexStatesForDocument(sourceDocId).associateBy { it.pageId }
+            // Not from [moving]: ink that was only saved above has moved the time since.
+            val savedAt = pages.getForDocument(sourceDocId).associate { it.id to it.modifiedAt }
             val result = db.withTransaction {
                 val at = position.coerceIn(0, pages.count(targetDocId))
                 pages.shift(targetDocId, at, moving.size)
@@ -319,10 +321,10 @@ class PageRepository(
                 for (page in moving) {
                     val newPage = newIds.getValue(page.id)
                     search.copyPage(page.id, targetDocId, newPage, listOf(SearchKind.TEXT, SearchKind.HANDWRITING, SearchKind.PDF))
-                    val state = indexStates[page.id]
-                    // Only an index of the page's current content is still valid for the copy.
-                    if (state != null && state.indexedModifiedAt >= page.modifiedAt) {
-                        search.upsertIndexState(state.copy(pageId = newPage, docId = targetDocId, indexedModifiedAt = now))
+                    // The copy needs to be indexed exactly when the page does.
+                    indexStates[page.id]?.let {
+                        val behind = (savedAt[page.id] ?: page.modifiedAt) - it.indexedModifiedAt
+                        search.upsertIndexState(it.copy(pageId = newPage, docId = targetDocId, indexedModifiedAt = now - behind))
                     }
                 }
                 var placeholder: String? = null

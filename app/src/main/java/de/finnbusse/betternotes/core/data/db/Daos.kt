@@ -340,14 +340,15 @@ interface SearchDao {
     /**
      * Pages whose current content was not indexed yet, latest change first; only of [docId] when
      * given and never of [skipDocs]. A state row with language [PageIndexStateEntity.TEXT_ONLY]
-     * means only the typed text was indexed; with [handwriting] such pages (and pages recognised
-     * in another language) are picked up again.
+     * means that handwriting was not indexed, or not all of it; with [handwriting] such pages (and
+     * pages recognised in another language) are picked up again. Any other time than that of the
+     * page means other content, a later one too: the clock of the tablet may have been set back.
      */
     @Query(
         "SELECT p.* FROM pages p INNER JOIN documents d ON d.id = p.docId " +
             "LEFT JOIN page_index_state s ON s.pageId = p.id " +
             "WHERE d.trashedAt IS NULL AND (:docId IS NULL OR p.docId = :docId) AND p.docId NOT IN (:skipDocs) " +
-            "AND (s.pageId IS NULL OR s.indexedModifiedAt < p.modifiedAt OR (:handwriting AND s.language != :language)) " +
+            "AND (s.pageId IS NULL OR s.indexedModifiedAt != p.modifiedAt OR (:handwriting AND s.language != :language)) " +
             "ORDER BY p.modifiedAt DESC, p.position LIMIT :limit",
     )
     suspend fun pagesNeedingIndex(
