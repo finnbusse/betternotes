@@ -56,6 +56,30 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     fun peekDocDir(docId: String): File = File(File(filesDir, "docs"), docId)
 
     fun assetFile(docId: String, name: String): File = File(assetsDir(docId), name)
+
+    /**
+     * Makes sure [docId] has the asset [name], copying it from [from] or, when that is null or does
+     * not have it, from whichever document does. Asset names are unique (random), so a file of the
+     * same name is the same asset. Returns false when it is nowhere or cannot be copied. Blocking.
+     */
+    @Synchronized
+    fun ensureAsset(docId: String, name: String, from: String? = null): Boolean {
+        val target = File(File(peekDocDir(docId), "assets"), name)
+        if (target.isFile) return true
+        // The document may have been deleted meanwhile: never bring its folder back.
+        if (!peekDocDir(docId).isDirectory) return false
+        fun assetIn(dir: File) = File(File(dir, "assets"), name).takeIf { it.isFile }
+        val source = from?.let { assetIn(peekDocDir(it)) }
+            ?: File(filesDir, "docs").listFiles()?.firstNotNullOfOrNull(::assetIn)
+            ?: return false
+        return try {
+            DurableFiles.copy(source, target)
+            true
+        } catch (e: java.io.IOException) {
+            false
+        }
+    }
+
     fun audioFile(docId: String, name: String): File = File(audioDir(docId), name)
 
     fun thumbsDir(docId: String): File = File(File(cacheDir, "thumbs"), docId).ensureDir()

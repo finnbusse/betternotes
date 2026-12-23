@@ -939,6 +939,7 @@ class CanvasEditorController internal constructor(
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
         engineCall { NativeEngine.selectionCopy(ep.handle) }
+        ClipboardImages.set(docId, ps.boxes)
         mutableCanPaste.value = (engineCall { NativeEngine.clipboardCount() } ?: 0) > 0
     }
 
@@ -970,6 +971,21 @@ class CanvasEditorController internal constructor(
     }
 
     override fun paste(position: Offset?) {
+        val images = ClipboardImages.toBring(docId)
+        if (images.isEmpty()) {
+            pasteNow(position)
+            return
+        }
+        // The files first: an image never lies on a page of this notebook without its file.
+        scope.launch {
+            val source = ClipboardImages.docId
+            val complete = withContext(Dispatchers.IO) { images.all { app.files.ensureAsset(docId, it, source) } }
+            if (complete) pasteNow(position) else message(R.string.canvas_image_import_failed)
+        }
+    }
+
+    private fun pasteNow(position: Offset?) {
+        if (disposed) return
         val vp = viewport
         val sx = position?.x ?: vp.focusX
         val sy = position?.y ?: vp.focusY

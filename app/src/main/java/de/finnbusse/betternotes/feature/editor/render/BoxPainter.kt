@@ -112,7 +112,7 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
             if (key in failed || !loading.add(key)) return
         }
         executor.execute {
-            val bmp = decode(files.assetFile(docId, asset), bucket)
+            val bmp = load(docId, asset, bucket)
             synchronized(loading) {
                 loading.remove(key)
                 if (bmp == null) failed += key
@@ -124,11 +124,21 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
         }
     }
 
+    /**
+     * Up to version 1.1 an image pasted into another notebook did not bring its file along: it is
+     * fetched from the notebook that still has it, once, the first time the image is shown.
+     */
+    private fun load(docId: String, asset: String, bucket: Int): Bitmap? {
+        val file = files.assetFile(docId, asset)
+        if (!file.isFile && !files.ensureAsset(docId, asset)) return null
+        return decode(file, bucket)
+    }
+
     /** Synchronous variant for the rasterizer (call off the main thread). */
     fun getBlocking(docId: String, asset: String, bucket: Int): Bitmap? {
         val key = key(docId, asset, bucket)
         lru.get(key)?.let { return it }
-        val bmp = decode(files.assetFile(docId, asset), bucket) ?: return null
+        val bmp = load(docId, asset, bucket) ?: return null
         lru.put(key, bmp)
         return bmp
     }
