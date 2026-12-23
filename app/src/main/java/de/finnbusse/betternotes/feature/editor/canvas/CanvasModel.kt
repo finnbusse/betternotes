@@ -37,15 +37,14 @@ class PageSlot(var entity: PageEntity, val slot: Int) {
     /** What the ink and text of the page are seen on; kept by [PageGrounds]. */
     var ground = InkGround(InkContrast.paperOf(entity), null, true)
 
-    /**
-     * The page was just opened and what lies on its paper has not been looked at yet: its ink
-     * waits for that moment instead of showing up in a wrong colour first.
-     */
-    var groundPending = false
-
-    /** Whether it has been looked at since the page was opened, and whether an image was missing then. */
+    /** Whether everything under the ink has been looked at since the page was opened. */
     var groundKnown = false
-    var groundIncomplete = false
+
+    /** Page areas in which the ground is about to change: ink tiles there keep their look until it has. */
+    var groundHeld: List<RectF> = emptyList()
+
+    /** The images that were missing when their ground was looked at. */
+    var groundMissing: Set<String> = emptySet()
     var groundRequest: BackdropSource.Request? = null
     var groundJob: Job? = null
 

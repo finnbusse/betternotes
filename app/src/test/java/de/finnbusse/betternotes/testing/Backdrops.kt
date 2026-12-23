@@ -70,6 +70,24 @@ object Backdrops {
         }
     }
 
+    /** A photo full of things, light and dark ones of every size (leaves against the light, a crowd). */
+    fun busyPhoto(seed: Long, w: Int = 800, h: Int = 600): Bitmap = picture(w, h) { c ->
+        val r = Random(seed)
+        c.drawColor(0xFF6A7060.toInt())
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 260) {
+            val v = 20 + r.nextInt(225)
+            p.color = Color.rgb(v, minOf(255, v + 8), v * 9 / 10)
+            val size = w * (0.02f + 0.09f * r.nextFloat())
+            val x = r.nextFloat() * w
+            val y = r.nextFloat() * h
+            c.save()
+            c.rotate(r.nextFloat() * 180f, x, y)
+            c.drawOval(x - size, y - size * 0.6f, x + size, y + size * 0.6f, p)
+            c.restore()
+        }
+    }
+
     /** A drawing without a background: axes and two curves in colour. */
     fun transparentDrawing(w: Int = 800, h: Int = 600): Bitmap = picture(w, h) { c ->
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = w / 130f; strokeCap = Paint.Cap.ROUND; color = 0xFF8A8A8A.toInt() }

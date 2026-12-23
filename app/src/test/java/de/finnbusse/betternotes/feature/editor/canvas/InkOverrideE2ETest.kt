@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.widget.EditText
 import androidx.compose.ui.geometry.Offset
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -18,6 +19,7 @@ import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.InkAdaption
+import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
@@ -278,6 +280,99 @@ internal class InkOverrideE2ETest : BackdropCanvas() {
         assertInk("restored", black, 200f to 80f, 400f to 80f, 200f to 156f)
         select(*strokes())
         assertEquals(InkAdaption.EXACT, adaption())
+    }
+
+    /** The text of all page-text frames, page by page. */
+    private fun frames(): List<TextPayload> = c.slots.mapNotNull { ps ->
+        c.loadNow(ps)
+        c.refreshBoxes(ps, force = true)
+        ps.boxes.firstOrNull { it.text?.flow != null }?.text
+    }
+
+    private fun type(text: String) {
+        val field = (0 until h.view.childCount).map { h.view.getChildAt(it) }.filterIsInstance<EditText>().single()
+        for (part in text.chunked(400)) {
+            field.text.insert(field.selectionEnd, part)
+            waitUntil(message = "flow settled") { h.idle(); !c.pageText.busy && c.slots.none { it.engine == null && c.pageText.wants(it.id) } }
+        }
+    }
+
+    @Test
+    fun pageTextCanBeExactOnAllItsPages() {
+        openNotebook(PaperColors.WHITE)
+        tools { it.copy(adaptInk = false) }
+        c.startPageText()
+        assertTrue("begun with a pen that does not adapt", c.textEditor.currentPayload()!!.exactColor)
+        assertEquals(InkAdaption.EXACT, c.textEdit.value!!.adaption)
+        type("Ein langer Aufsatz über das Licht. ".repeat(260))
+        waitUntil(message = "second page") { h.idle(); c.slots.size > 1 }
+        act { c.finishTextEditing() }
+        waitUntil(message = "settled") { h.idle(); !c.pageText.busy }
+        assertTrue(frames().size > 1)
+        assertTrue("all its pages", frames().all { it.exactColor })
+        // while it is edited it can be switched, and back
+        act { c.scrollToPage(0, animate = false); c.startPageText() }
+        act { c.applyTextFormat(TextFormat.Adapt(true)) }
+        assertEquals(InkAdaption.AUTOMATIC, c.textEdit.value!!.adaption)
+        act { c.finishTextEditing() }
+        assertTrue(frames().none { it.exactColor })
+        act { c.undo() }
+        assertTrue("one step", frames().all { it.exactColor })
+    }
+
+    @Test
+    fun editedTextIsShownAsItIsSwitched() {
+        openNotebook(PaperColors.INK)
+        val id = text("HHHHHHHH", 60f, 200f, 200f, 40f, size = 20f)
+        assertTrue(lit(screen(), 60f, 200f, 200f, 240f) > 100)
+        c.textEditor.edit(h.slot(), id)
+        assertEquals(InkAdaption.AUTOMATIC, c.textEdit.value!!.adaption)
+        act { c.applyTextFormat(TextFormat.Adapt(false)) }
+        assertEquals(InkAdaption.EXACT, c.textEdit.value!!.adaption)
+        act { c.finishTextEditing() }
+        assertEquals("exactly black", 0, lit(screen(), 60f, 200f, 200f, 240f))
+        act { c.undo() }
+        assertTrue(lit(screen(), 60f, 200f, 200f, 240f) > 100)
+        // text that is coloured as a whole never adapts
+        val coloured = text("rot", 60f, 260f, 200f, 40f, color = red)
+        c.textEditor.edit(h.slot(), coloured)
+        assertEquals(InkAdaption.NONE, c.textEdit.value!!.adaption)
+        act { c.finishTextEditing() }
+    }
+
+    @Test
+    fun recolouringAnExactSelectionMakesItsTextExactToo() {
+        openNotebook(PaperColors.INK)
+        tools { it.copy(adaptInk = false).withPen(PenConfig(black, 6f)) }
+        line(60f, 200f, 540f, 200f)
+        val note = text("HHHHHHHH", 60f, 260f, 200f, 40f, size = 20f, color = red)
+        select(strokes().single(), note)
+        assertEquals(InkAdaption.EXACT, adaption())
+        act { c.recolorSelection(black) }
+        assertEquals("the state stays", InkAdaption.EXACT, adaption())
+        act { c.clearSelection() }
+        assertInk("ink", black, 300f to 200f)
+        assertEquals("the text is black as well", 0, lit(screen(), 60f, 260f, 200f, 300f))
+        act { c.undo() }
+        val back = h.slot().boxes.single().text!!
+        assertEquals("in one step", red to false, back.color to back.exactColor)
+    }
+
+    @Test
+    fun textReadFromInkLooksLikeThatInk() {
+        openNotebook(PaperColors.INK)
+        for ((state, colour) in listOf(false to black, true to red, true to black, false to 0xFF5F6368.toInt())) {
+            tools { it.copy(active = Tool.PEN, adaptInk = state).withPen(PenConfig(colour, 6f)) }
+            line(60f, 200f, 300f, 200f)
+            // the pen was put to something else since
+            tools { it.copy(adaptInk = !state).withPen(PenConfig(0xFF1B4FD8.toInt(), 6f)) }
+            select(*strokes())
+            act { c.replaceSelectionWithText("Licht") }
+            val box = h.slot().boxes.single().text!!
+            assertEquals(hex(colour), hex(box.color))
+            if (InkContrast.isNeutral(colour)) assertEquals("%08X".format(colour), !state, box.exactColor)
+            act { c.deleteSelection() }
+        }
     }
 
     @Test

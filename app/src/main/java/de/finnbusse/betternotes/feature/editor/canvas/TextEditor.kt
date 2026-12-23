@@ -31,9 +31,11 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.feature.editor.render.FlowLineSpan
@@ -150,10 +152,9 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private var imeBottom = 0
     private val d = FloatArray(4)
 
-    /** Adds a new text box at page point ([px], [py]) and starts editing it. */
-    fun createAt(ps: PageSlot, px: Float, py: Float, payload: TextPayload, centred: Boolean) {
+    /** Adds a new text box at page point ([px], [py]) and starts editing it (see [PageRequests] for a page still loading). */
+    fun createAt(ps: PageSlot, ep: EnginePage, px: Float, py: Float, payload: TextPayload, centred: Boolean) {
         finish()
-        val ep = ps.engine ?: return
         val maxW = if (ps.infinite) DEFAULT_WIDTH else max(MIN_WIDTH, ps.entity.width - px - 12f)
         val w = if (centred) DEFAULT_WIDTH else minOf(DEFAULT_WIDTH, maxW)
         val layout = RichText.layout(RichText.toSpannable(payload), payload, w)
@@ -328,7 +329,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private fun paperUnderText(et: EditText): Int {
         val ps = editingSlot ?: return InkContrast.AS_STORED
         Affine.mapBounds(m, 0f, 0f, max(boxW, et.width.toFloat()), max(boxH, et.height.toFloat()), area)
-        return parts.paperUnder(ps.ground, base, area[0], area[1], area[2], area[3])
+        return parts.paperUnder(ps.ground, base, area[0], area[1], area[2], area[3], anyColor = true)
     }
 
     /**
@@ -343,7 +344,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         }
         Affine.toMatrix(inverse, toView, m9)
         val shown = contrast.paper
-        parts.text(canvas, ps.ground, base, area, toView) { paper ->
+        parts.text(canvas, ps.ground, base, area, toView, anyColor = true) { paper ->
             contrast.paper = paper
             // Recorded: straight on the screen the view would reuse the text as drawn for the last part.
             val picture = Picture()
@@ -511,9 +512,17 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 background = base.background,
                 highlight = style.highlight,
                 pageText = base.flow != null,
+                adaption = when {
+                    !hasNeutralText(text) -> InkAdaption.NONE
+                    base.exactColor -> InkAdaption.EXACT
+                    else -> InkAdaption.AUTOMATIC
+                },
             ),
         )
     }
+
+    private fun hasNeutralText(text: Spanned): Boolean =
+        InkContrast.isNeutral(base.color) || text.getSpans(0, text.length, ForegroundColorSpan::class.java).any { InkContrast.isNeutral(it.foregroundColor) }
 
     /** Applies a formatting command to the selection, the typing style or the paragraph. */
     fun apply(format: TextFormat) {
@@ -576,9 +585,13 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 applyBoxStyle(et)
                 et.layoutParams = et.layoutParams.apply { width = widthPx() }
             }
+            is TextFormat.Adapt -> {
+                base = base.copy(exactColor = !format.adapts)
+                applyBoxStyle(et)
+            }
         }
-        if (base.flow != null && (format is TextFormat.Font || format is TextFormat.Color || format is TextFormat.Size)) {
-            // the story shares its font, base size and colour on all pages
+        if (base.flow != null && (format is TextFormat.Font || format is TextFormat.Color || format is TextFormat.Size || format is TextFormat.Adapt)) {
+            // the story shares its font, base size, colour and whether it adapts on all pages
             c.pageText.onBoxStyleChanged(base)
         }
         et.invalidate()
@@ -588,6 +601,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
 
     /** Commits the edit session (one undo group) and removes the overlay. */
     fun finish() {
+        c.requests.dropText()
         val et = view ?: return
         val ps = editingSlot ?: return
         val ep = ps.engine

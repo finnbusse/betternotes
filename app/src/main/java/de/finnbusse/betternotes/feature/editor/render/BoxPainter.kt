@@ -91,8 +91,8 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
     private val main = Handler(Looper.getMainLooper())
     private val stickers = HashMap<String, Drawable?>()
 
-    /** Called on the main thread after an asynchronously requested image was decoded. */
-    var onLoaded: (() -> Unit)? = null
+    /** Called on the main thread with the name of an asynchronously requested image that was decoded. */
+    var onLoaded: ((asset: String) -> Unit)? = null
 
     fun key(docId: String, asset: String, bucket: Int): String = "$docId/$asset@$bucket"
 
@@ -119,7 +119,7 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
             }
             if (bmp != null) {
                 lru.put(key, bmp)
-                main.post { onLoaded?.invoke() }
+                main.post { onLoaded?.invoke(asset) }
             }
         }
     }
@@ -231,20 +231,13 @@ class BoxPainter(private val images: ImageCache) {
     ) = draw(canvas, docId, item, pxPerPt, alpha, blocking, placeholderColor, if (paper == InkContrast.AS_STORED) InkGround.NONE else InkGround(paper, null, true))
 
     /**
-     * Draws what [box] puts under the ink: its picture, or the fill of a text box without the
-     * text. Blocking; false when the picture is not there.
+     * Draws what [box] puts under the ink, in the coordinates of the box: its picture, or the
+     * fill of a text box without the text. Blocking; false when the picture is not there.
      */
     internal fun drawGround(canvas: Canvas, docId: String, box: BackdropSource.Box, pxPerPt: Float): Boolean {
-        canvas.save()
-        canvas.concat(box.matrix)
-        val drawn = if (box.image != null) {
-            drawImage(canvas, docId, null, box.image, box.w, box.h, pxPerPt, 1f, blocking = true, placeholderColor = 0)
-        } else {
-            drawFill(canvas, box.fill, box.radius, box.w, box.h, 1f)
-            true
-        }
-        canvas.restore()
-        return drawn
+        if (box.image != null) return drawImage(canvas, docId, null, box.image, box.w, box.h, pxPerPt, 1f, blocking = true, placeholderColor = 0)
+        drawFill(canvas, box.fill, box.radius, box.w, box.h, 1f)
+        return true
     }
 
     /** Returns whether there was a picture to draw. [item] keeps the cache key of a non-[blocking] draw. */

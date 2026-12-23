@@ -66,7 +66,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** In-memory controller pre-populated with a document, so the chrome has something to show. */
-internal class FakeEditorController(
+internal open class FakeEditorController(
     document: DocumentEntity?,
     pages: List<PageEntity>,
     page: Int = 2,

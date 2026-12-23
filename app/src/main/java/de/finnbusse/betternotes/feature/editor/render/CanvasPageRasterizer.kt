@@ -138,20 +138,19 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
                     canvas.restore()
                 }
             }
+            val bounds = RectF()
             // in the colours the tiles have (NativeEngine.RENDER_PAPER)
             for (s in InkGeometry.parseOutlines(NativeEngine.exportOutlinesOver(ep.handle, NativeEngine.LAYER_INK, ground.flags, ground.native), toned = true)) {
                 p.color = s.argb
-                if (s.other == s.argb) {
+                if (!s.isSplit) {
                     canvas.drawPath(s.path, p)
                     continue
                 }
                 // The stroke lies across a border: each part is drawn in its colour.
-                for (inside in arrayOf(false, true)) {
-                    canvas.save()
-                    parts.clip(canvas, ground, s.level, inside)
-                    p.color = if (inside) s.other else s.argb
+                @Suppress("DEPRECATION") s.path.computeBounds(bounds, true)
+                parts.ink(canvas, ground, s.argb, s.beyond!!, bounds) { argb ->
+                    p.color = argb
                     canvas.drawPath(s.path, p)
-                    canvas.restore()
                 }
             }
         }
@@ -188,7 +187,7 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
 
     private companion object {
         /** Changes with everything that makes pages look different without a change of the page. */
-        const val LOOK = "b1"
+        const val LOOK = "b2"
         const val TILE = 512
         const val INFINITE_MARGIN = 24f
 

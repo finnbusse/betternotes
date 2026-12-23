@@ -19,10 +19,10 @@ import kotlin.math.min
  * other and is shown by the same rule.)
  *
  * The ground is the paper ([paperOf]) and, where images, filled boxes or a printed PDF page lie
- * on it, their light and dark areas ([Backdrop]). On ground of the other kind than the paper the
- * colour is [flipped]; the area that counts for it depends on the colour ([level]). The engine
- * implements the same arithmetic (`bn-core/src/render.rs`, `Paper::ink` and `Paper::tone`);
- * `InkOnPaperTest` and `BackdropTest` hold the two together.
+ * on it, their light and dark areas ([Backdrop]). They are told apart in five bands from black
+ * to white, and ink has one colour in each ([onGround]). The engine implements the same
+ * arithmetic (`bn-core/src/render.rs`, `Paper::ink` and `Paper::tone`); `InkOnPaperTest` and
+ * `BackdropTest` hold the two together.
  *
  * The user can overrule all of it: everywhere (`AppSettings.adaptInk`), for what is written from
  * now on (`ToolState.adaptInk`) and for single strokes and texts (`NativeEngine.STROKE_EXACT`,
@@ -38,14 +38,19 @@ object InkContrast {
     /** In place of a paper: draw colours as they are stored. Never a paper (those are opaque). */
     const val AS_STORED = 0
 
-    /** Ground that stands for everything dark, in between and light ([Backdrop]). */
-    const val DARK_GROUND = 0xFF141414.toInt()
-    const val MIDDLE_GROUND = 0xFF7C7C7C.toInt()
-    const val LIGHT_GROUND = PaperColors.WHITE
+    /**
+     * The ground each band stands for when the rule is applied to it, from dark to light. The two
+     * next to the middle are chosen so that ink that would vanish anywhere in their band is
+     * changed: black, grey and white ink then contrast with all of it.
+     */
+    private val GROUNDS = intArrayOf(0xFF141414.toInt(), 0xFF656565.toInt(), 0xFF7C7C7C.toInt(), 0xFF9A9A9A.toInt(), PaperColors.WHITE)
 
-    /** The luminance that separates the two sides of [NativeEngine.LEVEL_DARK] and [NativeEngine.LEVEL_LIGHT]. */
-    private const val DARK_BELOW = 110f / 255f
-    private const val LIGHT_FROM = 0.54f
+    /** What a page that is dark as a whole looks like, and one that is light. */
+    val DARK_GROUND = GROUNDS.first()
+    val LIGHT_GROUND = GROUNDS.last()
+
+    /** The luminance at each level ([NativeEngine.LEVEL_BLACK] ... [NativeEngine.LEVEL_WHITE]). */
+    private val THRESHOLDS = floatArrayOf(0.2f, 110f / 255f, 0.54f, 0.8f)
 
     /** Max channel spread of a colour counted as neutral (black/white/grey). */
     private const val NEUTRAL_SPREAD = 36
@@ -77,19 +82,16 @@ object InkContrast {
     }
 
     /** True when ground of colour [argb] lies on the dark side of [level]. */
-    fun isBelow(argb: Int, level: Int): Boolean = luminance(argb) < if (level == NativeEngine.LEVEL_DARK) DARK_BELOW else LIGHT_FROM
+    fun isBelow(argb: Int, level: Int): Boolean = luminance(argb) < THRESHOLDS[level]
 
-    /**
-     * The level of a [Backdrop] whose area decides about ink of the stored colour [argb]: on
-     * middle ground it looks either like on light or like on dark ground.
-     */
-    fun level(argb: Int): Int {
-        val middle = forPaper(argb, MIDDLE_GROUND)
-        return if (middle != forPaper(argb, LIGHT_GROUND) && middle == forPaper(argb, DARK_GROUND)) NativeEngine.LEVEL_LIGHT else NativeEngine.LEVEL_DARK
-    }
+    /** The band ground of colour [argb] lies in: the number of levels below it. */
+    fun band(argb: Int): Int = THRESHOLDS.count { luminance(argb) >= it }
 
-    /** The colour of ink stored as [argb] inside the area of its [level], on ground of the other kind than [paper]. */
-    fun flipped(argb: Int, paper: Int): Int = forPaper(argb, if (isBelow(paper, level(argb))) LIGHT_GROUND else DARK_GROUND)
+    /** The ground text and ink see in [band] on a page of colour [paper]. */
+    fun ground(band: Int, paper: Int): Int = if (band == band(paper)) paper else GROUNDS[band]
+
+    /** The colour of ink stored as [argb] on ground of [band] on a page of colour [paper]. */
+    fun onGround(argb: Int, band: Int, paper: Int): Int = forPaper(argb, ground(band, paper))
 
     /**
      * The paper the ink and text of [page] are seen on, always opaque. A page with a PDF

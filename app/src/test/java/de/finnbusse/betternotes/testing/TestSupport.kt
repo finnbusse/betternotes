@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 
 /** Robolectric qualifiers for the form factors we design for. Use with `@Config(qualifiers = …)`. */
 object Devices {
@@ -27,8 +28,9 @@ object Devices {
     const val PHONE = "w412dp-h915dp-port-xhdpi"
 }
 
-/** A fresh container backed by an in-memory database. */
+/** A fresh container backed by an in-memory database, with graphics that work on every thread. */
 fun testContainer(): AppContainer {
+    warmUpNativeGraphics()
     val context = ApplicationProvider.getApplicationContext<Context>()
     return AppContainer(context, AppDatabase.inMemory(context))
 }

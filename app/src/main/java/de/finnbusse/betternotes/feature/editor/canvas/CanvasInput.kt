@@ -220,7 +220,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         opTool = tool
         startX = x
         startY = y
-        if (c.textEditor.isEditing) c.textEditor.finish()
+        c.textEditor.finish()
         val vp = c.viewport
         val docX = vp.docX(x)
         val docY = vp.docY(y)
@@ -348,10 +348,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /**
      * The document closes while buffered ink still waits for its page: opens such pages with
-     * [open] (blocking) and writes the ink now instead of losing it. Lasso and text taps are dropped.
+     * [open] (blocking) and writes the ink now instead of losing it. A lasso is dropped.
      */
     fun flushPending(open: (PageSlot) -> Unit) {
-        waiting.removeAll { it.tool == Tool.LASSO || it.tool == Tool.TEXT }
+        waiting.removeAll { it.tool == Tool.LASSO }
         for (p in waiting.toList()) if (p.slot.engine == null) open(p.slot)
         waiting.removeAll { it.slot.engine == null }
         replayWaiting()
@@ -423,7 +423,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val poly = FloatArray(p.n * 2) { if (it % 2 == 0) p.samples[it / 2 * 5] else p.samples[it / 2 * 5 + 1] }
                 select(ps, poly, p.n, c.toScreenX(ps, p.endX), c.toScreenY(ps, p.endY), p.tap)
             }
-            Tool.TEXT -> textTap(ps, c.toScreenX(ps, p.endX), c.toScreenY(ps, p.endY))
             else -> {
                 resume(p)
                 if (op == Op.STROKE) endStroke()
@@ -437,9 +436,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.host?.invalidateOverlay()
     }
 
-    /** Queues a gesture that needs no engine until it ends (lasso, text tap) for a page still loading. */
-    private fun queueFinished(ps: PageSlot, tool: Tool, poly: FloatArray, n: Int, x: Float, y: Float, tap: Boolean) {
-        val p = PendingGesture(ps, tool, PointerKind.STYLUS, 0, 0f, false)
+    /** Queues a lasso that ended on a page still loading. */
+    private fun queueLasso(ps: PageSlot, poly: FloatArray, n: Int, x: Float, y: Float, tap: Boolean) {
+        val p = PendingGesture(ps, Tool.LASSO, PointerKind.STYLUS, 0, 0f, false)
         for (i in 0 until n) p.add(poly[2 * i], poly[2 * i + 1], 0.5f, 0f, 0f)
         p.tap = tap
         p.endX = c.toPageX(ps, x)
@@ -693,9 +692,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 c.laser.upTime = System.currentTimeMillis()
                 c.requestFrame()
             }
-            Op.TEXT -> if (ps != null && !handleTap(x, y)) {
-                if (ps.engine != null) textTap(ps, x, y) else queueFinished(ps, Tool.TEXT, xy, 0, x, y, tap)
-            }
+            Op.TEXT -> if (ps != null && !handleTap(x, y)) textTap(ps, x, y)
             Op.TAP -> if (tap) handleTap(x, y)
             Op.PENDING -> {
                 hoverVisible = false
@@ -744,7 +741,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun finishLasso(ps: PageSlot, x: Float, y: Float, tap: Boolean) {
-        if (ps.engine == null) queueFinished(ps, Tool.LASSO, lasso, lassoN, x, y, tap) else select(ps, lasso, lassoN, x, y, tap)
+        if (ps.engine == null) queueLasso(ps, lasso, lassoN, x, y, tap) else select(ps, lasso, lassoN, x, y, tap)
         lassoN = 0
         c.host?.invalidateOverlay()
     }
@@ -776,15 +773,16 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun textTap(ps: PageSlot, x: Float, y: Float) {
-        val ep = ps.engine ?: return
         val px = c.toPageX(ps, x)
         val py = c.toPageY(ps, y)
-        val id = c.engineCall { NativeEngine.elementHit(ep.handle, px, py, 4f / c.viewport.scale, NativeEngine.KIND_TEXT) } ?: 0L
-        c.refreshBoxes(ps)
-        when {
-            id != 0L && c.pageText.isFrame(ps, id) -> c.pageText.editAt(ps, id, px, py)
-            id != 0L -> c.textEditor.edit(ps, id)
-            else -> c.textEditor.createAt(ps, px, py, TextPayload(color = c.tools.pen.color, exactColor = !c.tools.adaptInk), centred = false)
+        c.requests.on(ps, text = true) { ep ->
+            val id = c.engineCall { NativeEngine.elementHit(ep.handle, px, py, 4f / c.viewport.scale, NativeEngine.KIND_TEXT) } ?: 0L
+            c.refreshBoxes(ps)
+            when {
+                id != 0L && c.pageText.isFrame(ps, id) -> c.pageText.editAt(ps, id, px, py)
+                id != 0L -> c.textEditor.edit(ps, id)
+                else -> c.textEditor.createAt(ps, ep, px, py, TextPayload(color = c.tools.pen.color, exactColor = !c.tools.adaptInk), centred = false)
+            }
         }
     }
 
@@ -914,11 +912,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             return
         }
         // a finger tap on an image or text box selects it
-        val ep = ps.engine ?: return
-        val id = c.engineCall {
-            NativeEngine.elementHit(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 2f / vp.scale, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT)
-        } ?: 0L
-        if (id != 0L) c.selectById(ps, id)
+        val px = c.toPageX(ps, x)
+        val py = c.toPageY(ps, y)
+        c.requests.on(ps) { ep ->
+            val id = c.engineCall { NativeEngine.elementHit(ep.handle, px, py, 2f / vp.scale, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0L
+            if (id != 0L) c.selectById(ps, id)
+        }
     }
 
     override fun onDoubleTap(x: Float, y: Float) {

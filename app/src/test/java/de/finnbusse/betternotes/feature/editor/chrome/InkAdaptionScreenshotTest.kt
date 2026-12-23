@@ -31,6 +31,8 @@ import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
+import de.finnbusse.betternotes.feature.editor.TextEditInfo
+import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
@@ -38,6 +40,7 @@ import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -169,4 +172,56 @@ class InkAdaptionScreenshotTest {
 
     @Test
     fun selectionRowDark() = selection(dark = true)
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun selectionRowOnAPhone() {
+        val fixture = EditorFixture()
+        setting(fixture.container, true)
+        for (adaption in listOf(InkAdaption.AUTOMATIC, InkAdaption.NONE)) {
+            val info = SelectionInfo("p", 3, NativeEngine.KIND_STROKE, Rect(200f, 700f, 760f, 900f), strokeColor = 0xFF1F1F1F.toInt(), adaption = adaption)
+            show(fixture.container, false, { Editor(fixture, fixture.controller(Tool.LASSO, info), EditorChromeState()) }) {
+                onNodeWithContentDescription("Farbe").performClick()
+                settle()
+                val toggle = onNodeWithContentDescription(if (adaption == InkAdaption.NONE) "Farbige Tinte ändert sich nie" else label).fetchSemanticsNode()
+                val root = onRoot().fetchSemanticsNode().boundsInRoot
+                assertTrue("beside the colours, not off the screen: ${toggle.boundsInRoot}", toggle.boundsInRoot.right < root.right && toggle.boundsInRoot.width > 200f)
+                shot("adapt_selection_${adaption.name.lowercase()}_phone")
+            }
+        }
+    }
+
+    private fun text(name: String, dark: Boolean, bounds: Rect, anchor: Rect, pageText: Boolean) {
+        val fixture = EditorFixture()
+        setting(fixture.container, true)
+        for (adaption in InkAdaption.entries) {
+            val state = EditorChromeState().apply { popover = ChromePopover.TextMenu(TextMenuKind.COLOR, anchor) }
+            val formats = ArrayList<TextFormat>()
+            val info = TextEditInfo("p", 1, bounds, pageText = pageText, adaption = adaption, color = if (adaption == InkAdaption.NONE) 0xFFD9483B.toInt() else 0xFF1F1F1F.toInt())
+            val controller = object : FakeEditorController(fixture.document, fixture.pages, tool = Tool.TEXT, textEdit = info) {
+                override fun applyTextFormat(format: TextFormat) { formats += format }
+            }
+            show(fixture.container, dark, { Editor(fixture, controller, state) }) {
+                val row = onNode(hasText(label) and isToggleable())
+                shot("adapt_text_${adaption.name.lowercase()}_$name")
+                when (adaption) {
+                    InkAdaption.AUTOMATIC -> row.assertIsOn().performClick()
+                    InkAdaption.EXACT -> row.assertIsOff().performClick()
+                    InkAdaption.NONE -> row.assertIsNotEnabled()
+                }
+                settle()
+                assertEquals(if (adaption == InkAdaption.NONE) emptyList() else listOf(TextFormat.Adapt(adaption == InkAdaption.EXACT)), formats)
+            }
+        }
+    }
+
+    @Test
+    fun textColourMenu() = text("light", false, Rect(420f, 380f, 820f, 460f), Rect(560f, 312f, 604f, 356f), pageText = false)
+
+    @Test
+    fun textColourMenuDark() = text("dark", true, Rect(120f, 160f, 1100f, 1500f), Rect(560f, 312f, 604f, 356f), pageText = true)
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun textColourMenuOnAPhone() = text("phone", false, Rect(100f, 700f, 700f, 900f), Rect(500f, 560f, 588f, 648f), pageText = false)
 }

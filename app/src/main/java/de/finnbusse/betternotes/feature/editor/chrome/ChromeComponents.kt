@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -113,7 +114,7 @@ internal fun Hairline(vertical: Boolean = false) {
 /**
  * Icon toggle with a neutral selected state (filled icon on a quiet disc). Used where the ink
  * colour is already taken by a more important element of the same surface, e.g. mode switches
- * next to the active tool.
+ * next to the active tool. With [text] it says what it does next to the icon.
  */
 @Composable
 internal fun QuietToggleButton(
@@ -126,6 +127,7 @@ internal fun QuietToggleButton(
     width: Dp = 44.dp,
     height: Dp = 44.dp,
     enabled: Boolean = true,
+    text: String? = null,
 ) {
     val disc by animateColorAsState(
         if (selected) ChromeDefaults.wellSelectedColor else Color.Transparent,
@@ -137,18 +139,35 @@ internal fun QuietToggleButton(
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
-        Box(
-            modifier
-                .size(width, height)
-                .clip(CircleShape)
-                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(36.dp).alpha(if (enabled) 1f else DisabledAlpha).background(disc, CircleShape))
+        val glyph = @Composable {
             BnIcon(
                 if (selected) selectedIcon else icon, label, Modifier.size(22.dp),
                 MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha),
             )
+        }
+        Box(
+            modifier
+                .then(if (text == null) Modifier.size(width, height) else Modifier.height(height))
+                .clip(CircleShape)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (text == null) {
+                Box(Modifier.size(36.dp).alpha(if (enabled) 1f else DisabledAlpha).background(disc, CircleShape))
+                glyph()
+            } else {
+                Row(Modifier.height(36.dp).background(disc, CircleShape).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    glyph()
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.clearAndSetSemantics {}, // [label] says it
+                    )
+                }
+            }
         }
     }
 }

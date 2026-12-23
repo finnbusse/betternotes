@@ -6,15 +6,19 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.os.Build
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperColors
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
  * One stroke of `NativeEngine.exportOutlines`: colour plus non-zero filled outline. A stroke that
- * lies across a border of the backdrop has the colour [other] inside the area of [level].
+ * lies across a border of the backdrop has other colours [beyond] the levels it crosses
+ * (`NativeEngine.exportOutlinesOver`).
  */
-class OutlineStroke(val argb: Int, val path: Path, val other: Int = argb, val level: Int = 0)
+class OutlineStroke(val argb: Int, val path: Path, val beyond: IntArray? = null) {
+    val isSplit: Boolean get() = beyond?.any { it != argb } == true
+}
 
 object InkGeometry {
     /**
@@ -27,10 +31,9 @@ object InkGeometry {
         val strokes = buf.int
         val out = ArrayList<OutlineStroke>(strokes.coerceIn(0, 100_000))
         repeat(strokes) {
-            if (buf.remaining() < (if (toned) 16 else 8)) return out
+            if (buf.remaining() < (if (toned) 8 + 4 * NativeEngine.LEVELS else 8)) return out
             val argb = buf.int
-            val other = if (toned) buf.int else argb
-            val level = if (toned) buf.int else 0
+            val beyond = if (toned) IntArray(NativeEngine.LEVELS) { buf.int } else null
             val contours = buf.int
             val path = Path().apply { fillType = Path.FillType.WINDING }
             repeat(contours) {
@@ -44,7 +47,7 @@ object InkGeometry {
                 }
                 if (n > 0) path.close()
             }
-            out += OutlineStroke(argb, path, other, level)
+            out += OutlineStroke(argb, path, beyond)
         }
         return out
     }

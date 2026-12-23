@@ -34,6 +34,8 @@
     <string name="editor_adapt_on">Schwarz und Weiß immer lesbar</string>
     <string name="editor_adapt_exact">Immer genau diese Farbe</string>
     <string name="editor_adapt_coloured">Farbige Tinte ändert sich nie</string>
+    <string name="editor_adapt_short">Automatisch</string>
+    <string name="editor_adapt_coloured_short">Farbig: ändert sich nie</string>
     <string name="editor_adapt_off_everywhere">In den Einstellungen aus</string>
     <string name="editor_highlighter_straighten">Gerade ziehen</string>
     <string name="editor_highlighter_straighten_hint">Fast gerade Striche werden begradigt</string>
