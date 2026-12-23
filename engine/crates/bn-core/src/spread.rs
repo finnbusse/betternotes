@@ -112,7 +112,8 @@ pub fn plan(view: &PageView, x: f32, y: f32) -> SpreadPlan {
     }
     plan.split = if lowest <= highest {
         let clearance = (CLEARANCE * unit).min((highest - lowest) * 0.5);
-        y.clamp(lowest + clearance, highest - clearance)
+        // In a tight gap both bounds are its middle, but rounding can swap them: no `clamp`.
+        y.max(lowest + clearance).min(highest - clearance)
     } else {
         // Written so close that the lines reach into each other: between their middles.
         ((lowest + highest) * 0.5).clamp(from, to)
@@ -214,8 +215,12 @@ impl Page {
     /// lists is removed. Returns the dirty area, `None` when nothing changed.
     ///
     /// `dy` is rounded to the grid that ink is stored on, so moving back by the same distance
-    /// restores every stroke exactly. Fails, changing nothing, when it is not finite or would
-    /// move ink further than a page file can store.
+    /// restores handwriting exactly, up to 65,536 pt from the origin. Shapes are drawn anew from
+    /// their corners, which are not on the grid, and may differ by a step of it, far less than
+    /// can be seen; only undo restores them exactly.
+    ///
+    /// Fails, changing nothing, when `dy` is not finite or would move ink further than a page
+    /// file can store.
     pub fn spread(&self, moved: &[u64], dy: f32, removed: &[u64]) -> Result<Option<Rect>> {
         if !dy.is_finite() {
             return Err(EngineError::arg("non-finite distance"));

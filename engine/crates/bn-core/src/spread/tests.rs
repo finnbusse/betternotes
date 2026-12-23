@@ -78,6 +78,30 @@ fn tight_lines_can_be_pulled_apart_too() {
     assert!(plan.below_top < plan.above_bottom, "no room to move up: {plan:?}");
 }
 
+/// Whiteboards have their origin in the middle of the writing. There the two bounds of the gap,
+/// meant to be the same height, once differed by a rounding step.
+#[test]
+fn the_gap_is_found_around_the_origin() {
+    let mut sheet = Sheet::new("spread-origin");
+    for round in 0..400 {
+        let mut page = Sheet::new("spread-origin");
+        std::mem::swap(&mut page.rng, &mut sheet.rng);
+        let (size, first) = (page.rng.range(8.0, 12.0), page.rng.range(-12.0, 12.0));
+        let spacing = page.rng.range(1.2, 2.2) * size;
+        page.write("above", vec2(-30.0, first), size, "aus einen");
+        page.write("below", vec2(-30.0, first + spacing), size, "wo nun");
+        for share in [0.3, 0.5, 0.7] {
+            let y = first + spacing - size * share;
+            let plan = page.plan(0.0, y);
+            assert!(plan.split.is_finite(), "page {round}: {plan:?}");
+            if plan.below_top >= plan.above_bottom && plan.lines == 1 {
+                assert!(plan.split >= plan.above_bottom - 1e-3 && plan.split <= plan.below_top + 1e-3, "page {round}: {plan:?}");
+            }
+        }
+        std::mem::swap(&mut page.rng, &mut sheet.rng);
+    }
+}
+
 #[test]
 fn formulas_stay_whole() {
     let mut sheet = Sheet::new("spread-formula");
