@@ -667,7 +667,9 @@ Plain statements of what is not guaranteed today.
   30 days the notebooks come back at the top level. Folders without notebooks do not come back.
 - **An archive that somebody deleted or damaged on the server** costs that version. The next sync
   of a device that has the notebook uploads it again only when it notices: it does when the archive
-  is gone, not when its content was changed there without changing its size.
+  is gone, not when its content was changed there without changing its size. Until that sync has
+  written the index, a restore from the server goes by the size it names and may still refuse the new
+  archive; the version before takes its place.
 - **Silent damage in an unchanged notebook** is noticed by the server backup within a day of
   use, not in the same sync. The server's copy is not affected.
 
@@ -1227,8 +1229,11 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
   copy of this installation, those of earlier ones the app can still see (after "clear storage" on
   some Android versions), and otherwise the system's folder picker, which opens at the folder. Then
   it is the list and the restore of section 13, everything or single notebooks next to the others,
-  with every archive checked before anything reaches the library. Reading works without an index and
-  without the bookkeeping. A copied folder can be brought back on another tablet in the same way.
+  with every archive checked before anything reaches the library: read to its end, with the checksums in
+  it. Its size in the index says nothing, since an archive made again from the same notebook can be some
+  bytes longer, and the app may have ended before the index knew
+  (`TabletCopySafetyTest.anArchiveThatWasMadeAgainIsNotRefusedForItsSize`). Reading works without an
+  index and without the bookkeeping. A copied folder can be brought back on another tablet in the same way.
 
 *Tests:* `TabletCopyTest`, `TabletCopySafetyTest` (killed at every change to the storage, full at
 every write, foreign and orphaned files, a folder that is gone, an archive that cannot be read),

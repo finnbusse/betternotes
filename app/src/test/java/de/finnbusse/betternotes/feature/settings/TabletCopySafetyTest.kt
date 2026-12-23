@@ -17,8 +17,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /** The copy on this tablet when things go wrong: no step of it may cost what is there already. */
 @RunWith(AndroidJUnit4::class)
@@ -169,6 +174,32 @@ class TabletCopySafetyTest : TabletCopyTestBase() {
         run()
         assertEquals(CopyProblem.FAILED, copy.status.value.problem)
         assertTrue(storage.entries.getValue(path).bytes.contentEquals(first.bytes))
+    }
+
+    /**
+     * An archive says when it was made, so one that is made again from the same notebook can be some
+     * bytes longer or shorter. When the app ends before the index knows, the index has the old size,
+     * also of a version that is the previous one by then: the archive is whole all the same.
+     */
+    @Test
+    fun anArchiveThatWasMadeAgainIsNotRefusedForItsSize() {
+        val a = notebook("A")
+        run()
+        val entry = storage.entries.values.first { it.name == copied(a).archive }
+        val packed = ByteArrayOutputStream()
+        ZipOutputStream(packed).use { out ->
+            out.setLevel(Deflater.NO_COMPRESSION)
+            ZipInputStream(entry.bytes.inputStream()).use { zip ->
+                generateSequence { zip.nextEntry }.forEach { out.putNextEntry(ZipEntry(it.name)); zip.copyTo(out); out.closeEntry() }
+            }
+        }
+        assertTrue(packed.size().toLong() != copied(a).size)
+        entry.bytes = packed.toByteArray()
+        assertWhole(found().single())
+
+        // Not even most of it is enough, though: nothing that was cut off is taken for whole.
+        entry.bytes = packed.toByteArray().copyOf(packed.size() - 30)
+        assertTrue(runCatching { assertWhole(found().single()) }.isFailure)
     }
 
     @Test

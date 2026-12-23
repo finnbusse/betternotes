@@ -44,7 +44,12 @@ internal class FoundCopy(val folder: ReadableFolder, val place: CopyPlace, val b
     /** When it last changed, by the clock of the tablet. */
     val writtenAt: Long get() = index.createdAt
 
-    /** Hands out its archives. Whoever takes one reads it to its end with the checksums in it ([ArchiveRestore.manifestOf]). */
+    /**
+     * Hands out its archives. Whoever takes one reads it to its end with the checksums in it
+     * ([ArchiveRestore.manifestOf]), which is what tells a whole one. The size in the index does not:
+     * an archive that was made again from the same notebook can have another one, and the app may
+     * have ended before the index knew.
+     */
     fun source() = ArchiveSource { _, version, target ->
         val file = place.file(version) ?: throw SyncProblem(ServerProblem.DAMAGED)
         try {
@@ -54,7 +59,6 @@ internal class FoundCopy(val folder: ReadableFolder, val place: CopyPlace, val b
             if (SharedFolderException.of(e).reason == SharedFolderException.Reason.FULL) throw e
             throw SyncProblem(ServerProblem.DAMAGED)
         }
-        if (version.size > 0 && target.length() != version.size) throw SyncProblem(ServerProblem.DAMAGED)
     }
 }
 
