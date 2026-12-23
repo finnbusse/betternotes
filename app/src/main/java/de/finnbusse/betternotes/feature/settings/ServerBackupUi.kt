@@ -299,7 +299,7 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
                 onConfirm = { vm.restoreAll(current.remote) },
             )
         }
-        is ServerRestoreState.Restored -> RestoredDialog()
+        is ServerRestoreState.Restored -> RestoredDialog(current.gaps)
         is ServerRestoreState.PickVersion -> VersionSheet(
             document = current.document,
             onDismiss = { vm.backToList(current.remote) },

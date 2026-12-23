@@ -12,14 +12,18 @@ import de.finnbusse.betternotes.feature.settings.backup.IServ
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
 import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
+import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
 import de.finnbusse.betternotes.feature.settings.backup.ServerConfig
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** "Test connection" / "Save" in the account form. */
 sealed interface ConnectionTestState {
@@ -35,7 +39,7 @@ sealed interface ServerRestoreState {
     data class Ready(val remote: RemoteBackup) : ServerRestoreState
     data class Confirm(val remote: RemoteBackup) : ServerRestoreState
     data class Restoring(val progress: Float, val cancellable: Boolean) : ServerRestoreState
-    data class Restored(val manifest: BackupManifest) : ServerRestoreState
+    data class Restored(val manifest: BackupManifest, val gaps: RestoreGaps = RestoreGaps()) : ServerRestoreState
     data class RestoreFailed(val problem: ServerProblem, val remote: RemoteBackup) : ServerRestoreState
 
     /** A notebook was chosen: one of its versions comes back as a copy. */
@@ -46,8 +50,7 @@ sealed interface ServerRestoreState {
 }
 
 /** The server backup's sheet: settings, account form and restore. */
-class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
-    private val server = app.serverBackup
+class ServerBackupViewModel(private val app: AppContainer, private val server: ServerBackup = app.serverBackup) : ViewModel() {
     val status: StateFlow<ServerBackupStatus> = server.status
 
     private val _test = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
@@ -57,23 +60,32 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
     val restore: StateFlow<ServerRestoreState> = _restore.asStateFlow()
     private var restoreJob: Job? = null
 
-    fun setEnabled(enabled: Boolean) = server.setEnabled(enabled)
-    fun setWifiOnly(wifiOnly: Boolean) = server.setWifiOnly(wifiOnly)
-    fun backUpNow() = server.backUpNow()
-    fun signOut() = server.signOut()
+    /**
+     * What the user decides is written to disk, behind a lock a running sync may hold: off the
+     * main thread, one after the other, and to its end also when the settings are left meanwhile.
+     */
+    private val storage = Dispatchers.IO.limitedParallelism(1)
+    private fun store(change: () -> Unit) {
+        app.scope.launch(storage) { change() }
+    }
+
+    fun setEnabled(enabled: Boolean) = store { server.setEnabled(enabled) }
+    fun setWifiOnly(wifiOnly: Boolean) = store { server.setWifiOnly(wifiOnly) }
+    fun backUpNow() = store { server.backUpNow() }
+    fun signOut() = store { server.signOut() }
 
     /** Answers what the server backup asks: take over the folder, rebuild its index, or confirm missing notebooks. */
     fun resolve() {
         val status = server.status.value
         when (status.problem) {
             ServerProblem.OTHER_DEVICE -> viewModelScope.launch {
-                if (server.takeOver() == null) server.backUpNow()
+                if (server.takeOver() == null) backUpNow()
             }
-            ServerProblem.INDEX_LOST -> {
+            ServerProblem.INDEX_LOST -> store {
                 server.rebuildIndex()
                 server.backUpNow()
             }
-            null -> if (status.missing > 0) {
+            null -> if (status.missing > 0) store {
                 server.confirmMissing()
                 server.backUpNow()
             }
@@ -104,7 +116,7 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
             _test.value = ConnectionTestState.Result(result.problem)
             if (save && (result.problem == null || result.problem.transient)) {
                 val address = if (form.iserv) result.address else form.address
-                server.saveAccount(address, form.user, form.effectiveFolder, password)
+                withContext(storage) { server.saveAccount(address, form.user, form.effectiveFolder, password) }
                 _test.value = ConnectionTestState.Idle
                 onSaved()
             }
@@ -131,13 +143,15 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
         _restore.value = ServerRestoreState.Restoring(0f, cancellable = true)
         restoreJob = viewModelScope.launch {
             var cancellable = true
+            var gaps = RestoreGaps()
             val problem = server.restoreAll(
                 remote,
                 onProgress = { _restore.value = ServerRestoreState.Restoring(it, cancellable) },
                 onSwapping = { cancellable = false },
+                onGaps = { gaps = it },
             )
             _restore.value = if (problem == null) {
-                ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.liveDocuments.size))
+                ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.liveDocuments.size), gaps)
             } else {
                 ServerRestoreState.RestoreFailed(problem, remote)
             }

@@ -46,6 +46,7 @@ import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.settings.backup.BackupContent
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
+import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
 import java.util.Date
 
 /** Paper new notebooks start with: the shared paper picker plus the scroll direction. */
@@ -220,9 +221,9 @@ internal fun titleList(titles: List<String>): String {
     return ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(shown + rest)
 }
 
-/** The library was replaced: the app restarts so every cache starts from the restored data. */
+/** The library was replaced: the app restarts so every cache starts from the restored data. [gaps] are told first. */
 @Composable
-internal fun RestoredDialog() {
+internal fun RestoredDialog(gaps: RestoreGaps = RestoreGaps()) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = {},
@@ -232,7 +233,11 @@ internal fun RestoredDialog() {
         title = { Text(stringResource(R.string.settings_restore_done_title), style = BnTheme.type.headlineSerif) },
         text = {
             Text(
-                stringResource(R.string.settings_restore_done_text),
+                listOfNotNull(
+                    if (gaps.missing.isEmpty()) null else stringResource(R.string.settings_restore_done_missing, titleList(gaps.missing)),
+                    if (gaps.older.isEmpty()) null else stringResource(R.string.settings_restore_done_older, titleList(gaps.older)),
+                    stringResource(R.string.settings_restore_done_text),
+                ).joinToString("\n\n"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

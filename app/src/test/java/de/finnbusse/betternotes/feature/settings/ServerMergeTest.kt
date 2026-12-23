@@ -116,9 +116,53 @@ class ServerMergeTest {
     }
 
     @Test
+    fun missingNotebooksAreMeasuredByWhatThisDeviceHad() {
+        // Five of this device, eight of another one; the database was lost.
+        val before = (1..5).map { version("a$it-1", 1, "a$it") } + (1..8).map { version("b$it-1", 1, "b$it") }
+        val base = (1..5).associate { "a$it" to "a$it-1" }
+        fun asked(local: Set<String>, confirmed: Set<String> = emptySet()) = ServerMerge.elsewhere(before, local, base, emptySet(), confirmed, now = 1).asked
+        assertEquals(base.keys, asked(setOf("new")))
+        assertEquals(setOf("a1", "a2", "a3"), asked(setOf("a4", "a5")))
+        assertTrue(asked(setOf("a3", "a4", "a5")).isEmpty())
+        assertTrue(asked(setOf("new"), confirmed = base.keys).isEmpty())
+        // The only notebook this device had.
+        assertEquals(setOf("n"), ServerMerge.elsewhere(before + version("n1", 1), setOf("new"), mapOf("n" to "n1"), emptySet(), emptySet(), now = 1).asked)
+    }
+
+    @Test
+    fun onlyWritingMakesAnOlderCopyTheCurrentOne() {
+        val theirs = version("theirs", 9)
+        var entry = ServerMerge.notebook(theirs, version("m0", 3), base = "older", ownIndex = false, now = 0)
+        // A favourite, a tag, another folder: new archives, but nobody wrote anything.
+        for (i in 1..4) entry = ServerMerge.notebook(entry, version("m$i", 3), base = "m${i - 1}", ownIndex = true, now = i.toLong())
+        assertEquals("theirs", entry.archive)
+        assertTrue("m4" in entry.keptNames)
+        assertEquals("m5", ServerMerge.notebook(entry, version("m5", 4), base = "m4", ownIndex = true, now = 5).archive)
+    }
+
+    @Test
+    fun aClockThatJumpsStartsEveryRetentionTimeAnew() {
+        val kept = version("a", 1).copy(kept = listOf(version("old", 0).current.copy(keptSince = 5 * day)))
+        val gone = version("g", 1, "g").copy(deleted = true, deletedAt = 5 * day)
+        val index = RemoteIndex(createdAt = 100 * day, serverTime = 5 * day, documents = listOf(kept, gone))
+        // The server's clock was right again 400 days later, two days passed.
+        val jumped = ServerMerge.onClock(index, now = 405 * day, deviceNow = 102 * day)
+        assertEquals(405 * day, jumped.serverTime)
+        assertEquals(405 * day, jumped.documents[0].kept.single().keptSince)
+        assertEquals(405 * day, jumped.documents[1].deletedAt)
+        // Both went on by 40 days: the times stay, also when the server tells none.
+        assertEquals(index.copy(serverTime = 45 * day), ServerMerge.onClock(index, now = 45 * day, deviceNow = 140 * day))
+        assertEquals(index.copy(serverTime = 45 * day), ServerMerge.onClock(index, now = null, deviceNow = 140 * day))
+        // An index of an older app version does not say when it was written.
+        assertEquals(45 * day, ServerMerge.onClock(index.copy(serverTime = null), now = 45 * day, deviceNow = 140 * day).documents[1].deletedAt)
+    }
+
+    @Test
     fun aDeletedNotebookLeavesWithItsKeptVersions() {
         val kept = ServerMerge.notebook(version("theirs", 5), version("mine", 9), base = null, ownIndex = false, now = 20 * day)
-        fun later(entry: RemoteDocument, now: Long) = ServerMerge.elsewhere(listOf(entry), emptySet(), mapOf("n" to "mine"), emptySet(), emptySet(), now).documents.singleOrNull()
+        val other = version("o1", 1, "o")
+        fun later(entry: RemoteDocument, now: Long) =
+            ServerMerge.elsewhere(listOf(entry, other), setOf("o"), mapOf("n" to "mine", "o" to "o1"), emptySet(), emptySet(), now).documents.singleOrNull()
         val deleted = later(kept, 21 * day)!!
         assertTrue(deleted.deleted)
         assertEquals(2, later(deleted, 49 * day)!!.kept.size)
@@ -140,6 +184,12 @@ class ServerMergeTest {
         assertEquals("d2" to false, back.documents.single().let { it.archive to it.deleted })
         assertEquals("l3", ServerMerge.adopt(RemoteIndex(), found, listOf(RemoteArchive("l3", "l3", 1)), now = 5).library.archive)
         assertEquals(setOf("a1", "a2", "a3", "b1", "b2", "c1", "l1", "l2"), adopted.archives)
+        // Written after the version the index names: the newest one there is, whoever deleted the notebook.
+        val known = version("e1", 1, "e").copy(previous = "e0", previousSize = 1, deleted = true, deletedAt = 1)
+        val newer = ServerMerge.adopt(RemoteIndex(documents = listOf(known)), listOf(version("e3", 3, "e"), version("e2", 2, "e")), emptyList(), now = 5).documents.single()
+        assertEquals("e3" to "e1", newer.archive to newer.previous)
+        assertFalse(newer.deleted)
+        assertEquals(setOf("e0", "e1", "e2"), newer.keptNames)
     }
 
     @Test

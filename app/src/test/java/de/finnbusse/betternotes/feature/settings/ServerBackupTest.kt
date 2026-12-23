@@ -269,11 +269,11 @@ class ServerBackupTest : ServerBackupTestBase() {
         assertEquals(2, index().liveDocuments.size)
         assertTrue(server.files.containsKey("$root/docs/${gone.archive}"))
 
-        // The server's clock decides, not the device's.
-        server.clockOffset = 29L * DAY
+        // The server's clock decides; it goes on like the device's.
+        pass(days = 29)
         assertEquals(SyncOutcome.Done, sync())
         assertTrue(server.files.containsKey("$root/docs/${gone.archive}"))
-        server.clockOffset = 31L * DAY
+        pass(days = 2)
         assertEquals(SyncOutcome.Done, sync())
         assertTrue(index().documents.none { it.id == ids[2] })
         assertFalse(server.files.containsKey("$root/docs/${gone.archive}"))
@@ -385,15 +385,21 @@ class ServerBackupTest : ServerBackupTestBase() {
         val stateA = stateFile.readBytes()
 
         // State B: one notebook changed, one deleted, one new, a folder renamed.
+        var new = ""
         runBlocking {
             val page = app.pages.getFirstPage(ids[0])!!
             writePage(app.files.pageFile(ids[0], page.id), 3, 123f)
             app.library.deleteDocumentsPermanently(listOf(ids[3]))
-            app.library.createDocument(DocumentType.NOTEBOOK, "Neu")
+            new = app.library.createDocument(DocumentType.NOTEBOOK, "Neu").id
             app.library.updateFolder(app.db.folderDao().getAll().first().id, name = "Mathematik")
         }
         val dumpB = dump()
         val fileB = exportFile()
+        // A, and the new notebook that had already arrived when the sync broke off.
+        val dumpAWithNew = (dumpA.keys + dumpB.keys).mapNotNull { key ->
+            val rows = (dumpA[key] as? List<*>)?.let { (it + (dumpB.getValue(key) as List<*>).filter { row -> new in row.toString() }).map(Any?::toString).sorted() }
+            (rows ?: dumpA[key] ?: dumpB[key].takeIf { new in key })?.let { key to it }
+        }.toMap()
 
         // How many requests the whole sync from A to B takes.
         server.restore(serverA)
@@ -414,10 +420,10 @@ class ServerBackupTest : ServerBackupTestBase() {
             assertTrue("run $n: $outcome", outcome is SyncOutcome.Failed || outcome == SyncOutcome.Done)
             val stateAfterFailure = stateFile.readBytes()
 
-            // Whatever is on the server restores to exactly A or exactly B.
+            // Whatever is on the server restores to exactly A or exactly B; a new notebook that is there already is not held back.
             assertNull("run $n", restoreFromServer())
             val restored = dump()
-            assertTrue("run $n restored neither A nor B", restored == dumpA || restored == dumpB)
+            assertTrue("run $n restored neither A nor B", restored == dumpA || restored == dumpB || restored == dumpAWithNew)
 
             // Back to B, and the interrupted sync resumes.
             val back = runBlocking { BackupManager(app).restoreFrom(ByteArrayInputStream(fileB), fileB.size.toLong()) }

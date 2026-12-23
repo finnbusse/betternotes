@@ -103,11 +103,20 @@ data class RemoteArchive(
     val size: Long = 0,
     val previous: String? = null,
     val previousSize: Long = 0,
-    /** Library parts of other devices that this one replaced (see [RemoteDocument.kept]). */
+    /**
+     * Library parts of other devices that this one replaced, and those with folders, tags or
+     * stickers that are gone here without the user's doing (see [RemoteDocument.kept]).
+     */
     val kept: List<RemoteVersion> = emptyList(),
+    /** Stickers of the current version that are damaged; while there are any, nothing in [kept] expires. */
+    val damaged: List<String> = emptyList(),
 ) {
     val current: RemoteVersion get() = RemoteVersion(archive, fingerprint, size)
     val previousVersion: RemoteVersion? get() = previous?.let { RemoteVersion(it, size = previousSize) }
+
+    /** The current version first, then the one before, then the kept ones, latest first. */
+    val versions: List<RemoteVersion>
+        get() = (listOfNotNull(current, previousVersion) + kept.asReversed()).filter { it.archive.isNotEmpty() }.distinctBy { it.archive }
 }
 
 @Serializable
@@ -171,7 +180,10 @@ data class RemoteIndex(
     val writeId: String = "",
     val deviceId: String = "",
     val deviceName: String = "",
+    /** When it was written, by the clock of the device. */
     val createdAt: Long = 0,
+    /** The same moment by the server's clock; null when unknown. See [ServerMerge.onClock]. */
+    val serverTime: Long? = null,
     val appVersion: String = "",
     val dbVersion: Int = 0,
     val library: RemoteArchive = RemoteArchive(),
@@ -190,8 +202,7 @@ data class RemoteIndex(
 
     /** Names of all archives this index refers to; the only complete files a clean-up may delete later. */
     val archives: Set<String>
-        get() = (listOfNotNull(library.current, library.previousVersion) + library.kept + documents.flatMap { it.versions })
-            .mapTo(HashSet()) { it.archive }.apply { remove("") }
+        get() = (library.versions + documents.flatMap { it.versions }).mapTo(HashSet()) { it.archive }.apply { remove("") }
 
     /** Bytes of the current generation of what a full restore brings back. */
     val size: Long get() = library.size + liveDocuments.sumOf { it.size }

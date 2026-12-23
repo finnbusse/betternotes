@@ -166,7 +166,7 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         assertArrayEquals(pageFile(new).readBytes(), inArchive(entry(new).archive, pageEntry(new)))
         assertArrayEquals(pageFile(ids[3]).readBytes(), inArchive(entry(ids[3]).archive, pageEntry(ids[3])))
         // The missing ones are neither marked nor dropped, however long the answer takes.
-        server.clockOffset = 90 * DAY
+        pass(days = 90)
         sync()
         assertTrue(ids.take(3).none { entry(it).deleted })
         assertTrue(ids.all { server.files.containsKey("$root/docs/${entry(it).archive}") })
@@ -202,7 +202,7 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
             assertEquals(SyncOutcome.Done, sync())
             assertArrayEquals("the pages written since", pageFile(id, 2).readBytes(), inArchive(entry(id).archive, pageEntry(id, 2)))
             assertArrayEquals("the page as it was", good, inArchive(holdsIt, pageEntry(id)))
-            server.clockOffset += 20 * DAY
+            pass(days = 20)
         }
     }
 
@@ -372,7 +372,7 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         assertTrue(entry(ids[0]).kept.any { it.archive == firstArchive })
         assertTrue(server.list(root).any { it.startsWith("index.json.damaged-") })
         // From here on it is an ordinary folder again.
-        server.clockOffset = 31 * DAY
+        pass(days = 31)
         write(ids[2])
         assertEquals(SyncOutcome.Done, sync())
         assertFalse(firstArchive in server.list("$root/docs"))
@@ -475,7 +475,7 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         write(id, 1)
         sync()
         assertEquals(listOf("Analysis"), backup.status.value.damaged)
-        server.clockOffset = 60 * DAY
+        pass(days = 60)
         write(id, 1)
         sync()
         assertTrue(holdsIt in server.list("$root/docs"))
@@ -485,7 +485,7 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         assertEquals(SyncOutcome.Done, sync())
         assertEquals(emptyList<String>(), backup.status.value.damaged)
         assertTrue(holdsIt in server.list("$root/docs"))
-        server.clockOffset = 91 * DAY
+        pass(days = 31)
         write(id, 1)
         sync()
         assertFalse(holdsIt in server.list("$root/docs"))
@@ -547,7 +547,7 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         clockOffset += DAY
         assertEquals(SyncOutcome.Done, sync())
         assertEquals(listOf("Analysis"), backup.status.value.damaged)
-        server.clockOffset = 90 * DAY
+        pass(days = 90)
         repeat(2) { sync() }
         assertTrue(holdsIt in server.list("$root/docs"))
     }

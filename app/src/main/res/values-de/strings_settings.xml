@@ -85,6 +85,8 @@
     <string name="settings_restore_confirm_action">Ersetzen</string>
     <string name="settings_restore_done_title">Backup wiederhergestellt</string>
     <string name="settings_restore_done_text">BetterNotes startet jetzt neu, damit alles frisch geladen wird.</string>
+    <string name="settings_restore_done_missing">Von %1$s war auf dem Server keine vollständige Kopie mehr.</string>
+    <string name="settings_restore_done_older">In einer älteren Version zurück: %1$s.</string>
     <string name="settings_restore_restart">Neu starten</string>
     <string name="settings_restore_failed_title">Wiederherstellen fehlgeschlagen</string>
     <string name="settings_restore_failed_not_backup">Diese Datei ist kein BetterNotes-Backup.</string>
@@ -152,7 +154,7 @@
         <item quantity="one">%d Notizbuch vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30 Tage wiederherstellbar.</item>
         <item quantity="other">%d Notizbücher vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30 Tage wiederherstellbar.</item>
     </plurals>
-    <string name="settings_server_confirm_missing">Ja, ich habe sie gelöscht</string>
+    <string name="settings_server_confirm_missing">Löschen bestätigen</string>
     <string name="settings_server_waiting">Von %s ist noch nicht alles gesichert. Es wird erneut versucht.</string>
     <string name="settings_server_damaged">Ein Teil von %s ist auf diesem Gerät nicht lesbar. Alles andere ist gesichert, und ältere Versionen bleiben auf dem Server.</string>
     <string name="settings_server_name">„%s“</string>

@@ -63,8 +63,20 @@ sealed interface SyncOutcome {
     data class Failed(val problem: ServerProblem) : SyncOutcome
 }
 
-/** What the server holds, for the restore list. */
-data class RemoteBackup(val index: RemoteIndex)
+/**
+ * What the server holds, for the restore list: [index] names only archives that are there.
+ * [lost] are notebooks whose newest archive is missing; [index] has an older version of them,
+ * or none.
+ */
+data class RemoteBackup(val index: RemoteIndex, val lost: List<RemoteDocument> = emptyList())
+
+/** Titles of notebooks a full restore could not bring back as they were. */
+data class RestoreGaps(
+    /** No complete archive of them is left on the server. */
+    val missing: List<String> = emptyList(),
+    /** They came back in an older version, because the newest archive is missing or damaged. */
+    val older: List<String> = emptyList(),
+)
 
 /**
  * Incremental backup of the library to a WebDAV server (IServ, Nextcloud, …).
@@ -91,7 +103,11 @@ data class RemoteBackup(val index: RemoteIndex)
  * - A missing or unreadable index next to archives, or where this device wrote one, is never a
  *   new folder ([ServerProblem.INDEX_LOST]); it can be made again from the archives.
  * - Archives of this app that no index names (another device's unfinished sync, a lost index) are
- *   taken into the index, never deleted on sight.
+ *   taken into the index, never deleted on sight; the restore list shows them too.
+ * - An archive that is missing or damaged costs a restore that one version, not everything
+ *   ([assemble]).
+ * - On a full server, versions whose time is over make room first, and a notebook that still
+ *   does not fit keeps no other from being backed up ([uploadChanges]).
  * - Only archives an index named or this device uploaded, and unfinished uploads of this app
  *   (`…-<fingerprint>.zip.part`), are ever deleted. Foreign files are not touched.
  *
@@ -281,18 +297,22 @@ class ServerBackup(
                 ?: return SyncOutcome.Busy
             updateState {
                 it.copy(
-                    lastSuccessAt = now,
+                    lastSuccessAt = if (result.full) it.lastSuccessAt else now,
                     lastAttemptAt = now,
-                    lastProblem = null,
+                    lastProblem = if (result.full) ServerProblem.QUOTA else null,
                     // Something is still to do: the next background sync must not be skipped.
-                    libraryFingerprint = if (result.waiting.isEmpty()) quick else null,
+                    libraryFingerprint = if (result.waiting.isEmpty() && !result.full) quick else null,
                     documents = result.index.liveDocuments.size,
                     bytes = result.index.size,
                     waiting = result.waiting,
                     damaged = result.damaged,
                 )
             }
-            return if (result.waiting.isEmpty()) SyncOutcome.Done else SyncOutcome.Partial(result.waiting.size)
+            return when {
+                result.full -> SyncOutcome.Failed(ServerProblem.QUOTA)
+                result.waiting.isEmpty() -> SyncOutcome.Done
+                else -> SyncOutcome.Partial(result.waiting.size)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: SyncProblem) {
@@ -319,7 +339,8 @@ class ServerBackup(
     /** The library, or the index on the server, was replaced while a sync was running. */
     private class Busy : Exception()
 
-    private class SyncResult(val index: RemoteIndex, val waiting: List<String>, val damaged: List<String>)
+    /** [full]: the server had no room for everything; [index] says what it holds now. */
+    private class SyncResult(val index: RemoteIndex, val waiting: List<String>, val damaged: List<String>, val full: Boolean)
 
     /** The sync itself; null when a restore or another writer got in the way. */
     private suspend fun syncBlocking(client: WebDavClient, config: ServerConfig): SyncResult? {
@@ -335,14 +356,18 @@ class ServerBackup(
         val scan = LibraryScan(loadRecords(), clock(), empty = File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) })
         try {
             val plan = withLibrary(state) { saved -> localPlan(scan, saved) }
-            val before = startingIndex(client, folder, state, plan)
-            val mine = uploadChanges(client, folder, state, before, plan, scan)
-            val merged = merge(client, state, before, plan, mine)
+            var before = startingIndex(client, folder, state, plan)
+            val mine = uploadChanges(client, folder, state, before, plan, scan) {
+                makeRoom(client, folder, state, before, plan)?.also { before = it } != null
+            }
+            if (mine.full && !mine.arrived) throw SyncProblem(ServerProblem.QUOTA)
+            val merged = merge(client, folder, state, before, plan, mine)
             writeIndex(client, folder, state, before, merged)
             return SyncResult(
                 index = merged.index,
                 waiting = plan.notebooks.filter { it.id in mine.waiting || it.id in plan.unsaved }.map { it.title },
                 damaged = mine.notebooks.values.filter { it.damaged.isNotEmpty() }.map { it.title },
+                full = mine.full,
             )
         } catch (e: Busy) {
             return null
@@ -362,6 +387,12 @@ class ServerBackup(
         val top: List<DavEntry>,
         ownUploads: Set<String>,
     ) {
+        /** Id of the index that has to be in the folder still when this sync writes its own. */
+        var writeId: String? = index?.writeId
+
+        /** Names of all notebook archives in the folder. */
+        val docNames = docs.filter { !it.isCollection }.mapTo(HashSet()) { it.name }
+
         /** Complete archives of this app that the index does not name and this device did not leave there. */
         private val known = index?.archives.orEmpty() + ownUploads
         val strayNotebooks = docs.filter { !it.isCollection && ARCHIVE_NAME.matches(it.name) && it.name !in known }
@@ -384,7 +415,15 @@ class ServerBackup(
         }
         val lost = folder.index == null && (folder.unreadable || folder.hasStrays || state.indexWriteId != null)
         if (lost && !state.rebuildIndex) throw SyncProblem(ServerProblem.INDEX_LOST)
-        return adoptStrays(client, folder)
+        val index = adoptStrays(client, folder)
+        // Of this device's notebooks only versions that are there count: it brings the newest one
+        // again, and that must not lose against an archive nobody has any more.
+        val here = plan.notebooks.mapTo(HashSet()) { it.id }
+        return index.copy(
+            documents = index.documents.mapNotNull { doc ->
+                if (doc.id !in here || doc.archive in folder.docNames) doc else ServerMerge.present(doc) { it.archive in folder.docNames }
+            },
+        )
     }
 
     /** The index with every archive in the folder accounted for ([ServerMerge.adopt]). */
@@ -425,12 +464,33 @@ class ServerBackup(
 
     /**
      * This device's versions as they are on the server after the uploads, by notebook. [waiting]
-     * are those that could not be archived now, [gone] those that were deleted meanwhile.
+     * are those that could not be archived or did not fit, [gone] those that were deleted
+     * meanwhile. [library] is null when it did not fit. [full]: the server had no room for
+     * something; [arrived]: something new is there.
      */
-    private class Uploaded(val notebooks: Map<String, RemoteDocument>, val library: RemoteArchive, val waiting: Set<String>, val gone: Set<String>)
+    private class Uploaded(
+        val notebooks: Map<String, RemoteDocument>,
+        val library: RemoteArchive?,
+        val waiting: Set<String>,
+        val gone: Set<String>,
+        val full: Boolean,
+        val arrived: Boolean,
+    )
 
-    /** Uploads what the server does not have yet, one archive at a time (built, uploaded, deleted locally). */
-    private suspend fun uploadChanges(client: WebDavClient, folder: Folder, state: SyncState, before: RemoteIndex, plan: Plan, scan: LibraryScan): Uploaded {
+    /**
+     * Uploads what the server does not have yet, one archive at a time (built, uploaded, deleted
+     * locally). When the server is full, [makeRoom] is asked once; what still does not fit waits,
+     * and smaller archives are tried.
+     */
+    private suspend fun uploadChanges(
+        client: WebDavClient,
+        folder: Folder,
+        state: SyncState,
+        before: RemoteIndex,
+        plan: Plan,
+        scan: LibraryScan,
+        makeRoom: suspend () -> Boolean,
+    ): Uploaded {
         val documents = before.documents.associateBy { it.id }
         val present = (folder.docs + folder.top).associate { it.name to it.size }
         val notebooks = HashMap<String, RemoteDocument>()
@@ -446,6 +506,23 @@ class ServerBackup(
         val steps = changed.size + (if (sameLibrary == null) 1 else 0)
         val file = File(workDir, "archive$ZIP")
         fun progress(step: Int) = { part: Float -> _status.update { it.copy(progress = (step + part) / steps) } }
+        var tooLarge = Long.MAX_VALUE
+        var askedForRoom = false
+        var arrived = false
+
+        /** The size of the archive in [file] on the server as [name]; null when there is no room for it. */
+        suspend fun send(dir: List<String>, name: String, step: Int): Long? {
+            while (true) {
+                if (file.length() >= tooLarge) return null
+                try {
+                    return upload(client, dir, name, file, present, state, progress(step)).also { arrived = true }
+                } catch (e: WebDavException) {
+                    if (e.failure != WebDavFailure.QUOTA) throw e
+                }
+                if (askedForRoom || !makeRoom()) tooLarge = file.length()
+                askedForRoom = true
+            }
+        }
 
         changed.forEachIndexed { step, notebook ->
             currentCoroutineContext().ensureActive()
@@ -459,18 +536,53 @@ class ServerBackup(
             if (built == null) {
                 gone += notebook.id
             } else {
-                notebooks[notebook.id] = built.copy(size = upload(client, folder.root + DOCS, built.archive, file, present, progress(step)))
+                val size = send(folder.root + DOCS, built.archive, step)
+                if (size != null) notebooks[notebook.id] = built.copy(size = size) else waiting += notebook.id
             }
         }
         val library = if (sameLibrary != null) {
             plan.library.copy(size = sameLibrary.size)
         } else {
             val built = withLibrary(state) { buildLibrary(file, scan) }
-            built.copy(size = upload(client, folder.root, built.archive, file, present, progress(changed.size)))
+            send(folder.root, built.archive, changed.size)?.let { built.copy(size = it) }
         }
         file.delete()
         _status.update { it.copy(progress = 1f) }
-        return Uploaded(notebooks, library, waiting, gone)
+        return Uploaded(notebooks, library, waiting, gone, full = tooLarge != Long.MAX_VALUE, arrived)
+    }
+
+    /**
+     * The server is full: takes out of the index what may leave it anyway ([ServerMerge.expire])
+     * and deletes those archives. Returns the index that is in the folder now, or null when
+     * nothing was to be gained. The rest of the index stays the other sync's, so what this one
+     * makes of it is the same as before.
+     */
+    private suspend fun makeRoom(client: WebDavClient, folder: Folder, state: SyncState, before: RemoteIndex, plan: Plan): RemoteIndex? {
+        if (folder.index == null) return null
+        val now = client.serverTime
+        val writtenAt = clock()
+        val slim = ServerMerge.expire(
+            ServerMerge.onClock(before, now, writtenAt),
+            needed = state.base.values.toSet() + loadState().uploaded.keys,
+            held = plan.notebooks.filter { it.damaged.isNotEmpty() }.mapTo(HashSet()) { it.id } + state.missing,
+            holdLibrary = plan.library.damaged.isNotEmpty() || state.missing.isNotEmpty(),
+            now = now,
+        ).copy(writeId = UUID.randomUUID().toString(), createdAt = writtenAt)
+        val spare = before.archives - slim.archives
+        if (spare.isEmpty()) return null
+        checkUntouched(client, folder, state)
+        try {
+            putIndex(client, folder.root, slim)
+        } catch (e: WebDavException) {
+            if (e.failure != WebDavFailure.QUOTA) throw e
+            // Not even room for the index. Their time is over, and a restore copes with their absence.
+            cleanUp(client, folder, spare)
+            putIndex(client, folder.root, slim)
+        }
+        folder.writeId = slim.writeId
+        updateState { if (it.libraryGeneration == state.libraryGeneration) it.copy(indexWriteId = slim.writeId) else it }
+        cleanUp(client, folder, spare)
+        return slim
     }
 
     /** True when [version] is completely in the folder listing this is (sizes by name). */
@@ -479,68 +591,106 @@ class ServerBackup(
     /**
      * Uploads [file] as [name], unless exactly that archive already reached the server in a run
      * that was interrupted; returns its size there. The name is noted before anything is sent, so
-     * a later sync knows whose file it is.
+     * a later sync knows whose file it is; not when a restore replaced the library since [state]
+     * was read: then the archive holds what the restore took away, and belongs to the index.
      */
-    private fun upload(client: WebDavClient, dir: List<String>, name: String, file: File, present: Map<String, Long>, progress: (Float) -> Unit): Long {
+    private fun upload(client: WebDavClient, dir: List<String>, name: String, file: File, present: Map<String, Long>, state: SyncState, progress: (Float) -> Unit): Long {
+        fun note(size: Long) = updateState { if (it.libraryGeneration == state.libraryGeneration) it.copy(uploaded = it.uploaded + (name to size)) else it }
         val done = loadState().uploaded[name] ?: 0
         if (done > 0 && present[name] == done) return done
-        updateState { it.copy(uploaded = it.uploaded + (name to 0L)) }
+        note(0)
         val size = file.length()
-        client.put(dir + (name + PART), file) { sent -> progress(sent.toFloat() / size.coerceAtLeast(1)) }
-        client.move(dir + (name + PART), dir + name, overwrite = true)
-        updateState { it.copy(uploaded = it.uploaded + (name to size)) }
+        try {
+            client.put(dir + (name + PART), file) { sent -> progress(sent.toFloat() / size.coerceAtLeast(1)) }
+            client.move(dir + (name + PART), dir + name, overwrite = true)
+        } catch (e: WebDavException) {
+            // On a full server, what did arrive of it takes the room of others.
+            if (e.failure == WebDavFailure.QUOTA) runCatching { client.delete(dir + (name + PART)) }
+            throw e
+        }
+        note(size)
         return size
     }
 
     /** The new index and what this device has to remember about it. */
-    private class Merged(val index: RemoteIndex, val base: Map<String, String>, val asked: Set<String>)
+    private class Merged(val index: RemoteIndex, val base: Map<String, String>, val libraryBase: String?, val asked: Set<String>)
 
-    private fun merge(client: WebDavClient, state: SyncState, before: RemoteIndex, plan: Plan, mine: Uploaded): Merged {
+    private fun merge(client: WebDavClient, folder: Folder, state: SyncState, found: RemoteIndex, plan: Plan, mine: Uploaded): Merged {
         val serverNow = client.serverTime
+        val writtenAt = clock()
+        val before = ServerMerge.onClock(found, serverNow, writtenAt)
         val ownIndex = before.deviceId == state.deviceId
         val entries = before.documents.associateBy { it.id }
         val here = plan.notebooks.map { it.id }.filter { it !in mine.gone }
         val local = here.mapNotNull { id ->
-            val version = mine.notebooks[id]
-            if (version == null) entries[id] else ServerMerge.notebook(entries[id], version, state.base[id], ownIndex, serverNow)
+            val entry = entries[id]
+            val version = mine.notebooks[id] ?: return@mapNotNull entry
+            val newlyDamaged = version.damaged.any { it !in entry?.damaged.orEmpty() }
+            val unnamed = if (newlyDamaged) unnamedVersions(client, folder, id, named = before.archives + version.archive) else emptyList()
+            ServerMerge.notebook(entry, version, state.base[id], ownIndex, serverNow, unnamed)
         }
         val elsewhere = ServerMerge.elsewhere(before.documents, here.toSet(), state.base, asked = state.missing, confirmed = state.missingConfirmed, now = serverNow)
+        val library = ServerMerge.library(
+            before.library,
+            mine.library ?: before.library,
+            base = if (mine.library == null) before.library.archive else state.libraryBase,
+            now = serverNow,
+            asked = elsewhere.asked.isNotEmpty(),
+            wasAsked = state.missing.isNotEmpty(),
+        )
         val index = RemoteIndex(
             writeId = UUID.randomUUID().toString(),
             deviceId = state.deviceId,
             deviceName = Build.MODEL.orEmpty(),
-            createdAt = clock(),
+            createdAt = writtenAt,
+            serverTime = before.serverTime,
             appVersion = BuildConfig.VERSION_NAME,
             dbVersion = app.db.openHelper.readableDatabase.version,
-            library = ServerMerge.library(before.library, mine.library, state.libraryBase, serverNow),
-            folders = plan.folders,
-            tags = plan.tags,
+            library = library,
+            folders = if (mine.library == null) before.folders else plan.folders,
+            tags = if (mine.library == null) before.tags else plan.tags,
             documents = local + elsewhere.documents,
         )
         // What could not be archived now, and what the user is asked about, still descends from the old version.
         val base = (here + elsewhere.asked).mapNotNull { id -> (mine.notebooks[id]?.archive ?: state.base[id])?.let { id to it } }.toMap()
-        return Merged(index, base, elsewhere.asked)
+        return Merged(index, base, libraryBase = mine.library?.archive ?: state.libraryBase, elsewhere.asked)
+    }
+
+    /**
+     * Complete archives of the notebook [id] that an interrupted sync of this device brought to
+     * the server and that are not [named] by any index.
+     */
+    private fun unnamedVersions(client: WebDavClient, folder: Folder, id: String, named: Set<String>): List<RemoteVersion> {
+        val own = loadState().uploaded.keys
+        return folder.docs.filter { it.name in own && it.name !in named && ARCHIVE_NAME.matchEntire(it.name)?.groupValues?.get(1) == id }
+            .mapNotNull { describe(client, folder.root, it)?.current }
+    }
+
+    /** Another device may have written meanwhile, or the library was replaced: then this sync starts over. */
+    private suspend fun checkUntouched(client: WebDavClient, folder: Folder, state: SyncState) {
+        currentCoroutineContext().ensureActive()
+        if (readIndex(client, folder.root).index?.writeId != folder.writeId) throw Busy()
+        if (loadState().libraryGeneration != state.libraryGeneration) throw Busy()
+    }
+
+    private fun putIndex(client: WebDavClient, root: List<String>, index: RemoteIndex, setAside: Boolean = false) {
+        client.put(root + INDEX_PART, File(workDir, INDEX).apply { writeText(json.encodeToString(index)) })
+        // A file we could not read is set aside, never overwritten.
+        if (setAside) client.move(root + INDEX, root + "$INDEX.damaged-${clock()}", overwrite = false)
+        client.move(root + INDEX_PART, root + INDEX, overwrite = true)
     }
 
     /** Writes the index, remembers it, and then deletes what no index names any more. */
     private suspend fun writeIndex(client: WebDavClient, folder: Folder, state: SyncState, before: RemoteIndex, merged: Merged) {
-        val root = folder.root
-        currentCoroutineContext().ensureActive()
-        // Another device may have written meanwhile, or the library was replaced: start over.
-        if (readIndex(client, root).index?.writeId != folder.index?.writeId) throw Busy()
-        if (loadState().libraryGeneration != state.libraryGeneration) throw Busy()
-
+        checkUntouched(client, folder, state)
         val spare = before.archives + loadState().uploaded.keys - merged.index.archives
         updateState { it.copy(uploaded = it.uploaded + spare.associateWith { 0L }) }
-        client.put(root + INDEX_PART, File(workDir, INDEX).apply { writeText(json.encodeToString(merged.index)) })
-        // A file we could not read is set aside, never overwritten.
-        if (folder.unreadable) client.move(root + INDEX, root + "$INDEX.damaged-${clock()}", overwrite = false)
-        client.move(root + INDEX_PART, root + INDEX, overwrite = true)
+        putIndex(client, folder.root, merged.index, setAside = folder.unreadable)
         updateState {
             val written = it.copy(indexWriteId = merged.index.writeId, rebuildIndex = false, uploaded = spare.associateWith { 0L })
             // Replaced while the index was being written: what it says is not about this library.
             if (it.libraryGeneration != state.libraryGeneration) return@updateState written
-            written.copy(base = merged.base, libraryBase = merged.index.library.archive, missing = merged.asked, missingConfirmed = emptySet())
+            written.copy(base = merged.base, libraryBase = merged.libraryBase, missing = merged.asked, missingConfirmed = emptySet())
         }
 
         val left = cleanUp(client, folder, spare)
@@ -603,10 +753,11 @@ class ServerBackup(
         }
         val library = Fingerprinter()
         manager.observeRows(librarySelection(emptyList()), library)
-        scan.look(app.files.stickersDir, STICKER_FILES).items.forEach { library.addFile(it.name, it.hash) }
+        val stickers = scan.look(app.files.stickersDir, STICKER_FILES)
+        stickers.items.forEach { library.addFile(it.name, it.hash) }
         scan.retainSeen()
         val unsaved = if (saved) emptySet() else ids.filterTo(HashSet(), app.pageStore::hasUnsavedChanges)
-        return Plan(notebooks, libraryOf(library.finish(manager.settingsJson())), folders, tags, unsaved)
+        return Plan(notebooks, libraryOf(library.finish(manager.settingsJson()), stickers.damaged), folders, tags, unsaved)
     }
 
     private fun lookAtNotebook(scan: LibraryScan, id: String) = scan.look(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id")
@@ -619,7 +770,8 @@ class ServerBackup(
 
     private fun buildLibrary(target: File, scan: LibraryScan): RemoteArchive {
         val settings = manager.settingsJson()
-        return libraryOf(build(target, scan, look = { scan.look(app.files.stickersDir, STICKER_FILES) }, settings, ::librarySelection).fingerprint)
+        val built = build(target, scan, look = { scan.look(app.files.stickersDir, STICKER_FILES) }, settings, ::librarySelection)
+        return libraryOf(built.fingerprint, built.damaged)
     }
 
     private class Built(val fingerprint: String, val row: JsonObject?, val damaged: List<String>)
@@ -669,23 +821,31 @@ class ServerBackup(
         )
     }
 
-    private fun libraryOf(fingerprint: String) = RemoteArchive(archive = "$LIBRARY_PREFIX$fingerprint$ZIP", fingerprint = fingerprint)
+    private fun libraryOf(fingerprint: String, damaged: List<String>) =
+        RemoteArchive(archive = "$LIBRARY_PREFIX$fingerprint$ZIP", fingerprint = fingerprint, damaged = damaged)
 
     // ------------------------------------------------------------------ restore
 
     /**
-     * Reads what the server holds. Without a readable index the list is made from the archives
-     * themselves (nothing is written), so everything can still be restored.
+     * Reads what the server holds; nothing is written. Archives the index does not name yet (a
+     * sync that was cut short on a device that is gone now) are in the list as the next sync
+     * would take them in; without a readable index it is made from the archives alone.
      */
     suspend fun loadRemote(): Result<RemoteBackup> = withContext(io) {
         val config = loadConfig()
         try {
             val client = client(config) ?: throw SyncProblem(ServerProblem.PASSWORD_NEEDED)
             val folder = lookAt(client, config.folderPath, ownUploads = emptySet())
-            val index = folder.index
-                ?: adoptStrays(client, folder).takeIf { it.documents.isNotEmpty() }?.let { found -> found.copy(createdAt = found.documents.maxOf { it.modifiedAt }) }
-                ?: throw SyncProblem(if (folder.unreadable) ServerProblem.DAMAGED else ServerProblem.NO_BACKUP)
-            Result.success(RemoteBackup(index))
+            val found = adoptStrays(client, folder)
+            if (folder.index == null && found.documents.isEmpty()) throw SyncProblem(if (folder.unreadable) ServerProblem.DAMAGED else ServerProblem.NO_BACKUP)
+            val libraries = folder.top.mapTo(HashSet()) { it.name }
+            val index = ServerMerge.present(found) { it.archive in folder.docNames || it.archive in libraries }
+            Result.success(
+                RemoteBackup(
+                    if (folder.index == null) index.copy(createdAt = index.documents.maxOf { it.modifiedAt }) else index,
+                    lost = found.liveDocuments.filter { it.archive !in folder.docNames },
+                ),
+            )
         } catch (e: WebDavException) {
             Result.failure(SyncProblem(ServerProblem.of(e.failure)))
         } catch (e: SyncProblem) {
@@ -700,18 +860,31 @@ class ServerBackup(
      * Replaces the whole library with the backup on the server, with the same checks and safety
      * net as restoring a backup file ([BackupManager.restoreFrom]): everything is downloaded and
      * assembled first; the library is only swapped once that is complete. Cancelling before the
-     * swap leaves everything as it was. Returns null on success.
+     * swap leaves everything as it was. Returns null on success; [onGaps] is told about notebooks
+     * that could not come back as they were. When one of those is in the library here, nothing is
+     * replaced: this may be the last place that has it.
      */
-    suspend fun restoreAll(remote: RemoteBackup, onProgress: (Float) -> Unit, onSwapping: () -> Unit = {}): ServerProblem? {
+    suspend fun restoreAll(remote: RemoteBackup, onProgress: (Float) -> Unit, onSwapping: () -> Unit = {}, onGaps: (RestoreGaps) -> Unit = {}): ServerProblem? {
         busy.lock()
         try {
             val config = loadConfig()
             val client = client(config) ?: return ServerProblem.PASSWORD_NEEDED
-            val index = remote.index
             val work = workDir.apply { deleteRecursively(); mkdirs() }
             try {
                 val full = File(work, "full$ZIP")
-                withContext(io) { assemble(client, config.folderPath, index, work, full) { onProgress(it * 0.6f) } }
+                val index = withContext(io) {
+                    val found = assemble(client, config.folderPath, remote.index, work, full) { onProgress(it * 0.6f) }
+                    // As listed, or as it was before its newest archive went missing.
+                    val wanted = remote.index.liveDocuments.associateBy { it.id } + remote.lost.associateBy { it.id }
+                    val restored = found.liveDocuments.associateBy { it.id }
+                    val gaps = wanted.values.filter { restored[it.id]?.archive != it.archive }
+                    if (restored.isEmpty() && gaps.isNotEmpty()) throw SyncProblem(ServerProblem.DAMAGED)
+                    val here = app.db.safetyDao().getDocumentIds().toSet()
+                    if (gaps.any { it.id in here }) throw SyncProblem(ServerProblem.DAMAGED)
+                    val (older, missing) = gaps.partition { it.id in restored }
+                    onGaps(RestoreGaps(missing.map { it.title }, older.map { it.title }))
+                    found
+                }
                 onSwapping()
                 val result = withContext(NonCancellable) {
                     full.inputStream().use { manager.restoreFrom(it, full.length()) { p -> onProgress(0.6f + p * 0.4f) } }
@@ -757,8 +930,14 @@ class ServerBackup(
      * Downloads the archives of [index] one by one and merges them into one backup archive
      * [target]: manifest and settings of the library part first, then the files of every archive,
      * then the tables (library tables from the library part, document tables from each document).
+     *
+     * An archive that is missing or damaged is replaced by the version before it, and a notebook
+     * or library part without any is left out; returns the index as it was really assembled.
+     * Folders and tags of a notebook that the library part does not have (they were lost with a
+     * database, or are another device's) come from older library parts and from the notebook's
+     * own archive.
      */
-    private suspend fun assemble(client: WebDavClient, root: List<String>, index: RemoteIndex, work: File, target: File, onProgress: (Float) -> Unit) {
+    private suspend fun assemble(client: WebDavClient, root: List<String>, index: RemoteIndex, work: File, target: File, onProgress: (Float) -> Unit): RemoteIndex {
         val total = index.size.coerceAtLeast(1)
         var done = 0L
         val tables = File(work, "tables").apply { mkdirs() }
@@ -773,77 +952,120 @@ class ServerBackup(
             writer.write(row.toString())
         }
 
+        var library: RemoteVersion? = null
+        val documents = ArrayList<RemoteDocument>()
+        val folderIds = HashSet<String>()
+        // By name, which only one tag can have; and by the id it has in some archive.
+        val tagNames = HashMap<String, String>()
+        val tagIds = HashMap<String, String>()
+        fun addTag(row: JsonObject) {
+            val id = row.text("id") ?: return
+            if (id in tagIds) return
+            tagIds[id] = tagNames.getOrPut(row.text("name").orEmpty()) {
+                append("tags", row)
+                id
+            }
+        }
+
+        // Folders of older library parts, latest first; most restores never need them.
+        val olderFolders by lazy {
+            val found = LinkedHashMap<String, JsonObject>()
+            val file = File(work, "older$ZIP")
+            for (version in index.library.versions.filter { it.archive != library?.archive }) {
+                if (fetch(client, root + version.archive, file, version.size) == null) continue
+                readArchive(file) { name, input ->
+                    if (name == BackupManager.DB_DIR + "folders.json") eachRow(input) { row -> row.text("id")?.let { id -> found.getOrPut(id) { row } } }
+                }
+            }
+            file.delete()
+            found
+        }
+
+        /** True when the folder [id] is in the library that is restored, or can be with the folders around it. */
+        fun hasFolder(id: String): Boolean {
+            if (id in folderIds) return true
+            val row = olderFolders[id] ?: return false
+            folderIds += id
+            val parent = row.text("parentId")
+            append("folders", if (parent == null || hasFolder(parent)) row else JsonObject(row + ("parentId" to JsonNull)))
+            return true
+        }
+
         try {
             ZipOutputStream(BufferedOutputStream(target.outputStream())).use { out ->
                 out.setLevel(Deflater.NO_COMPRESSION)
-                val libraryFile = File(work, "library$ZIP")
-                if (index.library.archive.isEmpty()) throw SyncProblem(ServerProblem.DAMAGED)
-                download(client, root + index.library.archive, libraryFile, index.library.size)
-                val libraryTables = HashSet<String>()
                 val allTables = ArrayList<String>()
-                val tagIds = HashSet<String>()
-                val folderIds = HashSet<String>()
-                var manifest: BackupManifest? = null
-                readArchive(libraryFile) { name, input ->
-                    when {
-                        name == BackupManager.MANIFEST -> {
-                            val parsed = runCatching { json.decodeFromString<BackupManifest>(input.readBytes().decodeToString()) }.getOrNull()
-                                ?.takeIf { it.app == BackupManager.APP_ID } ?: throw SyncProblem(ServerProblem.DAMAGED)
-                            manifest = parsed
-                            // Every table of this app version; tables no archive holds are written empty.
-                            allTables += (parsed.tables + manager.userTables(app.db.openHelper.readableDatabase)).distinct()
-                            out.putNextEntry(ZipEntry(BackupManager.MANIFEST))
-                            out.write(json.encodeToString(parsed.copy(documents = index.liveDocuments.size, createdAt = index.createdAt, tables = allTables)).toByteArray())
-                            out.closeEntry()
-                        }
-                        manifest == null -> throw SyncProblem(ServerProblem.DAMAGED)
-                        name.startsWith(BackupManager.DB_DIR) -> {
-                            val table = name.removePrefix(BackupManager.DB_DIR).removeSuffix(".json")
-                            libraryTables += table
-                            writer(table)
-                            eachRow(input) { row ->
-                                if (table == "tags") row["id"]?.jsonPrimitive?.content?.let(tagIds::add)
-                                if (table == "folders") row["id"]?.jsonPrimitive?.content?.let(folderIds::add)
-                                append(table, row)
+
+                /** The manifest is the first entry; it comes from the first archive there is. */
+                fun begin(manifest: BackupManifest) {
+                    if (allTables.isNotEmpty()) return
+                    // Every table of this app version; tables no archive holds are written empty.
+                    allTables += (manifest.tables + manager.userTables(app.db.openHelper.readableDatabase)).distinct()
+                    out.putNextEntry(ZipEntry(BackupManager.MANIFEST))
+                    out.write(json.encodeToString(manifest.copy(documents = index.liveDocuments.size, createdAt = index.createdAt, tables = allTables)).toByteArray())
+                    out.closeEntry()
+                }
+
+                val libraryTables = hashSetOf("tags")
+                val libraryFile = File(work, "library$ZIP")
+                for (version in index.library.versions) {
+                    begin(fetch(client, root + version.archive, libraryFile, version.size) ?: continue)
+                    library = version
+                    readArchive(libraryFile) { name, input ->
+                        when {
+                            name == BackupManager.MANIFEST -> Unit
+                            name.startsWith(BackupManager.DB_DIR) -> {
+                                val table = name.removePrefix(BackupManager.DB_DIR).removeSuffix(".json")
+                                libraryTables += table
+                                writer(table)
+                                eachRow(input) { row ->
+                                    if (table == "folders") row.text("id")?.let(folderIds::add)
+                                    if (table == "tags") addTag(row) else append(table, row)
+                                }
                             }
+                            else -> out.copyEntry(name, input)
                         }
-                        else -> out.copyEntry(name, input)
                     }
+                    break
                 }
                 libraryFile.delete()
                 done += index.library.size
-                onProgress(done.toFloat() / total)
+                onProgress((done.toFloat() / total).coerceAtMost(1f))
 
+                val file = File(work, "doc$ZIP")
                 for (doc in index.liveDocuments) {
-                    currentCoroutineContext().ensureActive()
-                    val file = File(work, "doc$ZIP")
-                    download(client, root + DOCS + doc.archive, file, doc.size)
-                    readArchive(file) { name, input ->
-                        when {
-                            name.startsWith(BackupManager.DB_DIR) -> {
-                                val table = name.removePrefix(BackupManager.DB_DIR).removeSuffix(".json")
-                                // Library tables (folders, tags) come from the library part only.
-                                if (table !in libraryTables) {
-                                    writer(table)
-                                    eachRow(input) { row ->
-                                        val tag = (row["tagId"] as? JsonPrimitive)?.content
-                                        val folder = (row["folderId"] as? JsonPrimitive)?.contentOrNull
-                                        when {
-                                            table == "document_tags" && tag != null && tag !in tagIds -> Unit
-                                            // A folder only another device had: the notebook goes to the top level.
-                                            table == "documents" && folder != null && folder !in folderIds -> append(table, JsonObject(row + ("folderId" to JsonNull)))
-                                            else -> append(table, row)
+                    for (version in doc.versions) {
+                        currentCoroutineContext().ensureActive()
+                        begin(fetch(client, root + DOCS + version.archive, file, version.size) ?: continue)
+                        documents += if (version.archive == doc.archive) doc else ServerMerge.present(doc) { it.archive == version.archive }!!
+                        val links = ArrayList<JsonObject>()
+                        readArchive(file) { name, input ->
+                            when {
+                                name.startsWith(BackupManager.DB_DIR) -> {
+                                    val table = name.removePrefix(BackupManager.DB_DIR).removeSuffix(".json")
+                                    when {
+                                        table == "tags" -> eachRow(input, ::addTag)
+                                        table == "document_tags" -> eachRow(input) { links += it }
+                                        table !in libraryTables -> {
+                                            writer(table)
+                                            eachRow(input) { row ->
+                                                val folder = if (table == "documents") row.text("folderId") else null
+                                                append(table, if (folder == null || hasFolder(folder)) row else JsonObject(row + ("folderId" to JsonNull)))
+                                            }
                                         }
                                     }
                                 }
+                                name.startsWith("files/docs/${doc.id}/") -> out.copyEntry(name, input)
                             }
-                            name.startsWith("files/docs/${doc.id}/") -> out.copyEntry(name, input)
                         }
+                        for (row in links) tagIds[row.text("tagId")]?.let { append("document_tags", JsonObject(row + ("tagId" to JsonPrimitive(it)))) }
+                        break
                     }
                     file.delete()
                     done += doc.size
-                    onProgress(done.toFloat() / total)
+                    onProgress((done.toFloat() / total).coerceAtMost(1f))
                 }
+                if (allTables.isEmpty()) throw SyncProblem(ServerProblem.DAMAGED)
                 allTables.forEach { writer(it) }
                 writers.values.forEach { it.write("]"); it.close() }
                 writers.clear()
@@ -854,10 +1076,40 @@ class ServerBackup(
         } finally {
             writers.values.forEach { runCatching { it.close() } }
         }
+        return index.copy(
+            library = library?.let { RemoteArchive(it.archive, it.fingerprint, it.size) } ?: RemoteArchive(),
+            documents = documents,
+        )
     }
 
+    private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
+
+    /** Downloads a complete archive of this app to [target] and returns its manifest; null when it is missing or damaged. */
+    private fun fetch(client: WebDavClient, path: List<String>, target: File, expected: Long): BackupManifest? = try {
+        download(client, path, target, expected)
+        var manifest: BackupManifest? = null
+        val buffer = ByteArray(64 * 1024)
+        // Read to its end once, so that nothing of a damaged one gets into the library.
+        readArchive(target) { name, input ->
+            if (name == BackupManager.MANIFEST) {
+                manifest = runCatching { json.decodeFromString<BackupManifest>(input.readBytes().decodeToString()) }.getOrNull()
+            } else {
+                do { val read = input.read(buffer) } while (read >= 0)
+            }
+        }
+        manifest?.takeIf { it.app == BackupManager.APP_ID }
+    } catch (e: SyncProblem) {
+        if (e.problem != ServerProblem.DAMAGED) throw e
+        null
+    }
+
+    /** Throws [ServerProblem.DAMAGED] when the archive is not there any more, or not complete. */
     private fun download(client: WebDavClient, path: List<String>, target: File, expected: Long) {
-        val size = client.get(path, target)
+        val size = try {
+            client.get(path, target)
+        } catch (e: WebDavException) {
+            throw if (e.failure == WebDavFailure.NOT_FOUND) SyncProblem(ServerProblem.DAMAGED) else e
+        }
         if (expected > 0 && size != expected) throw SyncProblem(ServerProblem.DAMAGED)
     }
 

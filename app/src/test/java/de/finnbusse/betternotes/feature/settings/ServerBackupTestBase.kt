@@ -37,8 +37,14 @@ abstract class ServerBackupTestBase {
     protected val root = "/dav/BetterNotes-Backup"
     private val containers = ArrayList<AppContainer>()
 
-    /** How far the clock of the tablets is ahead (days go by). The server has its own. */
+    /** How far the clock of the tablets is ahead. The server has its own. */
     protected var clockOffset = 0L
+
+    /** Time goes by, for the tablets and for the server. */
+    protected fun pass(days: Int) {
+        clockOffset += days * DAY
+        server.clockOffset += days * DAY
+    }
 
     /** One tablet: its own files, database and sync state. */
     protected inner class Device(val context: Context) {
