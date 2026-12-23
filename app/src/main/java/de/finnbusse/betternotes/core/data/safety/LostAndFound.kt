@@ -27,7 +27,9 @@ import java.io.IOException
  *
  * - A page file without a row that has something in it becomes a page again: at the place its
  *   document's description remembers, else at the end. Ink that a move had to leave behind
- *   ([DeletionNotes.Page.carried]) comes back right after the page that was moved.
+ *   ([DeletionNotes.Page.carried]) comes back right after the page that was moved. What was carried
+ *   along goes only when the page has arrived ([Arrival]): it may be the last good copy, and then
+ *   the page gets it.
  * - A page whose file is gone although something was on it is marked ([LostPages]). What the
  *   descriptions say about it is asked once a day (`thorough`); a page is asked about before it is
  *   opened anyway.
@@ -36,8 +38,8 @@ import java.io.IOException
  * - Pages in the trash are neither lost nor deleted for good and are left to it ([TrashIndex]).
  *
  * Every row is added in a transaction that asks again whether it is still missing. A page file is
- * not changed, except that it gets what its log has; one is only deleted when it is noted or its
- * bytes are in the library a second time.
+ * not changed, except that it gets what its log has, and one that a move lost gets its content; one
+ * is only deleted when it is noted or its bytes are in the library a second time.
  */
 internal class LostAndFound(
     private val db: AppDatabase,
@@ -46,12 +48,29 @@ internal class LostAndFound(
     /** Deletes the files of a document whose rows are gone; what the trash still holds of it takes along what it needs. */
     private val deleteFiles: suspend (docId: String) -> Unit,
     private val lost: LostPages = LostPages(files),
+    /** Whether somebody has the page open; its file is left alone then. */
+    private val isOpen: (pageId: String) -> Boolean = { false },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** [pages] came back, [marked] have lost their file. */
     data class Result(val pages: Int = 0, val marked: Int = 0)
 
     private class Orphan(val docId: String, val pageId: String)
+
+    /** What became of the file a move carried along. */
+    private enum class Arrival {
+        /** The page is in its new place, as it was carried along or as it was saved since. */
+        YES,
+
+        /** It is gone or cannot be read there, and what lies behind it is not newer either. */
+        NO,
+
+        /** It can be read, but may be an older state: what was carried along could not be read once. */
+        DOUBTFUL,
+
+        /** That cannot be told now. */
+        UNKNOWN,
+    }
 
     suspend fun run(thorough: Boolean = true): Result = withContext(io) {
         val notes = files.notes.read()
@@ -101,9 +120,13 @@ internal class LostAndFound(
     private suspend fun bringBack(orphans: List<Orphan>, notes: DeletionNotes.Content, alive: Set<String>): Int {
         // Only asked for when there is something to compare with.
         var pagesByLength: Map<Long, List<File>>? = null
-        suspend fun twin(file: File): Boolean {
-            val pages = pagesByLength ?: db.safetyDao().getPageFileRefs().filter { it.docId in alive }.map { page(it.docId, it.id) }.filter { it.isFile }.groupBy { it.length() }.also { pagesByLength = it }
-            return pages[file.length()].orEmpty().any { it.path != file.path && sameBytes(it, file) }
+        suspend fun twin(page: File): Boolean {
+            // Of a copy that was cut short there may be only the previous generation.
+            val previous = File(page.path + DocumentFiles.PREVIOUS_SUFFIX)
+            val file = page.takeIf { it.isFile } ?: previous
+            val pages = pagesByLength ?: db.safetyDao().getPageFileRefs().filter { it.docId in alive }.map { page(it.docId, it.id) }
+                .flatMap { listOf(it, File(it.path + DocumentFiles.PREVIOUS_SUFFIX)) }.filter { it.isFile }.groupBy { it.length() }.also { pagesByLength = it }
+            return pages[file.length()].orEmpty().any { it.path != page.path && it.path != previous.path && (file == previous || !it.name.endsWith(DocumentFiles.PREVIOUS_SUFFIX)) && sameBytes(it, file) }
         }
 
         var back = 0
@@ -116,17 +139,23 @@ internal class LostAndFound(
                 // What was written last may be in its log only; from here on the file has everything.
                 val deleted = note != null && note.movedToPage == null
                 if (!deleted && !settleLog(file)) continue
-                val inTrash = if (moved == null && note?.movedToPage != null && note.movedToDocument != null) TrashIndex.of(files, note.movedToDocument) else null
-                fun carried(to: File?) = !file.exists() || (note?.carried != null && stateOf(file) == note.carried) || (to != null && sameBytes(file, to))
+                // Where the page is now: in its new notebook, or in the trash, from where it can still come back.
+                val target = when {
+                    note?.movedToPage == null -> null
+                    moved != null -> page(moved.docId, moved.id)
+                    note.movedToDocument != null -> TrashIndex.of(files, note.movedToDocument).placeOf(note.movedToPage)
+                    else -> null
+                }
+                var arrival = target?.let { arrivalOf(file, it, note?.carried) }
+                if (arrival == Arrival.UNKNOWN) continue
+                if (arrival == Arrival.NO && !isOpen(note!!.movedToPage!!) && deliver(file, target!!)) arrival = Arrival.YES
                 val superfluous = when {
                     note == null -> false
                     note.movedToPage == null -> true
-                    // The moved page lies in the trash: it can still come back from there, and is not asked to twice.
-                    moved == null && inTrash?.names(note.movedToPage) == true -> carried(inTrash.pageFile(note.movedToPage))
+                    // What was carried along is what is still here, and it has arrived. Anything else is ink that came later.
+                    target != null -> arrival == Arrival.YES && (!file.exists() || (note.carried != null && stateOf(file) == note.carried) || sameBytes(file, target))
                     // The user deleted the page after it was moved, or the document it was moved to.
-                    moved == null -> notes.isPageGone(note.movedToPage) || (note.movedToDocument != null && notes.isDeleted(note.movedToDocument))
-                    // What was carried along is what is still here. Anything else is ink that came later.
-                    else -> carried(page(moved.docId, moved.id))
+                    else -> notes.isPageGone(note.movedToPage) || (note.movedToDocument != null && notes.isDeleted(note.movedToDocument))
                 }
                 if (superfluous) {
                     if (CommitDurability.flushLog(db)) if (deleted) files.deletePageFiles(orphan.docId, orphan.pageId) else files.deleteCarriedPageFiles(orphan.docId, orphan.pageId)
@@ -153,6 +182,41 @@ internal class LostAndFound(
             }
         }
         return back
+    }
+
+    /** Whether what a move carried along from [file] to [target] is there, and can be read. */
+    private fun arrivalOf(file: File, target: File, carried: String?): Arrival {
+        val before = File(file.path + DocumentFiles.PREVIOUS_SUFFIX)
+        val previous = File(target.path + DocumentFiles.PREVIOUS_SUFFIX)
+        return when (NativeEngine.pageFileCheck(target.path, true)) {
+            NativeEngine.FILE_VALID -> when {
+                (carried != null && stateOf(target) == carried) || sameBytes(file, target) -> Arrival.YES
+                // Not what was carried along: saved since then, or what the engine found behind a file it could not read.
+                sameBytes(target, before) || target.parentFile?.list().orEmpty().any { it.startsWith(target.name + DocumentFiles.DAMAGED_MARKER) } -> Arrival.DOUBTFUL
+                else -> Arrival.YES
+            }
+            // The page was saved in its new place at least once: the state before is what was carried along, or newer.
+            NativeEngine.FILE_DAMAGED, NativeEngine.FILE_MISSING ->
+                if (NativeEngine.pageFileCheck(previous.path, true) == NativeEngine.FILE_VALID && !sameBytes(previous, before)) Arrival.YES else Arrival.NO
+            else -> Arrival.UNKNOWN
+        }
+    }
+
+    /**
+     * Gives the page that was moved the content that did not arrive with it. What nobody can read
+     * in its place is kept beside it, like everything the engine sets aside.
+     */
+    @Throws(IOException::class)
+    private fun deliver(file: File, target: File): Boolean {
+        if (NativeEngine.pageFileCheck(file.path, true) != NativeEngine.FILE_VALID || target.parentFile?.isDirectory != true) return false
+        if (target.length() > 0) {
+            var stamp = System.currentTimeMillis()
+            while (File(target.path + DocumentFiles.DAMAGED_MARKER + stamp).exists()) stamp++
+            if (!target.renameTo(File(target.path + DocumentFiles.DAMAGED_MARKER + stamp))) return false
+        }
+        DurableFiles.copy(file, target)
+        Log.w(TAG, "a page that was moved got its content after all")
+        return sameBytes(file, target)
     }
 
     /**
@@ -241,7 +305,7 @@ internal class LostAndFound(
     /** The files of the page with everything they need, durable in the other document before it has a row. */
     private fun copyPage(orphan: Orphan, docId: String, pageId: String) {
         files.busy += pageId
-        for (suffix in listOf(DocumentFiles.PREVIOUS_SUFFIX, "")) {
+        for (suffix in listOf("", DocumentFiles.PREVIOUS_SUFFIX)) {
             val from = File(page(orphan.docId, orphan.pageId).path + suffix)
             if (!from.isFile) continue
             DurableFiles.copy(from, File(files.pageFile(docId, pageId).path + suffix))

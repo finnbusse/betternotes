@@ -376,7 +376,7 @@ class LibrarySafety(
         try {
             val result = app.restoreLock.withLock {
                 if (!complete) return
-                LostAndFound(app.db, app.files, ::foundTitle, deleteFiles = app.library::deleteFiles).run(thorough)
+                LostAndFound(app.db, app.files, ::foundTitle, deleteFiles = app.library::deleteFiles, isOpen = app.pageStore::isOpen).run(thorough)
             }
             if (result.pages > 0) {
                 notice { (it ?: Notice()).copy(pages = result.pages) }

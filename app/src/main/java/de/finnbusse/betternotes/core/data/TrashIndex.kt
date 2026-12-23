@@ -28,6 +28,10 @@ internal class TrashIndex private constructor(private val items: List<Entry>) {
     fun pageFile(pageId: String): File? =
         items.filter { it.names(pageId) }.map { File(it.folder, pageId + DocumentFiles.PAGE_EXTENSION) }.firstOrNull { it.isFile }
 
+    /** Where the page file of [pageId] belongs in the trash, whether it is there or not. */
+    fun placeOf(pageId: String): File? =
+        pageFile(pageId) ?: items.firstOrNull { it.names(pageId) }?.let { File(it.folder, pageId + DocumentFiles.PAGE_EXTENSION) }
+
     /**
      * True when page [pageId] of the notebook is what the trash names. A page file that was
      * written after the deletion says that the page came back since: nobody writes a deleted page.

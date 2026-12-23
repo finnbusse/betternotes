@@ -182,7 +182,10 @@ class PageRepository(
         check(trash.restore(deletion.items).failed == 0) { "the pages could not be put back" }
     }
 
-    /** A move that failed is none: pages that are still in the library are not noted as gone. */
+    /**
+     * A move that failed is none: pages that are still in the library are not noted as gone. Only
+     * once the failed commit cannot come back; until then the note tells where the pages went.
+     */
     private suspend fun forgetNotesOf(ids: List<String>) {
         runCatching {
             val alive = pages.getMany(ids).map { it.id }
@@ -339,6 +342,7 @@ class PageRepository(
         val now = System.currentTimeMillis()
         val newIds = moving.associate { it.id to newId() }
         val written = mutableListOf<File>()
+        var committing = false
         files.busy += newIds.keys + newIds.values
         try {
             withContext(io) { copyPageFiles(moving, targetDocId, newIds, written) }
@@ -353,6 +357,7 @@ class PageRepository(
             }
             transferFault?.invoke(TransferStep.FILES_COPIED)
             val indexStates = search.getIndexStatesForDocument(sourceDocId).associateBy { it.pageId }
+            committing = true
             val result = db.withTransaction {
                 val at = position.coerceIn(0, pages.count(targetDocId))
                 pages.shift(targetDocId, at, moving.size)
@@ -390,8 +395,8 @@ class PageRepository(
                 transferFault?.invoke(TransferStep.IN_TRANSACTION)
                 PageTransfer(sourceDocId, targetDocId, copies.map { it.id }, moving.map { it.position }, placeholder, move)
             }
-            written.clear()
             transferFault?.invoke(TransferStep.COMMITTED)
+            written.clear()
             if (move) {
                 // A stroke finished in the last moments still reaches the moved page. A page whose
                 // newest state could not be saved or copied keeps its source files on disk.
@@ -432,14 +437,15 @@ class PageRepository(
             }
             return result
         } catch (t: Throwable) {
-            if (move) forgetNotesOf(moving.map { it.id })
-            throw t
-        } finally {
             // Not committed: the target never knew these files. A commit that reported an error is
-            // asked about; without an answer they stay.
-            if (written.isNotEmpty() && runCatching { pages.getMany(newIds.values.toList()).isEmpty() }.getOrDefault(false)) {
-                withContext(io) { written.forEach { it.delete() } }
+            // asked about; without an answer they stay, and so does the note that names them.
+            if (!committing || withContext(io) { CommitDurability.failedCommitIsGone(db) }) {
+                if (move) forgetNotesOf(moving.map { it.id })
+                if (written.isNotEmpty() && runCatching { pages.getMany(newIds.values.toList()).isEmpty() }.getOrDefault(false)) {
+                    withContext(io) { written.forEach { it.delete() } }
+                }
             }
+            throw t
         }
     }
 
@@ -493,18 +499,19 @@ class PageRepository(
         val assets = mutableSetOf<String>()
         for (page in moving) {
             val newId = newIds.getValue(page.id)
-            // The previous generation travels too: when the page file is damaged it is the good copy.
-            val previous = files.previousPageFile(page.docId, page.id)
-            if (previous.exists()) {
-                val to = files.previousPageFile(targetDocId, newId)
-                written += to
-                DurableFiles.copy(previous, to)
-            }
+            // The page file first: by it a copy that was cut short is recognised (LostAndFound). The
+            // previous generation travels too: when the page file is damaged it is the good copy.
             val from = files.pageFile(page.docId, page.id)
             if (from.exists()) {
                 val to = files.pageFile(targetDocId, newId)
                 written += to
                 DurableFiles.copy(from, to)
+            }
+            val previous = files.previousPageFile(page.docId, page.id)
+            if (previous.exists()) {
+                val to = files.previousPageFile(targetDocId, newId)
+                written += to
+                DurableFiles.copy(previous, to)
             }
             // Images of both generations (only intact files are opened: opening a damaged one repairs it on disk).
             for (copy in listOf(files.pageFile(targetDocId, newId), files.previousPageFile(targetDocId, newId))) {
