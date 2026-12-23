@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::geom::{vec2, Affine, Rect};
-use crate::model::{kind, Brush, Element, ElementList, Stroke};
+use crate::model::{kind, Brush, Element, ElementList, Stroke, STROKE_CUT_END, STROKE_CUT_START, STROKE_EXACT_COLOR};
 use crate::page::Page;
 use crate::storage::{self, check_file, decode, encode, previous_path, FileCheck, Health, DAMAGED_SUFFIX, FORMAT_VERSION, TEMP_SUFFIX};
 use crate::testutil::{temp_dir, wavy_stroke};
@@ -510,4 +510,38 @@ fn pages_of_every_released_version_open_healthy_and_are_kept_when_saved() {
     let text = page.elements.iter().find_map(|e| e.as_box()).expect("text box");
     assert_eq!((text.kind, text.payload.as_str(), text.created_ms), (kind::TEXT, "{\"text\":\"written by 1.1\"}", 1_760_000_000_000));
     assert_eq!(page.next_id, 8);
+}
+
+/// A page of version 1.2 with ink that keeps its exact colour (`STROKE_EXACT_COLOR`), and the
+/// same page after the engine of version 1.1 (git commit 65be446) had opened it, rubbed out the
+/// middle of the first stroke, moved and duplicated the second and saved it.
+const PAGE_EXACT: &[u8] = include_bytes!("../testdata/page-1.2-exact.bnp");
+const PAGE_EXACT_BY_1_1: &[u8] = include_bytes!("../testdata/page-1.2-exact-by-1.1.bnp");
+
+#[test]
+fn exact_ink_needs_no_new_format_and_survives_version_1_1() {
+    let strokes_of = |bytes: &[u8]| -> Vec<(Brush, u8)> {
+        let page = decode(bytes).expect("decodes");
+        page.elements.iter().filter_map(|e| e.as_stroke()).map(|s| (s.brush, s.flags)).collect()
+    };
+    assert_eq!(u16::from_le_bytes([PAGE_EXACT[4], PAGE_EXACT[5]]), 1, "every released version opens it");
+    let exact = STROKE_EXACT_COLOR;
+    assert_eq!(strokes_of(PAGE_EXACT), [(Brush::Fountain, exact), (Brush::Ballpoint, exact), (Brush::Pencil, exact), (Brush::Shape, exact), (Brush::Fountain, 0)]);
+    let page = decode(PAGE_EXACT).expect("decodes");
+    assert_eq!(encode(&page.elements, page.next_id), PAGE_EXACT);
+
+    // 1.1 kept the wish through everything it did, also next to its own flags.
+    assert_eq!(PAGE_EXACT_BY_1_1[4..6], [1, 0]);
+    assert_eq!(
+        strokes_of(PAGE_EXACT_BY_1_1),
+        [
+            (Brush::Fountain, exact | STROKE_CUT_END),
+            (Brush::Fountain, exact | STROKE_CUT_START),
+            (Brush::Ballpoint, exact),
+            (Brush::Pencil, exact),
+            (Brush::Shape, exact),
+            (Brush::Fountain, 0),
+            (Brush::Ballpoint, exact),
+        ]
+    );
 }

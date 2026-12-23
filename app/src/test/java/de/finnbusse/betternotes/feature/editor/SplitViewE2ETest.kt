@@ -208,7 +208,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         repeat(10) {
             bmp.eraseColor(0)
             c.renderer.drawPages(Canvas(bmp))
-            waitUntil(message = "tiles") { c.tiles.isIdle }
+            waitUntil(message = "tiles") { c.isRenderIdle }
         }
         var n = 0
         val y = c.toScreenY(c.slots[0], 200f).toInt()
@@ -275,7 +275,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
                 val c = v.controller
                 val probe = Bitmap.createBitmap(c.viewport.width.toInt().coerceAtLeast(1), c.viewport.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 c.renderer.drawPages(Canvas(probe))
-                waitUntil(message = "tiles") { c.tiles.isIdle }
+                waitUntil(message = "tiles") { c.isRenderIdle }
             }
             compose.mainClock.advanceTimeBy(50)
             compose.waitForIdle()

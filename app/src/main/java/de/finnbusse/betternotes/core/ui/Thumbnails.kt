@@ -30,8 +30,11 @@ fun PageThumbnail(
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.TopCenter,
 ) {
-    val store = LocalAppContainer.current.thumbnails
-    val bitmap by produceState(store.peek(page, widthPx), page.id, page.thumbVersion, widthPx) {
+    val app = LocalAppContainer.current
+    val store = app.thumbnails
+    val settings by app.settings.settings.collectAsState()
+    val look = remember(settings.adaptInk) { store.look }
+    val bitmap by produceState(store.peek(page, widthPx), page.id, page.thumbVersion, widthPx, look) {
         value = store.load(page, widthPx)
     }
     Box(modifier.background(Color(page.paperColor))) {

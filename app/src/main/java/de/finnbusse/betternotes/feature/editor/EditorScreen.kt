@@ -994,6 +994,7 @@ internal fun EditorScaffold(
                                 palette = toolState.penPalette,
                                 actions = SelectionActions(
                                     onRecolor = controller::recolorSelection,
+                                    onAdapt = controller::setSelectionAdapts,
                                     onScaleWidth = controller::scaleSelectionStrokeWidth,
                                     onDuplicate = controller::duplicateSelection,
                                     onCopy = { copySelection(cut = false) },
@@ -1082,7 +1083,7 @@ internal fun EditorScaffold(
                             state = toolState,
                             onUpdate = controller::updateTools,
                             initialEditColor = shown.editColor,
-                            paperColor = currentPage?.paperColor ?: PaperColors.WHITE,
+                            paperColor = currentPage?.let(controller::groundColor) ?: PaperColors.WHITE,
                         )
                         ChromePopover.Insert -> InsertMenu(
                             actions = InsertActions(

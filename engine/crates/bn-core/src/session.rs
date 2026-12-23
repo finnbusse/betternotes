@@ -8,13 +8,15 @@ use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{Rect, Vec2};
-use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, WIDTH_RANGE};
+use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::Page;
 use crate::shapes::{self, ShapeDraft};
 use crate::stroke::{self, pencil, Outline, StrokeBuilder, StrokeStyle};
 
 /// `strokeBegin` flag: replace a nearly straight stroke by a straight one on `strokeEnd`.
 pub const STROKE_STRAIGHTEN: u32 = 1;
+/// `strokeBegin` flag: the stroke keeps its colour on every ground ([`STROKE_EXACT_COLOR`]).
+pub const STROKE_EXACT: u32 = 2;
 
 /// Shapes smaller than this (pt) are not committed (a tap with the shape tool).
 const MIN_SHAPE_SIZE: f32 = 0.5;
@@ -69,7 +71,7 @@ impl StrokeSession {
             width: width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1),
             // Stored with 8 bits; snapping now keeps wet and reloaded geometry identical.
             sensitivity: (if sensitivity.is_finite() { sensitivity.clamp(0.0, 1.0) } else { 1.0 } * 255.0).round() / 255.0,
-            flags: 0,
+            flags: if flags & STROKE_EXACT != 0 { STROKE_EXACT_COLOR } else { 0 },
         };
         Ok(StrokeSession {
             page,

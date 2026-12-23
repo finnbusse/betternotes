@@ -16,7 +16,8 @@ import java.io.File
 
 /**
  * Page thumbnails with a memory LRU and a disk cache. A thumbnail is identified by
- * (page id, `thumbVersion`, width), so it refreshes automatically when the page changes.
+ * (page id, `thumbVersion`, [look], width), so it refreshes automatically when the page changes,
+ * and when all pages look different (a setting, or a new version of the app).
  */
 class ThumbnailStore(
     private val files: DocumentFiles,
@@ -28,24 +29,28 @@ class ThumbnailStore(
     private val renderSlots = Dispatchers.IO.limitedParallelism(2)
     private val locks = HashMap<String, Mutex>()
 
-    private fun key(page: PageEntity, widthPx: Int) = "${page.id}_${page.thumbVersion}_$widthPx"
+    /** How the pages are drawn at the moment ([PageRasterizer.look]). */
+    val look: String get() = rasterizer.look
+
+    private fun key(page: PageEntity, widthPx: Int, look: String) = "${page.id}_${page.thumbVersion}_${look}_$widthPx"
 
     /** Thumbnail from memory only (no I/O), or null. */
-    fun peek(page: PageEntity, widthPx: Int): Bitmap? = memory.get(key(page, widthPx))
+    fun peek(page: PageEntity, widthPx: Int): Bitmap? = memory.get(key(page, widthPx, look))
 
     /** Loads or renders the thumbnail of [page], [widthPx] wide. Returns null if rendering failed. */
     suspend fun load(page: PageEntity, widthPx: Int): Bitmap? {
-        val key = key(page, widthPx)
+        val look = look
+        val key = key(page, widthPx, look)
         memory.get(key)?.let { return it }
         val mutex = synchronized(locks) { locks.getOrPut(key) { Mutex() } }
         try {
             return mutex.withLock {
                 memory.get(key)?.let { return@withLock it }
                 withContext(renderSlots) {
-                    val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx)
+                    val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx, look)
                     val cached = if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
-                    val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx, RenderOptions(allowReadOnly = true)) }.getOrNull()?.also { write(it, file, page) }
-                    if (bitmap != null) memory.put(key, bitmap)
+                    val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx, RenderOptions(allowReadOnly = true)) }.getOrNull()?.also { if (look == rasterizer.look) write(it, file, page, look) }
+                    if (bitmap != null && look == rasterizer.look) memory.put(key, bitmap)
                     bitmap
                 }
             }
@@ -56,13 +61,13 @@ class ThumbnailStore(
 
     /**
      * Writes the thumbnail atomically (temp file + rename, so a reader never sees a half-written
-     * image) and removes thumbnails of older versions of the page; other widths of the current
-     * version are kept.
+     * image) and removes thumbnails of older versions and other looks of the page; other widths of
+     * the current one are kept.
      */
-    private fun write(bitmap: Bitmap, file: File, page: PageEntity) {
+    private fun write(bitmap: Bitmap, file: File, page: PageEntity, look: String) {
         runCatching {
             val dir = file.parentFile ?: return
-            val current = "${page.id}_${page.thumbVersion}_"
+            val current = "${page.id}_${page.thumbVersion}_${look}_"
             dir.listFiles { f -> f.name.startsWith("${page.id}_") && !f.name.startsWith(current) }?.forEach { it.delete() }
             val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
             val temp = File(dir, ".tmp-${file.name}")

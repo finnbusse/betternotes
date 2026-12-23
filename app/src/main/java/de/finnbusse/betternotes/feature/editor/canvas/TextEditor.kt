@@ -2,7 +2,10 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Picture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -35,6 +38,7 @@ import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.feature.editor.render.FlowLineSpan
 import de.finnbusse.betternotes.feature.editor.render.FontStyleSpan
+import de.finnbusse.betternotes.feature.editor.render.GroundPainter
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkContrastSpan
 import de.finnbusse.betternotes.feature.editor.render.Pagination
@@ -138,6 +142,11 @@ internal class TextEditor(private val c: CanvasEditorController) {
 
     /** Shows the edited text as the canvas shows text: readable on the paper, colours as stored. */
     private val contrast = InkContrastSpan()
+    private val parts = GroundPainter()
+    private val area = FloatArray(4)
+    private val inverse = FloatArray(6)
+    private val m9 = FloatArray(9)
+    private val toView = Matrix()
     private var imeBottom = 0
     private val d = FloatArray(4)
 
@@ -285,6 +294,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         item.m.copyInto(m)
         pending = null
         val et = BoxEditText(host.context)
+        et.painter = { canvas, draw -> paint(et, canvas, draw) }
         et.background = null
         et.gravity = Gravity.TOP or Gravity.START
         et.includeFontPadding = false
@@ -314,10 +324,40 @@ internal class TextEditor(private val c: CanvasEditorController) {
         publish()
     }
 
-    /** What the edited text is seen on: the fill of its box or the paper of its page. */
-    private fun paperUnderText(): Int {
+    /** What the edited text is seen on ([GroundPainter.paperUnder]), as when it is not edited. */
+    private fun paperUnderText(et: EditText): Int {
         val ps = editingSlot ?: return InkContrast.AS_STORED
-        return InkContrast.under(base.background, PageText.paperOf(ps))
+        Affine.mapBounds(m, 0f, 0f, max(boxW, et.width.toFloat()), max(boxH, et.height.toFloat()), area)
+        return parts.paperUnder(ps.ground, base, area[0], area[1], area[2], area[3])
+    }
+
+    /**
+     * Draws the edited text. Where it lies across a border of what is under it (the edge of an
+     * image) every part is drawn for its own ground, like `BoxPainter` does; [draw] draws all of it.
+     */
+    private fun paint(et: EditText, canvas: Canvas, draw: (Canvas) -> Unit) {
+        val ps = editingSlot
+        if (ps == null || paperUnderText(et) != GroundPainter.MIXED || !Affine.invert(m, inverse)) {
+            draw(canvas)
+            return
+        }
+        Affine.toMatrix(inverse, toView, m9)
+        val shown = contrast.paper
+        parts.text(canvas, ps.ground, base, area, toView) { paper ->
+            contrast.paper = paper
+            // Recorded: straight on the screen the view would reuse the text as drawn for the last part.
+            val picture = Picture()
+            draw(picture.beginRecording(et.width, et.height))
+            picture.endRecording()
+            canvas.drawPicture(picture)
+        }
+        contrast.paper = shown
+    }
+
+    /** What lies under the text can be another thing now: the page changed, or the text grew. */
+    private fun checkGround(et: EditText) {
+        val paper = paperUnderText(et)
+        if (paper != GroundPainter.MIXED && paper != contrast.paper) applyBoxStyle(et) else et.invalidate()
     }
 
     private fun padPx(): Int = base.padding.roundToInt()
@@ -328,8 +368,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.setLineSpacing(0f, RichText.lineSpacing(base))
         // The stored colours stay in the text; [contrast] draws them readable on the paper.
         et.setTextColor(base.color)
-        val paper = paperUnderText()
-        if (paper != contrast.paper) {
+        val paper = paperUnderText(et)
+        if (paper != contrast.paper && paper != GroundPainter.MIXED) {
             contrast.paper = paper
             contrast.attach(et.text) // a span change: the text is drawn again
         }
@@ -376,7 +416,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
             }
             s?.let { RichText.renumber(it) }
             if (flow != null) c.pageText.onTextChanged()
-            view?.post { ensureVisible() }
+            view?.post { ensureVisible(); view?.let { checkGround(it) } }
             publish()
         }
     }
@@ -396,8 +436,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.rotation = Math.toDegrees(Affine.rotation(m).toDouble()).toFloat()
         et.translationX = c.toScreenX(ps, m[4])
         et.translationY = c.toScreenY(ps, m[5])
-        // the page got a different paper while its text is being edited
-        if (contrast.paper != paperUnderText()) applyBoxStyle(et)
+        checkGround(et)
         publish()
     }
 
@@ -617,6 +656,15 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private class BoxEditText(context: Context) : EditText(context) {
         /** Assigned after construction (the super constructor already reports selections). */
         var listener: ((Int, Int) -> Unit)? = null
+
+        /** Draws the text on the canvas by calling the function it is given (once or several times). */
+        var painter: ((Canvas, (Canvas) -> Unit) -> Unit)? = null
+        private val drawText: (Canvas) -> Unit = { super.onDraw(it) }
+
+        override fun onDraw(canvas: Canvas) {
+            val painter = painter
+            if (painter == null) super.onDraw(canvas) else painter(canvas, drawText)
+        }
 
         /** Gets key presses first (hardware keys and keys sent by the input method); true = consumed. */
         var keyHandler: ((Int) -> Boolean)? = null

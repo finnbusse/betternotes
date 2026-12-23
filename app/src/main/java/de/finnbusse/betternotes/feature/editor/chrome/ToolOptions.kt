@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.EraserMode
 import de.finnbusse.betternotes.core.model.LaserMode
 import de.finnbusse.betternotes.core.model.LassoMode
@@ -50,6 +52,7 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 
 /**
  * Content of the popover that grows out of the active tool: everything that can be set for
@@ -118,7 +121,7 @@ private fun PenOptions(
     )
     StrokePreview(
         brush = state.penStyle.previewBrush(),
-        color = state.pen.color,
+        color = InkContrast.preview(state.pen.color, paperColor, state.adaptInk && inkAdaptsAtAll()),
         widthPt = state.pen.width,
         modifier = Modifier.fillMaxWidth().height(72.dp),
         paperColor = paperColor,
@@ -186,8 +189,29 @@ private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolSt
                 )
             }
         }
+        Spacer(Modifier.height(8.dp))
+        val adapts = inkAdaptsAtAll()
+        SwitchRow(
+            title = stringResource(R.string.editor_adapt),
+            supporting = stringResource(
+                when {
+                    !adapts -> R.string.editor_adapt_off_everywhere
+                    !InkContrast.isNeutral(state.pen.color) -> R.string.editor_adapt_coloured
+                    state.adaptInk -> R.string.editor_adapt_on
+                    else -> R.string.editor_adapt_exact
+                },
+            ),
+            icon = R.drawable.ms_contrast,
+            enabled = adapts && InkContrast.isNeutral(state.pen.color),
+            checked = state.adaptInk && adapts,
+            onCheckedChange = { on -> onUpdate { it.copy(adaptInk = on) } },
+        )
     }
 }
+
+/** The switch for everything (`AppSettings.adaptInk`): without it the ones for pens and selections have no effect. */
+@Composable
+internal fun inkAdaptsAtAll(): Boolean = LocalAppContainer.current.settings.settings.collectAsState().value.adaptInk
 
 /** Colour picker page for one palette entry of the pen or the highlighter. */
 @Composable

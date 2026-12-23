@@ -286,13 +286,13 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         val canvas = Canvas(bmp)
         repeat(50) {
             controller.renderer.drawPages(canvas)
-            if (controller.tiles.isIdle) {
+            if (controller.isRenderIdle) {
                 // a second pass with no new requests means the frame is complete
                 idle()
                 controller.renderer.drawPages(canvas)
-                if (controller.tiles.isIdle) return bmp
+                if (controller.isRenderIdle) return bmp
             }
-            waitUntil(message = "tiles") { controller.tiles.isIdle }
+            waitUntil(message = "tiles") { controller.isRenderIdle }
         }
         return bmp
     }

@@ -148,7 +148,7 @@ Layers the app composites per page, bottom to top:
 1. paper colour + ruling (Kotlin, vector) **or** PDF page raster (Kotlin, `PdfRenderer`)
 2. image elements (Kotlin)
 3. text elements (Kotlin, `StaticLayout`)
-4. `LAYER_HIGHLIGHT` tiles – multiply blend on light paper, normal blending at 48 % opacity on dark paper (screen would hide dark text under the highlight)
+4. `LAYER_HIGHLIGHT` tiles – multiply blend on light ground, normal blending at 48 % opacity on dark ground (screen would hide dark text under the highlight); the ground is that of the place, not of the page (§6, "Ink on its ground")
 5. `LAYER_INK` tiles
 6. overlays: wet stroke, selection sprite + handles, eraser cursor, laser pointer, search flashes
 
@@ -243,19 +243,53 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   nothing of the library, and whoever works on it at the start of the process calls
   `awaitLibrary()` first. `PageStore.invalidateAll(save = false)` drops pages whose files were
   exchanged under them. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2 writes page
-  files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, new settings
-  keys are ignored by `ignoreUnknownKeys`).
+  files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, a new stroke
+  flag is kept by them, new settings and text keys are ignored by `ignoreUnknownKeys`).
 
-Ink on a paper that changed (1.2, ABI 4; display only, nothing stored changes): a page keeps the
-colours it was written with, and everything that draws it applies `InkContrast.forPaper` again
-for the paper it is drawn on (`InkContrast.shown`, `InkContrast.paperOf`: a PDF page is white
-paper). Engine tiles take the paper in the render flags (`NativeEngine.RENDER_PAPER`,
-`NativeEngine.renderPaper(color)`, `Paper::ink` in `bn-core/src/render.rs`; no flag = stored
-colours), the lifted selection through `renderSelectionOn`, vector ink for PDF export in
-`CanvasPageRasterizer`, text through `InkContrastSpan` (`render/RichText.kt`), which reads the
-resolved colour at draw time and leaves the spans of the payload alone. `exportOutlines` returns
-stored colours. The highlighter layer is never changed. A new place that draws ink or text has
-to pass the paper; `InkOnPaperTest` holds engine and app rule together.
+Ink on its ground (1.2, ABI 5; display only, nothing stored changes). What is stored is the
+colour the user chose; black, white and grey ink and text is shown readable on whatever lies
+under it. The colour is a pure function of the stored colour and of the *place* on the page,
+never of the whole page, the whole stroke or of time, so wet and dry ink, tiles, the lifted
+selection, thumbnails, PNG and PDF agree:
+
+- **The rule** is `InkContrast.forPaper` (`feature/editor/render/InkContrast.kt`; in the engine
+  `Paper::ink` in `bn-core/src/render.rs`): a neutral with too little contrast becomes the other
+  neutral, everything else stays. On plain paper that is all: the paper travels in the render
+  flags (`NativeEngine.RENDER_PAPER`), and a PDF page is white paper (`InkContrast.paperOf`).
+- **The backdrop** (`render/Backdrop.kt`) exists only where something else lies under the ink:
+  a PDF page, images, filled text boxes. It is the *flipped area* of the page, where the ground
+  is light on dark paper or dark on light paper, once per level (black and white ink stop being
+  readable at different greys, `InkContrast.level`). `BackdropSource` draws what is there small
+  (2 pt per cell, coarser on large pictures, only the surroundings of the boxes) off the main
+  thread; `NativeEngine.backdropField` (`bn-core/src/backdrop.rs`) lets every cell vote with its
+  surroundings of 4 mm and drops islands below 1 cm2, so print, lines and noise do not count;
+  the borders of images and notes are cut with their exact outlines; `backdropBuild` packs the
+  result for the render calls (`renderTileOver`, `renderSelectionOver`, `exportOutlinesOver`).
+  The same request gives the same backdrop, and the latest ones are remembered
+  (`AppContainer.backdrops`), so canvas, thumbnails and exports share them.
+- **Drawing**: ink that lies on one kind of ground (`backdropPlace`, constant time) takes the
+  path it always took. Only a stroke across a border has two colours; its coverage is computed
+  once and only the colour depends on the pixel, so there is no seam and no fringe
+  (`fill_two_tone` in the engine, `InkTone` for wet ink, `GroundPainter` for text and for the
+  highlighter, which is multiplied on light and translucent on dark ground). Text in a filled
+  box is seen on the fill, marked text on its marker.
+- **On the canvas** `PageGrounds` keeps `PageSlot.ground` in step with paper, PDF, images and
+  notes, whatever changed them. The ground is exchanged as a whole and only the ink tiles where
+  it differs are drawn again. A PDF page counts as light until it was looked at; the ink of a
+  page that is opened with images waits for the few milliseconds that takes, so it never shows
+  in a wrong colour first. While a selection is dragged the grounds stay as they are.
+- **The user has the last word**, on three levels: `AppSettings.adaptInk` (everything, at once,
+  thumbnails included: `PageRasterizer.look` is part of their key), `ToolState.adaptInk` (what
+  is written from now on) and per stroke or text box (`NativeEngine.STROKE_EXACT`, a flag of the
+  stroke that 1.0 and 1.1 read and keep but do not know, and `TextPayload.exactColor`), set by
+  the pen or for a selection (`EditorController.setSelectionAdapts`, one undo step). Such ink
+  is drawn in its stored colour everywhere.
+
+A new place that draws ink or text takes an `InkGround` (`PageSlot.ground` on the canvas,
+`BackdropSource.ground` elsewhere) and draws through `InkTone`, `GroundPainter`, `BoxPainter` or
+the `...Over` calls. `exportOutlines` returns stored colours. `InkOnPaperTest` and `BackdropTest`
+hold engine and app together, `InkOnBackdropE2ETest`, `InkGroundE2ETest` and `InkOverrideE2ETest`
+the behaviour on the canvas and in exports, and `BackdropPicturesTest` draws pages to look at.
 
 Other additions in 1.2 (all additive, with defaults):
 

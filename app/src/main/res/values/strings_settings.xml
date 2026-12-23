@@ -25,6 +25,8 @@
     <string name="settings_stylus_lasso">Lasso</string>
     <string name="settings_stylus_none">Nothing</string>
     <string name="settings_pressure">Pressure sensitivity</string>
+    <string name="settings_adapt_ink">Match ink to what is under it</string>
+    <string name="settings_adapt_ink_text">Black and white stay readable on dark paper, images and PDFs</string>
     <string name="settings_prediction">Stroke prediction</string>
     <string name="settings_prediction_text">Ink follows the pen tip with less delay</string>
     <string name="settings_haptics">Haptic feedback</string>

@@ -2,10 +2,11 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import de.finnbusse.betternotes.core.model.PaperColors
-import de.finnbusse.betternotes.feature.editor.render.InkGeometry
+import de.finnbusse.betternotes.feature.editor.render.GroundPainter
 import de.finnbusse.betternotes.feature.editor.render.PaperPainter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,8 +29,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
 
     private val paper = PaperPainter()
     private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val hlLight = Paint(Paint.FILTER_BITMAP_FLAG).also { InkGeometry.highlighterBlend(it, PaperColors.WHITE) }
-    private val hlDark = Paint(Paint.FILTER_BITMAP_FLAG).also { InkGeometry.highlighterBlend(it, PaperColors.INK) }
+    private val parts = GroundPainter()
+    private val pageToScreen = Matrix()
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val white = Paint().apply { color = PaperColors.WHITE }
     private val dst = RectF()
@@ -108,25 +109,26 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             canvas.translate(sl, st)
             canvas.scale(s, s)
             val editing = c.textEditor.editingId
-            val paper = PageText.paperOf(ps)
             for (item in ps.boxes) {
                 // boxes selected here are drawn by the selection overlay (a selection made in another window is not)
                 if ((item.element.sel && c.selectionState.slot === ps) || item.id == editing) continue
                 val b = item.bounds
                 if (b[2] < visL || b[0] > visR || b[3] < visT || b[1] > visB) continue
-                c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) SelectionState.DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, paper = paper)
+                if (ps.groundPending && item.text != null) continue
+                c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) SelectionState.DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, ground = ps.ground)
             }
             canvas.restore()
         }
         // 4. highlighter, 5. ink
-        if (ps.engine != null) {
-            val hl = if (PaperColors.isDark(if (pdf) PaperColors.WHITE else e.paperColor)) hlDark else hlLight
-            drawLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, hl, visL, visT, visR, visB, left, top)
+        if (ps.engine != null && !ps.groundPending) {
+            pageToScreen.setScale(s, s)
+            pageToScreen.postTranslate(sl, st)
+            drawLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, tilePaint, visL, visT, visR, visB, left, top)
             drawLayer(canvas, ps, TileGrid.LAYER_INK, tilePaint, visL, visT, visR, visB, left, top)
             val ep = ps.engine
             if (ep != null && ep.readOnly && !ps.infinite) {
                 readOnlyNotice.draw(
-                    canvas, ep.health, PaperColors.isDark(if (pdf) PaperColors.WHITE else e.paperColor),
+                    canvas, ep.health, PaperColors.isDark(ps.ground.overall),
                     sl, st, vp.screenX(left + e.width), vp.screenY(top + e.height),
                 )
             }
@@ -170,7 +172,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
                     tiles.touch(tile)
                     tile.bitmap?.let { bmp ->
                         dst.set(x0, y0, x1, y1)
-                        canvas.drawBitmap(bmp, null, dst, paint)
+                        drawTile(canvas, ps, layer, bmp, paint, col * size, row * size, size)
                     }
                 } else {
                     drawFallback(canvas, ps, layer, level, col, row, size, x0, y0, x1, y1, paint, left, top)
@@ -231,10 +233,19 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
                     vp.screenX(left + cc * fsize), vp.screenY(top + rr * fsize),
                     vp.screenX(left + (cc + 1) * fsize), vp.screenY(top + (rr + 1) * fsize),
                 )
-                canvas.drawBitmap(bmp, null, dst, paint)
+                drawTile(canvas, ps, layer, bmp, paint, cc * fsize, rr * fsize, fsize)
             }
         }
         canvas.restore()
+    }
+
+    /** Draws a tile (page area [l], [t] with edge [size]) to [dst]: highlighter blended with the ground it lies on. */
+    private fun drawTile(canvas: Canvas, ps: PageSlot, layer: Int, bmp: Bitmap, paint: Paint, l: Float, t: Float, size: Float) {
+        if (layer == TileGrid.LAYER_HIGHLIGHT) {
+            parts.highlight(canvas, ps.ground, l, t, l + size, t + size, pageToScreen) { canvas.drawBitmap(bmp, null, dst, it) }
+        } else {
+            canvas.drawBitmap(bmp, null, dst, paint)
+        }
     }
 
     private fun previewScale(ps: PageSlot): Float = PREVIEW_PX / max(1f, ps.entity.width)
