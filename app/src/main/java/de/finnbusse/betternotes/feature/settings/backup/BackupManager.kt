@@ -191,9 +191,10 @@ class BackupManager(
     suspend fun exportTo(output: OutputStream, mayGoOn: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): BackupContent {
         val allSaved = app.pageStore.flushAll()
         return withContext(io) {
+            val gone = deletedDocuments()
             val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir, "trash" to app.files.trashRoot).flatMap { (name, root) ->
                 BackupFiles.select(root).map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }
-            }
+            }.filterNot { (name, _) -> gone.any { name.startsWith("files/docs/$it/") } }
             val unreadable = LinkedHashSet<File>()
             val everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = files, settings = true)
             writeArchive(StoppableOutput(output, mayGoOn), everything, onUnreadable = { unreadable += it }, onProgress = onProgress)
@@ -202,6 +203,16 @@ class BackupManager(
             if (output is FileOutputStream) runCatching { output.fd.sync() }
             BackupContent(allSaved, unreadable.mapNotNull { ownerOf(it) }.distinct())
         }
+    }
+
+    /**
+     * Notebooks that were deleted for good while their files still wait to go. The archive does not
+     * say so, and whoever restores it would find a notebook that was lost.
+     */
+    private suspend fun deletedDocuments(): Set<String> {
+        val noted = app.files.notes.read().documents.keys
+        val waiting = app.files.documentDirs().orEmpty().filterTo(HashSet()) { it in noted }
+        return if (waiting.isEmpty()) waiting else waiting.filterTo(HashSet()) { app.db.documentDao().get(it) == null }
     }
 
     /** What the user knows the library file [file] as part of; null when it belongs to nothing any more. */

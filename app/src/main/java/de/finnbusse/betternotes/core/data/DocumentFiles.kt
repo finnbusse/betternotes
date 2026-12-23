@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.core.data
 import android.content.Context
 import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -18,6 +19,8 @@ import java.util.concurrent.ConcurrentHashMap
  * <filesDir>/docs/<docId>/audio/<name>.aac      recordings (.m4a up to version 1.1)
  * <filesDir>/docs/<docId>/notebook.json         what the document is, to rebuild the library from
  * <filesDir>/docs/.deleted.json                 what the user deleted for good (`DeletionNotes`)
+ * <filesDir>/docs/.copy-<docId>/                a copy of a document that is not finished
+ * <filesDir>/docs/.going-<docId>/               a document that is being deleted for good
  * <filesDir>/library.json                       folders and tags, to rebuild the library from
  * <filesDir>/stickers/<name>.png                user made stickers
  * <filesDir>/trash/<docId>/…                    deleted pages and recordings, see [TrashStore]
@@ -83,6 +86,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
 
     /** Document and page id of every page with a log on disk (see `PageStore.settleLogs`). Blocking. */
     fun pagesWithLog(): List<Pair<String, String>> = File(filesDir, "docs").listFiles().orEmpty().flatMap { doc ->
+        if (doc.name.startsWith(".")) return@flatMap emptyList()
         File(doc, "pages").list().orEmpty().filter { it.endsWith(PAGE_EXTENSION + LOG_SUFFIX) }.map { doc.name to it.removeSuffix(PAGE_EXTENSION + LOG_SUFFIX) }
     }
 
@@ -146,7 +150,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         return try {
             DurableFiles.copy(source, target)
             true
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             false
         }
     }
@@ -159,11 +163,54 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     fun thumbFile(docId: String, pageId: String, version: Long, widthPx: Int, look: String = ""): File =
         File(thumbsDir(docId), "${pageId}_${version}_${look}_$widthPx.webp")
 
-    /** Synchronized: a description that is just being written must not bring the folder back. */
+    /**
+     * Deletes everything of [docId]. In one step for whoever looks at the documents, also after a
+     * power cut: half of a notebook would come back as a notebook that was lost.
+     * Synchronized: a description that is just being written must not bring the folder back.
+     */
     @Synchronized
     fun deleteDocument(docId: String) {
-        File(docsRoot, docId).deleteRecursively()
+        val folder = peekDocDir(docId)
+        if (folder.exists()) {
+            val going = File(docsRoot, GOING + docId)
+            if (going.exists()) DurableFiles.deleteTree(going)
+            if (DurableFiles.rename(folder, going)) {
+                DurableFiles.syncDirectory(docsRoot)
+                DurableFiles.deleteTree(going)
+            } else {
+                DurableFiles.deleteTree(folder)
+            }
+        }
         File(File(cacheDir, "thumbs"), docId).deleteRecursively()
+    }
+
+    /**
+     * Where the files of a new document [docId] are put together that has others to copy from. It
+     * is no document before [finishCopy]: what a copy leaves that was cut short is not one that was lost.
+     */
+    fun copyDir(docId: String): File = File(docsRoot, COPY + docId).ensureDir()
+
+    /** Everything is in [copyDir]: on disk, and the folder of [docId], when this returns. */
+    @Throws(IOException::class)
+    fun finishCopy(docId: String) {
+        val copy = copyDir(docId)
+        DurableFiles.syncTree(copy)
+        if (!DurableFiles.rename(copy, peekDocDir(docId))) throw IOException("could not finish the copy")
+        DurableFiles.syncDirectory(docsRoot)
+    }
+
+    /** The copy failed: nothing of it stays. */
+    fun dropCopy(docId: String) {
+        DurableFiles.deleteTree(File(docsRoot, COPY + docId))
+    }
+
+    /** Removes what an earlier process left of copies and deletions it did not get to the end of. */
+    @Synchronized
+    fun clearUnfinished() {
+        for (dir in docsRoot.listFiles().orEmpty()) {
+            val name = dir.name
+            if (name.startsWith(GOING) || (name.startsWith(COPY) && name.removePrefix(COPY) !in busy)) DurableFiles.deleteTree(dir)
+        }
     }
 
     /** A new folder is on disk when this returns, see [DurableFiles.makeDirectory]. */
@@ -174,6 +221,12 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         private const val IN_USE_MS = 60 * 60 * 1000L
 
         private const val DOCS = "docs"
+
+        /** In front of the id of a document that is being deleted for good. */
+        private const val GOING = ".going-"
+
+        /** In front of the id of a document that is being put together. */
+        private const val COPY = ".copy-"
         const val DESCRIPTION = "notebook.json"
         const val LIBRARY_DESCRIPTION = "library.json"
 

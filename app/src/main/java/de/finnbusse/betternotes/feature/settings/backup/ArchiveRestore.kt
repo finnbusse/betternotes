@@ -4,7 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DocumentFiles
-import de.finnbusse.betternotes.core.data.DurableFiles
+import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.TRASH_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.ZIP
@@ -347,9 +347,9 @@ internal class ArchiveRestore(private val app: AppContainer, private val manager
 
         // Files first: docs/<new>/…, page files renamed after their new page ids.
         val source = File(root, oldId)
-        val destination = File(app.files.docsRoot, newId)
         app.files.busy += newId
         try {
+            val destination = app.files.copyDir(newId)
             if (source.isDirectory) {
                 source.walkTopDown().filter { it.isFile }.forEach { f ->
                     val relative = f.relativeTo(source).invariantSeparatorsPath
@@ -363,19 +363,22 @@ internal class ArchiveRestore(private val app: AppContainer, private val manager
                     out.parentFile?.mkdirs()
                     f.copyTo(out, overwrite = true)
                 }
-            } else {
-                destination.mkdirs()
             }
             // On disk before the rows: a page that is there has its ink, whatever happens next.
-            DurableFiles.syncTree(destination)
+            app.files.finishCopy(newId)
             val title = document["title"]?.jsonPrimitive?.content.orEmpty()
             insertCopy(tables, ids, newId, app.context.getString(R.string.settings_server_copy_title, title))
         } catch (e: Exception) {
-            destination.deleteRecursively()
+            app.files.dropCopy(newId)
+            // A commit that failed may come back with the next start, and then needs its files.
+            if (CommitDurability.failedCommitIsGone(app.db) && !hasDocument(newId)) app.files.deleteDocument(newId)
             throw e
         }
         return newId
     }
+
+    private fun hasDocument(id: String): Boolean =
+        app.db.openHelper.readableDatabase.query("SELECT 1 FROM documents WHERE id = ?", arrayOf<Any?>(id)).use { it.moveToFirst() }
 
     private fun insertCopy(tables: Map<String, List<JsonObject>>, ids: Map<String, String>, newId: String, title: String) {
         val now = System.currentTimeMillis()

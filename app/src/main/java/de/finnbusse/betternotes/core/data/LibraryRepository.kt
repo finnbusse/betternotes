@@ -22,6 +22,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 fun newId(): String = UUID.randomUUID().toString()
@@ -314,33 +316,47 @@ class LibraryRepository(
         val indexStates = search.getIndexStatesForDocument(id)
         files.busy += copy.id
         withContext(io) {
-            files.assetsDir(id).copyRecursively(files.assetsDir(copy.id), overwrite = true)
-            files.audioDir(id).copyRecursively(files.audioDir(copy.id), overwrite = true)
-            sourcePages.zip(pageCopies).forEach { (from, to) ->
-                val file = files.pageFile(id, from.id)
-                if (file.exists()) file.copyTo(files.pageFile(copy.id, to.id), overwrite = true)
+            try {
+                val target = files.copyDir(copy.id)
+                files.assetsDir(id).copyRecursively(File(target, "assets"), overwrite = true)
+                files.audioDir(id).copyRecursively(File(target, "audio"), overwrite = true)
+                val targetPages = File(target, "pages").apply { mkdirs() }
+                sourcePages.zip(pageCopies).forEach { (from, to) ->
+                    copyPageFile(files.pageFile(id, from.id), File(targetPages, to.id + DocumentFiles.PAGE_EXTENSION)) { a, b -> a.copyTo(b, overwrite = true) }
+                }
+                // On disk before the rows: a copy that is there has everything.
+                files.finishCopy(copy.id)
+            } catch (e: IOException) {
+                files.dropCopy(copy.id)
+                throw e
             }
-            // On disk before the rows: a copy that is there has everything.
-            DurableFiles.syncTree(files.docDir(copy.id))
         }
-        db.withTransaction {
-            documents.insert(copy)
-            pages.insert(pageCopies)
-            tags.addCrossRefs(tags.getForDocument(id).map { DocumentTagCrossRef(copy.id, it.id) })
-            search.replace(copy.id, "", SearchKind.TITLE, copy.title, null)
-            recordingCopies.forEach { recordings.upsert(it) }
-            // PDF text is only written at import time; the content index is copied so the copy is
-            // searchable at once and not recognised again.
-            for ((from, to) in pageIdMap) {
-                search.copyPage(from, copy.id, to, listOf(SearchKind.TEXT, SearchKind.HANDWRITING, SearchKind.PDF))
+        try {
+            db.withTransaction {
+                documents.insert(copy)
+                pages.insert(pageCopies)
+                tags.addCrossRefs(tags.getForDocument(id).map { DocumentTagCrossRef(copy.id, it.id) })
+                search.replace(copy.id, "", SearchKind.TITLE, copy.title, null)
+                recordingCopies.forEach { recordings.upsert(it) }
+                // PDF text is only written at import time; the content index is copied so the copy is
+                // searchable at once and not recognised again.
+                for ((from, to) in pageIdMap) {
+                    search.copyPage(from, copy.id, to, listOf(SearchKind.TEXT, SearchKind.HANDWRITING, SearchKind.PDF))
+                }
+                val sourceModified = sourcePages.associate { it.id to it.modifiedAt }
+                indexStates.forEach { state ->
+                    val newPage = pageIdMap[state.pageId] ?: return@forEach
+                    // Only an index of the page's current content is still valid for the copy.
+                    if (state.indexedModifiedAt < (sourceModified[state.pageId] ?: Long.MAX_VALUE)) return@forEach
+                    search.upsertIndexState(state.copy(pageId = newPage, docId = copy.id, indexedModifiedAt = now))
+                }
             }
-            val sourceModified = sourcePages.associate { it.id to it.modifiedAt }
-            indexStates.forEach { state ->
-                val newPage = pageIdMap[state.pageId] ?: return@forEach
-                // Only an index of the page's current content is still valid for the copy.
-                if (state.indexedModifiedAt < (sourceModified[state.pageId] ?: Long.MAX_VALUE)) return@forEach
-                search.upsertIndexState(state.copy(pageId = newPage, docId = copy.id, indexedModifiedAt = now))
+        } catch (t: Throwable) {
+            // A commit that failed may come back with the next start, and then needs its files.
+            withContext(NonCancellable + io) {
+                if (CommitDurability.failedCommitIsGone(db) && documents.get(copy.id) == null) files.deleteDocument(copy.id)
             }
+            throw t
         }
         return copy.id
     }

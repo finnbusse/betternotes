@@ -333,14 +333,14 @@ class LibrarySafety(
 
     /**
      * What an earlier process left half done, once per process after the library is shown. One after
-     * the other, because each looks at files the one before has put in their place: ink that did not
-     * get into the page files any more, a deletion or a restore from the trash that was cut short,
+     * the other, because each looks at files the one before has put in their place: copies and
+     * deletions of whole documents that never came to their end, ink that did not get into the page files any more, a deletion or a restore from the trash that was cut short,
      * and recordings that never got their row. Only after that a file without a row is one that was
      * lost ([afterStart]). What does not work now waits for the next start, and so does everything
      * while the database does not know all notebooks: a missing row means nothing then.
      */
     suspend fun settleLeftovers() {
-        for (step in listOf(suspend { app.pageStore.settleLogs() }, suspend { app.trash.settle() }, suspend { LeftoverRecordings(app).settle() })) {
+        for (step in listOf(suspend { withContext(Dispatchers.IO) { app.files.clearUnfinished() } }, suspend { app.pageStore.settleLogs() }, suspend { app.trash.settle() }, suspend { LeftoverRecordings(app).settle() })) {
             try {
                 app.restoreLock.withLock { if (complete) step() }
             } catch (e: Exception) {

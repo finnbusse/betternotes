@@ -21,6 +21,8 @@ import java.io.File
  *   itself does not pass the engine's full check (missing, damaged anywhere, truncated). Then it is the
  *   best copy there is, and a restore lets the engine take it over exactly as on this device.
  *   For a healthy page it would only double the archive.
+ * - Folders below `docs` that are no document (yet, or any more): a copy that is being made, a
+ *   notebook that is being deleted.
  * - From the trash neither what is just being deleted for good, nor its clock: on another device,
  *   or later on this one, everything in it has its full time again ([TrashStore]).
  */
@@ -33,7 +35,7 @@ internal object BackupFiles {
      * archive. [readable] tells whether a page file is ([isReadable], or what is known about it).
      */
     fun select(root: File, readable: (File) -> Boolean = ::isReadable): List<File> =
-        root.walkTopDown().filter { it.isFile && belongs(it, readable) }.toList()
+        root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && belongs(it, readable) }.toList()
 
     /** True when [file] belongs in an archive (see the class comment). */
     fun belongs(file: File, readable: (File) -> Boolean = ::isReadable): Boolean {

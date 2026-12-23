@@ -205,9 +205,8 @@ class PageRepository(
         val copy = source.copy(id = newId(), position = source.position + 1, createdAt = now, modifiedAt = now, thumbVersion = 0, bookmarked = false)
         files.busy += copy.id
         withContext(io) {
-            val file = files.pageFile(source.docId, source.id)
             // On disk before the row: a page that is there has its ink.
-            if (file.exists()) DurableFiles.copy(file, files.pageFile(copy.docId, copy.id))
+            copyPageFile(files.pageFile(source.docId, source.id), files.pageFile(copy.docId, copy.id), DurableFiles::copy)
         }
         db.withTransaction {
             pages.shift(source.docId, copy.position, 1)
