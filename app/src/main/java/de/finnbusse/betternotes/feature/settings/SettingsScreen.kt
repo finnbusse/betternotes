@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +75,7 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -86,7 +87,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     val storage by vm.storage.collectAsStateWithLifecycle()
     val chrome = LocalShellChrome.current
     val context = LocalContext.current
-    var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    // Survives a turn of the tablet: a sheet may be in the middle of bringing notebooks back.
+    var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     var editingName by remember { mutableStateOf(false) }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupManager.MIME_TYPE)) { uri ->
@@ -98,6 +100,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     }
     val autoBackup by vm.autoBackup.collectAsStateWithLifecycle()
     val serverBackup by app.serverBackup.status.collectAsStateWithLifecycle()
+    val tabletCopy by app.tabletCopy.status.collectAsStateWithLifecycle()
+    val replaced by vm.replaced.collectAsStateWithLifecycle()
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.setAutoBackupFolder(uri)
     }
@@ -232,6 +236,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                             .onFailure { vm.holdOffAutoBackup(false) }
                     },
                 )
+                ReplacedLibraryRow(replaced) { sheet = SettingsSheet.REPLACED }
+                TabletCopyRow(tabletCopy) { sheet = SettingsSheet.TABLET_COPY }
                 BackupDestinationRows(
                     folder = autoBackup,
                     server = serverBackup,
@@ -246,8 +252,10 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 )
                 BnListRow(
                     headline = stringResource(R.string.settings_storage),
-                    supporting = storage?.let { stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it)) }
-                        ?: stringResource(R.string.settings_storage_measuring),
+                    supporting = storage?.let {
+                        val used = stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it))
+                        if (tabletCopy.bytes > 0) stringResource(R.string.copy_storage, used, Formatter.formatShortFileSize(context, tabletCopy.bytes)) else used
+                    } ?: stringResource(R.string.settings_storage_measuring),
                     icon = R.drawable.ms_inventory_2,
                 )
             }
@@ -272,6 +280,15 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
         SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
         SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
+        SettingsSheet.REPLACED -> ReplacedLibrarySheet(
+            replaced,
+            onRestore = {
+                sheet = null
+                vm.restoreReplaced(it)
+            },
+            onDelete = vm::deleteReplaced,
+        ) { sheet = null }
+        SettingsSheet.TABLET_COPY -> TabletCopySheet(onUseFolder = { sheet = SettingsSheet.FOLDER_BACKUP }) { sheet = null }
         SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
             state = autoBackup,
             onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },

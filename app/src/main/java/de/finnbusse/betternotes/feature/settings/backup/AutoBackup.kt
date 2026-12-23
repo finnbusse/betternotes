@@ -149,11 +149,18 @@ class AutoBackup(
         watching = true
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    app.scope.launch(io) { app.tabletCopy.onAppForeground() }
+                }
+
                 override fun onStop(owner: LifecycleOwner) {
                     if (_state.value.enabled) app.scope.launch { runIfDue() }
                     // The server backup is the second destination; it decides on its own, off
                     // the main thread (creating it and reading its settings may wait for a sync).
                     if (!heldOff) app.scope.launch(io) { app.serverBackup.onAppBackground() }
+                    // The third one needs no set-up: the copy in the tablet's own shared storage.
+                    if (!heldOff) app.scope.launch(io) { app.tabletCopy.onAppBackground() }
+                    app.scope.launch(io) { BackupManager(app, io).ageReplaced() }
                 }
             },
         )

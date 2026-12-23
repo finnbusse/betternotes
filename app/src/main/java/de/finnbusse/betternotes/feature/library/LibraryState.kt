@@ -108,6 +108,8 @@ class LibraryActions(
     val importPdf: (folderId: String?) -> Unit,
     /** Opens the "Import from GoodNotes" sheet. */
     val importGoodNotes: () -> Unit = {},
+    /** Opens the sheet that brings notebooks back from a copy on this tablet. */
+    val bringBackNotebooks: () -> Unit = {},
     /** Drag of documents onto folders; screens leave it unused in compact windows (no folder column there). */
     val drag: LibraryDragState? = null,
 )

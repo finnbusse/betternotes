@@ -108,6 +108,14 @@ sealed interface IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_pages_back
     }
 
+    /**
+     * The copy of the library in the tablet's shared storage is not kept up any more, because the
+     * tablet is full ([noSpace]) or for another reason that lasts for days. What was copied stays.
+     */
+    data class CopyStopped(val noSpace: Boolean) : IntegrityEvent {
+        override val messageRes: Int get() = if (noSpace) R.string.copy_notice_space else R.string.copy_notice_stopped
+    }
+
     /** The check of the library at start-up found something ([report]); nothing was changed or deleted. */
     data class LibraryCheck(val report: IntegrityReport) : IntegrityEvent {
         override val messageRes: Int

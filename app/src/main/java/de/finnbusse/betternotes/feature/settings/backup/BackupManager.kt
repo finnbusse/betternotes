@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
+import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ToolState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -106,7 +107,8 @@ sealed interface RestoreResult {
  * directory first; only then are the file trees swapped by rename and the tables replaced in a
  * single transaction. If anything fails the previous library is put back, and a journal file
  * lets [recoverInterruptedRestore] do the same after a process death or a power cut: each step is
- * on disk before the next one relies on it, and the previous files go last.
+ * on disk before the next one relies on it. The library it replaced stays for 30 days
+ * ([ReplacedLibraries], [restoreReplaced]).
  */
 class BackupManager(
     private val app: AppContainer,
@@ -117,6 +119,9 @@ class BackupManager(
     private val filesDir: File get() = app.files.docsRoot.parentFile!!
     private val stagingDir: File get() = File(filesDir, "restore-staging")
     private val journalFile: File get() = File(filesDir, JOURNAL)
+
+    /** The libraries that restores replaced; they can be brought back for 30 days ([restoreReplaced]). */
+    internal val replaced: ReplacedLibraries get() = ReplacedLibraries(filesDir)
 
     @Serializable
     private data class SettingsFile(val app: AppSettings = AppSettings(), val tools: ToolState = ToolState())
@@ -141,7 +146,7 @@ class BackupManager(
         return "BetterNotes-Backup-$date.zip"
     }
 
-    /** Bytes used by documents, stickers, the trash, earlier states and the database with its safety copies. */
+    /** Bytes used by documents, stickers, the trash, earlier states, the database with its safety copies and replaced libraries that are still kept. */
     suspend fun storageUsed(): Long = withContext(io) {
         val files = sequenceOf(app.files.docsRoot, app.files.stickersDir, app.files.trashRoot, app.files.earlierRoot)
             .flatMap { it.walkTopDown() }
@@ -149,7 +154,7 @@ class BackupManager(
             .sumOf { it.length() }
         val db = app.context.getDatabasePath(AppDatabase.NAME)
         val database = sequenceOf(db, File(db.path + "-wal"), File(db.path + "-shm")).filter { it.exists() }.sumOf { it.length() }
-        files + database + app.librarySafety.copies.size()
+        files + database + app.librarySafety.copies.size() + replaced.size()
     }
 
     // ------------------------------------------------------------------- export
@@ -404,12 +409,32 @@ class BackupManager(
         }
     }
 
-    /** Replaces the whole library with the backup at [source]. */
-    suspend fun restore(source: Uri, onProgress: (Float) -> Unit = {}): RestoreResult {
-        val resolver = app.context.contentResolver
-        val size = withContext(io) {
-            runCatching { resolver.openAssetFileDescriptor(source, "r")?.use { it.length } }.getOrNull() ?: -1L
+    private fun sizeOf(source: Uri): Long =
+        runCatching { app.context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length } }.getOrNull() ?: -1L
+
+    /**
+     * True when the library that is here now can be kept beside one of [bytes] bytes that a
+     * restore brings. Keeping it costs nothing by itself (its folders are renamed), but it keeps
+     * its room.
+     */
+    fun canKeepReplaced(bytes: Long): Boolean = app.files.freeBytes() - bytes.coerceAtLeast(0) >= ReplacedLibraries.KEEP_FREE
+
+    /** What happens to the library that is here now when a backup of [bytes] bytes is restored; told before the user confirms. */
+    suspend fun planForReplaced(bytes: Long): ReplacedPlan = withContext(io) {
+        when {
+            !hasLibrary() -> ReplacedPlan.NOTHING
+            canKeepReplaced(bytes) -> ReplacedPlan.KEPT
+            else -> ReplacedPlan.NO_ROOM
         }
+    }
+
+    /** [planForReplaced] for the backup at [source]. */
+    suspend fun planForReplaced(source: Uri): ReplacedPlan = planForReplaced(withContext(io) { sizeOf(source) })
+
+    /** Replaces the whole library with the backup at [source]; [keepReplaced] as in [restoreFrom]. */
+    suspend fun restore(source: Uri, keepReplaced: Boolean = true, onProgress: (Float) -> Unit = {}): RestoreResult {
+        val resolver = app.context.contentResolver
+        val size = withContext(io) { sizeOf(source) }
         val input = try {
             withContext(io) { resolver.openInputStream(source) }
         } catch (e: IOException) {
@@ -417,18 +442,63 @@ class BackupManager(
         } catch (e: SecurityException) {
             null
         } ?: return RestoreResult.Failed(RestoreFailure.IO)
-        return input.use { restoreFrom(it, size, onProgress) }
+        return input.use { restoreFrom(it, size, keepReplaced, onProgress) }
     }
 
     /**
      * Replaces the whole library with the backup read from [input] ([totalBytes] = archive size
-     * for progress, or -1). On any failure the current library stays exactly as it was.
+     * for progress, or -1). On any failure the current library stays exactly as it was. When all
+     * went well it is kept for 30 days ([ReplacedLibraries]); without [keepReplaced] it is
+     * deleted, which the user has to know before.
      */
-    suspend fun restoreFrom(input: InputStream, totalBytes: Long = -1, onProgress: (Float) -> Unit = {}): RestoreResult =
+    suspend fun restoreFrom(input: InputStream, totalBytes: Long = -1, keepReplaced: Boolean = true, onProgress: (Float) -> Unit = {}): RestoreResult =
         // One restore per process at a time; recovery (another window) waits or skips meanwhile.
-        app.restoreLock.withLock { restoreLocked(input, totalBytes, onProgress) }
+        app.restoreLock.withLock { restoreLocked(keepReplaced, onProgress) { staging -> unpack(input, staging, totalBytes) { onProgress(it * 0.7f) } } }
 
-    private suspend fun restoreLocked(input: InputStream, totalBytes: Long, onProgress: (Float) -> Unit): RestoreResult {
+    /**
+     * Brings back the library [id] that a restore replaced, in the same way as a backup: it is
+     * copied first, and the library that is here now is kept in its turn. The kept one only goes
+     * once it is the library again.
+     */
+    suspend fun restoreReplaced(id: String, onProgress: (Float) -> Unit = {}): RestoreResult = app.restoreLock.withLock {
+        val kept = replaced
+        restoreLocked(keepReplaced = true, onProgress) { staging ->
+            val tables = kept.tables(id)
+            val manifest = tables.inputStream().use { unpack(it, staging, -1) {} }
+            val from = kept.files(id)
+            val files = from.walk().filter { it.isFile }.toList()
+            val total = files.sumOf { it.length() }.coerceAtLeast(1)
+            var copied = 0L
+            for (file in files) {
+                val to = File(staging, FILES_DIR + file.relativeTo(from).path)
+                to.parentFile?.mkdirs()
+                file.copyTo(to, overwrite = true)
+                if (to.length() != file.length()) throw IOException("${file.name} was not copied completely")
+                copied += file.length()
+                onProgress(0.7f * copied / total)
+            }
+            manifest
+        }.also { if (it is RestoreResult.Success) withContext(io) { kept.delete(id) } }
+    }
+
+    /** Replaced libraries that can be brought back, the latest first. */
+    suspend fun replacedLibraries(): List<ReplacedLibrary> = withContext(io) { replaced.list() }
+
+    /** The user does not want the replaced library [id] any more. */
+    suspend fun deleteReplaced(id: String) = app.restoreLock.withLock { withContext(io) { replaced.delete(id) } }
+
+    /** Replaced libraries go after 30 days of use. Cheap; called when the app leaves the screen. */
+    suspend fun ageReplaced(now: Long = System.currentTimeMillis()) = withContext(io) {
+        if (!app.restoreLock.tryLock()) return@withContext
+        try {
+            if (!restorePending) replaced.age(now)
+        } finally {
+            app.restoreLock.unlock()
+        }
+    }
+
+    /** [fill] puts the unpacked backup into the folder it is given and returns its manifest. */
+    private suspend fun restoreLocked(keepReplaced: Boolean, onProgress: (Float) -> Unit, fill: (staging: File) -> BackupManifest): RestoreResult {
         app.pageStore.flushAll()
         return withContext(io) {
             // An earlier restore that cannot be finished or taken back yet still needs its files.
@@ -438,7 +508,7 @@ class BackupManager(
             try {
                 // 1. Unpack and validate; the live library is not touched yet.
                 val manifest = try {
-                    unpack(input, staging, totalBytes) { onProgress(it * 0.7f) }
+                    fill(staging)
                 } catch (e: BackupFormatException) {
                     return@withContext RestoreResult.Failed(e.reason)
                 } catch (e: IOException) {
@@ -474,8 +544,10 @@ class BackupManager(
                     DurableFiles.syncTree(files) { onProgress(0.7f + 0.1f * ++synced / total) }
                     // Leftovers must not be taken for the library of this restore.
                     if (!trees.all { it.backup.deleteRecursively() }) throw IOException("leftovers cannot be deleted")
+                    if (keepReplaced && hasLibrary()) prepareReplaced(token)
                     DurableFiles.write(journalFile, json.encodeToString(Journal(token)))
                 } catch (e: IOException) {
+                    if (!restorePending) replaced.forget(token)
                     return@withContext RestoreResult.Failed(RestoreFailure.IO)
                 }
                 // Open pages hold the old content and would write it over the restored files.
@@ -491,7 +563,7 @@ class BackupManager(
                     } catch (e: Exception) {
                         // A commit that failed half-way must not leave a transaction open on the connection.
                         runCatching { app.db.openHelper.writableDatabase.execSQL("ROLLBACK") }
-                        if (!runCatching { rollBackFiles() }.getOrDefault(false)) app.libraryState.value = LibraryState.BLOCKED
+                        if (!runCatching { rollBackFiles(token) }.getOrDefault(false)) app.libraryState.value = LibraryState.BLOCKED
                         RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
                     }
                 }?.let { return@withContext it }
@@ -499,12 +571,29 @@ class BackupManager(
                 app.pageStore.invalidateAll(save = false)
 
                 // 4. Preferences travel with the backup; then the previous files may go.
-                finishRestore { CommitDurability.committedToDisk(app.db) }
+                finishRestore(token) { CommitDurability.committedToDisk(app.db) }
                 onProgress(1f)
                 RestoreResult.Success(manifest)
             } finally {
                 staging.deleteRecursively()
             }
+        }
+    }
+
+    /**
+     * False for a library with nothing in it: no notebook, nothing in the trash, and no file of a
+     * notebook that the database lost. What the app wrote down about the library is not one.
+     */
+    private fun hasLibrary(): Boolean =
+        countRows(app.db.openHelper.readableDatabase, "documents") > 0 ||
+            sequenceOf(app.files.docsRoot, app.files.trashRoot).flatMap { it.walk() }.any { it.isFile && it.name !in ABOUT_THE_LIBRARY }
+
+    /** The tables and settings of the library that is about to be replaced; its files follow in [finishRestore]. */
+    private fun prepareReplaced(token: String) {
+        try {
+            replaced.prepare(token) { writeArchive(it, ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = emptyList(), settings = true)) }
+        } catch (e: RuntimeException) {
+            throw IOException("the library could not be written down", e)
         }
     }
 
@@ -547,6 +636,7 @@ class BackupManager(
             // No restore was in flight; a stale staging directory is just leftovers.
             if (stagingDir.exists()) stagingDir.deleteRecursively()
             runCatching { deleteLeftovers() }
+            runCatching { replaced.clearLeftovers() }
             return true
         }
         return app.trash.exchange { settle(journal) }
@@ -563,8 +653,8 @@ class BackupManager(
         }
         if (committed && trees.first().live.isDirectory) {
             // The commit is an earlier process's (or an older version's): make sure of it here.
-            finishRestore { CommitDurability.flushLog(app.db) }
-        } else if (!rollBackFiles()) {
+            finishRestore(token) { CommitDurability.flushLog(app.db) }
+        } else if (!rollBackFiles(token)) {
             return false
         }
         if (!journal.exists()) stagingDir.deleteRecursively()
@@ -609,12 +699,13 @@ class BackupManager(
     }
 
     /**
-     * The transaction committed: take over the settings of the backup, then drop the previous
-     * files and derived caches. While the commit could still be lost ([onDisk] says no) the
+     * The transaction committed: take over the settings of the backup, then put the previous
+     * files where they stay for 30 days ([ReplacedLibraries]), or drop them when they are not to
+     * be kept, and drop derived caches. While the commit could still be lost ([onDisk] says no) the
      * previous files and the journal stay, and the next start decides again. The journal also
-     * stays until the server backup knows of the restore.
+     * stays until the server backup and the copy on this tablet know of the restore.
      */
-    private suspend fun finishRestore(onDisk: () -> Boolean) {
+    private suspend fun finishRestore(token: String, onDisk: () -> Boolean) {
         val settings = File(stagingDir, SETTINGS)
         if (settings.isFile) {
             runCatching { json.decodeFromString<SettingsFile>(settings.readText()) }.getOrNull()?.let { saved ->
@@ -625,12 +716,32 @@ class BackupManager(
             settings.delete()
         }
         val done = onDisk()
-        if (done) trees.forEach { it.backup.deleteRecursively() }
+        val settled = done && settleReplaced(token)
         File(app.context.cacheDir, "thumbs").deleteRecursively()
         app.librarySafety.onLibraryReplaced()
         // Notebooks on the server that the restored library lacks were not deleted here.
-        val told = runCatching { app.serverBackup.onLibraryReplaced() }.isSuccess
-        if (done && told) endJournal()
+        val told = runCatching {
+            app.serverBackup.onLibraryReplaced()
+            app.tabletCopy.onLibraryReplaced()
+        }.isSuccess
+        if (settled && told) endJournal()
+    }
+
+    /** False while the previous files are still where the restore put them: they are kept later then. */
+    private fun settleReplaced(token: String): Boolean {
+        val kept = replaced
+        if (!kept.wants(token)) {
+            trees.forEach { it.backup.deleteRecursively() }
+            return true
+        }
+        return runCatching {
+            kept.take(
+                token,
+                trees.associate { it.live.name to it.backup },
+                notebooks = { kept.tables(token).inputStream().use { readManifest(it) }?.documents ?: 0 },
+                now = System.currentTimeMillis(),
+            )
+        }.isSuccess
     }
 
     /** The restore is over; what was renamed or deleted before is on disk first. */
@@ -645,7 +756,7 @@ class BackupManager(
      * they are in place. Returns false when that is not possible now: the previous files stay
      * where they are, and the library has to stay closed until a later attempt worked.
      */
-    private suspend fun rollBackFiles(): Boolean {
+    private suspend fun rollBackFiles(token: String): Boolean {
         // Open pages show the backup; they must not write into the files that come back.
         app.pageStore.invalidateAll(save = false)
         val trees = trees
@@ -658,6 +769,7 @@ class BackupManager(
             keepWrittenSince(tree)
             tree.undone.deleteRecursively()
         }
+        replaced.forget(token)
         endJournal()
         return true
     }
@@ -906,6 +1018,10 @@ class BackupManager(
     companion object {
         const val APP_ID = "BetterNotes"
         const val FORMAT = 1
+
+        /** Files below `docs` and `trash` that are not of any notebook, or say only what the database says. */
+        private const val TRASH_CLOCK = "clock.json"
+        private val ABOUT_THE_LIBRARY = setOf(DeletionNotes.FILE_NAME, DocumentFiles.DESCRIPTION, TRASH_CLOCK)
         const val MIME_TYPE = "application/zip"
         internal const val MANIFEST = "manifest.json"
         internal const val SETTINGS = "settings.json"
