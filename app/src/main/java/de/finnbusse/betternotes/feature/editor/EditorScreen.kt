@@ -75,6 +75,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -89,6 +91,7 @@ import de.finnbusse.betternotes.feature.audio.AudioError
 import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
 import de.finnbusse.betternotes.feature.audio.barVisibleFor
+import de.finnbusse.betternotes.feature.audio.withoutTicks
 import de.finnbusse.betternotes.feature.editor.canvas.EditorCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import de.finnbusse.betternotes.feature.editor.canvas.rememberEditorController
@@ -363,7 +366,8 @@ internal fun EditorScaffold(
     val cropping by key(controller) { controller.cropping.collectAsState() }
     val settings by app.settings.settings.collectAsState()
     val tabs by remember { app.library.observeTabs() }.collectAsState(initial = emptyList())
-    val audioState by app.audio.state.collectAsState()
+    // Without level and position: they change many times a second, and only the audio bar shows them.
+    val audioState by remember(app) { app.audio.state.withoutTicks() }.collectAsState(app.audio.state.value.withoutTicks())
     val hwrStatus by app.handwriting.status.collectAsState()
 
     val currentPage = pages.getOrNull(pageIndex)
@@ -426,14 +430,22 @@ internal fun EditorScaffold(
             if (!dockState.isDragging) dockState.anchor = edge
         }
     }
-    LaunchedEffect(audioState, panes) {
-        val playing = audioState as? AudioState.Playing
-        for (pane in panes) {
-            pane.controller.setReplay(
-                playing?.recording?.takeIf { it.docId == pane.docId }?.let {
-                    ReplayRange(it.startedAt, it.startedAt + it.durationMs, it.startedAt + playing.positionMs)
-                },
-            )
+    val replayed = (audioState as? AudioState.Playing)?.recording?.docId?.takeIf { doc -> panes.any { it.docId == doc } }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(replayed, panes, lifecycle) {
+        fun show(playing: AudioState.Playing?) {
+            for (pane in panes) {
+                pane.controller.setReplay(
+                    playing?.recording?.takeIf { it.docId == pane.docId }?.let {
+                        ReplayRange(it.startedAt, it.startedAt + it.durationMs, it.startedAt + playing.positionMs)
+                    },
+                )
+            }
+        }
+        if (replayed == null) return@LaunchedEffect show(null)
+        // The ink follows the position, with or without the audio bar.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            app.audio.watch().use { app.audio.state.collect { show(it as? AudioState.Playing) } }
         }
     }
     // Damaged or restored pages and failing saves of this document (the content stays in memory

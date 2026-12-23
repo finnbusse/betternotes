@@ -63,6 +63,18 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!--
+            ML Kit is started when handwriting is recognised, a model is loaded or the document
+            scanner is opened (see MlKitStarter), not by this provider at every app start. The rest of
+            what ML Kit adds to the manifest stays: its component list is needed to start it at all,
+            and the job and the alarm receiver of its usage metrics belong to its terms of use. They
+            are only scheduled after something of ML Kit was used.
+        -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

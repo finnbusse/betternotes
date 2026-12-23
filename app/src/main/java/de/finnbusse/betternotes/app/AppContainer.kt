@@ -96,6 +96,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
      */
     val integrity: IntegrityEvents = IntegrityEvents()
 
+    /** Whether the app is in front, what is open and when it was last touched (for the content indexer). */
+    val presence: UserPresence = UserPresence()
+
     val db: AppDatabase by lazy {
         database ?: AppDatabase.create(this.context) { integrity.report(IntegrityEvent.DatabaseReplaced) }
     }

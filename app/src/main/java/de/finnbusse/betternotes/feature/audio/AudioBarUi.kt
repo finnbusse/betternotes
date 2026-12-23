@@ -56,6 +56,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -98,6 +99,11 @@ fun AudioBar(docId: String, modifier: Modifier = Modifier) {
             onSpeed = audio::setSpeed,
             onClose = audio::stopPlayback,
         )
+    }
+    val shown = state.barVisibleFor(docId)
+    LifecycleStartEffect(audio, shown) {
+        val watch = if (shown) audio.watch() else null
+        onStopOrDispose { watch?.close() }
     }
     AudioBarContent(state, docId, actions, modifier)
 }

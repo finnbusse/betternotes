@@ -61,7 +61,7 @@ class ContentIndexerTest {
     private val recognizer = HandwritingRecognizer(scope, language, backend)
     private val source = FakeSource()
     private val saved = MutableSharedFlow<PageSaved>(extraBufferCapacity = 64)
-    private val timing = IndexerTiming(quietMs = 0, throttleMs = 1, batchSize = 2, startDelayMs = 0, recheckMs = 60_000)
+    private val timing = IndexerTiming(quietMs = 0, throttleMs = 1, settleMs = 0, leftMs = 0, hiddenSettleMs = 0)
 
     @After
     fun tearDown() {
@@ -344,7 +344,7 @@ class ContentIndexerTest {
         addDocument("d1", "p1")
         source.snapshots["p1"] = PageSnapshot(textJson("later"), emptyList())
         awaitReady()
-        indexer(timing.copy(quietMs = 400, startDelayMs = 150)).start()
+        indexer(timing.copy(quietMs = 400, settleMs = 400)).start()
         repeat(16) {
             delay(50)
             saved.emit(PageSaved("d1", "p1"))

@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.SearchHit
@@ -54,7 +58,9 @@ import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.handwriting.paced
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -84,6 +90,8 @@ internal fun parseSnippet(snippet: String): ParsedSnippet {
 internal data class WordRegion(val s: String = "", val l: Float = 0f, val t: Float = 0f, val r: Float = 0f, val b: Float = 0f)
 
 private val RegionJson = Json { ignoreUnknownKeys = true; isLenient = true }
+/** Hits that keep coming in refresh the list this often at most. */
+private const val REFRESH_MS = 250L
 private val WordSplit = Regex("[^\\p{L}\\p{N}]+")
 
 /**
@@ -112,7 +120,9 @@ internal fun FindPanel(
     modifier: Modifier = Modifier,
     initialQuery: String = "",
 ) {
-    val search = LocalAppContainer.current.search
+    val app = LocalAppContainer.current
+    val search = app.search
+    val lifecycle = LocalLifecycleOwner.current
     var query by remember { mutableStateOf(initialQuery) }
     // Hits belong to one notebook; the words stay when the other pane becomes the active one.
     var hits by remember(docId) { mutableStateOf<List<SearchHit>?>(null) }
@@ -121,7 +131,15 @@ internal fun FindPanel(
             hits = null
         } else {
             delay(180)
-            hits = runCatching { search.search(query, docId).filter { it.pageIndex >= 0 } }.getOrDefault(emptyList())
+            // Again whenever the index caught up with a page that was not in it yet.
+            app.indexer.revision.paced(REFRESH_MS).collect {
+                hits = runCatching { search.search(query, docId).filter { it.pageIndex >= 0 } }.getOrDefault(emptyList())
+            }
+        }
+    }
+    LaunchedEffect(docId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { query }.conflate().collect { app.indexer.catchUp(docId) }
         }
     }
     FindPanelContent(query, { query = it }, hits, onClose, { onOpenHit(it, query) }, modifier)

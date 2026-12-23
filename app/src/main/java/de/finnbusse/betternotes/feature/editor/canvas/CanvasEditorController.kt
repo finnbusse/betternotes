@@ -118,6 +118,10 @@ class CanvasEditorController internal constructor(
     internal val slots = ArrayList<PageSlot>()
     private val slotsById = HashMap<String, PageSlot>()
 
+    /** Tells background work what is open and in view, so it leaves that alone. */
+    private val presence = app.presence.open(docId)
+    private val pageIdAt: (Int) -> String = { slots[it].id }
+
     /** The engine page of [pageId] while this controller holds it (see [SharedPages.loadedPage]). */
     internal fun loadedEngine(pageId: String): EnginePage? = if (disposed) null else slotsById[pageId]?.takeUnless { it.closing }?.engine
     private val handleBySlot = ConcurrentHashMap<Int, Long>()
@@ -537,6 +541,7 @@ class CanvasEditorController internal constructor(
         var first = range[0]
         var last = range[1]
         if (first > last) { first = vp.centerPage(); last = first }
+        if (first in slots.indices && last in slots.indices) presence.show(first, last, pageIdAt)
         val loadFrom = (first - LOAD_AHEAD).coerceAtLeast(0)
         val loadTo = (last + LOAD_AHEAD).coerceAtMost(slots.size - 1)
         // visible pages first, then outwards: the page the user looks at (and writes on) opens first
@@ -1377,6 +1382,7 @@ class CanvasEditorController internal constructor(
         textEditor.finish()
         val viewState = currentViewState()
         disposed = true
+        presence.close()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         paddingHandler.removeCallbacks(paddingSettle)
         persistJob?.cancel()

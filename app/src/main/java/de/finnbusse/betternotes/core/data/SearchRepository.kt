@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.data
 
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 
 /** One full text match. [snippet] marks the matched terms with [HIT_START]/[HIT_END]. */
@@ -33,6 +34,13 @@ class SearchRepository(private val db: AppDatabase) {
     /** Replaces the indexed text of (page, kind). Blank text removes the row. */
     suspend fun setPageText(docId: String, pageId: String, kind: String, text: String, regions: String? = null) =
         dao.replace(docId, pageId, kind, text, regions)
+
+    /**
+     * Stores what was read from a page in one step: its typed [text] and its recognised
+     * [handwriting] (null = leave that as it is) and the [state] that says what was indexed.
+     */
+    suspend fun setPageContent(state: PageIndexStateEntity, text: String?, handwriting: String?, regions: String? = null) =
+        dao.writePage(state, text, handwriting, regions)
 
     suspend fun getPageText(pageId: String, kind: String): String? = dao.getText(pageId, kind)
     suspend fun clearPage(pageId: String) = dao.deletePage(pageId)

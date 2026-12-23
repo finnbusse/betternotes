@@ -327,18 +327,36 @@ interface SearchDao {
     suspend fun clearIndexState()
 
     /**
-     * Pages whose current content was not indexed yet (oldest change first). A state row with
-     * language [PageIndexStateEntity.TEXT_ONLY] means only the typed text was indexed; with [handwriting] such pages
-     * (and pages recognised in another language) are picked up again.
+     * Writes what was found on a page together with the [state] that says so. [text] (typed) and
+     * [handwriting] replace the rows of their kind; null leaves them as they are.
+     */
+    @Transaction
+    suspend fun writePage(state: PageIndexStateEntity, text: String?, handwriting: String?, regions: String?) {
+        if (text != null) replace(state.docId, state.pageId, SearchKind.TEXT, text, null)
+        if (handwriting != null) replace(state.docId, state.pageId, SearchKind.HANDWRITING, handwriting, regions)
+        upsertIndexState(state)
+    }
+
+    /**
+     * Pages whose current content was not indexed yet, latest change first; only of [docId] when
+     * given and never of [skipDocs]. A state row with language [PageIndexStateEntity.TEXT_ONLY]
+     * means only the typed text was indexed; with [handwriting] such pages (and pages recognised
+     * in another language) are picked up again.
      */
     @Query(
         "SELECT p.* FROM pages p INNER JOIN documents d ON d.id = p.docId " +
             "LEFT JOIN page_index_state s ON s.pageId = p.id " +
-            "WHERE d.trashedAt IS NULL AND (s.pageId IS NULL OR s.indexedModifiedAt < p.modifiedAt " +
-            "OR (:handwriting AND s.language != :language)) " +
-            "ORDER BY p.modifiedAt LIMIT :limit",
+            "WHERE d.trashedAt IS NULL AND (:docId IS NULL OR p.docId = :docId) AND p.docId NOT IN (:skipDocs) " +
+            "AND (s.pageId IS NULL OR s.indexedModifiedAt < p.modifiedAt OR (:handwriting AND s.language != :language)) " +
+            "ORDER BY p.modifiedAt DESC, p.position LIMIT :limit",
     )
-    suspend fun pagesNeedingIndex(language: String, handwriting: Boolean, limit: Int): List<PageEntity>
+    suspend fun pagesNeedingIndex(
+        language: String,
+        handwriting: Boolean,
+        limit: Int,
+        docId: String? = null,
+        skipDocs: List<String> = emptyList(),
+    ): List<PageEntity>
 }
 
 /** A page and the files it refers to (see `LibraryCheck`). */

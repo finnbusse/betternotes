@@ -63,7 +63,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -105,6 +108,8 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?) -> Unit, modif
         vm.refreshModel()
         if (vm.query.value.isEmpty()) runCatching { focus.requestFocus() }
     }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(vm, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.keepComplete() } }
     val open: (String, String?) -> Unit = { docId, pageId ->
         vm.commit()
         onOpenDocument(docId, pageId)

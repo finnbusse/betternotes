@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
+import de.finnbusse.betternotes.feature.handwriting.paced
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,7 +134,9 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
         _query.debounce { if (it.isBlank()) 0L else DEBOUNCE_MS },
         // Re-run when documents change (renamed, trashed, restored) so results never go stale.
         app.library.observeDocuments().map { docs -> docs.size to (docs.firstOrNull()?.modifiedAt ?: 0L) },
-    ) { query, _ -> query.trim() }
+        // And when the index caught up with pages that were not in it yet.
+        app.indexer.revision.paced(REFRESH_MS),
+    ) { query, _, _ -> query.trim() }
         .mapLatest { query ->
             if (query.isEmpty()) return@mapLatest SearchUiState()
             val hits = app.search.search(query)
@@ -165,6 +168,11 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
 
     fun refreshModel() = app.handwriting.refreshStatus()
 
+    /** While the search is open: pages that are not in the index yet are added at once, again with every query. */
+    suspend fun keepComplete() {
+        _query.collect { app.indexer.catchUp() }
+    }
+
     private fun loadRecents(): List<String> =
         runCatching { json.decodeFromString<List<String>>(prefs.getString(KEY_RECENTS, null) ?: "[]") }.getOrDefault(emptyList())
 
@@ -175,6 +183,9 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
 
     companion object {
         private const val DEBOUNCE_MS = 160L
+
+        /** Results that keep coming in refresh the list this often at most. */
+        private const val REFRESH_MS = 250L
         private const val KEY_RECENTS = "recent_queries"
 
         fun factory(app: AppContainer): ViewModelProvider.Factory = viewModelFactory {

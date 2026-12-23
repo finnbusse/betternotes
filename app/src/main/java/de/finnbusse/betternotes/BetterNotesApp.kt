@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.feature.handwriting.MlKitStarter
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -15,6 +16,7 @@ class BetterNotesApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        MlKitStarter.watchOwnActivities(this)
         // Looked at before anything else can open the library.
         container.libraryState
         container.scope.launch {

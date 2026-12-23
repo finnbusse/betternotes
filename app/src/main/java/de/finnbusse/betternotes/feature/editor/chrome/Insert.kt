@@ -63,6 +63,7 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.handwriting.MlKitStarter
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -235,6 +236,7 @@ internal object MlKitWorksheetScanner : WorksheetScanner {
         runCatching { GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS }.getOrDefault(false)
 
     override fun start(activity: Activity, launch: (IntentSenderRequest) -> Unit, onPdf: (Uri) -> Unit, onFailed: () -> Unit) {
+        if (runCatching { MlKitStarter.ensure(activity) }.isFailure) return onFailed()
         val options = GmsDocumentScannerOptions.Builder()
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .setGalleryImportAllowed(true)

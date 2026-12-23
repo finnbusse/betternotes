@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -128,6 +128,8 @@ internal class AudioCore(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** True while somebody sees the level meter or the position: nothing ticks otherwise. */
+    private val watched: StateFlow<Boolean> = MutableStateFlow(true),
 ) : AudioController {
 
     private val _state = MutableStateFlow<AudioState>(AudioState.Idle)
@@ -199,16 +201,24 @@ internal class AudioCore(
         segment = seg
         _state.value = AudioState.Recording(s.docId, id, seg.startedAt, 0, 0f)
         recordTick?.cancel()
-        recordTick = scope.launch {
-            while (isActive) {
-                delay(RECORD_TICK_MS)
-                val current = segment ?: break
-                val amp = AudioMath.normalizeAmplitude(runCatching { current.recorder.maxAmplitude() }.getOrDefault(0))
-                _state.value = AudioState.Recording(
-                    s.docId, current.id, current.startedAt, platform.monotonicMs() - current.startMono, amp,
-                )
-            }
-        }
+        recordTick = tickWhileWatched(RECORD_TICK_MS, ::updateRecording)
+        return true
+    }
+
+    /** Calls [tick] every [everyMs] until it returns false; not at all while nobody watches, and at once when somebody does again. */
+    private fun tickWhileWatched(everyMs: Long, tick: () -> Boolean): Job = scope.launch {
+        do {
+            if (watched.value) delay(everyMs) else watched.first { it }
+        } while (tick())
+    }
+
+    private fun updateRecording(): Boolean {
+        val s = session ?: return false
+        val current = segment ?: return false
+        val amp = AudioMath.normalizeAmplitude(runCatching { current.recorder.maxAmplitude() }.getOrDefault(0))
+        _state.value = AudioState.Recording(
+            s.docId, current.id, current.startedAt, platform.monotonicMs() - current.startMono, amp,
+        )
         return true
     }
 
@@ -276,8 +286,8 @@ internal class AudioCore(
     }
 
     override fun pauseRecording() {
+        if ((_state.value as? AudioState.Recording)?.paused != false || !updateRecording()) return
         val st = _state.value as? AudioState.Recording ?: return
-        if (st.paused || segment == null) return
         finishSegment()
         _state.value = st.copy(paused = true, amplitude = 0f)
     }
@@ -342,16 +352,16 @@ internal class AudioCore(
 
     private fun startPlayTick() {
         playTick?.cancel()
-        playTick = scope.launch {
-            while (isActive) {
-                delay(PLAY_TICK_MS)
-                val p = player ?: break
-                val st = _state.value as? AudioState.Playing ?: break
-                if (!st.playing) continue
-                val pos = runCatching { p.positionMs }.getOrDefault(st.positionMs)
-                _state.value = st.copy(positionMs = pos.coerceIn(0, durationOf(st)))
-            }
-        }
+        playTick = tickWhileWatched(PLAY_TICK_MS, ::updatePosition)
+    }
+
+    private fun updatePosition(): Boolean {
+        val p = player ?: return false
+        // Paused: resume() starts the ticks again.
+        val st = (_state.value as? AudioState.Playing)?.takeIf { it.playing } ?: return false
+        val pos = runCatching { p.positionMs }.getOrDefault(st.positionMs)
+        _state.value = st.copy(positionMs = pos.coerceIn(0, durationOf(st)))
+        return true
     }
 
     private fun durationOf(st: AudioState.Playing): Long =

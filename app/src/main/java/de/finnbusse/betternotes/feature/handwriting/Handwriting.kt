@@ -8,6 +8,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,14 @@ enum class HwrModelStatus { MISSING, DOWNLOADING, READY, FAILED }
 /** A recognition language offered in the settings. [tag] is a BCP-47 tag understood by ML Kit. */
 data class HwrLanguage(val tag: String, val displayName: String)
 
+/** What [HandwritingRecognizer.texts] found out about the lines it was given. */
+internal class LineTexts(
+    /** One entry per line: its text, "" when it has no words, null when it failed or was not reached. */
+    val texts: List<String?>,
+    /** False when it was asked to stop before the last line. */
+    val finished: Boolean,
+)
+
 /** Thrown internally when every line of a request failed to recognise (as opposed to "no text"). */
 internal class RecognitionFailedException(cause: Throwable?) : Exception("handwriting recognition failed", cause)
 
@@ -33,18 +42,26 @@ internal class RecognitionFailedException(cause: Throwable?) : Exception("handwr
  *
  * Nothing here throws into callers and nothing blocks the main thread: devices without Play
  * services or network end in [HwrModelStatus.FAILED] / [HwrModelStatus.MISSING].
+ *
+ * ML Kit is only started for a reason: to recognise something, to download or delete a model, or
+ * when [notes] cannot say whether a model is there. The loaded model is let go [releaseMs] after
+ * the last recognition ([release] does it at once).
  */
 class HandwritingRecognizer internal constructor(
     private val scope: CoroutineScope,
     languageFlow: StateFlow<String>,
     private val backend: InkRecognizerBackend,
     candidateLanguages: List<HwrLanguage> = CURATED_LANGUAGES,
+    /** What is known about the models without asking [backend]; null = ask it right away. */
+    private val notes: ModelNotes? = null,
+    private val releaseMs: Long = 30_000,
 ) {
     constructor(app: AppContainer) : this(
         app.scope,
         app.settings.settings.map { it.handwritingLanguage }.distinctUntilChanged()
             .stateIn(app.scope, SharingStarted.Eagerly, app.settings.settings.value.handwritingLanguage),
-        MlKitInkBackend(),
+        MlKitInkBackend(app.context),
+        notes = FileModelNotes(app.context),
     )
 
     private val _status = MutableStateFlow(HwrModelStatus.MISSING)
@@ -65,11 +82,17 @@ class HandwritingRecognizer internal constructor(
     val language: StateFlow<String> = languageFlow
 
     /** Languages the user can choose from (only ones ML Kit has a model for). */
-    val languages: List<HwrLanguage> = candidateLanguages.filter { safeSupported(it.tag) }
+    val languages: List<HwrLanguage> by lazy { candidateLanguages.filter { safeSupported(it.tag) } }
 
     private val stateLock = Any()
     private var downloadingTag: String? = null
-    private var downloadJob: Job? = null
+
+    @Volatile
+    private var settled: String? = null
+
+    private val useLock = Any()
+    private var uses = 0
+    private var releaseJob: Job? = null
 
     init {
         scope.launch {
@@ -80,7 +103,8 @@ class HandwritingRecognizer internal constructor(
                     publish(tag, HwrModelStatus.MISSING)
                 }
                 previous = tag
-                refreshFor(tag)
+                // Not worth starting ML Kit for: whoever needs the answer asks (see [settle]).
+                if (notes == null || notes.isReady(tag) != null) refreshFor(tag)
             }
         }
     }
@@ -97,6 +121,18 @@ class HandwritingRecognizer internal constructor(
         scope.launch { refreshFor(language.value) }
     }
 
+    /**
+     * Finds out whether the model of the current language is ready if nobody knows yet. Only asks
+     * ML Kit when there is no note about it, which is once after an update from an older version,
+     * and not again in this process when it had no answer.
+     */
+    internal suspend fun settle() {
+        val tag = language.value
+        if (notes == null || notes.isReady(tag) != null || settled == tag) return
+        settled = tag
+        refreshFor(tag)
+    }
+
     /** Starts downloading the language model (about 20 MB); progress is reflected in [status]. */
     fun downloadModel() {
         val tag = language.value
@@ -105,7 +141,9 @@ class HandwritingRecognizer internal constructor(
             downloadingTag = tag
         }
         publish(tag, HwrModelStatus.DOWNLOADING)
-        downloadJob = scope.launch {
+        scope.launch {
+            // Play services may finish a download after this process is gone: ask next time.
+            notes?.note(tag, null)
             try {
                 if (!backend.isSupported(tag)) throw IllegalArgumentException("unsupported language")
                 backend.downloadModel(tag)
@@ -118,6 +156,7 @@ class HandwritingRecognizer internal constructor(
                 return@launch
             }
             synchronized(stateLock) { if (downloadingTag == tag) downloadingTag = null }
+            notes?.note(tag, true)
             refreshFor(language.value)
         }
     }
@@ -125,6 +164,7 @@ class HandwritingRecognizer internal constructor(
     suspend fun deleteModel() {
         val tag = language.value
         try {
+            notes?.note(tag, null)
             backend.deleteModel(tag)
         } catch (e: CancellationException) {
             throw e
@@ -171,52 +211,119 @@ class HandwritingRecognizer internal constructor(
     internal suspend fun recognize(lines: List<InkLine>): List<RecognizedLine> = recognize(lines, language.value).orEmpty()
 
     /**
-     * Recognises already parsed [lines] in the language [tag]; used by the indexer after the page
-     * was released. Null when the model of that language is not ready, which is something else
-     * than ink without words.
+     * Recognises already parsed [lines] in the language [tag]. Null when the model of that
+     * language is not ready, which is something else than ink without words.
      */
-    internal suspend fun recognize(lines: List<InkLine>, tag: String): List<RecognizedLine>? {
+    internal suspend fun recognize(lines: List<InkLine>, tag: String): List<RecognizedLine>? =
+        texts(lines, tag)?.let { assemble(lines, it.texts) }
+
+    /**
+     * The text of each of [lines] in the language [tag]; null when its model is not ready. Lines
+     * whose text is [known] are not recognised again. [keepGoing] is asked before every line that
+     * needs work, [onText] hears of every line that was recognised. Throws when all of them failed.
+     */
+    internal suspend fun texts(
+        lines: List<InkLine>,
+        tag: String,
+        known: List<String?> = emptyList(),
+        keepGoing: () -> Boolean = { true },
+        onText: (index: Int, text: String) -> Unit = { _, _ -> },
+    ): LineTexts? {
         if (_readyLanguage.value != tag) return null
-        if (lines.isEmpty()) return emptyList()
-        val result = ArrayList<RecognizedLine>(lines.size)
+        val texts = ArrayList<String?>(lines.size)
         var failure: Throwable? = null
         var successes = 0
         var preContext = ""
-        for (line in lines) {
-            val text = try {
-                backend.recognize(tag, line, preContext)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                failure = e
-                continue
+        var finished = true
+        beginUse()
+        try {
+            for ((index, line) in lines.withIndex()) {
+                var text = known.getOrNull(index)
+                if (text == null) {
+                    if (!keepGoing()) {
+                        finished = false
+                        break
+                    }
+                    text = try {
+                        backend.recognize(tag, line, preContext)?.trim()?.replace(WHITESPACE, " ").orEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        failure = e
+                        null
+                    }
+                    if (text != null) {
+                        successes++
+                        onText(index, text)
+                    }
+                }
+                texts += text
+                if (!text.isNullOrEmpty()) preContext = text
             }
-            successes++
-            val normalized = text?.trim()?.replace(WHITESPACE, " ").orEmpty()
-            if (normalized.isEmpty()) continue
-            val words = normalized.split(' ')
-            val boxes = WordRegions.approximate(line, words)
-            result += RecognizedLine(
-                text = normalized,
-                bounds = line.bounds,
-                words = words.mapIndexed { i, w -> RecognizedWord(w, boxes[i].left, boxes[i].top, boxes[i].right, boxes[i].bottom) },
-            )
-            preContext = normalized
+        } finally {
+            endUse()
         }
         if (successes == 0 && failure != null) {
             Log.w(LOG_TAG, "recognition failed: ${failure.javaClass.simpleName}")
+            // The model may be gone although it was noted as ready.
+            if (notes != null) {
+                notes.note(tag, null)
+                refreshFor(tag)
+            }
             throw RecognitionFailedException(failure)
         }
-        return result
+        while (texts.size < lines.size) texts += null
+        return LineTexts(texts, finished)
     }
 
+    /** The recognised lines for [texts] (see [LineTexts.texts]) with the boxes of their words; lines without words are left out. */
+    internal fun assemble(lines: List<InkLine>, texts: List<String?>): List<RecognizedLine> = lines.mapIndexedNotNull { index, line ->
+        val text = texts[index]?.ifEmpty { null } ?: return@mapIndexedNotNull null
+        val words = text.split(' ')
+        val boxes = WordRegions.approximate(line, words)
+        RecognizedLine(
+            text = text,
+            bounds = line.bounds,
+            words = words.mapIndexed { i, w -> RecognizedWord(w, boxes[i].left, boxes[i].top, boxes[i].right, boxes[i].bottom) },
+        )
+    }
+
+    private fun beginUse() = synchronized(useLock) {
+        uses++
+        releaseJob?.cancel()
+        releaseJob = null
+    }
+
+    private fun endUse() = synchronized(useLock) {
+        if (--uses > 0) return@synchronized
+        releaseJob = scope.launch {
+            delay(releaseMs)
+            release()
+        }
+    }
+
+    /** Lets go of the loaded model unless something is being recognised; the next recognition loads it again. */
+    internal fun release() = synchronized(useLock) {
+        // Without a pending release nothing was used since the last one.
+        if (uses > 0 || releaseJob == null) return@synchronized
+        releaseJob?.cancel()
+        releaseJob = null
+        backend.close()
+    }
+
+    /** Sets the state of the model of [tag] from [notes], or from ML Kit when they do not know. */
     private suspend fun refreshFor(tag: String) {
         val newStatus = try {
+            val noted = notes?.isReady(tag)
             when {
                 synchronized(stateLock) { downloadingTag == tag } -> HwrModelStatus.DOWNLOADING
+                noted != null -> if (noted) HwrModelStatus.READY else HwrModelStatus.MISSING
                 !backend.isSupported(tag) -> HwrModelStatus.FAILED
-                backend.isModelDownloaded(tag) -> HwrModelStatus.READY
-                else -> HwrModelStatus.MISSING
+                else -> {
+                    val ready = backend.isModelDownloaded(tag)
+                    notes?.note(tag, ready)
+                    if (ready) HwrModelStatus.READY else HwrModelStatus.MISSING
+                }
             }
         } catch (e: CancellationException) {
             throw e
