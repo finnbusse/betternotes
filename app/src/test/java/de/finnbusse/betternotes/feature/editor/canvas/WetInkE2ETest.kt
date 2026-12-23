@@ -219,7 +219,7 @@ internal class WetInkE2ETest : BackdropCanvas() {
                 look(scale, at.first, at.second)
                 val paper = screen()
                 var wet: Bitmap? = null
-                h.stroke(points, during = { wet = Bitmap.createBitmap(paper).copy(Bitmap.Config.ARGB_8888, true).also { h.controller.renderer.drawOverlay(Canvas(it)) } })
+                h.stroke(points, during = { wet = overPaper(paper) })
                 val dry = screen()
                 val (notWet, notDry) = lost(paper, wet!!, dry, at.first - 20f, at.second - 16f, at.first + 40f, at.second + 16f)
                 assertEquals("$ink, $what at $scale: dry ink that was not there while writing", 0, notWet)
@@ -229,6 +229,31 @@ internal class WetInkE2ETest : BackdropCanvas() {
         }
         assertEquals("all taken back", 0, h.count(NativeEngine.KIND_STROKE))
     }
+
+    /** The tip that was drawn ahead of the pen goes when the pen does, not when the tiles come. */
+    @Test
+    fun nothingButInkStaysWhenThePenIsLifted() {
+        configure(app, { it.copy(motionPrediction = true) })
+        openNotebook(PaperColors.INK)
+        image("sheet.png", Backdrops.worksheet(), 200f, 120f, 330f, 230f)
+        for (ink in Ink.entries) {
+            take(ink)
+            StraightAhead(h, 60f, 0f).install()
+            val x = if (ink.split) 190f else 60f
+            val paper = screen()
+            var ahead: Bitmap? = null
+            h.stroke(word(x, 200f, letters = 2), during = { ahead = overPaper(paper) })
+            val lifted = overPaper(paper)
+            val dry = screen()
+            val area = floatArrayOf(x - 20f, 180f, x + 100f, 220f)
+            assertTrue("$ink: a tip ahead of the pen", lost(paper, ahead!!, dry, area[0], area[1], area[2], area[3]).second > 20)
+            assertEquals("$ink: wet, but not dry / dry, but not wet", 0 to 0, lost(paper, lifted, dry, area[0], area[1], area[2], area[3]))
+            h.controller.undo()
+        }
+    }
+
+    /** [paper] with what the overlay shows now. */
+    private fun overPaper(paper: Bitmap): Bitmap = paper.copy(Bitmap.Config.ARGB_8888, true).also { h.controller.renderer.drawOverlay(Canvas(it)) }
 
     private companion object {
         /** Steps of 255 by which a pixel on a smoothed edge may differ; half a pixel cut off is 127. */

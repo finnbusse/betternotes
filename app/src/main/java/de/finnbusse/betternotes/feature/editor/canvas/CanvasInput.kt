@@ -59,12 +59,28 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // stroke
     private var stroke = 0L
     private var wet: WetStroke? = null
+
+    /** The engine has samples whose ink [wet] does not show yet. */
+    private var wetBehind = false
+
+    /** The pointer whose way may be predicted; none (-1) until the pen has moved. */
+    private var aheadPointer = -1
+
+    /** [wet] ends in a tip the pen has not drawn. */
+    private var wetAhead = false
+
     private val committed = ArrayList<WetStroke>()
     private var shapeFixed = 0
     private var shapeSet = false
     private var autoShape = false
     private var holdEnabled = false
     private val hold = HoldDetector()
+
+    /** When a pen that rests since its last event has been held (uptime ms), and whether a timer waits for that. */
+    private var holdDue = 0L
+    private var holdWatched = false
+
+    // the latest sample
     private var lastPx = 0f
     private var lastPy = 0f
     private var lastPressure = 0.5f
@@ -370,7 +386,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             s.copyInto(pts, 0, i * 5, (i + k) * 5)
             val last = (k - 1) * 5
             lastPx = pts[last]; lastPy = pts[last + 1]; lastPressure = pts[last + 2]; lastTilt = pts[last + 3]; lastDt = pts[last + 4]
-            feedStroke(k, 0)
+            feedStroke(k)
             i += k
         }
     }
@@ -455,6 +471,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (stroke == 0L) { op = Op.TAP; return }
         op = Op.STROKE
         wet = WetStroke(ps, color, tool == Tool.HIGHLIGHTER, brush == NativeEngine.BRUSH_PENCIL, exact)
+        aheadPointer = -1
+        wetAhead = false
         shapeFixed = if (tool == Tool.SHAPE) shapeConst(t.shapeKind) else 0
         autoShape = tool == Tool.SHAPE && t.shapeKind == ShapeKind.AUTO
         shapeSet = false
@@ -469,7 +487,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         lastTilt = tilt0
         lastDt = dt0
         pts[0] = px; pts[1] = py; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = dt0
-        feedStroke(1, 0)
+        feedStroke(1)
     }
 
     private fun shapeConst(kind: ShapeKind): Int = when (kind) {
@@ -498,15 +516,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         when (op) {
             Op.STROKE -> {
                 val ps = opSlot ?: return
-                val n = collect(e, idx, ps)
-                val m = predicted(e, pointerId, ps)
-                feedStroke(n, m)
+                aheadPointer = pointerId
+                feedStroke(collect(e, idx, ps))
                 if (holdEnabled) {
                     for (h in 0 until e.historySize) hold.add(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h), e.getHistoricalEventTime(h))
                     hold.add(x, y, e.eventTime)
-                    c.host?.removeCallbacks(holdCheck)
-                    c.host?.postDelayed(holdCheck, hold.holdMs + 10)
                     if (hold.check(e.eventTime)) snapHold()
+                    watchHold()
                 }
                 if (shapeFixed != 0 && !shapeSet && hypot(x - startX, y - startY) > classifier.touchSlop / 2) {
                     shapeSet = true
@@ -574,13 +590,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         lastPx = x; lastPy = y; lastPressure = p; lastTilt = tilt; lastDt = dt
     }
 
-    private fun predicted(e: MotionEvent, pointerId: Int, ps: PageSlot): Int {
+    /** Where the pen will be when the next frame is seen, into [pred]; returns the count. */
+    private fun predict(ps: PageSlot): Int {
         val predictor = predictor ?: return 0
-        if (!c.settings.motionPrediction) return 0
+        if (aheadPointer < 0 || !c.settings.motionPrediction) return 0
         val p = predictor.predict() ?: return 0
         var m = 0
         try {
-            val idx = p.findPointerIndex(pointerId).takeIf { it >= 0 } ?: 0
+            val idx = p.findPointerIndex(aheadPointer).takeIf { it >= 0 } ?: 0
             val total = p.historySize + 1
             if (pred.size < total * 5) pred = FloatArray(total * 5 * 2)
             for (h in 0 until p.historySize) {
@@ -599,23 +616,67 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         return m
     }
 
-    private fun feedStroke(n: Int, m: Int) {
-        val w = wet ?: return
-        val delta = c.engineCall { NativeEngine.strokeAdd(stroke, pts, n, if (m > 0) pred else null, m) } ?: return
-        w.apply(delta)
-        if (w.pencil) c.engineCall { NativeEngine.strokeColor(stroke) }?.let { w.argb = it }
+    /**
+     * Gives the first [n] samples of [pts] to the engine, with the event that brought them: from
+     * here on they are part of the stroke. What the ink looks like waits for the next frame.
+     */
+    private fun feedStroke(n: Int) {
+        if (wet == null) return
+        c.engineCall { NativeEngine.strokeFeed(stroke, pts, n) }
+        wetBehind = true
         c.host?.invalidateOverlay()
     }
 
-    /** Feeds the last sample again (to fetch geometry after a mode switch). */
+    /**
+     * Brings the ink under the pen up to date: its outline and tone, and a tip that goes on to
+     * where the pen will be. A pen sends several events per frame, one look at them is enough:
+     * this belongs before every frame that shows wet ink, and does nothing without new samples.
+     */
+    fun updateWetInk() {
+        val w = wet ?: return
+        if (wetBehind) fetchWetInk(w, predict(w.slot))
+    }
+
+    /** Fetches the ink of [w] from the engine, with a tip along the first [m] samples of [pred]. */
+    private fun fetchWetInk(w: WetStroke, m: Int) {
+        wetBehind = false
+        val delta = c.engineCall { NativeEngine.strokeAdd(stroke, pts, 0, if (m > 0) pred else null, m) } ?: return
+        wetAhead = m > 0
+        w.apply(delta)
+        if (w.pencil) c.engineCall { NativeEngine.strokeColor(stroke) }?.let { w.argb = it }
+    }
+
+    /** Feeds the last sample again: a shape the stroke has just become follows the pen from there. */
     private fun repeatLast() {
         pts[0] = lastPx; pts[1] = lastPy; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = lastDt
-        feedStroke(1, 0)
+        feedStroke(1)
+    }
+
+    /**
+     * The pen has moved: if nothing more comes from it, [checkHold] looks after the time of a hold.
+     * One timer is under way at most; it finds out itself that the pen has moved on since it was set.
+     */
+    private fun watchHold() {
+        val wait = hold.holdMs + 10
+        holdDue = SystemClock.uptimeMillis() + wait
+        if (holdWatched || hold.hasFired) return
+        holdWatched = c.host?.postDelayed(holdCheck, wait) ?: false
     }
 
     private fun checkHold() {
-        if (op != Op.STROKE || !holdEnabled) return
-        if (hold.check(SystemClock.uptimeMillis())) snapHold()
+        holdWatched = false
+        if (op != Op.STROKE || !holdEnabled || hold.hasFired) return
+        val now = SystemClock.uptimeMillis()
+        if (now < holdDue) {
+            holdWatched = c.host?.postDelayed(holdCheck, holdDue - now) ?: false
+        } else if (hold.check(now)) {
+            snapHold()
+        }
+    }
+
+    private fun stopHold() {
+        c.host?.removeCallbacks(holdCheck)
+        holdWatched = false
     }
 
     private fun snapHold() {
@@ -645,7 +706,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) {
-        c.host?.removeCallbacks(holdCheck)
+        stopHold()
         val ps = opSlot
         when (op) {
             Op.STROKE -> {
@@ -693,6 +754,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) }
             repeatLast()
         }
+        // What stays on screen until the tiles are there is what was drawn: all of it, and no tip ahead of the pen.
+        if (wetBehind || wetAhead) fetchWetInk(w, 0)
         val id = c.engineCall { NativeEngine.strokeEnd(stroke, d) } ?: 0L
         stroke = 0L
         wet = null
@@ -761,7 +824,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onDrawCancel() {
-        c.host?.removeCallbacks(holdCheck)
+        stopHold()
         when (op) {
             Op.STROKE -> cancelStroke()
             Op.ERASE -> endErase(opSlot)
@@ -1026,6 +1089,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     fun drawOverlay(canvas: Canvas) {
+        updateWetInk()
         val vp = c.viewport
         val s = vp.scale
         for (w in committed) wetInk.draw(canvas, w)

@@ -190,6 +190,23 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         idle()
     }
 
+    /**
+     * One event of a pen at page points, now: [action] happens at the last of [pts], what comes
+     * before it are its historical samples.
+     */
+    fun pen(action: Int, vararg pts: Pt) {
+        val now = SystemClock.uptimeMillis()
+        if (action == MotionEvent.ACTION_DOWN) penDown = now
+        val (ids, kinds) = intArrayOf(0) to arrayOf(PointerKind.STYLUS)
+        val p = pts.first()
+        val e = obtain(penDown, now - pts.size + 1, action, ids, kinds, floatArrayOf(sx(p.x)), floatArrayOf(sy(p.y)), p.pressure, 4f, 0, p.tilt)
+        for (i in 1 until pts.size) e.addBatch(now - pts.size + 1 + i, arrayOf(coords(sx(pts[i].x), sy(pts[i].y), pts[i].pressure, 4f, pts[i].tilt)), 0)
+        dispatch(e)
+        clock = maxOf(clock, now)
+    }
+
+    private var penDown = 0L
+
     /** A short tap of one pointer at page point. */
     fun tap(x: Float, y: Float, kind: PointerKind = PointerKind.FINGER) {
         val down = clock + 1

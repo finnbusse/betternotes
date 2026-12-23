@@ -191,6 +191,11 @@ impl Engine {
         Ok(handle)
     }
 
+    /// Feeds samples to a stroke (`NativeEngine.strokeFeed`).
+    pub fn stroke_feed(&self, stroke: u64, points: &[f32], n: usize) -> Result<()> {
+        self.strokes.with(stroke, |session| session.feed(points, n))?
+    }
+
     /// Feeds samples to a stroke and returns the wet geometry delta (`NativeEngine.strokeAdd`).
     pub fn stroke_add(&self, stroke: u64, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
         self.strokes.with(stroke, |session| session.add(points, n, predicted, m))?

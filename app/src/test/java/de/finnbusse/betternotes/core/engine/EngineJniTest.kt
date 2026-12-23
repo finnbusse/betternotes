@@ -214,6 +214,21 @@ class EngineJniTest {
     }
 
     @Test
+    fun samplesFedWithTheirEventsShowInTheNextGeometry() {
+        val page = open()
+        val path = samples(trace(10f, 10f, 200f, 40f, 40f, 80f))
+        val n = path.size / 5
+        val (whole, events) = List(2) { NativeEngine.strokeBegin(page, NativeEngine.BRUSH_FOUNTAIN, 0xFF102030.toInt(), 2f, 1f, 0, 5) }
+        for (at in 0 until n) NativeEngine.strokeFeed(events, path.copyOfRange(at * 5, at * 5 + 5), 1)
+        val ink = NativeEngine.strokeAdd(whole, path, n, null, 0)
+        assertArrayEquals(ink, NativeEngine.strokeAdd(events, path, 0, null, 0), 0f)
+        assertTrue(checkWire(ink).second >= 1)
+        assertEquals("nothing new since", 0, checkWire(NativeEngine.strokeAdd(events, path, 0, null, 0)).second)
+        NativeEngine.strokeCancel(whole)
+        assertTrue(NativeEngine.strokeEnd(events, dirty) > 0)
+    }
+
+    @Test
     fun undoRedoAndErasers() {
         val page = open()
         assertFalse(NativeEngine.canUndo(page))
@@ -629,6 +644,8 @@ class EngineJniTest {
         val short = assertThrows(IllegalStateException::class.java) { NativeEngine.strokeAdd(stroke, FloatArray(9), 2, null, 0) }
         assertTrue(short.message.orEmpty().contains("points"))
         assertThrows(IllegalStateException::class.java) { NativeEngine.strokeAdd(stroke, FloatArray(5), -1, null, 0) }
+        assertThrows(IllegalStateException::class.java) { NativeEngine.strokeFeed(stroke, FloatArray(9), 2) }
+        assertThrows(IllegalStateException::class.java) { NativeEngine.strokeFeed(bogus, FloatArray(5), 1) }
         assertThrows(IllegalStateException::class.java) { NativeEngine.strokeEnd(stroke, FloatArray(3)) }
         // The failed strokeEnd did not consume the session.
         checkWire(NativeEngine.strokeAdd(stroke, samples(floatArrayOf(5f, 5f)), 1, null, 0))

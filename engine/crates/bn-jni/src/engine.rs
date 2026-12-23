@@ -249,6 +249,12 @@ native!(fn strokeBegin(_env, handle: jlong, brush: jint, argb: jint, width: jflo
     Ok(stroke as jlong)
 });
 
+native!(fn strokeFeed(env, stroke: jlong, points: JFloatArray<'l>, n: jint) -> () = (); {
+    let n = count(n, "n")?;
+    let points = read_floats(env, &points, n.saturating_mul(5), "points")?;
+    engine().stroke_feed(stroke as u64, &points, n).map_err(fail)
+});
+
 native!(fn strokeAdd(env, stroke: jlong, points: JFloatArray<'l>, n: jint, predicted: JFloatArray<'l>, m: jint) -> jfloatArray = std::ptr::null_mut(); {
     let n = count(n, "n")?;
     let points = read_floats(env, &points, n.saturating_mul(5), "points")?;

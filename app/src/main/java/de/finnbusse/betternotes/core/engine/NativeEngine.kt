@@ -35,7 +35,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 5
+    const val ABI = 6
 
     // Page health (pageHealth)
 
@@ -301,10 +301,21 @@ object NativeEngine {
     ): Long
 
     /**
-     * Feeds input samples and returns the geometry delta of the wet stroke.
+     * Feeds input samples: call it with every event, as it comes. The stroke is complete with
+     * them; what it looks like is asked for with [strokeAdd] (n = 0), once per frame. How often
+     * that happens makes no difference to the ink: the committed stroke depends on the samples
+     * and their order alone.
      *
      * @param points `n * 5` floats: `x, y, pressure (0..1), tilt (rad, 0 = perpendicular), dtMs`
      *   where `dtMs` is the time since [strokeBegin]. Use pressure 0.5 for devices without pressure.
+     */
+    @JvmStatic external fun strokeFeed(stroke: Long, points: FloatArray, n: Int)
+
+    /**
+     * Feeds input samples like [strokeFeed] and returns the geometry delta of the wet stroke since
+     * the last call.
+     *
+     * @param points `n * 5` floats as for [strokeFeed]; `n = 0` only asks for the geometry
      * @param predicted optional `m * 5` floats of predicted samples; they only affect the returned
      *   tail geometry and are never stored.
      * @return wet geometry delta: `[reset, frozenCount, tailCount, contour…]` where each contour

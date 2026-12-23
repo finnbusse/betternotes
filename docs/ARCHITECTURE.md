@@ -172,6 +172,11 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   waiting for their page) is drawn by `canvas/WetInk.kt` and nowhere else, onto whatever canvas it
   is given in view coordinates. A layer (pencil, highlighter, translucent or two-tone ink) is as
   large as the ink in it, never as the page (`WetInkE2ETest` counts the pixels and compares).
+- **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
+  samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
+  and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink
+  is drawn) and once more without a tip when the pen is lifted. The committed stroke depends on
+  the samples and their order alone (`StrokeInputE2ETest`, `engine_tests.rs`).
 - The overlay (wet ink, lasso, laser, flashes, hover cursor) is drawn when something on it changed,
   and only then. The frame loop runs while something changes with time and the canvas can be seen;
   every age is counted in uptime against the time of the frame, so what fades ends even if the
