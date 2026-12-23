@@ -176,6 +176,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - Behind another app a screen asks for nothing: whatever comes from the database, the settings or
   the recorder is collected with `collectAsStateWithLifecycle`. Saving does not hang on it:
   `ON_STOP` writes the open pages at once (`CoveredEditorTest`).
+  The library looks at the clock when the next label changes (`LibraryLogic.nextTimeLabel`), not
+  in an interval, and only while it is seen (`LibraryClockTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
