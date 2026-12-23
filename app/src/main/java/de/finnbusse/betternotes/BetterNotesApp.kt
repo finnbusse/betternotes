@@ -47,6 +47,8 @@ class BetterNotesApp : Application() {
             // Compare database and files once per process. Reports, never changes anything.
             try {
                 container.restoreLock.withLock {
+                    // Nothing may be concluded from a database that does not know everything.
+                    if (!container.librarySafety.isComplete) return@withLock
                     val pageIds = container.db.safetyDao().getPageFileRefs().mapTo(HashSet()) { it.id }
                     withContext(Dispatchers.IO) { container.earlierStates.tidy(pageIds) }
                     container.libraryCheck.run()

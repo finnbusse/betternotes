@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.DatabaseSafety
+import de.finnbusse.betternotes.core.data.db.LibraryReading
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -128,7 +129,7 @@ class DatabaseCopies(
                 db.version to if (hasLibrary(db)) db.rawQuery("SELECT COUNT(*) FROM documents", null).use { it.moveToFirst(); it.getInt(0) } else 0
             }
             // An empty library is not worth a copy, and must not push out one that holds something.
-            if (documents == 0 || isIntact(copy) != true) return@withContext false
+            if (documents == 0 || isIntact(copy) != true || (schema == AppDatabase.VERSION && LibraryReading.isBroken(context, copy))) return@withContext false
             val sequence = (list().maxOfOrNull { it.info.sequence } ?: 0) + 1
             SafetyFile.write(File(staging, INFO), Info.serializer(), Info(sequence, notes.library, notes.number, schema, documents, before, madeAt))
             DurableFiles.syncTree(staging)
@@ -187,7 +188,7 @@ class DatabaseCopies(
                     .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                     .build()
                 try {
-                    if (runCatching { opened.safetyDao().getDocumentIds() }.isSuccess) return block(opened, info)
+                    if (runCatching { LibraryReading.read(opened) }.isSuccess) return block(opened, info)
                 } finally {
                     opened.close()
                 }

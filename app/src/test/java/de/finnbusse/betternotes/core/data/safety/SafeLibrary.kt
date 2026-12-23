@@ -159,6 +159,12 @@ internal class SafeLibrary : AutoCloseable {
     fun offline(block: (SQLiteDatabase) -> Unit) =
         SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READWRITE).use(block)
 
+    fun offlineRows(query: String): List<String> {
+        val rows = ArrayList<String>()
+        offline { db -> db.rawQuery(query, null).use { c -> while (c.moveToNext()) rows += (0 until c.columnCount).joinToString { c.getString(it).orEmpty() } } }
+        return rows
+    }
+
     /** An index that misses a row: every query works, and some do not find everything. */
     fun damageAnIndex() {
         var definition = emptyList<String>()

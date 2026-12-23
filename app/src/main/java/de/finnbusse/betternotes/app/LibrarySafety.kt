@@ -6,6 +6,8 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.DatabaseSafety
+import de.finnbusse.betternotes.core.data.db.LibraryReading
+import de.finnbusse.betternotes.core.data.db.ReopeningHelper
 import de.finnbusse.betternotes.core.data.safety.DatabaseCopies
 import de.finnbusse.betternotes.core.data.safety.LibraryDescriber
 import de.finnbusse.betternotes.core.data.safety.LibraryDescription
@@ -46,7 +48,9 @@ import java.time.LocalDate
  * 4. [describe], when the app leaves the screen: what is not described yet is.
  * 5. [upkeep], once a day of use: the database is checked and copied.
  *
- * Whatever fails here is tried again at the next occasion and never keeps the library closed.
+ * Whatever fails here is tried again at the next occasion. It keeps the library closed only when
+ * the database cannot be read at all, or was lost and could not be filled again: an empty library
+ * would look as if everything were gone, and the app could not even show it.
  */
 class LibrarySafety(
     private val app: AppContainer,
@@ -95,7 +99,7 @@ class LibrarySafety(
     @Volatile
     private var complete = false
 
-    /** The library is open to the user. */
+    /** The library is open to the user, see [open]. */
     @Volatile
     private var started = false
 
@@ -173,7 +177,7 @@ class LibrarySafety(
      * everything it lists can be told from elsewhere; it is kept next to the copies.
      */
     private fun replaceDamaged(live: File) {
-        if (!live.isFile || copies.isIntact(live) != false) {
+        if (!live.isFile || !isDamaged(live)) {
             update { it.copy(damaged = false) }
             return
         }
@@ -188,6 +192,9 @@ class LibrarySafety(
         update { it.copy(rebuild = true) }
         if (DatabaseSafety.setAside(app.context, live) != null) update { it.copy(damaged = false) }
     }
+
+    /** SQLite finds something wrong with it, or the app does. */
+    private fun isDamaged(live: File): Boolean = copies.isIntact(live) == false || LibraryReading.isBroken(app.context, live)
 
     /** Whether files tell of a library although there is no database. */
     private fun libraryIsThere(): Boolean =
@@ -204,15 +211,29 @@ class LibrarySafety(
     fun onDatabaseReplaced() {
         update { it.copy(rebuild = true) }
         // While the library is open nobody else would look: it closes until it is whole again.
-        if (started) {
-            app.libraryState.value = LibraryState.RECOVERING
-            app.scope.launch {
-                app.pageStore.flushAll()
-                BackupManager(app).recoverInterruptedRestore()
-                describer.trusted = complete
-                describer.flush()
-            }
+        if (started) closeAndRebuild()
+    }
+
+    private fun closeAndRebuild() {
+        app.libraryState.value = LibraryState.RECOVERING
+        app.scope.launch {
+            app.pageStore.flushAll()
+            BackupManager(app).recoverInterruptedRestore()
+            describer.trusted = complete
+            describer.flush()
         }
+    }
+
+    /**
+     * The library is shown from here on: [ensureComplete] said yes. From now on an empty database
+     * that takes the place of a damaged one is noticed by [onDatabaseReplaced], also in the first
+     * seconds, when only the background has looked at the pages.
+     */
+    fun open() {
+        started = true
+        app.libraryState.value = LibraryState.READY
+        // Damaged by the look of somebody else a moment ago, before the line above.
+        if (replaced) closeAndRebuild()
     }
 
     /** A restore put another library in place: the copies of the database are of the one before. */
@@ -225,31 +246,49 @@ class LibrarySafety(
      * Adds to the database what it misses although its files are there, once per process and
      * whenever the database was replaced. The caller holds the restore lock, or nobody has seen the
      * library yet. Never throws: what cannot be rebuilt now is looked at again at the next start.
+     *
+     * Returns whether the library may be shown. Not when the database cannot be read, or was lost
+     * and is still empty; everything is on the tablet then, and it can be tried again.
      */
-    suspend fun ensureComplete() {
-        if (complete) return
+    suspend fun ensureComplete(): Boolean {
+        if (complete) return true
+        var readable = tryToComplete()
+        // Reading it was what found it damaged: an empty one has taken its place by now.
+        if (!complete && replaced) readable = tryToComplete()
+        if (!complete && replaced) app.integrity.report(IntegrityEvent.DatabaseReplaced)
+        withContext(Dispatchers.IO) { report() }
+        return complete || (readable && !replaced && !state().rebuild)
+    }
+
+    /** Returns false when the database cannot be read. */
+    private suspend fun tryToComplete(): Boolean {
+        var readable = false
         try {
-            try {
-                complete()
-            } catch (e: Exception) {
-                // Reading it was what found it damaged: an empty one has taken its place by now.
-                if (e is CancellationException || !replaced) throw e
-                complete()
-            }
+            // What the library shows first. Damage that is found here can still be mended before anybody sees it.
+            LibraryReading.read(app.db)
+            readable = true
+            complete()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Log.w(TAG, "the library could not be rebuilt: ${e.javaClass.simpleName}", e)
-            if (replaced) app.integrity.report(IntegrityEvent.DatabaseReplaced)
+            Log.w(TAG, "the library ${if (readable) "could not be rebuilt" else "cannot be read"}: ${e.javaClass.simpleName}", e)
+            if (!readable && !replaced) replaceUnreadable()
         }
-        withContext(Dispatchers.IO) { report() }
+        return readable
+    }
+
+    /**
+     * The database opens, but the app cannot read it, now or ever: it is kept beside its copies, and
+     * an empty one takes its place, which is filled like after any other damage.
+     */
+    private suspend fun replaceUnreadable() = withContext(Dispatchers.IO) {
+        val live = app.context.getDatabasePath(AppDatabase.NAME)
+        val opener = app.db.openHelper as? ReopeningHelper
+        if (!hasFile || opener == null || !LibraryReading.isBroken(app.context, live)) return@withContext
+        update { it.copy(rebuild = true) }
+        if (opener.replace { DatabaseSafety.setAside(app.context, live) != null }) beforeDatabaseIsReplaced()
     }
 
     private suspend fun complete() {
-        // What the library shows first. Damage that is found here can still be mended before anybody sees it.
-        app.db.folderDao().getAll()
-        app.db.safetyDao().getDocuments()
-        app.db.safetyDao().getTags()
-        app.db.safetyDao().getDocumentTags()
         val result = rebuild.run(state().rebuild || replaced)
         // Whoever can see a page from here on sees it with its ink.
         app.trash.settleReturned()
@@ -297,12 +336,13 @@ class LibrarySafety(
      * the other, because each looks at files the one before has put in their place: ink that did not
      * get into the page files any more, a deletion or a restore from the trash that was cut short,
      * and recordings that never got their row. Only after that a file without a row is one that was
-     * lost ([afterStart]). What does not work now waits for the next start.
+     * lost ([afterStart]). What does not work now waits for the next start, and so does everything
+     * while the database does not know all notebooks: a missing row means nothing then.
      */
     suspend fun settleLeftovers() {
         for (step in listOf(suspend { app.pageStore.settleLogs() }, suspend { app.trash.settle() }, suspend { LeftoverRecordings(app).settle() })) {
             try {
-                app.restoreLock.withLock { step() }
+                app.restoreLock.withLock { if (complete) step() }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "what was left by an earlier start waits: ${e.javaClass.simpleName}")
@@ -315,13 +355,14 @@ class LibrarySafety(
      * descriptions follow the database. Returns when the first look is done.
      */
     suspend fun afterStart(settle: Long = SETTLE_MS) {
-        started = true
         app.scope.launch {
             // Ink that finds no room on the storage: what the app holds itself gave way at once
             // (AppContainer.pageStore), the older versions in the shared storage follow.
             app.integrity.events.collect { if (it is IntegrityEvent.SaveFailing && it.storageFull) app.tabletCopy.giveWay() }
         }
         delay(settle)
+        // The database may have been found damaged since, and is just being filled again.
+        app.awaitLibrary()
         lookForPages(thorough = state().day != today().toString())
         if (!complete) return
         describer.trusted = true
@@ -332,9 +373,11 @@ class LibrarySafety(
 
     /** Lost and found pages, see [LostAndFound]. Before the library check, which counts what is left. */
     suspend fun lookForPages(thorough: Boolean = true) {
-        if (!complete) return
         try {
-            val result = app.restoreLock.withLock { LostAndFound(app.db, app.files, ::foundTitle, deleteFiles = app.library::deleteFiles).run(thorough) }
+            val result = app.restoreLock.withLock {
+                if (!complete) return
+                LostAndFound(app.db, app.files, ::foundTitle, deleteFiles = app.library::deleteFiles).run(thorough)
+            }
             if (result.pages > 0) {
                 notice { (it ?: Notice()).copy(pages = result.pages) }
                 withContext(Dispatchers.IO) { report() }
@@ -362,21 +405,24 @@ class LibrarySafety(
 
     private suspend fun checkAndCopy(): Boolean = upkeep.withLock {
         val day = today().toString()
-        if (!hasFile || !complete) return@withLock false
+        if (!hasFile) return@withLock false
         if (state().day == day) return@withLock true
         if (state().checked != day) withContext(Dispatchers.IO) { makeRoomForCopies() }
         // The descriptions are of now, so that the copy is not taken for the older of the two.
         describer.flush()
         // A tablet too full for a copy reads its database once a day all the same, not each time.
         if (state().checked != day) {
-            val intact = withContext(Dispatchers.IO) { copies.isIntact(app.context.getDatabasePath(AppDatabase.NAME)) }
-            if (intact == false) {
+            val live = app.context.getDatabasePath(AppDatabase.NAME)
+            val intact = withContext(Dispatchers.IO) { copies.isIntact(live) }
+            if (intact == false || withContext(Dispatchers.IO) { LibraryReading.isBroken(app.context, live) }) {
                 Log.w(TAG, "the database is damaged; it is replaced at the next start")
                 update { it.copy(damaged = true, day = day, checked = day) }
                 return@withLock true
             }
             if (intact == true) update { it.copy(checked = day) }
         }
+        // One that is not filled yet is checked, but no copy of the library.
+        if (!complete) return@withLock false
         // Copied before the day counts as done: a full or busy tablet tries again later.
         if (!app.restoreLock.withLock { copies.take(DatabaseCopies.Kind.DAILY, describer::lastRevision) }) return@withLock false
         update { it.copy(day = day) }

@@ -638,8 +638,7 @@ class BackupManager(
             throw e
         }
         // Only now can it be told whether the database misses something.
-        if (whole) app.librarySafety.ensureComplete()
-        app.libraryState.value = if (whole) LibraryState.READY else LibraryState.BLOCKED
+        if (whole && app.librarySafety.ensureComplete()) app.librarySafety.open() else app.libraryState.value = LibraryState.BLOCKED
         !restorePending
     }
 

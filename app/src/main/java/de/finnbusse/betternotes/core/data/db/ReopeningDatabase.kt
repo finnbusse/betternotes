@@ -21,6 +21,7 @@ import java.util.Locale
  * been closed underneath, the next call opens the database that took its place; Room prepares it
  * like a first one (`Callback.onOpen`), change tracking included. The call that ran into the damage
  * still fails, and so does the rest of its transaction. After [close] nothing is opened again.
+ * [replace] does the same for a database only the app finds unreadable.
  */
 internal class ReopeningHelper(private val inner: SupportSQLiteOpenHelper) : SupportSQLiteOpenHelper by inner {
     private val database = ReopeningDatabase()
@@ -36,6 +37,16 @@ internal class ReopeningHelper(private val inner: SupportSQLiteOpenHelper) : Sup
     override fun close() {
         closed = true
         inner.close()
+    }
+
+    /**
+     * Closes the database, lets [setAside] move its files away and opens an empty one with the next
+     * call. For a database that SQLite itself does not find damaged.
+     */
+    @Synchronized
+    fun replace(setAside: () -> Boolean): Boolean {
+        inner.close()
+        return setAside()
     }
 
     private inner class ReopeningDatabase : SupportSQLiteDatabase {
