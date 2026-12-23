@@ -22,7 +22,7 @@ class InteractionLogicTest {
         override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) { log += "draw:$kind" }
         override fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long) { log += "drawMove" }
         override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) { log += "drawEnd(tap=$tap)" }
-        override fun onDrawCancel() { log += "drawCancel" }
+        override fun onDrawCancel(written: Boolean) { log += if (written) "drawCancel(written)" else "drawCancel" }
         override fun onPanBegin() { log += "panBegin" }
         override fun onPanZoom(dx: Float, dy: Float, scale: Float, focusX: Float, focusY: Float) {
             if (log.lastOrNull() != "pan") log += "pan"
@@ -76,7 +76,7 @@ class InteractionLogicTest {
         assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 10_000); g.down(1, PointerKind.FINGER, 200f, 10f, 40f, 10_010); g.move(1, 204f, 10f, 10_020); g.endMove(10_020) })
         assertEquals(1, commits { g.move(1, 300f, 10f, 10_030); g.endMove(10_030); g.up(1, 300f, 10f, 10_040); g.up(0, 10f, 10f, 10_050) })
         // a cancelled touch and a palm mean nothing
-        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 12_000); g.cancel() })
+        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 12_000); g.cancel(12_010) })
         assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 200f, 14_000); g.move(0, 90f, 10f, 14_010); g.endMove(14_010); g.up(0, 90f, 10f, 14_020) })
     }
 
@@ -172,7 +172,7 @@ class InteractionLogicTest {
             override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) { n++ }
             override fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long) { n++ }
             override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) { n++ }
-            override fun onDrawCancel() { n++ }
+            override fun onDrawCancel(written: Boolean) { n++ }
             override fun onPanBegin() { n++ }
             override fun onPanZoom(dx: Float, dy: Float, scale: Float, focusX: Float, focusY: Float) { n++ }
             override fun onPanEnd(fling: Boolean) { n++ }
@@ -307,9 +307,29 @@ class InteractionLogicTest {
         val r = Recorder()
         val g = classifier(r)
         g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 0)
-        g.cancelPointer(0)
+        g.cancelPointer(0, 50)
         assertEquals(listOf("draw:STYLUS", "drawCancel"), r.log)
         assertEquals(GestureClassifier.State.IDLE, g.state)
+    }
+
+    /** What the system takes from a pen that has written is ink; from a finger it is a gesture or the hand. */
+    @Test
+    fun onlyAPenHasWrittenWhenItIsTakenAway() {
+        fun end(kind: PointerKind, way: Float, ms: Long, byApp: Boolean = false): String {
+            val r = Recorder()
+            val g = classifier(r, fingerDraws = true)
+            g.down(0, kind, 10f, 10f, 10f, 1000)
+            g.move(0, 10f + way, 10f, 1000 + ms); g.endMove(1000 + ms)
+            g.cancel(1000 + ms, byApp)
+            assertEquals(GestureClassifier.State.IDLE, g.state)
+            return r.log.last()
+        }
+        assertEquals("a touch", "drawCancel", end(PointerKind.STYLUS, 5f, 40))
+        assertEquals("a quick line", "drawCancel(written)", end(PointerKind.STYLUS, 60f, 40))
+        assertEquals("a small letter", "drawCancel(written)", end(PointerKind.STYLUS, 5f, 120))
+        assertEquals("the hand", "drawCancel", end(PointerKind.FINGER, 60f, 2000))
+        assertEquals("a finger that writes in an editor that closes", "drawCancel(written)", end(PointerKind.FINGER, 60f, 2000, byApp = true))
+        assertEquals("a finger that may become a pinch", "drawCancel", end(PointerKind.FINGER, 60f, 100, byApp = true))
     }
 
     @Test

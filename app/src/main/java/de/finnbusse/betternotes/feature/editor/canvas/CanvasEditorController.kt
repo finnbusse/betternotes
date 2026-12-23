@@ -982,6 +982,8 @@ class CanvasEditorController internal constructor(
     override fun redo() = step(undo = false)
 
     private fun step(undo: Boolean) {
+        // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
+        if (undo && input.takeBack()) return
         if (input.isBusy) input.cancelActive()
         if (undo && requests.takeBack()) return
         // while page text is edited, undo/redo step through its typing

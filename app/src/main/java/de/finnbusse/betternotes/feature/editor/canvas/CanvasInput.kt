@@ -114,7 +114,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private var pts = FloatArray(5 * 64)
     private var pred = FloatArray(5 * 16)
-    private val xy = FloatArray(2 * 64)
+    private val xy = FloatArray(2 * ERASE_SAMPLES)
     private val d = FloatArray(4)
     private val range = IntArray(4)
     private val visible = FloatArray(4)
@@ -361,7 +361,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             var i = 1
             while (i < p.n) {
                 var k = 0
-                while (k < 64 && i < p.n) { xy[2 * k] = s[i * 5]; xy[2 * k + 1] = s[i * 5 + 1]; k++; i++ }
+                while (k < ERASE_SAMPLES && i < p.n) { xy[2 * k] = s[i * 5]; xy[2 * k + 1] = s[i * 5 + 1]; k++; i++ }
                 eraseMove(ps, k)
             }
             return
@@ -530,12 +530,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val ps = opSlot ?: return
                 var n = 0
                 for (h in 0 until e.historySize) {
-                    if (n >= 63) break
-                    xy[2 * n] = c.toPageX(ps, e.getHistoricalX(idx, h)); xy[2 * n + 1] = c.toPageY(ps, e.getHistoricalY(idx, h)); n++
+                    xy[2 * n] = c.toPageX(ps, e.getHistoricalX(idx, h)); xy[2 * n + 1] = c.toPageY(ps, e.getHistoricalY(idx, h))
+                    // the last place is for where the eraser is now
+                    if (++n == ERASE_SAMPLES - 1) { eraseMove(ps, n); n = 0 }
                 }
-                xy[2 * n] = c.toPageX(ps, x); xy[2 * n + 1] = c.toPageY(ps, y); n++
+                xy[2 * n] = c.toPageX(ps, x); xy[2 * n + 1] = c.toPageY(ps, y)
                 hoverX = x; hoverY = y
-                eraseMove(ps, n)
+                eraseMove(ps, n + 1)
             }
             Op.LASSO -> {
                 val ps = opSlot ?: return
@@ -811,14 +812,17 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         }
     }
 
-    override fun onDrawCancel() {
+    override fun onDrawCancel(written: Boolean) {
         stopHold()
         when (op) {
-            Op.STROKE -> cancelStroke()
+            Op.STROKE -> if (written) endStroke() else cancelStroke()
             Op.ERASE -> endErase(opSlot)
             Op.LASSO -> lasso.clear()
             Op.LASER -> c.laser.down = false
-            Op.PENDING -> pending = null
+            Op.PENDING -> {
+                pending?.let { if (written) waiting += it }
+                pending = null
+            }
             else -> Unit
         }
         hoverVisible = false
@@ -834,10 +838,18 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (waiting.isNotEmpty()) replayWaiting()
     }
 
-    /** Aborts whatever is in progress (view detached, undo, document closing). */
+    /** Ends whatever is in progress (view detached, undo, document closing); what was written by now stays. */
     fun cancelActive() {
-        classifier.cancel()
-        if (op != Op.NONE) onDrawCancel()
+        classifier.cancel(SystemClock.uptimeMillis(), byApp = true)
+        if (op != Op.NONE) onDrawCancel(false)
+    }
+
+    /** Takes back what the pen is writing on a page that is still loading; false when it does nothing like that. */
+    fun takeBack(): Boolean {
+        if (op != Op.PENDING) return false
+        pending = null
+        cancelActive()
+        return true
     }
 
     /** A tile shows something new: finished ink that lies on it is not wet any more. */
@@ -1244,5 +1256,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
         /** Shorter ways of a hovering pen are not seen. */
         const val HOVER_STEP_PX = 0.5f
+
+        /** So many samples of the eraser go to the engine at once. */
+        private const val ERASE_SAMPLES = 64
     }
 }
