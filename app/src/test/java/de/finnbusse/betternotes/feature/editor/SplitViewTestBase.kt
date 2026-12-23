@@ -129,14 +129,14 @@ internal abstract class SplitViewTestBase {
 
     protected fun text(id: Int) = compose.activity.getString(id)
 
-    /** A contact of [tool] at window point ([x], [y]) moving [dx] to the side, sent to the window. */
-    protected fun contact(x: Float, y: Float, dx: Float, tool: Int, touchMajor: Float = 4f) {
+    /** A contact of [tool] at window point ([x], [y]) moving by ([dx], [dy]), sent to the window. */
+    protected fun contact(x: Float, y: Float, dx: Float, tool: Int, touchMajor: Float = 4f, dy: Float = 0f) {
         val down = SystemClock.uptimeMillis()
         var t = down
         val source = if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
-        fun event(action: Int, px: Float): MotionEvent {
+        fun event(action: Int, part: Float): MotionEvent {
             val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = tool })
-            val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = px; this.y = y; pressure = 0.5f; size = 0.05f; this.touchMajor = touchMajor; touchMinor = touchMajor })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x + dx * part; this.y = y + dy * part; pressure = 0.5f; size = 0.05f; this.touchMajor = touchMajor; touchMinor = touchMajor })
             return MotionEvent.obtain(down, t, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, source, 0)
         }
         val window = compose.activity.window.decorView
@@ -144,13 +144,13 @@ internal abstract class SplitViewTestBase {
             window.dispatchTouchEvent(e)
             e.recycle()
         }
-        send(event(MotionEvent.ACTION_DOWN, x))
+        send(event(MotionEvent.ACTION_DOWN, 0f))
         for (i in 1..10) {
             t += 8
-            send(event(MotionEvent.ACTION_MOVE, x + dx * i / 10f))
+            send(event(MotionEvent.ACTION_MOVE, i / 10f))
         }
         t += 8
-        send(event(MotionEvent.ACTION_UP, x + dx))
+        send(event(MotionEvent.ACTION_UP, 1f))
         shadowOf(Looper.getMainLooper()).idle()
         compose.waitForIdle()
     }

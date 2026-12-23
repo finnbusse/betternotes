@@ -62,14 +62,21 @@ class StylusPresence {
     internal fun isDownElsewhere(canvas: GestureClassifier): Boolean = down && owner !== canvas
 
     /** True when the pen hovers over another canvas than [canvas], or was there less than [graceMs] ago. */
-    internal fun isNearElsewhere(canvas: GestureClassifier, timeMs: Long, graceMs: Long): Boolean {
-        if (owner == null || owner === canvas) return false
-        // A pen held still sends no events; one that left over the chrome may never say goodbye.
-        return timeMs - lastTime < if (hovering) maxOf(graceMs, HOVER_MS) else graceMs
-    }
+    internal fun isNearElsewhere(canvas: GestureClassifier, timeMs: Long, graceMs: Long): Boolean =
+        owner !== canvas && isRecent(timeMs, graceMs)
+
+    /** True while the pen is down or hovering over any canvas, or has just left it (what lies between them asks this). */
+    internal fun isNear(timeMs: Long): Boolean = down || isRecent(timeMs, GRACE_MS)
+
+    // A pen held still sends no events; one that left over the chrome may never say goodbye.
+    private fun isRecent(timeMs: Long, graceMs: Long): Boolean =
+        owner != null && timeMs - lastTime < if (hovering) maxOf(graceMs, HOVER_MS) else graceMs
 
     private companion object {
         const val NEVER = Long.MIN_VALUE / 2
+
+        /** How long the hand stays a hand after the pen left (as [GestureClassifier.palmGraceMs]). */
+        const val GRACE_MS = 400L
 
         /** How long a hovering pen counts as there without a new event. */
         const val HOVER_MS = 1_500L

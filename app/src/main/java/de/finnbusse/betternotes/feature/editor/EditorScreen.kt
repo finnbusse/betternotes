@@ -288,6 +288,7 @@ fun EditorScreen(
                         first = { m, p -> EditorCanvas(primary, m, p) },
                         second = { m, p -> EditorCanvas(second, m, p) },
                         modifier = canvasModifier,
+                        stylus = stylus,
                     )
                 }
             },

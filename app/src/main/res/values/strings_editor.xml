@@ -258,4 +258,9 @@
     <string name="editor_split_choose">Side by side…</string>
     <string name="editor_split_close">Close split</string>
     <string name="editor_split_divider">Divider between the notebooks</string>
+    <string name="editor_split_state">Left %1$d%%, right %2$d%%</string>
+    <string name="editor_split_wider">Make left notebook wider</string>
+    <string name="editor_split_narrower">Make left notebook narrower</string>
+    <string name="editor_split_close_left">Close left notebook</string>
+    <string name="editor_split_close_right">Close right notebook</string>
 </resources>
