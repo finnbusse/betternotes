@@ -59,9 +59,13 @@ object CommitDurability {
     /** Moves the whole log into the database file and syncs both. False when a reader is in the way. */
     private fun flush(db: SupportSQLiteDatabase): Boolean {
         configure(db)
-        val done = db.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() && it.getInt(0) == 0 }
-        // Commits from before are still only in the log: the next caller has to ask again.
-        if (!done) db.execSQL("PRAGMA synchronous = NORMAL")
+        var done = false
+        try {
+            done = db.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() && it.getInt(0) == 0 }
+        } finally {
+            // Commits from before are still only in the log: the next caller has to ask again.
+            if (!done) db.execSQL("PRAGMA synchronous = NORMAL")
+        }
         return done
     }
 }
