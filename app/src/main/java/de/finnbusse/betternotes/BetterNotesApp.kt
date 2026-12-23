@@ -29,7 +29,11 @@ class BetterNotesApp : Application() {
             container.indexer.start()
             // Compare database and files once per process. Reports, never changes anything.
             try {
-                container.restoreLock.withLock { container.libraryCheck.run() }
+                container.restoreLock.withLock {
+                    // First what an earlier process could not write into the page files any more.
+                    container.pageStore.settleLogs()
+                    container.libraryCheck.run()
+                }
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "library check failed: ${e.javaClass.simpleName}")
             }

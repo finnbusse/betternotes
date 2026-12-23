@@ -368,6 +368,7 @@ class PageRepository(
                 // A page whose save failed keeps its content in memory: the store goes on trying to
                 // write it, into its kept source file. The others are gone from the source for good.
                 moving.filter { it.id in flushed }.forEach { pageStore.discard(it.id) }
+                pageStore.awaitClosed()
                 moving.filter { it.id in keep }.forEach { page ->
                     integrity?.report(IntegrityEvent.MovedPageKeptBehind(sourceDocId, page.id, targetDocId, newIds.getValue(page.id)))
                 }
@@ -378,6 +379,7 @@ class PageRepository(
                     moving.filter { it.id !in keep }.forEach { page ->
                         files.pageFile(sourceDocId, page.id).delete()
                         files.previousPageFile(sourceDocId, page.id).delete()
+                        files.pageLogFile(sourceDocId, page.id).delete()
                         files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(page.id + "_") }?.forEach { it.delete() }
                     }
                 }
@@ -414,6 +416,7 @@ class PageRepository(
         val placeholder = transfer.placeholderPageId
         if (placeholder != null && pages.get(placeholder)?.docId == transfer.sourceDocId) {
             val file = files.pageFile(transfer.sourceDocId, placeholder)
+            pageStore.flush(placeholder)
             if (!withContext(io) { file.exists() } && !pageStore.isOpen(placeholder)) deletePages(transfer.sourceDocId, listOf(placeholder))
         }
         db.withTransaction {

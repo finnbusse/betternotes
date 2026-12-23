@@ -9,6 +9,8 @@ import java.io.File
  *
  * - Leftovers of interrupted writes are never archived: the engine's `<page>.bnp.tmp-…`, the
  *   page transfer's `.<name>.part`. They can vanish between listing and reading.
+ * - The log of a page (`<page>.bnp.log`) holds nothing its page file lacks: whoever makes an
+ *   archive calls `PageStore.flushAll` first. When a page could not be saved, that is reported.
  * - Damaged page files that were set aside (`<page>.bnp.damaged-<ms>`) stay on the device only;
  *   they cannot be read by any version.
  * - The previous generation of a page (`<page>.bnp.prev`) is archived only when the page file
@@ -34,7 +36,7 @@ internal object BackupFiles {
         return when {
             suffix.isEmpty() -> true
             suffix == DocumentFiles.PREVIOUS_SUFFIX -> !readable(File(file.parentFile, pageId + DocumentFiles.PAGE_EXTENSION))
-            else -> false // .tmp-…, .damaged-…
+            else -> false // .log, .tmp-…, .damaged-…
         }
     }
 

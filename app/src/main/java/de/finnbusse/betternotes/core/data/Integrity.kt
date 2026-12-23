@@ -64,6 +64,15 @@ sealed interface IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_moved_page_kept_behind
     }
 
+    /**
+     * The app ended while a page was being written, and some of what its log held could not be
+     * brought back onto the page (the log is damaged, or an older version of the app wrote on the
+     * page since). The log was kept as `<page>.bnp.log.damaged-<time>`.
+     */
+    data class PageChangesKept(val docId: String, val pageId: String) : IntegrityEvent {
+        override val messageRes: Int get() = R.string.ink_page_changes_kept
+    }
+
     /** Free storage is nearly used up ([freeBytes] left); saving may start to fail. */
     data class StorageLow(val freeBytes: Long) : IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_storage_low

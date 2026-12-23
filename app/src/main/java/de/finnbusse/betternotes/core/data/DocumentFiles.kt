@@ -9,6 +9,7 @@ import java.io.File
  * ```
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp    engine page (ink, images, text)
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp.prev              the page before its last save
+ * <filesDir>/docs/<docId>/pages/<pageId>.bnp.log               what was written since the last save
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp.damaged-<time>    an unreadable page file, kept
  * <filesDir>/docs/<docId>/pages/<pageId>.bnp.tmp-<pid>-<n>     a save in progress
  * <filesDir>/docs/<docId>/assets/<name>         imported images and PDF files
@@ -35,9 +36,12 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** The page file as it was before its last save (written by the engine, may not exist). */
     fun previousPageFile(docId: String, pageId: String): File = File(pagesDir(docId), "$pageId.bnp$PREVIOUS_SUFFIX")
 
+    /** What was written on the page since its file was saved (written by the engine, may not exist). */
+    fun pageLogFile(docId: String, pageId: String): File = File(pagesDir(docId), "$pageId.bnp$LOG_SUFFIX")
+
     /**
-     * Every file the engine keeps for a page: the page file, its previous generation, damaged
-     * files that were set aside and leftovers of interrupted saves.
+     * Every file the engine keeps for a page: the page file, its previous generation, its log,
+     * damaged files that were set aside and leftovers of interrupted saves.
      */
     fun pageFiles(docId: String, pageId: String): List<File> {
         val prefix = "$pageId.bnp"
@@ -47,6 +51,11 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** Deletes everything the engine keeps for a page (the page is being deleted by the user). */
     fun deletePageFiles(docId: String, pageId: String) {
         pageFiles(docId, pageId).forEach { it.delete() }
+    }
+
+    /** Document and page id of every page with a log on disk (see `PageStore.settleLogs`). Blocking. */
+    fun pagesWithLog(): List<Pair<String, String>> = File(filesDir, "docs").listFiles().orEmpty().flatMap { doc ->
+        File(doc, "pages").list().orEmpty().filter { it.endsWith(PAGE_EXTENSION + LOG_SUFFIX) }.map { doc.name to it.removeSuffix(PAGE_EXTENSION + LOG_SUFFIX) }
     }
 
     /** Free bytes on the volume that holds the library. */
@@ -97,6 +106,9 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     companion object {
         const val PAGE_EXTENSION = ".bnp"
         const val PREVIOUS_SUFFIX = ".prev"
+
+        /** What was written on a page since its file was saved; superfluous after `PageStore.flush`. */
+        const val LOG_SUFFIX = ".log"
 
         /** Followed by the time in Unix milliseconds. */
         const val DAMAGED_MARKER = ".damaged-"

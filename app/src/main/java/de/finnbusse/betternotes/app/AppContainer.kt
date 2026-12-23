@@ -101,7 +101,7 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     }
     val files: DocumentFiles by lazy { DocumentFiles(this.context) }
     val settings: SettingsRepository by lazy { SettingsRepository(this.context, scope) }
-    val pageStore: PageStore by lazy { PageStore(files, db.pageDao(), db.documentDao(), scope, integrity = integrity) }
+    val pageStore: PageStore by lazy { PageStore(files, db.pageDao(), db.documentDao(), scope, integrity = integrity, libraryReady = { libraryState.value == LibraryState.READY }) }
 
     /** Compares database and files once after start-up; `libraryCheck.report` holds the result. */
     val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity) }
