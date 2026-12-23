@@ -88,8 +88,12 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
 
     private suspend fun drawContent(canvas: Canvas, page: PageEntity, ep: EnginePage, options: RenderOptions, area: RectF, scale: Float, rasterInk: Boolean, bitmapCanvas: Boolean) {
         val boxes = BoxItem.parse(NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT))
+        val paper = inkPaper(page, options)
+        val adapts = app.settings.settings.value.adaptInk
         // A PDF page left out here is under the ink all the same: an export puts the original there.
-        val ground = app.backdrops.ground(page, inkPaper(page, options), boxes, app.settings.settings.value.adaptInk)
+        // (Most pages of an imported PDF have nothing on them: then there is nothing to look at.)
+        val written = NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_ALL and NativeEngine.KIND_IMAGE.inv()) > 0
+        val ground = if (written) app.backdrops.ground(page, paper, boxes, adapts) else InkGround(paper, null, adapts)
         // Recorded canvases (PdfDocument) may keep references to drawn bitmaps: never reuse or recycle them there.
         // 1. paper or PDF background
         val pdf = page.pdfAsset

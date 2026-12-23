@@ -232,6 +232,18 @@ class BackdropTest {
     }
 
     @Test
+    fun aPdfPageThatCannotBeDrawnIsWhitePaper() {
+        // (the PdfRenderer of the host fails with an error)
+        File(app.files.assetsDir(docId).apply { mkdirs() }, "broken.pdf").writeText("no pdf")
+        val black = image(plain(Color.BLACK, "black.png"), 100f, 100f, 200f, 200f)
+        val request = source.request(page(PaperColors.WHITE, "broken.pdf"), PaperColors.WHITE, listOf(black))!!
+        val seen = runBlocking { source.of(request) }
+        assertFalse(seen.complete)
+        assertEquals("the image on it counts", NativeEngine.PLACE_FLIPPED, seen.backdrop!!.place(NativeEngine.LEVEL_DARK, 112f, 112f, 288f, 288f))
+        assertEquals(NativeEngine.PLACE_PAPER, seen.backdrop!!.place(NativeEngine.LEVEL_DARK, 320f, 112f, 580f, 288f))
+    }
+
+    @Test
     fun aPdfPageIsLookedAtAsItIsPrinted() {
         var dark = false
         Backdrops.fakePdf(app, Backdrops.FakePdf { _, index, canvas ->

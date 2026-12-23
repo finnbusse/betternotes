@@ -116,6 +116,8 @@ class BackdropSource(private val app: AppContainer) {
         throw e
     } catch (e: Exception) {
         Result(null, complete = false)
+    } catch (e: LinkageError) {
+        Result(null, complete = false)
     } catch (e: OutOfMemoryError) {
         Result(null, complete = false)
     }
@@ -172,8 +174,11 @@ class BackdropSource(private val app: AppContainer) {
         val pdf = request.pdf
         if (pdf != null) {
             val background = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
-            val shown = app.pdfSource.render(request.docId, pdf.asset, pdf.page, RectF(area.left, area.top, area.left + pw / pxPerPt, area.top + ph / pxPerPt), background)
-            if (shown) canvas.drawBitmap(background, 0f, 0f, null) else complete = false
+            if (renderPdf(request.docId, pdf, RectF(area.left, area.top, area.left + pw / pxPerPt, area.top + ph / pxPerPt), background)) {
+                canvas.drawBitmap(background, 0f, 0f, null)
+            } else {
+                complete = false
+            }
             background.recycle()
         } else {
             top.drawColor(LAYER)
@@ -223,6 +228,17 @@ class BackdropSource(private val app: AppContainer) {
             total[level].addPath(region)
         }
         return complete
+    }
+
+    /** False when the page cannot be drawn: it is white paper then, and what lies on it still counts. */
+    private suspend fun renderPdf(docId: String, pdf: Pdf, region: RectF, dst: Bitmap): Boolean = try {
+        app.pdfSource.render(docId, pdf.asset, pdf.page, region, dst)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    } catch (e: LinkageError) {
+        false
     }
 
     private fun pixels(bitmap: Bitmap): IntArray =

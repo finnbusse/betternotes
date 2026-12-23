@@ -16,6 +16,7 @@ import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import de.finnbusse.betternotes.feature.editor.render.RenderOptions
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
 import kotlinx.coroutines.runBlocking
@@ -293,6 +294,28 @@ internal class InkGroundE2ETest : BackdropCanvas() {
         waitUntil(message = "replaced") { h.slot().entity.pdfPageIndex == 1 }
         assertCanvas("the dark page", light, 300f, 150f)
         assertEquals(InkContrast.DARK_GROUND, h.controller.groundColor(h.slot().entity))
+    }
+
+    @Test
+    fun anExportOverTheOriginalPdfAndAPngHaveTheSameInk() {
+        openPdf { Backdrops.printedPage(it, bar = true) }
+        pen(black)
+        line(300f, 20f, 300f, 200f)
+        tools { it.copy(adaptInk = false) }
+        line(400f, 20f, 400f, 200f)
+        // only the ink is drawn: the original page is put under it when the file is written
+        val ink = Bitmap.createBitmap(595 * 2, 842 * 2, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(ink).apply { scale(2f, 2f) }
+        val page = runBlocking { app.pageStore.flushAll(); app.pages.getPage(h.slot().id)!! }
+        runBlocking { app.rasterizer.draw(canvas, page, RenderOptions(paper = false, pdfBackground = false, vectorInk = true)) }
+        assertEquals("nothing but ink", 0, ink.getPixel(200, 400))
+        assertEquals(hex(light), hex(ink.getPixel(600, 100)))
+        assertEquals(hex(black), hex(ink.getPixel(600, 300)))
+        assertEquals("exact ink", hex(black), hex(ink.getPixel(800, 100)))
+        val png = runBlocking { app.rasterizer.render(page, 595 * 2, RenderOptions(pdfBackground = true, vectorInk = false, backgroundColor = Color.WHITE)) }
+        assertEquals(hex(light), hex(png.getPixel(600, 100)))
+        assertEquals(hex(black), hex(png.getPixel(600, 300)))
+        assertEquals("exact ink", hex(black), hex(png.getPixel(800, 100)))
     }
 
     @Test
