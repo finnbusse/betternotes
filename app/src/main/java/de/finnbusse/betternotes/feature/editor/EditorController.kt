@@ -264,6 +264,20 @@ open class EditorController {
     /** Replaces the selected ink by a text box containing [text] (handwriting → text). */
     open fun replaceSelectionWithText(text: String) = Unit
 
+    /**
+     * Handwriting → text: replaces what is selected at the call by the text [recognize] reads from
+     * it, false when it finds none. [recognize] gets the page while that selection is the engine's
+     * and must read the ink before it suspends. Exactly that ink is replaced even if the selection
+     * changes while the recogniser works; a selection made meanwhile stays.
+     */
+    open suspend fun convertSelectionToText(recognize: suspend (EnginePage) -> String?): Boolean {
+        val page = selectionPage() ?: return false
+        val text = recognize(page)
+        if (text.isNullOrBlank()) return false
+        replaceSelectionWithText(text)
+        return true
+    }
+
     // ------------------------------------------------------------------ insert
 
     /** Imports the image into the document's assets and places it in the viewport centre, selected. */

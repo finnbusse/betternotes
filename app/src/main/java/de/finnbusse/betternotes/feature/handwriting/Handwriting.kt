@@ -122,12 +122,15 @@ class HandwritingRecognizer internal constructor(
 
     /**
      * Recognises the selected ink of [page] and joins the lines with newlines; null when the
-     * model is not [HwrModelStatus.READY] or nothing was recognised.
+     * model is not [HwrModelStatus.READY] or nothing was recognised. The ink is read before the
+     * first suspension: what is selected at the call is recognised, whatever is selected later.
      */
     suspend fun recognizeSelection(page: EnginePage): String? {
         if (_status.value != HwrModelStatus.READY) return null
         return try {
-            recognizeLines(page, selectionOnly = true).joinToString("\n") { it.text }.ifBlank { null }
+            val ink = NativeEngine.handwritingLines(page.handle, true)
+            val lines = withContext(Dispatchers.IO) { InkParser.parse(ink) }
+            recognize(lines).joinToString("\n") { it.text }.ifBlank { null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

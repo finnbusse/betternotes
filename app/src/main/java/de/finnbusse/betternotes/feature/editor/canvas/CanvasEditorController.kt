@@ -34,6 +34,7 @@ import de.finnbusse.betternotes.feature.editor.render.ImageCache
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import de.finnbusse.betternotes.feature.editor.render.TextFonts
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -127,6 +129,9 @@ class CanvasEditorController internal constructor(
     internal val tools: ToolState get() = mutableToolState.value
 
     private var restored = false
+
+    /** Done once the pages are laid out: an answer from a picker may arrive while the notebook still opens. */
+    private val opened = CompletableDeferred<Unit>()
     private var disposed = false
     private var persistJob: Job? = null
     private val dirty = FloatArray(4)
@@ -428,6 +433,7 @@ class CanvasEditorController internal constructor(
         vp.clampNow()
         restored = true
         onViewportChanged()
+        opened.complete(Unit)
     }
 
     internal fun onSizeChanged(w: Int, h: Int) {
@@ -956,17 +962,42 @@ class CanvasEditorController internal constructor(
         copySelection()
         val picture = runCatching { selectionBitmap(maxSizePx) }.getOrNull()
         if (disposed || ps.engine !== ep) return picture
-        val current = if (selectionState.slot === ps) engineCall { NativeEngine.selectionIds(ep.handle) } else null
-        if (current == null || !current.sortedArray().contentEquals(ids.sortedArray())) {
-            // The selection changed while the picture was made: select the cut elements again.
-            selectionState.clear()
-            val n = engineCall { NativeEngine.selectIds(ep.handle, ids, dirty) } ?: 0
-            if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
-            if (n == 0) return picture
-            selectionState.refresh(ps)
+        val same = selectionState.slot === ps && selectedIds(ep).contentEquals(ids.sortedArray())
+        // The selection changed while the picture was made: only what was cut goes, a new selection stays.
+        if (same) deleteSelection() else withSelected(ps, ep, ids, changes = true) {
+            if (engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } == true) applied(ps, dirty, 1)
         }
-        deleteSelection()
         return picture
+    }
+
+    /** Ids selected on [ep], ascending. */
+    private fun selectedIds(ep: EnginePage): LongArray = (engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)).apply { sort() }
+
+    /**
+     * Runs [block] while exactly [ids] (those that still exist) are selected on [ps] and then puts
+     * back what was selected before, so an answer that took a while reaches the elements it was
+     * asked for and the user keeps a selection made meanwhile. [changes]: the block changes the
+     * page. False when none of [ids] is left.
+     */
+    private inline fun withSelected(ps: PageSlot, ep: EnginePage, ids: LongArray, changes: Boolean, block: () -> Unit): Boolean {
+        val before = selectedIds(ep)
+        val d = FloatArray(4)
+        val n = engineCall { NativeEngine.selectIds(ep.handle, ids, d) } ?: 0
+        if (isDirty(d)) tiles.invalidate(ps.slot, d[0], d[1], d[2], d[3])
+        if (n > 0) block()
+        // A change is announced to the other pane or window of this notebook, which then gives up a
+        // selection of its own on this page: nothing to put back.
+        if (before.isEmpty() || (changes && selectionState.slot !== ps)) {
+            engineCall { NativeEngine.selectionClear(ep.handle, d) }
+        } else {
+            engineCall { NativeEngine.selectIds(ep.handle, before, d) }
+        }
+        if (isDirty(d)) tiles.invalidate(ps.slot, d[0], d[1], d[2], d[3])
+        refreshBoxes(ps, force = true)
+        if (selectionState.slot === ps) selectionState.verify(ps)
+        SharedPages.publish(SharedPages.Change(ps.id, null, this))
+        invalidate()
+        return n > 0
     }
 
     override fun paste(position: Offset?) {
@@ -1039,35 +1070,64 @@ class CanvasEditorController internal constructor(
     override suspend fun selectionBitmap(maxSizePx: Int): Bitmap? {
         val ps = selectionState.slot ?: return null
         val ep = ps.engine ?: return null
+        val ids = selectedIds(ep)
+        val asked = selectionState.revision
         val boxes = ps.boxes.filter { it.element.sel }
         val paper = PageText.paperOf(ps)
-        return withContext(Dispatchers.Default) {
-            val b = FloatArray(4)
-            val kinds = engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0
-            if (kinds == 0) return@withContext null
-            val wPt = max(b[2] - b[0], 1f)
-            val hPt = max(b[3] - b[1], 1f)
-            val scale = min(maxSizePx / max(wPt, hPt), 4f)
-            val w = ceil(wPt * scale).toInt().coerceIn(1, maxSizePx)
-            val h = ceil(hPt * scale).toInt().coerceIn(1, maxSizePx)
-            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.scale(scale, scale)
-            canvas.translate(-b[0], -b[1])
-            val painter = BoxPainter(images)
-            // the picture shows the selection as it looks on its page
-            for (item in boxes) painter.draw(canvas, docId, item, scale, 1f, blocking = true, paper = paper)
-            val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
-            val drawn = engineCall { NativeEngine.renderSelectionOn(ep.handle, b[0], b[1], scale, w, h, buf, InkContrast.renderFlags(paper)) } ?: 0
-            if (drawn != 0) {
-                val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                EnginePixels.copy(buf, ink)
-                canvas.setMatrix(null)
-                canvas.drawBitmap(ink, 0f, 0f, null)
-                ink.recycle()
-            }
-            bitmap
+        val picture = withContext(Dispatchers.Default) { renderSelected(ep, boxes, paper, maxSizePx) }
+        if (disposed || ps.engine !== ep || selectionState.revision == asked) return picture
+        // The engine renders what is selected, and that changed before or while the picture was
+        // made: once more for exactly the elements it was asked for, before anything else runs.
+        picture?.recycle()
+        var again: Bitmap? = null
+        withSelected(ps, ep, ids, changes = false) {
+            refreshBoxes(ps, force = true)
+            again = renderSelected(ep, ps.boxes.filter { it.element.sel }, paper, maxSizePx)
         }
+        return again
+    }
+
+    /** Draws the current selection of [ep] with its [boxes] as it looks on its page; null when nothing is selected. */
+    private fun renderSelected(ep: EnginePage, boxes: List<BoxItem>, paper: Int, maxSizePx: Int): Bitmap? {
+        val b = FloatArray(4)
+        val kinds = engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0
+        if (kinds == 0) return null
+        val wPt = max(b[2] - b[0], 1f)
+        val hPt = max(b[3] - b[1], 1f)
+        val scale = min(maxSizePx / max(wPt, hPt), 4f)
+        val w = ceil(wPt * scale).toInt().coerceIn(1, maxSizePx)
+        val h = ceil(hPt * scale).toInt().coerceIn(1, maxSizePx)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(scale, scale)
+        canvas.translate(-b[0], -b[1])
+        val painter = BoxPainter(images)
+        for (item in boxes) painter.draw(canvas, docId, item, scale, 1f, blocking = true, paper = paper)
+        val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+        val drawn = engineCall { NativeEngine.renderSelectionOn(ep.handle, b[0], b[1], scale, w, h, buf, InkContrast.renderFlags(paper)) } ?: 0
+        if (drawn != 0) {
+            val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            EnginePixels.copy(buf, ink)
+            canvas.setMatrix(null)
+            canvas.drawBitmap(ink, 0f, 0f, null)
+            ink.recycle()
+        }
+        return bitmap
+    }
+
+    override suspend fun convertSelectionToText(recognize: suspend (EnginePage) -> String?): Boolean {
+        val ps = selectionState.slot ?: return false
+        val ep = ps.engine ?: return false
+        val ids = selectedIds(ep)
+        val text = recognize(ep)
+        if (text.isNullOrBlank() || disposed || ps.engine !== ep) return false
+        if (selectionState.slot === ps && selectedIds(ep).contentEquals(ids)) {
+            replaceSelectionWithText(text)
+        } else {
+            // The selection changed meanwhile: the text takes the place of the ink it was read from.
+            withSelected(ps, ep, ids, changes = true) { replaceSelected(ps, ep, text) }
+        }
+        return true
     }
 
     override fun selectionPage(): EnginePage? = selectionState.slot?.engine
@@ -1075,10 +1135,16 @@ class CanvasEditorController internal constructor(
     override fun replaceSelectionWithText(text: String) {
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
+        val id = replaceSelected(ps, ep, text) { selectionState.reset() }
+        if (id != 0L) selectById(ps, id)
+    }
+
+    /** Replaces what is selected on [ps] by a text box with [text]; returns the id of the box (0 = none). */
+    private inline fun replaceSelected(ps: PageSlot, ep: EnginePage, text: String, onDeleted: () -> Unit = {}): Long {
         val b = FloatArray(4)
-        if ((engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0) == 0) return
+        if ((engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0) == 0) return 0L
         val deleted = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
-        selectionState.reset()
+        onDeleted()
         val lines = max(1, text.lines().size)
         val fontSize = ((b[3] - b[1]) / lines / 1.35f).coerceIn(10f, 48f)
         val width = max(b[2] - b[0] + 12f, 120f)
@@ -1094,7 +1160,7 @@ class CanvasEditorController internal constructor(
         val steps = (if (deleted) 1 else 0) + (if (id != 0L) 1 else 0)
         unionInto(dirty, floatArrayOf(b[0] - 8f, b[1] - 8f, b[0] + width + 8f, b[1] + h + 8f))
         applied(ps, dirty, steps)
-        if (id != 0L) selectById(ps, id)
+        return id
     }
 
     internal fun selectById(ps: PageSlot, id: Long) {
@@ -1110,11 +1176,10 @@ class CanvasEditorController internal constructor(
     override fun insertImage(uri: Uri, position: Offset?) {
         scope.launch {
             val imported = withContext(Dispatchers.IO) { ImageImport.importUri(context, uri, app.files.assetsDir(docId)) }
-            if (imported == null) {
-                message(R.string.canvas_image_import_failed)
-                return@launch
-            }
-            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), at = position)
+            // The system may have closed the editor while the picker or the camera was open.
+            val placed = imported != null && withTimeoutOrNull(OPEN_TIMEOUT_MS) { opened.await() } != null &&
+                placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), at = position)
+            if (!placed) message(R.string.canvas_image_import_failed)
         }
     }
 
@@ -1136,13 +1201,13 @@ class CanvasEditorController internal constructor(
         }
     }
 
-    /** Adds an image element of source size [w] x [h] centred on [at] (screen px) or in the viewport and selects it. */
-    private fun placeImage(payload: ImagePayload, w: Float, h: Float, maxSide: Float = 0f, at: Offset? = null) {
+    /** Adds an image element of source size [w] x [h] centred on [at] (screen px) or in the viewport and selects it; false when it could not be placed. */
+    private fun placeImage(payload: ImagePayload, w: Float, h: Float, maxSide: Float = 0f, at: Offset? = null): Boolean {
         val vp = viewport
         val sx = at?.x ?: vp.focusX
         val sy = at?.y ?: vp.focusY
-        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
-        val ep = ps.engine ?: return
+        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return false
+        val ep = loadNow(ps) ?: return false
         val viewW = (vp.width - vp.padLeft - vp.padRight) / vp.scale
         val viewH = (vp.height - vp.padTop - vp.padBottom) / vp.scale
         var limit = min(viewW, viewH) * 0.6f
@@ -1164,10 +1229,11 @@ class CanvasEditorController internal constructor(
                 ElementJson.encodeToString(ImagePayload.serializer(), payload), System.currentTimeMillis(),
             )
         } ?: 0L
-        if (id == 0L) return
+        if (id == 0L) return false
         dirty[0] = cx - bw / 2f; dirty[1] = cy - bh / 2f; dirty[2] = cx + bw / 2f; dirty[3] = cy + bh / 2f
         applied(ps, dirty, 1)
         selectById(ps, id)
+        return true
     }
 
     override fun insertText(payload: TextPayload, position: Offset?) {
@@ -1303,6 +1369,8 @@ class CanvasEditorController internal constructor(
     private fun imageBudget(): Int = (Runtime.getRuntime().maxMemory() / 10).coerceIn(16L shl 20, 96L shl 20).toInt()
 
     internal companion object {
+        /** How long an imported picture waits for the notebook to open. */
+        const val OPEN_TIMEOUT_MS = 10_000L
         const val LOAD_AHEAD = 2
         const val KEEP_AROUND = 5
 

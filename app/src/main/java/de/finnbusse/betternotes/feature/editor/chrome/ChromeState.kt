@@ -125,6 +125,13 @@ internal class EditorChromeState {
         popover = if (popover == ChromePopover.Insert) null else ChromePopover.Insert
     }
 
+    /** Closes whatever asks about one notebook (menus, sheets, dialogs): another one becomes the active one. */
+    fun closeQuestions() {
+        popover = null
+        sheet = null
+        renaming = false
+    }
+
     /** Closes the top-most transient UI; false when nothing was open. */
     fun dismissTransient(): Boolean = when {
         popover != null -> {

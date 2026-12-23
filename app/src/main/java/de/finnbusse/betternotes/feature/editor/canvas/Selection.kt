@@ -112,6 +112,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
     /** Element ids of the selection as last read from the engine. */
     private var ids = LongArray(0)
 
+    /** Changes whenever the engine's selection or its content may have changed (main thread). */
+    var revision = 0
+        private set
+
     /**
      * Another controller changed [ps] (same document in another window): keeps the selection when
      * the engine still holds exactly it (re-reading its bounds), forgets it otherwise.
@@ -129,6 +133,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     /** Re-reads the engine selection of [ps] (after select*, paste, duplicate, commits). */
     fun refresh(ps: PageSlot, announce: Boolean = true) {
+        revision++
         val ep = ps.engine ?: return reset()
         // page text is part of the page: never selected, moved or lassoed with the ink on it
         val all = c.engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)
@@ -192,6 +197,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     /** Forgets the selection without touching the engine (it was already cleared there). */
     fun reset() {
+        revision++
         val ps = slot
         if (ps != null) {
             c.setSelectionFlag(ps, false)
