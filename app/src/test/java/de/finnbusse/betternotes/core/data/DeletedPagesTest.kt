@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
+import de.finnbusse.betternotes.testing.usedFor
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -61,6 +62,13 @@ class DeletedPagesTest {
     }
 
     private fun ids(docId: String) = runBlocking { app.pages.getPages(docId).map { it.id } }
+
+    /** Sets back the date of a deletion. */
+    private fun deletedDaysAgo(pageId: String, days: Long) {
+        val item = trash().first { it.id == pageId }
+        val about = File(item.folder, "about.json")
+        about.writeText(about.readText().replace("\"deletedAt\":${item.deletedAt}", "\"deletedAt\":${item.deletedAt - days * 86_400_000L}"))
+    }
 
     private fun assertDense(docId: String) = runBlocking {
         val pages = app.pages.getPages(docId)
@@ -180,18 +188,18 @@ class DeletedPagesTest {
     fun anEmptyPageDoesNotLitterTheTrashButComesBackToo() = runBlocking {
         val (docId, _) = notebook(1)
         val empty = app.pages.addPage(docId)
-        val cleared = app.pages.addPage(docId)
-        write(docId, cleared.id, 100f)
-        RealInk.fill(app, docId, cleared.id) {
-            assertEquals(1, NativeEngine.selectAll(it, NativeEngine.KIND_ALL, FloatArray(4)))
-            assertTrue(NativeEngine.selectionDelete(it, FloatArray(4)))
+        // Opened and saved with nothing on it.
+        val untouched = app.pages.addPage(docId)
+        RealInk.fill(app, docId, untouched.id) {
+            RealInk.scribble(it, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 100f)
+            assertTrue(NativeEngine.undo(it, FloatArray(4)))
         }
         closed()
         val dot = app.pages.addPage(docId)
         write(docId, dot.id, 100f)
         val before = app.pages.getPages(docId)
 
-        val deletion = app.pages.deletePages(docId, listOf(empty.id, cleared.id))
+        val deletion = app.pages.deletePages(docId, listOf(empty.id, untouched.id))
         assertTrue(trash().isEmpty())
         app.pages.restorePages(deletion)
         app.pages.restorePages(deletion) // tapped twice
@@ -199,6 +207,23 @@ class DeletedPagesTest {
         // What is not empty is in the trash however little it is.
         app.pages.deletePages(docId, listOf(dot.id))
         assertEquals(dot.id, trash().single().id)
+    }
+
+    /** Cleared, saved, deleted: the page looks empty, but what was on it can still be brought back. */
+    @Test
+    fun aPageThatWasClearedBeforeIsNotAnEmptyPage() = runBlocking {
+        val (docId, ids) = notebook(2)
+        repeat(4) { write(docId, ids[1], 300f + 40 * it) }
+        RealInk.fill(app, docId, ids[1]) {
+            assertEquals(6, NativeEngine.selectAll(it, NativeEngine.KIND_ALL, FloatArray(4)))
+            assertTrue(NativeEngine.selectionDelete(it, FloatArray(4)))
+        }
+        closed()
+        app.pages.deletePages(docId, listOf(ids[1]))
+        app.trash.restore(trash().filter { it.id == ids[1] })
+        val state = app.pageHistory.of(docId, ids[1]).first()
+        assertTrue(app.pageHistory.restore(state) is StateRestored.Done)
+        assertEquals(6, strokes(docId, ids[1]))
     }
 
     @Test
@@ -307,6 +332,7 @@ class DeletedPagesTest {
         app.pages.deletePages(docId, listOf(ids[0]))
         app.pages.deletePages(docId, listOf(ids[1]))
         val month = 30 * 86_400_000L
+        app.usedFor(days = 40)
         val now = System.currentTimeMillis()
         app.trash.expire(now - month, month)
         assertEquals("nothing is old enough", 2, trash().size)
@@ -314,9 +340,7 @@ class DeletedPagesTest {
         app.trash.expire(now + 335 * 86_400_000L, month)
         assertEquals("the trash does not believe that", 2, trash().size)
         // A page that has really been here for a month.
-        val about = File(trash().first { it.id == ids[0] }.folder, "about.json")
-        val stamp = trash().first { it.id == ids[0] }.deletedAt
-        about.writeText(about.readText().replace("\"deletedAt\":$stamp", "\"deletedAt\":${now - month - 1000}"))
+        deletedDaysAgo(ids[0], 31)
         app.trash.expire(now - month, month)
         assertEquals(listOf(ids[1]), trash().map { it.id })
         app.library.emptyTrash()

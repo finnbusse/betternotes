@@ -6,6 +6,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
+import de.finnbusse.betternotes.testing.usedFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -68,6 +69,7 @@ class LibraryViewModelTest {
         app.library.trashDocuments(listOf(old.id, recent.id))
         app.library.updateDocument(app.library.getDocument(old.id)!!.copy(trashedAt = now - 31 * day))
         app.library.updateDocument(app.library.getDocument(recent.id)!!.copy(trashedAt = now - 29 * day))
+        app.usedFor(days = 32)
 
         LibraryViewModel(app, now = { now })
         awaitUntil { app.library.getDocument(old.id) == null }
@@ -91,6 +93,16 @@ class LibraryViewModelTest {
         assertNotNull(app.library.getDocument(old.id))
         assertEquals(listOf(page.id), app.trash.items.value.map { it.id })
         assertTrue("the time left counts what has really passed", vm.trashAge(data.deleted.single().deletedAt, vm.nowForTest()) < 60_000)
+    }
+
+    /** The first start after an update, with a date that is years ahead: the date alone empties nothing. */
+    @Test
+    fun theFirstLookAtTheTrashDeletesNothing() = runBlocking {
+        val old = app.library.createDocument(DocumentType.NOTEBOOK, "Alt")
+        app.library.trashDocuments(listOf(old.id))
+        LibraryViewModel(app, now = { System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000 })
+        delay(500)
+        assertNotNull(app.library.getDocument(old.id)?.trashedAt)
     }
 
     private fun LibraryViewModel.nowForTest() = System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000

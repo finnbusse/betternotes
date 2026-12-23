@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.testing
 
+import android.os.SystemClock
 import android.content.Context
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -62,4 +63,17 @@ fun screenshot(
     captureRoboImage("build/outputs/roborazzi/$name.png") {
         TestApp(container, dark, content = content)
     }
+}
+
+/**
+ * As if [this] app had been in use for [days] days: the trash and the earlier states believe that
+ * so much time has passed (`RetentionClock`; without it everything is as fresh as the installation).
+ */
+fun AppContainer.usedFor(days: Long) {
+    val now = System.currentTimeMillis()
+    val passed = days * 24 * 60 * 60 * 1000
+    val uptime = SystemClock.elapsedRealtime()
+    files.trashClock.parentFile!!.mkdirs()
+    files.trashClock.writeText("""{"wall":$now,"elapsed":$passed,"uptime":$uptime,"boot":-1,"stretches":[{"wall":${now - passed},"elapsed":0}]}""")
+    trash.clock.reload()
 }

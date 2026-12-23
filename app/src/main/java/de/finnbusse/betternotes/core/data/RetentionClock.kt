@@ -19,8 +19,9 @@ import kotlin.math.abs
  * is longer): a tablet that spent the summer in a cupboard keeps its trash longer, never shorter.
  * Wherever the date jumped, a new [Stretch] begins; [age] adds up the time along the stretches.
  *
- * The state is one small file. Without it (first start, unreadable) the date is trusted from here
- * backwards, as every version up to 1.1 did.
+ * The state is one small file. Of the time before its first look the clock knows nothing: without
+ * the file (first start after an update, unreadable, a restored library) everything starts anew,
+ * so what lies in the trash stays longer then, never shorter.
  */
 class RetentionClock(
     private val file: File,
@@ -80,7 +81,7 @@ class RetentionClock(
      */
     @Synchronized
     fun age(stamp: Long): Long {
-        val state = state ?: return (wall() - stamp).coerceAtLeast(0)
+        val state = state ?: return 0
         val stretches = state.stretches
         // The newest stretch in which the date showed [stamp]; else the start of the next one.
         for (i in stretches.indices.reversed()) {
@@ -91,10 +92,16 @@ class RetentionClock(
                 return (state.elapsed - start.elapsed - (stamp - start.wall)).coerceAtLeast(0)
             }
         }
-        val first = stretches.first()
-        if (stamp < first.wall) return state.elapsed - first.elapsed + (first.wall - stamp)
+        // From before the first look, too: the date alone is no proof.
         val next = stretches.firstOrNull { it.wall > stamp } ?: return 0
         return state.elapsed - next.elapsed
+    }
+
+    /** The library was exchanged for another one, and with it the file. */
+    @Synchronized
+    fun reload() {
+        state = null
+        loaded = false
     }
 
     private fun read(): State? = try {

@@ -31,12 +31,30 @@ class RetentionClockTest {
         boot++
     }
 
+    /** The first start after an update with a wrong date must not make everything in the trash look old. */
     @Test
-    fun withoutAFileTheDateIsTrustedAsBefore() {
-        assertEquals(31 * DAY, clock().age(wall - 31 * DAY))
-        assertEquals(0, clock().age(wall))
+    fun whatTheClockDoesNotKnowStartsAnew() {
+        val stamp = wall - 400 * DAY
+        assertEquals("nobody looked at the time yet", 0, RetentionClock(file, { wall }, { uptime }, { boot }).age(stamp))
+        assertEquals(0, clock().age(stamp))
+        pass(3 * DAY)
+        assertEquals(3 * DAY, clock().age(stamp))
         file.writeText("not a clock")
-        assertEquals(31 * DAY, clock().age(wall - 31 * DAY))
+        assertEquals(0, clock().age(stamp))
+        pass(30 * DAY)
+        assertEquals("but its time comes", 30 * DAY, clock().age(stamp))
+    }
+
+    @Test
+    fun aLibraryThatWasExchangedBringsItsOwnTime() {
+        val clock = clock()
+        val stamp = wall
+        pass(29 * DAY)
+        clock.observe()
+        file.delete()
+        clock.reload()
+        clock.observe()
+        assertEquals(0, clock.age(stamp))
     }
 
     @Test
