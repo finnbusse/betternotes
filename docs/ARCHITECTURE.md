@@ -139,6 +139,12 @@ Principles:
   printed lines). Samples, real and predicted, are projected as they arrive; the raw ones are kept
   from the first guide on, so changing or clearing it rebuilds the stroke as if it had been so
   from the start. Only projected samples are stored, an ordinary stroke for every version.
+- **Catching without state**: `setSquareSnap` and `shapeSnap` let go later than they catch, so
+  nothing flickers at a threshold. The engine remembers nothing for that: both read from their
+  `out` array what they returned last. Keep one array per gesture, separate from the input, and
+  always pass the raw pose or position of the fingers or pen, not the caught one. Directions come
+  from `direction()` in `setsquare.rs`, exact at quarter turns, so horizontal is horizontal to
+  the last bit.
 - **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
 - **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
