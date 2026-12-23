@@ -618,6 +618,44 @@ class EngineJniTest {
     }
 
     @Test
+    fun aTileIsBroughtUpToDateAndInkLeavesTheBoxesAlone() {
+        val page = open()
+        val text = NativeEngine.elementAdd(page, NativeEngine.KIND_TEXT, floatArrayOf(1f, 0f, 0f, 1f, 5f, 60f), 40f, 20f, "{}", 5)
+        val boxes = NativeEngine.pageBoxesRevision(page)
+        draw(page, floatArrayOf(10f, 10f, 100f, 12f))
+
+        val view = longArrayOf(0)
+        val kept = ByteBuffer.allocateDirect(128 * 96 * 4)
+        fun update(layer: Int = NativeEngine.LAYER_INK) = NativeEngine.updateTile(page, layer, 0f, 0f, 1f, 128, 96, kept, 0, null, view)
+        assertEquals(NativeEngine.TILE_DRAWN, update())
+        assertArrayEquals(bytes(tile(page, NativeEngine.LAYER_INK).second), bytes(kept))
+        val first = view[0]
+        assertTrue(first != 0L)
+        assertEquals("nothing happened", NativeEngine.TILE_SAME, update())
+        assertEquals(first, view[0])
+
+        draw(page, floatArrayOf(20f, 5f, 90f, 50f), NativeEngine.BRUSH_PENCIL)
+        assertEquals(NativeEngine.TILE_DRAWN, update())
+        assertTrue(view[0] != first)
+        assertArrayEquals(bytes(tile(page, NativeEngine.LAYER_INK).second), bytes(kept))
+        draw(page, floatArrayOf(20f, 5f, 90f, 50f), NativeEngine.BRUSH_HIGHLIGHTER)
+        assertEquals("the other layer", NativeEngine.TILE_SAME, update())
+
+        val erase = NativeEngine.eraseBegin(page, NativeEngine.ERASE_STROKE, 40f, NativeEngine.KIND_STROKE)
+        assertTrue(NativeEngine.eraseMove(erase, floatArrayOf(10f, 10f, 100f, 40f), 2, dirty))
+        assertTrue(NativeEngine.eraseEnd(erase))
+        assertEquals(NativeEngine.TILE_EMPTY, update())
+        assertTrue(bytes(kept).all { it == 0.toByte() })
+        assertEquals("ink came and went", boxes, NativeEngine.pageBoxesRevision(page))
+        assertTrue(NativeEngine.elementSetPayload(page, text, "{\"t\":1}"))
+        assertTrue(boxes != NativeEngine.pageBoxesRevision(page))
+
+        assertThrows(IllegalStateException::class.java) {
+            NativeEngine.updateTile(page, 0, 0f, 0f, 1f, 128, 96, kept, 0, null, LongArray(0))
+        }
+    }
+
+    @Test
     fun programmingErrorsBecomeExceptions() {
         val page = open()
         val bogus = page + 1_000_000

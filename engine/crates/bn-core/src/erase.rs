@@ -233,13 +233,12 @@ impl EraseSession {
                 // How far the strokes behind have moved: a stroke went, its pieces came.
                 let mut shift = 0isize;
                 for (index, pieces) in reached(&elements, capsule, mode, kind_mask) {
-                    let mut at = index.saturating_add_signed(shift);
-                    dirty.extend(&elements.remove(at).bounds());
+                    let place = index.saturating_add_signed(shift);
+                    dirty.extend(&elements.remove(place).bounds());
                     shift += pieces.len() as isize - 1;
-                    for mut piece in pieces {
+                    for (at, mut piece) in (place..).zip(pieces) {
                         piece.id = state.alloc_id();
                         elements.insert(at, Arc::new(Element::Stroke(Stroke::new(piece))));
-                        at += 1;
                     }
                 }
             }
@@ -459,7 +458,7 @@ mod tests {
             for _ in 0..10 {
                 let points: Vec<f32> = (0..3)
                     .flat_map(|_| {
-                        p = p + vec2(rng.range(-14.0, 14.0), rng.range(-14.0, 14.0));
+                        p += vec2(rng.range(-14.0, 14.0), rng.range(-14.0, 14.0));
                         [p.x, p.y]
                     })
                     .collect();
