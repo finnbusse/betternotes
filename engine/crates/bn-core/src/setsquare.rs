@@ -10,13 +10,13 @@
 //!
 //! A line drawn along an edge has to run at exactly the angle the set square shows. Everything
 //! is therefore computed in `f64` from unit vectors that are exact at quarter turns
-//! ([`direction`]): both ends of a horizontal edge have the same `y`, to the last bit. What is
+//! (`direction`): both ends of a horizontal edge have the same `y`, to the last bit. What is
 //! left is the storage lattice of the samples, 1/256 pt.
 //!
 //! # Catching without flicker
 //!
 //! At a threshold the noise of a finger would switch a catch on and off. What has caught
-//! already therefore lets go later than it catches ([`Catch`]). Nothing is remembered between
+//! already therefore lets go later than it catches (`Catch`). Nothing is remembered between
 //! two calls for that: the caller passes the pose it shows, and a pose that lies on a target is
 //! being held by it. The same rules serve the corners of shapes ([`crate::shapes::edit`]).
 
