@@ -534,6 +534,9 @@ native!(fn renderTileOver(env, handle: jlong, layer: jint, origin_x: jfloat, ori
 native!(fn updateTile(env, handle: jlong, layer: jint, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>, view: JLongArray<'l>) -> jint = 0; {
     let page = page(handle)?;
     let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
+    if env.get_array_length(&view).map_err(jni_fail)? < 1 {
+        return Err("view must have one element".into());
+    }
     let mut seen = [0i64];
     env.get_long_array_region(&view, 0, &mut seen).map_err(jni_fail)?;
     let (old, now) = (page.view_with(seen[0] as u64), page.view());
