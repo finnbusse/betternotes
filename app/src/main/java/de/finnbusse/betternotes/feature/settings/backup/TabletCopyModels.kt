@@ -82,6 +82,19 @@ data class TabletCopyState(
     val toldProblem: CopyProblem? = null,
     /** What the last run wrote. */
     val lastBytes: Long = 0,
+    /**
+     * Runs in a row that ended before the copy was complete although nothing was wrong: the user
+     * came back, or the system stopped the app. [cutSince] is when the first of them began (time of
+     * [clock]: a tablet that lies in a drawer is not a copy that fails), [cutAt] when the last did.
+     * Noted when a run begins, and taken back when it comes to its end.
+     */
+    val cutRuns: Int = 0,
+    val cutSince: Long? = null,
+    val cutAt: Long? = null,
+    /** About how much of what the last of them wrote is written again: see `TabletCopy.Run.writing`. */
+    val cutBytes: Long = 0,
+    /** The user was told that nothing gets finished, until there is a complete copy again. */
+    val toldCut: Boolean = false,
     /** Archives are due for their weekly check that the last run did not get to. */
     val checksWaiting: Boolean = false,
     /** [AutoBackup.fingerprint] at the last complete copy: nothing changed while it matches. */

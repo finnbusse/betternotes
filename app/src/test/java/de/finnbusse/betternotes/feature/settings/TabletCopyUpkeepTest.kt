@@ -42,6 +42,71 @@ class TabletCopyUpkeepTest : TabletCopyTestBase() {
         assertNull("nothing changed", delay(ago = 5 * hour, changed = false, charging = true))
     }
 
+    /** One line in a notebook with recordings writes all of it again: that has its price on the charger, too. */
+    @Test
+    fun aNotebookWithRecordingsIsNotWrittenEveryFewMinutes() {
+        val large = 500L * 1024 * 1024
+        assertEquals("on the charger", 55L, delay(ago = 5 * minute, charging = true, lastBytes = large))
+        assertEquals(3L, delay(ago = 2 * hour, charging = true, lastBytes = large))
+    }
+
+    /** The user is always back before a large notebook is written: what was begun is lost, and counts. */
+    @Test
+    fun aRunThatWasCutShortCountsForThePause() {
+        val now = 1_800_000_000_000L
+        fun delay(cutAgo: Long, bytes: Long, charging: Boolean = false) = TabletCopy.delayMinutes(
+            TabletCopyState(lastSuccessAt = now - 30 * hour, cutRuns = 1, cutAt = now - cutAgo, cutSince = now - cutAgo, cutBytes = bytes), now, changed = true, charging = charging,
+        )
+        assertEquals("nothing worth a word was lost", 0L, delay(2 * minute, 0))
+        assertEquals(230L, delay(10 * minute, 500L * 1024 * 1024))
+        assertEquals(50L, delay(10 * minute, 500L * 1024 * 1024, charging = true))
+        assertEquals(50L, delay(10 * minute, 30L * 1024 * 1024))
+        assertEquals(3L, delay(5 * hour, 500L * 1024 * 1024))
+    }
+
+    @Test
+    fun aCopyThatNeverGetsToItsEndWaitsForTheChargerAndIsToldAfterDays() {
+        runCatching { WorkManager.initialize(context, Configuration.Builder().setExecutor { it.run() }.build()) }
+        val work = WorkManager.getInstance(context)
+        fun queued(name: String) = work.getWorkInfosForUniqueWork(name).get().filterNot { it.state.isFinished }
+        val id = notebook("Vorlesung")
+        app.files.audioFile(id, "a.m4a").writeBytes(java.util.Random(1).let { r -> ByteArray(9 * 1024 * 1024).also(r::nextBytes) })
+        // The user is back as soon as the recording is being written into the folder.
+        fun cutRun() {
+            var back = false
+            storage.onBegin = { if (it.endsWith(".zip")) back = true }
+            assertEquals(CopyOutcome.Interrupted, run { !back })
+            storage.onBegin = {}
+        }
+        cutRun()
+        assertTrue("it is known what that cost", copyState.cutBytes > 9L * 1024 * 1024)
+        runBlocking { copy.onAppBackground() }
+        assertTrue("not at once again", queued(TabletCopyWorker.WORK_NAME).single().initialDelayMillis > 50 * minute)
+        assertEquals(0, queued(TabletCopyWorker.CHECK_WORK_NAME).size)
+        cutRun()
+        runBlocking { copy.onAppBackground() }
+        assertTrue(queued(TabletCopyWorker.CHECK_WORK_NAME).single().constraints.requiresCharging())
+        runBlocking { copy.onAppForeground() }
+        assertEquals("no news yet", 0, app.integrity.pending.value.size)
+        // Weeks in a drawer are no reason to worry anybody.
+        pass(30)
+        runBlocking { copy.onAppForeground() }
+        assertEquals(0, app.integrity.pending.value.size)
+        cutRun()
+        pass(1)
+        cutRun()
+        runBlocking { copy.onAppForeground() }
+        assertEquals(listOf(IntegrityEvent.CopyStopped(noSpace = false)), app.integrity.pending.value)
+        app.integrity.pending.value.forEach(app.integrity::acknowledge)
+        runBlocking { copy.onAppForeground() }
+        assertEquals("told once", 0, app.integrity.pending.value.size)
+        // One night on the charger.
+        assertEquals(CopyOutcome.Done, run())
+        assertEquals(0, copyState.cutRuns)
+        assertFalse(copyState.toldCut)
+        work.cancelAllWork().result.get()
+    }
+
     @Test
     fun thereIsACopyOnEveryDayOfUse() {
         assertEquals("the first", 0L, delay(ago = null))

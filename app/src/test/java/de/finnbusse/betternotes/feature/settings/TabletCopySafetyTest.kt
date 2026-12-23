@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.settings
 
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.feature.settings.backup.ArchiveRestore
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.CopyOutcome
 import de.finnbusse.betternotes.feature.settings.backup.CopyProblem
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
@@ -118,6 +120,55 @@ class TabletCopySafetyTest : TabletCopyTestBase() {
             assertWhole(found().single())
             storage.used = storage.total - TabletCopy.reserveOf(storage.total) - storage.size
         }
+    }
+
+    /**
+     * An archive that cannot be read is made again, and may be read again tomorrow: until the new
+     * one is in the folder and came back whole, the old one stays, whatever comes in between.
+     */
+    @Test
+    fun anArchiveThatCouldNotBeReadGoesOnlyWhenTheNewOneIsProven() {
+        val a = notebook("A")
+        notebook("B")
+        run()
+        val archive = copied(a).archive
+        val path = storage.entries.values.first { it.name == archive }.path
+        val first = storage.entries.getValue(path)
+        copyStateFile.writeText(json.encodeToString(copyState.let { it.copy(clock = it.clock.copy(time = it.clock.time + 7 * DAY)) }))
+        val moment = Moment()
+        fun badMoment() { storage.failRead = { if (it == path && storage.entries[it]?.bytes === first.bytes) IOException("EIO") else null } }
+        fun whole() = storage.entries.values.filter { it.name.startsWith("$a-") }.any { entry ->
+            val file = File(context.cacheDir, "whole.zip").apply { writeBytes(entry.bytes) }
+            runCatching { ArchiveRestore(app, BackupManager(app)).manifestOf(file) }.getOrNull() != null
+        }
+
+        badMoment()
+        storage.resetCount()
+        assertEquals(CopyOutcome.Done, run())
+        val steps = storage.count
+        assertEquals("nothing is left over", 1, storage.entries.values.count { it.name.startsWith("$a-") })
+        for (step in 0 until steps) {
+            moment.back()
+            badMoment()
+            storage.killAt = step
+            runCatching { run() }
+            assertTrue("step $step", whole())
+            storage.resetCount()
+            // The bad moment is over, for the user who needs the copy now as for the next run.
+            storage.failRead = { null }
+            assertTrue("step $step", a in found().single().index.liveDocuments.map { it.id })
+            assertWhole(found().single())
+            copy = copyOf(app)
+            assertEquals("after step $step", CopyOutcome.Done, run())
+            assertWhole(found().single())
+        }
+        // Nor when no new one can be written at all.
+        moment.back()
+        badMoment()
+        storage.failWrite = { if (it.endsWith(".zip")) IOException("EIO") else null }
+        run()
+        assertEquals(CopyProblem.FAILED, copy.status.value.problem)
+        assertTrue(storage.entries.getValue(path).bytes.contentEquals(first.bytes))
     }
 
     @Test

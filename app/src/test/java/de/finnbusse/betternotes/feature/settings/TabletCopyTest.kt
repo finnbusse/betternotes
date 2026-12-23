@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 /** The copy in the tablet's shared storage in everyday use (docs/DATA-SAFETY.md, section 17). */
 @RunWith(AndroidJUnit4::class)
@@ -264,6 +265,52 @@ class TabletCopyTest : TabletCopyTestBase() {
         assertWhole(found().single())
         assertNotEquals(entry.bytes.contentHashCode(), again.bytes.contentHashCode())
         assertTrue(copy.status.value.verified)
+    }
+
+    /** The storage lists an archive and does not give it back: that is no copy, and "everything is copied" would be a lie. */
+    @Test
+    fun anArchiveThatCannotBeReadIsMadeAgain() {
+        val (a, b) = listOf(notebook("A"), notebook("B"))
+        run()
+        val lost = "$ownFolder/docs/${copied(a).archive}"
+        val made = storage.entries.getValue(lost).time
+        storage.failRead = { path -> IOException("EIO").takeIf { path == lost && storage.entries[path]?.time == made } }
+        repeat(8) { pass(1); run() }
+        assertTrue("it is another file now", storage.entries.getValue(lost).time > made)
+        storage.failRead = { null }
+        assertWhole(found().single())
+        assertTrue(copy.status.value.verified)
+
+        // The same with everything in the folder, and nothing can be made instead of it.
+        storage.failRead = { path -> IOException("EIO").takeIf { path.endsWith(".zip") } }
+        storage.failWrite = { path -> IOException("EIO").takeIf { path.endsWith(".zip") } }
+        repeat(8) { pass(1); run() }
+        assertFalse(copy.status.value.verified)
+        assertEquals(CopyProblem.FAILED, copy.status.value.problem)
+        assertEquals(setOf("A", "B"), copy.status.value.waiting.toSet())
+        // It is back: so is the copy.
+        storage.failRead = { null }
+        storage.failWrite = { null }
+        assertEquals(CopyOutcome.Done, run())
+        assertWhole(found().single())
+        assertEquals(setOf(a, b), found().single().index.liveDocuments.mapTo(HashSet()) { it.id })
+    }
+
+    /** A storage that is not there for a moment says nothing about what is in it. */
+    @Test
+    fun aStorageThatGoesWhileItIsReadIsNoDamage() {
+        notebook("A")
+        run()
+        val before = storage.entries.values.map { it.path to it.time }.filter { it.first.endsWith(".zip") }
+        repeat(3) { pass(2); run() }
+        pass(2)
+        storage.failRead = { path -> if (path.endsWith(".zip")) IOException("gone").also { storage.gone = true } else null }
+        run()
+        assertEquals(CopyProblem.UNAVAILABLE, copy.status.value.problem)
+        storage.gone = false
+        storage.failRead = { null }
+        assertEquals(CopyOutcome.Done, run())
+        assertEquals(before, storage.entries.values.map { it.path to it.time }.filter { it.first.endsWith(".zip") })
     }
 
     /** What the trash says about a notebook that is deleted for good: whether there is still a copy of it. */

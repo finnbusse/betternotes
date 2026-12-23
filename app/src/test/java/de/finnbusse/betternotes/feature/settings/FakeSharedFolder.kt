@@ -45,8 +45,14 @@ internal class FakeSharedFolder : SharedFolder {
     /** Writing the file of this name, or any, fails when it returns an error. */
     var failWrite: (String) -> IOException? = { null }
 
+    /** Reading the file of this name fails when it returns an error, although it is listed. */
+    var failRead: (String) -> IOException? = { null }
+
     /** What the storage makes of the bytes it is given (failing flash). */
     var store: (String, ByteArray) -> ByteArray = { _, bytes -> bytes }
+
+    /** Called when a file is about to be written. */
+    var onBegin: (String) -> Unit = {}
 
     /** Called after every file that is read or written. */
     var onAccess: (String) -> Unit = {}
@@ -82,6 +88,7 @@ internal class FakeSharedFolder : SharedFolder {
     override fun open(file: SharedFile): InputStream {
         check()
         val entry = entries[file.key]?.takeIf { it.mine } ?: throw SharedFolderException(Reason.FAILED)
+        failRead(file.key)?.let { throw it }
         onAccess(file.key)
         return entry.bytes.inputStream()
     }
@@ -90,6 +97,7 @@ internal class FakeSharedFolder : SharedFolder {
         check()
         val path = if (dir.isEmpty()) name else "$dir/$name"
         change("begin $path")
+        onBegin(path)
         failWrite(path)?.let { throw it }
         val buffer = ByteArrayOutputStream()
         unfinished[path] = ByteArray(0)

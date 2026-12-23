@@ -26,7 +26,7 @@ class TabletCopyWorker(context: Context, params: WorkerParameters) : CoroutineWo
         app.librarySafety.upkeep()
         val outcome = app.tabletCopy.run(mayGoOn = app.upkeep::undisturbed, sparing = sparing)
         // What is left of the weekly check can wait for the charger.
-        if (sparing && app.tabletCopy.checksWaiting()) scheduleCheck(applicationContext)
+        if (sparing && app.tabletCopy.checksWaiting()) scheduleOnCharger(applicationContext)
         when (outcome) {
             // Ink that was not on disk yet, or a file that could not be read just then.
             is CopyOutcome.Partial -> if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
@@ -58,7 +58,8 @@ class TabletCopyWorker(context: Context, params: WorkerParameters) : CoroutineWo
             setInitialDelay(delayMinutes, TimeUnit.MINUTES)
         }
 
-        private fun scheduleCheck(context: Context) = enqueue(context, CHECK_WORK_NAME, ExistingWorkPolicy.KEEP) {
+        /** Queues a run for when the tablet is on the charger, beside the one of [schedule]. */
+        fun scheduleOnCharger(context: Context) = enqueue(context, CHECK_WORK_NAME, ExistingWorkPolicy.KEEP) {
             setConstraints(Constraints.Builder().setRequiresStorageNotLow(true).setRequiresCharging(true).build())
         }
 
