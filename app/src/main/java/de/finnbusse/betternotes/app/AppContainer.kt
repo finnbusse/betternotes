@@ -128,7 +128,7 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     /** What lies under the ink of the pages (images, notes, PDF): for the canvas, thumbnails and exports. */
     val backdrops: BackdropSource by lazy { BackdropSource(this) }
     val rasterizer: PageRasterizer by lazy { CanvasPageRasterizer(this) }
-    val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer) }
+    val thumbnails: ThumbnailStore by lazy { ThumbnailStore(files, rasterizer).also(this.context::registerComponentCallbacks) }
     val audio: AudioController by lazy { DefaultAudioController(this) }
     val handwriting: HandwritingRecognizer by lazy { HandwritingRecognizer(this) }
     val indexer: ContentIndexer by lazy { ContentIndexer(this) }
