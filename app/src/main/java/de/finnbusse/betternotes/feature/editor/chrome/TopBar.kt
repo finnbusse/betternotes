@@ -280,6 +280,8 @@ internal class OverflowActions(
     val onRemovePageText: () -> Unit = {},
     /** Opens the choice of a second notebook beside this one, or closes the split; null = not offered (narrow windows). */
     val onSplit: (() -> Unit)? = null,
+    /** A whiteboard has no page overview, so its earlier states are found here; null = there are none. */
+    val onEarlierStates: (() -> Unit)? = null,
 )
 
 @Composable
@@ -326,6 +328,7 @@ internal fun OverflowMenu(
                     MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = actions.onRemovePageText)
                 }
             }
+            actions.onEarlierStates?.let { MenuRow(stringResource(R.string.undo_states), icon = R.drawable.ms_history, onClick = it) }
             MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
         }
         BnListGroup {

@@ -176,6 +176,11 @@ native!(fn pageTakeOver(env, handle: jlong, path: JString<'l>, out_dirty: JFloat
     Ok(JNI_TRUE)
 });
 
+native!(fn pageFilesAlike(env, path: JString<'l>, other: JString<'l>) -> jboolean = JNI_FALSE; {
+    let (path, other) = (string(env, &path)?, string(env, &other)?);
+    Ok(to_jboolean(storage::same_content(Path::new(&path), Path::new(&other))))
+});
+
 native!(fn pageFileCheck(env, path: JString<'l>, full: jboolean) -> jint = 0; {
     let path = string(env, &path)?;
     Ok(storage::check_file(Path::new(&path), full != JNI_FALSE) as jint)

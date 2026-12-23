@@ -49,6 +49,9 @@ internal sealed interface ChromeSheet {
 
     /** Choose the notebook for the second pane of the split view. */
     data object SideBySide : ChromeSheet
+
+    /** Of the whiteboard; pages of a notebook have theirs in the page overview. */
+    data object EarlierStates : ChromeSheet
 }
 
 /**

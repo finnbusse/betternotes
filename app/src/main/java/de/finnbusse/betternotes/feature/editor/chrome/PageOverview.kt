@@ -100,6 +100,7 @@ import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.data.EarlierState
 import de.finnbusse.betternotes.core.data.PageDeletion
 import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.PageTransfer
@@ -117,6 +118,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.TocEntry
@@ -157,8 +159,11 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
      * Moves pages to the trash; a notebook never ends up empty – a fresh blank page takes their
      * place. [PageRepository.restorePages] takes it back.
      */
-    suspend fun delete(ids: List<String>): PageDeletion =
-        app.pages.deletePages(docId, ids, leaveOne = app.pages.defaultSpec(docId, app.pages.getPages(docId).size))
+    suspend fun delete(ids: List<String>): PageDeletion {
+        // Text that is just being typed on one of them is part of what goes into the trash.
+        SharedPages.finishTyping(docId, ids)
+        return app.pages.deletePages(docId, ids, leaveOne = app.pages.defaultSpec(docId, app.pages.getPages(docId).size))
+    }
 
     suspend fun move(from: Int, to: Int) = app.pages.movePage(docId, from, to)
 
@@ -178,8 +183,10 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
         app.pdfImporter.insertIntoDocument(docId, position, uri, onProgress)
 
     /** Moves or copies [ids] (in their order) to the end of [targetDocId]. */
-    suspend fun transfer(ids: List<String>, targetDocId: String, move: Boolean): PageTransfer =
-        app.pages.transferPages(docId, ids, targetDocId, move)
+    suspend fun transfer(ids: List<String>, targetDocId: String, move: Boolean): PageTransfer {
+        SharedPages.finishTyping(docId, ids)
+        return app.pages.transferPages(docId, ids, targetDocId, move)
+    }
 }
 
 /**
@@ -254,6 +261,8 @@ private sealed interface OverviewMode {
 
     /** The table of contents of the PDF pages. */
     data object Contents : OverviewMode
+
+    data class EarlierStates(val pageId: String) : OverviewMode
 }
 
 /**
@@ -367,6 +376,7 @@ private fun NotebookOverview(
     val undoLabel = stringResource(R.string.action_undo)
     val undoFailed = stringResource(R.string.trash_msg_restore_failed)
     val notDeleted = stringResource(R.string.undo_not_deleted)
+    val stateFailed = stringResource(R.string.undo_state_failed)
 
     fun delete(ids: List<String>) = change {
         val deletion = actions.delete(ids)
@@ -376,6 +386,19 @@ private fun NotebookOverview(
             if (panel != null) onTransferred(undo, text) else undoScope.launch { offerTransferUndo(sheetSnackbar, app.pages, undo, text, undoLabel, undoFailed) }
         }
         if (deletion.kept.isNotEmpty()) undoScope.launch { sheetSnackbar.showSnackbar(notDeleted) }
+    }
+
+    /** The page whose earlier states lie in a sheet over the panel. */
+    var statesOf by remember { mutableStateOf<String?>(null) }
+
+    fun restored(before: EarlierState?, message: String) {
+        selection = null
+        val undo = before?.let(PageTransfer::ofState)
+        when {
+            undo == null -> undoScope.launch { sheetSnackbar.showSnackbar(message) }
+            panel != null -> onTransferred(undo, message)
+            else -> undoScope.launch { offerTransferUndo(sheetSnackbar, app.pages, undo, message, undoLabel, stateFailed) }
+        }
     }
 
     /** Pages waiting for a target notebook, and whether they are moved (else copied). */
@@ -419,6 +442,7 @@ private fun NotebookOverview(
     val selected = selection.orEmpty()
     val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
+    val hasStates = hasEarlierStates(pages.singleOrNull { it.id in selected })
     val selectionActions = buildList {
         add(SelectionAction(R.drawable.ms_content_copy, stringResource(R.string.action_duplicate)) {
             change {
@@ -438,6 +462,11 @@ private fun NotebookOverview(
         if (canTransfer) {
             add(SelectionAction(R.drawable.ms_drive_file_move, stringResource(R.string.editor_pages_move_to)) { picking = selected.toList() to true })
             add(SelectionAction(R.drawable.ms_folder_copy, stringResource(R.string.editor_pages_copy_to)) { picking = selected.toList() to false })
+        }
+        if (hasStates) {
+            add(SelectionAction(R.drawable.ms_history, stringResource(R.string.undo_states)) {
+                if (panel != null) statesOf = selected.single() else mode = OverviewMode.EarlierStates(selected.single())
+            })
         }
     }
     val actionsEnabled = selected.isNotEmpty() && !transferring
@@ -608,6 +637,22 @@ private fun NotebookOverview(
                     },
                 )
             }
+            is OverviewMode.EarlierStates -> {
+                val page = pages.firstOrNull { it.id == current.pageId }
+                if (page != null) {
+                    EarlierStatesContent(
+                        page = page,
+                        onBack = { mode = OverviewMode.Grid },
+                        onRestored = { before, message ->
+                            mode = OverviewMode.Grid
+                            restored(before, message)
+                        },
+                    )
+                } else {
+                    // Deleted in another window meanwhile.
+                    LaunchedEffect(Unit) { mode = OverviewMode.Grid }
+                }
+            }
             is OverviewMode.ChangePaper -> {
                 val first = pages.firstOrNull { it.id in current.ids } ?: pages.firstOrNull()
                 PaperPanel(
@@ -624,6 +669,17 @@ private fun NotebookOverview(
                         }
                     },
                 )
+            }
+        }
+    }
+    statesOf?.let { id ->
+        val page = pages.firstOrNull { it.id == id }
+        if (page == null) {
+            statesOf = null
+        } else {
+            EarlierStatesSheet(page, onDismiss = { statesOf = null }) { before, message ->
+                statesOf = null
+                restored(before, message)
             }
         }
     }

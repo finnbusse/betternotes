@@ -349,6 +349,22 @@ fn an_earlier_state_is_taken_over_as_one_step_that_can_be_undone() {
 }
 
 #[test]
+fn a_page_that_took_a_state_over_has_the_same_content() {
+    let path = page_path("storage-same-content");
+    let earlier = path.with_file_name("earlier.bnp");
+    write(&path, &file(40));
+    write(&earlier, &file(3));
+    assert!(!storage::same_content(&path, &earlier));
+    let page = Page::open(&path).expect("open");
+    page.take_over(&earlier).expect("take over");
+    assert!(page.save().expect("save"));
+    assert_ne!(fs::read(&path).expect("read"), fs::read(&earlier).expect("read"), "the next id stays the higher one");
+    assert!(storage::same_content(&path, &earlier));
+    write(&earlier, b"nothing");
+    assert!(!storage::same_content(&path, &earlier) && !storage::same_content(&earlier, &earlier), "what cannot be read is like nothing");
+}
+
+#[test]
 fn an_earlier_state_that_cannot_be_read_changes_nothing() {
     let good = file(6);
     let path = page_path("storage-take-over-damaged");

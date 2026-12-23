@@ -119,6 +119,8 @@ import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
 import de.finnbusse.betternotes.feature.editor.chrome.NotebookPickerDialog
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
+import de.finnbusse.betternotes.feature.editor.chrome.EarlierStatesSheet
+import de.finnbusse.betternotes.feature.editor.chrome.hasEarlierStates
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
@@ -1198,6 +1200,14 @@ internal fun EditorScaffold(
                                         if (host.panes != null) host.onClose() else chrome.sheet = ChromeSheet.SideBySide
                                     }
                                 },
+                                onEarlierStates = if (hasEarlierStates(currentPage?.takeIf { infinite })) {
+                                    {
+                                        chrome.popover = null
+                                        chrome.sheet = ChromeSheet.EarlierStates
+                                    }
+                                } else {
+                                    null
+                                },
                             ),
                             splitOpen = splitPanes != null,
                             compact = compact,
@@ -1318,6 +1328,12 @@ internal fun EditorScaffold(
                 announceTransfer(transfer, text)
             },
         )
+        ChromeSheet.EarlierStates -> currentPage?.let { page ->
+            EarlierStatesSheet(page, onDismiss = { chrome.sheet = null }) { before, text ->
+                chrome.sheet = null
+                before?.let { announceTransfer(PageTransfer.ofState(it), text) }
+            }
+        }
         is ChromeSheet.Paper -> PaperSheet(
             pages = pages,
             currentIndex = pageIndex,

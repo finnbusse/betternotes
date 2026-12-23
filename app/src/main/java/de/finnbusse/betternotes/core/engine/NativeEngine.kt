@@ -230,6 +230,9 @@ object NativeEngine {
      */
     @JvmStatic external fun pageTakeOver(page: Long, path: String, outDirty: FloatArray): Boolean
 
+    /** Whether two page files show the same content; false when one of them cannot be read whole. */
+    @JvmStatic external fun pageFilesAlike(path: String, other: String): Boolean
+
     /**
      * Classifies the file at [path] without opening a page: one of the `FILE_*` constants.
      * With [full] the whole file is read and verified (checksum, unpacked size); without, only

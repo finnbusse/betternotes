@@ -6,6 +6,7 @@ import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -14,12 +15,16 @@ class BetterNotesApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    /** What [onCreate] leaves to the background. */
+    internal lateinit var startUp: Job
+        private set
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
         // Looked at before anything else can open the library.
         container.libraryState
-        container.scope.launch {
+        startUp = container.scope.launch {
             // Once per process, before anything reads the library: finish or roll back a restore
             // that was interrupted by a process death. A sync that started the process does the same.
             try {
@@ -32,7 +37,8 @@ class BetterNotesApp : Application() {
             // Compare database and files once per process. Reports, never changes anything.
             try {
                 container.restoreLock.withLock {
-                    // First what an interrupted deletion left behind, so the check does not report it.
+                    // First what an interrupted deletion left behind, so the check does not report it,
+                    // and the earlier states whose time is over.
                     container.trash.settle()
                     val pageIds = container.db.safetyDao().getPageFileRefs().mapTo(HashSet()) { it.id }
                     withContext(Dispatchers.IO) { container.earlierStates.tidy(pageIds) }

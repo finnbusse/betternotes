@@ -11,6 +11,7 @@ import java.nio.ByteOrder
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
 
 /**
  * A page as it was saved at [savedAt] and stayed until [keptAt], when something else took its place;
@@ -207,9 +208,10 @@ class EarlierStates(
         val dir = files.earlierDir(docId, pageId)
         val target = File(dir, "$now-${state.savedAt}${DocumentFiles.PAGE_EXTENSION}")
         // The page was the same before: it is that state again, of a later time.
-        val same = statesIn(docId, pageId).firstOrNull { PageFileHead.of(it.file) == state.head }
+        val same = statesIn(docId, pageId).firstOrNull { other -> PageFileHead.of(other.file).let { it != null && isLike(it, other.file, state.head, source) } }
         if (same != null) {
-            if (!same.file.renameTo(target)) return same
+            // Kept a moment ago already ([keepPresent]): whoever holds that state finds its file.
+            if (same.savedAt == state.savedAt || !same.file.renameTo(target)) return same
         } else {
             DurableFiles.copy(source, target)
             if (total >= 0) total += target.length()
@@ -320,9 +322,17 @@ class EarlierStates(
     /** The earlier states of a page that differ from how it is now, newest first. */
     @Synchronized
     fun of(docId: String, pageId: String): List<EarlierState> {
-        val present = PageFileHead.of(files.pageFile(docId, pageId))
-        return statesIn(docId, pageId).filter { state -> PageFileHead.of(state.file).let { it != null && it != present } }
+        val page = files.pageFile(docId, pageId)
+        val present = PageFileHead.of(page)
+        return statesIn(docId, pageId).filter { state ->
+            val head = PageFileHead.of(state.file)
+            head != null && (present == null || !isLike(head, state.file, present, page))
+        }
     }
+
+    /** The same content; a page that went back to a state differs from it only in the counter in front. */
+    private fun isLike(a: PageFileHead, aFile: File, b: PageFileHead, bFile: File): Boolean =
+        a == b || (abs(a.rawLength - b.rawLength) < MAX_COUNTER_BYTES && NativeEngine.pageFilesAlike(aFile.path, bFile.path))
 
     fun has(docId: String, pageId: String): Boolean = statesIn(docId, pageId).isNotEmpty()
 
@@ -400,6 +410,9 @@ class EarlierStates(
         private const val MUCH_BYTES = 1024L
         private const val SOMETHING_BYTES = 400L
         private const val GROWN_BYTES = 512L
+
+        /** A counter of the page format has at most this many bytes. */
+        private const val MAX_COUNTER_BYTES = 10L
 
         /** Earlier states take at most this part (one tenth) of the storage that would be free without them. */
         private const val SHARE_OF_FREE = 10

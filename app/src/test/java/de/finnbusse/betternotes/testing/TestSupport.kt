@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.AppDatabase
@@ -16,6 +17,8 @@ import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** Robolectric qualifiers for the form factors we design for. Use with `@Config(qualifiers = …)`. */
 object Devices {
@@ -31,6 +34,9 @@ object Devices {
 /** A fresh container backed by an in-memory database. */
 fun testContainer(): AppContainer {
     val context = ApplicationProvider.getApplicationContext<Context>()
+    // The app started by the test runner tidies up in the same folders; its library is empty, so what
+    // a test puts there would look left over to it.
+    runBlocking { withTimeout(20_000) { (context as? BetterNotesApp)?.startUp?.join() } }
     return AppContainer(context, AppDatabase.inMemory(context))
 }
 
