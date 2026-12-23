@@ -71,11 +71,10 @@ class BackdropSource(private val app: AppContainer) {
 
     /**
      * What the backdrop of [page] on [paper] depends on, given its box elements in z-order, or
-     * null when nothing but paper lies under its ink. [withPdf] is false when the PDF page is not
-     * shown.
+     * null when nothing but paper lies under its ink.
      */
-    fun request(page: PageEntity, paper: Int, items: List<BoxItem>, withPdf: Boolean = true): Request? {
-        val pdf = page.pdfAsset?.takeIf { withPdf && !page.isInfinite }?.let { Pdf(it, page.pdfPageIndex, page.width, page.height) }
+    fun request(page: PageEntity, paper: Int, items: List<BoxItem>): Request? {
+        val pdf = page.pdfAsset?.takeUnless { page.isInfinite }?.let { Pdf(it, page.pdfPageIndex, page.width, page.height) }
         var boxes: ArrayList<Box>? = null
         for (item in items) {
             val image = item.image?.takeIf { it.opacity > 0f }
