@@ -229,18 +229,22 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   (`pdf_export_error_damaged`). The trash (delete for ever, 30-day purge) goes through
   `deleteTrashedDocuments`.
 - Backups: `BackupFiles` (`feature/settings/backup/BackupFiles.kt`) picks the files of an archive
-  for the folder and the server backup alike: no temp/`.part` files, no set-aside
-  `.damaged-<ms>` files, `.bnp.prev` only when the page file itself is not readable.
-  `BackupManager.exportTo` returns `BackupContent`: whether everything was saved first and which
-  notebooks had files that could not be read (the export dialog and the automatic backup's row say
-  so). `writeArchive(onUnreadable = …)` works around such files; the server backup decides about
-  them itself before it writes (`LibraryScan`), always uploads what is on disk and keeps the
-  archive that still holds a page that got damaged (docs/DATA-SAFETY.md, section 13). A restore
-  refuses an archive that was cut off (`ArchiveInput`, `BackupManifest.files`). A backup starts
-  with `BackupManager.recoverInterruptedRestore` (`settleRestore` under the restore lock) and does
-  nothing when that returns false. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2
-  writes page files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, new
-  settings keys are ignored by `ignoreUnknownKeys`).
+  for the folder and the server backup alike: no temp/`.part` files, no set-aside `.damaged-<ms>`
+  files, `.bnp.prev` only when the page file itself is not readable. `BackupManager.exportTo`
+  returns `BackupContent`: whether everything was saved first and which notebooks had files that
+  could not be read (the export dialog and the automatic backup's row say so).
+  `writeArchive(onUnreadable = …)` works around such files; the server backup decides about them
+  itself before it writes (`LibraryScan`), always uploads what is on disk and keeps the archive
+  that still holds a page that got damaged (docs/DATA-SAFETY.md, section 13). A restore refuses an
+  archive that was cut off (`ArchiveInput`, `BackupManifest.files`). A backup starts with
+  `BackupManager.recoverInterruptedRestore` (`settleRestore` under the restore lock) and does
+  nothing when that returns false. Until that recovery is over `AppContainer.libraryState` is not
+  `READY`: `LibraryGate` (`app/LibraryGate.kt`, around `AppNavHost` in `MainActivity`) shows
+  nothing of the library, and whoever works on it at the start of the process calls
+  `awaitLibrary()` first. `PageStore.invalidateAll(save = false)` drops pages whose files were
+  exchanged under them. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2 writes page
+  files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, new settings
+  keys are ignored by `ignoreUnknownKeys`).
 
 Ink on a paper that changed (1.2, ABI 4; display only, nothing stored changes): a page keeps the
 colours it was written with, and everything that draws it applies `InkContrast.forPaper` again
@@ -259,17 +263,23 @@ Other additions in 1.2 (all additive, with defaults):
   windows of 600 dp and wider; EditorScreen only needs `rememberPagePanelLayout(open,
   windowWidth).space` (added to the canvas end padding and the chrome box) and
   `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded`, `ChromeState.pagePanelOpen`.
-- Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied
-  first, one transaction, source files deleted last; refuses pages whose latest ink cannot be
-  saved), `NotebookPicker` (`feature/editor/chrome/NotebookPicker.kt`).
+- Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied first,
+  one transaction, source files deleted last; refuses pages whose latest ink cannot be saved; both
+  run to their end when the caller is cancelled), `NotebookPicker`
+  (`feature/editor/chrome/NotebookPicker.kt`).
 - Pull for a new page (`feature/editor/canvas/PagePull.kt`): the rubber band at the end of a
   notebook turns into a pull that calls `PageRepository.addPage`.
 - Scan (`WorksheetScanner` / `LocalWorksheetScanner` in `feature/editor/chrome/Insert.kt`): the
   ML Kit document scanner, its PDF inserted through the PDF-pages import path. Emoji live in
   the sticker sheet.
+- PDF pages into a notebook, picked or scanned, all go through `PdfInserts.of(app)`
+  (`feature/editor/chrome/PdfInserts.kt`): one queue per process in `app.scope`, so another tab or
+  a closed editor ends no import, and a second one waits for the first. An editor listens for the
+  result; a failure nobody was there for is told to the next one.
 - GoodNotes import (`feature/library/goodnotes/`): `GoodNotesImportSheet(onDismiss)` (library
   create menu, first-run start screen, Settings › Data), `GoodNotesImport.of(app)` running in
-  `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile`; drag into folders
+  `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile` / `completeImport` (is an
+  import complete whose end nobody noted?); drag into folders
   (`feature/library/LibraryDrag.kt`, `LibraryDragState`).
 - Split view (`feature/editor/SplitView.kt`): two documents side by side inside the editor on
   windows of 840 dp and wider. `SplitViewState` (second document, divider fraction, active pane)
@@ -277,8 +287,9 @@ Other additions in 1.2 (all additive, with defaults):
   process death, and ends when the library is shown. `EditorScreen` creates one controller per
   pane and hands `EditorScaffold` the active one plus a `SplitHost`; the chrome exists once and
   acts on the active pane. Below 840 dp the split is only out of sight: opening a tab replaces
-  the notebook shown and never uncovers the other one. The page a search hit leads to is used
-  once, by the document it was opened for.
+  the notebook shown and never uncovers the other one. The notebook that stays on screen keeps its
+  controller, and with it undo. The page a search hit leads to is used once, by the document it was
+  opened for.
   - *Active pane.* `EditorController.onEngaged` switches it, without swallowing the touch. The
     canvas calls it once per gesture, when `GestureClassifier` commits to one (`onCommit`): pen
     down at once, a finger when it draws, taps, pans or zooms. A resting hand never commits.
@@ -287,13 +298,20 @@ Other additions in 1.2 (all additive, with defaults):
     the other pane too, however small its contact is. `CanvasHostView` also takes a pen that
     lands while a hand rests on the other pane, on devices that report both in one event stream.
     All of it is plain fields: nothing is allocated per event.
+  - *Gestures that end without a word.* Compose passes a cancel on only to a view that got the first
+    contact of the window. `EditorCanvas` therefore listens for it itself
+    (`CanvasHostView.cancelGesture`), and with every event `GestureClassifier.keepOnly` forgets
+    contacts that are not in it. An event that Compose hands over twice counts once.
   - *Answers* (picked pictures, scans, paper, page deletion, handwriting to text) go to the
     notebook they were asked for, whichever pane or tab is active by then: selections and dialogs
     are keyed by document (`ChromeState.closeQuestions`), pickers remember their `InsertTarget`,
     and `PageRepository.deletePages`, `setBookmarked` and `updatePaper` leave the pages of any
     other document alone.
   - *Divider.* The handle shares its input with the canvases below it: a finger pulling sideways
-    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. TalkBack gets
+    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. It consumes
+    nothing, because Compose would keep the rest of the gesture, a pen included, from the canvas;
+    what the finger began on a page is taken back instead (`StylusPresence.takeFingers`). A pull
+    ends without effect as soon as the pen shows the finger to be the writing hand. TalkBack gets
     a state and the actions wider, narrower, close left and close right; with a keyboard the
     arrow keys move it.
   - The same document in both panes uses the shared pages of `SharedPages`; all live canvases
