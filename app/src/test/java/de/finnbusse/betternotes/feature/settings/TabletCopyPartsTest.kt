@@ -1,7 +1,9 @@
 package de.finnbusse.betternotes.feature.settings
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.CopyOutcome
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.runBlocking
@@ -11,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.zip.ZipInputStream
 
 /** What the other parts leave in the folders of the library, and what of it the copy on the tablet takes. */
@@ -36,6 +39,10 @@ class TabletCopyPartsTest : TabletCopyTestBase() {
 
     @Test
     fun theCopyHasTheInkOfTheLogAndTheDeletedPageAndNothingTheAppOnlyWroteForItself() {
+        runBlocking {
+            BackupManager(app).recoverInterruptedRestore()
+            app.librarySafety.afterStart(settle = 0)
+        }
         val id = notebook("Analysis", pages = 2)
         write(id, 1)
         val deleted = page(id, 1)
@@ -47,6 +54,10 @@ class TabletCopyPartsTest : TabletCopyTestBase() {
             app.librarySafety.upkeep()
         }
         writeAndDie(id)
+        // A log that nobody could read is kept beside its page.
+        File(app.files.pageLogFile(id, page(id)).path + ".damaged-5").writeText("ink")
+        val own = listOf(app.files.descriptionFile(id), File(app.files.docsRoot, DeletionNotes.FILE_NAME), app.files.trashClock)
+        for (file in own) assertTrue(file.path, file.isFile)
         pass(1)
         assertEquals(CopyOutcome.Done, run())
 
