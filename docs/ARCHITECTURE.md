@@ -213,7 +213,13 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   arrive over several frames, because the uploads of a frame have a limit. Where a tile already
   shows the stroke (`TileCache.shows`: rendered from its revision of the page or a later one, even
   if there is more to come), the wet ink is left out, for ink on top of itself is darker; elsewhere
-  it stays. `InkSurfaceE2ETest` checks every frame in between, for every pen.
+  it stays. `InkSurfaceE2ETest` checks every frame in between, for every pen. A stroke is let go when
+  one zoom level has all of it, not when it is out of view: the tiles there may be older than it.
+- **What a tile lacks is shown by one that has it** (`canvas/TilePieces.kt`). A tile rendered before
+  something was written stays in memory when the zoom changes. Coming back to its level, the place of
+  the tile is divided among the tiles of all levels, those that know more of the page first and
+  never two on top of each other, until it is rendered again; `dropOtherLevels` therefore keeps
+  what was on the screen and what a page still needs (`InkPresenceE2ETest`).
 - **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
   samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
   and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink

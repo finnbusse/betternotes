@@ -170,6 +170,9 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
     var commitRevision = 0L
     val dirty = FloatArray(4)
 
+    /** The zoom level of the tiles it was written on: all of it was in view there. */
+    var level = 0
+
     /** Applies a `strokeAdd` delta. */
     fun apply(delta: FloatArray) {
         if (delta.size < 3) return

@@ -28,6 +28,9 @@ class Tile(val key: Long) {
     /** Page revision the content was rendered from. */
     var revision = -1L
 
+    /** The latest change of the page that is seen here: all of them unless it is [stale]. */
+    val upTo: Long get() = if (stale) revision else Long.MAX_VALUE
+
     /** Render flags the content was rendered with (ink and highlighter tiles). */
     var flags = 0
 
@@ -96,6 +99,9 @@ class TileCache(
         }
 
     private val tiles = LongSparseArray<Tile>()
+
+    /** How many of the [tiles] each zoom level has. */
+    private val levels = IntArray(TileGrid.LEVELS)
     private val main = Handler(Looper.getMainLooper())
     private val lock = Object()
     private val queue = LongSparseArray<Job>()
@@ -168,6 +174,9 @@ class TileCache(
 
     fun get(key: Long): Tile? = tiles.get(key)
 
+    /** False when no tile at all has this [level]. */
+    fun hasLevel(level: Int): Boolean = levels.getOrElse(TileGrid.levelIndex(level)) { 0 } > 0
+
     /** Marks [tile] used this frame. */
     fun touch(tile: Tile) { tile.lastUsedFrame = frame }
 
@@ -177,9 +186,9 @@ class TileCache(
     /**
      * Requests (re-)rendering of [key] unless it is ready and not stale (content changes are
      * signalled through [invalidate]). [priority] 0 = visible, 1 = prefetch;
-     * [distance] orders tiles of equal priority (closest to the viewport centre first). A tile that is
-     * only prefetched pushes out tiles nobody uses any more, but not its like: those would be asked
-     * for again, and so on for ever.
+     * [distance] orders tiles of equal priority (closest to the viewport centre first). Of several
+     * requests in one frame the most urgent one counts. A tile that is only prefetched pushes out
+     * tiles nobody uses any more, but not its like: those would be asked for again, and so on for ever.
      */
     fun request(key: Long, priority: Int, distance: Float) {
         var tile = tiles.get(key)
@@ -187,6 +196,7 @@ class TileCache(
         if (tile == null) {
             tile = Tile(key)
             tiles.put(key, tile)
+            levels[TileGrid.levelIndex(key)]++
         } else if (tile.ready && !tile.stale) {
             return
         }
@@ -198,9 +208,11 @@ class TileCache(
         synchronized(lock) {
             val job = queue.get(key)
             if (job != null) {
+                if (job.generation != generation || priority < job.priority) {
+                    job.priority = priority
+                    job.distance = distance
+                }
                 job.generation = generation
-                job.priority = priority
-                job.distance = distance
                 job.invalidation = tile.invalidation
                 job.base = tile.base
             } else if (key !in inFlight) {
@@ -277,10 +289,10 @@ class TileCache(
     /** Marks every tile of [slot] stale. */
     fun invalidatePage(slot: Int) = invalidate(slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
 
-    /** True when what is on screen of the tile [key] was rendered from at least [revision] of its page, stale or not. */
+    /** True when the tile [key] has everything up to [revision] of its page, whatever may have come since. */
     fun shows(key: Long, revision: Long): Boolean {
         val tile = tiles.get(key) ?: return false
-        return tile.ready && tile.revision >= revision
+        return tile.ready && tile.upTo >= revision
     }
 
     /** True when every tile of [slot]/[layer] at [level] intersecting the rect [shows] the [revision]. */
@@ -317,10 +329,21 @@ class TileCache(
         }
     }
 
-    /** Drops tiles of [slot] at levels other than [keepLevel] (after zoom settles, frees memory). */
-    fun dropOtherLevels(keepLevel: Int) {
+    /**
+     * From this frame on the pages are drawn at [level]: frees memory taken by the other levels. What
+     * the latest frame has shown stays until the new tiles are there, and so do the tiles of a page
+     * whose tiles of this level lack something: the others may have it ([TilePieces]).
+     */
+    fun dropOtherLevels(level: Int) {
         if (bytes < budgetBytes / 2) return
-        removeWhere { val lv = TileGrid.levelOf(it); lv != keepLevel && tiles.get(it)?.lastUsedFrame != frame }
+        val behind = HashSet<Long>()
+        for (i in 0 until tiles.size()) {
+            val key = tiles.keyAt(i)
+            if (TileGrid.levelOf(key) == level && tiles.valueAt(i).run { ready && stale }) behind += TileGrid.pageLayer(key)
+        }
+        removeWhere {
+            TileGrid.levelOf(it) != level && TileGrid.pageLayer(it) !in behind && (tiles.get(it)?.lastUsedFrame ?: 0) < frame - 1
+        }
     }
 
     private inline fun removeWhere(predicate: (Long) -> Boolean) {
@@ -331,6 +354,7 @@ class TileCache(
             if (predicate(key)) {
                 release(tile)
                 tiles.removeAt(i)
+                levels[TileGrid.levelIndex(key)]--
                 synchronized(lock) { queue.remove(key) }
             } else {
                 i++
@@ -542,6 +566,7 @@ class TileCache(
             if (bytes <= budgetBytes * 85 / 100 && tiles.size() <= MAX_TILES * 85 / 100) break
             release(t)
             tiles.remove(t.key)
+            levels[TileGrid.levelIndex(t.key)]--
             synchronized(lock) { queue.remove(t.key) }
         }
     }

@@ -257,9 +257,10 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
 
     /**
      * A two-finger pinch around screen point ([cx], [cy]): the fingers start [fromSpan] px apart
-     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`).
+     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`). [afterEvent]
+     * runs after every move and after the fingers are lifted.
      */
-    fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16) {
+    fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16, afterEvent: () -> Unit = {}) {
         val down = clock + 1
         var t = down
         val ids = intArrayOf(0, 1)
@@ -272,12 +273,14 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         for (k in 1..steps) {
             t += stepMs
             dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, xs(fromSpan + (toSpan - fromSpan) * k / steps), ys, 0.5f, 4f))
+            afterEvent()
         }
         t += stepMs
         dispatch(obtain(down, t, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), ids, kinds, xs(toSpan), ys, 0f, 4f))
         t += 5
         dispatch(obtain(down, t, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(cx - toSpan / 2f), floatArrayOf(cy), 0f, 4f))
-        clock = t + 1000
+        afterEvent()
+        clock = maxOf(clock, t) + 1000
         idle()
     }
 

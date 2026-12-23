@@ -14,13 +14,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 /**
  * Composites the visible pages every frame in the layer order of ARCHITECTURE §4: paper
  * (vector) or PDF background (preview + tiles), images, text, highlighter tiles (multiply /
- * screen), ink tiles. Missing tiles fall back to cached tiles of other zoom levels so nothing
- * flashes while zooming. Frame work depends only on what is visible.
+ * screen), ink tiles. Where a tile is missing or lacks something, tiles of other zoom levels show
+ * what they have ([TilePieces]), so nothing flashes while zooming. Frame work depends only on what
+ * is visible.
  */
 internal class CanvasRenderer(private val c: CanvasEditorController) {
     /** Tile level used for rendering; frozen while pinching/animating zoom. */
@@ -39,7 +39,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
     private val visible = FloatArray(4)
     private val pages = IntArray(2)
     private val range = IntArray(4)
-    private val fallbackRange = IntArray(4)
+    private val ringRange = IntArray(4)
+    private val pieces = TilePieces(c)
     private val readOnlyNotice by lazy(LazyThreadSafetyMode.NONE) { ReadOnlyPageNotice(c.context, c.density) }
 
     fun drawPages(canvas: Canvas) {
@@ -61,6 +62,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             drawPage(canvas, ps)
         }
         c.input.checkCommittedWet()
+        c.input.requestTilesOutOfView()
     }
 
     private fun drawPage(canvas: Canvas, ps: PageSlot) {
@@ -103,7 +105,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
         canvas.restore()
         if (pdf && TileGrid.levelScale(renderLevel) > previewScale(ps) * 1.2f) {
-            drawLayer(canvas, ps, TileGrid.LAYER_PDF, tilePaint, visL, visT, visR, visB, left, top)
+            drawLayer(canvas, ps, TileGrid.LAYER_PDF, tilePaint, visL, visT, visR, visB)
         }
         // 2./3. images and text
         if (ps.boxes.isNotEmpty()) {
@@ -126,8 +128,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         if (ps.engine != null) {
             pageToScreen.setScale(s, s)
             pageToScreen.postTranslate(sl, st)
-            drawLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, tilePaint, visL, visT, visR, visB, left, top)
-            drawLayer(canvas, ps, TileGrid.LAYER_INK, tilePaint, visL, visT, visR, visB, left, top)
+            drawLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, tilePaint, visL, visT, visR, visB)
+            drawLayer(canvas, ps, TileGrid.LAYER_INK, tilePaint, visL, visT, visR, visB)
             val ep = ps.engine
             if (ep != null && ep.readOnly && !ps.infinite) {
                 readOnlyNotice.draw(
@@ -152,8 +154,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    private fun drawLayer(canvas: Canvas, ps: PageSlot, layer: Int, paint: Paint, visL: Float, visT: Float, visR: Float, visB: Float, left: Float, top: Float) {
-        val vp = c.viewport
+    private fun drawLayer(canvas: Canvas, ps: PageSlot, layer: Int, paint: Paint, visL: Float, visT: Float, visR: Float, visB: Float) {
         val tiles = c.tiles
         val level = renderLevel
         val size = TileGrid.tileSizePt(level)
@@ -167,13 +168,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             for (col in col0..col1) {
                 val key = TileGrid.key(ps.slot, layer, level, col, row)
                 val tile = tiles.get(key)
-                placeTile(left, top, col, row, size)
-                if (tile != null && tile.ready) {
-                    tiles.touch(tile)
-                    tile.bitmap?.let { drawTile(canvas, ps, layer, tile, it, paint, col * size, row * size, size) }
-                } else {
-                    drawFallback(canvas, ps, layer, level, col, row, size, paint, left, top)
-                }
+                pieces.find(ps, layer, level, col, row)
+                drawPieces(canvas, ps, layer, paint)
                 if (canRender && (tile == null || !tile.ready || (tile.stale && !isHeld(ps, layer, col * size, row * size, size)))) {
                     tiles.request(key, 0, abs((col + 0.5f) * size - cx) + abs((row + 0.5f) * size - cy))
                 }
@@ -181,9 +177,9 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
         if (!canRender) return
         // prefetch one ring around the viewport, and keep it
-        TileGrid.range(level, visL - size, visT - size, visR + size, visB + size, ps.clipW, ps.clipH, fallbackRange)
-        for (row in fallbackRange[1]..fallbackRange[3]) {
-            for (col in fallbackRange[0]..fallbackRange[2]) {
+        TileGrid.range(level, visL - size, visT - size, visR + size, visB + size, ps.clipW, ps.clipH, ringRange)
+        for (row in ringRange[1]..ringRange[3]) {
+            for (col in ringRange[0]..ringRange[2]) {
                 if (row in row0..row1 && col in col0..col1) continue
                 val key = TileGrid.key(ps.slot, layer, level, col, row)
                 val tile = tiles.get(key)
@@ -196,66 +192,48 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** Sets [dst] to where a tile lies on the screen: whole pixels, so that neighbours meet without a seam. */
-    private fun placeTile(left: Float, top: Float, col: Int, row: Int, size: Float) {
-        val vp = c.viewport
-        dst.set(
-            vp.screenX(left + col * size).roundToInt().toFloat(), vp.screenY(top + row * size).roundToInt().toFloat(),
-            vp.screenX(left + (col + 1) * size).roundToInt().toFloat(), vp.screenY(top + (row + 1) * size).roundToInt().toFloat(),
-        )
+    /** Draws what [pieces] has found. */
+    private fun drawPieces(canvas: Canvas, ps: PageSlot, layer: Int, paint: Paint) {
+        if (pieces.size == 0) return
+        val whole = pieces[0].at == pieces.place
+        if (!whole) {
+            canvas.save()
+            canvas.clipRect(pieces.place)
+        }
+        for (i in 0 until pieces.size) {
+            val piece = pieces[i]
+            c.tiles.touch(piece.tile)
+            piece.tile.bitmap?.let {
+                dst.set(piece.at)
+                drawTile(canvas, ps, layer, piece.tile, it, paint, piece.left, piece.top, piece.size)
+            }
+            if (i < pieces.size - 1) canvas.clipOutRect(piece.part)
+        }
+        if (!whole) canvas.restore()
     }
 
-    /** Takes the tiles on [area] (page pt) that show the [revision] of the page already out of what is drawn next. */
+    /** Takes out of what is drawn next where the layer shows the [revision] of the page already, on [area] (page pt). */
     fun clipOutTiles(canvas: Canvas, ps: PageSlot, layer: Int, area: RectF, revision: Long) {
-        val size = TileGrid.tileSizePt(renderLevel)
         TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
         for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
-            if (!c.tiles.shows(TileGrid.key(ps.slot, layer, renderLevel, col, row), revision)) continue
-            placeTile(c.pageLeft(ps), c.pageTop(ps), col, row, size)
-            canvas.clipOutRect(dst)
+            pieces.find(ps, layer, renderLevel, col, row)
+            for (i in 0 until pieces.size) {
+                if (pieces[i].tile.upTo < revision) break
+                canvas.clipOutRect(pieces[i].part)
+            }
         }
     }
 
-    /** Draws tiles of the nearest other level covering the missing tile (clipped to its place, [dst]). */
-    private fun drawFallback(
-        canvas: Canvas, ps: PageSlot, layer: Int, level: Int, col: Int, row: Int, size: Float,
-        paint: Paint, left: Float, top: Float,
-    ) {
+    /** Asks for the tiles of [level] on [area] (page pt) that lack the [revision] of the page, after those one can see. */
+    fun requestTiles(ps: PageSlot, layer: Int, level: Int, area: RectF, revision: Long) {
         val tiles = c.tiles
-        val vp = c.viewport
-        val l = col * size
-        val t = row * size
-        val r = l + size
-        val b = t + size
-        var chosen = Int.MIN_VALUE
-        for (delta in FALLBACK_ORDER) {
-            val lv = level + delta
-            TileGrid.range(lv, l, t, r, b, ps.clipW, ps.clipH, fallbackRange)
-            if (fallbackRange[0] > fallbackRange[2]) continue
-            var complete = true
-            loop@ for (rr in fallbackRange[1]..fallbackRange[3]) for (cc in fallbackRange[0]..fallbackRange[2]) {
-                val tile = tiles.get(TileGrid.key(ps.slot, layer, lv, cc, rr))
-                if (tile == null || !tile.ready) { complete = false; break@loop }
-            }
-            if (complete) { chosen = lv; break }
+        val size = TileGrid.tileSizePt(level)
+        TileGrid.range(level, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
+        for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
+            val key = TileGrid.key(ps.slot, layer, level, col, row)
+            if (tiles.shows(key, revision) || isHeld(ps, layer, col * size, row * size, size)) continue
+            tiles.request(key, 1, Float.MAX_VALUE)
         }
-        if (chosen == Int.MIN_VALUE) return
-        val fsize = TileGrid.tileSizePt(chosen)
-        canvas.save()
-        canvas.clipRect(dst)
-        for (rr in fallbackRange[1]..fallbackRange[3]) {
-            for (cc in fallbackRange[0]..fallbackRange[2]) {
-                val tile = tiles.get(TileGrid.key(ps.slot, layer, chosen, cc, rr)) ?: continue
-                tiles.touch(tile)
-                val bmp = tile.bitmap ?: continue
-                dst.set(
-                    vp.screenX(left + cc * fsize), vp.screenY(top + rr * fsize),
-                    vp.screenX(left + (cc + 1) * fsize), vp.screenY(top + (rr + 1) * fsize),
-                )
-                drawTile(canvas, ps, layer, tile, bmp, paint, cc * fsize, rr * fsize, fsize)
-            }
-        }
-        canvas.restore()
     }
 
     /** True while what lies under the ink of the tile is being looked at: it is drawn again after that, once. */
@@ -333,6 +311,5 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
 
     private companion object {
         const val PREVIEW_PX = 480f
-        val FALLBACK_ORDER = intArrayOf(-1, 1, -2, 2, -3, 3, -4, 4, -6, 6)
     }
 }
