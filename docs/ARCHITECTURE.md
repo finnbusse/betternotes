@@ -226,8 +226,8 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   for the folder and the server backup alike: no temp/`.part` files, no set-aside
   `.damaged-<ms>` files, `.bnp.prev` only when the page file itself is not readable.
   `BackupManager.exportTo` returns whether everything was saved first (the export dialog says
-  so). The server backup holds back a document whose ink is not on disk yet or that has a
-  damaged page file, keeping the copy the server already has. `BackupManager.FORMAT` and
+  so). The server backup always uploads what is on disk and keeps the archive that still holds
+  a page that got damaged (docs/DATA-SAFETY.md, section 13). `BackupManager.FORMAT` and
   `RemoteIndex.FORMAT` stay 1: 1.2 writes page files, tables and settings that 1.0 and 1.1 read
   (the page format is unchanged, new settings keys are ignored by `ignoreUnknownKeys`).
 
@@ -273,6 +273,7 @@ Other additions in 1.2 (all additive, with defaults):
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
   `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
+  `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read.
   `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,

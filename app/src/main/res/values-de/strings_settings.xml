@@ -147,7 +147,7 @@
     </plurals>
     <string name="settings_server_confirm_missing">Ja, ich habe sie gelöscht</string>
     <string name="settings_server_waiting">%s konnte noch nicht vollständig gesichert werden. Es wird erneut versucht.</string>
-    <string name="settings_server_damaged">Eine Seite in %s ist auf diesem Gerät nicht lesbar. Alles andere ist gesichert, und ältere Versionen bleiben auf dem Server.</string>
+    <string name="settings_server_damaged">Ein Teil von %s ist auf diesem Gerät nicht lesbar. Alles andere ist gesichert, und ältere Versionen bleiben auf dem Server.</string>
     <string name="settings_server_name">„%s“</string>
     <plurals name="settings_server_names">
         <item quantity="one">„%1$s“ und %2$d weiteren</item>

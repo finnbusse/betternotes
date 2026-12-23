@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageHealth
 import de.finnbusse.betternotes.core.engine.PageUnreadableException
+import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import de.finnbusse.betternotes.feature.settings.backup.SyncOutcome
@@ -74,6 +75,21 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         assertArrayEquals(newest, inArchive(newestArchive, page))
         // And its own newest state is the current one again.
         assertArrayEquals(pageFile(shared).readBytes(), inArchive(entry(shared).archive, page))
+    }
+
+    @Test
+    fun anIndexWrittenByAnotherDeviceMeanwhileIsNotReplaced() {
+        val id = notebook("Analysis")
+        sync()
+        val foreign = json.encodeToString(RemoteIndex.serializer(), index().copy(writeId = "theirs", deviceId = "other")).toByteArray()
+        write(id)
+        server.onRequest = { if (it.startsWith("PUT $root/docs/")) server.files["$root/index.json"] = foreign }
+        val before = server.list("$root/docs").toSet()
+        assertEquals(SyncOutcome.Busy, sync())
+        server.onRequest = null
+        assertArrayEquals(foreign, server.files["$root/index.json"])
+        assertTrue(server.list("$root/docs").toSet().containsAll(before))
+        assertEquals("then the user is asked", SyncOutcome.Failed(ServerProblem.OTHER_DEVICE), sync())
     }
 
     // --------------------------------------------------------- 2. a lost index
@@ -233,9 +249,9 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         file.deleteRecursively()
         assertTrue(aside.renameTo(file))
         assertEquals(SyncOutcome.Done, sync())
-        app.pageStore.release(open)
         assertEquals(emptyList<String>(), backup.status.value.waiting)
         assertEquals(2, NativeEngine.pageElementCount(open.handle, NativeEngine.KIND_ALL))
+        app.pageStore.release(open)
         assertArrayEquals(file.readBytes(), inArchive(entry(unsaved).archive, pageEntry(unsaved)))
     }
 

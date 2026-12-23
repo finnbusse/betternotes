@@ -1,14 +1,8 @@
 package de.finnbusse.betternotes.feature.settings
 
-import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.core.engine.NativeEngine
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import android.content.Context
 import de.finnbusse.betternotes.app.AppContainer
-import de.finnbusse.betternotes.core.data.db.AppDatabase
-import de.finnbusse.betternotes.core.data.db.RecordingEntity
-import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -20,19 +14,16 @@ import de.finnbusse.betternotes.feature.settings.backup.SyncOutcome
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowLog
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import kotlin.random.Random

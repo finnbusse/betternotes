@@ -147,7 +147,7 @@
     </plurals>
     <string name="settings_server_confirm_missing">Yes, I deleted them</string>
     <string name="settings_server_waiting">%s could not be backed up completely yet. It will be tried again.</string>
-    <string name="settings_server_damaged">A page in %s can’t be read on this device. Everything else is backed up, and earlier versions stay on the server.</string>
+    <string name="settings_server_damaged">Part of %s can’t be read on this device. Everything else is backed up, and earlier versions stay on the server.</string>
     <string name="settings_server_name">“%s”</string>
     <plurals name="settings_server_names">
         <item quantity="one">“%1$s” and %2$d more</item>
