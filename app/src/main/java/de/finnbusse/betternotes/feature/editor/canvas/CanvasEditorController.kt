@@ -384,6 +384,7 @@ class CanvasEditorController internal constructor(
         // A save changes only the version of a page: the same pages lie at the same places.
         if (slots.isNotEmpty() && slots.size == list.size && list.indices.all { slots[it].id == list[it].id && slots[it].entity.looksLike(list[it]) }) {
             list.forEachIndexed { i, entity -> slots[i].entity = entity }
+            openWantedPages()
             // a page that was still opening when the view had already moved on goes now
             if (viewport.hasSize) ensurePages()
             return
@@ -425,11 +426,16 @@ class CanvasEditorController internal constructor(
         list.forEachIndexed { i, e -> slotsById[e.id]?.let { it.index = i; slots += it } }
         for (ps in slots) {
             if (ps.entity.pdfAsset != null) pdfBySlot[ps.slot] = ps.entity else pdfBySlot.remove(ps.slot)
-            if (ps.engine == null && !ps.loading && pageText.wants(ps.id)) acquirePage(ps)
         }
+        openWantedPages()
         updateHistoryFlags()
         relayout(keepAnchor = true)
         tryRestore()
+    }
+
+    /** Page text may wait for a page far from what is in view; one that could not be opened is tried again. */
+    private fun openWantedPages() {
+        for (ps in slots) if (ps.engine == null && !ps.loading && pageText.wants(ps.id)) acquirePage(ps)
     }
 
     /** Same size, same paper: neither the layout nor anything drawn under the ink can tell the two apart. */
