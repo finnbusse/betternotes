@@ -51,6 +51,8 @@ class LibraryDescriber(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val lost: LostPages = LostPages(files),
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val quiet: Long = QUIET_MS,
+    private val busy: Long = BUSY_MS,
 ) {
     /** What a document looked like when it was described: [hard] must not be lost, [soft] is worth less. */
     @Serializable
@@ -91,8 +93,8 @@ class LibraryDescriber(
         }
         for (change in changes) {
             // One look for everything that comes in a row: while the pen writes, each save is a change.
-            withTimeoutOrNull(BUSY_MS) {
-                while (withTimeoutOrNull(QUIET_MS) { changes.receive() } != null) Unit
+            withTimeoutOrNull(busy) {
+                while (withTimeoutOrNull(quiet) { changes.receive() } != null) Unit
             }
             look()
         }

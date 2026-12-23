@@ -10,8 +10,8 @@
     <string name="safety_storage_low">Der Speicher ist fast voll. Gib etwas Speicher frei, damit deine Notizen weiter gespeichert werden können.</string>
     <string name="safety_check_damaged">Einige Seiten lassen sich nicht lesen. Es wurde nichts verändert oder gelöscht.</string>
     <string name="safety_check_missing">Zu einigen Notizen fehlen Dateien. Es wurde nichts verändert oder gelöscht.</string>
-    <string name="safety_database_replaced">Das Verzeichnis deiner Notizen war beschädigt und ließ sich nicht lesen. Die App wurde mit einer leeren Bibliothek gestartet. Deine Seiten und eine Kopie des beschädigten Verzeichnisses sind weiterhin gespeichert; stelle ein Backup wieder her, um deine Bibliothek zurückzubekommen.</string>
-    <string name="safety_moved_page_kept_behind">Eine verschobene Seite konnte ihre letzten Änderungen nicht mitnehmen. Sie bleiben in einer eigenen Datei des Notizbuchs erhalten, aus dem sie kam; es wurde nichts gelöscht.</string>
+    <string name="safety_database_replaced">Die Übersicht deiner Notizen war beschädigt und ließ sich nicht wieder zusammensetzen. Deine Seiten und eine Kopie der Übersicht sind weiterhin gespeichert. Starte die App neu, um es noch einmal zu versuchen, oder stelle ein Backup wieder her.</string>
+    <string name="safety_moved_page_kept_behind">Eine verschobene Seite konnte ihre letzten Änderungen nicht mitnehmen. Es ging nichts verloren: Nach dem nächsten Start der App findest du sie als eigene Seite direkt dahinter.</string>
     <string name="safety_library_closed_title">Deine Notizen sind sicher</string>
     <string name="safety_library_closed">Eine Wiederherstellung wurde unterbrochen, und deine Bibliothek ließ sich noch nicht wieder einsetzen. Bis dahin bleibt sie geschlossen, damit nichts verloren geht. Wenn der Speicher voll ist, gib etwas Platz frei und versuche es noch einmal.</string>
 </resources>

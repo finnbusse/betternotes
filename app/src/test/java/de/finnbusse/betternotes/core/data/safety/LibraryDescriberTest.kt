@@ -93,6 +93,37 @@ class LibraryDescriberTest {
     }
 
     @Test
+    fun whileChangesKeepComingTheTablesAreLeftAlone() = runBlocking {
+        library.start(background = false)
+        val app = library.app
+        val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Mitschrift")
+        val following = LibraryDescriber(app.db, app.files, app.restoreLock, File(library.context.cacheDir, "described.json"), quiet = 600, busy = 3_000)
+        following.trusted = true
+        val watching = app.scope.launch { following.watch() }
+        kotlinx.coroutines.delay(200)
+        // As a pen that rests less than the quiet time between its saves.
+        repeat(20) {
+            app.library.renameDocument(doc.id, "Mitschrift $it")
+            kotlinx.coroutines.delay(50)
+        }
+        assertEquals("not while it goes on", 0, following.looks)
+        val end = System.currentTimeMillis() + 10_000
+        while (following.looks == 0 && System.currentTimeMillis() < end) kotlinx.coroutines.delay(20)
+        kotlinx.coroutines.delay(300)
+        assertEquals("one look for all of them", 1, following.looks)
+        assertEquals("Mitschrift 19", description(doc.id).title)
+
+        // Without any rest it is described all the same.
+        val start = System.currentTimeMillis()
+        while (following.looks == 1 && System.currentTimeMillis() - start < 15_000) {
+            app.library.renameDocument(doc.id, "Ohne Pause ${System.currentTimeMillis()}")
+            kotlinx.coroutines.delay(50)
+        }
+        assertEquals(2, following.looks)
+        watching.cancel()
+    }
+
+    @Test
     fun aDescriptionNeverBringsADeletedNotebookBack() = runBlocking {
         library.start()
         val filled = library.fill()
