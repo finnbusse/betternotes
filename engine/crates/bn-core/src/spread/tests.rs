@@ -128,6 +128,24 @@ fn formulas_stay_whole() {
     sheet.sweep(f32::NAN);
 }
 
+/// Limits below `lim` and clear of the ends of an integral sign, between two lines of text.
+#[test]
+fn limits_stay_with_their_sign() {
+    for content in [Content::Limit, Content::LooseIntegral] {
+        for seed in 1..=60u64 {
+            let mut sheet = Sheet::new("spread-limits");
+            sheet.rng = Rng(seed * 6_700_417);
+            sheet.write("before", vec2(60.0, 80.0), H, "Wir berechnen nun den Wert");
+            sheet.add("formula", content, vec2(60.0, 100.0));
+            let end = sheet.area("formula").b;
+            sheet.write("after", vec2(60.0, end + 3.0 * H), H, "und damit ist es fertig");
+            sheet.sweep(110.0);
+            assert_eq!(sheet.below(110.0, 90.0), ["formula", "after"], "{content:?} {seed}");
+            assert_eq!(sheet.below(110.0, end + H), ["after"], "{content:?} {seed}");
+        }
+    }
+}
+
 #[test]
 fn a_fraction_with_wide_parts_and_a_double_fraction_stay_whole() {
     let mut sheet = Sheet::new("spread-fractions");
@@ -594,7 +612,7 @@ fn formulas_drawings_and_text_stay_whole_and_can_be_pulled_apart() {
         let mut y = 30.0;
         let mut names: Vec<String> = Vec::new();
         for i in 0..9 {
-            let content = Content::ALL[(sheet.rng.unit() * 9.0) as usize];
+            let content = Content::ALL[(sheet.rng.unit() * Content::ALL.len() as f32) as usize];
             let is_text = sheet.rng.unit() < 0.4;
             let name = if is_text { format!("{i} text") } else { format!("{i} {content:?}") };
             if is_text {

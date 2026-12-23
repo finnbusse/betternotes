@@ -41,10 +41,15 @@ pub enum Content {
     Circles,
     /// A root over three terms.
     Root,
+    /// The limit of a term, with what x goes to below.
+    Limit,
+    /// An integral sign, two to three letters high, with its limits to the right of its ends,
+    /// clear of them.
+    LooseIntegral,
 }
 
 impl Content {
-    pub const ALL: [Content; 9] = [
+    pub const ALL: [Content; 11] = [
         Content::Fraction,
         Content::Sum,
         Content::Integral,
@@ -54,6 +59,8 @@ impl Content {
         Content::System,
         Content::Circles,
         Content::Root,
+        Content::Limit,
+        Content::LooseIntegral,
     ];
 }
 
@@ -267,6 +274,22 @@ impl Sheet {
                 self.pen(item, put(2.5, 0.0), H, &[(0.0, 0.9), (0.3, 0.7), (0.6, -0.2), (1.0, 2.2), (6.8, 2.25)]);
                 self.write(item, put(3.8, 0.0), H, "x + 3a");
                 self.write(item, put(9.7, 0.0), H, "-4");
+            }
+            Content::Limit => {
+                let end = self.write(item, put(0.0, 0.0), H, "lim");
+                let (right, down) = (self.rng.range(-0.3, 0.6), self.rng.range(0.9, 1.4));
+                self.write(item, put(right, down), small, "x-0");
+                self.write(item, vec2(end + H, baseline), H, "fx = 1");
+            }
+            Content::LooseIntegral => {
+                let more = self.rng.range(0.0, 0.5);
+                let sign = [(1.0, 2.0 + more), (0.8, 2.2 + more), (0.6, 1.8 + more), (0.4, -0.4), (0.2, -0.8 - more), (0.0, -0.6 - more)];
+                self.pen(item, put(1.0, 0.0), H, &sign);
+                let mut near = |x: f32, y: f32| put(x + self.rng.range(-0.2, 0.2), y + self.rng.range(-0.2, 0.2));
+                let (upper, lower) = (near(2.4, -2.0 - more), near(1.7, 1.4 + more));
+                self.write(item, upper, small, "3");
+                self.write(item, lower, small, "0");
+                self.write(item, put(3.8, 0.0), H, "2x+1 dx");
             }
         }
     }

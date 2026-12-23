@@ -9,6 +9,22 @@ use crate::geom::Rect;
 
 /// Free height between a fraction bar and what stands above or below it.
 const FRACTION_GAP: f32 = 1.3;
+/// Exponents, indices and limits are at most this far from their letter, in writing heights, ...
+const SIGN_GAP: f32 = 0.6;
+/// ... and the limits next to the ends of an integral sign this far.
+const LIMIT_GAP: f32 = 1.25;
+/// Limits are at most this high, relative to their sign.
+const LIMIT_HEIGHT: f32 = 0.65;
+/// The limits of an integral are at most this high, relative to the sign. No word next to a long
+/// letter is.
+const INTEGRAL_LIMIT: f32 = 0.35;
+/// The letters below `lim` are at most this high, relative to those of its line.
+const SMALLER: f32 = 0.7;
+/// They are at most this high and this wide, relative to the word `lim` ...
+const BELOW_HEIGHT: f32 = 0.55;
+const BELOW_WIDTH: f32 = 1.3;
+/// ... and at most this far below it in writing heights. The next line of a text is further away.
+const BELOW_GAP: f32 = 0.9;
 
 impl Layout<'_> {
     /// Dots, accents and commas.
@@ -135,8 +151,8 @@ impl Layout<'_> {
             // Lines with a letter next to the words, and for how many of them.
             let mut votes: Vec<(usize, usize)> = Vec::new();
             for word in &words {
-                for other in shelf.touching(word.inflate(0.6 * self.unit)).filter(|other| *other != index) {
-                    let vote = self.closeness(word, &self.lines[other]);
+                for other in shelf.touching(word.inflate(LIMIT_GAP * self.unit)).filter(|other| *other != index) {
+                    let vote = self.closeness(word, &self.lines[other]).max(usize::from(self.is_below_word(word, index, other)));
                     match votes.iter_mut().find(|(line, _)| *line == other) {
                         Some((_, votes)) => *votes += vote,
                         None => votes.push((other, vote)),
@@ -152,26 +168,46 @@ impl Layout<'_> {
     }
 
     /// 2 when the word is an exponent or an index at a letter of `line` (half of the words are
-    /// enough for that), 1 when it could be the limit above or below a sum sign (all must be).
+    /// enough for that), 1 when it could be a limit of a sum or an integral sign (all must be).
     fn closeness(&self, word: &Rect, line: &Line) -> usize {
+        let reach = SIGN_GAP * self.unit;
         let mut closest = 0;
         for letter in line.letters.iter().map(|i| self.area(*i)) {
+            let (level, half) = (line.level(letter.center().x), 0.5 * line.height);
+            // An integral goes past its line at both ends and is far higher than its limits, a sum
+            // sign stands in the middle of its line.
+            let is_integral = letter.t < level - half && letter.b > level + half && word.height() <= INTEGRAL_LIMIT * letter.height();
+            let is_sign = is_integral || (letter.center().y - level).abs() <= 0.15 * letter.height();
+            let beside = if is_integral { LIMIT_GAP * self.unit } else { reach };
             let aside = (word.l - letter.r).max(letter.l - word.r);
             let shared = word.b.min(letter.b) - word.t.max(letter.t);
             if shared >= 0.25 * word.height() {
-                if aside <= 0.6 * self.unit && word.height() <= 0.8 * letter.height().max(line.height) {
+                if aside <= beside && word.height() <= 0.8 * letter.height().max(line.height) {
                     return 2;
                 }
-            } else if shared >= -0.6 * self.unit
-                && word.height() <= 0.65 * letter.height()
-                && (word.center().x - letter.center().x).abs() <= 0.6 * self.unit
-                // The sign is high and stands in the middle of its line.
-                && (letter.center().y - line.level(letter.center().x)).abs() <= 0.15 * letter.height()
-            {
-                closest = 1;
+            } else if shared >= -reach && is_sign && word.height() <= LIMIT_HEIGHT * letter.height() {
+                let is_centered = (word.center().x - letter.center().x).abs() <= reach;
+                if is_centered || (is_integral && (0.0..=beside).contains(&aside)) {
+                    closest = 1;
+                }
             }
         }
         closest
+    }
+
+    /// True when the word of the line `index` stands right below a word of the line `other`, is
+    /// no wider and written clearly smaller, as "x -> 0" below "lim".
+    fn is_below_word(&self, word: &Rect, index: usize, other: usize) -> bool {
+        let reach = SIGN_GAP * self.unit;
+        self.lines[index].height <= SMALLER * self.lines[other].height
+            && self.words(other).iter().any(|above| {
+                (-reach..=BELOW_GAP * self.unit).contains(&(word.t - above.b))
+                    && word.center().y > above.b
+                    && word.height() <= BELOW_HEIGHT * above.height()
+                    && word.width() <= BELOW_WIDTH * above.width()
+                    && word.l >= above.l - reach
+                    && word.r <= above.r + reach
+            })
     }
 
     /// A highlighter goes with the line it marks most of, or with the line it underlines.

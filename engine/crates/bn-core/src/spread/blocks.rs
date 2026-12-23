@@ -10,7 +10,8 @@
 //! - **marks** (dots, accents, commas): the line they are in, else the one that was being written
 //! - **straight strokes**: a fraction bar holds what stands above and below it, an underline
 //!   belongs to the line above it, a minus to its own line
-//! - **exponents, indices, labels**: small groups go with the letter or the drawing they are at
+//! - **exponents, indices, limits, labels**: small groups go with the letter or the drawing they
+//!   are at, or with the word they stand right below, as in "lim"
 //! - **highlighters**: the line they mark
 //! - ink on an image or a text box goes with it
 //!
