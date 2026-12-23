@@ -143,6 +143,9 @@ class BackdropSource(private val app: AppContainer) {
     private val workers = Semaphore(WORKERS)
     private val images by lazy { ImageCache(app.context, app.files, IMAGE_BYTES) }
 
+    /** Tests hold back or count the looks at pictures with it; it is given the name of the image. */
+    @Volatile internal var beforeLook: (suspend (asset: String?) -> Unit)? = null
+
     /**
      * What the backdrop of [page] on [paper] depends on, given its box elements in z-order, or
      * null when nothing but paper lies under its ink.
@@ -406,6 +409,7 @@ class BackdropSource(private val app: AppContainer) {
     private fun onPaper(key: PieceKey) = PieceKey(key.docId, key.paper, null, emptyList())
 
     private suspend fun lookAt(key: LookKey, look: suspend () -> Look?): Look? = looks.get(key) ?: workers.withPermit {
+        beforeLook?.invoke(key.image?.asset)
         currentCoroutineContext().ensureActive()
         // somebody else may have looked at it meanwhile
         looks.get(key) ?: safely { look() }?.also { looks.put(key, it) }
@@ -500,12 +504,17 @@ class BackdropSource(private val app: AppContainer) {
     private suspend fun renderPdf(docId: String, pdf: Pdf, region: RectF, dst: Bitmap): Boolean =
         safely { app.pdfSource.render(docId, pdf.asset, pdf.page, region, dst) } ?: false
 
-    /** Whether nothing can be seen through the picture (its edges are smoothed). */
+    /** Whether nothing that counts can be seen through the picture: round corners and smoothed edges are too small to be a ground of their own. */
     private fun isOpaque(frame: Frame, pixels: IntArray): Boolean {
         val stride = frame.columns * OVERSAMPLE
         val right = (frame.width * frame.pxPerPt).toInt() - 1
         val bottom = (frame.height * frame.pxPerPt).toInt() - 1
-        for (y in 1 until bottom) for (x in 1 until right) if (pixels[y * stride + x] ushr 24 < OPAQUE) return false
+        val limit = min(MIN_AREA * frame.pxPerPt * frame.pxPerPt, right * bottom * 0.02f)
+        var open = 0
+        for (y in 1 until bottom) {
+            for (x in 1 until right) if (pixels[y * stride + x] ushr 24 < OPAQUE) open++
+            if (open > limit) return false
+        }
         return true
     }
 

@@ -17,7 +17,14 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -306,5 +313,150 @@ class BackdropTest {
         val night = of(0)
         assertEquals(NativeEngine.PLACE_FLIPPED, night.backdrop!!.place(NativeEngine.LEVEL_DARK, 20f, 20f, 575f, 822f))
         assertEquals(InkContrast.DARK_GROUND, night.overall)
+    }
+
+    /** A board full of photos, five in a row and close enough to touch their neighbours. */
+    private fun photoWall(count: Int): MutableList<BoxItem> = MutableList(count) { i ->
+        val name = "busy${i % 6}.png"
+        if (i < 6) Backdrops.save(app, docId, name, Backdrops.busyPhoto(i.toLong()))
+        image(ImagePayload(name), 40f + i % 5 * 405f, 30f + i / 5 * 305f, 400f, 300f)
+    }
+
+    private fun moved(item: BoxItem, dx: Float, dy: Float): BoxItem {
+        val m = item.m.toMutableList().also { it[4] += dx; it[5] += dy }
+        return BoxItem(item.element.copy(m = m))
+    }
+
+    @Test
+    fun aBoardFullOfPhotosIsComparedAtOnce() {
+        val board = page(w = 0f, h = 0f)
+        val photos = photoWall(20)
+        val before = runBlocking { source.of(source.request(board, PaperColors.INK, photos)!!) }.backdrop!!
+        photos[7] = moved(photos[7], 30f, 20f)
+        val after = runBlocking { source.of(source.request(board, PaperColors.INK, photos)!!) }.backdrop!!
+        val start = System.nanoTime()
+        val changes = BackdropSource.changes(before, after)
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertTrue("comparing took $ms ms", ms < 400)
+        val area = RectF(photos[7].bounds[0] - 31f, photos[7].bounds[1] - 21f, photos[7].bounds[2] + 1f, photos[7].bounds[3] + 1f)
+        assertTrue(changes.isNotEmpty())
+        assertTrue("only around the photo that was moved: $changes", changes.all { area.contains(it) })
+    }
+
+    @Test
+    fun whatIsKnownAboutAPictureIsNeverLookedAtAgain() {
+        val looked = ArrayList<String?>()
+        source.beforeLook = { synchronized(looked) { looked += it } }
+        Backdrops.save(app, docId, "sheet.png", Backdrops.worksheet())
+        Backdrops.save(app, docId, "night.png", Backdrops.nightPhoto())
+        val a = image(ImagePayload("sheet.png"), 50f, 50f, 200f, 140f)
+        val b = image(ImagePayload("night.png"), 300f, 300f, 200f, 140f)
+        val note = note(0xFFFFF3B0.toInt(), 60f, 400f, 120f, 90f)
+        fun known(paper: Int, vararg items: BoxItem) = source.known(source.request(page(paper), paper, items.toList())!!)
+        assertFalse(known(PaperColors.INK, a, b, note).isFinal)
+        assertTrue("a note needs no picture", known(PaperColors.INK, note).isFinal)
+        val before = runBlocking { source.of(source.request(page(), PaperColors.INK, listOf(a, b, note))!!) }.backdrop!!
+        assertEquals(setOf("sheet.png", "night.png"), looked.toSet())
+        assertEquals("$looked", 2, looked.size)
+        // moved, over each other in both orders, on another paper, removed: all of it is known at once
+        fun flipped(result: BackdropSource.Result, x: Float, y: Float) = result.backdrop != null && result.backdrop!!.place(NativeEngine.LEVEL_DARK, x, y, x, y) == NativeEngine.PLACE_FLIPPED
+        val away = known(PaperColors.INK, moved(a, 100f, 0f), b, note)
+        assertTrue(away.isFinal)
+        assertEquals(listOf(false, true), listOf(flipped(away, 100f, 120f), flipped(away, 300f, 120f)))
+        val over = moved(a, 300f, 260f)
+        for ((items, expected) in listOf(arrayOf(b, over) to true, arrayOf(over, b) to false)) {
+            val result = known(PaperColors.INK, *items)
+            assertTrue(result.isFinal)
+            assertEquals(expected, flipped(result, 420f, 370f))
+        }
+        val white = known(PaperColors.WHITE, a, b, note)
+        assertTrue(white.isFinal)
+        assertEquals(listOf(false, true, false), listOf(flipped(white, 150f, 120f), flipped(white, 350f, 370f), flipped(white, 120f, 440f)))
+        assertTrue(known(PaperColors.INK, b).isFinal)
+        assertTrue(BackdropSource.changes(before, known(PaperColors.INK, a, b, note).backdrop).isEmpty())
+        assertEquals("nothing was looked at again", 2, looked.size)
+        // another size is another picture, and only that one
+        runBlocking { source.of(source.request(page(), PaperColors.INK, listOf(image(ImagePayload("sheet.png"), 50f, 50f, 300f, 210f), b, note))!!) }
+        assertEquals(listOf("sheet.png"), looked.drop(2))
+    }
+
+    @Test
+    fun aLowNoteCountsHoweverManyPicturesTouch() {
+        Backdrops.save(app, docId, "night.png", Backdrops.nightPhoto())
+        for (count in listOf(1, 16, 24)) {
+            val row = List(count) { image(ImagePayload("night.png"), it * 600f, 0f, 590f, 380f) }
+            val seen = backdrop(PaperColors.INK, *row.toTypedArray(), note(0xFFFFF3B0.toInt(), 60f, 200f, 140f, 32f))
+            assertTrue("$count photos", seen != null)
+            assertEquals("$count photos", NativeEngine.PLACE_FLIPPED, seen!!.place(NativeEngine.LEVEL_DARK, 74f, 212f, 186f, 218f))
+            assertTrue(seen.flips(65f, 204f) && seen.flips(195f, 228f))
+        }
+    }
+
+    @Test
+    fun aPictureNobodyWaitsForAnyMoreHoldsNobodyUp() {
+        val board = page(w = 0f, h = 0f)
+        val photos = photoWall(12)
+        val gate = CompletableDeferred<Unit>()
+        val looked = java.util.concurrent.atomic.AtomicInteger()
+        source.beforeLook = { asset -> if (asset!!.startsWith("busy")) { looked.incrementAndGet(); gate.await() } }
+        Backdrops.save(app, docId, "sheet.png", Backdrops.worksheet())
+        val next = source.request(page(), PaperColors.INK, listOf(image(ImagePayload("sheet.png"), 50f, 50f, 200f, 140f)))!!
+        runBlocking {
+            val left = launch(Dispatchers.Default) { source.of(source.request(board, PaperColors.INK, photos)!!) }
+            while (looked.get() == 0) delay(1)
+            left.cancelAndJoin()
+            assertTrue(withTimeout(5_000) { source.of(next) }.complete)
+            assertTrue("the rest of the page that was left is not looked at: ${looked.get()}", looked.get() <= 2)
+        }
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun visiblePicturesComeFirstAndWhatIsMissingIsNamed() {
+        val names = List(8) { "p$it.png".also { name -> plain(Color.WHITE, name) } }
+        val items = names.mapIndexed { i, name -> image(ImagePayload(name), 50f, 100f * i, 80f, 60f) } + image(ImagePayload("gone.png"), 300f, 100f, 80f, 60f)
+        val request = source.request(page(), PaperColors.INK, items)!!
+        val order = ArrayList<String?>()
+        source.beforeLook = { synchronized(order) { order += it } }
+        assertEquals(9, source.known(request).unknown.size)
+        val steps = runBlocking { source.look(request, first = RectF(0f, 590f, 595f, 790f)).toList() }
+        assertEquals(setOf("p6.png", "p7.png"), order.take(2).toSet())
+        assertFalse(steps.first().isFinal)
+        assertEquals("the visible ones are known in the first step", 7, steps.first().unknown.size)
+        assertEquals(NativeEngine.PLACE_FLIPPED, steps.first().backdrop!!.place(NativeEngine.LEVEL_DARK, 70f, 620f, 100f, 640f))
+        assertTrue(steps.last().isFinal)
+        assertFalse(steps.last().complete)
+        assertEquals(setOf("gone.png"), steps.last().missing)
+    }
+
+    @Test
+    fun aCutAreaIsTheWholeAreaWhereItIsUsed() {
+        Backdrops.save(app, docId, "busy.png", Backdrops.busyPhoto(3))
+        val seen = backdrop(PaperColors.WHITE, image(ImagePayload("busy.png"), 60f, 60f, 400f, 300f), note(0xFF222222.toInt(), 300f, 200f, 220f, 200f, radius = 30f))!!
+        fun picture(area: android.graphics.Path) = Bitmap.createBitmap(1190, 1000, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).apply { scale(2f, 2f) }.drawPath(area, Paint().apply { color = Color.BLACK })
+        }
+        val random = java.util.Random(4)
+        val cutter = AreaCutter()
+        val cut = android.graphics.Path()
+        for (level in 0 until NativeEngine.LEVELS) {
+            val whole = picture(seen.area(level))
+            repeat(25) {
+                val l = random.nextFloat() * 500f
+                val t = random.nextFloat() * 400f
+                val r = l + random.nextFloat() * 90f
+                val b = t + random.nextFloat() * 90f
+                cutter.cut(seen, level, l, t, r, b, cut)
+                val part = picture(cut)
+                for (y in (t * 2).toInt()..(b * 2).toInt() step 3) for (x in (l * 2).toInt()..(r * 2).toInt() step 3) {
+                    // (a pixel exactly on an outline may fall to either side)
+                    if (part.getPixel(x, y) != whole.getPixel(x, y)) {
+                        val near = (-1..1).flatMap { dy -> (-1..1).map { dx -> whole.getPixel((x + dx).coerceAtLeast(0), (y + dy).coerceAtLeast(0)) } }
+                        assertTrue("level $level at $x, $y", near.distinct().size > 1)
+                    }
+                }
+                part.recycle()
+            }
+        }
     }
 }
