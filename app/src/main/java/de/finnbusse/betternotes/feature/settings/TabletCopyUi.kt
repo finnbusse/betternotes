@@ -48,6 +48,9 @@ import de.finnbusse.betternotes.feature.settings.backup.CopyProblem
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopyStatus
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 // ---------------------------------------------------------------------------------------------
 // Settings › Data: "Copy on this tablet"
@@ -59,13 +62,14 @@ private fun notebooks(count: Int) = pluralStringResource(R.plurals.copy_notebook
 /** "Last copied today, 14:32". */
 @Composable
 private fun lastCopied(time: Long): String {
-    val context = LocalContext.current
-    val clock = DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_TIME)
+    val clock = DateUtils.formatDateTime(LocalContext.current, time, DateUtils.FORMAT_SHOW_TIME)
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
     return stringResource(
         R.string.copy_last,
-        when {
-            DateUtils.isToday(time) -> stringResource(R.string.copy_today, clock)
-            DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS) -> stringResource(R.string.copy_yesterday, clock)
+        when (Instant.ofEpochMilli(time).atZone(zone).toLocalDate()) {
+            today -> stringResource(R.string.copy_today, clock)
+            today.minusDays(1) -> stringResource(R.string.copy_yesterday, clock)
             else -> dateTime(time)
         },
     )
@@ -158,7 +162,15 @@ internal fun TabletCopySheet(offer: Boolean = false, onUseFolder: (() -> Unit)? 
             }
         }
         Spacer(Modifier.height(20.dp))
-        if (!restoring) {
+        val nothing = restore as? CopyRestoreState.Nothing
+        if (nothing != null && origin != null && origin != CopyOrigin.OWN) {
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { back() }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) }
+                Button(onClick = pickFolder, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(if (nothing.picked) R.string.copy_pick_again else R.string.copy_pick))
+                }
+            }
+        } else if (!restoring) {
             Button(onClick = { back() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.action_done)) }
         }
     }
@@ -240,7 +252,7 @@ private val CopyTexts = RestoreTexts(
 private fun CopyRestoreContent(state: CopyRestoreState, vm: TabletCopyViewModel, own: Boolean, onPickFolder: () -> Unit) {
     when (state) {
         CopyRestoreState.Looking -> Busy(stringResource(R.string.copy_looking))
-        is CopyRestoreState.Nothing -> if (own) Message(stringResource(R.string.copy_none_own)) else NothingFound(state, onPickFolder)
+        is CopyRestoreState.Nothing -> if (own) Message(stringResource(R.string.copy_none_own)) else NothingFound(state)
         is CopyRestoreState.Choose -> CopyChoices(state.copies.map { it.copy.index }, onPickFolder) { vm.open(state.copies[it]) }
         is CopyRestoreState.Open -> {
             val choice = state.choice
@@ -259,14 +271,11 @@ private fun CopyRestoreContent(state: CopyRestoreState, vm: TabletCopyViewModel,
     }
 }
 
-/** Nothing the app can see by itself: the user shows it the folder. */
+/** Nothing the app can see by itself: the user shows it the folder (the main action of the sheet). */
 @Composable
-internal fun NothingFound(state: CopyRestoreState.Nothing, onPickFolder: () -> Unit) {
+internal fun NothingFound(state: CopyRestoreState.Nothing) {
     if (state.picked) Message(stringResource(if (state.unreadable) R.string.copy_unreadable else R.string.copy_none), error = true)
     Message(stringResource(R.string.copy_pick_text))
-    FilledTonalButton(onClick = onPickFolder, shapes = ButtonDefaults.shapes()) {
-        Text(stringResource(if (state.picked) R.string.copy_pick_again else R.string.copy_pick))
-    }
 }
 
 /** Several copies, the latest first. */

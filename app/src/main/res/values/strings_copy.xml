@@ -9,7 +9,7 @@
     <string name="copy_not_allowed">Off – BetterNotes needs your permission to save files</string>
     <string name="copy_not_allowed_text">Allow BetterNotes to save files on this tablet. Without that, you can set up the backup to a folder instead.</string>
     <string name="copy_allow">Allow</string>
-    <string name="copy_use_folder">Use a folder</string>
+    <string name="copy_use_folder">Back up to a folder</string>
     <string name="copy_running">Copying …</string>
     <string name="copy_pending">The first copy is made a few minutes after you leave the app</string>
     <string name="copy_last">Last copied %1$s</string>

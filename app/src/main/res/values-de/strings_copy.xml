@@ -8,7 +8,7 @@
     <string name="copy_not_allowed">Aus – BetterNotes braucht deine Erlaubnis, Dateien zu speichern</string>
     <string name="copy_not_allowed_text">Erlaube BetterNotes, auf diesem Tablet Dateien zu speichern. Ohne das kannst du stattdessen das Backup in einen Ordner einrichten.</string>
     <string name="copy_allow">Erlauben</string>
-    <string name="copy_use_folder">Ordner nehmen</string>
+    <string name="copy_use_folder">Backup in einen Ordner</string>
     <string name="copy_running">Wird kopiert …</string>
     <string name="copy_pending">Die erste Kopie entsteht wenige Minuten, nachdem du die App verlässt</string>
     <string name="copy_last">Zuletzt %1$s</string>
