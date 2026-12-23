@@ -1,6 +1,5 @@
 package de.finnbusse.betternotes.feature.editor
 
-import kotlinx.coroutines.runBlocking
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
@@ -11,6 +10,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.testing.Devices
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
