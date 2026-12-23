@@ -278,6 +278,51 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         assertEquals((ids + later).toSet(), index().liveDocuments.map { it.id }.toSet())
     }
 
+    private val filesDir: File get() = app.files.docsRoot.parentFile!!
+    private val journal: File get() = File(filesDir, "restore.journal")
+
+    @Test
+    fun aSyncNeverReadsALibraryInTheMiddleOfARestore() {
+        val id = notebook("Analysis")
+        sync()
+        val good = entry(id).archive
+        // The app was killed while a restore swapped the files; the system starts it for the sync.
+        assertTrue(app.files.docsRoot.renameTo(File(filesDir, "docs.bak")))
+        File(filesDir, "docs/$id/pages").mkdirs()
+        journal.writeText("{\"token\":\"never-committed\"}")
+
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals("nothing without the ink was uploaded", good, entry(id).archive)
+        assertNull(entry(id).previous)
+        assertTrue("the previous library is back", pageFile(id).isFile)
+        assertFalse(journal.exists())
+    }
+
+    @Test
+    fun aRestoreTheAppWasKilledInIsKnownToTheNextSync() {
+        val analysis = notebook("Analysis")
+        val older = exportFile()
+        write(analysis)
+        val later = notebook("Später")
+        sync()
+        val newest = entry(analysis).archive
+        val before = stateFile.readText()
+        assertTrue(restoreFile(older) is RestoreResult.Success)
+        // Killed right after the commit, before anybody told the server backup.
+        val token = app.db.openHelper.readableDatabase.query("SELECT token FROM restore_marker").use { it.moveToFirst(); it.getString(0) }
+        stateFile.writeText(before)
+        journal.writeText("{\"token\":\"$token\"}")
+
+        assertEquals(SyncOutcome.Done, sync())
+        assertFalse("not deleted by the user", entry(later).deleted)
+        repeat(2) {
+            write(analysis)
+            sync()
+        }
+        assertTrue("the ink from after the backup stays restorable", newest in entry(analysis).versions.map { it.archive })
+        assertFalse(journal.exists())
+    }
+
     // ------------------------------------------------------- the merged library
 
     @Test
@@ -350,6 +395,28 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         // Another user's empty folder has no backup.
         server.files.clear()
         assertEquals(ServerProblem.NO_BACKUP, runBlocking { backup.problemOf(backup.loadRemote().exceptionOrNull()!!) })
+    }
+
+    @Test
+    fun aNotebookThatWasCutOffOnTheServerIsNeverRestoredAsAWholeOne() {
+        val id = notebook("Analysis", pages = 3)
+        sync()
+        val name = "$root/docs/${entry(id).archive}"
+        val archive = server.files.getValue(name)
+        // Without an index nobody knows how long the archive was.
+        server.files.remove("$root/index.json")
+        val lastEntry = (0..archive.size - 4).last { archive[it] == 'P'.code.toByte() && archive[it + 1] == 'K'.code.toByte() && archive[it + 2] == 3.toByte() && archive[it + 3] == 4.toByte() }
+        for (cut in listOf(lastEntry, lastEntry + 100, archive.size - 1)) {
+            server.files[name] = archive.copyOf(cut)
+            val remote = runBlocking { backup.loadRemote().getOrThrow() }
+            val copy = runBlocking { backup.restoreCopy(remote.index.documents.single().current) }
+            assertTrue("cut at $cut of ${archive.size}: a page is missing", copy.isFailure)
+            assertEquals(ServerProblem.DAMAGED, backup.problemOf(copy.exceptionOrNull()!!))
+            assertEquals(ServerProblem.DAMAGED, runBlocking { backup.restoreAll(remote, onProgress = {}) })
+            assertEquals("the library is as it was", listOf(id), runBlocking { app.db.safetyDao().getDocumentIds() })
+        }
+        server.files[name] = archive
+        assertNull(restoreFromServer())
     }
 
     @Test

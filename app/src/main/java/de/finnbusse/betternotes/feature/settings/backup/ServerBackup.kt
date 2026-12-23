@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.DurableFiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -78,6 +79,8 @@ data class RemoteBackup(val index: RemoteIndex)
  * index refers to. Every upload goes to `<name>.part` first and is moved into place; the index is
  * written after all archives, and only then are archives nobody refers to any more deleted. A
  * sync cut short at any point therefore leaves the previous index with all its archives intact.
+ * A library that a restore left between two states is never looked at: a sync brings the restore
+ * to its end first ([BackupManager.recoverInterruptedRestore]) or does nothing.
  *
  * The index decides what survives. What a sync makes of it is [ServerMerge]: uploads over
  * anything but this device's own last version are conflicts that keep both versions, a notebook
@@ -271,6 +274,8 @@ class ServerBackup(
         try {
             val client = client(config) ?: return fail(ServerProblem.PASSWORD_NEEDED, now)
             _status.update { it.copy(running = true, progress = null) }
+            // The worker may be what started this process after it was killed during a restore.
+            if (!manager.recoverInterruptedRestore()) return SyncOutcome.Busy
             val quick = withContext(io) { runCatching { app.autoBackup.fingerprint() }.getOrNull() }
             val result = withContext(io) { syncBlocking(client, config) }
                 ?: return SyncOutcome.Busy
@@ -561,10 +566,10 @@ class ServerBackup(
     /**
      * Runs [block] while no restore can replace the library, after saving the latest ink; it is
      * told whether that worked for every page. Throws [Busy] when the library was replaced since
-     * [state] was read.
+     * [state] was read, or when a restore could not bring it to a whole state.
      */
     private suspend fun <T> withLibrary(state: SyncState, block: suspend (saved: Boolean) -> T): T = app.restoreLock.withLock {
-        if (loadState().libraryGeneration != state.libraryGeneration) throw Busy()
+        if (manager.restorePending || loadState().libraryGeneration != state.libraryGeneration) throw Busy()
         block(app.pageStore.flushAll())
     }
 
@@ -856,20 +861,29 @@ class ServerBackup(
         if (expected > 0 && size != expected) throw SyncProblem(ServerProblem.DAMAGED)
     }
 
-    /** Calls [onEntry] for every entry of the ZIP [file]; the stream ends with the entry. */
+    /**
+     * Calls [onEntry] for every entry of the ZIP [file]; the stream ends with the entry. An
+     * archive that was cut off is damaged, also when it ends between two entries ([ArchiveInput]).
+     */
     private inline fun readArchive(file: File, onEntry: (String, java.io.InputStream) -> Unit) {
         try {
-            ZipInputStream(BufferedInputStream(file.inputStream())).use { zip ->
+            val archive = ArchiveInput(file.inputStream())
+            ZipInputStream(BufferedInputStream(archive)).use { zip ->
                 val entryStream = object : java.io.FilterInputStream(zip) {
                     override fun close() = Unit
                 }
+                var entries = 0L
                 while (true) {
                     val entry = zip.nextEntry ?: break
+                    entries++
                     if (entry.isDirectory) continue
                     onEntry(entry.name, entryStream)
                 }
+                if (archive.declaredEntries() != entries) throw SyncProblem(ServerProblem.DAMAGED)
             }
-        } catch (e: java.util.zip.ZipException) {
+        } catch (e: ZipException) {
+            throw SyncProblem(ServerProblem.DAMAGED)
+        } catch (e: EOFException) {
             throw SyncProblem(ServerProblem.DAMAGED)
         }
     }
@@ -977,6 +991,8 @@ class ServerBackup(
             } else {
                 destination.mkdirs()
             }
+            // On disk before the rows: a page that is there has its ink, whatever happens next.
+            DurableFiles.syncTree(destination)
             val title = document["title"]?.jsonPrimitive?.content.orEmpty()
             insertCopy(tables, ids, newId, app.context.getString(R.string.settings_server_copy_title, title))
         } catch (e: Exception) {
@@ -1089,11 +1105,15 @@ class ServerBackup(
         val stored = runCatching { json.decodeFromString<SyncState>(stateFile.readText()) }.getOrNull()
         if (stored != null && stored.deviceId.isNotEmpty()) return stored
         val fresh = (stored ?: SyncState()).copy(deviceId = UUID.randomUUID().toString())
-        writeAtomically(stateFile, json.encodeToString(fresh))
+        saveState(fresh)
         fresh
     }
 
-    private fun saveState(state: SyncState) = synchronized(fileLock) { writeAtomically(stateFile, json.encodeToString(state)) }
+    /**
+     * On disk when this returns: a restore ends only after [onLibraryReplaced], and a power cut
+     * must not bring back what was known about the library before it.
+     */
+    private fun saveState(state: SyncState) = synchronized(fileLock) { DurableFiles.write(stateFile, json.encodeToString(state)) }
 
     /** This state for a new [target]: nothing is known about what that folder holds. */
     private fun SyncState.fresh(target: String?) = SyncState(deviceId = deviceId, target = target, libraryGeneration = libraryGeneration)

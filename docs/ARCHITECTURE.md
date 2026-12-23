@@ -213,7 +213,8 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   (`LibraryCheck.report`) holds the result of the start-up check of database against files.
 - `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)`: deletes from the trash only
   what is still in the trash and not open.
-- `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`.
+- `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`,
+  `ensureAsset` (an image pasted into another notebook brings its file along).
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
@@ -235,9 +236,11 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   so). `writeArchive(onUnreadable = …)` works around such files; the server backup decides about
   them itself before it writes (`LibraryScan`), always uploads what is on disk and keeps the
   archive that still holds a page that got damaged (docs/DATA-SAFETY.md, section 13). A restore
-  refuses an archive that was cut off (`ArchiveInput`, `BackupManifest.files`). `BackupManager.FORMAT` and
-  `RemoteIndex.FORMAT` stay 1: 1.2 writes page files, tables and settings that 1.0 and 1.1 read
-  (the page format is unchanged, new settings keys are ignored by `ignoreUnknownKeys`).
+  refuses an archive that was cut off (`ArchiveInput`, `BackupManifest.files`). A backup starts
+  with `BackupManager.recoverInterruptedRestore` (`settleRestore` under the restore lock) and does
+  nothing when that returns false. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2
+  writes page files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, new
+  settings keys are ignored by `ignoreUnknownKeys`).
 
 Ink on a paper that changed (1.2, ABI 4; display only, nothing stored changes): a page keeps the
 colours it was written with, and everything that draws it applies `InkContrast.forPaper` again

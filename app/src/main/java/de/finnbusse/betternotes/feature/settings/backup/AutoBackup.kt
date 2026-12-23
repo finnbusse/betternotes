@@ -204,6 +204,8 @@ class AutoBackup(
             // saved and closed at the same time.
             if (!app.restoreLock.tryLock()) return false
             try {
+                // A library left between two states by a restore must not push out good backups.
+                if (!BackupManager(app, io).settleRestore()) return false
                 val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
                 if (!AutoBackupRules.isDue(current, now, fingerprint)) return false
                 return backUp(Uri.parse(current.folderUri), now, fingerprint)

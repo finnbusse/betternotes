@@ -267,7 +267,7 @@ class BackupIntegrityTest {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         val stateFile = File(context.noBackupFilesDir, "server_backup_state.json")
         stateFile.parentFile!!.mkdirs()
-        stateFile.writeText(json.encodeToString(SyncState.serializer(), SyncState(deviceId = "this-device", knownDocs = setOf("a", "b"))))
+        stateFile.writeText(json.encodeToString(SyncState.serializer(), SyncState(deviceId = "this-device", base = mapOf("a" to "a-1.zip"), uploaded = mapOf("b-1.zip" to 5L))))
         killedAfterTheCommit()
 
         runBlocking { BackupManager(app).recoverInterruptedRestore() }
@@ -275,8 +275,27 @@ class BackupIntegrityTest {
         assertFalse(File(filesDir, "docs.bak").exists())
         assertFalse(File(filesDir, "restore.journal").exists())
         val state = json.decodeFromString(SyncState.serializer(), stateFile.readText())
-        assertEquals("notebooks the restored library lacks were not deleted by the user", emptySet<String>(), state.knownDocs)
+        assertEquals("notebooks the restored library lacks were not deleted by the user", emptyMap<String, String>(), state.base)
+        assertEquals("a sync that planned from the old library notices", 1, state.libraryGeneration)
         assertEquals("this-device", state.deviceId)
+    }
+
+    @Test
+    fun theRestoreIsNotOverUntilTheServerBackupKnowsOfIt() {
+        notebook("Physik")
+        killedAfterTheCommit()
+        // What the server backup remembers cannot be written now (a full disk, say).
+        val stateFile = File(context.noBackupFilesDir, "server_backup_state.json")
+        File(stateFile, "in-the-way").mkdirs()
+
+        assertFalse(runBlocking { BackupManager(app).recoverInterruptedRestore() })
+        assertTrue("the next start has to come back to it", File(filesDir, "restore.journal").exists())
+
+        stateFile.deleteRecursively()
+        assertTrue(runBlocking { BackupManager(app).recoverInterruptedRestore() })
+        assertFalse(File(filesDir, "restore.journal").exists())
+        val state = Json { ignoreUnknownKeys = true }.decodeFromString(SyncState.serializer(), stateFile.readText())
+        assertEquals(1, state.libraryGeneration)
     }
 
     @Test

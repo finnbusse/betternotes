@@ -8,8 +8,14 @@ import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -243,14 +249,30 @@ class BackupManagerTest {
         File(filesDir, "docs").mkdirs()
         File(filesDir, "restore.journal").writeText("{\"token\":\"running\"}")
         app.restoreLock.lock()
-        try {
-            // A second window starts while the first one restores.
-            BackupManager(app).recoverInterruptedRestore()
-        } finally {
-            app.restoreLock.unlock()
-        }
+        // A second window starts while the first one restores.
+        val second = launch(Dispatchers.Default) { BackupManager(app).recoverInterruptedRestore() }
+        delay(500)
+        second.cancelAndJoin()
+        app.restoreLock.unlock()
         assertTrue(File(filesDir, "docs.bak").exists())
         assertTrue(File(filesDir, "restore.journal").exists())
+    }
+
+    @Test
+    fun recoveryIsNotSkippedBecauseSomebodyElseIsBusyWithTheLibrary() = runBlocking {
+        val (mathId, _) = seed()
+        val filesDir = app.files.docsRoot.parentFile!!
+        app.files.docsRoot.renameTo(File(filesDir, "docs.bak"))
+        File(filesDir, "docs").mkdirs()
+        File(filesDir, "restore.journal").writeText("{\"token\":\"never-committed\"}")
+        // The indexer or a backup got the lock first: it is their turn, then recovery runs.
+        app.restoreLock.lock()
+        val recovery = async(Dispatchers.Default) { BackupManager(app).recoverInterruptedRestore() }
+        delay(200)
+        app.restoreLock.unlock()
+        assertTrue(withTimeout(20_000) { recovery.await() })
+        assertTrue("the previous library is back", app.files.assetFile(mathId, "scan.png").exists())
+        assertFalse(File(filesDir, "restore.journal").exists())
     }
 
     @Test

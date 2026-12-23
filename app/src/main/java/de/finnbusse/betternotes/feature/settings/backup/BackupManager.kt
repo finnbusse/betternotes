@@ -418,9 +418,8 @@ class BackupManager(
     private suspend fun restoreLocked(input: InputStream, totalBytes: Long, onProgress: (Float) -> Unit): RestoreResult {
         app.pageStore.flushAll()
         return withContext(io) {
-            recoverInterruptedRestoreBlocking()
             // An earlier restore that cannot be finished or taken back yet still needs its files.
-            if (journalFile.exists()) return@withContext RestoreResult.Failed(RestoreFailure.IO)
+            if (!settleRestore()) return@withContext RestoreResult.Failed(RestoreFailure.IO)
             val staging = stagingDir
             staging.deleteRecursively()
             try {
@@ -500,17 +499,21 @@ class BackupManager(
 
     /**
      * Completes or reverts a restore that was cut short (process death between the file swap and
-     * the end of the database transaction). Safe to call at any time.
+     * the end of the database transaction). Safe to call at any time: a restore that is running in
+     * this process (for example in another window) is waited for, and so is anybody else who is
+     * busy with the library. Returns false when it cannot be brought to an end now: the library
+     * may be between two states, and nobody may back it up.
      */
-    suspend fun recoverInterruptedRestore() {
-        // A restore running in this process (for example in another window) is not interrupted.
-        if (!app.restoreLock.tryLock()) return
-        try {
-            withContext(io) { recoverInterruptedRestoreBlocking() }
-        } finally {
-            app.restoreLock.unlock()
-        }
+    suspend fun recoverInterruptedRestore(): Boolean = app.restoreLock.withLock { settleRestore() }
+
+    /** [recoverInterruptedRestore] for those who hold the restore lock already. */
+    internal suspend fun settleRestore(): Boolean = withContext(io) {
+        recoverInterruptedRestoreBlocking()
+        !restorePending
     }
+
+    /** True from the first change a restore makes to the library until it is over (or taken back). */
+    internal val restorePending: Boolean get() = journalFile.exists()
 
     private fun recoverInterruptedRestoreBlocking() {
         val journal = journalFile
@@ -558,15 +561,15 @@ class BackupManager(
     /**
      * The transaction committed: drop the previous files and derived caches. While the commit
      * could still be lost ([onDisk] says no) the previous files and the journal stay, and the
-     * next start decides again.
+     * next start decides again. The journal also stays until the server backup knows of the restore.
      */
     private fun finishRestore(onDisk: () -> Boolean) {
         val done = onDisk()
         if (done) trees.forEach { it.backup.deleteRecursively() }
         File(app.context.cacheDir, "thumbs").deleteRecursively()
         // Notebooks on the server that the restored library lacks were not deleted here.
-        runCatching { app.serverBackup.onLibraryReplaced() }
-        if (done) journalFile.delete()
+        val told = runCatching { app.serverBackup.onLibraryReplaced() }.isSuccess
+        if (done && told) journalFile.delete()
     }
 
     /** The transaction did not commit: put the previous files back. */

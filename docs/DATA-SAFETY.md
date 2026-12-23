@@ -195,7 +195,8 @@ deleted since are gone. A moved or deleted page would come back as a row without
   is tried; if that is blocked, the answer is no and **the files stay** (without rows, counted by
   the library check).
 - **Files are on disk before the rows that need them:** duplicated, moved and restored pages and
-  imported PDFs are synced with their folders before the transaction (`DurableFiles`).
+  imported PDFs, and a notebook that comes back from the server as a copy, are synced with their
+  folders before the transaction (`DurableFiles`).
 - *Tests:* `CommitDurabilityTest` (every commit is synced, also after a restart; a commit that may
   be lost is not called durable; files stay while their deletion could be undone).
 
@@ -218,9 +219,17 @@ A restore that is finished at the next start does everything the restore itself 
 it repeats renames a power cut took back, and tells the server backup that the library was
 replaced, so notebooks missing from it are not taken for deleted ones. Until the new tables are on
 disk (or the previous files back in place) the journal and the previous files stay, and another
-restore is refused. *Tests:* `BackupIntegrityTest.aRestoreFinishedAtTheNextStartTellsTheServerBackup`,
+restore is refused. The journal also stays until the server backup's note about the restore is on
+disk. While there is a journal the library may be between two states: whoever backs it up brings
+the restore to its end first, waiting for others who are busy with the library
+(`BackupManager.recoverInterruptedRestore`, `settleRestore`), and backs up nothing if that fails.
+That matters because the system may start the process for a waiting server backup before the user
+opens the app. *Tests:* `BackupIntegrityTest.aRestoreFinishedAtTheNextStartTellsTheServerBackup`,
+`…theRestoreIsNotOverUntilTheServerBackupKnowsOfIt`,
 `…renamesAPowerCutTookBackAreRepeatedAtTheNextStart`,
-`…thePreviousFilesStayWhileTheRestoredTablesCouldStillBeLost`.
+`…thePreviousFilesStayWhileTheRestoredTablesCouldStillBeLost`,
+`BackupManagerTest.recoveryIsNotSkippedBecauseSomebodyElseIsBusyWithTheLibrary`,
+`AutoBackupTest.aLibraryInTheMiddleOfARestoreIsNotBackedUp`.
 
 ### Library check at start-up (`LibraryCheck`, `AppContainer.libraryCheck`)
 
@@ -427,18 +436,20 @@ Plain statements of what is not guaranteed today.
   uploads the last saved state, names the document in its status line and tries again. The
   automatic folder backup writes the last saved state without a notice (the failing save itself
   is reported).
-- **Cut-off archives.** A restore accepts an archive only if the record at the end of the ZIP is
-  there and counts as many entries as were read, and if no fewer files were unpacked than
-  `BackupManifest.files` says (archives before 1.2 do not say). It does not notice a backup that
+- **Cut-off archives.** A restore, from a file or from the server, accepts an archive only if the
+  record at the end of the ZIP is there and counts as many entries as were read; a backup file
+  also has to hold as many files as `BackupManifest.files` says (archives before 1.2 do not
+  say). It does not notice a backup that
   was complete but made from a library that already lacked something.
 - **The search index of old libraries** is compared right after opening; the content indexer
   is not run by `UpgradeTest`.
 - **PDF backgrounds** cannot be rendered in unit tests (no platform PDF renderer), so
   `UpgradeTest` proves that the PDF file is unchanged and that pages draw their own content,
   not that the background appears.
-- **A page file that vanished altogether** (a file system repaired after a crash) cannot be told
-  from a page nobody wrote on yet: the server backup then uploads the notebook without it. The
-  archive before stays as the previous version, but only until the next upload.
+- **Backups of a page that lost its files without a trace** (see above): they cannot tell it from
+  a page nobody wrote on. The folder backup counts as whole, and the server backup uploads the
+  notebook without the page; the archive before stays as the previous version, but only until the
+  next upload.
 - **Folders and tags of another device** that backed up into the same server folder are not
   merged: this device's are current, the others stay on the server for 30 days without being
   offered. Its notebooks come back at the top level.
@@ -479,7 +490,10 @@ the index it found is a set of pure functions (`ServerMerge`).
   unreadable index file is set aside, not overwritten. Restoring works without an index too.
   Archives nobody names (another device's unfinished sync) are taken into the index as well.
 - **A restore meanwhile** (`SyncState.libraryGeneration`): a sync that was planned from the old
-  library writes no index and is tried again.
+  library writes no index and is tried again. A restore that was cut short is finished or taken
+  back before a sync looks at the library (section 4).
+- **Bringing notebooks back.** Every archive is checked for being complete (section 12) before
+  anything of it reaches the library, the whole library or a single notebook as a copy.
 - **Reading.** `LibraryScan` remembers hash and check of every file by size and time for a day.
   An unchanged notebook is not read at all; after one stroke a sync reads the page that changed
   and, for the archive, the files of that notebook. Once a day every file is read and verified

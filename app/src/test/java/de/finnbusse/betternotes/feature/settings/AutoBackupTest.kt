@@ -15,6 +15,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.time.ZoneOffset
 
 @RunWith(AndroidJUnit4::class)
@@ -141,6 +142,29 @@ class AutoBackupTest {
         folder -= AutoBackupRules.toDelete(folder, needed = setOfNotNull(name(10), known)).toSet()
         assertEquals(name(10), known)
         assertEquals(listOf(8, 9, 10).map(::name), folder.sorted())
+    }
+
+    @Test
+    fun aLibraryInTheMiddleOfARestoreIsNotBackedUp() = runBlocking {
+        val app = testContainer()
+        val backup = AutoBackup(app)
+        app.library.createDocument(DocumentType.NOTEBOOK, "Mathe")
+        backup.setFolder(Uri.parse("content://com.example.gone/tree/primary%3ABackups"))
+        // A restore was cut short and cannot be brought to its end: what the server backup has to
+        // know about it cannot be written.
+        val filesDir = app.files.docsRoot.parentFile!!
+        File(filesDir, "restore.journal").writeText("{\"token\":\"t-1\"}")
+        val db = app.db.openHelper.writableDatabase
+        db.execSQL("CREATE TABLE IF NOT EXISTS `restore_marker` (token TEXT NOT NULL)")
+        db.execSQL("INSERT INTO `restore_marker` (token) VALUES ('t-1')")
+        val inTheWay = File(app.context.noBackupFilesDir, "server_backup_state.json/x").apply { mkdirs() }
+        assertFalse(backup.runIfDue(now = 5_000_000L))
+        assertEquals("not even an attempt", null, backup.state.value.lastAttemptAt)
+        // Settled: the backup is made (or tried) again.
+        inTheWay.parentFile!!.deleteRecursively()
+        backup.runIfDue(now = 5_000_000L)
+        assertEquals(5_000_000L, backup.state.value.lastAttemptAt)
+        assertFalse(File(filesDir, "restore.journal").exists())
     }
 
     @Test

@@ -17,7 +17,7 @@ class BetterNotesApp : Application() {
         container = AppContainer(this)
         container.scope.launch {
             // Once per process, before anything reads the library: finish or roll back a restore
-            // that was interrupted by a process death. Not per window, so it never races a restore.
+            // that was interrupted by a process death. A sync that started the process does the same.
             try {
                 BackupManager(container).recoverInterruptedRestore()
             } catch (e: Exception) {
