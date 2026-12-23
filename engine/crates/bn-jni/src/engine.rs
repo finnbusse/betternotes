@@ -436,7 +436,15 @@ native!(fn renderSelection(env, handle: jlong, origin_x: jfloat, origin_y: jfloa
     let view = page(handle)?.view();
     with_tile(env, &dst, width, height, |pixels, width, height| {
         let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
-        Ok(jint::from(render::render_selection(&view, &viewport, pixels).map_err(fail)?))
+        Ok(jint::from(render::render_selection(&view, &viewport, 0, pixels).map_err(fail)?))
+    })
+});
+
+native!(fn renderSelectionOn(env, handle: jlong, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint) -> jint = 0; {
+    let view = page(handle)?.view();
+    with_tile(env, &dst, width, height, |pixels, width, height| {
+        let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+        Ok(jint::from(render::render_selection(&view, &viewport, flags as u32, pixels).map_err(fail)?))
     })
 });
 

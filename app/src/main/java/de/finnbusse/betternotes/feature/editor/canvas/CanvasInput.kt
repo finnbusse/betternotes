@@ -311,7 +311,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private fun beginPending(ps: PageSlot, tool: Tool, kind: PointerKind, px: Float, py: Float, pressure: Float, tilt: Float) {
         val t = c.tools
         val hl = tool == Tool.HIGHLIGHTER
-        val p = PendingGesture(ps, tool, kind, if (hl) t.highlighterColor else t.pen.color, if (hl) t.highlighterWidth else t.pen.width, hl)
+        val p = PendingGesture(ps, tool, kind, if (hl) t.highlighterColor else InkContrast.forPaper(t.pen.color, PageText.paperOf(ps)), if (hl) t.highlighterWidth else t.pen.width, hl)
         p.add(px, py, pressure, tilt, 0f)
         pending = p
         op = Op.PENDING

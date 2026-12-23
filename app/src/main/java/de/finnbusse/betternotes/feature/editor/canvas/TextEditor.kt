@@ -35,6 +35,8 @@ import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.feature.editor.render.FlowLineSpan
 import de.finnbusse.betternotes.feature.editor.render.FontStyleSpan
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import de.finnbusse.betternotes.feature.editor.render.InkContrastSpan
 import de.finnbusse.betternotes.feature.editor.render.Pagination
 import de.finnbusse.betternotes.feature.editor.render.ListMarkerSpan
 import de.finnbusse.betternotes.feature.editor.render.RichText
@@ -133,6 +135,9 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private val m = Affine.identity()
     private var pending: RichText.CharStyle? = null
     private var pendingAt = -1
+
+    /** Shows the edited text as the canvas shows text: readable on the paper, colours as stored. */
+    private val contrast = InkContrastSpan()
     private var imeBottom = 0
     private val d = FloatArray(4)
 
@@ -200,6 +205,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
             base = payload
             applyBoxStyle(et)
             et.setText(RichText.toSpannable(payload))
+            contrast.attach(et.text)
             (c.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(et)
         }
         et.setSelection((caret ?: oldSel).coerceIn(0, et.text.length))
@@ -289,6 +295,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.highlightColor = (c.colors.ink and 0x00FFFFFF) or 0x40000000
         applyBoxStyle(et)
         et.setText(RichText.toSpannable(payload))
+        contrast.attach(et.text)
         payload.flow?.let { c.pageText.onBegin(ps, it.story) }
         et.addTextChangedListener(watcher)
         et.listener = { s, e -> onSelectionChanged(s, e) }
@@ -307,14 +314,26 @@ internal class TextEditor(private val c: CanvasEditorController) {
         publish()
     }
 
+    /** What the edited text is seen on: the fill of its box or the paper of its page. */
+    private fun paperUnderText(): Int {
+        val ps = editingSlot ?: return InkContrast.AS_STORED
+        return InkContrast.under(base.background, PageText.paperOf(ps))
+    }
+
     private fun padPx(): Int = base.padding.roundToInt()
     private fun widthPx(): Int = RichText.wrapWidth(base, boxW) + 2 * padPx()
 
     private fun applyBoxStyle(et: EditText) {
         et.setTextSize(TypedValue.COMPLEX_UNIT_PX, base.fontSize)
         et.setLineSpacing(0f, RichText.lineSpacing(base))
+        // The stored colours stay in the text; [contrast] draws them readable on the paper.
         et.setTextColor(base.color)
-        et.setHintTextColor((base.color and 0x00FFFFFF) or 0x66000000)
+        val paper = paperUnderText()
+        if (paper != contrast.paper) {
+            contrast.paper = paper
+            contrast.attach(et.text) // a span change: the text is drawn again
+        }
+        et.setHintTextColor((contrast.shown(base.color) and 0x00FFFFFF) or 0x66000000)
         et.typeface = RichText.typeface(base.font)
         val p = padPx()
         et.setPadding(p, p, p, p)
@@ -377,6 +396,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.rotation = Math.toDegrees(Affine.rotation(m).toDouble()).toFloat()
         et.translationX = c.toScreenX(ps, m[4])
         et.translationY = c.toScreenY(ps, m[5])
+        // the page got a different paper while its text is being edited
+        if (contrast.paper != paperUnderText()) applyBoxStyle(et)
         publish()
     }
 

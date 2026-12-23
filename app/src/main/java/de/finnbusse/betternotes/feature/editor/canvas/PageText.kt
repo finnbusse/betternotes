@@ -8,7 +8,6 @@ import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.TextFlow
 import de.finnbusse.betternotes.core.model.TextPayload
@@ -858,7 +857,8 @@ internal class PageText(private val c: CanvasEditorController) {
         const val IDLE_MS = 700L
         const val MAX_SNAPSHOTS = 100
 
-        fun paperOf(ps: PageSlot): Int = if (ps.entity.pdfAsset != null) PaperColors.WHITE else ps.entity.paperColor
+        /** The paper ink and text of [ps] are seen on (see [InkContrast.paperOf]). */
+        fun paperOf(ps: PageSlot): Int = InkContrast.paperOf(ps.entity)
 
         /** Frame geometry of page text on [page]: inside the margins, on the ruling of ruled paper. */
         fun geometry(page: PageEntity): Geometry {

@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.PaperColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -71,7 +72,20 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
         }
     }
 
+    /**
+     * The paper the ink and text of [page] end up on with [options]: its own paper (white for a
+     * PDF page), or what is behind the page when the paper is left out (an export without paper
+     * lands on the given background or on the white of a PDF page). Stored colours that would
+     * not be readable there are drawn in the contrasting neutral, as on the canvas.
+     */
+    private fun inkPaper(page: PageEntity, options: RenderOptions): Int = when {
+        options.paper || (page.pdfAsset != null && !page.isInfinite) -> InkContrast.paperOf(page)
+        options.backgroundColor ushr 24 == 0xFF -> options.backgroundColor
+        else -> PaperColors.WHITE
+    }
+
     private suspend fun drawContent(canvas: Canvas, page: PageEntity, ep: EnginePage, options: RenderOptions, area: RectF, scale: Float, rasterInk: Boolean, bitmapCanvas: Boolean) {
+        val paper = inkPaper(page, options)
         // Recorded canvases (PdfDocument) may keep references to drawn bitmaps: never reuse or recycle them there.
         // 1. paper or PDF background
         val pdf = page.pdfAsset
@@ -97,13 +111,14 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
         val boxes = BoxItem.parse(NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT))
         if (boxes.isNotEmpty()) {
             val painter = BoxPainter(images)
-            for (item in boxes) painter.draw(canvas, page.docId, item, scale, 1f, blocking = true)
+            for (item in boxes) painter.draw(canvas, page.docId, item, scale, 1f, blocking = true, paper = paper)
         }
         // 4. highlighter, 5. ink
-        val blend = Paint(Paint.FILTER_BITMAP_FLAG).also { InkGeometry.highlighterBlend(it, page.paperColor) }
+        val blend = Paint(Paint.FILTER_BITMAP_FLAG).also { InkGeometry.highlighterBlend(it, paper) }
         if (rasterInk) {
-            drawTiles(canvas, ep, NativeEngine.LAYER_HIGHLIGHT, area, scale, blend, bitmapCanvas)
-            drawTiles(canvas, ep, NativeEngine.LAYER_INK, area, scale, Paint(Paint.FILTER_BITMAP_FLAG), bitmapCanvas)
+            val flags = InkContrast.renderFlags(paper)
+            drawTiles(canvas, ep, NativeEngine.LAYER_HIGHLIGHT, area, scale, blend, bitmapCanvas, flags)
+            drawTiles(canvas, ep, NativeEngine.LAYER_INK, area, scale, Paint(Paint.FILTER_BITMAP_FLAG), bitmapCanvas, flags)
         } else {
             val highlights = InkGeometry.parseOutlines(NativeEngine.exportOutlines(ep.handle, NativeEngine.LAYER_HIGHLIGHT))
             if (highlights.isNotEmpty()) {
@@ -114,12 +129,13 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
             }
             val ink = InkGeometry.parseOutlines(NativeEngine.exportOutlines(ep.handle, NativeEngine.LAYER_INK))
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            for (s in ink) { p.color = s.argb; canvas.drawPath(s.path, p) }
+            // the stored colours, shown by the rule the tiles follow (NativeEngine.RENDER_PAPER)
+            for (s in ink) { p.color = InkContrast.shown(s.argb, paper); canvas.drawPath(s.path, p) }
         }
     }
 
-    /** Renders [layer] in 512 px tiles at [scale] and draws them in page units. */
-    private fun drawTiles(canvas: Canvas, ep: EnginePage, layer: Int, area: RectF, scale: Float, paint: Paint, reuse: Boolean) {
+    /** Renders [layer] in 512 px tiles at [scale] with the render [flags] and draws them in page units. */
+    private fun drawTiles(canvas: Canvas, ep: EnginePage, layer: Int, area: RectF, scale: Float, paint: Paint, reuse: Boolean, flags: Int) {
         val tile = TILE
         val buffer = ByteBuffer.allocateDirect(tile * tile * 4).order(ByteOrder.nativeOrder())
         var bitmap: Bitmap? = null
@@ -130,7 +146,7 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
             var x = area.left
             while (x < area.right) {
                 buffer.clear()
-                val drawn = NativeEngine.renderTile(ep.handle, layer, x, y, scale, tile, tile, buffer, 0)
+                val drawn = NativeEngine.renderTile(ep.handle, layer, x, y, scale, tile, tile, buffer, flags)
                 if (drawn != 0) {
                     val bmp = (if (reuse) bitmap else null) ?: Bitmap.createBitmap(tile, tile, Bitmap.Config.ARGB_8888).also { if (reuse) bitmap = it }
                     EnginePixels.copy(buffer, bmp)

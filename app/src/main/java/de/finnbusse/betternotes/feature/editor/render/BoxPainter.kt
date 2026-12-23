@@ -52,6 +52,9 @@ class BoxItem(val element: BoxElement) {
 
     internal var layout: StaticLayout? = null
     internal var layoutWidth = -1f
+
+    /** Part of [layout]: draws its coloured and marked runs readable on the paper it is given before each draw. */
+    internal val contrast = InkContrastSpan()
     internal var cachedKey: String? = null
     internal var cachedBucket = 0
 
@@ -192,14 +195,20 @@ class BoxPainter(private val images: ImageCache) {
      * @param alpha 0..1 opacity multiplier (replay dimming)
      * @param blocking decode synchronously (rasterizer)
      * @param placeholderColor fill shown while an image loads (0 = nothing)
+     * @param paper the paper the page is drawn on (`InkContrast.paperOf`): text whose stored
+     *   colour would not be readable on it is drawn in the contrasting neutral.
+     *   [InkContrast.AS_STORED] draws the stored colours.
      */
-    fun draw(canvas: Canvas, docId: String, item: BoxItem, pxPerPt: Float, alpha: Float, blocking: Boolean, placeholderColor: Int = 0) {
+    fun draw(
+        canvas: Canvas, docId: String, item: BoxItem, pxPerPt: Float, alpha: Float, blocking: Boolean,
+        placeholderColor: Int = 0, paper: Int = InkContrast.AS_STORED,
+    ) {
         canvas.save()
         canvas.concat(item.matrix)
         val w = item.element.w
         val h = item.element.h
         item.image?.let { drawImage(canvas, docId, item, it, w, h, pxPerPt, alpha, blocking, placeholderColor) }
-        item.text?.let { drawText(canvas, item, it, w, h, alpha) }
+        item.text?.let { drawText(canvas, item, it, w, h, alpha, paper) }
         canvas.restore()
     }
 
@@ -271,7 +280,7 @@ class BoxPainter(private val images: ImageCache) {
         canvas.restore()
     }
 
-    private fun drawText(canvas: Canvas, item: BoxItem, p: TextPayload, w: Float, h: Float, alpha: Float) {
+    private fun drawText(canvas: Canvas, item: BoxItem, p: TextPayload, w: Float, h: Float, alpha: Float, paper: Int) {
         if (p.background != 0) {
             fillPaint.color = p.background
             fillPaint.alpha = (((p.background ushr 24) and 0xFF) * alpha).toInt()
@@ -279,6 +288,11 @@ class BoxPainter(private val images: ImageCache) {
             canvas.drawRoundRect(tmp, p.cornerRadius, p.cornerRadius, fillPaint)
         }
         val layout = layoutFor(item, p, w)
+        // The text is seen on the fill of its box, or on the paper: plain runs are drawn with the
+        // paint of the layout, runs with a colour or a marker by the spans of item.contrast.
+        val under = InkContrast.under(p.background, paper)
+        item.contrast.paper = under
+        layout.paint.color = InkContrast.shown(p.color, under)
         canvas.save()
         canvas.translate(p.padding, p.padding)
         layout.paint.alpha = (((p.color ushr 24) and 0xFF) * alpha).toInt()
@@ -290,7 +304,7 @@ class BoxPainter(private val images: ImageCache) {
     fun layoutFor(item: BoxItem, p: TextPayload, w: Float): StaticLayout {
         val cached = item.layout
         if (cached != null && item.layoutWidth == w) return cached
-        val layout = RichText.layout(RichText.toSpannable(p), p, w, RichText.paint(p, TextPaint()))
+        val layout = RichText.layout(RichText.toSpannable(p, item.contrast), p, w, RichText.paint(p, TextPaint()))
         item.layout = layout
         item.layoutWidth = w
         return layout

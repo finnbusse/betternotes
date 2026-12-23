@@ -231,6 +231,17 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `RemoteIndex.FORMAT` stay 1: 1.2 writes page files, tables and settings that 1.0 and 1.1 read
   (the page format is unchanged, new settings keys are ignored by `ignoreUnknownKeys`).
 
+Ink on a paper that changed (1.2, ABI 4; display only, nothing stored changes): a page keeps the
+colours it was written with, and everything that draws it applies `InkContrast.forPaper` again
+for the paper it is drawn on (`InkContrast.shown`, `InkContrast.paperOf`: a PDF page is white
+paper). Engine tiles take the paper in the render flags (`NativeEngine.RENDER_PAPER`,
+`NativeEngine.renderPaper(color)`, `Paper::ink` in `bn-core/src/render.rs`; no flag = stored
+colours), the lifted selection through `renderSelectionOn`, vector ink for PDF export in
+`CanvasPageRasterizer`, text through `InkContrastSpan` (`render/RichText.kt`), which reads the
+resolved colour at draw time and leaves the spans of the payload alone. `exportOutlines` returns
+stored colours. The highlighter layer is never changed. A new place that draws ink or text has
+to pass the paper; `InkOnPaperTest` holds engine and app rule together.
+
 Other additions in 1.2 (all additive, with defaults):
 
 - Page panel (`feature/editor/chrome/PagePanel.kt`): the page overview as a side panel on

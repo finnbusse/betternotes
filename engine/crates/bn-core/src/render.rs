@@ -14,6 +14,11 @@
 //! gain on the grain, and every pixel is coverage x colour x `min(1, gain x grain)` at that
 //! page point. A stroke never darkens itself, but pencil strokes are never united with each
 //! other, so shading builds up layer by layer.
+//!
+//! Ink colours are stored as chosen. When the caller names the paper the tile is composited
+//! onto ([`RENDER_PAPER`]), neutral ink that would not contrast with it is drawn in the
+//! contrasting neutral ([`Paper::ink`]); nothing stored changes, so another paper shows the
+//! ink as it was.
 
 use crate::error::{EngineError, Result};
 use crate::geom::{Rect, Vec2};
@@ -25,6 +30,12 @@ use crate::stroke::{Contours, Outline};
 
 /// Render flag: leave out selected elements (`NativeEngine.RENDER_SKIP_SELECTED`).
 pub const RENDER_SKIP_SELECTED: u32 = 1;
+/// Render flag: bits 8..=31 hold the colour (`0xRRGGBB`) of the paper the tile is composited
+/// onto, and ink is drawn by [`Paper::ink`] (`NativeEngine.RENDER_PAPER`). Without it every
+/// colour is drawn as stored.
+pub const RENDER_PAPER: u32 = 2;
+/// Position of the paper colour in the render flags.
+pub const RENDER_PAPER_SHIFT: u32 = 8;
 
 /// Opacity of elements dimmed by the replay window.
 const DIM_ALPHA: f32 = 0.25;
@@ -100,6 +111,82 @@ impl Viewport {
             r: self.origin.x + (self.width as f32 + 1.0) * pixel,
             b: self.origin.y + (self.height as f32 + 1.0) * pixel,
         }
+    }
+}
+
+/// The paper ink is seen on, reduced to what the readability rule needs. The rule is the one
+/// of the app's `InkContrast.forPaper`, with the same arithmetic, so ink keeps its colour when
+/// a wet stroke (coloured by the app) becomes a tile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paper {
+    luminance: f32,
+    /// RGB of the neutral that contrasts with the paper.
+    neutral: u32,
+}
+
+impl Paper {
+    /// Contrasting neutral on dark paper (`InkContrast.ON_DARK`).
+    pub const ON_DARK: u32 = 0x00F1_EFEA;
+    /// Contrasting neutral on light paper (`InkContrast.ON_LIGHT`).
+    pub const ON_LIGHT: u32 = 0x001F_1F1F;
+    /// Largest channel spread of a colour that counts as neutral (black, white, grey).
+    const NEUTRAL_SPREAD: u32 = 36;
+    /// Smallest luminance distance (0..1) between neutral ink and its paper.
+    const MIN_CONTRAST: f32 = 0.4;
+
+    /// The paper of the colour `rgb` (`0xRRGGBB`, higher bits ignored).
+    pub fn new(rgb: u32) -> Paper {
+        let (r, g, b) = channels(rgb);
+        // `PaperColors.isDark`
+        let dark = 0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b) < 110.0;
+        Paper { luminance: luminance(rgb), neutral: if dark { Paper::ON_DARK } else { Paper::ON_LIGHT } }
+    }
+
+    /// The paper named by render flags, if any.
+    pub fn from_flags(flags: u32) -> Option<Paper> {
+        (flags & RENDER_PAPER != 0).then(|| Paper::new(flags >> RENDER_PAPER_SHIFT))
+    }
+
+    /// The render flags naming the paper of the colour `rgb`.
+    pub fn flags(rgb: u32) -> u32 {
+        RENDER_PAPER | (rgb & 0x00FF_FFFF) << RENDER_PAPER_SHIFT
+    }
+
+    /// The colour ink stored as `argb` is drawn with on this paper: black, white and grey ink
+    /// whose luminance is too close to the paper's becomes the contrasting neutral with the
+    /// alpha of `argb`; coloured ink and greys that contrast stay as they are.
+    #[inline]
+    pub fn ink(&self, argb: u32) -> u32 {
+        let (r, g, b) = channels(argb);
+        if r.max(g).max(b) - r.min(g).min(b) > Paper::NEUTRAL_SPREAD {
+            return argb;
+        }
+        if (luminance(argb) - self.luminance).abs() >= Paper::MIN_CONTRAST {
+            return argb;
+        }
+        (argb & 0xFF00_0000) | self.neutral
+    }
+}
+
+#[inline]
+fn channels(argb: u32) -> (u32, u32, u32) {
+    ((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF)
+}
+
+/// Relative luminance 0..1 (sRGB weights, no gamma), evaluated like `InkContrast.luminance`.
+#[inline]
+fn luminance(argb: u32) -> f32 {
+    let (r, g, b) = channels(argb);
+    (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0
+}
+
+/// The colour a stroke of `layer` is drawn with. Highlighters keep their colour on every
+/// paper: the app blends their layer with the paper.
+#[inline]
+fn shown(stroke: &Stroke, layer: Layer, paper: Option<Paper>) -> u32 {
+    match (layer, paper) {
+        (Layer::Ink, Some(paper)) => paper.ink(stroke.argb),
+        _ => stroke.argb,
     }
 }
 
@@ -208,9 +295,11 @@ impl<'a> Canvas<'a> {
 
 /// Rasterises one layer of the page region described by `viewport` into `dst` (premultiplied
 /// RGBA8888 rows). The region is always fully written. Returns whether anything was drawn.
+/// `flags` are the `RENDER_*` bits.
 pub fn render_tile(view: &PageView, layer: Layer, viewport: &Viewport, flags: u32, dst: &mut [u8]) -> Result<bool> {
     let mut canvas = Canvas::new(viewport, dst)?;
     let skip_selected = flags & RENDER_SKIP_SELECTED != 0 && !view.selection.is_empty();
+    let paper = Paper::from_flags(flags);
     for element in &view.elements {
         let Some(stroke) = element.as_stroke() else {
             continue;
@@ -223,7 +312,7 @@ pub fn render_tile(view: &PageView, layer: Layer, viewport: &Viewport, flags: u3
         }
         // Highlighters are drawn opaque: the app multiplies the tile onto the paper, and
         // overlapping strokes of one colour must not darken.
-        let base = if layer == Layer::Highlight { stroke.argb | 0xFF00_0000 } else { stroke.argb };
+        let base = if layer == Layer::Highlight { stroke.argb | 0xFF00_0000 } else { shown(stroke, layer, paper) };
         let dimmed = view.is_dimmed(element);
         let paint = Paint::of(stroke, base, dimmed);
         // Dimmed opaque ink is united so the dimming does not reveal overlaps (pencil strokes
@@ -234,12 +323,14 @@ pub fn render_tile(view: &PageView, layer: Layer, viewport: &Viewport, flags: u3
 }
 
 /// Like [`render_tile`] but draws only the selected strokes of both layers, highlighters
-/// first and at half opacity (the floating selection sprite).
-pub fn render_selection(view: &PageView, viewport: &Viewport, dst: &mut [u8]) -> Result<bool> {
+/// first and at half opacity (the floating selection sprite). Of `flags` only the paper
+/// ([`RENDER_PAPER`]) matters: with it the sprite shows the ink as the tiles of that paper do.
+pub fn render_selection(view: &PageView, viewport: &Viewport, flags: u32, dst: &mut [u8]) -> Result<bool> {
     let mut canvas = Canvas::new(viewport, dst)?;
     if view.selection.is_empty() {
         return Ok(false);
     }
+    let paper = Paper::from_flags(flags);
     for layer in [Layer::Highlight, Layer::Ink] {
         for element in &view.elements {
             let Some(stroke) = element.as_stroke() else {
@@ -251,7 +342,7 @@ pub fn render_selection(view: &PageView, viewport: &Viewport, dst: &mut [u8]) ->
             let dimmed = view.is_dimmed(element);
             let (base, unite) = match layer {
                 Layer::Highlight => (with_alpha(stroke.argb | 0xFF00_0000, SELECTION_HIGHLIGHT_ALPHA), true),
-                Layer::Ink => (stroke.argb, dimmed && stroke.argb >> 24 == 0xFF && !stroke.has_grain()),
+                Layer::Ink => (shown(stroke, layer, paper), dimmed && stroke.argb >> 24 == 0xFF && !stroke.has_grain()),
             };
             canvas.add_outline(stroke.outline(), Paint::of(stroke, base, dimmed), unite);
         }
@@ -279,7 +370,8 @@ pub fn fill_pencil_contours(contours: &Contours, argb: u32, viewport: &Viewport,
 
 /// Vector outlines of every stroke of `layer` in z-order, in the binary layout documented at
 /// `NativeEngine.exportOutlines`. Vector output has no grain: the alpha of a pencil stroke is
-/// its average opacity, so the flat fill is as dark as the textured stroke.
+/// its average opacity, so the flat fill is as dark as the textured stroke. Colours are the
+/// stored ones; whoever fills the outlines onto a paper applies the readability rule.
 pub fn export_outlines(view: &PageView, layer: Layer) -> Vec<u8> {
     let strokes: Vec<&Stroke> = view.elements.iter().filter_map(|e| e.as_stroke()).filter(|s| layer.contains(s)).collect();
     let mut out = Vec::new();

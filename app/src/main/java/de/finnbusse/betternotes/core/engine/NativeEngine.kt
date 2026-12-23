@@ -10,7 +10,9 @@ import java.nio.ByteBuffer
  *   and radii are pt as well. `scale` is device pixels per pt.
  * - **Handles**: `page` is the value returned by [pageOpen]; sessions (`stroke`, `erase`) are
  *   returned by the matching `*Begin`. 0 is never a valid handle.
- * - **Colours**: ARGB ints (`0xAARRGGBB`), not premultiplied.
+ * - **Colours**: ARGB ints (`0xAARRGGBB`), not premultiplied. Ink is stored in the colour it was
+ *   given and never rewritten by rendering; how it is *shown* can depend on the paper
+ *   ([RENDER_PAPER]).
  * - **Matrices**: `FloatArray(6)` = `[a, b, c, d, tx, ty]` with `x' = a*x + c*y + tx`,
  *   `y' = b*x + d*y + ty` (same layout as `android.graphics.Matrix` values `[a c tx; b d ty]`).
  * - **Dirty rects**: every mutating call takes `outDirty: FloatArray(4)` and writes the page
@@ -33,7 +35,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 3
+    const val ABI = 4
 
     // Page health (pageHealth)
 
@@ -134,6 +136,21 @@ object NativeEngine {
     /** Do not draw selected elements (they are shown in the floating selection sprite). */
     const val RENDER_SKIP_SELECTED = 1
 
+    /**
+     * The tile is composited onto the paper whose colour is in bits 8..31 of the flags
+     * (`0xRRGGBB`; build the flags with [renderPaper]). Black, white and grey ink of [LAYER_INK]
+     * whose luminance is too close to that paper's is then drawn in the contrasting neutral,
+     * with its own alpha (pencil strokes keep their tone and grain); coloured ink, greys that
+     * contrast and the whole [LAYER_HIGHLIGHT] are drawn as stored. The rule is exactly
+     * `InkContrast.forPaper` of the app, so a wet stroke coloured by it does not change when it
+     * becomes a tile. Nothing stored changes: without this flag, or with another paper, the
+     * same ink is drawn in its stored colour again.
+     */
+    const val RENDER_PAPER = 2
+
+    /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
+    const val RENDER_PAPER_SHIFT = 8
+
     // Eraser modes
     const val ERASE_STROKE = 0
     const val ERASE_PIXEL = 1
@@ -155,6 +172,9 @@ object NativeEngine {
         val hostLib = System.getProperty("bn.engine.lib")
         if (hostLib != null) System.load(hostLib) else System.loadLibrary("betternotes_engine")
     }
+
+    /** Render flags naming the paper of colour [paperColor] (its alpha is ignored), see [RENDER_PAPER]. */
+    @JvmStatic fun renderPaper(paperColor: Int): Int = RENDER_PAPER or ((paperColor and 0x00FFFFFF) shl RENDER_PAPER_SHIFT)
 
     /** Forces the native library to be loaded (used by [NativePdf]). */
     @JvmStatic fun ensureLoaded() = Unit
@@ -435,6 +455,7 @@ object NativeEngine {
      * @param dst direct buffer with at least `width * height * 4` bytes; receives premultiplied
      *   RGBA8888 rows (the memory layout of `Bitmap.Config.ARGB_8888`, usable with
      *   `Bitmap.copyPixelsFromBuffer`). The region is always fully written (transparent where empty).
+     * @param flags `RENDER_*` bits; 0 draws every element in its stored colour
      * @return 1 when at least one element was drawn, 0 when the tile is empty
      */
     @JvmStatic external fun renderTile(
@@ -461,11 +482,29 @@ object NativeEngine {
     ): Int
 
     /**
+     * [renderSelection] with render [flags]: with [RENDER_PAPER] the sprite shows the selected
+     * ink the way the tiles of that paper do (the highlighter in it stays as stored), so lifting
+     * ink off the page does not change its colour. [RENDER_SKIP_SELECTED] has no meaning here.
+     */
+    @JvmStatic external fun renderSelectionOn(
+        page: Long,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+    ): Int
+
+    /**
      * Vector outlines of every stroke of [layer] in z-order for PDF export and crisp printing.
      * Little endian: `u32 strokeCount`, then per stroke `u32 argb, u32 contourCount`, per contour
      * `u32 n` followed by `n * (f32 x, f32 y)`. Fill with the non-zero winding rule.
      *
-     * `argb` is not premultiplied and its alpha must be honoured. Pencil strokes
+     * `argb` is the stored colour, not premultiplied, and its alpha must be honoured. Whoever
+     * fills [LAYER_INK] outlines onto a paper applies `InkContrast.forPaper` to it first (the
+     * rule of [RENDER_PAPER]); highlighter outlines are filled as stored. Pencil strokes
      * ([BRUSH_PENCIL]) are exported as their outline with their stored colour, whose alpha is
      * the average opacity of the stroke (about `0x59` light … `0x9E` neutral … `0xE6` firm):
      * a flat translucent fill as dark as the textured stroke, without the grain. Fill each

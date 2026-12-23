@@ -31,6 +31,7 @@ import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.BoxPainter
 import de.finnbusse.betternotes.feature.editor.render.ImageCache
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import de.finnbusse.betternotes.feature.editor.render.TextFonts
 import kotlinx.coroutines.CoroutineScope
@@ -109,6 +110,9 @@ class CanvasEditorController internal constructor(
     internal fun loadedEngine(pageId: String): EnginePage? = if (disposed) null else slotsById[pageId]?.takeUnless { it.closing }?.engine
     private val handleBySlot = ConcurrentHashMap<Int, Long>()
     private val flagsBySlot = ConcurrentHashMap<Int, Int>()
+
+    /** Render flags naming the paper of each page, so its tiles draw neutral ink readable on it. */
+    private val paperFlagsBySlot = ConcurrentHashMap<Int, Int>()
     private val pdfBySlot = ConcurrentHashMap<Int, PageEntity>()
     private var nextSlot = 1
 
@@ -298,7 +302,7 @@ class CanvasEditorController internal constructor(
 
     override fun engineHandle(slot: Int): Long = handleBySlot[slot] ?: 0L
 
-    override fun renderFlags(slot: Int): Int = flagsBySlot[slot] ?: 0
+    override fun renderFlags(slot: Int): Int = (flagsBySlot[slot] ?: 0) or (paperFlagsBySlot[slot] ?: 0)
 
     override fun renderPdf(slot: Int, region: RectF, dst: Bitmap): Boolean {
         val page = pdfBySlot[slot] ?: return false
@@ -322,9 +326,12 @@ class CanvasEditorController internal constructor(
                 val ps = PageSlot(entity, nextSlot)
                 nextSlot = if (nextSlot >= 0xFFFE) 1 else nextSlot + 1
                 slotsById[entity.id] = ps
+                paperFlagsBySlot[ps.slot] = InkContrast.renderFlags(InkContrast.paperOf(entity))
             } else if (existing.entity != entity) {
                 val old = existing.entity
                 existing.entity = entity
+                // before the tiles are invalidated: their re-render reads the new paper
+                paperFlagsBySlot[existing.slot] = InkContrast.renderFlags(InkContrast.paperOf(entity))
                 if (old.template != entity.template || old.paperColor != entity.paperColor || old.spacing != entity.spacing ||
                     old.width != entity.width || old.height != entity.height || old.pdfAsset != entity.pdfAsset || old.pdfPageIndex != entity.pdfPageIndex
                 ) {
@@ -338,6 +345,7 @@ class CanvasEditorController internal constructor(
         val removed = slotsById.values.filter { it.id !in keep }
         for (ps in removed) {
             slotsById.remove(ps.id)
+            paperFlagsBySlot.remove(ps.slot)
             history.dropPage(ps.id)
             if (selectionState.slot === ps) selectionState.reset()
             if (textEditor.editingSlot === ps) textEditor.cancel()
@@ -1032,6 +1040,7 @@ class CanvasEditorController internal constructor(
         val ps = selectionState.slot ?: return null
         val ep = ps.engine ?: return null
         val boxes = ps.boxes.filter { it.element.sel }
+        val paper = PageText.paperOf(ps)
         return withContext(Dispatchers.Default) {
             val b = FloatArray(4)
             val kinds = engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0
@@ -1046,9 +1055,10 @@ class CanvasEditorController internal constructor(
             canvas.scale(scale, scale)
             canvas.translate(-b[0], -b[1])
             val painter = BoxPainter(images)
-            for (item in boxes) painter.draw(canvas, docId, item, scale, 1f, blocking = true)
+            // the picture shows the selection as it looks on its page
+            for (item in boxes) painter.draw(canvas, docId, item, scale, 1f, blocking = true, paper = paper)
             val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
-            val drawn = engineCall { NativeEngine.renderSelection(ep.handle, b[0], b[1], scale, w, h, buf) } ?: 0
+            val drawn = engineCall { NativeEngine.renderSelectionOn(ep.handle, b[0], b[1], scale, w, h, buf, InkContrast.renderFlags(paper)) } ?: 0
             if (drawn != 0) {
                 val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 EnginePixels.copy(buf, ink)
