@@ -129,6 +129,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
 import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
 import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
 import de.finnbusse.betternotes.core.data.PageTransfer
+import de.finnbusse.betternotes.core.data.PaperBefore
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
@@ -708,6 +709,7 @@ internal fun EditorScaffold(
     val panelShownForBack = rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode)
     BackHandler(enabled = panelShownForBack) { chrome.pagePanelOpen = false }
     val undoLabel = stringResource(R.string.action_undo)
+    val paperChanged = stringResource(R.string.undo_paper_changed)
     fun announceTransfer(transfer: PageTransfer, text: String) {
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
     }
@@ -1342,7 +1344,7 @@ internal fun EditorScaffold(
             onApply = { ids, spec, resize, all ->
                 chrome.sheet = null
                 scope.launch {
-                    pageActions.changePaper(ids, spec, resize)
+                    val before = pageActions.changePaper(ids, spec, resize)
                     val current = document
                     if (all && current != null) {
                         // New pages follow the paper the user just chose for the whole document.
@@ -1356,6 +1358,7 @@ internal fun EditorScaffold(
                             ),
                         )
                     }
+                    announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
                 }
             },
         )

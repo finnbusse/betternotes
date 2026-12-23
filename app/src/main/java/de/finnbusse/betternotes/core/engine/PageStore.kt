@@ -347,7 +347,9 @@ class PageStore(
      * save failed. Afterwards the files on disk are what [acquire] reads next.
      */
     internal suspend fun awaitClosed() {
-        while (synchronized(lock) { closing.isNotEmpty() }) delay(2)
+        if (synchronized(lock) { closing.isEmpty() }) return
+        // Not on the thread of the caller: it is often the main thread, which has better things to do.
+        withContext(io) { while (synchronized(lock) { closing.isNotEmpty() }) delay(2) }
     }
 
     /**

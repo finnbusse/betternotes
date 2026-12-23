@@ -104,6 +104,7 @@ import de.finnbusse.betternotes.core.data.EarlierState
 import de.finnbusse.betternotes.core.data.PageDeletion
 import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.PageTransfer
+import de.finnbusse.betternotes.core.data.PaperBefore
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -169,7 +170,8 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
 
     suspend fun setBookmarked(ids: List<String>, bookmarked: Boolean) = ids.forEach { app.pages.setBookmarked(it, bookmarked, docId) }
 
-    suspend fun changePaper(ids: List<String>, spec: PageSpec, resize: Boolean) = app.pages.updatePaper(
+    /** Returns the pages as they were. */
+    suspend fun changePaper(ids: List<String>, spec: PageSpec, resize: Boolean): List<PageEntity> = app.pages.updatePaper(
         ids = ids,
         template = spec.template,
         paperColor = spec.paperColor,
@@ -377,6 +379,7 @@ private fun NotebookOverview(
     val undoFailed = stringResource(R.string.trash_msg_restore_failed)
     val notDeleted = stringResource(R.string.undo_not_deleted)
     val stateFailed = stringResource(R.string.undo_state_failed)
+    val paperChanged = stringResource(R.string.undo_paper_changed)
 
     fun delete(ids: List<String>) = change {
         val deletion = actions.delete(ids)
@@ -663,7 +666,9 @@ private fun NotebookOverview(
                     onBack = { mode = OverviewMode.Grid },
                     onConfirm = { spec ->
                         change {
-                            actions.changePaper(current.ids.filter { id -> pages.firstOrNull { it.id == id }?.pdfAsset == null }, spec, resize = false)
+                            val before = actions.changePaper(current.ids.filter { id -> pages.firstOrNull { it.id == id }?.pdfAsset == null }, spec, resize = false)
+                            val undo = PageTransfer.ofPaper(docId, PaperBefore(before))
+                            if (panel != null) onTransferred(undo, paperChanged) else undoScope.launch { offerTransferUndo(sheetSnackbar, app.pages, undo, paperChanged, undoLabel, stateFailed) }
                             selection = null
                             mode = OverviewMode.Grid
                         }

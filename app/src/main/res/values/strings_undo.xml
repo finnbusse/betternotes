@@ -6,6 +6,8 @@
         <item quantity="other">%1$d pages deleted</item>
     </plurals>
     <string name="undo_recording_deleted">Recording deleted</string>
+    <string name="undo_sticker_deleted">Sticker deleted</string>
+    <string name="undo_paper_changed">Paper changed</string>
     <string name="undo_not_deleted">Not deleted, because storage is full.</string>
 
     <!-- Earlier versions of a page -->

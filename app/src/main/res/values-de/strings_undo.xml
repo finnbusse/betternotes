@@ -6,6 +6,8 @@
         <item quantity="other">%1$d Seiten gelöscht</item>
     </plurals>
     <string name="undo_recording_deleted">Aufnahme gelöscht</string>
+    <string name="undo_sticker_deleted">Sticker gelöscht</string>
+    <string name="undo_paper_changed">Papier geändert</string>
     <string name="undo_not_deleted">Nicht gelöscht, weil der Speicher voll ist.</string>
 
     <!-- Frühere Stände einer Seite -->

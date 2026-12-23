@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.core.data
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
+import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -42,6 +43,8 @@ data class PageTransfer(
     val deletion: PageDeletion? = null,
     /** Set when a page went back to an earlier state: the one it had before ([ofState]). */
     val state: EarlierState? = null,
+    /** Set when pages got another paper: how they were before ([ofPaper]). */
+    val paper: PaperBefore? = null,
 ) {
     companion object {
         /** A deletion as something [PageRepository.undoTransfer] takes back, for whoever offers that. */
@@ -51,8 +54,15 @@ data class PageTransfer(
         /** The same for a page that went back to an earlier state; [before] is what was on it until then. */
         fun ofState(before: EarlierState) =
             PageTransfer(before.docId, before.docId, listOf(before.pageId), emptyList(), null, moved = false, state = before)
+
+        /** The same for pages of [docId] that got another paper. */
+        fun ofPaper(docId: String, before: PaperBefore) =
+            PageTransfer(docId, docId, before.pages.map { it.id }, emptyList(), null, moved = false, paper = before)
     }
 }
+
+/** [pages] as they were before [PageRepository.updatePaper], and their [document] when new pages were to follow the choice. */
+data class PaperBefore(val pages: List<PageEntity>, val document: DocumentEntity? = null)
 
 /** Points of [PageRepository.transferPages] where tests inject failures. */
 internal enum class TransferStep { FILES_COPIED, IN_TRANSACTION, COMMITTED }
@@ -217,13 +227,15 @@ class PageRepository(
         width: Float? = null,
         height: Float? = null,
         docId: String? = null,
-    ) {
+    ): List<PageEntity> {
         val now = System.currentTimeMillis()
+        val before = ArrayList<PageEntity>()
         // Read and write in one transaction, and only the paper columns: a concurrent save
         // (thumbVersion) or move (position) is neither lost nor overwritten.
         db.withTransaction {
             for (it in pages.getMany(ids)) {
                 if (docId != null && it.docId != docId) continue
+                before += it
                 pages.setPaper(
                     id = it.id,
                     template = template ?: it.template,
@@ -234,6 +246,26 @@ class PageRepository(
                     now = now,
                 )
             }
+        }
+        return before
+    }
+
+    private suspend fun giveBackPaper(docId: String, before: PaperBefore) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            for (old in before.pages) {
+                if (pages.get(old.id)?.docId == docId) pages.setPaper(old.id, old.template, old.paperColor, old.spacing, old.width, old.height, now)
+            }
+            val document = before.document?.let { documents.get(docId) } ?: return@withTransaction
+            documents.update(
+                document.copy(
+                    defaultTemplate = before.document.defaultTemplate,
+                    defaultPaperColor = before.document.defaultPaperColor,
+                    defaultSpacing = before.document.defaultSpacing,
+                    defaultWidth = before.document.defaultWidth,
+                    defaultHeight = before.document.defaultHeight,
+                ),
+            )
         }
     }
 
@@ -403,6 +435,7 @@ class PageRepository(
     suspend fun undoTransfer(transfer: PageTransfer) = withContext(NonCancellable) {
         when {
             transfer.deletion != null -> restorePages(transfer.deletion)
+            transfer.paper != null -> giveBackPaper(transfer.sourceDocId, transfer.paper)
             transfer.state != null -> check(history?.restore(transfer.state) is StateRestored.Done) { "the page stays as it is" }
             else -> takeBack(transfer)
         }
