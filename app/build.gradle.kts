@@ -175,6 +175,9 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.graphicsMode", "NATIVE")
     systemProperty("robolectric.pixelCopyRenderMode", "hardware")
     maxHeapSize = "1536m"
+    // Test classes are independent: -Pbn.testForks=3 runs them in that many processes (about
+    // 2 GB each), for a full run on a machine that does nothing else.
+    maxParallelForks = providers.gradleProperty("bn.testForks").map(String::toInt).getOrElse(1)
     testLogging {
         events("failed")
         showStackTraces = true
