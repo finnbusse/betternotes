@@ -113,7 +113,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         val container = appContainer
-        container.scope.launch { container.pageStore.flushAll() }
+        container.scope.launch {
+            container.pageStore.flushAll()
+            container.librarySafety.leaving()
+        }
     }
 
     private fun handleIntent(intent: Intent?) {

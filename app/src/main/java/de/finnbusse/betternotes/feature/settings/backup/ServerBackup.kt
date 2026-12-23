@@ -1226,6 +1226,7 @@ class ServerBackup(
         // Files first: docs/<new>/…, page files renamed after their new page ids.
         val source = File(root, oldId)
         val destination = File(app.files.docsRoot, newId)
+        app.files.busy += newId
         try {
             if (source.isDirectory) {
                 source.walkTopDown().filter { it.isFile }.forEach { f ->

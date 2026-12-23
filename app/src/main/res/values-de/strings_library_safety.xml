@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="safety_library_rebuilt">Die Übersicht deiner Notizen war beschädigt und wurde wieder zusammengesetzt. Deine Hefte sind alle da.</string>
+    <string name="safety_library_rebuilt_found">Deine Hefte wurden wieder zusammengesetzt. Seiten, deren Heft unbekannt ist, liegen in „Wiedergefunden“.</string>
+    <string name="safety_documents_back">In deiner Bibliothek fehlten einige Hefte. Sie sind wieder da.</string>
+    <string name="safety_pages_back">In einem Heft fehlten Seiten. Sie sind wieder da.</string>
+    <string name="safety_found_title">Wiedergefunden</string>
+</resources>

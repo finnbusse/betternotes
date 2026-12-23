@@ -6,6 +6,7 @@ import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.db.DocumentDao
 import de.finnbusse.betternotes.core.data.db.PageDao
+import de.finnbusse.betternotes.core.data.safety.LostPages
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -167,6 +168,7 @@ class PageStore(
         var dropped = false
     }
 
+    private val lostPages = LostPages(files)
     private val lock = Any()
     private val entries = HashMap<String, Entry>()
 
@@ -236,7 +238,10 @@ class PageStore(
         }
         // Only this thread reads the file; others asking for the same page wait above.
         val handle = try {
-            engine.open(files.pageFile(docId, pageId).absolutePath)
+            val file = files.pageFile(docId, pageId)
+            // A page that had something on it never opens as a new, empty one.
+            if (!file.exists()) lostPages.check(docId, pageId)
+            engine.open(file.absolutePath)
         } catch (t: Throwable) {
             synchronized(lock) { if (entries[pageId] === entry) entries.remove(pageId) }
             entry.failure = t

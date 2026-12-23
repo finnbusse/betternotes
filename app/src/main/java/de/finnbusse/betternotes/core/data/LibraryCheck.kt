@@ -198,7 +198,7 @@ class LibraryCheck(
                 keptDamaged += pageNames.count { DocumentFiles.DAMAGED_MARKER in it }
             }
         }
-        val orphanDirs = files.docsRoot.list().orEmpty().filter { it !in docIds }.sorted()
+        val orphanDirs = files.documentDirs().orEmpty().filter { it !in docIds }.sorted()
 
         return IntegrityReport(
             checkedAt = started,

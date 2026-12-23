@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -15,9 +16,10 @@ class BetterNotesApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        // Looked at before anything else can open the library.
-        container.libraryState
+        // Before anything else can open the library: it is shown once it is whole (LibrarySafety).
+        container.libraryState.value = LibraryState.RECOVERING
         container.scope.launch {
+            container.librarySafety.beforeOpen()
             // Once per process, before anything reads the library: finish or roll back a restore
             // that was interrupted by a process death. A sync that started the process does the same.
             try {
@@ -27,6 +29,7 @@ class BetterNotesApp : Application() {
             }
             container.awaitLibrary()
             container.indexer.start()
+            container.librarySafety.afterStart()
             // Compare database and files once per process. Reports, never changes anything.
             try {
                 container.restoreLock.withLock { container.libraryCheck.run() }
@@ -55,6 +58,7 @@ class BetterNotesApp : Application() {
         container.scope.launch {
             try {
                 container.pageStore.flushAll()
+                container.librarySafety.leaving()
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "saving on low memory failed: ${e.javaClass.simpleName}")
             }

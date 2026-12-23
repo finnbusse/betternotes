@@ -18,6 +18,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
@@ -209,10 +210,11 @@ class LibraryRepository(
      * document whose import failed). For the trash use [deleteTrashedDocuments], which cannot
      * hit a document that was restored or opened in the meantime.
      */
-    suspend fun deleteDocumentsPermanently(ids: List<String>) {
+    suspend fun deleteDocumentsPermanently(ids: List<String>) = deleting(ids) {
         // Open pages of these documents must not write their files back after the deletion.
         ids.forEach(pageStore::discardDocument)
         db.withTransaction {
+            files.notes.deleting(documents = ids)
             ids.forEach {
                 search.deleteDocument(it)
                 search.deleteIndexStateForDocument(it)
@@ -234,11 +236,12 @@ class LibraryRepository(
      * is never restored and then deleted. A document that is still open in an editor window is
      * skipped: delete it again after the window was closed.
      */
-    suspend fun deleteTrashedDocuments(ids: List<String>, trashedBefore: Long = Long.MAX_VALUE): List<String> {
+    suspend fun deleteTrashedDocuments(ids: List<String>, trashedBefore: Long = Long.MAX_VALUE): List<String> = deleting(ids) {
         val doomed = db.withTransaction {
             val trashed = ids.distinct().chunked(SQL_CHUNK)
                 .flatMap { db.safetyDao().getTrashedIds(it, trashedBefore) }
                 .filterNot(pageStore::isDocumentOpen)
+            if (trashed.isNotEmpty()) files.notes.deleting(documents = trashed)
             trashed.forEach {
                 search.deleteDocument(it)
                 search.deleteIndexStateForDocument(it)
@@ -250,7 +253,24 @@ class LibraryRepository(
         pageStore.awaitClosed()
         // As above: never before the deletion is on disk.
         withContext(io) { if (doomed.isNotEmpty() && CommitDurability.committedToDisk(db)) doomed.forEach(files::deleteDocument) }
-        return doomed
+        doomed
+    }
+
+    /**
+     * Runs a deletion of [ids] to its end, also when the caller goes away: rows, files and the note
+     * of it (`DeletionNotes`, written before either) belong together. One that failed is no
+     * deletion: what is still in the library is not noted as deleted.
+     */
+    private suspend fun <T> deleting(ids: List<String>, block: suspend () -> T): T = withContext(NonCancellable) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            runCatching {
+                val alive = ids.chunked(SQL_CHUNK).flatMap { documents.getMany(it) }.map { it.id }
+                withContext(io) { files.notes.forget(documents = alive) }
+            }
+            throw t
+        }
     }
 
     /** Deletes for good everything that is in the trash and not open ([deleteTrashedDocuments]). */
@@ -285,6 +305,7 @@ class LibraryRepository(
             rec.copy(id = newId(), docId = copy.id, pageId = rec.pageId?.let(pageIdMap::get))
         }
         val indexStates = search.getIndexStatesForDocument(id)
+        files.busy += copy.id
         withContext(io) {
             files.assetsDir(id).copyRecursively(files.assetsDir(copy.id), overwrite = true)
             files.audioDir(id).copyRecursively(files.audioDir(copy.id), overwrite = true)

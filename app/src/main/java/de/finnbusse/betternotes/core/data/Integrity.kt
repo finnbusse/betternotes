@@ -71,12 +71,31 @@ sealed interface IntegrityEvent {
 
     /**
      * The database that lists folders, documents and pages was damaged beyond what SQLite can
-     * read. A copy of it was kept (`DatabaseSafety`) and the app started with an empty library;
-     * the page files of all documents are still in place. Restoring a backup brings the library
-     * back.
+     * read. A copy of it was kept (`DatabaseSafety`) and the app started with an empty library,
+     * because it could not be rebuilt ([LibraryRebuilt] is what is told when it could); the page
+     * files of all documents are still in place. Restoring a backup brings the library back.
      */
     data object DatabaseReplaced : IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_database_replaced
+    }
+
+    /**
+     * The database did not know (all of) the notebooks whose files are there, and they were added
+     * again (`LibraryRebuild`). [wholeLibrary]: the database itself had been lost. [withFound]: some
+     * pages could not be told where they belong; they are in notebooks named "Found again".
+     */
+    data class LibraryRebuilt(val wholeLibrary: Boolean, val withFound: Boolean) : IntegrityEvent {
+        override val messageRes: Int
+            get() = when {
+                withFound -> R.string.safety_library_rebuilt_found
+                wholeLibrary -> R.string.safety_library_rebuilt
+                else -> R.string.safety_documents_back
+            }
+    }
+
+    /** Page files nobody referred to any more had something in them; they are [count] pages again (`LostAndFound`). */
+    data class PagesFound(val count: Int) : IntegrityEvent {
+        override val messageRes: Int get() = R.string.safety_pages_back
     }
 
     /** The check of the library at start-up found something ([report]); nothing was changed or deleted. */

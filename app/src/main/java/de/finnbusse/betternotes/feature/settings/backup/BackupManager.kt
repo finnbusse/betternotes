@@ -140,7 +140,7 @@ class BackupManager(
         return "BetterNotes-Backup-$date.zip"
     }
 
-    /** Bytes used by documents, stickers and the database. */
+    /** Bytes used by documents, stickers and the database, with the safety copies of it. */
     suspend fun storageUsed(): Long = withContext(io) {
         val files = sequenceOf(app.files.docsRoot, app.files.stickersDir)
             .flatMap { it.walkTopDown() }
@@ -148,7 +148,7 @@ class BackupManager(
             .sumOf { it.length() }
         val db = app.context.getDatabasePath(AppDatabase.NAME)
         val database = sequenceOf(db, File(db.path + "-wal"), File(db.path + "-shm")).filter { it.exists() }.sumOf { it.length() }
-        files + database
+        files + database + app.librarySafety.copies.size()
     }
 
     // ------------------------------------------------------------------- export
@@ -520,6 +520,8 @@ class BackupManager(
             app.libraryState.value = LibraryState.BLOCKED
             throw e
         }
+        // Files and database belong together: now it shows whether the database knows all of them.
+        if (whole) app.librarySafety.ensureComplete()
         app.libraryState.value = if (whole) LibraryState.READY else LibraryState.BLOCKED
         !restorePending
     }
@@ -610,6 +612,7 @@ class BackupManager(
         val done = onDisk()
         if (done) trees.forEach { it.backup.deleteRecursively() }
         File(app.context.cacheDir, "thumbs").deleteRecursively()
+        app.librarySafety.onLibraryReplaced()
         // Notebooks on the server that the restored library lacks were not deleted here.
         val told = runCatching { app.serverBackup.onLibraryReplaced() }.isSuccess
         if (done && told) endJournal()

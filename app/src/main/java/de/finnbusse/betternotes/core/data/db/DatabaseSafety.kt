@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import de.finnbusse.betternotes.core.data.DurableFiles
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -34,8 +35,12 @@ object DatabaseSafety {
     /** Number of copies kept per kind (upgrade copies of one schema version, damaged copies). */
     const val KEEP = 2
 
+    /** The schema version of the first release; nothing has to be migrated to it. */
+    private const val FIRST_VERSION = 1
+
     /** SQLite keeps `PRAGMA user_version`, where Room stores the schema version, at this offset of the file. */
     private const val USER_VERSION_OFFSET = 60L
+    private val SUFFIXES = listOf("", "-wal", "-shm", "-journal")
     private val UPGRADE_COPY = Regex("v(\\d+)-.*")
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
@@ -79,8 +84,17 @@ object DatabaseSafety {
         // Room uses a write-ahead log: until it is checkpointed (a process killed early) the header
         // of a young database still says 0, and that of a database just migrated the old version.
         // The real version is then only in the log.
-        if (stored < currentVersion && File(db.path + "-wal").length() > 0) {
-            stored = versionThroughSqlite(context, db) ?: run {
+        val log = File(db.path + "-wal")
+        if (stored < currentVersion && log.length() > 0) {
+            val known = try {
+                maxOf(stored, WriteAheadLog.userVersion(log) ?: stored)
+            } catch (e: IOException) {
+                versionThroughSqlite(context, db)
+            }
+            // There is no schema before the first: whatever the log says, no migration can be due,
+            // and an app that cannot copy (full storage) must still open.
+            if (known == null && currentVersion <= FIRST_VERSION) return null
+            stored = known ?: run {
                 // The version cannot be found out: copy rather than risk a migration without one.
                 val copy = copy(context, db, "unknown-${stamp(now)}")
                 prune(context, prefix = "unknown-")
@@ -127,17 +141,47 @@ object DatabaseSafety {
         null
     }
 
-    private fun copy(context: Context, db: File, label: String): File {
+    /**
+     * Moves the files of the damaged database [db] into the folder of the copies: like
+     * [keepDamaged], but the database is gone from its place afterwards and no storage is needed.
+     * Returns the folder, or null when that failed (then [db] is still there). Never throws.
+     */
+    fun setAside(context: Context, db: File, now: Long = System.currentTimeMillis()): File? {
+        val target = freshFolder(context, "damaged-${stamp(now)}")
+        if (!DurableFiles.makeDirectory(target)) return null
+        // The database first: a log that is left without one is dropped by SQLite, while a database
+        // without its log would look like an older one.
+        for (suffix in SUFFIXES) {
+            val source = File(db.path + suffix)
+            if (!source.exists()) continue
+            if (!source.renameTo(File(target, source.name)) && suffix.isEmpty()) {
+                target.delete()
+                return null
+            }
+        }
+        DurableFiles.syncDirectory(target)
+        db.parentFile?.let(DurableFiles::syncDirectory)
+        prune(context, prefix = "damaged-")
+        return target
+    }
+
+    private fun freshFolder(context: Context, label: String): File {
         val root = directory(context)
         var target = File(root, label)
         var n = 1
         while (target.exists()) target = File(root, "$label-${n++}")
+        return target
+    }
+
+    private fun copy(context: Context, db: File, label: String): File {
+        val root = directory(context)
+        val target = freshFolder(context, label)
         val staging = File(root, target.name + ".part")
         staging.deleteRecursively()
         if (!staging.mkdirs()) throw IOException("cannot create ${staging.name}")
         try {
             // The write-ahead log belongs to the database: without it the last changes are missing.
-            for (suffix in listOf("", "-wal", "-shm", "-journal")) {
+            for (suffix in SUFFIXES) {
                 val source = File(db.path + suffix)
                 if (!source.isFile) continue
                 val out = File(staging, source.name)
@@ -173,16 +217,18 @@ object DatabaseSafety {
         }
     }
 
-    private fun stamp(now: Long): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
+    internal fun stamp(now: Long): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
 
     /**
      * Opens databases like the framework does, except that every commit is synced to disk
      * ([CommitDurability]) and a corrupt database is copied ([keepDamaged]) before the framework's
-     * handler deletes it. [onDamaged] is told afterwards.
+     * handler deletes it. [beforeReplaced] is told before anybody can see the empty database that
+     * takes its place, [onDamaged] afterwards.
      */
     class OpenHelperFactory(
         private val onDamaged: (copy: File?) -> Unit = {},
         private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory(),
+        private val beforeReplaced: () -> Unit = {},
     ) : SupportSQLiteOpenHelper.Factory {
         override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
             val inner = configuration.callback
@@ -197,8 +243,9 @@ object DatabaseSafety {
                 override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = inner.onDowngrade(db, oldVersion, newVersion)
                 override fun onOpen(db: SupportSQLiteDatabase) = inner.onOpen(db)
                 override fun onCorruption(db: SupportSQLiteDatabase) {
+                    beforeReplaced()
                     val path = db.path
-                    val copy = if (path != null && path != ":memory:") keepDamaged(context, File(path)) else null
+                    val copy = if (path != null && path != ":memory:") keepDamaged(context, File(path)) ?: setAside(context, File(path)) else null
                     inner.onCorruption(db)
                     onDamaged(copy)
                 }

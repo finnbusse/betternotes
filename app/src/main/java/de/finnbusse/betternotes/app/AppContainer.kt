@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import de.finnbusse.betternotes.core.data.DocumentFiles
-import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.LibraryCheck
 import de.finnbusse.betternotes.core.data.LibraryRepository
@@ -12,6 +11,7 @@ import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.SearchRepository
 import de.finnbusse.betternotes.core.data.SettingsRepository
 import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.safety.TrashClock
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.ui.ThumbnailStore
 import de.finnbusse.betternotes.feature.audio.AudioController
@@ -44,7 +44,7 @@ import kotlinx.coroutines.sync.Mutex
 enum class LibraryState {
     READY,
 
-    /** A restore that was cut short is being finished or taken back. */
+    /** A restore that was cut short is being finished or taken back, or the database completed ([LibrarySafety]). */
     RECOVERING,
 
     /** It could be neither: the previous files are kept, and it is tried again. */
@@ -97,8 +97,14 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val integrity: IntegrityEvents = IntegrityEvents()
 
     val db: AppDatabase by lazy {
-        database ?: AppDatabase.create(this.context) { integrity.report(IntegrityEvent.DatabaseReplaced) }
+        database ?: AppDatabase.create(this.context, librarySafety::beforeDatabaseIsReplaced) { librarySafety.onDatabaseReplaced() }
     }
+
+    /** Descriptions and copies the library can be rebuilt from, and the rebuilding. */
+    val librarySafety: LibrarySafety by lazy { LibrarySafety(this, hasFile = database == null) }
+
+    /** How long documents have really been in the trash. */
+    val trashClock: TrashClock by lazy { TrashClock(this.context) }
     val files: DocumentFiles by lazy { DocumentFiles(this.context) }
     val settings: SettingsRepository by lazy { SettingsRepository(this.context, scope) }
     val pageStore: PageStore by lazy { PageStore(files, db.pageDao(), db.documentDao(), scope, integrity = integrity) }
