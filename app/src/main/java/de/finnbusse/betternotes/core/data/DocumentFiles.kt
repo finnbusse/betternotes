@@ -67,6 +67,11 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** Free bytes on the volume that holds the library. */
     fun freeBytes(): Long = filesDir.usableSpace
 
+    /** Deletes what can be made again: pictures of pages and files that were shared. */
+    fun clearCaches() {
+        for (name in listOf("thumbs", "exports")) File(cacheDir, name).deleteRecursively()
+    }
+
     /** The directory of [docId] without creating it (for code that only looks, like the library check). */
     fun peekDocDir(docId: String): File = File(File(filesDir, DOCS), docId)
 

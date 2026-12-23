@@ -6,6 +6,7 @@ import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.db.AppDatabase
@@ -53,6 +54,10 @@ class DatabaseCopies(
         val notes: Long,
         val schema: Int,
         val documents: Int,
+        /** The last description written before it was made ([NotebookDescription.revision]). */
+        val described: Long = 0,
+        /** When it was made: page files that are newer were written after it. */
+        val madeAt: Long = 0,
     )
 
     internal class Copy(val folder: File, val info: Info, name: String) {
@@ -95,10 +100,11 @@ class DatabaseCopies(
     }
 
     /**
-     * Makes a copy of the live database. Returns false when there is nothing worth a copy, too
-     * little storage or the copy did not turn out well; what was there before stays then.
+     * Makes a copy of the live database; [described] is [LibraryDescriber.lastRevision]. Returns
+     * false when there is nothing worth a copy, too little storage or the copy did not turn out
+     * well; what was there before stays then.
      */
-    suspend fun take(kind: Kind): Boolean = withContext(io) {
+    suspend fun take(kind: Kind, described: () -> Long): Boolean = withContext(io) {
         val source = live
         if (!source.isFile) return@withContext false
         val size = source.length() + File(source.path + "-wal").length()
@@ -110,6 +116,8 @@ class DatabaseCopies(
         try {
             // Before the rows are read: what is deleted from here on has a higher number.
             val notes = files.notes.read()
+            val before = described()
+            val madeAt = now()
             staging.deleteRecursively()
             if (!DurableFiles.makeDirectory(staging)) return@withContext false
             val copy = File(staging, name)
@@ -120,7 +128,7 @@ class DatabaseCopies(
             // An empty library is not worth a copy, and must not push out one that holds something.
             if (documents == 0 || isIntact(copy) != true) return@withContext false
             val sequence = (list().maxOfOrNull { it.info.sequence } ?: 0) + 1
-            SafetyFile.write(File(staging, INFO), Info.serializer(), Info(sequence, notes.library, notes.number, schema, documents))
+            SafetyFile.write(File(staging, INFO), Info.serializer(), Info(sequence, notes.library, notes.number, schema, documents, before, madeAt))
             DurableFiles.syncTree(staging)
             val target = freshFolder("${kind.prefix}${DatabaseSafety.stamp(now())}")
             if (!staging.renameTo(target)) return@withContext false
@@ -160,7 +168,8 @@ class DatabaseCopies(
     /**
      * Opens the newest intact copy that belongs to [library] (any, when the library has lost its
      * name) for [block]. Reads a scratch copy, so that the copy itself stays what it is and one of
-     * an older schema is migrated on the way. [block] gets null when there is none that can be read.
+     * an older schema is migrated on the way; a tablet too full for that reads the copy itself,
+     * without changing it. [block] gets null when there is none that can be read.
      */
     internal suspend fun <T> withNewest(library: String, block: suspend (AppDatabase?, Info?) -> T): T {
         val scratch = File(root, "reading$PART")
@@ -172,8 +181,11 @@ class DatabaseCopies(
                 val file = withContext(io) {
                     scratch.deleteRecursively()
                     runCatching { File(scratch, name).also { copy.database.copyTo(it) } }.getOrNull()
-                } ?: continue
-                val opened = Room.databaseBuilder(context, AppDatabase::class.java, file.absolutePath).build()
+                } ?: copy.database.takeIf { info.schema == AppDatabase.VERSION } ?: continue
+                // Without a log of its own, only reading changes nothing in the file.
+                val opened = Room.databaseBuilder(context, AppDatabase::class.java, file.absolutePath)
+                    .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                    .build()
                 try {
                     if (runCatching { opened.safetyDao().getDocumentIds() }.isSuccess) return block(opened, info)
                 } finally {

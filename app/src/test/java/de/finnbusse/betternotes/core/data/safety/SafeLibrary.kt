@@ -37,7 +37,6 @@ internal class SafeLibrary : AutoCloseable {
     /** What `BetterNotesApp` does when the process starts, up to the end of the first background round. */
     fun start(background: Boolean = true) = runBlocking {
         app.libraryState.value = LibraryState.RECOVERING
-        app.librarySafety.beforeOpen()
         BackupManager(app).recoverInterruptedRestore()
         assertEquals(LibraryState.READY, app.libraryState.value)
         if (background) app.librarySafety.afterStart(settle = 0)
@@ -45,7 +44,8 @@ internal class SafeLibrary : AutoCloseable {
 
     fun leave() = runBlocking {
         app.pageStore.flushAll()
-        app.librarySafety.leaving()
+        app.librarySafety.describe()
+        app.librarySafety.upkeep()
     }
 
     /** The process ends without another word and starts again. [between] is what happens to the files meanwhile. */

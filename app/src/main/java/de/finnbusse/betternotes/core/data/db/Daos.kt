@@ -400,10 +400,12 @@ interface SafetyDao {
     suspend fun getTags(): List<TagEntity>
 
     @Query(
-        "SELECT docId, COUNT(*) AS pages, SUM((position + 1) * (rowid % 1000003)) AS `order`, " +
+        // The cube of a number for "this page at this place", or two orders could have the same sum.
+        "SELECT docId, COUNT(*) AS pages, SUM((place * place % 2147483647) * place % 2147483647) AS `order`, " +
             "TOTAL((position + 1) * (width + 3.0 * height + 7.0 * spacing + paperColor + unicode(template) * 11.0 + length(template) * 13.0 + pdfPageIndex)) AS paper, " +
             "SUM(bookmarked * (position + 1)) AS bookmarks, SUM(thumbVersion > 0) AS written, " +
-            "SUM(modifiedAt) AS modified, SUM(thumbVersion) AS versions FROM pages GROUP BY docId",
+            "SUM(modifiedAt) AS modified, SUM(thumbVersion) AS versions " +
+            "FROM (SELECT *, (rowid % 1000003) * 2039 + position % 2039 + 1 AS place FROM pages) GROUP BY docId",
     )
     suspend fun getPageSums(): List<PageSums>
 

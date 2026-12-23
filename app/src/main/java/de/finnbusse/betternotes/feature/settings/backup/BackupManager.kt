@@ -511,16 +511,18 @@ class BackupManager(
     /**
      * [recoverInterruptedRestore] for those who hold the restore lock already. The library is
      * opened ([AppContainer.libraryState]) once files and database belong together again, also
-     * when the restore itself is not over yet.
+     * when the restore itself is not over yet, and once the database knows every document that is
+     * there (`LibrarySafety`).
      */
     internal suspend fun settleRestore(): Boolean = withContext(io) {
+        app.librarySafety.beforeOpen()
         val whole = try {
             settle()
         } catch (e: Exception) {
             app.libraryState.value = LibraryState.BLOCKED
             throw e
         }
-        // Files and database belong together: now it shows whether the database knows all of them.
+        // Only now can it be told whether the database misses something.
         if (whole) app.librarySafety.ensureComplete()
         app.libraryState.value = if (whole) LibraryState.READY else LibraryState.BLOCKED
         !restorePending

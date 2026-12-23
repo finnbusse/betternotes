@@ -223,7 +223,8 @@ object DatabaseSafety {
      * Opens databases like the framework does, except that every commit is synced to disk
      * ([CommitDurability]) and a corrupt database is copied ([keepDamaged]) before the framework's
      * handler deletes it. [beforeReplaced] is told before anybody can see the empty database that
-     * takes its place, [onDamaged] afterwards.
+     * takes its place, [onDamaged] afterwards; both on the thread that ran into the damage, which
+     * goes on with an exception. Others use the new database from then on ([ReopeningHelper]).
      */
     class OpenHelperFactory(
         private val onDamaged: (copy: File?) -> Unit = {},
@@ -250,7 +251,7 @@ object DatabaseSafety {
                     onDamaged(copy)
                 }
             }
-            return delegate.create(
+            val helper = delegate.create(
                 SupportSQLiteOpenHelper.Configuration.builder(context)
                     .name(configuration.name)
                     .callback(callback)
@@ -258,6 +259,7 @@ object DatabaseSafety {
                     .allowDataLossOnRecovery(configuration.allowDataLossOnRecovery)
                     .build(),
             )
+            return ReopeningHelper(helper)
         }
     }
 }

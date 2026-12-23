@@ -5,6 +5,7 @@ import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.data.safety.stateOf
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.model.BoxElement
@@ -348,7 +349,7 @@ class PageRepository(
                 var placeholder: String? = null
                 if (move) {
                     val old = moving.map { it.id }
-                    files.notes.moving(sourceDocId, targetDocId, newIds)
+                    files.notes.moving(sourceDocId, targetDocId, newIds) { stateOf(files.pageFile(targetDocId, it)) }
                     pages.delete(old)
                     old.forEach { search.deletePage(it) }
                     search.deleteIndexStateForPages(old)
@@ -389,7 +390,6 @@ class PageRepository(
                 // A page whose save failed keeps its content in memory: the store goes on trying to
                 // write it, into its kept source file. The others are gone from the source for good.
                 moving.filter { it.id in flushed }.forEach { pageStore.discard(it.id) }
-                withContext(io) { files.notes.keptBehind(keep) }
                 moving.filter { it.id in keep }.forEach { page ->
                     integrity?.report(IntegrityEvent.MovedPageKeptBehind(sourceDocId, page.id, targetDocId, newIds.getValue(page.id)))
                 }

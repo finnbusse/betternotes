@@ -26,8 +26,10 @@ import java.io.IOException
  *
  * - A page file without a row that has something in it becomes a page again: at the place its
  *   document's description remembers, else at the end. Ink that a move had to leave behind
- *   ([DeletionNotes.Page.keptBehind]) comes back right after the page that was moved.
- * - A page whose file is gone although something was on it is marked ([LostPages]).
+ *   ([DeletionNotes.Page.carried]) comes back right after the page that was moved.
+ * - A page whose file is gone although something was on it is marked ([LostPages]). What the
+ *   descriptions say about it is asked once a day (`thorough`); a page is asked about before it is
+ *   opened anyway.
  * - A deletion that was cut short is finished: only for what is noted as deleted *and* has no row in
  *   a database that is known to be whole and on disk. A note that a row contradicts is dropped.
  *
@@ -46,7 +48,7 @@ internal class LostAndFound(
 
     private class Orphan(val docId: String, val pageId: String)
 
-    suspend fun run(): Result = withContext(io) {
+    suspend fun run(thorough: Boolean = true): Result = withContext(io) {
         val notes = files.notes.read()
         val documents = db.safetyDao().getDocuments().associateBy { it.id }
         val rows = db.safetyDao().getPageFileRefs().groupBy({ it.docId }, { it.id })
@@ -61,14 +63,14 @@ internal class LostAndFound(
                 val indexed = written ?: db.safetyDao().getWrittenPageIds().toHashSet().also { written = it }
                 for (pageId in without) {
                     // The row was read before the files: whoever deleted the page since is not to be bothered.
-                    if (lost.check(docId, pageId) || (pageId in indexed && db.pageDao().get(pageId) != null && lost.mark(docId, pageId))) marked++
+                    if ((thorough && lost.check(docId, pageId)) || (pageId in indexed && db.pageDao().get(pageId) != null && lost.mark(docId, pageId))) marked++
                 }
             }
             val pages = known.toHashSet()
             found.pageIds.filter { it !in pages && it !in files.busy }.mapTo(orphans) { Orphan(docId, it) }
         }
         finishDeletions(notes, documents.keys)
-        val back = if (orphans.isEmpty()) 0 else bringBack(orphans, notes)
+        val back = if (orphans.isEmpty()) 0 else bringBack(orphans, notes, documents.values.filter { it.trashedAt == null }.mapTo(HashSet()) { it.id })
         if (back + marked > 0) Log.w(TAG, "$back pages came back, $marked have lost their file")
         Result(back, marked)
     }
@@ -85,11 +87,12 @@ internal class LostAndFound(
         for (id in left) if (db.documentDao().get(id) == null) files.deleteDocument(id)
     }
 
-    private suspend fun bringBack(orphans: List<Orphan>, notes: DeletionNotes.Content): Int {
+    /** [alive] are the documents that are not in the trash: what is in one of them is not lost. */
+    private suspend fun bringBack(orphans: List<Orphan>, notes: DeletionNotes.Content, alive: Set<String>): Int {
         // Only asked for when there is something to compare with.
         var pagesByLength: Map<Long, List<File>>? = null
         suspend fun twin(file: File): Boolean {
-            val pages = pagesByLength ?: db.safetyDao().getPageFileRefs().map { page(it.docId, it.id) }.filter { it.isFile }.groupBy { it.length() }.also { pagesByLength = it }
+            val pages = pagesByLength ?: db.safetyDao().getPageFileRefs().filter { it.docId in alive }.map { page(it.docId, it.id) }.filter { it.isFile }.groupBy { it.length() }.also { pagesByLength = it }
             return pages[file.length()].orEmpty().any { it.path != file.path && sameBytes(it, file) }
         }
 
@@ -101,14 +104,14 @@ internal class LostAndFound(
                 val note = notes.pages[orphan.pageId]
                 val moved = note?.movedToPage?.let { db.pageDao().get(it) }
                 val superfluous = when {
-                    note == null -> null
+                    note == null -> false
                     note.movedToPage == null -> true
-                    // The user deleted the page after it was moved, or meanwhile it has newer content.
-                    moved == null -> if (notes.isPageGone(note.movedToPage)) true else null
-                    sameBytes(file, page(moved.docId, moved.id)) -> true
-                    else -> !note.keptBehind && file.lastModified() <= page(moved.docId, moved.id).lastModified()
+                    // The user deleted the page after it was moved, or the document it was moved to.
+                    moved == null -> notes.isPageGone(note.movedToPage) || (note.movedToDocument != null && notes.isDeleted(note.movedToDocument))
+                    // What was carried along is what is still here. Anything else is ink that came later.
+                    else -> !file.exists() || (note.carried != null && stateOf(file) == note.carried) || sameBytes(file, page(moved.docId, moved.id))
                 }
-                if (superfluous == true) {
+                if (superfluous) {
                     if (CommitDurability.flushLog(db)) files.deletePageFiles(orphan.docId, orphan.pageId)
                     continue
                 }
@@ -213,7 +216,7 @@ internal class LostAndFound(
 
     /** The page is in the library again; the old file goes when that is certain. */
     private fun clearAway(orphan: Orphan, docId: String, pageId: String) {
-        if (files.notes.moving(orphan.docId, docId, mapOf(orphan.pageId to pageId)) && CommitDurability.committedToDisk(db)) {
+        if (files.notes.moving(orphan.docId, docId, mapOf(orphan.pageId to pageId)) { stateOf(page(docId, it)) } && CommitDurability.committedToDisk(db)) {
             files.deletePageFiles(orphan.docId, orphan.pageId)
         }
     }

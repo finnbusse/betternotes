@@ -19,7 +19,6 @@ class BetterNotesApp : Application() {
         // Before anything else can open the library: it is shown once it is whole (LibrarySafety).
         container.libraryState.value = LibraryState.RECOVERING
         container.scope.launch {
-            container.librarySafety.beforeOpen()
             // Once per process, before anything reads the library: finish or roll back a restore
             // that was interrupted by a process death. A sync that started the process does the same.
             try {
@@ -58,7 +57,7 @@ class BetterNotesApp : Application() {
         container.scope.launch {
             try {
                 container.pageStore.flushAll()
-                container.librarySafety.leaving()
+                container.librarySafety.describe()
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "saving on low memory failed: ${e.javaClass.simpleName}")
             }

@@ -6,6 +6,22 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Tells one saved state of a page file from any other without reading it whole: its size and its
+ * header, which holds the checksum of the content. Null when there is no such file.
+ */
+internal fun stateOf(file: File): String? = try {
+    if (!file.isFile) null else file.inputStream().use { input ->
+        val header = ByteArray(PAGE_HEADER_BYTES)
+        val n = input.read(header)
+        file.length().toString() + "-" + header.take(maxOf(n, 0)).joinToString("") { "%02x".format(it) }
+    }
+} catch (e: IOException) {
+    null
+}
+
+private const val PAGE_HEADER_BYTES = 20
+
 /** One look into a document's `pages` folder: which files each page has. */
 internal class PageFiles private constructor(private val sizes: MutableMap<String, MutableMap<String, Long>>) {
     /** Pages that have a file of any kind. */

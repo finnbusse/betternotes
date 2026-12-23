@@ -115,7 +115,8 @@ class MainActivity : ComponentActivity() {
         val container = appContainer
         container.scope.launch {
             container.pageStore.flushAll()
-            container.librarySafety.leaving()
+            container.librarySafety.describe()
+            container.librarySafety.upkeep()
         }
     }
 

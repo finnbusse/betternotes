@@ -49,8 +49,8 @@ class DeletionNotes internal constructor(docsRoot: File) {
         /** Where a moved page is now; null for a page that was deleted. */
         val movedToDocument: String? = null,
         val movedToPage: String? = null,
-        /** The newest ink could not be carried along and is still in the old file. */
-        val keptBehind: Boolean = false,
+        /** What a moved page's file looked like when it was carried along ([stateOf]): a file that says something else holds newer ink. */
+        val carried: String? = null,
     )
 
     private val file = File(docsRoot, FILE_NAME)
@@ -75,14 +75,9 @@ class DeletionNotes internal constructor(docsRoot: File) {
         )
     }
 
-    /** [pages] of [sourceDocId] (old id to new id) move to [targetDocId]. */
-    fun moving(sourceDocId: String, targetDocId: String, pages: Map<String, String>): Boolean = change { content, number ->
-        content.copy(pages = content.pages + pages.mapValues { Page(sourceDocId, number, targetDocId, it.value) })
-    }
-
-    /** The moved [pages] (old ids) left their newest ink in the old file: it must come back. */
-    fun keptBehind(pages: Collection<String>): Boolean = pages.isEmpty() || change { content, _ ->
-        content.copy(pages = content.pages.mapValues { (id, page) -> if (id in pages) page.copy(keptBehind = true) else page })
+    /** [pages] of [sourceDocId] (old id to new id) move to [targetDocId]; [carried] tells the state of the file a new page starts with. */
+    fun moving(sourceDocId: String, targetDocId: String, pages: Map<String, String>, carried: (newId: String) -> String?): Boolean = change { content, number ->
+        content.copy(pages = content.pages + pages.mapValues { Page(sourceDocId, number, targetDocId, it.value, carried(it.value)) })
     }
 
     /** [documents] and [pages] are in the library after all, or nothing of them is left anywhere. */

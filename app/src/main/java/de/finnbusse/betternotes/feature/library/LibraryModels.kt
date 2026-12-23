@@ -27,6 +27,8 @@ data class LibraryData(
     val trash: List<DocumentEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val documentTags: Map<String, List<TagEntity>> = emptyMap(),
+    /** Days each document in the trash has been there for certain (`TrashClock`). */
+    val trashDays: Map<String, Int> = emptyMap(),
 ) {
     val foldersById: Map<String, FolderEntity> = folders.associateBy { it.id }
     val isEmpty: Boolean get() = documents.isEmpty() && folders.isEmpty()

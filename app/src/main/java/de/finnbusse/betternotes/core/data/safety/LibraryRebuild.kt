@@ -30,7 +30,8 @@ import java.io.File
  * ([DeletionNotes]) is put together from what is known about it: its own description
  * ([NotebookDescription]) and the newest copy of the database ([DatabaseCopies]), whichever is
  * newer, the other one adding what is missing. When neither knows it, its page files become a
- * notebook of their own with the pages in the order they were written in.
+ * notebook of their own with the pages in the order they were written in. When the whole database
+ * was lost, notebooks nobody wrote on yet (they have no files) come from the copy as well.
  *
  * Everything is added in one transaction, so it happens completely or not at all and can be
  * repeated; rows that exist and files are never changed or removed.
@@ -46,7 +47,14 @@ internal class LibraryRebuild(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** [documents] came back as they were, [found] had to be made of bare files. [withoutPdfText]: their PDF text is not searchable yet. */
-    data class Result(val documents: Int = 0, val found: Int = 0, val folders: Int = 0, val withoutPdfText: List<String> = emptyList()) {
+    data class Result(
+        val documents: Int = 0,
+        val found: Int = 0,
+        val folders: Int = 0,
+        /** The database had lost everything, not only some documents. */
+        val wholeLibrary: Boolean = false,
+        val withoutPdfText: List<String> = emptyList(),
+    ) {
         val isEmpty: Boolean get() = documents + found + folders == 0
     }
 
@@ -60,8 +68,9 @@ internal class LibraryRebuild(
     )
 
     /**
-     * Adds every document that is missing. [lostDatabase]: the database is a new one because the
-     * library's was lost, so all folders, tags and tabs are missing, too.
+     * Adds every document that is missing. [lostDatabase]: the database is known to be a new one
+     * because the library's was lost, so all folders, tags and tabs are missing, too. One that is
+     * empty although there are documents is taken for lost as well.
      *
      * @throws Exception when it could not be done; nothing was changed then.
      */
@@ -73,10 +82,11 @@ internal class LibraryRebuild(
         val notes = files.notes.read()
         val missing = withContext(io) { candidates.filter(::holdsSomething) }
         if (missing.isEmpty() && !lostDatabase) return Result()
+        val lost = lostDatabase || (rows.isEmpty() && missing.any { !notes.isDeleted(it) } && db.folderDao().getAll().isEmpty())
         val shelf = withContext(io) { SafetyFile.read(files.libraryDescriptionFile, LibraryDescription.serializer()) }
             ?.takeIf { it.library == notes.library || it.library.isEmpty() || notes.library.isEmpty() }
-        suspend fun from(old: AppDatabase?, oldNotes: Long) = rebuild(missing, rows, notes, shelf, old, oldNotes, lostDatabase)
-        val result = copies?.withNewest(notes.library) { old, info -> from(old, info?.notes ?: -1) } ?: from(null, -1)
+        suspend fun from(old: AppDatabase?, info: DatabaseCopies.Info?) = rebuild(missing, rows, notes, shelf, old, info, lost)
+        val result = copies?.withNewest(notes.library) { old, info -> from(old, info) } ?: from(null, null)
         if (!result.isEmpty) Log.w(TAG, "library rebuilt: ${result.documents} documents, ${result.found} from bare files, ${result.folders} folders")
         return result
     }
@@ -87,9 +97,10 @@ internal class LibraryRebuild(
         notes: DeletionNotes.Content,
         shelf: LibraryDescription?,
         old: AppDatabase?,
-        oldNotes: Long,
+        info: DatabaseCopies.Info?,
         lostDatabase: Boolean,
     ): Result {
+        val oldNotes = info?.notes ?: -1
         val oldDocuments = old?.safetyDao()?.getDocuments().orEmpty().associateBy { it.id }
         val oldFolders = old?.folderDao()?.getAll().orEmpty()
         val oldTags = old?.safetyDao()?.getTags().orEmpty()
@@ -99,18 +110,26 @@ internal class LibraryRebuild(
         val rebuilt = ArrayList<Rebuilt>()
         withContext(io) {
             val unknown = ArrayList<String>()
-            for (id in missing) {
+            // Only from a copy that is of this library for certain: their folders may be gone on purpose.
+            val withoutFiles = if (!lostDatabase || notes.library.isEmpty() || info?.library != notes.library) emptyList() else {
+                val withFiles = missing.toHashSet()
+                oldDocuments.keys.filter { it !in withFiles && it !in rows && it !in files.busy }
+            }
+            for (id in missing + withoutFiles) {
                 val description = SafetyFile.read(files.descriptionFile(id), NotebookDescription.serializer())?.takeIf { it.id == id }
                 val copied = oldDocuments[id]
                 val known = maxOf(description?.notes ?: -1, if (copied != null) oldNotes else -1)
                 if (notes.isDeleted(id, known)) continue
                 if (description != null || copied != null) {
-                    rebuilt += rebuilt(id, description, copied, old, oldNotes, notes, currentFolders + shelfFolders)
+                    rebuilt += rebuilt(id, description, copied, old, info, notes, currentFolders + shelfFolders)
                 } else {
                     unknown += id
                 }
             }
-            val known = rows + rebuilt.map { it.document.id }
+            // What is only in the trash as well does not count: it may be deleted from there.
+            val known = if (unknown.isEmpty()) emptySet() else {
+                (db.safetyDao().getDocuments() + rebuilt.map { it.document }).filter { it.trashedAt == null }.mapTo(HashSet()) { it.id }
+            }
             for (id in unknown) {
                 if (unfinishedCopy(id, known)) {
                     // Everything in it is in a document of the library, too: a copy that was being made
@@ -170,7 +189,7 @@ internal class LibraryRebuild(
         }
         // Pictures of the pages are made again: the version they are kept under may be older now.
         withContext(io) { rebuilt.forEach { files.thumbsDir(it.document.id).deleteRecursively() } }
-        return Result(added, found, folders.size, withoutText)
+        return Result(added, found, folders.size, lostDatabase, withoutText)
     }
 
     /** Copies what the search index of [old] knows about [pages]. Returns false when the text of PDF pages is missing. */
@@ -198,15 +217,16 @@ internal class LibraryRebuild(
         description: NotebookDescription?,
         copied: DocumentEntity?,
         old: AppDatabase?,
-        oldNotes: Long,
+        info: DatabaseCopies.Info?,
         notes: DeletionNotes.Content,
         folders: Map<String, FolderEntity>,
     ): Rebuilt {
         val copiedPages = if (copied != null) old!!.pageDao().getForDocument(id) else emptyList()
-        val described = description != null && (copied == null || description.modifiedAt >= copied.modifiedAt)
+        // By number, not by date: the clock of a tablet can go backwards.
+        val described = description != null && (copied == null || info == null || description.revision > info.described)
         val document = if (described) description.document() else copied!!
         val describedPages = description?.let { each -> each.pageRows().filterNot { notes.isPageGone(it.id, each.notes) } }.orEmpty()
-        val keptPages = copiedPages.filterNot { notes.isPageGone(it.id, oldNotes) }
+        val keptPages = copiedPages.filterNot { notes.isPageGone(it.id, info?.notes ?: -1) }
         val (main, other) = if (described) describedPages to keptPages else keptPages to describedPages
 
         // The newer source has the order; a page only the older one knows comes back when it has files.
@@ -219,7 +239,7 @@ internal class LibraryRebuild(
             present += page.id
         }
         // A file that was written after what is known about it: its index and its picture are old.
-        val knownAt = if (described) files.descriptionFile(id).lastModified() else 0
+        val knownAt = if (described) files.descriptionFile(id).lastModified() else info?.madeAt ?: 0
         val current = pages.map { page ->
             val written = files.pageFiles(id, page.id).firstOrNull { it.name.endsWith(DocumentFiles.PAGE_EXTENSION) }?.lastModified() ?: 0
             page.copy(

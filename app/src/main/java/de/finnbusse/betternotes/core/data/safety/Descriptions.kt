@@ -47,6 +47,12 @@ data class NotebookDescription(
     val recordings: List<RecordingLine> = emptyList(),
     /** Number of the last [DeletionNotes] note when this was read from the database. */
     val notes: Long = 0,
+    /**
+     * Grows with every description that is written, whatever the clock says. A copy of the database
+     * remembers the last one before it ([DatabaseCopies.Info.described]): that is how one can tell
+     * which of the two is newer.
+     */
+    val revision: Long = 0,
 ) {
     fun document(): DocumentEntity = DocumentEntity(
         id = id,
@@ -169,6 +175,7 @@ internal fun describe(
     tags: List<TagEntity>,
     recordings: List<RecordingEntity>,
     notes: Long,
+    revision: Long,
     content: (pageId: String) -> PageContent,
 ) = NotebookDescription(
     id = document.id,
@@ -211,6 +218,7 @@ internal fun describe(
     },
     recordings = recordings.map { RecordingLine(it.id, it.pageId, it.title, it.fileName, it.startedAt, it.durationMs, it.sizeBytes) },
     notes = notes,
+    revision = revision,
 )
 
 internal fun tagLine(tag: TagEntity) = TagLine(tag.id, tag.name, tag.colorIndex, tag.createdAt)

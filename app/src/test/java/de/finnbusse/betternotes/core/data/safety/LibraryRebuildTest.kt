@@ -121,6 +121,7 @@ class LibraryRebuildTest {
             library.damageAnIndex()
             library.changeState { it.copy(day = "") }
         }
+        library.leave()
         assertEquals("the damaged database is not copied over the good ones", 1, library.app.librarySafety.copies.list().size)
         assertTrue("found in the background", library.app.librarySafety.state().damaged)
         val rows = library.rows()

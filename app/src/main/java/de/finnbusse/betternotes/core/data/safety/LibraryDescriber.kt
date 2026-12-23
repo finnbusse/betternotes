@@ -9,11 +9,14 @@ import de.finnbusse.betternotes.core.data.db.TagEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
@@ -24,10 +27,11 @@ import java.io.IOException
  * It is the only one who writes them, always from the database, and nobody reads them in normal
  * operation.
  *
- * - [watch] follows the database: a few seconds after a change ([QUIET_MS]) the documents it
- *   concerns are described anew. What a save changes with every stroke (times, sizes) waits up to
- *   [SOFT_MS], or for [flush] when the app leaves the screen, so that writing with the pen causes
- *   one small file every few minutes and nothing else.
+ * - [watch] follows the database: when it has been quiet for [QUIET_MS], or after [BUSY_MS] if it
+ *   never is, the documents that changed are described anew. What a save changes with every stroke
+ *   (times, sizes) waits up to [SOFT_MS], or for [flush] when the app leaves the screen, so that
+ *   writing with the pen causes a look at the tables now and then, one small file every few minutes
+ *   and nothing else.
  * - What was described is remembered in [memory], so that a start of the app reads and writes
  *   nothing for a library that did not change. A library of an older version of the app has no
  *   descriptions: the first pass writes them all, one after the other with pauses ([PACE_MS]).
@@ -53,7 +57,7 @@ class LibraryDescriber(
     internal data class Seen(val hard: Long, val soft: Long)
 
     @Serializable
-    internal data class Memory(val library: String, val shelf: Long, val documents: Map<String, Seen>)
+    internal data class Memory(val library: String, val shelf: Long, val documents: Map<String, Seen>, val revision: Long = 0)
 
     /** True once the database is known to hold the library, see [LibrarySafety]. */
     @Volatile
@@ -66,21 +70,39 @@ class LibraryDescriber(
     private val writtenAt = HashMap<String, Long>()
     private var remembered: Memory? = null
 
-    /** Descriptions written since the start of the process (measured in tests). */
+    /** The last number given to a description ([NotebookDescription.revision]). */
+    @Volatile
+    private var revision = 0L
+
+    /** Descriptions written since the start of the process, and looks at the tables (measured in tests). */
     @Volatile
     internal var writes = 0
         private set
 
+    @Volatile
+    internal var looks = 0
+        private set
+
     /** Follows the database until it is cancelled. */
-    suspend fun watch() {
-        db.invalidationTracker.createFlow("folders", "documents", "pages", "tags", "document_tags", "recordings").conflate().collect {
-            delay(QUIET_MS)
+    suspend fun watch() = coroutineScope {
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        launch {
+            db.invalidationTracker.createFlow("folders", "documents", "pages", "tags", "document_tags", "recordings").collect { changes.trySend(Unit) }
+        }
+        for (change in changes) {
+            // One look for everything that comes in a row: while the pen writes, each save is a change.
+            withTimeoutOrNull(BUSY_MS) {
+                while (withTimeoutOrNull(QUIET_MS) { changes.receive() } != null) Unit
+            }
             describe(force = false)
         }
     }
 
     /** Describes everything that changed, also the small things: the app may be gone in a moment. */
     suspend fun flush() = describe(force = true)
+
+    /** Every description written so far has this number or a lower one, every later one a higher. Reads one small file at most. */
+    fun lastRevision(): Long = revision.takeIf { it > 0 } ?: SafetyFile.read(memory, Memory.serializer())?.revision ?: 0
 
     private suspend fun describe(force: Boolean) = withContext(io) {
         pass.withLock {
@@ -100,6 +122,7 @@ class LibraryDescriber(
         val notes = files.notes.read()
         val name = notes.library.ifEmpty { files.notes.library().orEmpty() }
         val first = seen == null || name != library
+        looks++
         if (first) recall(name)
         val known = seen!!
 
@@ -165,12 +188,14 @@ class LibraryDescriber(
                 if (db.pageDao().get(page.id)?.docId == document.id && lost.mark(document.id, page.id)) found.add(page.id)
             }
         }
-        val description = describe(document, pages, path, tags, recordings, notes) { found.content(it) }
+        val number = maxOf(revision + 1, System.currentTimeMillis())
+        val description = describe(document, pages, path, tags, recordings, notes, number) { found.content(it) }
         // Whoever deletes a document's folder holds the same lock, after its row is gone.
         synchronized(files) {
             if (!trusted || !exists(document.id)) return false
             return try {
                 SafetyFile.write(target, NotebookDescription.serializer(), description)
+                revision = number
                 writes++
                 true
             } catch (e: IOException) {
@@ -191,7 +216,9 @@ class LibraryDescriber(
     }
 
     private fun recall(name: String) {
-        val before = SafetyFile.read(memory, Memory.serializer())?.takeIf { it.library == name && name.isNotEmpty() }
+        val kept = SafetyFile.read(memory, Memory.serializer())
+        revision = maxOf(revision, kept?.revision ?: 0)
+        val before = kept?.takeIf { it.library == name && name.isNotEmpty() }
         library = name
         remembered = before
         shelf = before?.shelf
@@ -200,7 +227,7 @@ class LibraryDescriber(
     }
 
     private fun remember() {
-        val now = Memory(library, shelf ?: 0, seen.orEmpty().toMap())
+        val now = Memory(library, shelf ?: 0, seen.orEmpty().toMap(), revision)
         if (now == remembered) return
         try {
             SafetyFile.write(memory, Memory.serializer(), now)
@@ -218,6 +245,9 @@ class LibraryDescriber(
 
         /** A change is described this long after it, together with everything that came with it. */
         const val QUIET_MS = 5_000L
+
+        /** And after this long when the changes do not end, as while writing without a pause. */
+        const val BUSY_MS = 60_000L
 
         /** Changed times and sizes alone wait this long at most while the app is used. */
         const val SOFT_MS = 5 * 60_000L
