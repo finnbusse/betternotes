@@ -19,7 +19,6 @@ import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.testContainer
-import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -139,11 +138,7 @@ class BackdropPicturesTest {
         return h.renderPages()
     }
 
-    private fun setting(adapt: Boolean) {
-        // not blocking: a change of the tools still on its way to the same store needs the main thread
-        app.scope.launch { app.settings.update { it.copy(adaptInk = adapt) } }
-        waitUntil(message = "setting") { app.settings.settings.value.adaptInk == adapt }
-    }
+    private fun setting(adapt: Boolean) = h.configure({ it.copy(adaptInk = adapt) })
 
     private fun sideBySide(a: Bitmap, b: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(a.width + b.width + 20, a.height, Bitmap.Config.ARGB_8888)

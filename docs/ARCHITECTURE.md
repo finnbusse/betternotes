@@ -35,6 +35,8 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
   can call `NativeEngine` for real.
 - Screenshot tests use Roborazzi: `screenshot("name") { Composable }` from
   `app/src/test/.../testing/TestSupport.kt` writes `app/build/outputs/roborazzi/name.png`.
+- Tests with Compose use the rules of `androidx.compose.ui.test.(junit4.)v2` (coroutines of the
+  composition stay on the main thread, as in the app) and wait with `compose.waitFor`.
   **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
 - Toolchain: AGP 9.5 (built-in Kotlin 2.4), Gradle 9.9, compileSdk 37.2, minSdk 26, targetSdk 36,
   Compose BOM 2026.11.01 (Compose 1.13, Material 3 **1.5.0**), Room 2.8, Rust 1.97, NDK r29.
@@ -163,6 +165,11 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - Engine pages are obtained through `PageStore.acquire/release`; call `PageStore.markChanged`
   after every mutation (debounced save → `PageStore.saved` → thumbnails; the search index follows
   when the page or notebook is left, see "Search index" in section 6).
+- What the user asks for on a page that may still be loading (paste, text box, sticker, select
+  all) goes through `PageRequests` (`canvas/PageRequests.kt`): done at once, or as soon as the page
+  is open, once and at its place, and not at all when it is out of view by then. Pictures picked
+  outside the app and page text open their page at once (`loadNow`); ink waits in `CanvasInput`.
+  A jump (`scrollToPage`) before the notebook is laid out goes before the stored place.
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
@@ -289,39 +296,50 @@ selection, thumbnails, PNG and PDF agree:
   neutral, everything else stays. On plain paper that is all: the paper travels in the render
   flags (`NativeEngine.RENDER_PAPER`), and a PDF page is white paper (`InkContrast.paperOf`).
 - **The backdrop** (`render/Backdrop.kt`) exists only where something else lies under the ink:
-  a PDF page, images, filled text boxes. It is the *flipped area* of the page, where the ground
-  is light on dark paper or dark on light paper, once per level (black and white ink stop being
-  readable at different greys, `InkContrast.level`). `BackdropSource` draws what is there small
-  (2 pt per cell, coarser on large pictures, only the surroundings of the boxes) off the main
-  thread; `NativeEngine.backdropField` (`bn-core/src/backdrop.rs`) lets every cell vote with its
-  surroundings of 4 mm and drops islands below 1 cm2, so print, lines and noise do not count;
-  the borders of images and notes are cut with their exact outlines; `backdropBuild` packs the
-  result for the render calls (`renderTileOver`, `renderSelectionOver`, `exportOutlinesOver`).
-  The same request gives the same backdrop, and the latest ones are remembered
-  (`AppContainer.backdrops`), so canvas, thumbnails and exports share them.
+  a PDF page, images, filled text boxes. Four levels of luminance (`THRESHOLDS` in
+  `bn-core/src/backdrop.rs`, `InkContrast.band`) divide grounds into five bands within which no
+  black, white or grey ink changes its mind; each band has a stand-in ground, the band of the
+  paper is the paper itself. The backdrop is the *flipped area* of the page per level: where the
+  ground is on the other side of that level than the paper. Images and fills of at most 30 %
+  opacity are no ground.
+- **Finding it** (`render/BackdropSource.kt`) is a pure function of what lies on the page, in
+  three steps that are remembered one by one, so a change costs only what it changes. The *look*
+  of an image or PDF page is the expensive one: it is drawn small (2 pt per cell, coarser on
+  large pictures), and `NativeEngine.backdropField` lets every cell vote with its surroundings of
+  4 mm and drops islands below 1 cm2, so print, lines and noise do not count. It does not depend
+  on where the image lies, unless one sees through it. A *piece* is a group of images and notes that touch, each cut with its
+  exact outline; the backdrop of the *page* is its pieces at their places. Moving, undoing or
+  recolouring needs no new look. Canvas, thumbnails and exports share one instance
+  (`AppContainer.backdrops`); visible pictures are looked at first, two at a time, and what
+  nobody waits for any more is dropped.
 - **Drawing**: ink that lies on one kind of ground (`backdropPlace`, constant time) takes the
   path it always took. Only a stroke across a border has two colours; its coverage is computed
   once and only the colour depends on the pixel, so there is no seam and no fringe
   (`fill_two_tone` in the engine, `InkTone` for wet ink, `GroundPainter` for text and for the
-  highlighter, which is multiplied on light and translucent on dark ground). Text in a filled
-  box is seen on the fill, marked text on its marker.
+  highlighter, which is multiplied on light and translucent on dark ground). What Kotlin has to
+  clip is cut out once and kept while view and ground stay the same (`Cut`), not in every frame.
+  Text in a filled box is seen on the fill, marked text on its marker.
 - **On the canvas** `PageGrounds` keeps `PageSlot.ground` in step with paper, PDF, images and
-  notes, whatever changed them. The ground is exchanged as a whole and only the ink tiles where
-  it differs are drawn again. A PDF page counts as light until it was looked at; the ink of a
-  page that is opened with images waits for the few milliseconds that takes, so it never shows
-  in a wrong colour first. While a selection is dragged the grounds stay as they are.
+  notes, whatever changed them, and only ink tiles where the ground differs are drawn again.
+  Most changes are known at once and take effect before the next frame. While a new picture is
+  looked at, no ink shows a wrong colour: on an open page the ink around it keeps its look
+  (`PageSlot.groundHeld`); on a page that opens or gets another paper all ink is there at once
+  except on pictures not looked at yet (`InkGround.unknown`). A PDF page counts as light until
+  then. While a selection is dragged the grounds stay as they are.
 - **The user has the last word**, on three levels: `AppSettings.adaptInk` (everything, at once,
   thumbnails included: `PageRasterizer.look` is part of their key), `ToolState.adaptInk` (what
   is written from now on) and per stroke or text box (`NativeEngine.STROKE_EXACT`, a flag of the
   stroke that 1.0 and 1.1 read and keep but do not know, and `TextPayload.exactColor`), set by
-  the pen or for a selection (`EditorController.setSelectionAdapts`, one undo step). Such ink
-  is drawn in its stored colour everywhere.
+  the pen, for a selection (`EditorController.setSelectionAdapts`, one undo step) or in the
+  colour menu of the edited text (`TextFormat.Adapt`; page text on all its pages). Such ink is
+  drawn in its stored colour everywhere.
 
 A new place that draws ink or text takes an `InkGround` (`PageSlot.ground` on the canvas,
 `BackdropSource.ground` elsewhere) and draws through `InkTone`, `GroundPainter`, `BoxPainter` or
 the `...Over` calls. `exportOutlines` returns stored colours. `InkOnPaperTest` and `BackdropTest`
-hold engine and app together, `InkOnBackdropE2ETest`, `InkGroundE2ETest` and `InkOverrideE2ETest`
-the behaviour on the canvas and in exports, and `BackdropPicturesTest` draws pages to look at.
+hold engine and app together, `InkOnBackdropE2ETest`, `InkGroundE2ETest`, `InkGroundTimingE2ETest`
+(what is shown while a picture is looked at) and `InkOverrideE2ETest` the behaviour on the canvas
+and in exports, and `BackdropPicturesTest` draws pages to look at.
 
 Other additions in 1.2 (all additive, with defaults):
 

@@ -8,7 +8,7 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -27,11 +27,11 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
-import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
+import de.finnbusse.betternotes.testing.waitFor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -248,7 +248,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         compose.onNodeWithText(text(R.string.editor_split_choose)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText(text(R.string.editor_pages_picker_tabs)).assertExistsCompat()
-        compose.onAllNodes(hasText("Vokabeln") and hasAnyAncestor(isDialog()))[0].performClick()
+        awaitNode(hasText("Vokabeln") and hasAnyAncestor(isDialog())).performClick()
         waitForCanvases(2)
         assertEquals(b.id, split.secondDocId)
         assertTrue(split.secondActive)
@@ -303,7 +303,7 @@ class SplitViewNarrowTest {
             TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
         }
         compose.waitForIdle()
-        waitUntil(message = "canvas") { countCanvases() == 1 }
+        compose.waitFor("canvas") { countCanvases() == 1 }
         compose.waitForIdle()
         assertEquals(0, SharedPages.controllerCount(b.id))
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.action_more)).performClick()
@@ -349,7 +349,7 @@ class SplitViewNarrowTest {
             TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
         }
         compose.waitForIdle()
-        waitUntil(message = "canvas") { countCanvases() == 1 }
+        compose.waitFor("canvas") { countCanvases() == 1 }
         compose.waitForIdle()
         assertEquals(listOf(b.id), canvasDocs())
         assertEquals(0, SharedPages.controllerCount(a.id))

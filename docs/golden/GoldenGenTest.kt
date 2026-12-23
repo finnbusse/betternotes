@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.core.model.BoxElement
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.model.ToolState
@@ -42,8 +43,9 @@ import java.security.MessageDigest
  * `expected.json` are written by that release's own repositories, engine, importer and backup.
  * Output: `app/build/golden/` of that worktree.
  *
- * This is the generator as it ran for 1.1 (for 1.0 the pencil strokes and the page text
- * document were left out: 1.0 had neither). Add content for whatever the release introduced,
+ * This is the generator as it ran for 1.2 (for 1.1 the dark notebook, the ink and text that keep
+ * their colour and the moved pages were left out, for 1.0 also the pencil strokes and the page
+ * text document: those versions had none of them). Add content for whatever the release introduced,
  * and keep the fields of `expected.json` in step with `UpgradeTest.describe`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -51,6 +53,17 @@ class GoldenGenTest {
     private val out = File("build/golden")
 
     private fun sha(file: File): String = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+
+    /** A straight pen stroke that keeps its stored colour on every paper (since 1.2). */
+    private fun exactLine(page: Long, argb: Int, x0: Float, y0: Float, x1: Float, y1: Float) {
+        val points = FloatArray(24 * 5) { k ->
+            val i = k / 5
+            when (k % 5) { 0 -> x0 + (x1 - x0) * i / 23; 1 -> y0 + (y1 - y0) * i / 23; 2 -> 0.5f; 3 -> 0f; else -> i * 8f }
+        }
+        val stroke = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_BALLPOINT, argb, 1.6f, 0f, NativeEngine.STROKE_EXACT, System.currentTimeMillis())
+        NativeEngine.strokeAdd(stroke, points, 24, null, 0)
+        NativeEngine.strokeEnd(stroke, FloatArray(4))
+    }
 
     @Test
     fun generate() = runBlocking {
@@ -63,10 +76,10 @@ class GoldenGenTest {
         app.settings.update {
             it.copy(
                 themeMode = ThemeMode.DARK, displayName = "Golden", handwritingLanguage = "en-US", keepScreenOn = true,
-                onboardingDone = true, pressureSensitivity = 0.4f, fingerDrawing = true, stylusSeen = true,
+                onboardingDone = true, pressureSensitivity = 0.4f, fingerDrawing = true, stylusSeen = true, adaptInk = false,
             )
         }
-        app.settings.updateToolState { it.copy(active = Tool.HIGHLIGHTER) }
+        app.settings.updateToolState { it.copy(active = Tool.HIGHLIGHTER, adaptInk = false) }
 
         // ---- folders and tags
         val uni = app.library.createFolder("Uni", colorIndex = 3)
@@ -150,6 +163,9 @@ class GoldenGenTest {
             RealInk.scribble(page, NativeEngine.BRUSH_FOUNTAIN, 0xFF1F1F1F.toInt(), 1.6f, 60f, 300f, 120f)
             RealInk.text(page, 60f, 160f, 240f, 30f, TextPayload(text = "Verworfene Notiz", fontSize = 14f))
         }
+        // Found by a search while it was still in the library: nothing in the trash is indexed.
+        app.indexer.start()
+        app.indexer.catchUp()
         app.library.trashDocuments(listOf(old.id))
 
         // ---- page text running over two pages
@@ -164,15 +180,53 @@ class GoldenGenTest {
             RealInk.text(page, 56f, 76.5f, 483f, 714f, TextPayload(text = "auf der zweiten Seite weiter bis zum Schluss.", fontSize = 15f, padding = 0f, flow = TextFlow(story = "story-golden", pitch = 25.5f, joined = true, ownsPage = true)))
         }
 
+        // ---- dark paper: ink that adapts, ink and text that keep their colour, a stroke cut by the eraser
+        val night = app.library.createDocument(DocumentType.NOTEBOOK, "Nachtheft", mathe.id, coverColor = 1)
+        val n1 = app.pages.getFirstPage(night.id)!!
+        app.pages.updatePaper(listOf(n1.id), template = PaperTemplate.GRID, paperColor = 0xFF1E1F22.toInt(), docId = night.id)
+        app.files.assetFile(night.id, "weiss.png").writeBytes(png)
+        RealInk.fill(app, night.id, n1.id) { page ->
+            RealInk.scribble(page, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.4f, 60f, 400f, 100f)
+            exactLine(page, 0xFF1F1F1F.toInt(), 60f, 150f, 400f, 150f)
+            exactLine(page, 0xFFFFFFFF.toInt(), 60f, 180f, 400f, 180f)
+            RealInk.text(page, 60f, 210f, 300f, 30f, TextPayload(text = "Passt sich dem Papier an", fontSize = 14f))
+            RealInk.text(page, 60f, 250f, 300f, 30f, TextPayload(text = "Bleibt immer Schwarz", fontSize = 14f, exactColor = true))
+            RealInk.line(page, NativeEngine.BRUSH_FELT, 0xFFD9483B.toInt(), 3f, 60f, 320f, 400f, 320f)
+            val erase = NativeEngine.eraseBegin(page, NativeEngine.ERASE_PIXEL, 8f, NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT)
+            check(NativeEngine.eraseMove(erase, floatArrayOf(230f, 300f, 230f, 320f, 230f, 340f), 3, FloatArray(4)))
+            check(NativeEngine.eraseEnd(erase))
+            NativeEngine.elementAdd(
+                page, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, 60f, 380f), 200f, 150f,
+                ElementJson.encodeToString(ImagePayload.serializer(), ImagePayload(asset = "weiss.png")), System.currentTimeMillis(),
+            )
+            RealInk.scribble(page, NativeEngine.BRUSH_FOUNTAIN, 0xFF1F1F1F.toInt(), 1.8f, 40f, 320f, 450f, seed = 9f)
+        }
+
+        // ---- pages that came from another notebook, one moved and one copied, with their image
+        val source = app.library.createDocument(DocumentType.NOTEBOOK, "Quelle", uni.id, coverColor = 4)
+        val s1 = app.pages.getFirstPage(source.id)!!
+        val s2 = app.pages.addPage(source.id)
+        app.files.assetFile(source.id, "skizze.png").writeBytes(png)
+        for ((page, text) in listOf(s1 to "Kopierte Seite Magnetfeld", s2 to "Verschobene Seite Kondensator")) {
+            RealInk.fill(app, source.id, page.id) { p ->
+                RealInk.text(p, 60f, 60f, 300f, 30f, TextPayload(text = text, fontSize = 16f))
+                RealInk.scribble(p, NativeEngine.BRUSH_BALLPOINT, 0xFF1B4FD8.toInt(), 1.2f, 60f, 420f, 140f)
+                NativeEngine.elementAdd(
+                    p, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, 60f, 200f), 120f, 90f,
+                    ElementJson.encodeToString(ImagePayload.serializer(), ImagePayload(asset = "skizze.png")), System.currentTimeMillis(),
+                )
+            }
+        }
+        app.pages.transferPages(source.id, listOf(s1.id), night.id, move = false)
+        app.pages.transferPages(source.id, listOf(s2.id), night.id, move = true)
+
         // ---- a sticker
         File(app.files.stickersDir, "stern.png").writeBytes(png)
 
-        // ---- let the indexer finish with the text boxes, then freeze everything
+        // ---- search index as after a search (since 1.2 pages are read when it is quiet or when somebody searches)
         app.pageStore.flushAll()
-        repeat(100) {
-            if (app.search.getPageText(oldPage.id, SearchKind.TEXT) != null && app.search.getPageText(nb2.id, SearchKind.TEXT) != null) return@repeat
-            delay(200)
-        }
+        app.indexer.catchUp()
+        check(app.search.getPageText(oldPage.id, SearchKind.TEXT) != null && app.search.getPageText(nb2.id, SearchKind.TEXT) != null) { "the text boxes were not indexed" }
         delay(1500)
         app.scope.cancel()
         delay(500)
@@ -222,6 +276,9 @@ class GoldenGenTest {
                                     val payloads = boxes.map { ElementJson.decodeFromString(TextPayload.serializer(), it.payload) }
                                     put("texts", JsonArray(payloads.map { JsonPrimitive(it.text) }))
                                     put("textPayloads", JsonArray(boxes.map { JsonPrimitive(it.payload) }))
+                                    NativeEngine.selectAll(ep.handle, NativeEngine.KIND_STROKE, FloatArray(4))
+                                    put("inkAdaption", NativeEngine.selectionInk(ep.handle))
+                                    NativeEngine.selectionClear(ep.handle, FloatArray(4))
                                 }
                                 put("fileSha256", app.files.pageFile(doc.id, page.id).takeIf { it.isFile }?.let(::sha))
                                 put("searchText", app.search.getPageText(page.id, SearchKind.TEXT))
@@ -240,7 +297,7 @@ class GoldenGenTest {
             })
             put("tabs", JsonArray(app.db.tabDao().getAll().sortedBy { it.position }.map { JsonPrimitive(it.docId) }))
             put("search", buildJsonArray {
-                for (query in listOf("Analysis", "Hauptsatz", "Entropie", "Ableitung", "Kerning", "Wetterstation", "Randnotiz", "Verworfene", "Fluss", "Schluss", "nirgendwo")) {
+                for (query in listOf("Analysis", "Hauptsatz", "Entropie", "Ableitung", "Kerning", "Wetterstation", "Randnotiz", "Verworfene", "Fluss", "Schluss", "Magnetfeld", "Kondensator", "nirgendwo")) {
                     add(buildJsonObject {
                         put("query", query)
                         put("hits", JsonArray(app.search.search(query).map { "${it.document.id}|${it.pageId}|${it.kind}" }.sorted().map(::JsonPrimitive)))
@@ -252,7 +309,7 @@ class GoldenGenTest {
                 put("themeMode", settings.themeMode.name); put("displayName", settings.displayName)
                 put("handwritingLanguage", settings.handwritingLanguage); put("keepScreenOn", settings.keepScreenOn)
                 put("onboardingDone", settings.onboardingDone); put("pressureSensitivity", settings.pressureSensitivity)
-                put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen)
+                put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen); put("adaptInk", settings.adaptInk)
             })
             put("toolState", Json { encodeDefaults = true }.encodeToString(ToolState.serializer(), app.settings.toolState.value))
             put("files", buildJsonObject {

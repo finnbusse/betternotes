@@ -9,7 +9,9 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import de.finnbusse.betternotes.app.AppContainer
@@ -23,12 +25,12 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.Pt
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.trace
-import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
+import de.finnbusse.betternotes.testing.waitFor
 import org.junit.Rule
 import org.robolectric.Shadows.shadowOf
 
@@ -71,11 +73,22 @@ internal abstract class SplitViewTestBase {
         waitForCanvases(if (split.isOpen) 2 else 1)
     }
 
+    /** Waits with the whole app going on, see [waitFor]. */
+    protected fun waitUntil(timeoutMs: Long = 20_000, message: String = "condition", condition: () -> Boolean) = compose.waitFor(message, timeoutMs, condition)
+
+    /** The first node that is [matcher], once it is there: tabs and lists come from the database. */
+    protected fun awaitNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        val nodes = compose.onAllNodes(matcher)
+        waitUntil(message = matcher.description) { nodes.fetchSemanticsNodes().isNotEmpty() }
+        return nodes[0]
+    }
+
     protected fun waitForCanvases(n: Int) {
         compose.waitForIdle()
         waitUntil(message = "$n canvases") {
             val c = canvases()
-            c.size == n && c.all { it.controller.slots.isNotEmpty() && it.controller.slots[0].engine != null && it.controller.viewport.hasSize }
+            // the page shown, which is not the first one when the notebook was left further down
+            c.size == n && c.all { it.controller.run { isOpened && slots[viewport.centerPage()].engine != null } }
         }
         compose.waitForIdle()
     }

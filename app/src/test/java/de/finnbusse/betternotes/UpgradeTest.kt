@@ -85,8 +85,10 @@ class UpgradeTest {
 
     @Test fun theLibraryOfVersion10IsCompleteInTheCurrentApp() = upgradeInPlace("1.0")
     @Test fun theLibraryOfVersion11IsCompleteInTheCurrentApp() = upgradeInPlace("1.1")
+    @Test fun theLibraryOfVersion12IsCompleteInTheCurrentApp() = upgradeInPlace("1.2")
     @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
     @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
+    @Test fun theBackupOfVersion12RestoresTheSameLibrary() = restoreBackup("1.2")
 
     /** Fails when a golden library exists without a test above, or when the last release has none. */
     @Test
@@ -187,7 +189,9 @@ class UpgradeTest {
         check("folders", expected["folders"], actual["folders"])
         check("tags", expected["tags"], actual["tags"])
         check("open tabs", expected["tabs"], actual["tabs"])
-        check("search results", expected["search"], actual["search"])
+        // An older library was asked fewer questions.
+        val found = actual["search"]!!.jsonArray.associateBy { it.jsonObject["query"] }
+        for (want in expected["search"]!!.jsonArray) check("search results", want, found[want.jsonObject["query"]])
 
         val wantDocs = expected["documents"]!!.jsonArray.associateBy { it.jsonObject["id"]!!.jsonPrimitive.content }
         val haveDocs = actual["documents"]!!.jsonArray.associateBy { it.jsonObject["id"]!!.jsonPrimitive.content }
@@ -212,12 +216,12 @@ class UpgradeTest {
         }
 
         val wantSettings = expected["settings"]!!.jsonObject
-        check("settings", wantSettings, buildJsonObject {
+        missingIn(buildJsonObject {
             put("themeMode", settings.themeMode.name); put("displayName", settings.displayName)
             put("handwritingLanguage", settings.handwritingLanguage); put("keepScreenOn", settings.keepScreenOn)
             put("onboardingDone", settings.onboardingDone); put("pressureSensitivity", settings.pressureSensitivity)
-            put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen)
-        })
+            put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen); put("adaptInk", settings.adaptInk)
+        }, wantSettings, "settings")
         // The tool state may have gained fields since; everything the old version stored must still be there.
         val haveTools = toolJson.encodeToJsonElement(ToolState.serializer(), tools)
         missingIn(haveTools, expectedTools(expected), "tool state")
@@ -290,6 +294,10 @@ class UpgradeTest {
                                 val payloads = boxes.map { ElementJson.decodeFromString(TextPayload.serializer(), it.payload) }
                                 put("texts", JsonArray(payloads.map { JsonPrimitive(it.text) }))
                                 put("textPayloads", JsonArray(boxes.map { JsonPrimitive(it.payload) }))
+                                // Ink that follows the paper and ink that keeps its colour (recorded since 1.2).
+                                NativeEngine.selectAll(ep.handle, NativeEngine.KIND_STROKE, FloatArray(4))
+                                put("inkAdaption", NativeEngine.selectionInk(ep.handle))
+                                NativeEngine.selectionClear(ep.handle, FloatArray(4))
                             }
                             put("fileSha256", app.files.pageFile(doc.id, page.id).takeIf { it.isFile }?.let(::sha))
                             put("searchText", app.search.getPageText(page.id, SearchKind.TEXT))
@@ -398,9 +406,9 @@ class UpgradeTest {
 
     private companion object {
         /** The versions with a golden library; each has its two tests above. */
-        val TESTED_VERSIONS = listOf("1.0", "1.1")
+        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2")
 
         /** The queries `expected.json` holds results for. */
-        val SEARCHES = listOf("Analysis", "Hauptsatz", "Entropie", "Ableitung", "Kerning", "Wetterstation", "Randnotiz", "Verworfene", "Fluss", "Schluss", "nirgendwo")
+        val SEARCHES = listOf("Analysis", "Hauptsatz", "Entropie", "Ableitung", "Kerning", "Wetterstation", "Randnotiz", "Verworfene", "Fluss", "Schluss", "Magnetfeld", "Kondensator", "nirgendwo")
     }
 }

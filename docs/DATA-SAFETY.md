@@ -401,8 +401,8 @@ check runs before any screen exists). Every event carries `messageRes`, a ready 
 `app/src/test/resources/golden/<version>/` holds a small real library (below 500 KB) written by
 that version's own code: `databases/`, `files/` (docs, stickers, datastore), the backup archive
 that version exported (`backup.zip`) and `expected.json`, what that version saw in its own
-library. The folders for 1.0 (`ffa6a4e`) and 1.1 (`65be446`) were produced by checking out the
-release in a temporary worktree and running a throw-away test there that built the library
+library. The folders for 1.0 (`ffa6a4e`), 1.1 (`65be446`) and 1.2 (`16462ad`) were produced by
+checking out the release in a temporary worktree and running a throw-away test there that built the library
 through that version's repositories, engine, PDF importer and `BackupManager`.
 
 Before the first change after a release:
