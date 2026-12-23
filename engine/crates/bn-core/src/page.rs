@@ -199,33 +199,32 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The elements in which two lists differ: added, removed, replaced or, when the common ones are
+/// not in the same order, everything between the first and the last difference.
+pub(crate) fn difference<'a>(old: &[&'a Arc<Element>], new: &[&'a Arc<Element>]) -> Vec<&'a Element> {
+    let same = |(a, b): &(&&Arc<Element>, &&Arc<Element>)| Arc::ptr_eq(a, b);
+    let prefix = old.iter().zip(new).take_while(same).count();
+    let (old, new) = (&old[prefix..], &new[prefix..]);
+    let suffix = old.iter().rev().zip(new.iter().rev()).take_while(same).count();
+    let (old, new) = (&old[..old.len() - suffix], &new[..new.len() - suffix]);
+
+    // Elements present on both sides in the same relative order did not change.
+    let key = |e: &&Arc<Element>| Arc::as_ptr(e) as usize;
+    let old_keys: std::collections::HashSet<usize> = old.iter().map(key).collect();
+    let new_keys: std::collections::HashSet<usize> = new.iter().map(key).collect();
+    let common_old = old.iter().map(key).filter(|k| new_keys.contains(k));
+    let common_new = new.iter().map(key).filter(|k| old_keys.contains(k));
+    let reordered = !common_old.eq(common_new);
+
+    let gone = old.iter().filter(|e| reordered || !new_keys.contains(&key(e)));
+    let come = new.iter().filter(|e| reordered || !old_keys.contains(&key(e)));
+    gone.chain(come).copied().map(Arc::as_ref).collect()
+}
+
 /// Area in which two element lists render differently.
 fn diff_bounds(old: &ElementList, new: &ElementList) -> Rect {
-    let same = |a: &Arc<Element>, b: &Arc<Element>| Arc::ptr_eq(a, b);
-    let prefix = old.iter().zip(new.iter()).take_while(|(a, b)| same(a, b)).count();
-    let old_mid = old.len() - prefix;
-    let new_mid = new.len() - prefix;
-    let suffix = old.iter().rev().zip(new.iter().rev()).take(old_mid.min(new_mid)).take_while(|(a, b)| same(a, b)).count();
-    let old_range: Vec<&Arc<Element>> = old.iter().skip(prefix).take(old_mid - suffix).collect();
-    let new_range: Vec<&Arc<Element>> = new.iter().skip(prefix).take(new_mid - suffix).collect();
-
-    // Elements present on both sides in the same relative order did not change; everything
-    // else (added, removed, replaced, reordered) is dirty.
-    let key = |e: &&Arc<Element>| Arc::as_ptr(e) as usize;
-    let old_keys: std::collections::HashSet<usize> = old_range.iter().map(key).collect();
-    let new_keys: std::collections::HashSet<usize> = new_range.iter().map(key).collect();
-    let common_old: Vec<usize> = old_range.iter().map(key).filter(|k| new_keys.contains(k)).collect();
-    let common_new: Vec<usize> = new_range.iter().map(key).filter(|k| old_keys.contains(k)).collect();
-    let reordered = common_old != common_new;
-
-    let mut dirty = Rect::EMPTY;
-    for element in old_range.iter().filter(|e| reordered || !new_keys.contains(&key(e))) {
-        dirty.extend(&element.bounds());
-    }
-    for element in new_range.iter().filter(|e| reordered || !old_keys.contains(&key(e))) {
-        dirty.extend(&element.bounds());
-    }
-    dirty.inflate(DIRTY_MARGIN)
+    let (old, new): (Vec<_>, Vec<_>) = (old.iter().collect(), new.iter().collect());
+    difference(&old, &new).iter().fold(Rect::EMPTY, |dirty, e| dirty.union(&e.bounds())).inflate(DIRTY_MARGIN)
 }
 
 impl Page {

@@ -79,6 +79,12 @@ struct Buffers {
     fill_hi: Vec<u32>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Contours rasterised by this thread: the work of a tile.
+    pub static CONTOURS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 thread_local! {
     /// Per-thread buffers, reused between tiles.
     static SCRATCH: RefCell<Buffers> = RefCell::new(Buffers::default());
@@ -204,6 +210,8 @@ pub struct Rasterizer {
     height: usize,
     buffers: Buffers,
     frame: Frame,
+    /// The cells that may get coverage: left, top, right (exclusive), bottom (exclusive).
+    clip: [usize; 4],
     /// Cell rows `[lo, hi)` with coverage since the last fill.
     fill_rows: (usize, usize),
     /// True while a contour is being accumulated (the accumulator is not neutral).
@@ -224,7 +232,13 @@ impl Rasterizer {
             buffers.fill_lo.resize(height, u32::MAX);
             buffers.fill_hi.resize(height, 0);
         }
-        Rasterizer { width, height, buffers, frame: Frame::default(), fill_rows: (usize::MAX, 0), busy: false }
+        Rasterizer { width, height, buffers, frame: Frame::default(), clip: [0, 0, width, height], fill_rows: (usize::MAX, 0), busy: false }
+    }
+
+    /// From now on only the pixels `l..r` of the rows `t..b` are filled, with exactly the values
+    /// they would get without a clip.
+    pub fn clip(&mut self, l: usize, t: usize, r: usize, b: usize) {
+        self.clip = [l * SUBCELLS, t * SUBCELLS, (r * SUBCELLS).min(self.width), (b * SUBCELLS).min(self.height)];
     }
 
     /// True when nothing has been added since the last [`Rasterizer::fill`].
@@ -234,6 +248,8 @@ impl Rasterizer {
 
     /// Adds a closed contour given in device pixels to the pending coverage.
     pub fn contour(&mut self, points: impl Iterator<Item = (f32, f32)>) {
+        #[cfg(test)]
+        CONTOURS.set(CONTOURS.get() + 1);
         // First pass: grid coordinates and bounds.
         let mut vertices = std::mem::take(&mut self.buffers.vertices);
         vertices.clear();
@@ -283,7 +299,7 @@ impl Rasterizer {
     /// resets the accumulator. `open_right` tells that the contour continues beyond the right
     /// tile border, so its coverage does not return to zero inside the frame.
     fn sweep(&mut self, open_right: bool) {
-        let frame = self.frame;
+        let (frame, clip) = (self.frame, self.clip);
         let Buffers { acc, cover, row_lo, row_hi, fill_lo, fill_hi, .. } = &mut self.buffers;
         for row in 0..frame.height {
             let (lo, hi) = (row_lo[row] as usize, row_hi[row] as usize);
@@ -294,16 +310,19 @@ impl Rasterizer {
             row_hi[row] = 0;
             let cells = &mut acc[row * frame.stride..(row + 1) * frame.stride];
             let end = if open_right { frame.width } else { (hi + 1).min(frame.width) };
-            if lo < end {
-                let y = frame.y + row;
+            let y = frame.y + row;
+            // What lies left of the clip only counts for the sum.
+            let from = lo.max(clip[0].saturating_sub(frame.x));
+            let end = end.min(clip[2].saturating_sub(frame.x));
+            if from < end && (clip[1]..clip[3]).contains(&y) {
                 let start = y * self.width + frame.x;
-                let mut sum = 0i32;
-                for (cell, covered) in cells[lo..end].iter().zip(&mut cover[start + lo..start + end]) {
+                let mut sum = cells[lo..from].iter().fold(0i32, |sum, cell| sum.wrapping_add(*cell));
+                for (cell, covered) in cells[from..end].iter().zip(&mut cover[start + from..start + end]) {
                     sum = sum.wrapping_add(*cell);
                     let c = ((sum.unsigned_abs().min(ONE as u32) * 255 + (ONE as u32 >> 1)) >> ONE_BITS) as u8;
                     *covered = (*covered).max(c);
                 }
-                fill_lo[y] = fill_lo[y].min((frame.x + lo) as u32);
+                fill_lo[y] = fill_lo[y].min((frame.x + from) as u32);
                 fill_hi[y] = fill_hi[y].max((frame.x + end) as u32);
                 self.fill_rows = (self.fill_rows.0.min(y), self.fill_rows.1.max(y + 1));
             }
