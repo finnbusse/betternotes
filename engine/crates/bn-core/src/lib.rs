@@ -14,6 +14,10 @@
 //! - [`select`]: selection, transforms, clipboard
 //! - [`transfer`]: copying elements between pages
 //! - [`handwriting`]: grouping strokes into lines of text
+//! - [`scratch`]: scribbling over ink to erase it
+//! - [`spread`]: making room between two lines
+//! - [`setsquare`]: geometry of the set square
+//! - [`plot`]: coordinate systems and graphs of functions
 //! - [`hit`]: hit testing
 //! - [`engine`]: handle registry used by the JNI layer
 //! - [`geom`], [`error`]: shared basics
@@ -31,11 +35,15 @@ pub mod handwriting;
 pub mod hit;
 pub mod model;
 pub mod page;
+pub mod plot;
 pub mod raster;
 pub mod render;
+pub mod scratch;
 pub mod select;
 pub mod session;
+pub mod setsquare;
 pub mod shapes;
+pub mod spread;
 pub mod storage;
 pub mod stroke;
 pub mod transfer;
@@ -61,4 +69,4 @@ pub use engine::Engine;
 pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
-pub const ABI_VERSION: i32 = 4;
+pub const ABI_VERSION: i32 = 5;

@@ -120,15 +120,27 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
-`de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`).
+`de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
+compares names, parameter types, results and the ABI number (5 since 1.3) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
   mutations build a new snapshot and swap it, the undo stack is a list of snapshots. Rendering
   clones the `Arc` and never blocks input.
+- **One page lock at a time**: `pageCopyElements` reads the source page from its snapshot and only
+  locks the target (`bn-core/src/transfer.rs`), so copies in both directions at once, next to
+  tile renderers and savers, cannot block each other. Code for two pages must keep it that way.
+  Elements are moved by copying them, saving the target and only then removing them from the
+  source: a crash in between can double ink, never lose it.
 - **One geometry for wet and dry ink**: the outline returned by `strokeAdd` is exactly what
   `renderTile` rasterises after `strokeEnd` (apart from documented snapping), so nothing jumps
   when the pen lifts.
+- **Guides**: `strokeSetGuide` ties a stroke to a straight edge while the pen is down (set square,
+  printed lines). Samples, real and predicted, are projected as they arrive; the raw ones are kept
+  from the first guide on, so changing or clearing it rebuilds the stroke as if it had been so
+  from the start. Only projected samples are stored, an ordinary stroke for every version.
+- **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
+  form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
@@ -142,6 +154,17 @@ Principles:
   existed.
 - No callbacks into Java, no Android-only native libraries in `bn-core` (it must build and test
   on the Linux host).
+
+Functions of single features have their own files, so that they can be changed independently:
+
+| Functions | `bn-jni/src/` | Behaviour |
+|---|---|---|
+| `strokeMorph`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`), `scratch.rs` |
+| `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` |
+| `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` |
+| `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` |
+| `plotCheck`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
+| `NativePdf.textRows` | `ext_rows.rs` | `bn-pdf/src/rows.rs` |
 
 Layers the app composites per page, bottom to top:
 1. paper colour + ruling (Kotlin, vector) **or** PDF page raster (Kotlin, `PdfRenderer`)

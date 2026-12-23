@@ -20,7 +20,9 @@ import java.nio.ByteBuffer
  *   filled with NaN and the call returns false/0.
  * - **Threads**: every function may be called from any thread. Mutations of one page are
  *   serialised internally. [renderTile]/[renderSelection]/[exportOutlines] work on immutable
- *   snapshots and never wait for a mutation; many tiles may render concurrently.
+ *   snapshots and never wait for a mutation; many tiles may render concurrently. A function of
+ *   two pages ([pageCopyElements]) reads a snapshot of one and only locks the other, so calls in
+ *   both directions at once cannot block each other.
  * - **Errors**: programming errors (bad handle, short array) and I/O failures throw
  *   `IllegalStateException` with a message; a Rust panic is converted into the same exception.
  * - **Page files** (`docs/DATA-SAFETY.md`): a page lives in `<page>.bnp`; [pageSave] keeps the
@@ -35,7 +37,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 4
+    const val ABI = 5
 
     // Page health (pageHealth)
 
@@ -167,6 +169,68 @@ object NativeEngine {
     /** Bit for [strokeSnapShape]'s `allowedMask`: `1 shl SHAPE_*`. */
     const val SHAPE_MASK_ALL = 0x7E
 
+    // What a corner has caught (shapeSnap, bit mask)
+    /** The line runs at a multiple of 15 degrees to the page. */
+    const val CORNER_ANGLE = 1
+
+    /** The shape has a right angle at the corner. */
+    const val CORNER_RIGHT_ANGLE = 2
+
+    /** The two sides at the corner have the same length. */
+    const val CORNER_EQUAL_SIDES = 4
+
+    /** The corner lies on a point of the printed grid. */
+    const val CORNER_GRID = 8
+
+    // Set square (setSquareCatch / setSquareSnap)
+    /** Length of the long edge of the set square: 16 cm in pt. The tip is half of it above the edge. */
+    const val SET_SQUARE_LENGTH = 453.54330f
+
+    const val SET_SQUARE_NO_EDGE = 0
+
+    /** The long edge with the centimetres. */
+    const val SET_SQUARE_LONG_EDGE = 1
+
+    /** The edge from the end left of the zero mark (at 0 degrees) to the tip. */
+    const val SET_SQUARE_LEFT_EDGE = 2
+
+    /** The edge from the tip to the end right of the zero mark (at 0 degrees). */
+    const val SET_SQUARE_RIGHT_EDGE = 3
+
+    // What the set square has caught (setSquareSnap, bit mask)
+    /** One of the angles 0, 30, 45, 60, 90, … degrees. */
+    const val SET_SQUARE_SNAP_ANGLE = 1
+
+    /** Parallel or perpendicular to the last straight line on the page. */
+    const val SET_SQUARE_SNAP_LINE = 2
+
+    /** An edge lies on a printed line. */
+    const val SET_SQUARE_SNAP_GRID = 4
+
+    // What is wrong with a term (plotCheck, low 8 bits)
+    const val PLOT_OK = 0
+
+    /** Nothing but spaces. */
+    const val PLOT_EMPTY = 1
+
+    /** The term stops where a number, a variable or a bracket has to follow (`2x +`). */
+    const val PLOT_INCOMPLETE = 2
+
+    /** A bracket or a `|` without its partner. */
+    const val PLOT_BRACKET = 3
+
+    /** A character or sign that cannot stand there. */
+    const val PLOT_UNEXPECTED = 4
+
+    /** A name that is no function, constant or variable. */
+    const val PLOT_NAME = 5
+
+    /** A number that cannot be read (`1,2,3`). */
+    const val PLOT_NUMBER = 6
+
+    /** The term is nested too deeply. */
+    const val PLOT_TOO_DEEP = 7
+
     init {
         // Unit tests on the build host load the host build of the engine by absolute path.
         val hostLib = System.getProperty("bn.engine.lib")
@@ -236,8 +300,35 @@ object NativeEngine {
     /** Number of elements matching [kindMask]. */
     @JvmStatic external fun pageElementCount(page: Long, kindMask: Int): Int
 
+    /**
+     * Number of elements of any kind created at or after [sinceMs] (epoch ms). Moving, recolouring
+     * or copying an element to another page keeps its creation time; pasting and duplicating
+     * give a new one.
+     */
+    @JvmStatic external fun pageInkSince(page: Long, sinceMs: Long): Int
+
     /** Bounding box of all content; false when the page is empty. */
     @JvmStatic external fun pageContentBounds(page: Long, out: FloatArray): Boolean
+
+    /**
+     * Copies elements of page [source] to the top of page [target], mapped through [matrix], as
+     * one undo step of [target]. Both handles may be the same page. The copies keep everything
+     * but their id: order among each other, creation time, brush, stored colour (ink adapts to
+     * other paper when it is drawn, see [RENDER_PAPER]) and payload; stroke widths scale with the
+     * matrix as in [selectionTransform]. Files a payload refers to are the caller's business.
+     * [source] and the selections of both pages do not change.
+     *
+     * To move elements, save [target] before removing them from [source], and only remove them
+     * when as many ids came back as were asked for: a read-only [target] ([pageHealth]) takes
+     * nothing.
+     *
+     * @param ids the elements in any order; unknown and repeated ids are skipped
+     * @param outDirty dirty area of [target]
+     * @return the ids of the copies in z-order (bottom first); empty when nothing was copied, and
+     *   then there is no undo step. Throws, changing nothing, when [matrix] is not finite, not
+     *   invertible or moves an element out of the range of numbers.
+     */
+    @JvmStatic external fun pageCopyElements(source: Long, ids: LongArray, target: Long, matrix: FloatArray, outDirty: FloatArray): LongArray
 
     // ---------------------------------------------------------------------------------------
     // Stroke input (wet ink)
@@ -291,6 +382,35 @@ object NativeEngine {
      * (drag-to-create of the shape tool).
      */
     @JvmStatic external fun strokeSetShape(stroke: Long, shape: Int)
+
+    /**
+     * Ties the stroke to a straight edge: from now on every sample, real or predicted, and all
+     * samples since [strokeBegin] are moved onto the nearest point between the two ends of the
+     * edge. Pressure, tilt and time stay. Call it between two [strokeAdd]s, as often as needed.
+     *
+     * Setting, changing or clearing the guide rebuilds the stroke: the next [strokeAdd] (also
+     * one with `n = 0`) returns `reset = 1` with the whole geometry. [strokeEnd] commits exactly
+     * what was shown; the raw samples are not stored. While a guide is set [STROKE_STRAIGHTEN]
+     * has no effect. A stroke in shape mode follows the guided pen like any other.
+     *
+     * @param guide `[ax, ay, bx, by, width]`: the ends of the edge and the stroke width (pt) to
+     *   use meanwhile, 0 or less to keep the width of [strokeBegin]; null releases the stroke,
+     *   which then is what the hand drew. The same guide again changes nothing. Throws for
+     *   values that are not finite, and the stroke stays as it was.
+     */
+    @JvmStatic external fun strokeSetGuide(stroke: Long, guide: FloatArray?)
+
+    /**
+     * Geometry of a stroke in shape mode on its way from the line as it was drawn ([t] = 0) to
+     * its shape ([t] = 1, exactly the geometry [strokeAdd] reports for the shape). Only for
+     * showing the change: the stroke itself is not touched, and [strokeEnd] commits the shape
+     * no matter how far the picture has come.
+     *
+     * @param t 0..1, values outside are clamped
+     * @return the layout of [strokeAdd] with `reset = 1` and everything in the tail; empty when
+     *   there is nothing to show (no shape, no way to it), then draw what [strokeAdd] returned
+     */
+    @JvmStatic external fun strokeMorph(stroke: Long, t: Float): FloatArray
 
     /**
      * The ARGB colour the stroke would be committed with right now. For every brush except
@@ -562,4 +682,182 @@ object NativeEngine {
      * handwriting like the other pens.
      */
     @JvmStatic external fun handwritingLines(page: Long, selectionOnly: Boolean): ByteArray
+
+    // ---------------------------------------------------------------------------------------
+    // Scratching out
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Decides whether the finished stroke [strokeId] is a scratch over older ink and, if so,
+     * removes it together with the pen strokes it scratches out. Call it right after
+     * [strokeEnd]. The removal is an undo step of its own: the first [undo] brings back the ink
+     * and the scratch, the second one takes the scratch away.
+     *
+     * Highlighters, images and text are never removed. In doubt the stroke stays ink.
+     *
+     * @param glassMmPerPt millimetres on the screen per pt of the page at the current zoom; the
+     *   gesture is measured as the hand made it
+     * @return the number of strokes scratched out, not counting the scratch; 0 when the stroke is
+     *   no scratch, and then nothing has changed
+     */
+    @JvmStatic external fun scratchErase(page: Long, strokeId: Long, glassMmPerPt: Float, outDirty: FloatArray): Int
+
+    // ---------------------------------------------------------------------------------------
+    // Making room
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Finds the gap between two lines next to the height [y] and what lies below it: lines of
+     * handwriting by their centre, highlighter strokes with the line they mark, everything else
+     * when it starts below the gap. Changes nothing.
+     *
+     * @param out receives `[split, aboveBottom, belowTop, lineCount]`: the height of the gap, the
+     *   lower end of the content above it, the upper end of the content below it (NaN where
+     *   there is none) and the number of lines of handwriting below. If the array is longer,
+     *   `out[4 + i]` is the lower end of the line or object the i-th returned id belongs to, as
+     *   far as there is room; elements that belong together have the same value.
+     *   `4 + pageElementCount(page, KIND_ALL)` is always enough.
+     * @return the ids below the gap in z-order; empty when nothing lies there
+     */
+    @JvmStatic external fun spreadPlan(page: Long, y: Float, out: FloatArray): LongArray
+
+    /**
+     * Moves the elements [moveIds] by [dy] pt (negative = up) and removes the elements
+     * [removeIds], which were copied to another page before ([pageCopyElements]), in one undo
+     * step. Ids, z-order and creation times stay. Unknown ids are skipped; an id in both lists
+     * is removed. Returns true when something changed. Throws when [dy] is not finite.
+     */
+    @JvmStatic external fun spreadApply(page: Long, moveIds: LongArray, dy: Float, removeIds: LongArray, outDirty: FloatArray): Boolean
+
+    // ---------------------------------------------------------------------------------------
+    // Corners of shapes
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * The corners of a finished shape as `x, y` pairs: the two ends of a line or an arrow (the
+     * arrow head points to the second one), the corners of a triangle or polygon in order.
+     * Null for everything else: rectangles, ellipses, freehand strokes, cut shapes, boxes and
+     * unknown ids.
+     */
+    @JvmStatic external fun shapePoints(page: Long, id: Long): FloatArray?
+
+    /**
+     * Where a corner catches while it is dragged: lines and arrows at multiples of 15 degrees,
+     * triangles and polygons at a right angle and at equal sides (each within 3 degrees), and
+     * all of them at grid points within 1.5 mm of the page. Changes nothing.
+     *
+     * @param points the corners as [shapePoints] returns them, with the dragged one where the
+     *   pen is
+     * @param index number of the dragged corner, from 0
+     * @param grid the printed grid `[x0, y0, dx, dy]`: one of its points and the distances (pt)
+     *   between its lines, 0 in a direction without lines; null without a grid
+     * @param out receives the position `x, y` of the dragged corner, caught or unchanged
+     * @return bit set of `CORNER_*`, 0 when nothing was caught
+     */
+    @JvmStatic external fun shapeSnap(page: Long, id: Long, points: FloatArray, index: Int, grid: FloatArray?, out: FloatArray): Int
+
+    /**
+     * Geometry of the shape [id] with other corners, for drawing it while it changes: the layout
+     * of [strokeAdd] with `reset = 1` and everything in the tail, exactly as [shapeSetPoints]
+     * would commit it. Changes nothing. Empty when [shapePoints] is null for [id] or the number
+     * of [points] does not match.
+     */
+    @JvmStatic external fun shapeOutline(page: Long, id: Long, points: FloatArray): FloatArray
+
+    /**
+     * Gives the shape [id] other corners as one undo step. Id, place in the z-order, brush,
+     * colour, width and creation time stay. Returns false, changing nothing, when [shapePoints]
+     * is null for [id], the number of [points] does not match, one of them is not finite or
+     * nothing is different.
+     */
+    @JvmStatic external fun shapeSetPoints(page: Long, id: Long, points: FloatArray, outDirty: FloatArray): Boolean
+
+    // ---------------------------------------------------------------------------------------
+    // Set square
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * The edge of the set square that catches a stroke starting at ([x], [y]): up to 3 mm outside
+     * it or 1.5 mm inside it on the screen.
+     *
+     * @param pose `[x, y, degrees]`: position of the zero mark (the middle of the long edge) and
+     *   clockwise rotation; at 0 degrees the long edge is horizontal with the tip above it. The
+     *   size is fixed ([SET_SQUARE_LENGTH]).
+     * @param glassMmPerPt millimetres on the screen per pt of the page at the current zoom
+     * @param strokeWidth width of the stroke in pt
+     * @param outGuide receives five floats for [strokeSetGuide]: the edge, moved outwards by half
+     *   a stroke width, from corner to corner, and 0 (the stroke keeps its width); NaN when no
+     *   edge catches the pen
+     * @return the edge (`SET_SQUARE_*_EDGE`) or [SET_SQUARE_NO_EDGE]
+     */
+    @JvmStatic external fun setSquareCatch(
+        pose: FloatArray,
+        x: Float,
+        y: Float,
+        glassMmPerPt: Float,
+        strokeWidth: Float,
+        outGuide: FloatArray,
+    ): Int
+
+    /**
+     * Where the set square catches while it is moved: within 1.5 degrees at 0, 30, 45, 60, 90, …
+     * degrees and parallel or perpendicular to the last straight line on the page, and with an
+     * edge that is horizontal or vertical on a printed line within 1.2 mm of the page. Changes
+     * nothing.
+     *
+     * @param pose where the fingers put it, see [setSquareCatch]
+     * @param pivotX the point (page pt) that stays where it is when the angle is corrected: the
+     *   middle between the fingers
+     * @param grid the printed grid `[x0, y0, dx, dy]` as in [shapeSnap]; null without one
+     * @param settle true when the fingers have left: an angle that caught nothing settles on
+     *   the nearest whole degree
+     * @param out receives the pose to show, degrees in `[0, 360)`; may be the same array as [pose]
+     * @return bit set of `SET_SQUARE_SNAP_*`, 0 when nothing was caught
+     */
+    @JvmStatic external fun setSquareSnap(
+        page: Long,
+        pose: FloatArray,
+        pivotX: Float,
+        pivotY: Float,
+        grid: FloatArray?,
+        settle: Boolean,
+        out: FloatArray,
+    ): Int
+
+    // ---------------------------------------------------------------------------------------
+    // Graphs of functions
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Checks a term in x as it is typed (`0,5x^2 - 3x + 1`, `2sin(x)`, `|x|`).
+     * @return [PLOT_OK], or `code or (position shl 8)` with one of the other `PLOT_*` codes in the
+     *   low 8 bits and the index of the character it is about (the length of [expr] when
+     *   something is missing at the end). Never throws for a term, whatever it contains.
+     */
+    @JvmStatic external fun plotCheck(expr: String): Int
+
+    /**
+     * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
+     * as [plotCommit] would add them.
+     * @param spec position, units, terms, colours and widths as text; the format is described at
+     *   `bn-core/src/plot/mod.rs`. Throws when it cannot be read; check terms with [plotCheck]
+     *   first.
+     */
+    @JvmStatic external fun plotPreview(spec: String): ByteArray
+
+    /**
+     * Adds what [plotPreview] shows as ordinary strokes in one undo step. They become the
+     * selection. Returns the number of elements added, 0 on a read-only page.
+     */
+    @JvmStatic external fun plotCommit(page: Long, spec: String, timeMs: Long, outDirty: FloatArray): Int
+
+    /**
+     * Recognises a coordinate system in the selection by its axes, ticks and numbers.
+     *
+     * @param out receives ten floats: origin `x, y`; distance of two ticks on the x and the y axis
+     *   (pt); units per tick on the x and the y axis, NaN where the numbers cannot be read (ask,
+     *   never guess); area of the axes `left, top, right, bottom`. All NaN without axes.
+     * @return true when axes were found
+     */
+    @JvmStatic external fun plotReadAxes(page: Long, out: FloatArray): Boolean
 }

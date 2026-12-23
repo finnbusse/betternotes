@@ -36,6 +36,16 @@ object NativePdf {
     @JvmStatic external fun extractText(path: String, from: Int, to: Int): String
 
     /**
+     * Printed lines of text of one page as JSON, columns apart:
+     * `[{"l":72.0,"t":90.5,"r":290.0,"b":102.0,"w":[72.0,101.3,104.1,150.8]}]`.
+     * `l, t, r, b` is the box of the line in display space, `w` holds the left and right end of
+     * each of its words from left to right. Lines of rotated print (more than 2 degrees on the
+     * page as shown) are left out. `[]` for a page without text, a scan, a page that does not
+     * exist or malformed content; only a file that cannot be read throws.
+     */
+    @JvmStatic external fun textRows(path: String, pageIndex: Int): String
+
+    /**
      * Builds the exported PDF.
      *
      * `planJson`:

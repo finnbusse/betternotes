@@ -8,6 +8,7 @@ pub mod compose;
 pub mod doc;
 pub mod geometry;
 pub mod inspect;
+pub mod rows;
 pub mod text;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};

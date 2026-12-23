@@ -269,6 +269,13 @@ impl StrokeSession {
         kind as i32
     }
 
+    /// Geometry of a stroke in shape mode on its way from the drawn line (`t = 0`) to its shape
+    /// (`t = 1`), see `NativeEngine.strokeMorph`. Stub: reports no geometry, which the caller
+    /// takes as "nothing to show".
+    pub fn morph(&self, _t: f32) -> Vec<f32> {
+        Vec::new()
+    }
+
     /// Forces shape mode: the stroke becomes the shape `shape` (a `SHAPE_*` code) spanned from
     /// its first to its latest sample.
     pub fn set_shape(&mut self, shape: i32) -> Result<()> {

@@ -1,123 +1,24 @@
 //! `NativeEngine` entry points. The contract is the KDoc of
 //! `app/src/main/java/de/finnbusse/betternotes/core/engine/NativeEngine.kt`.
 //!
-//! Every entry point runs inside [`guard`], so engine errors and panics surface as
-//! `IllegalStateException` instead of crossing the FFI boundary. The functions only convert
-//! between JNI and Rust types and validate what Java hands over (handles, array lengths,
-//! buffer capacities); all behaviour lives in `bn-core`.
+//! The functions only convert between JNI and Rust types and validate what Java hands over
+//! (handles, array lengths, buffer capacities); all behaviour lives in `bn-core`. Functions that
+//! belong to one feature are in the `ext_*` modules.
 
 use std::path::Path;
-use std::sync::Arc;
 
-use jni::objects::{JByteBuffer, JClass, JFloatArray, JLongArray, JString};
-use jni::sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jlongArray, jstring, JNI_FALSE, JNI_TRUE};
+use jni::objects::{JByteBuffer, JFloatArray, JLongArray, JString};
+use jni::sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jlongArray, jstring, JNI_FALSE};
 use jni::JNIEnv;
 
-use bn_core::geom::{vec2, Affine, Rect, Vec2};
-use bn_core::page::{Page, Replay};
+use bn_core::geom::{vec2, Rect, Vec2};
+use bn_core::page::Replay;
 use bn_core::render::{self, Layer, Viewport};
-use bn_core::storage;
+use bn_core::session::EdgeGuide;
 use bn_core::stroke::pencil;
-use bn_core::{grain, handwriting, Engine, EngineError};
+use bn_core::{grain, handwriting, storage};
 
-use crate::util::{guard, JniResult};
-
-/// Defines one `NativeEngine` entry point. The body runs inside [`guard`] with `$env` bound to
-/// the JNI environment and must evaluate to a `JniResult` of the return type; `$default` is
-/// what Java receives when an exception is pending.
-macro_rules! native {
-    (fn $name:ident($env:ident $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty = $default:expr; $body:block) => {
-        #[allow(non_snake_case)]
-        #[export_name = concat!("Java_de_finnbusse_betternotes_core_engine_NativeEngine_", stringify!($name))]
-        pub extern "system" fn $name<'l>(mut env: JNIEnv<'l>, _class: JClass<'l> $(, $arg: $ty)*) -> $ret {
-            guard(&mut env, $default, |$env| $body)
-        }
-    };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Conversion helpers
-// ---------------------------------------------------------------------------------------------
-
-fn engine() -> &'static Engine {
-    Engine::global()
-}
-
-fn fail(error: EngineError) -> String {
-    error.to_string()
-}
-
-fn jni_fail(error: jni::errors::Error) -> String {
-    format!("JNI error: {error}")
-}
-
-fn page(handle: jlong) -> JniResult<Arc<Page>> {
-    engine().page(handle as u64).map_err(fail)
-}
-
-fn to_jboolean(value: bool) -> jboolean {
-    if value {
-        JNI_TRUE
-    } else {
-        JNI_FALSE
-    }
-}
-
-/// A count passed from Java; negative values are programming errors.
-fn count(n: jint, what: &str) -> JniResult<usize> {
-    usize::try_from(n).map_err(|_| format!("{what} must not be negative, got {n}"))
-}
-
-fn string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> JniResult<String> {
-    Ok(env.get_string(value).map_err(jni_fail)?.into())
-}
-
-/// Reads the first `needed` floats of `array`, failing when the array is shorter.
-fn read_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize, what: &str) -> JniResult<Vec<f32>> {
-    if array.is_null() {
-        return Err(format!("{what} must not be null"));
-    }
-    let len = env.get_array_length(array).map_err(jni_fail)? as usize;
-    if len < needed {
-        return Err(format!("{what} must hold at least {needed} floats, got {len}"));
-    }
-    let mut values = vec![0f32; needed];
-    env.get_float_array_region(array, 0, &mut values).map_err(jni_fail)?;
-    Ok(values)
-}
-
-fn read_matrix(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>) -> JniResult<Affine> {
-    let m = read_floats(env, array, 6, "matrix")?;
-    Ok(Affine::from_array([m[0], m[1], m[2], m[3], m[4], m[5]]))
-}
-
-/// Writes `values` into the first elements of `array`, failing when the array is too short.
-fn write_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, values: &[f32], what: &str) -> JniResult<()> {
-    if array.is_null() {
-        return Err(format!("{what} must not be null"));
-    }
-    let len = env.get_array_length(array).map_err(jni_fail)? as usize;
-    if len < values.len() {
-        return Err(format!("{what} must hold at least {} floats, got {len}", values.len()));
-    }
-    env.set_float_array_region(array, 0, values).map_err(jni_fail)
-}
-
-/// Writes a dirty rectangle (four NaN when empty) and returns whether it is non-empty.
-fn write_dirty(env: &mut JNIEnv<'_>, out: &JFloatArray<'_>, dirty: Rect) -> JniResult<bool> {
-    write_floats(env, out, &dirty.to_array(), "outDirty")?;
-    Ok(!dirty.is_empty())
-}
-
-/// Writes the dirty area of a selection change and returns the number of selected elements.
-fn write_selected(env: &mut JNIEnv<'_>, out: &JFloatArray<'_>, (selected, dirty): (usize, Rect)) -> JniResult<jint> {
-    write_dirty(env, out, dirty)?;
-    Ok(selected as jint)
-}
-
-fn byte_array(env: &mut JNIEnv<'_>, bytes: &[u8]) -> JniResult<jbyteArray> {
-    Ok(env.byte_array_from_slice(bytes).map_err(jni_fail)?.into_raw())
-}
+use crate::util::*;
 
 /// Runs `draw` on the pixel memory of the direct `ByteBuffer` `dst` for a tile of the given
 /// size. The slice only exists for the duration of the call.
@@ -179,10 +80,21 @@ native!(fn pageElementCount(_env, handle: jlong, kind_mask: jint) -> jint = 0; {
     Ok(page(handle)?.element_count(kind_mask as u32) as jint)
 });
 
+native!(fn pageInkSince(_env, handle: jlong, since_ms: jlong) -> jint = 0; { Ok(page(handle)?.ink_since(since_ms) as jint) });
+
 native!(fn pageContentBounds(env, handle: jlong, out: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
     let bounds = page(handle)?.content_bounds();
     write_floats(env, &out, &bounds.unwrap_or(Rect::EMPTY).to_array(), "out")?;
     Ok(to_jboolean(bounds.is_some()))
+});
+
+native!(fn pageCopyElements(env, source: jlong, ids: JLongArray<'l>, target: jlong, matrix: JFloatArray<'l>, out_dirty: JFloatArray<'l>) -> jlongArray = std::ptr::null_mut(); {
+    let ids = read_ids(env, &ids, "ids")?;
+    let matrix = read_matrix(env, &matrix)?;
+    write_dirty(env, &out_dirty, Rect::EMPTY)?;
+    let (copies, dirty) = engine().page_copy_elements(source as u64, &ids, target as u64, &matrix).map_err(fail)?;
+    write_dirty(env, &out_dirty, dirty)?;
+    id_array(env, &copies)
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -201,9 +113,7 @@ native!(fn strokeAdd(env, stroke: jlong, points: JFloatArray<'l>, n: jint, predi
     let m = if predicted.is_null() { 0 } else { count(m, "m")? };
     let predicted = if m == 0 { Vec::new() } else { read_floats(env, &predicted, m.saturating_mul(5), "predicted")? };
     let delta = engine().stroke_add(stroke as u64, &points, n, &predicted, m).map_err(fail)?;
-    let array = env.new_float_array(delta.len() as jint).map_err(jni_fail)?;
-    env.set_float_array_region(&array, 0, &delta).map_err(jni_fail)?;
-    Ok(array.into_raw())
+    float_array(env, &delta)
 });
 
 native!(fn strokeSnapShape(_env, stroke: jlong, allowed_mask: jint) -> jint = 0; {
@@ -212,6 +122,12 @@ native!(fn strokeSnapShape(_env, stroke: jlong, allowed_mask: jint) -> jint = 0;
 
 native!(fn strokeSetShape(_env, stroke: jlong, shape: jint) -> () = (); {
     engine().stroke_set_shape(stroke as u64, shape).map_err(fail)
+});
+
+native!(fn strokeSetGuide(env, stroke: jlong, guide: JFloatArray<'l>) -> () = (); {
+    // `guide` is optional: null releases the stroke.
+    let guide = if guide.is_null() { None } else { Some(EdgeGuide::from_array(read_array(env, &guide, "guide")?)) };
+    engine().stroke_set_guide(stroke as u64, guide).map_err(fail)
 });
 
 native!(fn strokeColor(_env, stroke: jlong) -> jint = 0; {
@@ -270,12 +186,7 @@ native!(fn selectAt(env, handle: jlong, x: jfloat, y: jfloat, tolerance: jfloat,
 });
 
 native!(fn selectIds(env, handle: jlong, ids: JLongArray<'l>, out_dirty: JFloatArray<'l>) -> jint = 0; {
-    if ids.is_null() {
-        return Err("ids must not be null".into());
-    }
-    let mut values = vec![0i64; env.get_array_length(&ids).map_err(jni_fail)? as usize];
-    env.get_long_array_region(&ids, 0, &mut values).map_err(jni_fail)?;
-    let ids: Vec<u64> = values.into_iter().map(|id| id as u64).collect();
+    let ids = read_ids(env, &ids, "ids")?;
     let result = page(handle)?.select_ids(&ids);
     write_selected(env, &out_dirty, result)
 });
@@ -291,10 +202,8 @@ native!(fn selectionClear(env, handle: jlong, out_dirty: JFloatArray<'l>) -> jbo
 });
 
 native!(fn selectionIds(env, handle: jlong) -> jlongArray = std::ptr::null_mut(); {
-    let ids: Vec<i64> = page(handle)?.selection_ids().into_iter().map(|id| id as i64).collect();
-    let array = env.new_long_array(ids.len() as jint).map_err(jni_fail)?;
-    env.set_long_array_region(&array, 0, &ids).map_err(jni_fail)?;
-    Ok(array.into_raw())
+    let ids = page(handle)?.selection_ids();
+    id_array(env, &ids)
 });
 
 native!(fn selectionBounds(env, handle: jlong, out: JFloatArray<'l>) -> jint = 0; {

@@ -1,10 +1,39 @@
-//! Helpers shared by all JNI entry points.
+//! Helpers shared by all JNI entry points: the macro that defines them, error handling and the
+//! conversion of arguments and results.
+//!
+//! Every entry point runs inside [`guard`], so engine errors and panics surface as
+//! `IllegalStateException` instead of crossing the FFI boundary.
 
-use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
+
+use jni::objects::{JFloatArray, JLongArray, JString};
+use jni::sys::{jboolean, jbyteArray, jfloatArray, jint, jlong, jlongArray, JNI_FALSE, JNI_TRUE};
+use jni::JNIEnv;
+
+use bn_core::geom::{Affine, Rect};
+use bn_core::page::Page;
+use bn_core::{Engine, EngineError};
 
 /// Error type of JNI entry point bodies; the message becomes the Java exception message.
 pub type JniResult<T> = Result<T, String>;
+
+/// Defines one entry point of `NativeEngine`, or of the object named before the colon. The body
+/// runs inside [`guard`] with `$env` bound to the JNI environment and must evaluate to a
+/// `JniResult` of the return type; `$default` is what Java receives when an exception is pending.
+macro_rules! native {
+    (fn $($function:tt)*) => {
+        $crate::util::native!(NativeEngine: fn $($function)*);
+    };
+    ($object:ident: fn $name:ident($env:ident $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty = $default:expr; $body:block) => {
+        #[allow(non_snake_case)]
+        #[export_name = concat!("Java_de_finnbusse_betternotes_core_engine_", stringify!($object), "_", stringify!($name))]
+        pub extern "system" fn $name<'l>(mut env: jni::JNIEnv<'l>, _class: jni::objects::JClass<'l> $(, $arg: $ty)*) -> $ret {
+            $crate::util::guard(&mut env, $default, |$env| $body)
+        }
+    };
+}
+pub(crate) use native;
 
 /// Runs `body`, converting an `Err` or a panic into a pending `java.lang.IllegalStateException`
 /// and returning `default` to the JVM in that case.
@@ -27,4 +56,122 @@ pub fn guard<'l, T>(env: &mut JNIEnv<'l>, default: T, body: impl FnOnce(&mut JNI
         let _ = env.throw_new("java/lang/IllegalStateException", message);
     }
     default
+}
+
+/// The engine all entry points work on.
+pub fn engine() -> &'static Engine {
+    Engine::global()
+}
+
+/// The exception message of an engine error.
+pub fn fail(error: EngineError) -> String {
+    error.to_string()
+}
+
+/// The exception message of a failed JNI call.
+pub fn jni_fail(error: jni::errors::Error) -> String {
+    format!("JNI error: {error}")
+}
+
+/// The page behind a handle.
+pub fn page(handle: jlong) -> JniResult<Arc<Page>> {
+    engine().page(handle as u64).map_err(fail)
+}
+
+/// The JNI form of a truth value.
+pub fn to_jboolean(value: bool) -> jboolean {
+    if value {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+/// A count passed from Java; negative values are programming errors.
+pub fn count(n: jint, what: &str) -> JniResult<usize> {
+    usize::try_from(n).map_err(|_| format!("{what} must not be negative, got {n}"))
+}
+
+/// The content of a Java string.
+pub fn string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> JniResult<String> {
+    Ok(env.get_string(value).map_err(jni_fail)?.into())
+}
+
+/// Reads the first `needed` floats of `array`, failing when the array is shorter.
+pub fn read_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, needed: usize, what: &str) -> JniResult<Vec<f32>> {
+    if array.is_null() {
+        return Err(format!("{what} must not be null"));
+    }
+    let len = env.get_array_length(array).map_err(jni_fail)? as usize;
+    if len < needed {
+        return Err(format!("{what} must hold at least {needed} floats, got {len}"));
+    }
+    let mut values = vec![0f32; needed];
+    env.get_float_array_region(array, 0, &mut values).map_err(jni_fail)?;
+    Ok(values)
+}
+
+/// Reads the first `N` floats of `array`, failing when the array is shorter.
+pub fn read_array<const N: usize>(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, what: &str) -> JniResult<[f32; N]> {
+    let values = read_floats(env, array, N, what)?;
+    values.try_into().map_err(|_| format!("{what} must hold {N} floats"))
+}
+
+/// Reads an affine map (`[a, b, c, d, tx, ty]`).
+pub fn read_matrix(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>) -> JniResult<Affine> {
+    Ok(Affine::from_array(read_array(env, array, "matrix")?))
+}
+
+/// Reads all element ids in `array`.
+pub fn read_ids(env: &mut JNIEnv<'_>, array: &JLongArray<'_>, what: &str) -> JniResult<Vec<u64>> {
+    if array.is_null() {
+        return Err(format!("{what} must not be null"));
+    }
+    let mut values = vec![0i64; env.get_array_length(array).map_err(jni_fail)? as usize];
+    env.get_long_array_region(array, 0, &mut values).map_err(jni_fail)?;
+    Ok(values.into_iter().map(|id| id as u64).collect())
+}
+
+/// Writes `values` into the first elements of `array`, failing when the array is too short.
+pub fn write_floats(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>, values: &[f32], what: &str) -> JniResult<()> {
+    if array.is_null() {
+        return Err(format!("{what} must not be null"));
+    }
+    let len = env.get_array_length(array).map_err(jni_fail)? as usize;
+    if len < values.len() {
+        return Err(format!("{what} must hold at least {} floats, got {len}", values.len()));
+    }
+    env.set_float_array_region(array, 0, values).map_err(jni_fail)
+}
+
+/// Writes a dirty rectangle (four NaN when empty) and returns whether it is non-empty.
+pub fn write_dirty(env: &mut JNIEnv<'_>, out: &JFloatArray<'_>, dirty: Rect) -> JniResult<bool> {
+    write_floats(env, out, &dirty.to_array(), "outDirty")?;
+    Ok(!dirty.is_empty())
+}
+
+/// Writes the dirty area of a selection change and returns the number of selected elements.
+pub fn write_selected(env: &mut JNIEnv<'_>, out: &JFloatArray<'_>, (selected, dirty): (usize, Rect)) -> JniResult<jint> {
+    write_dirty(env, out, dirty)?;
+    Ok(selected as jint)
+}
+
+/// A new Java `float[]`.
+pub fn float_array(env: &mut JNIEnv<'_>, values: &[f32]) -> JniResult<jfloatArray> {
+    let array = env.new_float_array(values.len() as jint).map_err(jni_fail)?;
+    env.set_float_array_region(&array, 0, values).map_err(jni_fail)?;
+    Ok(array.into_raw())
+}
+
+/// A new Java `long[]` of element ids.
+pub fn id_array(env: &mut JNIEnv<'_>, ids: &[u64]) -> JniResult<jlongArray> {
+    let values: Vec<i64> = ids.iter().map(|id| *id as i64).collect();
+    let array = env.new_long_array(values.len() as jint).map_err(jni_fail)?;
+    env.set_long_array_region(&array, 0, &values).map_err(jni_fail)?;
+    Ok(array.into_raw())
+}
+
+/// A new Java `byte[]`.
+pub fn byte_array(env: &mut JNIEnv<'_>, bytes: &[u8]) -> JniResult<jbyteArray> {
+    Ok(env.byte_array_from_slice(bytes).map_err(jni_fail)?.into_raw())
 }
