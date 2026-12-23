@@ -157,7 +157,7 @@ class CanvasEditorController internal constructor(
     init {
         TextFonts.install(context)
         history.listeners += historyListener
-        images.onLoaded = { grounds.onImageLoaded(); invalidate() }
+        images.onLoaded = { asset -> grounds.onImageLoaded(asset); invalidate() }
         tiles.onTileReady = {
             input.checkCommittedWet()
             host?.invalidatePages()

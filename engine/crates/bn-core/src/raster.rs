@@ -153,28 +153,39 @@ impl Tint for Flat {
     }
 }
 
-/// Two colours of equal alpha, mixed by a mask over the tile.
-struct TwoTone<'a> {
-    from: [u32; 4],
-    to: [u32; 4],
+/// A colour and the mask over the tile that says how much of it covers what was there before.
+struct Step<'a> {
+    color: [u32; 4],
     mask: &'a [u8],
-    width: usize,
     row: &'a [u8],
 }
 
-impl Tint for TwoTone<'_> {
+/// Colours of equal alpha: one after the other covers what its mask says.
+struct Changing<'a> {
+    from: [u32; 4],
+    steps: Vec<Step<'a>>,
+    width: usize,
+}
+
+impl Tint for Changing<'_> {
     #[inline]
     fn row(&mut self, y: usize) {
-        self.row = &self.mask[y * self.width..(y + 1) * self.width];
+        for step in &mut self.steps {
+            step.row = &step.mask[y * self.width..(y + 1) * self.width];
+        }
     }
 
     #[inline]
     fn at(&self, x: usize) -> [u32; 4] {
-        match u32::from(self.row[x]) {
-            0 => self.from,
-            255 => self.to,
-            m => std::array::from_fn(|i| div255(self.from[i] * (255 - m) + self.to[i] * m)),
+        let mut color = self.from;
+        for step in &self.steps {
+            match u32::from(step.row[x]) {
+                0 => {}
+                255 => color = step.color,
+                m => color = std::array::from_fn(|i| div255(color[i] * (255 - m) + step.color[i] * m)),
+            }
         }
+        color
     }
 }
 
@@ -457,12 +468,13 @@ impl Rasterizer {
         self.fill_pixels(dst, &mut Flat(premultiplied(argb)), Some(shade));
     }
 
-    /// Fills the pending coverage with a colour that goes from `argb` to `other` with `mask`
-    /// (one byte per pixel of the tile, see [`even_odd_mask`]), scaled by `shade` if given.
-    /// Both colours are drawn with the alpha of `argb`.
-    pub fn fill_two_tone(&mut self, dst: &mut [u8], argb: u32, other: u32, mask: &[u8], shade: Option<&mut impl Shade>) {
-        let other = (argb & 0xFF00_0000) | (other & 0x00FF_FFFF);
-        let mut tint = TwoTone { from: premultiplied(argb), to: premultiplied(other), mask, width: self.width / SUBCELLS, row: &[] };
+    /// Fills the pending coverage with a colour that changes over the tile: it starts as `argb`,
+    /// and each of `changes` covers it with its colour as far as its mask says (one byte per
+    /// pixel of the tile, see [`even_odd_mask`]). Scaled by `shade` if given; every colour is
+    /// drawn with the alpha of `argb`.
+    pub fn fill_changing<'a>(&mut self, dst: &mut [u8], argb: u32, changes: impl Iterator<Item = (u32, &'a [u8])>, shade: Option<&mut impl Shade>) {
+        let steps = changes.map(|(rgb, mask)| Step { color: premultiplied((argb & 0xFF00_0000) | (rgb & 0x00FF_FFFF)), mask, row: &[] }).collect();
+        let mut tint = Changing { from: premultiplied(argb), steps, width: self.width / SUBCELLS };
         self.fill_pixels(dst, &mut tint, shade);
     }
 
@@ -669,14 +681,14 @@ mod tests {
     }
 
     #[test]
-    fn a_two_tone_fill_has_the_coverage_of_a_plain_one() {
+    fn a_changing_fill_has_the_coverage_of_a_plain_one() {
         let shape = rect(1.3, 1.4, 8.6, 4.7);
         let plain = render(10, 6, &[shape.clone()], 0xFF10_2030);
         let mask = even_odd_mask(10, 6, [rect(5.5, -1.0, 20.0, 9.0).into_iter()].into_iter());
         let mut pixels = vec![0u8; 10 * 6 * 4];
         let mut raster = Rasterizer::new(10, 6);
         raster.contour(shape.iter().copied());
-        raster.fill_two_tone(&mut pixels, 0xFF10_2030, 0xFFF0_E0D0, &mask, None::<&mut Unshaded>);
+        raster.fill_changing(&mut pixels, 0xFF10_2030, [(0xFFF0_E0D0, &mask[..])].into_iter(), None::<&mut Unshaded>);
         for (i, (a, b)) in pixels.chunks_exact(4).zip(plain.chunks_exact(4)).enumerate() {
             assert_eq!(a[3], b[3], "alpha at {}, {}", i % 10, i / 10);
             if i % 10 < 5 {
@@ -689,9 +701,16 @@ mod tests {
         for (m, argb) in [(0u8, 0x8010_2030u32), (255, 0x80F0_E0D0)] {
             let mut pixels = vec![0u8; 10 * 6 * 4];
             raster.contour(shape.iter().copied());
-            raster.fill_two_tone(&mut pixels, 0x8010_2030, 0xFFF0_E0D0, &[m; 60], None::<&mut Unshaded>);
+            raster.fill_changing(&mut pixels, 0x8010_2030, [(0xFFF0_E0D0, &[m; 60][..])].into_iter(), None::<&mut Unshaded>);
             assert_eq!(pixels, render(10, 6, &[shape.clone()], argb));
         }
+        // A later change covers an earlier one.
+        let inner = even_odd_mask(10, 6, [rect(7.0, -1.0, 20.0, 9.0).into_iter()].into_iter());
+        let mut pixels = vec![0u8; 10 * 6 * 4];
+        raster.contour(shape.iter().copied());
+        raster.fill_changing(&mut pixels, 0xFF10_2030, [(0xFFF0_E0D0, &mask[..]), (0xFF00_4000, &inner[..])].into_iter(), None::<&mut Unshaded>);
+        let at = |x: usize| <[u8; 4]>::try_from(&pixels[(3 * 10 + x) * 4..][..4]).expect("pixel");
+        assert_eq!([at(4), at(6), at(7)], [[0x10, 0x20, 0x30, 255], [0xF0, 0xE0, 0xD0, 255], [0, 0x40, 0, 255]]);
     }
 
     #[test]

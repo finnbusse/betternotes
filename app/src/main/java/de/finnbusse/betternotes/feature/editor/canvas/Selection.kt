@@ -254,8 +254,15 @@ internal class SelectionState(private val c: CanvasEditorController) {
         c.invalidate()
     }
 
+    /** What lies under the selection is being looked at: what is there keeps its look for that moment. */
+    private fun groundHeld(ps: PageSlot) = ps.groundHeld.any { it.left < bounds[2] && it.right > bounds[0] && it.top < bounds[3] && it.bottom > bounds[1] }
+
     private fun requestSprite() {
         val ps = slot ?: return
+        if (groundHeld(ps)) {
+            spriteGround = InkGround.NONE // [draw] asks again
+            return
+        }
         val ground = ps.ground
         spriteGround = ground
         val ep = ps.engine ?: return
@@ -613,7 +620,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         canvas.concat(matrix)
         // what lies under the selection changed (it was dropped on an image, the paper is another
         // one): its ink is shown for that; while it is dragged it keeps the look it was lifted with
-        if (ps.ground !== spriteGround && !transforming) requestSprite()
+        if (ps.ground !== spriteGround && !transforming && !groundHeld(ps)) requestSprite()
         sprite?.let { bmp ->
             canvas.save()
             Affine.toMatrix(spriteXform, matrix, m9)

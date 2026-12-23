@@ -29,6 +29,9 @@ class Tile(val key: Long) {
     /** Render flags the content was rendered with (ink and highlighter tiles). */
     var flags = 0
 
+    /** Page areas of an ink tile whose content must not be shown: nobody knew what lies under it. */
+    var hidden: List<RectF> = emptyList()
+
     var lastUsedFrame = 0L
 
     /** Incremented by every invalidation; a render result is stale when this changed meanwhile. */
@@ -178,6 +181,31 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
             tile.invalidation++
             if (tile.ready) tile.stale = true
         }
+    }
+
+    /**
+     * The page in [slot] is seen on [ground] now, and other than before only in [changes] (null:
+     * anywhere): ink tiles there are stale, the others show what they hid if it is known by now.
+     */
+    fun onGround(slot: Int, ground: InkGround, changes: List<RectF>?) {
+        for (i in 0 until tiles.size()) {
+            val key = tiles.keyAt(i)
+            if (TileGrid.slotOf(key) != slot || TileGrid.layerOf(key) != TileGrid.LAYER_INK) continue
+            val tile = tiles.valueAt(i)
+            if (changes == null || (ground.adapts && changes.any { TileGrid.intersects(key, it.left - 1f, it.top - 1f, it.right + 1f, it.bottom + 1f) })) {
+                tile.invalidation++
+                if (tile.ready) tile.stale = true
+            } else if (!tile.stale) {
+                tile.hidden = hidden(key, ground)
+            }
+        }
+    }
+
+    private fun hidden(key: Long, ground: InkGround): List<RectF> {
+        val size = TileGrid.tileSizePt(TileGrid.levelOf(key))
+        val l = TileGrid.colOf(key) * size
+        val t = TileGrid.rowOf(key) * size
+        return ground.hidden(l, t, l + size, t + size)
     }
 
     /** Marks every tile of [slot] stale. */
@@ -392,6 +420,7 @@ class TileCache(private val source: TileSource, budgetBytes: Long) {
         tile.ready = true
         tile.revision = revision
         tile.flags = flags
+        tile.hidden = if (ground != null && TileGrid.layerOf(key) == TileGrid.LAYER_INK) hidden(key, ground) else emptyList()
         // Rendered for another ground than the page has by now (it changed while the tile was on
         // its way): show it until the tile for the new one arrives.
         val otherGround = TileGrid.layerOf(key) == TileGrid.LAYER_INK && ground !== source.ground(slot)

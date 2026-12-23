@@ -173,9 +173,10 @@ fn with_tile<R>(
     draw(pixels, w as u32, h as u32)
 }
 
-/// Runs `body` with the backdrop in the direct `ByteBuffer` `backdrop`, or `None` when it is
-/// null. The app never writes to a finished backdrop, so its bytes can be read in place.
-fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, body: impl FnOnce(&mut JNIEnv<'_>, Option<&Backdrop>) -> JniResult<R>) -> JniResult<R> {
+/// Runs `body` with what the direct `ByteBuffer` `backdrop` holds for the page area `area`, or
+/// with `None` when it is null. The app never writes to a finished backdrop, so its bytes can be
+/// read in place.
+fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, area: &Rect, body: impl FnOnce(&mut JNIEnv<'_>, Option<&Backdrop>) -> JniResult<R>) -> JniResult<R> {
     if backdrop.is_null() {
         return body(env, None);
     }
@@ -187,8 +188,16 @@ fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, body: impl
     // SAFETY: the buffer is a parameter of the running native call, which keeps it alive, and
     // `address` points to `capacity` bytes that are never written after the buffer was filled.
     let bytes = unsafe { std::slice::from_raw_parts(address, capacity) };
-    let backdrop = Backdrop::parse(bytes).map_err(fail)?;
+    let backdrop = Backdrop::parse(bytes, area).map_err(fail)?;
     body(env, Some(&backdrop))
+}
+
+/// Every place of a page.
+const EVERYWHERE: Rect = Rect { l: f32::NEG_INFINITY, t: f32::NEG_INFINITY, r: f32::INFINITY, b: f32::INFINITY };
+
+/// The page area of a tile and of the pixels around it (nothing for a tile the renderer refuses).
+fn tile_area(origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint) -> Rect {
+    Rect { l: origin_x, t: origin_y, r: origin_x + width as f32 / scale, b: origin_y + height as f32 / scale }.inflate(2.0 / scale)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -511,7 +520,8 @@ native!(fn exportOutlines(env, handle: jlong, layer: jint) -> jbyteArray = std::
 native!(fn renderTileOver(env, handle: jlong, layer: jint, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>) -> jint = 0; {
     let view = page(handle)?.view();
     let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
-    with_backdrop(env, &ground, |env, ground| {
+    let area = tile_area(origin_x, origin_y, scale, width, height);
+    with_backdrop(env, &ground, &area, |env, ground| {
         with_tile(env, &dst, width, height, |pixels, width, height| {
             let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
             Ok(jint::from(render::render_tile_over(&view, layer, &viewport, flags as u32, ground, pixels).map_err(fail)?))
@@ -521,7 +531,8 @@ native!(fn renderTileOver(env, handle: jlong, layer: jint, origin_x: jfloat, ori
 
 native!(fn renderSelectionOver(env, handle: jlong, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>) -> jint = 0; {
     let view = page(handle)?.view();
-    with_backdrop(env, &ground, |env, ground| {
+    let area = tile_area(origin_x, origin_y, scale, width, height);
+    with_backdrop(env, &ground, &area, |env, ground| {
         with_tile(env, &dst, width, height, |pixels, width, height| {
             let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
             Ok(jint::from(render::render_selection_over(&view, &viewport, flags as u32, ground, pixels).map_err(fail)?))
@@ -532,7 +543,7 @@ native!(fn renderSelectionOver(env, handle: jlong, origin_x: jfloat, origin_y: j
 native!(fn exportOutlinesOver(env, handle: jlong, layer: jint, flags: jint, ground: JByteBuffer<'l>) -> jbyteArray = std::ptr::null_mut(); {
     let view = page(handle)?.view();
     let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
-    let bytes = with_backdrop(env, &ground, |_, ground| Ok(render::export_outlines_over(&view, layer, flags as u32, ground)))?;
+    let bytes = with_backdrop(env, &ground, &EVERYWHERE, |_, ground| Ok(render::export_outlines_over(&view, layer, flags as u32, ground)))?;
     byte_array(env, &bytes)
 });
 
@@ -562,10 +573,11 @@ native!(fn backdropField(env, colors: JIntArray<'l>, layers: JIntArray<'l>, laye
     byte_array(env, &backdrop::encode_field(&field))
 });
 
-native!(fn backdropBuild(env, dark_points: JFloatArray<'l>, dark_counts: JIntArray<'l>, light_points: JFloatArray<'l>, light_counts: JIntArray<'l>) -> jbyteArray = std::ptr::null_mut(); {
-    let dark = read_polygons(env, &dark_points, &dark_counts)?;
-    let light = read_polygons(env, &light_points, &light_counts)?;
-    byte_array(env, &backdrop::encode([&dark, &light]))
+native!(fn backdropPart(env, points: JFloatArray<'l>, counts: JIntArray<'l>, polygons: JIntArray<'l>) -> jbyteArray = std::ptr::null_mut(); {
+    let per_level = read_words(env, &polygons, LEVELS, "polygons")?;
+    let mut rest = read_polygons(env, &points, &counts)?.into_iter();
+    let levels: [Vec<Vec<Vec2>>; LEVELS] = std::array::from_fn(|level| rest.by_ref().take(per_level[level] as usize).collect());
+    byte_array(env, &backdrop::encode_part(levels.each_ref().map(Vec::as_slice)))
 });
 
 native!(fn backdropPlace(env, ground: JByteBuffer<'l>, level: jint, l: jfloat, t: jfloat, r: jfloat, b: jfloat) -> jint = 0; {
@@ -573,9 +585,8 @@ native!(fn backdropPlace(env, ground: JByteBuffer<'l>, level: jint, l: jfloat, t
     if level >= LEVELS {
         return Err(format!("unknown level {level}"));
     }
-    with_backdrop(env, &ground, |_, ground| {
-        Ok(ground.map_or(0, |ground| ground.place(level, &Rect { l, t, r, b }) as jint))
-    })
+    let area = Rect { l, t, r, b };
+    with_backdrop(env, &ground, &area, |_, ground| Ok(ground.map_or(0, |ground| ground.place(level, &area) as jint)))
 });
 
 native!(fn pencilGrain(env, size: jint) -> jbyteArray = std::ptr::null_mut(); {

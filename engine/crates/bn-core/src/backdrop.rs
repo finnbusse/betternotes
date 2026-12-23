@@ -6,9 +6,11 @@
 //! places where the ground is of the other kind than the paper of the page. It is a pure
 //! function of that picture, so wet ink, tiles, thumbnails and exports agree on every place.
 //!
-//! **Two levels.** Black ink vanishes below a luminance of about 0.43, white ink above about
-//! 0.54; in between both can be read and stay as they are. So there are two areas, one per
-//! level, and [`crate::render::Paper::tone`] picks the one that matters for a colour.
+//! **Four levels.** Black ink vanishes below a luminance of about 0.43, white ink above about
+//! 0.54; in between both can be read and stay as they are. Grey ink vanishes on both sides of
+//! these: it keeps its colour only on the darkest (below 0.2) or the lightest (above 0.8)
+//! ground. So there are four areas, one per level, which lie inside each other, and
+//! [`crate::render::Paper::tone`] picks the ones that matter for a colour.
 //!
 //! **From the picture to the area** ([`field`]). The app draws paper, PDF page, images and box
 //! fills into a bitmap of about 2 pt per cell and says for every pixel which of them is on top
@@ -20,11 +22,14 @@
 //! intersects the area with the exact outline of the image or note, which keeps image edges
 //! sharp at every zoom.
 //!
-//! **The finished backdrop** ([`encode`], [`Backdrop`]) is a flat, position-independent byte
-//! block: the outlines of both areas plus a coarse grid that answers "is this rectangle all
-//! paper, all flipped, or crossed by a border?" in constant time ([`Backdrop::place`]). Nearly
-//! every stroke lies on one side and is drawn as if there were no backdrop. The app owns the
-//! bytes, so they have no lifetime to manage and any number of threads can read them.
+//! **The finished backdrop** ([`encode_part`], [`encode`], [`Backdrop`]) is a flat byte block. It
+//! consists of parts that do not touch, one for each group of images and notes: the outlines of
+//! the areas in the coordinates of the part, plus a coarse grid that answers "is this rectangle
+//! all paper, all flipped, or crossed by a border?" at a glance ([`Backdrop::place`]).
+//! Nearly every stroke lies on one side and is drawn as if there were no backdrop. A part that
+//! moves with its images stays the same block at another place, and a tile reads only the parts
+//! that reach into it. The app owns the bytes, so they have no lifetime to manage and any number
+//! of threads can read them.
 
 use std::collections::HashMap;
 
@@ -33,11 +38,11 @@ use crate::geom::{vec2, Rect, Vec2};
 use crate::render::luminance;
 
 /// Number of decision levels.
-pub const LEVELS: usize = 2;
-/// Luminance that separates dark from light ground, per level. The first is where
-/// `PaperColors.isDark` draws the line (110 of 255), the second where the default ink of dark
-/// paper stops contrasting.
-pub const THRESHOLDS: [f32; LEVELS] = [110.0 / 255.0, 0.54];
+pub const LEVELS: usize = 4;
+/// Luminance that separates darker from lighter ground, per level. The second is where
+/// `PaperColors.isDark` draws the line (110 of 255), the third where the default ink of dark
+/// paper stops contrasting; the outer two are where greys start to.
+pub const THRESHOLDS: [f32; LEVELS] = [0.2, 110.0 / 255.0, 0.54, 0.8];
 
 /// Radius of the vote in pt (4 mm).
 const VOTE_RADIUS: f32 = 11.34;
@@ -61,6 +66,12 @@ const SIMPLIFY: f32 = 0.05;
 #[inline]
 pub fn is_below(luminance: f32, level: usize) -> bool {
     luminance < THRESHOLDS[level]
+}
+
+/// The band between two levels ground of `luminance` lies in, 0 (darkest) to [`LEVELS`].
+#[inline]
+pub fn band(luminance: f32) -> usize {
+    THRESHOLDS.iter().filter(|&&threshold| luminance >= threshold).count()
 }
 
 /// A picture of what lies under the ink of a page area.
@@ -132,7 +143,21 @@ pub fn field(composite: &Composite) -> Result<[Vec<Area>; LEVELS]> {
     let grid = reduce(composite);
     let paper = luminance(composite.paper);
     let boxes = layer_boxes(&grid, count);
-    Ok(std::array::from_fn(|level| level_areas(&grid, level, is_below(paper, level), &boxes)))
+    let mut values: [Vec<f32>; LEVELS] = std::array::from_fn(|level| level_values(&grid, level, is_below(paper, level), &boxes));
+    // What is flipped at a level is so at every level between it and the paper. The picture says
+    // it that way; the filters could leave a cell where it does not hold.
+    let home = band(paper);
+    for level in (home + 1..LEVELS).chain((0..home.saturating_sub(1)).rev()) {
+        let nearer = if level > home { level - 1 } else { level + 1 };
+        let [value, limit] = values.get_disjoint_mut([level, nearer]).expect("two levels");
+        for (v, limit) in value.iter_mut().zip(limit.iter()) {
+            *v = v.min(*limit);
+        }
+    }
+    Ok(values.map(|value| {
+        let area = |(layer, b): (usize, &Option<CellBox>)| b.as_ref().map_or(Area::Unseen, |b| outline(&grid, &value, layer as u32, b));
+        boxes.iter().enumerate().map(area).collect()
+    }))
 }
 
 fn reduce(c: &Composite) -> Grid {
@@ -176,8 +201,8 @@ fn layer_boxes(grid: &Grid, count: usize) -> Vec<Option<CellBox>> {
     boxes
 }
 
-fn level_areas(c: &Grid, level: usize, dark_paper: bool, boxes: &[Option<CellBox>]) -> Vec<Area> {
-    // How much each cell belongs to the flipped area, 0..=1.
+/// How much each cell belongs to the flipped area of `level`, 0..=1.
+fn level_values(c: &Grid, level: usize, dark_paper: bool, boxes: &[Option<CellBox>]) -> Vec<f32> {
     let flipped = |above: f32| if dark_paper { above } else { 1.0 - above };
     let side: Vec<f32> = c.light.iter().map(|&l| flipped(((l - THRESHOLDS[level]) / RAMP + 0.5).clamp(0.0, 1.0))).collect();
     let mut value = side.clone();
@@ -188,14 +213,7 @@ fn level_areas(c: &Grid, level: usize, dark_paper: bool, boxes: &[Option<CellBox
     }
     drop_islands(c, &mut value);
     follow_edges(c, level, flipped, &mut value);
-    boxes
-        .iter()
-        .enumerate()
-        .map(|(layer, b)| match b {
-            Some(b) => outline(c, &value, layer as u32, b),
-            None => Area::Unseen,
-        })
-        .collect()
+    value
 }
 
 /// Replaces the cells of `layer` by the majority of the layer's cells within the vote radius.
@@ -578,8 +596,10 @@ fn put_f32(out: &mut Vec<u8>, v: f32) {
 // ---------------------------------------------------------------------------------------------
 
 /// First word of an encoded backdrop.
-const MAGIC: u32 = 0x3144_4B42; // "BKD1"
-/// Words of the header of one level.
+const MAGIC: u32 = 0x3244_4B42; // "BKD2"
+/// Words of the header of a part: its place, the bounds of what is flipped in it, its size.
+const PART_HEADER: usize = 7;
+/// Words of the header of one level of a part.
 const LEVEL_HEADER: usize = 12;
 /// Grid cells along the longer side of an area, at most.
 const GRID_MAX: f32 = 96.0;
@@ -597,17 +617,16 @@ pub enum Place {
     Both = 2,
 }
 
-/// Encodes the flipped area of each level, given as closed polygons (even-odd, page
-/// coordinates).
+/// Encodes one part of a backdrop: the flipped area of each level, given as closed polygons
+/// (even-odd, in coordinates of the part).
 ///
-/// Little-endian words. `magic`, then per level: polygon count, point count, grid columns, grid
+/// Little-endian. Per level a header of words: polygon count, point count, grid columns, grid
 /// rows, grid origin x and y, grid cell, bounds l, t, r, b, 0; then per level: the point count
-/// of every polygon, the points, and for the grid the prefix sums ((columns+1) x (rows+1)) of
-/// the cells a border touches and of the cells inside the area.
-pub fn encode(levels: [&[Vec<Vec2>]; LEVELS]) -> Vec<u8> {
+/// of every polygon (u32), the points, and two bitmaps of the grid, row by row in whole words:
+/// the cells a border touches and the cells inside the area.
+pub fn encode_part(levels: [&[Vec<Vec2>]; LEVELS]) -> Vec<u8> {
     let mut head = Vec::new();
     let mut body = Vec::new();
-    put_u32(&mut head, MAGIC);
     for polygons in levels {
         let polygons: Vec<&Vec<Vec2>> = polygons.iter().filter(|p| p.len() >= 3 && p.iter().all(|q| q.is_finite())).collect();
         let bounds = Rect::from_points(polygons.iter().flat_map(|p| p.iter().copied()));
@@ -635,11 +654,36 @@ pub fn encode(levels: [&[Vec<Vec2>]; LEVELS]) -> Vec<u8> {
         }
         let (border, inside) = rasterise(&polygons, origin, cell, columns, rows);
         for cells in [border, inside] {
-            put_prefix_sums(&mut body, &cells, columns, rows);
+            for row in cells.chunks(columns.max(1)) {
+                for bits in row.chunks(32) {
+                    put_u32(&mut body, bits.iter().enumerate().fold(0, |word, (i, &bit)| word | u32::from(bit) << i));
+                }
+            }
         }
     }
     head.extend_from_slice(&body);
     head
+}
+
+/// Puts parts that do not touch each other together: each is a block of [`encode_part`], moved
+/// by an offset, with the bounds of its flipped areas on the page.
+///
+/// Little-endian words: `magic`, part count, then per part: offset x and y, bounds l, t, r, b,
+/// size in bytes; then the blocks.
+pub fn encode(parts: &[(Vec2, Rect, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    put_u32(&mut out, MAGIC);
+    put_u32(&mut out, parts.len() as u32);
+    for (offset, bounds, block) in parts {
+        for v in [offset.x, offset.y, bounds.l, bounds.t, bounds.r, bounds.b] {
+            put_f32(&mut out, v);
+        }
+        put_u32(&mut out, block.len() as u32);
+    }
+    for (_, _, block) in parts {
+        out.extend_from_slice(block);
+    }
+    out
 }
 
 /// Marks the grid cells a border touches, and those whose centre lies inside.
@@ -680,28 +724,15 @@ fn rasterise(polygons: &[&Vec<Vec2>], origin: Vec2, cell: f32, columns: usize, r
     (border, inside)
 }
 
-fn put_prefix_sums(out: &mut Vec<u8>, cells: &[bool], columns: usize, rows: usize) {
-    if columns == 0 || rows == 0 {
-        return;
-    }
-    let mut above = vec![0u32; columns + 1];
-    for v in &above {
-        put_u32(out, *v);
-    }
-    for row in 0..rows {
-        let mut sum = 0u32;
-        put_u32(out, 0);
-        for x in 0..columns {
-            sum += u32::from(cells[row * columns + x]);
-            above[x + 1] += sum;
-            put_u32(out, above[x + 1]);
-        }
-    }
+/// An encoded backdrop, read in place: the parts of it that reach into the area it was opened for.
+#[derive(Clone)]
+pub struct Backdrop<'a> {
+    parts: Vec<Part<'a>>,
 }
 
-/// An encoded backdrop, read in place.
 #[derive(Clone, Copy)]
-pub struct Backdrop<'a> {
+struct Part<'a> {
+    offset: Vec2,
     levels: [LevelView<'a>; LEVELS],
 }
 
@@ -730,68 +761,95 @@ fn float(bytes: &[u8], index: usize) -> f32 {
     f32::from_bits(word(bytes, index))
 }
 
+/// Splits the first `len` bytes off `rest`.
+fn take<'a>(rest: &mut &'a [u8], len: Option<usize>) -> Result<&'a [u8]> {
+    let len = len.filter(|&len| len <= rest.len()).ok_or_else(|| EngineError::arg("not a backdrop"))?;
+    let (part, tail) = rest.split_at(len);
+    *rest = tail;
+    Ok(part)
+}
+
 impl<'a> Backdrop<'a> {
-    /// Wraps the bytes of [`encode`]; costs nothing but the check of the header.
-    pub fn parse(bytes: &'a [u8]) -> Result<Backdrop<'a>> {
-        let bad = || EngineError::arg("not a backdrop");
-        let head = 4 * (1 + LEVELS * LEVEL_HEADER);
-        if bytes.len() < head || word(bytes, 0) != MAGIC {
-            return Err(bad());
+    /// Opens the bytes of [`encode`] for the page area `area`. Costs nothing but a look at the
+    /// headers of the parts that reach into it.
+    pub fn parse(bytes: &'a [u8], area: &Rect) -> Result<Backdrop<'a>> {
+        let mut rest = bytes;
+        let head = take(&mut rest, Some(8))?;
+        if word(head, 0) != MAGIC {
+            return Err(EngineError::arg("not a backdrop"));
         }
-        let mut rest = &bytes[head..];
-        let mut take = |words: usize| -> Result<&'a [u8]> {
-            let n = words.checked_mul(4).filter(|&n| n <= rest.len()).ok_or_else(bad)?;
-            let (part, tail) = rest.split_at(n);
-            rest = tail;
-            Ok(part)
-        };
-        let mut read = |level: usize| -> Result<LevelView<'a>> {
-            let header = &bytes[4 * (1 + level * LEVEL_HEADER)..];
-            let (polygons, points) = (word(header, 0) as usize, word(header, 1) as usize);
-            let (columns, rows) = (word(header, 2) as usize, word(header, 3) as usize);
-            let grid = if columns == 0 || rows == 0 { 0 } else { columns.checked_add(1).and_then(|c| c.checked_mul(rows + 1)).ok_or_else(bad)? };
-            let view = LevelView {
-                polygons,
-                columns,
-                rows,
-                origin: vec2(float(header, 4), float(header, 5)),
-                cell: float(header, 6),
-                bounds: Rect { l: float(header, 7), t: float(header, 8), r: float(header, 9), b: float(header, 10) },
-                counts: take(polygons)?,
-                points: take(points.checked_mul(2).ok_or_else(bad)?)?,
-                border: take(grid)?,
-                inside: take(grid)?,
-            };
-            if (0..polygons).map(|i| u64::from(word(view.counts, i))).sum::<u64>() != points as u64 {
-                return Err(bad());
+        let count = word(head, 1) as usize;
+        let table = take(&mut rest, count.checked_mul(4 * PART_HEADER))?;
+        let mut parts = Vec::new();
+        for entry in table.chunks_exact(4 * PART_HEADER) {
+            let block = take(&mut rest, Some(word(entry, 6) as usize))?;
+            let bounds = Rect { l: float(entry, 2), t: float(entry, 3), r: float(entry, 4), b: float(entry, 5) };
+            if bounds.intersects(area) {
+                parts.push(Part { offset: vec2(float(entry, 0), float(entry, 1)), levels: read_part(block)? });
             }
-            Ok(view)
-        };
-        Ok(Backdrop { levels: [read(0)?, read(1)?] })
+        }
+        Ok(Backdrop { parts })
     }
 
-    /// Where the page area `rect` lies at `level`.
+    /// Where the page area `rect` lies at `level`. It must be inside the area this was opened for.
     pub fn place(&self, level: usize, rect: &Rect) -> Place {
-        self.levels[level].place(rect)
-    }
-
-    /// The area covered by flipped ground at `level` (empty when there is none).
-    pub fn bounds(&self, level: usize) -> Rect {
-        let view = &self.levels[level];
-        if view.polygons == 0 { Rect::EMPTY } else { view.bounds }
+        let mut place = Place::Paper;
+        for part in &self.parts {
+            // (parts do not touch: what is flipped completely is so in one of them)
+            match part.levels[level].place(&moved(rect, vec2(-part.offset.x, -part.offset.y))) {
+                Place::Paper => {}
+                Place::Flipped => place = Place::Flipped,
+                Place::Both => return Place::Both,
+            }
+        }
+        place
     }
 
     /// The outlines of the flipped area of `level`.
-    pub fn polygons(&self, level: usize) -> impl Iterator<Item = impl Iterator<Item = Vec2> + 'a> + 'a {
-        let view = self.levels[level];
-        let mut start = 0usize;
-        (0..view.polygons).map(move |i| {
-            let n = word(view.counts, i) as usize;
-            let from = start;
-            start += n;
-            (from..from + n).map(move |k| vec2(float(view.points, k * 2), float(view.points, k * 2 + 1)))
+    pub fn polygons(&self, level: usize) -> impl Iterator<Item = impl Iterator<Item = Vec2> + 'a> + '_ {
+        self.parts.iter().flat_map(move |part| {
+            let (view, offset) = (part.levels[level], part.offset);
+            let mut start = 0usize;
+            (0..view.polygons).map(move |i| {
+                let n = word(view.counts, i) as usize;
+                let from = start;
+                start += n;
+                (from..from + n).map(move |k| offset + vec2(float(view.points, k * 2), float(view.points, k * 2 + 1)))
+            })
         })
     }
+}
+
+fn moved(rect: &Rect, by: Vec2) -> Rect {
+    Rect { l: rect.l + by.x, t: rect.t + by.y, r: rect.r + by.x, b: rect.b + by.y }
+}
+
+fn read_part(block: &[u8]) -> Result<[LevelView<'_>; LEVELS]> {
+    let mut rest = block;
+    let head = take(&mut rest, Some(4 * LEVELS * LEVEL_HEADER))?;
+    let mut read = |level: usize| {
+        let header = &head[4 * level * LEVEL_HEADER..];
+        let (polygons, points) = (word(header, 0) as usize, word(header, 1) as usize);
+        let (columns, rows) = (word(header, 2) as usize, word(header, 3) as usize);
+        let grid = columns.div_ceil(32).checked_mul(rows).and_then(|words| words.checked_mul(4));
+        let view = LevelView {
+            polygons: if grid == Some(0) { 0 } else { polygons },
+            columns,
+            rows,
+            origin: vec2(float(header, 4), float(header, 5)),
+            cell: float(header, 6),
+            bounds: Rect { l: float(header, 7), t: float(header, 8), r: float(header, 9), b: float(header, 10) },
+            counts: take(&mut rest, polygons.checked_mul(4))?,
+            points: take(&mut rest, points.checked_mul(8))?,
+            border: take(&mut rest, grid)?,
+            inside: take(&mut rest, grid)?,
+        };
+        if (0..polygons).map(|i| u64::from(word(view.counts, i))).sum::<u64>() != points as u64 {
+            return Err(EngineError::arg("not a backdrop"));
+        }
+        Ok(view)
+    };
+    Ok([read(0)?, read(1)?, read(2)?, read(3)?])
 }
 
 impl LevelView<'_> {
@@ -801,21 +859,24 @@ impl LevelView<'_> {
         }
         let column = |x: f32| (((x - self.origin.x) / self.cell).max(0.0) as usize).min(self.columns - 1);
         let row = |y: f32| (((y - self.origin.y) / self.cell).max(0.0) as usize).min(self.rows - 1);
-        let (x0, x1) = (column(rect.l), column(rect.r) + 1);
-        let (y0, y1) = (row(rect.t), row(rect.b) + 1);
-        let count = |sums: &[u8]| {
-            let at = |x: usize, y: usize| word(sums, y * (self.columns + 1) + x);
-            at(x1, y1) + at(x0, y0) - at(x0, y1) - at(x1, y0)
+        let (x0, x1) = (column(rect.l), column(rect.r));
+        let (y0, y1) = (row(rect.t), row(rect.b));
+        let words = self.columns.div_ceil(32);
+        let crossed = |y: usize| {
+            (x0 / 32..=x1 / 32).any(|i| {
+                let from = if i == x0 / 32 { u32::MAX << (x0 % 32) } else { u32::MAX };
+                let to = if i == x1 / 32 { u32::MAX >> (31 - x1 % 32) } else { u32::MAX };
+                word(self.border, y * words + i) & from & to != 0
+            })
         };
-        if count(self.border) > 0 {
+        if (y0..=y1).any(crossed) {
             return Place::Both;
         }
         // Without a border in it the rectangle is on one side; its first cell tells which.
-        let inside = count(self.inside);
-        if inside == 0 {
-            Place::Paper
-        } else {
+        if word(self.inside, y0 * words + x0 / 32) >> (x0 % 32) & 1 == 1 {
             Place::Flipped
+        } else {
+            Place::Paper
         }
     }
 }

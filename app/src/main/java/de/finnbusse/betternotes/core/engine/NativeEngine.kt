@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
  *   returned by the matching `*Begin`. 0 is never a valid handle.
  * - **Colours**: ARGB ints (`0xAARRGGBB`), not premultiplied. Ink is stored in the colour it was
  *   given and never rewritten by rendering; how it is *shown* can depend on the paper
- *   ([RENDER_PAPER]) and on what else lies under it (the *backdrop*, [backdropBuild]).
+ *   ([RENDER_PAPER]) and on what else lies under it (the *backdrop*, [backdropPart]).
  * - **Matrices**: `FloatArray(6)` = `[a, b, c, d, tx, ty]` with `x' = a*x + c*y + tx`,
  *   `y' = b*x + d*y + ty` (same layout as `android.graphics.Matrix` values `[a c tx; b d ty]`).
  * - **Dirty rects**: every mutating call takes `outDirty: FloatArray(4)` and writes the page
@@ -163,12 +163,19 @@ object NativeEngine {
      */
     const val RENDER_PAPER = 2
 
-    // Levels of a backdrop (backdropBuild)
-    /** Separates ground on which black ink vanishes from all other: a luminance of 110/255. */
-    const val LEVEL_DARK = 0
+    // Levels of a backdrop (backdropPart): borders between darker and lighter ground
+    /** Below it, at a luminance of 0.2, light greys can be read, above it no longer. */
+    const val LEVEL_BLACK = 0
 
-    /** Separates ground on which the light default ink vanishes from all other: a luminance of 0.54. */
-    const val LEVEL_LIGHT = 1
+    /** Separates ground on which black ink vanishes from lighter ground: a luminance of 110/255. */
+    const val LEVEL_DARK = 1
+
+    /** Separates ground on which the light default ink vanishes from darker ground: a luminance of 0.54. */
+    const val LEVEL_LIGHT = 2
+
+    /** Above it, at a luminance of 0.8, dark greys can be read, below it no longer. */
+    const val LEVEL_WHITE = 3
+    const val LEVELS = 4
 
     // Results of backdropPlace
     const val PLACE_PAPER = 0
@@ -566,7 +573,7 @@ object NativeEngine {
     /**
      * Reduces a picture of what lies under the ink to the places where the ground is of the other
      * kind than the paper of the page (light on dark paper, dark on light paper): the *flipped
-     * area*, once per level ([LEVEL_DARK], [LEVEL_LIGHT]). Print, lines and noise finer than
+     * area*, once per level ([LEVEL_BLACK] ... [LEVEL_WHITE]). Print, lines and noise finer than
      * about 4 mm do not count, nor do islands smaller than 1 cm2; straight edges stay where they
      * are. A pure function of its arguments.
      *
@@ -576,7 +583,7 @@ object NativeEngine {
      * `0xFF000000 | layer`: 0 is the paper or PDF page, `i` the i-th box above it; transparent
      * pixels (beyond the page) have no layer. [paper] is the paper of the page (white for PDF).
      *
-     * Returns, little endian, for [LEVEL_DARK] and then for [LEVEL_LIGHT] one entry per layer:
+     * Returns, little endian, for every level from [LEVEL_BLACK] on one entry per layer:
      * `u32 kind` ([AREA_NONE], [AREA_ALL], [AREA_OUTLINED], or [AREA_UNSEEN] for a layer that is
      * covered or too thin to matter), and for [AREA_OUTLINED] `u32 n`, then n polygons of
      * `u32 count, count * (f32 x, f32 y)`: even-odd, in page coordinates, reaching a little beyond
@@ -596,18 +603,21 @@ object NativeEngine {
     ): ByteArray
 
     /**
-     * Builds the backdrop of a page from the flipped area of each level, given as closed polygons
-     * (even-odd, page coordinates): [darkPoints]/[lightPoints] hold `x, y` of all points,
-     * [darkCounts]/[lightCounts] the number of points of each polygon. The result is opaque. Put
-     * it into a **direct** `ByteBuffer` once and never write to that again; it can then be passed
-     * to any number of render calls on any thread and needs no release.
+     * Encodes one part of a backdrop from the flipped area of each level, given as closed
+     * polygons (even-odd, in coordinates of the part): [points] holds `x, y` of all points,
+     * [counts] the number of points of each polygon, [polygons] the number of polygons of each
+     * level. The result is opaque.
+     *
+     * The backdrop of a page is put together from parts whose polygons do not touch. Little
+     * endian: `u32` [BACKDROP_MAGIC], `u32 n`, then per part `f32 dx, f32 dy` (where the origin of
+     * the part lies on the page), `f32 l, f32 t, f32 r, f32 b` (bounds of its polygons on the
+     * page), `u32 size`, then the n parts one after the other. Put it into a **direct**
+     * `ByteBuffer` once and never write to that again; it can then be passed to any number of
+     * render calls on any thread and needs no release.
      */
-    @JvmStatic external fun backdropBuild(
-        darkPoints: FloatArray,
-        darkCounts: IntArray,
-        lightPoints: FloatArray,
-        lightCounts: IntArray,
-    ): ByteArray
+    @JvmStatic external fun backdropPart(points: FloatArray, counts: IntArray, polygons: IntArray): ByteArray
+
+    const val BACKDROP_MAGIC = 0x32444B42
 
     /**
      * Where the page area ([l], [t], [r], [b]) lies in [backdrop] at [level]: [PLACE_PAPER] when
@@ -650,9 +660,10 @@ object NativeEngine {
 
     /**
      * [exportOutlines] in the colours the ink is shown in with [flags] and [backdrop]. Per stroke
-     * `u32 argb, u32 other, u32 level, u32 contourCount` instead of `u32 argb, u32 contourCount`:
-     * when `other` differs from `argb` the stroke crosses a border and is filled with `other`
-     * inside the flipped area of `level`. No rule needs to be applied to these colours.
+     * `u32 argb, u32 beyond[`[LEVELS]`], u32 contourCount` instead of `u32 argb, u32 contourCount`:
+     * `argb` on ground like the paper, `beyond[level]` just inside the flipped area of that level.
+     * They differ only where the stroke crosses a border. No rule needs to be applied to these
+     * colours.
      */
     @JvmStatic external fun exportOutlinesOver(page: Long, layer: Int, flags: Int, backdrop: ByteBuffer?): ByteArray
 

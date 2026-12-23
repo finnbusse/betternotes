@@ -328,7 +328,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private fun paperUnderText(et: EditText): Int {
         val ps = editingSlot ?: return InkContrast.AS_STORED
         Affine.mapBounds(m, 0f, 0f, max(boxW, et.width.toFloat()), max(boxH, et.height.toFloat()), area)
-        return parts.paperUnder(ps.ground, base, area[0], area[1], area[2], area[3])
+        return parts.paperUnder(ps.ground, base, area[0], area[1], area[2], area[3], anyColor = true)
     }
 
     /**
@@ -343,7 +343,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         }
         Affine.toMatrix(inverse, toView, m9)
         val shown = contrast.paper
-        parts.text(canvas, ps.ground, base, area, toView) { paper ->
+        parts.text(canvas, ps.ground, base, area, toView, anyColor = true) { paper ->
             contrast.paper = paper
             // Recorded: straight on the screen the view would reuse the text as drawn for the last part.
             val picture = Picture()

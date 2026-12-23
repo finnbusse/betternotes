@@ -1,12 +1,12 @@
 //! What lies under the ink: from a picture of the ground to the flipped area, and strokes that
 //! lie on one side of its border, on the other, or across it.
 
-use crate::backdrop::{encode, encode_field, field, Area, Backdrop, Composite, Place, LEVELS};
+use crate::backdrop::{encode, encode_field, encode_part, field, Area, Backdrop, Composite, Place, LEVELS};
 use crate::geom::{point_in_polygon, vec2, Affine, Rect, Vec2};
 use crate::model::{kind, Brush, STROKE_CUT_START, STROKE_EXACT_COLOR};
 use crate::page::Replay;
 use crate::render::{
-    export_outlines_over, render_selection_over, render_tile, render_tile_over, Layer, Paper, Tone, Viewport, RENDER_SKIP_SELECTED,
+    export_outlines_over, render_selection_over, render_tile, render_tile_over, Layer, Paper, Viewport, RENDER_SKIP_SELECTED,
 };
 use crate::render_tests::{fixture, time_ms, viewport, Fixture};
 use crate::select::{INK_ADAPTS, INK_EXACT};
@@ -18,6 +18,10 @@ const WHITE: u32 = 0xFFFF_FFFF;
 const BLACK: u32 = 0xFF00_0000;
 const ON_DARK: u32 = 0xFFF1_EFEA;
 const ON_LIGHT: u32 = 0xFF1F_1F1F;
+
+/// The levels at which black and the light default ink change.
+const DARK: usize = 1;
+const LIGHT: usize = 2;
 
 const CELL: f32 = 2.0;
 
@@ -134,7 +138,7 @@ fn white_print_does_not_break_a_coloured_box_up() {
             false => WHITE,
         };
         // printed on a page, and as a picture of its own on dark paper
-        let printed = &Picture::new(130, 80, WHITE, page).field()[0][0];
+        let printed = &Picture::new(130, 80, WHITE, page).field()[DARK][0];
         for y in 0..48 {
             for x in 0..96 {
                 let p = vec2(24.0 + x as f32 * 2.2, 24.0 + y as f32 * 2.3);
@@ -142,7 +146,7 @@ fn white_print_does_not_break_a_coloured_box_up() {
             }
         }
         let picture = Picture::new(130, 80, INK_PAPER, |x, y| if area.contains(vec2(x, y)) { page(x, y) } else { INK_PAPER });
-        assert_eq!(picture.layer(area).field()[0], [Area::None, Area::None], "{color:08X}");
+        assert_eq!(picture.layer(area).field()[DARK], [Area::None, Area::None], "{color:08X}");
     }
 }
 
@@ -184,7 +188,7 @@ fn noise_does_not_break_a_ground_up_and_small_spots_are_dropped() {
         }
     };
     let picture = Picture::new(150, 120, WHITE, color).layer(photo);
-    assert_eq!(picture.field()[0], [Area::None, Area::All]);
+    assert_eq!(picture.field()[DARK], [Area::None, Area::All]);
 
     // A square centimetre decides: 26 pt across is dropped, 34 pt is a ground.
     for (size, kept) in [(26.0, false), (34.0, true)] {
@@ -214,11 +218,40 @@ fn a_layer_that_is_covered_or_very_thin_has_no_ground() {
 
 #[test]
 fn middle_ground_is_dark_for_white_ink_and_light_for_black_ink() {
-    // Luminance 0.49: between the two levels.
+    // Luminance 0.49: between the two levels in the middle.
     let picture = Picture::new(60, 60, WHITE, |_, _| 0xFF7D_7D7D).layer(rect(0.0, 0.0, 60.0, 120.0));
-    assert_eq!(picture.field(), [vec![Area::None; 2], vec![Area::All; 2]]);
+    assert_eq!(picture.field(), [vec![Area::None; 2], vec![Area::None; 2], vec![Area::All; 2], vec![Area::All; 2]]);
     let picture = Picture::new(60, 60, INK_PAPER, |_, _| 0xFF7D_7D7D);
-    assert_eq!(picture.field(), [vec![Area::All], vec![Area::None]]);
+    assert_eq!(picture.field(), [vec![Area::All], vec![Area::All], vec![Area::None], vec![Area::None]]);
+}
+
+#[test]
+fn the_areas_of_the_levels_lie_inside_each_other() {
+    // A slope from black to white with coarse noise, on three papers.
+    let mut rng = Rng(5);
+    let noise: Vec<f32> = (0..400).map(|_| rng.range(-0.25, 0.25)).collect();
+    let grey = |x: f32, y: f32| {
+        let v = ((x / 240.0 + noise[(y / 12.0) as usize * 20 + (x / 12.0) as usize]).clamp(0.0, 1.0) * 255.0) as u32;
+        0xFF00_0000 | v * 0x01_0101
+    };
+    for (paper, home) in [(BLACK, 0), (0xFF80_8080, 2), (WHITE, LEVELS)] {
+        let levels = Picture::new(120, 120, paper, grey).field();
+        let at = |level: usize, p: Vec2| inside(&levels[level][0], p);
+        for i in 0..4_000 {
+            let p = vec2((i % 80) as f32 * 3.0 + 1.3, (i / 80) as f32 * 4.7 + 1.1);
+            // (between two outlines that share an edge rounding may decide)
+            let sure = |level: usize| [vec2(0.2, 0.0), vec2(-0.2, 0.0), vec2(0.0, 0.2), vec2(0.0, -0.2)].iter().all(|&d| at(level, p + d));
+            for level in home + 1..LEVELS {
+                assert!(!sure(level) || at(level - 1, p), "level {level} at {p:?} on {paper:08X}");
+            }
+            for level in 0..home.saturating_sub(1) {
+                assert!(!sure(level) || at(level + 1, p), "level {level} at {p:?} on {paper:08X}");
+            }
+        }
+        // dark at the left, light at the right, and every level has a share of its own
+        let share = |level: usize| (0..2_000).filter(|i| at(level, vec2((i % 50) as f32 * 4.7 + 1.0, (i / 50) as f32 * 5.9 + 1.0))).count();
+        assert!((1..LEVELS).all(|level| share(level) != share(level - 1)), "{paper:08X}");
+    }
 }
 
 #[test]
@@ -267,16 +300,31 @@ fn bad_pictures_are_refused() {
 
 #[test]
 fn field_bytes_have_the_documented_layout() {
-    let levels = [vec![Area::None, Area::All], vec![Area::Unseen, Area::Outlined(vec![corners(rect(1.0, 2.0, 3.0, 4.0))])]];
+    let levels = [vec![Area::None, Area::All], vec![Area::Unseen, Area::Outlined(vec![corners(rect(1.0, 2.0, 3.0, 4.0))])], vec![Area::All; 2], vec![Area::None; 2]];
     let bytes = encode_field(&levels);
     let words: Vec<u32> = bytes.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().expect("word"))).collect();
     let f = f32::to_bits;
-    assert_eq!(words, [0, 1, 3, 2, 1, 4, f(1.0), f(2.0), f(3.0), f(2.0), f(3.0), f(4.0), f(1.0), f(4.0)]);
+    assert_eq!(words, [0, 1, 3, 2, 1, 4, f(1.0), f(2.0), f(3.0), f(2.0), f(3.0), f(4.0), f(1.0), f(4.0), 1, 1, 0, 0]);
 }
 
 // ---------------------------------------------------------------------------------------------
 // The finished backdrop
 // ---------------------------------------------------------------------------------------------
+
+const EVERYWHERE: Rect = Rect { l: f32::NEG_INFINITY, t: f32::NEG_INFINITY, r: f32::INFINITY, b: f32::INFINITY };
+
+fn bounds(levels: [&[Vec<Vec2>]; LEVELS]) -> Rect {
+    Rect::from_points(levels.iter().flat_map(|polygons| polygons.iter().flatten().copied()).filter(|p| p.is_finite()))
+}
+
+/// A backdrop of one part, with these areas at the four levels.
+fn whole(levels: [&[Vec<Vec2>]; LEVELS]) -> Vec<u8> {
+    encode(&[(Vec2::ZERO, bounds(levels), &encode_part(levels))])
+}
+
+fn open(bytes: &[u8]) -> Backdrop<'_> {
+    Backdrop::parse(bytes, &EVERYWHERE).expect("parse")
+}
 
 /// A tilted image with a hole, and a second one far away.
 fn sample_polygons() -> Vec<Vec<Vec2>> {
@@ -284,57 +332,82 @@ fn sample_polygons() -> Vec<Vec<Vec2>> {
     vec![turned(rect(40.0, 60.0, 240.0, 200.0), 0.3), turned(rect(110.0, 100.0, 170.0, 150.0), -0.2), corners(rect(400.0, 20.0, 460.0, 500.0))]
 }
 
+/// [`sample_polygons`] in two parts, each stored elsewhere and moved to its place.
+fn sample_parts() -> Vec<u8> {
+    let polygons = sample_polygons();
+    let part = |polygons: &[Vec<Vec2>], offset: Vec2| {
+        let local: Vec<Vec<Vec2>> = polygons.iter().map(|polygon| polygon.iter().map(|&p| p - offset).collect()).collect();
+        (offset, Rect::from_points(polygons.iter().flatten().copied()), encode_part([&local, &[], &[], &local]))
+    };
+    let parts = [part(&polygons[..2], vec2(1024.0, -512.0)), part(&polygons[2..], vec2(-64.0, 256.0))];
+    encode(&parts.each_ref().map(|(offset, bounds, block)| (*offset, *bounds, &block[..])))
+}
+
 #[test]
 fn places_are_exact_and_never_hide_a_border() {
     let polygons = sample_polygons();
-    let bytes = encode([&polygons, &[]]);
-    let backdrop = Backdrop::parse(&bytes).expect("parse");
-    let mut rng = Rng(11);
-    let mut seen = [0usize; 3];
-    for _ in 0..20_000 {
-        let (x, y) = (rng.range(-60.0, 560.0), rng.range(-60.0, 560.0));
-        let area = rect(x, y, x + rng.range(0.0, 60.0), y + rng.range(0.0, 60.0));
-        let place = backdrop.place(0, &area);
-        seen[place as usize] += 1;
-        assert_eq!(backdrop.place(1, &area), Place::Paper);
-        if place == Place::Both {
-            continue;
+    for bytes in [whole([&polygons, &[], &[], &polygons]), sample_parts()] {
+        let backdrop = open(&bytes);
+        let mut rng = Rng(11);
+        let mut seen = [0usize; 3];
+        for _ in 0..20_000 {
+            let (x, y) = (rng.range(-60.0, 560.0), rng.range(-60.0, 560.0));
+            let area = rect(x, y, x + rng.range(0.0, 60.0), y + rng.range(0.0, 60.0));
+            let place = backdrop.place(0, &area);
+            seen[place as usize] += 1;
+            assert_eq!(backdrop.place(3, &area), place);
+            assert_eq!(backdrop.place(1, &area), Place::Paper);
+            // Opened for this area alone it says the same.
+            assert_eq!(Backdrop::parse(&bytes, &area).expect("parse").place(0, &area), place);
+            if place == Place::Both {
+                continue;
+            }
+            for _ in 0..6 {
+                let p = vec2(rng.range(area.l, area.r), rng.range(area.t, area.b));
+                let flipped = polygons.iter().filter(|polygon| point_in_polygon(p, polygon)).count() % 2 == 1;
+                assert_eq!(place == Place::Flipped, flipped, "{p:?} in {area:?}");
+            }
         }
-        for _ in 0..6 {
-            let p = vec2(rng.range(area.l, area.r), rng.range(area.t, area.b));
-            let flipped = polygons.iter().filter(|polygon| point_in_polygon(p, polygon)).count() % 2 == 1;
-            assert_eq!(place == Place::Flipped, flipped, "{p:?} in {area:?}");
+        assert!(seen.iter().all(|&n| n > 500), "{seen:?}");
+        // Reading them back gives the same outlines.
+        let read: Vec<Vec<Vec2>> = backdrop.polygons(0).map(Iterator::collect).collect();
+        assert_eq!(read.len(), polygons.len());
+        for (p, q) in read.iter().flatten().zip(polygons.iter().flatten()) {
+            assert!(p.distance(*q) < 1e-3, "{p:?} {q:?}");
         }
+        assert_eq!(backdrop.polygons(1).count(), 0);
     }
-    assert!(seen.iter().all(|&n| n > 500), "{seen:?}");
-    // Reading them back gives the same outlines.
-    let read: Vec<Vec<Vec2>> = backdrop.polygons(0).map(Iterator::collect).collect();
-    assert_eq!(read, polygons);
-    assert_eq!(backdrop.polygons(1).count(), 0);
-    assert!(backdrop.bounds(1).is_empty() && backdrop.bounds(0).contains(vec2(430.0, 499.0)));
+    // Only the parts that reach into the area are read.
+    let bytes = sample_parts();
+    let polygons = |area: Rect| Backdrop::parse(&bytes, &area).expect("parse").polygons(0).count();
+    assert_eq!((polygons(rect(100.0, 100.0, 120.0, 120.0)), polygons(rect(430.0, 40.0, 440.0, 50.0)), polygons(rect(300.0, 0.0, 380.0, 500.0))), (2, 1, 0));
 }
 
 #[test]
 fn damaged_backdrops_are_refused() {
     let polygons = sample_polygons();
-    let bytes = encode([&polygons, &polygons]);
-    assert!(Backdrop::parse(&bytes).is_ok());
+    let bytes = whole([&polygons, &polygons, &[], &polygons]);
+    assert!(Backdrop::parse(&bytes, &EVERYWHERE).is_ok());
     for len in 0..bytes.len() {
-        assert!(Backdrop::parse(&bytes[..len]).is_err(), "cut off at {len}");
+        assert!(Backdrop::parse(&bytes[..len], &EVERYWHERE).is_err(), "cut off at {len}");
     }
-    for at in 0..13 {
-        let mut bad = bytes.clone();
-        bad[at * 4 + 2] ^= 0x7F;
-        if let Ok(backdrop) = Backdrop::parse(&bad) {
-            // Only positions may differ: reading it must be safe.
-            backdrop.place(0, &rect(0.0, 0.0, 500.0, 500.0));
-            assert!(backdrop.polygons(0).map(Iterator::count).sum::<usize>() < 100);
+    for at in 0..9 + 4 * 12 {
+        for bit in [0x01, 0x7F] {
+            let mut bad = bytes.clone();
+            bad[at * 4 + 2] ^= bit;
+            if let Ok(backdrop) = Backdrop::parse(&bad, &EVERYWHERE) {
+                // Only positions may differ: reading it must be safe.
+                for level in 0..LEVELS {
+                    backdrop.place(level, &rect(0.0, 0.0, 500.0, 500.0));
+                    assert!(backdrop.polygons(level).map(Iterator::count).sum::<usize>() < 100);
+                }
+            }
         }
     }
     // Nothing to flip, and polygons that are none.
     let odd = vec![vec![vec2(1.0, 1.0), vec2(2.0, 2.0)], vec![vec2(f32::NAN, 0.0); 4]];
-    let empty = encode([&odd, &[]]);
-    assert_eq!(Backdrop::parse(&empty).expect("parse").place(0, &rect(0.0, 0.0, 9.0, 9.0)), Place::Paper);
+    assert_eq!(open(&whole([&odd, &[], &[], &[]])).place(0, &rect(0.0, 0.0, 9.0, 9.0)), Place::Paper);
+    assert_eq!(open(&encode(&[])).place(0, &rect(0.0, 0.0, 9.0, 9.0)), Place::Paper);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -344,29 +417,55 @@ fn damaged_backdrops_are_refused() {
 #[test]
 fn a_colour_changes_at_the_level_where_it_stops_contrasting() {
     let (dark, white) = (Paper::new(INK_PAPER), Paper::new(WHITE));
+    let tone = |paper: &Paper, argb: u32| {
+        let tone = paper.tone(argb);
+        (tone.argb(), tone.changes().collect::<Vec<_>>())
+    };
     // black ink: from the lower level on it is itself, white ink: up to the upper level
-    assert_eq!(dark.tone(BLACK), Tone { argb: ON_DARK, other: BLACK, level: 0 });
-    assert_eq!(white.tone(BLACK), Tone { argb: BLACK, other: ON_DARK, level: 0 });
-    assert_eq!(dark.tone(WHITE), Tone { argb: WHITE, other: ON_LIGHT, level: 1 });
-    assert_eq!(white.tone(WHITE), Tone { argb: ON_LIGHT, other: WHITE, level: 1 });
+    assert_eq!(tone(&dark, BLACK), (ON_DARK, vec![(DARK, BLACK)]));
+    assert_eq!(tone(&white, BLACK), (BLACK, vec![(DARK, ON_DARK)]));
+    assert_eq!(tone(&dark, WHITE), (WHITE, vec![(LIGHT, ON_LIGHT)]));
+    assert_eq!(tone(&white, WHITE), (ON_LIGHT, vec![(LIGHT, WHITE)]));
     // alpha is kept, colours are left alone
-    assert_eq!(dark.tone(0x9E2A_2A2A), Tone { argb: 0x9EF1_EFEA, other: 0x9E2A_2A2A, level: 0 });
-    let red = dark.tone(0xFFD0_3030);
-    assert_eq!((red.argb, red.other), (0xFFD0_3030, 0xFFD0_3030));
+    assert_eq!(tone(&dark, 0x9E2A_2A2A), (0x9EF1_EFEA, vec![(DARK, 0x9E1F_1F1F), (LIGHT, 0x9E2A_2A2A)]));
+    assert_eq!(tone(&dark, 0xFFD0_3030), (0xFFD0_3030, vec![]));
     // On its paper the colour is the one of a page without a backdrop, whatever it is.
     for paper in [INK_PAPER, 0xFF2B_2F36, WHITE, 0xFFFB_F7EC] {
         for grey in 0..=255u32 {
             let stored = 0xFF00_0000 | grey * 0x01_0101;
             let tone = Paper::new(paper).tone(stored);
-            assert_eq!(tone.argb, Paper::new(paper).ink(stored), "{stored:08X} on {paper:08X}");
+            assert_eq!(tone.argb(), Paper::new(paper).ink(stored), "{stored:08X} on {paper:08X}");
         }
     }
 }
 
-/// Everything right of x = 90 is flipped, at both levels.
+#[test]
+fn every_grey_can_be_read_on_every_ground() {
+    let light = |argb: u32| crate::render::luminance(argb);
+    for paper in [INK_PAPER, WHITE] {
+        for ink in (0..=255u32).map(|v| 0xFF00_0000 | v * 0x01_0101) {
+            let shown = Paper::new(paper).tone(ink);
+            for ground in (0..=255u32).map(|v| 0xFF00_0000 | v * 0x01_0101) {
+                let band = crate::backdrop::band(light(ground));
+                // from the paper to the band of this ground
+                let color = shown.changes().filter(|&(level, _)| if paper == WHITE { band <= level } else { band > level }).last().map_or(shown.argb(), |(_, argb)| argb);
+                let contrast = (light(color) - light(ground)).abs();
+                // On the darkest and the lightest grounds greys keep their colour, as on paper.
+                let outer = band == 0 || band == LEVELS;
+                assert!(contrast >= if outer { 0.19 } else { 0.3 }, "ink {ink:08X} on {ground:08X} beside paper {paper:08X}: {color:08X}");
+                // Where the exact rule keeps the colour with a clear margin, so do the bands.
+                if (light(ink) - light(ground)).abs() >= 0.62 {
+                    assert_eq!(color, ink, "on {ground:08X}");
+                }
+            }
+        }
+    }
+}
+
+/// Everything right of x = 90 is flipped, at every level.
 fn right_half() -> Vec<u8> {
     let half = vec![corners(rect(90.0, -500.0, 900.0, 900.0))];
-    encode([&half, &half])
+    whole([&half; LEVELS])
 }
 
 /// Rows of ink, and a highlighter in the last one.
@@ -394,7 +493,7 @@ fn rows(f: &Fixture, x0: f32, x1: f32) -> Vec<u64> {
 }
 
 fn tile_over(f: &Fixture, layer: Layer, vp: &Viewport, flags: u32, backdrop: &[u8]) -> Vec<u8> {
-    let backdrop = Backdrop::parse(backdrop).expect("backdrop");
+    let backdrop = open(backdrop);
     let mut pixels = vec![0xCDu8; vp.byte_len()];
     render_tile_over(&f.page.view(), layer, vp, flags, Some(&backdrop), &mut pixels).expect("render");
     pixels
@@ -419,7 +518,7 @@ fn ink_on_one_side_is_drawn_like_ink_on_that_paper() {
     assert!(tile_over(&f, Layer::Highlight, &vp, flags, &right_half()) == f.tile(Layer::Highlight, &vp, 0).1);
     assert!(tile_over(&f, Layer::Ink, &vp, 0, &right_half()) == f.tile(Layer::Ink, &vp, 0).1);
     // A backdrop without flipped ground is none.
-    assert!(tile_over(&f, Layer::Ink, &vp, flags, &encode([&[], &[]])) == dark);
+    assert!(tile_over(&f, Layer::Ink, &vp, flags, &encode(&[])) == dark);
 }
 
 #[test]
@@ -467,7 +566,7 @@ fn the_lifted_selection_and_the_replay_show_the_same_colours() {
     let whole = tile_over(&f, Layer::Ink, &vp, flags, &bytes);
     let ink = ids.len() - 1;
     f.page.select_ids(&ids[..ink]);
-    let backdrop = Backdrop::parse(&bytes).expect("parse");
+    let backdrop = open(&bytes);
     let mut sprite = vec![1u8; vp.byte_len()];
     assert!(render_selection_over(&f.page.view(), &vp, flags, Some(&backdrop), &mut sprite).expect("sprite"));
     assert!(sprite == whole);
@@ -493,16 +592,16 @@ fn exported_outlines_carry_the_shown_colours() {
     f.draw(Brush::Ballpoint, WHITE, 2.0, &line_samples(vec2(10.0, 20.0), vec2(160.0, 20.0), 2.0));
     f.draw(Brush::Ballpoint, 0xFFD0_3030, 2.0, &line_samples(vec2(10.0, 30.0), vec2(160.0, 30.0), 2.0));
     let bytes = right_half();
-    let backdrop = Backdrop::parse(&bytes).expect("parse");
+    let backdrop = open(&bytes);
     let heads = |flags: u32, backdrop: Option<&Backdrop>| {
         let out = export_outlines_over(&f.page.view(), Layer::Ink, flags, backdrop);
         let word = |i: usize| u32::from_le_bytes(out[i * 4..i * 4 + 4].try_into().expect("word"));
         let mut at = 1;
-        let heads: Vec<[u32; 3]> = (0..word(0))
+        let heads: Vec<[u32; LEVELS + 1]> = (0..word(0))
             .map(|_| {
-                let head = [word(at), word(at + 1), word(at + 2)];
-                let contours = word(at + 3);
-                at += 4;
+                let head = std::array::from_fn(|i| word(at + i));
+                let contours = word(at + LEVELS + 1);
+                at += LEVELS + 2;
                 for _ in 0..contours {
                     at += 1 + 2 * word(at) as usize;
                 }
@@ -512,12 +611,10 @@ fn exported_outlines_carry_the_shown_colours() {
         assert_eq!(at * 4, out.len());
         heads
     };
-    let red = [0xFFD0_3030, 0xFFD0_3030, 0];
     let shown = heads(Paper::flags(INK_PAPER), Some(&backdrop));
-    assert_eq!(shown[..3], [[ON_DARK, ON_DARK, 0], [BLACK, BLACK, 0], [WHITE, ON_LIGHT, 1]]);
-    assert_eq!(shown[3][..2], red[..2]);
-    assert_eq!(heads(Paper::flags(INK_PAPER), None)[2], [WHITE, WHITE, 0]);
-    assert_eq!(heads(0, Some(&backdrop))[0], [BLACK, BLACK, 0], "as stored without a paper");
+    assert_eq!(shown, [[ON_DARK; 5], [BLACK; 5], [WHITE, WHITE, WHITE, ON_LIGHT, ON_LIGHT], [0xFFD0_3030; 5]]);
+    assert_eq!(heads(Paper::flags(INK_PAPER), None)[2], [WHITE; 5]);
+    assert_eq!(heads(0, Some(&backdrop))[0], [BLACK; 5], "as stored without a paper");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -644,7 +741,7 @@ fn bench_backdrop() {
         y = if y > 830.0 { 20.0 } else { y + 12.0 };
     }
     let images: Vec<Vec<Vec2>> = (0..6).map(|i| corners(rect(40.0 + 280.0 * (i % 2) as f32, 30.0 + 270.0 * (i / 2) as f32, 240.0 + 280.0 * (i % 2) as f32, 190.0 + 270.0 * (i / 2) as f32))).collect();
-    let bytes = encode([&images, &images]);
+    let bytes = whole([&images; LEVELS]);
     let view = f.page.view();
     for s in view.elements.iter().filter_map(|e| e.as_stroke()) {
         s.outline(); // built once per stroke, not part of a tile
@@ -663,7 +760,7 @@ fn bench_backdrop() {
                 render_tile(&view, Layer::Ink, &vp, flags, &mut pixels).expect("render");
             }));
             best[2] = best[2].min(time_ms(10, || {
-                let backdrop = Backdrop::parse(&bytes).expect("parse");
+                let backdrop = open(&bytes);
                 render_tile_over(&view, Layer::Ink, &vp, flags, Some(&backdrop), &mut pixels).expect("render");
             }));
         }

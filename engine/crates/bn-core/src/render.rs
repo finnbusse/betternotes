@@ -24,7 +24,7 @@
 //! colour from pixel to pixel. Strokes marked as exact
 //! ([`STROKE_EXACT_COLOR`](crate::model::STROKE_EXACT_COLOR)) are always drawn as stored.
 
-use crate::backdrop::{is_below, Backdrop, Place, LEVELS};
+use crate::backdrop::{band, Backdrop, Place, LEVELS};
 use crate::error::{EngineError, Result};
 use crate::geom::{Rect, Vec2};
 use crate::grain;
@@ -179,37 +179,73 @@ impl Paper {
     }
 
     /// The colours of ink stored as `argb` on a page of this paper with a backdrop
-    /// (`InkContrast.tone`): on the paper itself and on ground of the other kind.
+    /// (`InkContrast.onGround`): on the paper itself and on every other kind of ground.
     pub fn tone(&self, argb: u32) -> Tone {
-        let base = self.ink(argb);
-        let (dark, middle, light) = (Paper::new(DARK_GROUND).ink(argb), Paper::new(MIDDLE_GROUND).ink(argb), Paper::new(LIGHT_GROUND).ink(argb));
-        // Ink looks the same on middle ground as on one of the two others; its colour changes at
-        // the level that separates them. A grey that would need a third colour takes the light one.
-        let level = usize::from(middle != light && middle == dark);
-        Tone { argb: base, other: if is_below(self.luminance, level) { light } else { dark }, level }
+        if !Paper::is_neutral(argb) {
+            return Tone::uniform(argb);
+        }
+        let mut bands = GROUNDS.map(|ground| Paper::new(ground).ink(argb));
+        let home = band(self.luminance);
+        bands[home] = self.ink(argb);
+        Tone { bands, home }
     }
 }
 
-/// Grounds that stand for everything dark, light and in between under the ink.
-const DARK_GROUND: u32 = 0x0014_1414;
-const MIDDLE_GROUND: u32 = 0x007C_7C7C;
-const LIGHT_GROUND: u32 = 0x00FF_FFFF;
+/// The ground each band stands for when the rule is applied to it (`InkContrast.GROUNDS`). The
+/// two next to the middle are chosen so that ink that would vanish anywhere in their band is
+/// changed: black, grey and white ink then contrast with all of it.
+const GROUNDS: [u32; LEVELS + 1] = [0x0014_1414, 0x0065_6565, 0x007C_7C7C, 0x009A_9A9A, 0x00FF_FFFF];
 
-/// How ink of one stored colour looks on a page with a backdrop.
+/// How ink of one stored colour looks on a page with a backdrop: its colour in every band of
+/// ground, from dark to light.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tone {
-    /// On ground like the paper.
-    pub argb: u32,
-    /// Inside the flipped area of [`Tone::level`].
-    pub other: u32,
-    /// The level whose area counts for this colour.
-    pub level: usize,
+    bands: [u32; LEVELS + 1],
+    /// The band of the paper.
+    home: usize,
 }
 
 impl Tone {
     /// The same colour everywhere.
-    fn uniform(argb: u32) -> Tone {
-        Tone { argb, other: argb, level: 0 }
+    pub fn uniform(argb: u32) -> Tone {
+        Tone { bands: [argb; LEVELS + 1], home: 0 }
+    }
+
+    /// On ground like the paper.
+    #[inline]
+    pub fn argb(&self) -> u32 {
+        self.bands[self.home]
+    }
+
+    /// Just inside the flipped area of `level`.
+    #[inline]
+    pub fn beyond(&self, level: usize) -> u32 {
+        self.bands[if level >= self.home { level + 1 } else { level }]
+    }
+
+    /// The levels at which the colour changes, from the paper outwards, and the colour beyond.
+    pub fn changes(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
+        let lighter = (self.home..LEVELS).map(|level| (level, self.bands[level], self.bands[level + 1]));
+        let darker = (0..self.home).rev().map(|level| (level, self.bands[level + 1], self.bands[level]));
+        lighter.chain(darker).filter(|(_, from, to)| from != to).map(|(level, _, to)| (level, to))
+    }
+
+    /// The colours in the page area `area`: only the changes that happen inside it are left.
+    fn within(&self, backdrop: &Backdrop, area: impl FnOnce() -> Rect) -> Tone {
+        if self.changes().next().is_none() {
+            return Tone::uniform(self.argb());
+        }
+        let area = area();
+        let (mut darkest, mut lightest) = (0, LEVELS);
+        for (level, _) in self.changes() {
+            match (backdrop.place(level, &area), level >= self.home) {
+                (Place::Both, _) => {}
+                (Place::Paper, true) | (Place::Flipped, false) => lightest = lightest.min(level),
+                (Place::Paper, false) | (Place::Flipped, true) => darkest = darkest.max(level + 1),
+            }
+        }
+        let tone = Tone { bands: std::array::from_fn(|band| self.bands[band.min(lightest).max(darkest)]), home: self.home };
+        if tone.changes().next().is_none() { Tone::uniform(tone.argb()) } else { tone }
     }
 }
 
@@ -244,15 +280,7 @@ impl Ground<'_> {
         let Some(backdrop) = self.backdrop else {
             return Tone::uniform(paper.ink(stroke.argb));
         };
-        let tone = paper.tone(stroke.argb);
-        if tone.argb == tone.other {
-            return tone;
-        }
-        match backdrop.place(tone.level, &area()) {
-            Place::Paper => Tone::uniform(tone.argb),
-            Place::Flipped => Tone::uniform(tone.other),
-            Place::Both => tone,
-        }
+        paper.tone(stroke.argb).within(backdrop, area)
     }
 }
 
@@ -270,25 +298,21 @@ fn with_alpha(argb: u32, factor: f32) -> u32 {
 /// How the coverage of a stroke becomes pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Paint {
-    /// Colour, `0xAARRGGBB`, not premultiplied.
-    argb: u32,
-    /// Colour inside the flipped area of `level` (same alpha); equal to `argb` for ink that has
-    /// one colour in this tile.
-    other: u32,
-    level: usize,
+    /// The colours in this tile, `0xAARRGGBB`, not premultiplied, all of the same alpha.
+    tone: Tone,
     /// Fill through the paper grain (pencil strokes); the alpha is then the average opacity.
     grain: bool,
 }
 
 impl Paint {
     fn solid(argb: u32) -> Paint {
-        Paint { argb, other: argb, level: 0, grain: false }
+        Paint { tone: Tone::uniform(argb), grain: false }
     }
 
     /// The paint of `stroke` drawn with the colours `tone`, dimmed by the replay when asked to.
     fn of(stroke: &Stroke, tone: Tone, dimmed: bool) -> Paint {
         let shown = |argb: u32| if dimmed { with_alpha(argb, DIM_ALPHA) } else { argb };
-        Paint { argb: shown(tone.argb), other: shown(tone.other), level: tone.level, grain: stroke.has_grain() }
+        Paint { tone: Tone { bands: tone.bands.map(shown), home: tone.home }, grain: stroke.has_grain() }
     }
 }
 
@@ -322,7 +346,7 @@ impl<'a> Canvas<'a> {
             pending: None,
             grain: None,
             backdrop,
-            masks: [None, None],
+            masks: std::array::from_fn(|_| None),
             drew: false,
         })
     }
@@ -357,7 +381,7 @@ impl<'a> Canvas<'a> {
         };
         let viewport = self.viewport;
         let (width, height) = (viewport.width as usize, viewport.height as usize);
-        let mut argb = paint.argb;
+        let mut argb = paint.tone.argb();
         let grain = if paint.grain {
             let grain = self.grain.get_or_insert_with(|| grain::Sampler::for_tile(viewport.origin, viewport.scale, width, height));
             grain.set_gain(grain::gain_for_alpha(argb >> 24));
@@ -366,17 +390,20 @@ impl<'a> Canvas<'a> {
         } else {
             None
         };
-        let mask = match self.backdrop.filter(|_| paint.other != paint.argb) {
-            Some(backdrop) => Some(&*self.masks[paint.level].get_or_insert_with(|| {
-                let device = |p: Vec2| ((p.x - viewport.origin.x) * viewport.scale, (p.y - viewport.origin.y) * viewport.scale);
-                even_odd_mask(width, height, backdrop.polygons(paint.level).map(|polygon| polygon.map(device)))
-            })),
-            None => None,
-        };
-        match (mask, grain) {
-            (Some(mask), grain) => self.raster.fill_two_tone(self.pixels, argb, paint.other, mask, grain),
-            (None, Some(grain)) => self.raster.fill_shaded(self.pixels, argb, grain),
-            (None, None) => self.raster.fill(self.pixels, argb),
+        if let Some(backdrop) = self.backdrop {
+            for (level, _) in paint.tone.changes() {
+                self.masks[level].get_or_insert_with(|| {
+                    let device = |p: Vec2| ((p.x - viewport.origin.x) * viewport.scale, (p.y - viewport.origin.y) * viewport.scale);
+                    even_odd_mask(width, height, backdrop.polygons(level).map(|polygon| polygon.map(device)))
+                });
+            }
+        }
+        let masks = &self.masks;
+        let mut changes = paint.tone.changes().filter_map(|(level, rgb)| masks[level].as_deref().map(|mask| (rgb, mask))).peekable();
+        match (changes.peek().is_some(), grain) {
+            (true, grain) => self.raster.fill_changing(self.pixels, argb, changes, grain),
+            (false, Some(grain)) => self.raster.fill_shaded(self.pixels, argb, grain),
+            (false, None) => self.raster.fill(self.pixels, argb),
         }
         self.drew = true;
     }
@@ -427,7 +454,7 @@ pub fn render_tile_over(
         let paint = Paint::of(stroke, tone, dimmed);
         // Dimmed opaque ink is united so the dimming does not reveal overlaps (pencil strokes
         // show theirs anyway).
-        canvas.add_outline(stroke.outline(), paint, dimmed && tone.argb >> 24 == 0xFF && !paint.grain);
+        canvas.add_outline(stroke.outline(), paint, dimmed && tone.argb() >> 24 == 0xFF && !paint.grain);
     }
     Ok(canvas.finish())
 }
@@ -495,14 +522,14 @@ pub fn export_outlines(view: &PageView, layer: Layer) -> Vec<u8> {
 }
 
 /// [`export_outlines`] with the colours each stroke is shown in (`NativeEngine.exportOutlinesOver`):
-/// the colour on the paper, the colour inside the flipped area, and the level of that area.
-/// Both colours are equal for a stroke of one colour.
+/// the colour on ground like the paper, then for every level the colour just inside its flipped
+/// area. All of them are equal for a stroke of one colour.
 pub fn export_outlines_over(view: &PageView, layer: Layer, flags: u32, backdrop: Option<&Backdrop>) -> Vec<u8> {
     let ground = Ground { paper: Paper::from_flags(flags), backdrop };
     outlines(view, layer, |stroke, out| {
         let tone = ground.shown(stroke, layer, || stroke.outline().bounds);
-        for word in [tone.argb, tone.other, tone.level as u32] {
-            out.extend_from_slice(&word.to_le_bytes());
+        for argb in std::iter::once(tone.argb()).chain((0..LEVELS).map(|level| tone.beyond(level))) {
+            out.extend_from_slice(&argb.to_le_bytes());
         }
     })
 }

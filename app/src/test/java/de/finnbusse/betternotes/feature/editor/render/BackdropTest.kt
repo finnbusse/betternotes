@@ -30,8 +30,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /** What lies under the ink: how it is looked at, and that canvas and engine conclude the same from it. */
 @RunWith(AndroidJUnit4::class)
@@ -76,8 +74,22 @@ class BackdropTest {
     private fun Backdrop?.flips(x: Float, y: Float, level: Int = NativeEngine.LEVEL_DARK) =
         this != null && place(level, x, y, x, y) != NativeEngine.PLACE_PAPER && Polygons.of(area(level), 0.05f).bounds().any { it.contains(x, y) }
 
+    /** A page whose ground right of x = 100 lies in the band [other]. */
+    private fun halfAndHalf(paper: Int, other: Int): Backdrop {
+        val home = InkContrast.band(paper)
+        val levels = List(NativeEngine.LEVELS) { level ->
+            Polygons().apply {
+                if (level in home until other || level in other until home) {
+                    point(100f, -10f); point(400f, -10f); point(400f, 1500f); point(100f, 1500f)
+                    close()
+                }
+            }
+        }
+        return Backdrop(paper, listOf(Backdrop.Placed(GroundPart(levels), 0f, 0f)))
+    }
+
     @Test
-    fun canvasAndEngineGiveEveryInkTheSameTwoColours() {
+    fun canvasAndEngineGiveEveryInkTheSameColours() {
         val inks = (0..255 step 3).map { Color.rgb(it, it, it) } + listOf(
             0xFF1F1F1F.toInt(), 0xFFF1EFEA.toInt(), 0xFF141E3C.toInt(), 0xFFD9483B.toInt(), Color.rgb(100, 100, 137), Color.rgb(20, 20, 56), 0x80202020.toInt(),
         )
@@ -90,36 +102,71 @@ class BackdropTest {
             NativeEngine.strokeAdd(s, floatArrayOf(x, y, 0.5f, 0f, 0f, x + 10f, y, 0.5f, 0f, 8f, x + 20f, y, 0.5f, 0f, 16f), 3, null, 0)
             assertTrue(NativeEngine.strokeEnd(s, FloatArray(4)) != 0L)
         }
-        val polygon = floatArrayOf(100f, -10f, 400f, -10f, 400f, 1500f, 100f, 1500f)
-        val bytes = NativeEngine.backdropBuild(polygon, intArrayOf(4), polygon, intArrayOf(4))
-        val native = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.LITTLE_ENDIAN).put(bytes).apply { rewind() }
-        val area = android.graphics.Path().apply { addRect(100f, -10f, 400f, 1500f, android.graphics.Path.Direction.CW) }
         val papers = PaperColors.all + listOf(0xFF6D6D6D.toInt(), 0xFF6E6E6E.toInt(), 0xFF808080.toInt(), 0xFF8A8A8A.toInt(), 0xFF9A9A9A.toInt(), 0xFF000000.toInt())
-        for (paper in papers) {
-            val ground = InkGround(paper, Backdrop(paper, native, arrayOf(area, area), paper, listOf(RectF(100f, -10f, 400f, 1500f))), true)
-            val outlines = InkGeometry.parseOutlines(NativeEngine.exportOutlinesOver(page, NativeEngine.LAYER_INK, ground.flags, native), toned = true)
+        for (paper in papers) for (other in 0..NativeEngine.LEVELS) {
+            val home = InkContrast.band(paper)
+            if (other == home) continue
+            val ground = InkGround(paper, halfAndHalf(paper, other), true)
+            val outlines = InkGeometry.parseOutlines(NativeEngine.exportOutlinesOver(page, NativeEngine.LAYER_INK, ground.flags, ground.native), toned = true)
             assertEquals(inks.size * 3, outlines.size)
             for ((i, ink) in inks.withIndex()) {
-                val at = "ink %08X on %08X".format(ink, paper)
+                val at = "ink %08X on %08X beside band %d".format(ink, paper, other)
                 val y = 10f + i * 12f
                 fun tone(x: Float) = InkTone().apply { set(ground, ink, false, x - 2f, y - 2f, x + 22f, y + 2f) }
                 val (dry, across, over) = outlines.subList(i * 3, i * 3 + 3)
                 assertEquals("$at: on the paper", InkContrast.forPaper(ink, paper), dry.argb)
-                assertEquals(at, dry.argb, dry.other)
-                assertEquals("$at: on the other ground", InkContrast.flipped(ink, paper), over.argb)
-                assertEquals(at, over.argb, over.other)
+                assertFalse(at, dry.isSplit)
+                assertEquals("$at: on the other ground", InkContrast.onGround(ink, other, paper), over.argb)
+                assertFalse(at, over.isSplit)
                 assertEquals("$at: wet, on the paper", dry.argb, tone(10f).argb)
                 assertEquals("$at: wet, on the other ground", over.argb, tone(200f).argb)
                 assertEquals("$at: across", dry.argb, across.argb)
-                assertEquals("$at: across", over.argb, across.other)
-                assertEquals("$at: wet, across", dry.argb != over.argb, tone(90f).isSplit)
-                if (across.argb != across.other) assertEquals("$at: the area that decides", InkContrast.level(ink), across.level)
+                assertEquals("$at: across", over.argb, across.beyond!![if (other > home) other - 1 else other])
+                assertEquals("$at: across", across.isSplit, tone(90f).isSplit)
+                assertTrue("$at: across", dry.argb == over.argb || across.isSplit)
                 // ink that is to keep its colour, or an app in which nothing adapts
                 assertEquals(ink, InkTone().apply { set(ground, ink, true, 90f, y, 110f, y) }.argb)
                 assertEquals(ink, InkTone().apply { set(InkGround(paper, ground.backdrop, false), ink, false, 200f, y, 220f, y) }.argb)
             }
         }
         NativeEngine.pageClose(page)
+    }
+
+    /** What text of these colours is drawn on: each paper [GroundPainter.text] draws it for. */
+    private fun papersUnder(ground: InkGround, box: TextPayload, l: Float, r: Float): List<Int> {
+        val out = ArrayList<Int>()
+        GroundPainter().text(Canvas(Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)), ground, box, floatArrayOf(l, 150f, r, 200f)) { out += it }
+        return out
+    }
+
+    @Test
+    fun inkAndTextHaveTheSameColourOnEveryGround() {
+        val inks = (0..255 step 5).map { Color.rgb(it, it, it) }
+        for (paper in PaperColors.all) for (other in 0..NativeEngine.LEVELS) {
+            if (other == InkContrast.band(paper)) continue
+            val ground = InkGround(paper, halfAndHalf(paper, other), true)
+            for (ink in inks) {
+                val at = "%08X on %08X beside band %d".format(ink, paper, other)
+                fun ink(l: Float, r: Float) = InkTone().apply { set(ground, ink, false, l, 150f, r, 200f) }.argb
+                val box = TextPayload(color = ink)
+                assertEquals(at, listOf(ink(10f, 80f)), papersUnder(ground, box, 10f, 80f).map { InkContrast.shown(ink, it) })
+                assertEquals(at, listOf(ink(150f, 300f)), papersUnder(ground, box, 150f, 300f).map { InkContrast.shown(ink, it) })
+                val across = papersUnder(ground, box, 50f, 300f).map { InkContrast.shown(ink, it) }
+                assertEquals("$at: only the colours there are", setOf(ink(10f, 80f), ink(150f, 300f)), across.toSet())
+            }
+        }
+    }
+
+    @Test
+    fun greyInkIsReadableOnMediumGrey() {
+        for (grey in listOf(0xFF767676, 0xFF808080, 0xFF8C8C8C).map { it.toInt() }) for (paper in listOf(PaperColors.WHITE, PaperColors.INK)) {
+            val ground = InkGround(paper, backdrop(paper, image(plain(grey, "g%08X.png".format(grey)), 100f, 100f, 200f, 150f)), true)
+            for (ink in listOf(0xFF5F6368, 0xFF8E8E93).map { it.toInt() }) {
+                val exact = InkContrast.forPaper(ink, grey)
+                assertEquals("%08X on %08X".format(ink, grey), exact, InkTone().apply { set(ground, ink, false, 150f, 150f, 250f, 200f) }.argb)
+                assertEquals(exact, InkContrast.shown(ink, papersUnder(ground, TextPayload(color = ink), 150f, 250f).single()))
+            }
+        }
     }
 
     @Test
@@ -174,7 +221,7 @@ class BackdropTest {
     fun printAndNoiseDoNotCount() {
         Backdrops.save(app, docId, "sheet.png", Backdrops.worksheet())
         val sheet = backdrop(PaperColors.INK, image(ImagePayload("sheet.png"), 100f, 100f, 330f, 230f))!!
-        for (level in 0..1) assertEquals("one light area without holes", NativeEngine.PLACE_FLIPPED, sheet.place(level, 112f, 112f, 418f, 318f))
+        for (level in 0 until NativeEngine.LEVELS) assertEquals("one light area without holes", NativeEngine.PLACE_FLIPPED, sheet.place(level, 112f, 112f, 418f, 318f))
         assertNull("and like plain paper on white", backdrop(PaperColors.WHITE, image(ImagePayload("sheet.png"), 100f, 100f, 330f, 230f)))
 
         Backdrops.save(app, docId, "night.png", Backdrops.nightPhoto())

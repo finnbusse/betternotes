@@ -1,13 +1,10 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.RectF
-import de.finnbusse.betternotes.feature.editor.render.Backdrop
 import de.finnbusse.betternotes.feature.editor.render.BackdropSource
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkGround
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -15,10 +12,18 @@ import java.util.concurrent.ConcurrentHashMap
  * under the ink: the paper, the PDF page, images and filled text boxes, however they changed.
  *
  * [update] is called whenever one of them may have changed; it compares and does nothing when
- * they are the same. Looking at them happens off the main thread, once per change. Until it is
- * done the old ground stays as a whole (paper and backdrop belong together); then it is
- * exchanged at once and only the ink tiles where the two differ are drawn again. A page one
- * comes back to has its ground immediately ([BackdropSource.remembered]).
+ * they are the same. Most changes are known at once ([BackdropSource.known]): something was
+ * moved, undone, got another colour, or the page was open before. Then the ground is exchanged
+ * before anything is drawn again. Only a picture nobody has seen in this size yet has to be
+ * looked at, off the main thread, and nothing is shown in a wrong colour meanwhile:
+ *
+ * - On an open page the ink around the change keeps its look ([PageSlot.groundHeld]) until it is
+ *   drawn anew, once.
+ * - A page that opens, or gets another paper, shows its ink at once except on the pictures
+ *   nobody has looked at ([InkGround.unknown]); there it follows, the visible ones first. (A PDF
+ *   page counts as light until it was looked at.)
+ *
+ * Ink tiles are drawn again only where the ground differs.
  *
  * Main thread only, except [of].
  */
@@ -41,37 +46,57 @@ internal class PageGrounds(private val c: CanvasEditorController) {
         ps.groundJob?.cancel()
         ps.groundJob = null
         ps.groundRequest = request
-        ps.groundIncomplete = false
-        val known = request?.let { c.app.backdrops.remembered(it)?.backdrop }
-        if (request == null || (known != null && !ps.groundKnown)) {
+        ps.groundHeld = emptyList()
+        ps.groundMissing = emptySet()
+        if (request == null) {
             ps.groundKnown = ps.engine != null
-            ps.groundPending = false
-            show(ps, paper, known, BackdropSource.changes(ps.ground.backdrop, known))
+            show(ps, paper, null)
             return
         }
-        // A PDF page counts as light until it was looked at. With images or notes on a page that
-        // was just opened anything is possible: its ink waits (some milliseconds).
-        ps.groundPending = !ps.groundKnown && request.boxes.isNotEmpty()
+        val now = c.app.backdrops.known(request)
+        if (now.isFinal) {
+            settle(ps, paper, now)
+            return
+        }
+        if (!ps.groundKnown || ps.ground.paper != paper) {
+            show(ps, paper, now)
+        } else {
+            ps.groundHeld = now.unknown + BackdropSource.changes(ps.ground.backdrop, now.backdrop)
+        }
         working++
         ps.groundJob = c.scope.launch {
             try {
-                val result = c.app.backdrops.of(request)
-                val old = ps.ground.backdrop
-                val changes = withContext(Dispatchers.Default) { BackdropSource.changes(old, result.backdrop) }
-                ps.groundKnown = true
-                ps.groundPending = false
-                ps.groundIncomplete = !result.complete
-                show(ps, paper, result.backdrop, changes)
+                c.app.backdrops.look(request, visible(ps)).collect { result ->
+                    if (result.isFinal) settle(ps, paper, result) else if (ps.groundHeld.isEmpty()) show(ps, paper, result)
+                }
             } finally {
                 working--
             }
         }
     }
 
-    /** An image was loaded: it may be one that was missing when its page was looked at. */
-    fun onImageLoaded() {
+    private fun settle(ps: PageSlot, paper: Int, result: BackdropSource.Result) {
+        ps.groundKnown = true
+        ps.groundMissing = result.missing
+        if (ps.groundHeld.isNotEmpty()) {
+            ps.groundHeld = emptyList()
+            c.invalidate()
+        }
+        show(ps, paper, result)
+    }
+
+    /** The visible area of the page. */
+    private fun visible(ps: PageSlot): RectF? {
+        if (!c.viewport.hasSize) return null
+        val area = FloatArray(4)
+        c.viewport.visibleDocRect(area)
+        return RectF(area[0], area[1], area[2], area[3]).apply { offset(-c.pageLeft(ps), -c.pageTop(ps)) }
+    }
+
+    /** The image [asset] was loaded: it may have been missing when its page was looked at. */
+    fun onImageLoaded(asset: String) {
         for (ps in c.slots) {
-            if (!ps.groundIncomplete) continue
+            if (asset !in ps.groundMissing) continue
             ps.groundRequest = null
             update(ps)
         }
@@ -79,7 +104,7 @@ internal class PageGrounds(private val c: CanvasEditorController) {
 
     /** `AppSettings.adaptInk` was switched. */
     fun onAdaptChanged() {
-        for (ps in c.slots) show(ps, ps.ground.paper, ps.ground.backdrop, emptyList())
+        for (ps in c.slots) show(ps, InkGround(ps.ground.paper, ps.ground.backdrop, c.settings.adaptInk, ps.ground.unknown))
     }
 
     /** The engine page of [ps] was let go. */
@@ -94,20 +119,17 @@ internal class PageGrounds(private val c: CanvasEditorController) {
         published.remove(ps.slot)
     }
 
-    /** Exchanges the ground of [ps]; [changes] are the page areas where the backdrop differs from the old one. */
-    private fun show(ps: PageSlot, paper: Int, backdrop: Backdrop?, changes: List<RectF>) {
+    private fun show(ps: PageSlot, paper: Int, result: BackdropSource.Result?) =
+        show(ps, InkGround(paper, result?.backdrop, c.settings.adaptInk, result?.unknown ?: emptyList()))
+
+    /** Exchanges the ground of [ps]. */
+    private fun show(ps: PageSlot, ground: InkGround) {
         val old = ps.ground
-        val adapts = c.settings.adaptInk
-        val same = old.paper == paper && old.adapts == adapts
-        if (same && old.backdrop === backdrop && published[ps.slot] === old) return
-        val ground = InkGround(paper, backdrop, adapts)
+        val same = old.paper == ground.paper && old.adapts == ground.adapts
+        if (same && old.backdrop === ground.backdrop && old.unknown == ground.unknown && published[ps.slot] === old) return
         ps.ground = ground
         published[ps.slot] = ground
-        if (!same) {
-            c.tiles.invalidateLayer(ps.slot, TileGrid.LAYER_INK, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
-        } else if (adapts) {
-            for (r in changes) c.tiles.invalidateLayer(ps.slot, TileGrid.LAYER_INK, r.left - 1f, r.top - 1f, r.right + 1f, r.bottom + 1f)
-        }
+        c.tiles.onGround(ps.slot, ground, if (same) BackdropSource.changes(old.backdrop, ground.backdrop) else null)
         if (c.textEditor.editingSlot === ps) c.textEditor.reposition()
         c.invalidate()
     }
