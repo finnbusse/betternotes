@@ -14,13 +14,24 @@ internal fun CanvasHarness.blank(): Bitmap = Bitmap.createBitmap(view.width, vie
 
 /** Number of pixels that differ by more than [limit] of 255 in their alpha or in a colour (premultiplied: as much as one sees of it). */
 internal fun differentPixels(a: Bitmap, b: Bitmap, limit: Int): Int {
-    val (pa, pb) = listOf(a, b).map { bmp -> IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) } }
-    return pa.indices.count { i ->
-        if (pa[i] == pb[i]) return@count false
-        val p = pa[i] ushr 24
-        val q = pb[i] ushr 24
-        abs(p - q) > limit || intArrayOf(0, 8, 16).any { abs((pa[i] ushr it and 0xFF) * p - (pb[i] ushr it and 0xFF) * q) > limit * 255 }
+    // row by row: two arrays as large as the pictures for every comparison fill the heap of the tests
+    val pa = IntArray(a.width)
+    val pb = IntArray(a.width)
+    var n = 0
+    for (y in 0 until a.height) {
+        a.getPixels(pa, 0, a.width, 0, y, a.width, 1)
+        b.getPixels(pb, 0, a.width, 0, y, a.width, 1)
+        for (x in pa.indices) if (pa[x] != pb[x] && differ(pa[x], pb[x], limit)) n++
     }
+    return n
+}
+
+private fun differ(a: Int, b: Int, limit: Int): Boolean {
+    val p = a ushr 24
+    val q = b ushr 24
+    if (abs(p - q) > limit) return true
+    for (shift in 0..16 step 8) if (abs((a ushr shift and 0xFF) * p - (b ushr shift and 0xFF) * q) > limit * 255) return true
+    return false
 }
 
 /** Adds up the pixels of every layer that is opened and of every fill of the whole clip. */

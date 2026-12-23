@@ -64,7 +64,7 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
             compose.waitForIdle()
             waitUntil(message = "tiles") { frames.canvases().all { it.controller.isRenderIdle } }
             compose.waitForIdle()
-            frames.next()
+            frames.skip()
             if (!frames.isDue && frames.canvases().all { it.controller.isRenderIdle }) return
         }
         throw AssertionError("the window does not come to rest")
@@ -80,7 +80,7 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         val below = frames.next()
         views.forEach { it.ink.covers = covers }
         val d = differentPixels(shown, below, limit)
-        frames.next()
+        frames.skip()
         if (d == 0) return
         saveForInspection(shown, "ink_shown")
         saveForInspection(below, "ink_below")
@@ -90,7 +90,7 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
     /** Draws a line through the window; returns in how many frames the ink was apart, and in how many below. */
     private fun line(x0: Float, y0: Float, x1: Float, y1: Float, steps: Int = 24, what: String): Pair<Int, Int> {
         pen(MotionEvent.ACTION_DOWN, x0, y0)
-        frames.next()
+        frames.skip()
         var apart = 0
         var below = 0
         for (i in 1..steps) {
@@ -127,7 +127,7 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         // the pen is down where the menu will be
         pen(MotionEvent.ACTION_DOWN, 900f, 120f)
         for (i in 1..20) pen(MotionEvent.ACTION_MOVE, 900f + 15f * i, 120f + 6f * i)
-        frames.next()
+        frames.skip()
         assertFalse(frames.overlayDrawn)
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription(text(R.string.action_more)).performSemanticsAction(SemanticsActions.OnClick)
@@ -184,9 +184,9 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
             assertTrue("the dot at $i", wetIn(frames.canvases()[0]) && area.contains(500 + 10 * i, 300))
             assertAsInTheCanvas("the dot at $i", shown)
         }
-        frames.next()
+        frames.skip()
         pen(MotionEvent.ACTION_HOVER_MOVE, 580f, 300f)
-        frames.next()
+        frames.skip()
         assertTrue("only the dot is drawn", frames.inkViewDrawn && !frames.overlayDrawn)
         pen(MotionEvent.ACTION_HOVER_EXIT, 580f, 300f)
         rest()

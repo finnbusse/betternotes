@@ -62,6 +62,9 @@ internal class WindowFrames(private val activity: Activity) {
     /** Something has changed since the latest frame. */
     val isDue: Boolean get() = all().any { it !is ViewGroup && it.isDirty }
 
+    /** A frame nobody looks at. A picture is as large as the window: what is not needed must not pile up. */
+    fun skip() = next().recycle()
+
     fun next(): Bitmap {
         window.viewTreeObserver.dispatchOnPreDraw()
         val inkViews = inkViews()

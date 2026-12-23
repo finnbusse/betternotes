@@ -134,7 +134,8 @@ internal class WetInkE2ETest : BackdropCanvas() {
         val nothing = Bitmap.createBitmap(whole.width, whole.height, Bitmap.Config.ARGB_8888)
         assertTrue("$what: there is ink", differentPixels(whole, nothing, 0) > 5)
         val different = differentPixels(limited, whole, EDGE)
-        if (different == 0) return
+        // hundreds of pictures as large as the canvas: they must not wait for the garbage collector
+        if (different == 0) return listOf(limited, whole, nothing).forEach(Bitmap::recycle)
         saveForInspection(limited, "wet_limited")
         saveForInspection(whole, "wet_whole")
         throw AssertionError("$what: $different pixels are different (wet_limited.png, wet_whole.png)")
@@ -211,6 +212,7 @@ internal class WetInkE2ETest : BackdropCanvas() {
                 val (notWet, notDry) = lost(paper, wet!!, dry, at.first - 20f, at.second - 16f, at.first + 40f, at.second + 16f)
                 assertEquals("$ink, $what at $scale: dry ink that was not there while writing", 0, notWet)
                 assertEquals("$ink, $what at $scale: wet ink that is gone when dry", 0, notDry)
+                listOfNotNull(paper, wet, dry).forEach(Bitmap::recycle)
                 h.controller.undo()
             }
         }

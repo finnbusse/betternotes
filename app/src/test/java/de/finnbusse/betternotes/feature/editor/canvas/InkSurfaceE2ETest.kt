@@ -54,6 +54,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
             h.idle()
             val bmp = frames.next()
             if (h.controller.isRenderIdle && !frames.pagesDrawn && !frames.overlayDrawn && !frames.inkViewDrawn) return bmp
+            bmp.recycle()
         }
         throw AssertionError("the window does not come to rest")
     }
@@ -73,7 +74,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         var n = 0
         for (p in way.drop(1)) {
             h.pen(MotionEvent.ACTION_MOVE, p)
-            frames.next()
+            frames.skip()
             assertTrue("the ink is drawn", frames.inkViewDrawn)
             assertFalse("the pages are left alone", frames.pagesDrawn)
             assertFalse("and so is the overlay", frames.overlayDrawn)
@@ -107,7 +108,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         val again = frames.next()
         val d = differentPixels(shown, inOverlay, 0)
         val e = differentPixels(shown, again, 0)
-        if (d == 0 && e == 0) return
+        if (d == 0 && e == 0) return listOf(inOverlay, again).forEach(Bitmap::recycle)
         saveForInspection(shown, "ink_surface")
         saveForInspection(inOverlay, "ink_overlay")
         throw AssertionError("$what: $d pixels are different, $e after a change there and back")
@@ -128,7 +129,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         repeat(2) {
             lastPoint = lastPoint.copy(x = lastPoint.x + 1f)
             h.pen(MotionEvent.ACTION_MOVE, lastPoint)
-            frames.next()
+            frames.skip()
         }
         assertEquals("$what: on the surface", yes, frames.inkViewDrawn && !frames.overlayDrawn)
     }
@@ -230,7 +231,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         covers.put(cover, 0f, 0f, 10f, 10f)
         assertApart("the chrome is gone", true)
         covers.put(cover, x, y - 40f, x + 200f, y + 40f)
-        frames.next()
+        frames.skip()
         assertTrue("drawn below it at once", frames.overlayDrawn)
         assertApart("the chrome is back", false)
         covers.remove(cover)
@@ -253,7 +254,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
             val to = Pt(from.x + 200f * dx / c.viewport.scale, from.y + 200f * dy / c.viewport.scale, 0.5f)
             val way = (0..40).map { i -> Pt(from.x + (to.x - from.x) * i / 40, from.y + (to.y - from.y) * i / 40, 0.5f) }
             h.pen(MotionEvent.ACTION_DOWN, way.first())
-            frames.next()
+            frames.skip()
             assertFalse("inside", frames.overlayDrawn)
             for (p in way.drop(1)) {
                 h.pen(MotionEvent.ACTION_MOVE, p)
@@ -281,7 +282,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         }
         // finished ink the tiles do not have yet: scrolled, zoomed, turned to another page
         lift(wetWord(100f))
-        frames.next()
+        frames.skip()
         assertTrue("wet", c.input.inkArea(area))
         val placeBefore = Rect(area)
         c.viewport.panBy(0f, -30f)
@@ -302,7 +303,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         rest()
         // the window gets another size while the pen is down
         val at = wetWord(160f)
-        frames.next()
+        frames.skip()
         h.resize(900, 640)
         assertAsInTheOverlay("after the resize")
         h.resize(1280, 800)
@@ -332,7 +333,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         screen.lifecycle.currentState = Lifecycle.State.RESUMED
         assertApart("in front", true)
         screen.lifecycle.currentState = Lifecycle.State.STARTED
-        frames.next()
+        frames.skip()
         assertTrue("part of the canvas from the first frame on", frames.overlayDrawn)
         assertApart("going", false)
         assertAsInTheOverlay("going")
@@ -351,7 +352,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         val content = h.activity.findViewById<ViewGroup>(android.R.id.content)
         val empty = h.blank()
         empty.eraseColor(0)
-        frames.next()
+        frames.skip()
         assertEquals(2, content.childCount)
         content.removeView(h.view)
         val gone = frames.next()
