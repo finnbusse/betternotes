@@ -66,7 +66,7 @@ internal class ReplacedLibraries(filesDir: File) {
     fun wants(token: String): Boolean = token.isNotEmpty() && File(folderOf(token), TABLES).isFile
 
     /** Moves the previous files, by their name in the library, into the folder of [token]. Can be repeated. */
-    fun take(token: String, previous: Map<String, File>, notebooks: () -> Int, now: Long) {
+    fun take(token: String, previous: Map<String, File>, notebooks: () -> Int, now: Long, onStep: () -> Unit = {}) {
         val folder = folderOf(token)
         if (File(folder, ENTRY).isFile) return
         for ((name, from) in previous) {
@@ -74,6 +74,7 @@ internal class ReplacedLibraries(filesDir: File) {
             if (!from.exists()) continue
             if (to.exists() || !from.renameTo(to)) throw IOException("could not keep $name")
             DurableFiles.syncDirectory(to.parentFile!!)
+            onStep()
         }
         val clock = UsageClock().at(now)
         write(folder, Entry(now, notebooks(), folder.walk().filter { it.isFile }.sumOf { it.length() }, since = clock.time, clock))

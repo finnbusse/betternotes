@@ -140,6 +140,9 @@ class BackupManager(
     /** Called between the swap of the files and the tables (tests). */
     internal var onSwapped: () -> Unit = {}
 
+    /** Called after every change on disk that a restore makes, and its recovery: tests end the app there. */
+    internal var onStep: () -> Unit = {}
+
     /** `BetterNotes-Backup-2026-11-30.zip` */
     fun suggestedFileName(now: Long = System.currentTimeMillis()): String {
         val date = DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
@@ -545,7 +548,9 @@ class BackupManager(
                     // Leftovers must not be taken for the library of this restore.
                     if (!trees.all { it.backup.deleteRecursively() }) throw IOException("leftovers cannot be deleted")
                     if (keepReplaced && hasLibrary()) prepareReplaced(token)
+                    onStep()
                     DurableFiles.write(journalFile, json.encodeToString(Journal(token)))
+                    onStep()
                 } catch (e: IOException) {
                     if (!restorePending) replaced.forget(token)
                     return@withContext RestoreResult.Failed(RestoreFailure.IO)
@@ -559,6 +564,7 @@ class BackupManager(
                         swapFiles()
                         onSwapped()
                         replaceTables(currentTables, tableFiles, token)
+                        onStep()
                         null
                     } catch (e: Exception) {
                         // A commit that failed half-way must not leave a transaction open on the connection.
@@ -648,7 +654,7 @@ class BackupManager(
         if (committed) {
             // Restored files that are still staged: a power cut took their renames back.
             val staged = trees.any { it.staged.isDirectory }
-            if (runCatching { swapFiles() }.isFailure) return false
+            if (!worked { swapFiles() }) return false
             if (staged) app.pageStore.invalidateAll(save = false)
         }
         if (committed && trees.first().live.isDirectory) {
@@ -692,7 +698,9 @@ class BackupManager(
             if (!tree.staged.isDirectory) continue
             // With the previous files set aside, whatever is live is not the library.
             if (tree.backup.exists()) tree.live.deleteRecursively() else move(tree.live, tree.backup)
+            onStep()
             move(tree.staged, tree.live)
+            onStep()
         }
         DurableFiles.syncDirectory(File(stagingDir, "files"))
         DurableFiles.syncDirectory(filesDir)
@@ -715,16 +723,21 @@ class BackupManager(
             // Once: what the user changes from here on counts, should this have to be repeated.
             settings.delete()
         }
+        onStep()
         val done = onDisk()
         val settled = done && settleReplaced(token)
+        onStep()
         File(app.context.cacheDir, "thumbs").deleteRecursively()
         app.librarySafety.onLibraryReplaced()
+        onStep()
         // Notebooks on the server that the restored library lacks were not deleted here.
         val told = runCatching {
             app.serverBackup.onLibraryReplaced()
             app.tabletCopy.onLibraryReplaced()
         }.isSuccess
+        onStep()
         if (settled && told) endJournal()
+        onStep()
     }
 
     /** False while the previous files are still where the restore put them: they are kept later then. */
@@ -734,14 +747,22 @@ class BackupManager(
             trees.forEach { it.backup.deleteRecursively() }
             return true
         }
-        return runCatching {
+        return worked {
             kept.take(
                 token,
                 trees.associate { it.live.name to it.backup },
                 notebooks = { kept.tables(token).inputStream().use { readManifest(it) }?.documents ?: 0 },
                 now = System.currentTimeMillis(),
+                onStep,
             )
-        }.isSuccess
+        }
+    }
+
+    private inline fun worked(step: () -> Unit): Boolean = try {
+        step()
+        true
+    } catch (e: Exception) {
+        false
     }
 
     /** The restore is over; what was renamed or deleted before is on disk first. */
@@ -768,9 +789,12 @@ class BackupManager(
             if (!tree.undone.exists()) continue
             keepWrittenSince(tree)
             tree.undone.deleteRecursively()
+            onStep()
         }
         replaced.forget(token)
+        onStep()
         endJournal()
+        onStep()
         return true
     }
 
@@ -781,8 +805,12 @@ class BackupManager(
                 // A folder can appear again between the two renames; the first one had the files.
                 val aside = if (tree.undone.exists()) File(tree.undone, "again-$attempt") else tree.undone
                 if (!rename(tree.live, aside)) return false
+                onStep()
             }
-            if (rename(tree.backup, tree.live)) return true
+            if (rename(tree.backup, tree.live)) {
+                onStep()
+                return true
+            }
         }
         return false
     }
