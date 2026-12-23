@@ -30,6 +30,7 @@ import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
+import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -131,6 +132,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
 
     /** Incremental backups to a WebDAV server (Settings › Data). */
     val serverBackup: ServerBackup by lazy { ServerBackup(this) }
+
+    /** The copy of the library in the tablet's shared storage, on by default (Settings › Data). */
+    val tabletCopy: TabletCopy by lazy { TabletCopy(this) }
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }

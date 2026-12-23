@@ -190,6 +190,8 @@ data class RemoteIndex(
     val folders: List<RemoteFolder> = emptyList(),
     val tags: List<RemoteTag> = emptyList(),
     val documents: List<RemoteDocument> = emptyList(),
+    /** SHA-256 of archives, by name; only the copy on this tablet fills it ([TabletCopy]). */
+    val checksums: Map<String, String> = emptyMap(),
 ) {
     /** The notebooks a full restore brings back (not those deleted on the device that wrote it). */
     val liveDocuments: List<RemoteDocument> get() = documents.filter { !it.deleted }

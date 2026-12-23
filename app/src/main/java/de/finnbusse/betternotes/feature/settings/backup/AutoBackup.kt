@@ -154,6 +154,9 @@ class AutoBackup(
                     // The server backup is the second destination; it decides on its own, off
                     // the main thread (creating it and reading its settings may wait for a sync).
                     if (!heldOff) app.scope.launch(io) { app.serverBackup.onAppBackground() }
+                    // The third one needs no set-up: the copy in the tablet's own shared storage.
+                    if (!heldOff) app.scope.launch(io) { app.tabletCopy.onAppBackground() }
+                    app.scope.launch(io) { BackupManager(app, io).ageReplaced() }
                 }
             },
         )

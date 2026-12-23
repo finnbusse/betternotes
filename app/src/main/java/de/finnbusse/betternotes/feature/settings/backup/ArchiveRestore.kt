@@ -15,7 +15,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedInputStream
@@ -226,8 +225,6 @@ internal class ArchiveRestore(private val app: AppContainer, private val manager
             documents = documents,
         )
     }
-
-    private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
 
     /** Fetches a complete archive of this app to [target] and returns its manifest; null when it is missing or damaged. */
     private fun fetch(source: ArchiveSource, notebook: Boolean, version: RemoteVersion, target: File): BackupManifest? = try {

@@ -729,9 +729,9 @@ class ServerBackup(
      * assembled first; the library is only swapped once that is complete. Cancelling before the
      * swap leaves everything as it was. Returns null on success; [onGaps] is told about notebooks
      * that could not come back as they were. When one of those is in the library here, nothing is
-     * replaced: this may be the last place that has it.
+     * replaced: this may be the last place that has it. [keepReplaced] as in [BackupManager.restoreFrom].
      */
-    suspend fun restoreAll(remote: RemoteBackup, onProgress: (Float) -> Unit, onSwapping: () -> Unit = {}, onGaps: (RestoreGaps) -> Unit = {}): ServerProblem? {
+    suspend fun restoreAll(remote: RemoteBackup, onProgress: (Float) -> Unit, onSwapping: () -> Unit = {}, onGaps: (RestoreGaps) -> Unit = {}, keepReplaced: Boolean = true): ServerProblem? {
         busy.lock()
         try {
             val config = loadConfig()
@@ -744,7 +744,7 @@ class ServerBackup(
                 }
                 onSwapping()
                 val result = withContext(NonCancellable) {
-                    full.inputStream().use { manager.restoreFrom(it, full.length()) { p -> onProgress(0.6f + p * 0.4f) } }
+                    full.inputStream().use { manager.restoreFrom(it, full.length(), keepReplaced) { p -> onProgress(0.6f + p * 0.4f) } }
                 }
                 return when (result) {
                     is RestoreResult.Success -> {

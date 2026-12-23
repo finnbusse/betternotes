@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.LIBRARY_PREFIX
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.SKIP_TABLES
@@ -54,7 +55,7 @@ internal class LibraryArchives(
             manager.observeRows(documentSelection(id, emptyList()), fingerprinter)
             val content = lookAtNotebook(scan, id)
             content.items.forEach { fingerprinter.addFile(it.name, it.hash) }
-            fingerprinter.document?.let { notebookOf(it, fingerprinter.finish(), damaged = content.damaged) }
+            fingerprinter.document?.let { notebookOf(it, fingerprinter.finish(), damaged = content.damaged + lostFiles(scan, id, fingerprinter)) }
         }
         val library = Fingerprinter()
         manager.observeRows(librarySelection(emptyList()), library)
@@ -67,10 +68,17 @@ internal class LibraryArchives(
 
     private fun lookAtNotebook(scan: LibraryScan, id: String) = scan.look(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id")
 
+    /**
+     * Files of the notebook that were there and are gone while its rows still need them. A
+     * library whose folder was emptied counts as damaged that way, not as changed by the user:
+     * the archives that have the pages stay.
+     */
+    private fun lostFiles(scan: LibraryScan, id: String, rows: Fingerprinter) = scan.lost(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id", rows.neededFiles)
+
     /** Writes the archive of one notebook to [target]. Returns null when the notebook is gone. */
     fun buildNotebook(id: String, target: File, scan: LibraryScan): RemoteDocument? {
         val built = build(target, scan, look = { lookAtNotebook(scan, id) }) { files -> documentSelection(id, files) }
-        return built.row?.let { notebookOf(it, built.fingerprint, damaged = built.damaged) }
+        return built.rows.document?.let { notebookOf(it, built.fingerprint, damaged = built.damaged + lostFiles(scan, id, built.rows)) }
     }
 
     fun buildLibrary(target: File, scan: LibraryScan): RemoteArchive {
@@ -79,7 +87,7 @@ internal class LibraryArchives(
         return libraryOf(built.fingerprint, built.damaged)
     }
 
-    private class Built(val fingerprint: String, val row: JsonObject?, val damaged: List<String>)
+    private class Built(val fingerprint: String, val rows: Fingerprinter, val damaged: List<String>)
 
     /**
      * Writes an archive of what [look] finds. When a file cannot be read, or its bytes are not
@@ -99,7 +107,7 @@ internal class LibraryArchives(
             try {
                 target.outputStream().use { manager.writeArchive(it, select(content.files), fingerprinter) }
                 val fingerprint = fingerprinter.finish(settings)
-                if (scan.agrees(content, fingerprinter.fileHashes)) return Built(fingerprint, fingerprinter.document, content.damaged)
+                if (scan.agrees(content, fingerprinter.fileHashes)) return Built(fingerprint, fingerprinter, content.damaged)
             } catch (e: IOException) {
                 failure = e
             }
@@ -110,7 +118,7 @@ internal class LibraryArchives(
 
     /** The version of a notebook that its database [row] and [fingerprint] describe. */
     fun notebookOf(row: JsonObject, fingerprint: String, size: Long = 0, damaged: List<String> = emptyList()): RemoteDocument {
-        fun text(name: String) = (row[name] as? JsonPrimitive)?.contentOrNull
+        fun text(name: String) = row.text(name)
         val id = text("id").orEmpty()
         return RemoteDocument(
             id = id,
@@ -149,8 +157,18 @@ internal class Fingerprinter(private val onFile: (String) -> Unit = {}, private 
     var document: JsonObject? = null
         private set
 
+    /** Files the rows refer to, relative to the folder of the notebook. A page nobody wrote on has none. */
+    val neededFiles = ArrayList<String>()
+
     override fun row(table: String, row: JsonObject) {
-        if (table == "documents") document = row
+        when (table) {
+            "documents" -> document = row
+            "pages" -> {
+                row.text("id")?.let { neededFiles += "pages/$it${DocumentFiles.PAGE_EXTENSION}" }
+                row.text("pdfAsset")?.let { neededFiles += "assets/$it" }
+            }
+            "recordings" -> row.text("fileName")?.let { neededFiles += "audio/$it" }
+        }
         if (table in SKIP_TABLES) return
         val content = if (table == "documents") JsonObject(row - VOLATILE_COLUMNS) else row
         digest.update("R:$table:$content\n".toByteArray())
@@ -189,3 +207,5 @@ internal class Fingerprinter(private val onFile: (String) -> Unit = {}, private 
         return digest.digest().toHex().take(24)
     }
 }
+
+internal fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
