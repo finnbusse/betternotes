@@ -190,8 +190,19 @@ class ServerBackup(
             libraryBase = null,
             missing = emptySet(),
             missingConfirmed = emptySet(),
+            rebuilt = emptySet(),
         )
     }
+
+    /**
+     * The notebooks [ids] are about to come back into a database that had lost them
+     * (`LibraryRebuild`). They are what they were as far as that could be told; the versions from
+     * before stay their 30 days next to them.
+     */
+    fun onNotebooksRebuilt(ids: Set<String>) = updateState { it.copy(rebuilt = it.rebuilt + ids) }
+
+    /** True while the server may still have [notebook] as one of this device's: until then it has to be told a deletion. */
+    fun knows(notebook: String): Boolean = loadState().let { notebook in it.base }
 
     /**
      * The app went to the background: queue a sync when switched on and the library changed.
@@ -274,6 +285,8 @@ class ServerBackup(
             _status.update { it.copy(running = true, progress = null) }
             // The worker may be what started this process after it was killed during a restore.
             if (!manager.recoverInterruptedRestore()) return SyncOutcome.Busy
+            // Nor may a library whose lost database could not be rebuilt yet push out what the server has.
+            if (!app.librarySafety.isComplete) return SyncOutcome.Busy
             val quick = withContext(io) { runCatching { app.autoBackup.fingerprint() }.getOrNull() }
             val result = withContext(io) { syncBlocking(client, config) }
                 ?: return SyncOutcome.Busy
@@ -581,7 +594,7 @@ class ServerBackup(
     }
 
     /** The new index and what this device has to remember about it. */
-    private class Merged(val index: RemoteIndex, val base: Map<String, String>, val libraryBase: String?, val asked: Set<String>)
+    private class Merged(val index: RemoteIndex, val base: Map<String, String>, val libraryBase: String?, val asked: Set<String>, val current: Set<String>)
 
     private fun merge(client: WebDavClient, folder: Folder, state: SyncState, found: RemoteIndex, plan: LibraryArchives.Plan, mine: Uploaded): Merged {
         val serverNow = client.serverTime
@@ -594,14 +607,16 @@ class ServerBackup(
             val entry = entries[id]
             val version = mine.notebooks[id] ?: return@mapNotNull entry
             val newlyDamaged = version.damaged.any { it !in entry?.damaged.orEmpty() }
-            val unnamed = if (newlyDamaged) unnamedVersions(client, folder, id, named = before.archives + version.archive) else emptyList()
+            // What was made out of a lost database may say less than the version before: that one stays its 30 days.
+            val replaced = if (id in state.rebuilt && entry != null && entry.archive != version.archive) listOf(entry.current) else emptyList()
+            val unnamed = replaced + if (newlyDamaged) unnamedVersions(client, folder, id, named = before.archives + version.archive) else emptyList()
             ServerMerge.notebook(entry, version, state.base[id], ownIndex, serverNow, unnamed)
         }
-        val elsewhere = ServerMerge.elsewhere(before.documents, here.toSet(), state.base, asked = state.missing, confirmed = state.missingConfirmed, now = serverNow)
+        val elsewhere = ServerMerge.elsewhere(before.documents, here.toSet(), state.base, asked = state.missing, confirmed = state.missingConfirmed, now = serverNow, noted = app.files.notes.read().documents.keys)
         val library = ServerMerge.library(
             before.library,
             mine.library ?: before.library,
-            base = if (mine.library == null) before.library.archive else state.libraryBase,
+            base = if (mine.library == null) before.library.archive else state.libraryBase.takeIf { state.rebuilt.isEmpty() },
             now = serverNow,
             asked = elsewhere.asked.isNotEmpty(),
             wasAsked = state.missing.isNotEmpty(),
@@ -621,7 +636,7 @@ class ServerBackup(
         )
         // What could not be archived now, and what the user is asked about, still descends from the old version.
         val base = (here + elsewhere.asked).mapNotNull { id -> (mine.notebooks[id]?.archive ?: state.base[id])?.let { id to it } }.toMap()
-        return Merged(index, base, libraryBase = mine.library?.archive ?: state.libraryBase, elsewhere.asked)
+        return Merged(index, base, libraryBase = mine.library?.archive ?: state.libraryBase, elsewhere.asked, current = mine.notebooks.keys)
     }
 
     /**
@@ -658,7 +673,13 @@ class ServerBackup(
             val written = it.copy(indexWriteId = merged.index.writeId, rebuildIndex = false, uploaded = spare.associateWith { 0L })
             // Replaced while the index was being written: what it says is not about this library.
             if (it.libraryGeneration != state.libraryGeneration) return@updateState written
-            written.copy(base = merged.base, libraryBase = merged.libraryBase, missing = merged.asked, missingConfirmed = emptySet())
+            written.copy(
+                base = merged.base,
+                libraryBase = merged.libraryBase,
+                missing = merged.asked,
+                missingConfirmed = emptySet(),
+                rebuilt = it.rebuilt - merged.current.intersect(state.rebuilt),
+            )
         }
 
         val left = cleanUp(client, folder, spare)
@@ -686,9 +707,11 @@ class ServerBackup(
      * told whether that worked for every page. Throws [Busy] when the library was replaced since
      * [state] was read, or when a restore could not bring it to a whole state.
      */
-    private suspend fun <T> withLibrary(state: SyncState, block: suspend (saved: Boolean) -> T): T = app.restoreLock.withLock {
-        if (manager.restorePending || loadState().libraryGeneration != state.libraryGeneration) throw Busy()
-        block(app.pageStore.flushAll())
+    private suspend fun <T> withLibrary(state: SyncState, block: suspend (saved: Boolean) -> T): T = app.upkeep.inTurn {
+        app.restoreLock.withLock {
+            if (manager.restorePending || loadState().libraryGeneration != state.libraryGeneration) throw Busy()
+            block(app.pageStore.flushAll())
+        }
     }
 
     // ------------------------------------------------------------------ restore

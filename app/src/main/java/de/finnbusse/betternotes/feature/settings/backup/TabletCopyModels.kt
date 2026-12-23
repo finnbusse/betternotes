@@ -103,6 +103,8 @@ data class TabletCopyState(
     /** Notebooks that vanished here in large number: they stay in the copy until the user answers. */
     val missing: Set<String> = emptySet(),
     val missingConfirmed: Set<String> = emptySet(),
+    /** Notebooks that came back after the database had lost them ([TabletCopy.onNotebooksRebuilt]) and were not copied since. */
+    val rebuilt: Set<String> = emptySet(),
     /** Titles of notebooks that are not copied as they are now. */
     val waiting: List<String> = emptyList(),
     /** Titles of notebooks with pages that cannot be read here; their good archives stay. */

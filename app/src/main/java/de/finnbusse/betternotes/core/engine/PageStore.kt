@@ -150,6 +150,8 @@ class PageStore(
     private val libraryReady: () -> Boolean = { true },
     /** Keeps some of the states a save replaces. */
     private val earlier: EarlierStates? = null,
+    /** A page could not be saved: whatever is not needed gives way, when storage is what is missing. Blocking. */
+    private val makeRoom: () -> Unit = {},
 ) {
     /** The engine calls the store makes; an interface so tests can run without the native library. */
     interface Engine {
@@ -718,8 +720,8 @@ class PageStore(
     private fun onSaveFailed(page: EnginePage, t: Throwable) {
         Log.w(TAG, "saving a page failed: ${t.javaClass.simpleName}")
         val first = synchronized(lock) { failing.add(page.pageId) }
-        // Copies of old states must not take the room the ink needs.
-        runCatching { earlier?.giveWay() }
+        // Caches and old versions must not take the room the ink needs.
+        runCatching { makeRoom() }
         if (first) {
             _saveFailed.tryEmit(PageSaveFailed(page.docId, page.pageId))
             // "os error 28" is ENOSPC as the engine reports it; the free space check covers the rest.

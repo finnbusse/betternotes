@@ -280,6 +280,20 @@ class EarlierStates(
         }
     }
 
+    /**
+     * Storage is low: drops the oldest states until there is [enough], in the order of all parts
+     * (`StorageOrder`). The same rule as ever: never a state that may be the only copy ([mayGo]).
+     */
+    @Synchronized
+    fun giveWayUntil(enough: () -> Boolean) {
+        if (enough()) return
+        val expendable = HashMap<String, Boolean>()
+        for (state in all().sortedBy { it.keptAt }) {
+            if (enough()) return
+            if (expendable.getOrPut(state.pageId) { mayGo(state.docId, state.pageId) }) drop(state)
+        }
+    }
+
     private fun drop(state: EarlierState) {
         val length = state.file.length()
         if (state.file.delete() && total >= 0) total -= length

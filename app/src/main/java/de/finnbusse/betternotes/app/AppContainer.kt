@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.core.data.SearchRepository
 import de.finnbusse.betternotes.core.data.SettingsRepository
 import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.safety.DatabaseCopies
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.ui.ThumbnailStore
 import de.finnbusse.betternotes.feature.audio.AudioController
@@ -117,7 +118,13 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     /** What pages looked like before, for as long as there is room for it. */
     val earlierStates: EarlierStates by lazy { EarlierStates(files, retentionClock) }
     val pageStore: PageStore by lazy {
-        PageStore(files, db.pageDao(), db.documentDao(), scope, integrity = integrity, libraryReady = { libraryState.value == LibraryState.READY }, earlier = earlierStates)
+        PageStore(
+            files, db.pageDao(), db.documentDao(), scope,
+            integrity = integrity,
+            libraryReady = { libraryState.value == LibraryState.READY },
+            earlier = earlierStates,
+            makeRoom = { librarySafety.makeRoom(DatabaseCopies.RESERVE_BYTES) },
+        )
     }
     val pageHistory: PageHistory by lazy { PageHistory(earlierStates, pageStore) }
 
@@ -158,6 +165,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
 
     /** The copy of the library in the tablet's shared storage, on by default (Settings › Data). */
     val tabletCopy: TabletCopy by lazy { TabletCopy(this) }
+
+    /** Owns the work after the app was left: one thing after the other. */
+    val upkeep: Upkeep by lazy { Upkeep(this) }
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }

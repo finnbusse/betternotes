@@ -252,6 +252,8 @@ data class SyncState(
     val missing: Set<String> = emptySet(),
     /** Those of them the user confirmed to have deleted. */
     val missingConfirmed: Set<String> = emptySet(),
+    /** Notebooks that came back after the database had lost them ([ServerBackup.onNotebooksRebuilt]) and were not uploaded since. */
+    val rebuilt: Set<String> = emptySet(),
     /** The user answered [ServerProblem.INDEX_LOST]: the next sync rebuilds the index. */
     val rebuildIndex: Boolean = false,
     /** Titles of notebooks whose newest ink was not on disk, or that could not be archived; tried again. */

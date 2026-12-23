@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.data.safety.LibraryRebuild
 import de.finnbusse.betternotes.core.data.safety.LostAndFound
 import de.finnbusse.betternotes.core.data.safety.NotebookDescription
 import de.finnbusse.betternotes.core.data.safety.SafetyFile
+import de.finnbusse.betternotes.core.data.safety.StorageOrder
 import de.finnbusse.betternotes.core.data.safety.StorageReserve
 import de.finnbusse.betternotes.feature.audio.LeftoverRecordings
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
@@ -141,16 +142,30 @@ class LibrarySafety(
         }
     }
 
+    /** Caches, earlier states, older versions: see [StorageOrder]. */
+    internal val order: List<StorageOrder.Step> by lazy {
+        listOf(
+            StorageOrder.Step("pictures and exports") { app.files.clearCaches() },
+            StorageOrder.Step("earlier states") { app.earlierStates.giveWayUntil(it) },
+            StorageOrder.Step("older copies of the database") { copies.relieve(it) },
+        )
+    }
+
     /**
-     * When less than [below] bytes are free, what can be made again gives way: older copies of the
-     * database, pictures of pages, exports and the [StorageReserve]. SQLite cannot open a database
-     * on a full tablet, and ink could not be saved. Never touches a note.
+     * When less than [below] bytes are free, the parts give way in their one order ([StorageOrder]),
+     * and at the very end the [StorageReserve]: SQLite cannot open a database on a full tablet, and
+     * ink could not be saved. Never touches a note, nor the only copy of anything. The older
+     * versions in the copy on the tablet come after that ([de.finnbusse.betternotes.feature.settings.backup.TabletCopy.giveWay]); they lie in the
+     * shared storage, and to reach them takes a while. Blocking.
      */
     internal fun makeRoom(below: Long) {
-        if (app.files.freeBytes() >= below) return
-        copies.relieve()
-        app.files.clearCaches()
-        reserve.giveWay()
+        val last = StorageOrder.Step("the storage put aside") { reserve.giveWay() }
+        StorageOrder(app.files::freeBytes, order + last).makeRoom(below)
+    }
+
+    /** The same while nothing is in danger yet: the storage put aside stays for the moment that is. */
+    private fun makeRoomForCopies() {
+        StorageOrder(app.files::freeBytes, order).makeRoom(copies.needs())
     }
 
     /**
@@ -250,7 +265,7 @@ class LibrarySafety(
     }
 
     private val rebuild: LibraryRebuild by lazy {
-        LibraryRebuild(app.db, app.files, copies.takeIf { hasFile }, ::foundTitle, pdfPages = { file ->
+        LibraryRebuild(app.db, app.files, copies.takeIf { hasFile }, ::foundTitle, announce = ::announceRebuilt, pdfPages = { file ->
             try {
                 DefaultPdfImporter.pdfPages(file.name, NativePdfToolkit.inspect(file.path))
             } catch (e: IllegalStateException) {
@@ -259,6 +274,12 @@ class LibrarySafety(
                 emptyList()
             }
         })
+    }
+
+    /** The copies elsewhere keep what they have of [documents] beside what comes now. */
+    private fun announceRebuilt(documents: Set<String>) {
+        app.serverBackup.onNotebooksRebuilt(documents)
+        app.tabletCopy.onNotebooksRebuilt(documents)
     }
 
     private fun foundTitle(): String = app.context.getString(R.string.safety_found_title)
@@ -296,8 +317,9 @@ class LibrarySafety(
     suspend fun afterStart(settle: Long = SETTLE_MS) {
         started = true
         app.scope.launch {
-            // Ink that finds no room on the storage: what is not needed gives way, and the save is tried again.
-            app.integrity.events.collect { if (it is IntegrityEvent.SaveFailing && it.storageFull) withContext(Dispatchers.IO) { makeRoom(DatabaseCopies.RESERVE_BYTES) } }
+            // Ink that finds no room on the storage: what the app holds itself gave way at once
+            // (AppContainer.pageStore), the older versions in the shared storage follow.
+            app.integrity.events.collect { if (it is IntegrityEvent.SaveFailing && it.storageFull) app.tabletCopy.giveWay() }
         }
         delay(settle)
         lookForPages(thorough = state().day != today().toString())
@@ -336,11 +358,13 @@ class LibrarySafety(
      * heavy work calls it (`docs/DATA-SAFETY.md`, "When the copies are made"). Returns false when
      * something is left to do, because there is no storage or somebody is busy with the library.
      */
-    suspend fun upkeep(): Boolean = upkeep.withLock {
+    suspend fun upkeep(): Boolean = app.upkeep.inTurn { checkAndCopy() }
+
+    private suspend fun checkAndCopy(): Boolean = upkeep.withLock {
         val day = today().toString()
         if (!hasFile || !complete) return@withLock false
         if (state().day == day) return@withLock true
-        withContext(Dispatchers.IO) { copies.relieveWhenFull() }
+        if (state().checked != day) withContext(Dispatchers.IO) { makeRoomForCopies() }
         // The descriptions are of now, so that the copy is not taken for the older of the two.
         describer.flush()
         // A tablet too full for a copy reads its database once a day all the same, not each time.
@@ -361,12 +385,19 @@ class LibrarySafety(
         true
     }
 
-    /** Notes of deletions every copy of the database already knows about, and of which no file is left. */
+    /** False while notebooks may be missing in the database although their files are there: nothing may be concluded from that. */
+    val isComplete: Boolean get() = complete
+
+    /**
+     * Notes of deletions that nobody needs any more: every copy of the database already knows about
+     * them, no file is left, and the copies elsewhere have been told. Those tell by the note that a
+     * notebook which is gone was not lost.
+     */
     private suspend fun forgetOldNotes() = withContext(Dispatchers.IO) {
         val oldest = copies.oldestNote() ?: return@withContext
         val notes = app.files.notes.read()
         app.files.notes.forget(
-            documents = notes.documents.filter { (id, number) -> number <= oldest && !app.files.peekDocDir(id).exists() }.keys,
+            documents = notes.documents.filter { (id, number) -> number <= oldest && !app.files.peekDocDir(id).exists() && !app.serverBackup.knows(id) && !app.tabletCopy.knows(id) }.keys,
             pages = notes.pages.filter { (id, page) -> page.number <= oldest && app.files.pageFiles(page.document, id).isEmpty() }.keys,
         )
     }

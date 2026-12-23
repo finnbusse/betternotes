@@ -99,6 +99,9 @@ class DatabaseCopies(
         if (e.message.orEmpty().contains("not a database")) false else null
     }
 
+    /** So much must be free for [take]: room for the copy and for SQLite to make it, and [RESERVE_BYTES] besides. */
+    internal fun needs(): Long = RESERVE_BYTES + 2 * (live.length() + File(live.path + "-wal").length())
+
     /**
      * Makes a copy of the live database; [described] is [LibraryDescriber.lastRevision]. Returns
      * false when there is nothing worth a copy, too little storage or the copy did not turn out
@@ -107,8 +110,7 @@ class DatabaseCopies(
     suspend fun take(kind: Kind, described: () -> Long): Boolean = withContext(io) {
         val source = live
         if (!source.isFile) return@withContext false
-        val size = source.length() + File(source.path + "-wal").length()
-        if (freeBytes() < RESERVE_BYTES + 2 * size) {
+        if (freeBytes() < needs()) {
             relieve()
             return@withContext false
         }
@@ -152,14 +154,12 @@ class DatabaseCopies(
         list().filter { kindOf(it.folder) == kind }.drop(kind.keep).forEach { it.folder.deleteRecursively() }
     }
 
-    /** With little storage left only the newest copy stays, whatever its kind. */
-    fun relieve() {
-        list().drop(1).forEach { it.folder.deleteRecursively() }
-    }
-
-    /** Runs [relieve] when less than [RESERVE_BYTES] are free. */
-    fun relieveWhenFull() {
-        if (freeBytes() < RESERVE_BYTES) relieve()
+    /** With little storage left the oldest copies go until there is [enough]; the newest stays, whatever its kind. */
+    fun relieve(enough: () -> Boolean = { false }) {
+        for (copy in list().drop(1).asReversed()) {
+            if (enough()) return
+            copy.folder.deleteRecursively()
+        }
     }
 
     /** The lowest note number of all copies: what was noted as deleted before is in none of them. Null without copies. */

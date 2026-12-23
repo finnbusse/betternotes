@@ -35,7 +35,7 @@ import java.util.UUID
 /**
  * A complete, current copy of the library in the tablet's own shared storage, below
  * `Documents/BetterNotes`, without anything to set up: "clear storage", an uninstall or an app
- * that no longer starts do not take it along (docs/DATA-SAFETY.md, section 14).
+ * that no longer starts do not take it along (docs/DATA-SAFETY.md, section 17).
  *
  * Every installation has a folder of its own there, laid out like the one on a server
  * ([ServerBackup]): `index.json`, `library-<fingerprint>.zip` and `docs/<id>-<fingerprint>.zip`.
@@ -122,9 +122,16 @@ class TabletCopy internal constructor(
                 notes = it.notes.filterValues { note -> note.indexed },
                 missing = emptySet(),
                 missingConfirmed = emptySet(),
+                rebuilt = emptySet(),
             )
         }
     }
+
+    /** See [ServerBackup.onNotebooksRebuilt]. */
+    fun onNotebooksRebuilt(ids: Set<String>) = updateState { it.copy(rebuilt = it.rebuilt + ids) }
+
+    /** See [ServerBackup.knows]. */
+    fun knows(notebook: String): Boolean = loadState().notes.keys.any { it.startsWith("$notebook-") }
 
     /**
      * The app left the screen: queues a run when there is something to do, some minutes later, or
@@ -136,7 +143,7 @@ class TabletCopy internal constructor(
         if (!isOn(state)) return@withContext
         val changed = runCatching { app.autoBackup.fingerprint() }.getOrNull().let { it == null || it != state.libraryFingerprint }
         delayMinutes(state, clock(), changed, charging = TabletCopyWorker.isCharging(app.context))?.let { TabletCopyWorker.schedule(app.context, it) }
-        if (runCatching { room() < 0 }.getOrDefault(false)) makeRoomNow()
+        giveWay()
     }
 
     /**
@@ -173,14 +180,7 @@ class TabletCopy internal constructor(
             if (!withContext(io) { isOn(loadState()) }) return CopyOutcome.Skipped
             if (!folder.allowed) return fail(CopyProblem.NOT_ALLOWED)
             _status.update { it.copy(running = true) }
-            // The worker may be what started this process after it was killed during a restore.
-            if (!manager.recoverInterruptedRestore()) return CopyOutcome.Interrupted
-            val job = currentCoroutineContext().job
-            check = {
-                if (!job.isActive) throw CancellationException()
-                if (!mayGoOn()) throw Stopped()
-            }
-            return withContext(io) { copyLibrary(if (sparing) checkBytes else Long.MAX_VALUE) }
+            return app.upkeep.inTurn { runInTurn(mayGoOn, sparing) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Stopped) {
@@ -199,6 +199,19 @@ class TabletCopy internal constructor(
             _status.update { it.copy(running = false) }
             busy.unlock()
         }
+    }
+
+    private suspend fun runInTurn(mayGoOn: () -> Boolean, sparing: Boolean): CopyOutcome {
+        // The worker may be what started this process after it was killed during a restore.
+        if (!manager.recoverInterruptedRestore()) return CopyOutcome.Interrupted
+        // Nor may a library whose lost database could not be rebuilt yet be taken for the user's.
+        if (!app.librarySafety.isComplete) return CopyOutcome.Interrupted
+        val job = currentCoroutineContext().job
+        check = {
+            if (!job.isActive) throw CancellationException()
+            if (!mayGoOn()) throw Stopped()
+        }
+        return withContext(io) { copyLibrary(if (sparing) checkBytes else Long.MAX_VALUE) }
     }
 
     private suspend fun fail(problem: CopyProblem): CopyOutcome = withContext(io) {
@@ -539,7 +552,8 @@ class TabletCopy internal constructor(
                 val mine = written.notebooks[id] ?: return@mapNotNull entry
                 // Only this installation writes here, so its version always follows the one before.
                 // After a restore the one before is of another library: it stays its 30 days.
-                val replaced = if (state.libraryReplaced && entry != null && entry.archive != mine.archive) listOf(entry.current) else emptyList()
+                // So is one that was made out of a lost database: it may have said more.
+                val replaced = if ((state.libraryReplaced || id in state.rebuilt) && entry != null && entry.archive != mine.archive) listOf(entry.current) else emptyList()
                 ServerMerge.notebook(entry, mine, base = entry?.archive, ownIndex = true, now, unnamed = replaced)
             }
             val live = before.liveDocuments
@@ -550,11 +564,12 @@ class TabletCopy internal constructor(
                 asked = state.missing,
                 confirmed = if (state.libraryReplaced) live.mapTo(HashSet()) { it.id } else state.missingConfirmed,
                 now = now,
+                noted = app.files.notes.read().documents.keys,
             )
             val library = ServerMerge.library(
                 before.library,
                 written.library ?: before.library,
-                base = before.library.archive.takeIf { !state.libraryReplaced || written.library == null },
+                base = before.library.archive.takeIf { (!state.libraryReplaced && state.rebuilt.isEmpty()) || written.library == null },
                 now = now,
                 asked = elsewhere.asked.isNotEmpty(),
                 wasAsked = state.missing.isNotEmpty(),
@@ -570,7 +585,7 @@ class TabletCopy internal constructor(
             if (!state.indexWritten || !place.top.containsKey(INDEX) || !index.saysTheSameAs(stored)) putIndex(index)
             updateState {
                 if (it.libraryGeneration != generation) return@updateState it
-                it.copy(libraryReplaced = it.libraryReplaced && (written.waiting.isNotEmpty() || written.library == null), missing = elsewhere.asked, missingConfirmed = emptySet())
+                it.copy(libraryReplaced = it.libraryReplaced && (written.waiting.isNotEmpty() || written.library == null), missing = elsewhere.asked, missingConfirmed = emptySet(), rebuilt = it.rebuilt - written.notebooks.keys.intersect(state.rebuilt))
             }
             cleanUp(place.index?.archives.orEmpty() + loadState().notes.keys - index.archives)
             before = index
@@ -806,6 +821,14 @@ class TabletCopy internal constructor(
 
     /** Bytes that may still be written before [reserveOf] the storage is touched; negative when it is. */
     private fun room(): Long = folder.space().let { it.free - reserveOf(it.total) }
+
+    /**
+     * A page could not be saved because the tablet is full: the older versions here are the last
+     * to give way (`StorageOrder`), only as far as this copy keeps away from the last storage anyway.
+     */
+    suspend fun giveWay() = withContext(io) {
+        if (isOn(loadState()) && runCatching { room() < 0 }.getOrDefault(false)) makeRoomNow()
+    }
 
     /** The tablet runs low while the app is not copying: old versions go now, and the settings say what is the matter. */
     private suspend fun makeRoomNow() {

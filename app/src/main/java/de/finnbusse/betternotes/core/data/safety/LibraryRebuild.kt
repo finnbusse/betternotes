@@ -45,6 +45,11 @@ internal class LibraryRebuild(
     private val foundTitle: () -> String,
     /** The pages of a PDF file as notebook pages; empty when it cannot be read. */
     private val pdfPages: (File) -> List<NewPage>,
+    /**
+     * Told the documents that are about to come back, before they do: whoever keeps versions of
+     * them elsewhere must not take what is known now for a change the user made.
+     */
+    private val announce: (Set<String>) -> Unit = {},
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** [documents] came back as they were, [found] had to be made of bare files. [withoutPdfText]: their PDF text is not searchable yet. */
@@ -153,6 +158,7 @@ internal class LibraryRebuild(
         if (lostDatabase) (shelf?.tags?.map { it.row() } ?: oldTags).associateByTo(tags) { it.id }
         for (document in rebuilt) for (tag in document.tags) tags.putIfAbsent(tag.id, tag)
 
+        if (rebuilt.isNotEmpty()) announce(rebuilt.mapTo(HashSet()) { it.document.id })
         val oldTabs = if (lostDatabase) old?.tabDao()?.getAll().orEmpty() else emptyList()
         val withoutText = ArrayList<String>()
         var added = 0

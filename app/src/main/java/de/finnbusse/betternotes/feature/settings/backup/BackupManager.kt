@@ -166,7 +166,7 @@ class BackupManager(
     suspend fun export(destination: Uri, onProgress: (Float) -> Unit = {}): BackupContent? = withContext(io) {
         try {
             val output = app.context.contentResolver.openOutputStream(destination, "wt") ?: return@withContext null
-            output.use { exportTo(it, onProgress) }
+            output.use { exportTo(it, onProgress = onProgress) }
         } catch (e: IOException) {
             null
         } catch (e: SecurityException) {
@@ -184,7 +184,7 @@ class BackupManager(
      * file goes in, so a restore shows the page as damaged and not as an empty healthy one. The
      * notebooks concerned are in [BackupContent.incomplete].
      */
-    suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}): BackupContent {
+    suspend fun exportTo(output: OutputStream, mayGoOn: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): BackupContent {
         val allSaved = app.pageStore.flushAll()
         return withContext(io) {
             val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir, "trash" to app.files.trashRoot).flatMap { (name, root) ->
@@ -192,7 +192,7 @@ class BackupManager(
             }
             val unreadable = LinkedHashSet<File>()
             val everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = files, settings = true)
-            writeArchive(output, everything, onUnreadable = { unreadable += it }, onProgress = onProgress)
+            writeArchive(StoppableOutput(output, mayGoOn), everything, onUnreadable = { unreadable += it }, onProgress = onProgress)
             // On disk before anybody relies on it (or deletes an older one). A provider that takes
             // the bytes through a pipe has nothing to sync.
             if (output is FileOutputStream) runCatching { output.fd.sync() }

@@ -3,8 +3,6 @@ package de.finnbusse.betternotes.feature.settings.backup
 import android.content.Context
 import android.os.BatteryManager
 import android.util.Log
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -13,7 +11,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import de.finnbusse.betternotes.appContainer
-import de.finnbusse.betternotes.feature.audio.AudioState
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,7 +22,9 @@ class TabletCopyWorker(context: Context, params: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result = try {
         val app = applicationContext.appContainer
         val sparing = !isCharging(applicationContext)
-        val outcome = app.tabletCopy.run(mayGoOn = { !onScreen() && app.audio.state.value !is AudioState.Recording }, sparing = sparing)
+        // First, unless it is done for today: it is short, and what everything can be told from.
+        app.librarySafety.upkeep()
+        val outcome = app.tabletCopy.run(mayGoOn = app.upkeep::undisturbed, sparing = sparing)
         // What is left of the weekly check can wait for the charger.
         if (sparing && app.tabletCopy.checksWaiting()) scheduleCheck(applicationContext)
         when (outcome) {
@@ -50,8 +49,6 @@ class TabletCopyWorker(context: Context, params: WorkerParameters) : CoroutineWo
         /** The same run once more, on the charger. */
         const val CHECK_WORK_NAME = "tablet-copy-check"
         private const val MAX_ATTEMPTS = 3
-
-        fun onScreen(): Boolean = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
         fun isCharging(context: Context): Boolean = context.getSystemService(BatteryManager::class.java)?.isCharging == true
 

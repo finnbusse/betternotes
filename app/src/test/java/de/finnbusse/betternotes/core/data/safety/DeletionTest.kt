@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.core.data.safety
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -183,6 +184,31 @@ class DeletionTest {
             library.changeState { it.copy(day = "", checked = "") }
             library.leave()
         }
+        assertTrue(library.app.files.notes.read().documents.isEmpty())
+    }
+
+    /** By the note the copies elsewhere tell a deletion from a loss: it stays until they have been told. */
+    @Test
+    fun aNoteStaysWhileACopyElsewhereStillHasTheNotebook() = runBlocking {
+        library.start()
+        val filled = library.fill()
+        library.leave()
+        val tablet = File(library.context.noBackupFilesDir, TabletCopy.STATE_FILE)
+        val server = File(library.context.noBackupFilesDir, "server_backup_state.json")
+        tablet.writeText("""{"deviceId":"a","notes":{"${filled.trashed}-00.zip":{"size":1,"sha256":"00","verifiedAt":0}}}""")
+        server.writeText("""{"deviceId":"a","base":{"${filled.trashed}":"${filled.trashed}-00.zip"}}""")
+        library.app.library.emptyTrash()
+        suspend fun days(count: Int) = repeat(count) {
+            library.changeState { it.copy(day = "", checked = "") }
+            library.leave()
+        }
+        days(DatabaseCopies.KEEP_DAILY + 1)
+        assertTrue(library.app.files.notes.read().isDeleted(filled.trashed))
+        tablet.writeText("""{"deviceId":"a"}""")
+        days(1)
+        assertTrue(library.app.files.notes.read().isDeleted(filled.trashed))
+        server.writeText("""{"deviceId":"a"}""")
+        days(1)
         assertTrue(library.app.files.notes.read().documents.isEmpty())
     }
 }
