@@ -14,6 +14,7 @@ import java.io.File
  * <filesDir>/docs/<docId>/assets/<name>         imported images and PDF files
  * <filesDir>/docs/<docId>/audio/<name>.m4a      recordings
  * <filesDir>/stickers/<name>.png                user made stickers
+ * <filesDir>/trash/<docId>/…                    deleted pages and recordings, see [TrashStore]
  * <cacheDir>/thumbs/<docId>/<pageId>_<v>.webp   page thumbnails (re-creatable)
  * <cacheDir>/exports/                           files shared through the FileProvider
  * ```
@@ -55,7 +56,14 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** The directory of [docId] without creating it (for code that only looks, like the library check). */
     fun peekDocDir(docId: String): File = File(File(filesDir, "docs"), docId)
 
-    fun assetFile(docId: String, name: String): File = File(assetsDir(docId), name)
+    /** An image or PDF of [docId]; that of a notebook that is gone, for its pages in the trash, lies there. */
+    fun assetFile(docId: String, name: String): File =
+        if (!peekDocDir(docId).isDirectory && trashDir(docId).isDirectory) File(File(trashDir(docId), "assets"), name) else File(assetsDir(docId), name)
+
+    /** Deleted pages and recordings ([TrashStore]); neither folder is created here. */
+    val trashRoot: File get() = File(filesDir, "trash")
+    fun trashDir(docId: String): File = File(trashRoot, docId)
+    val trashClock: File get() = File(trashRoot, "clock.json")
 
     /**
      * Makes sure [docId] has the asset [name], copying it from [from] or, when that is null or does
@@ -71,6 +79,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         fun assetIn(dir: File) = File(File(dir, "assets"), name).takeIf { it.isFile }
         val source = from?.let { assetIn(peekDocDir(it)) }
             ?: File(filesDir, "docs").listFiles()?.firstNotNullOfOrNull(::assetIn)
+            ?: trashRoot.listFiles()?.firstNotNullOfOrNull(::assetIn)
             ?: return false
         return try {
             DurableFiles.copy(source, target)

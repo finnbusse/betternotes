@@ -389,6 +389,15 @@ class PageStore(
         }
     }
 
+    /**
+     * Takes [discard] back: the page [pageId] is there again, or its deletion did not happen.
+     * Whoever still has it open goes on with it, and what they wrote on it is saved as usual.
+     */
+    fun revive(pageId: String) {
+        val page = synchronized(lock) { entries[pageId]?.page?.takeIf { it.discarded }?.also { it.discarded = false } } ?: return
+        if (stillDirty(page)) markChanged(page, 0)
+    }
+
     /** [discard] for every open page of [docId] (the document is being deleted for good). */
     fun discardDocument(docId: String) {
         val ids = synchronized(lock) {

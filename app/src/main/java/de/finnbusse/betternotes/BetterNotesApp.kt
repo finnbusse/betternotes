@@ -29,7 +29,11 @@ class BetterNotesApp : Application() {
             container.indexer.start()
             // Compare database and files once per process. Reports, never changes anything.
             try {
-                container.restoreLock.withLock { container.libraryCheck.run() }
+                container.restoreLock.withLock {
+                    // First what an interrupted deletion left behind, so the check does not report it.
+                    container.trash.settle()
+                    container.libraryCheck.run()
+                }
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "library check failed: ${e.javaClass.simpleName}")
             }

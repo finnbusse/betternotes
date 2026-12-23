@@ -38,7 +38,15 @@ data class PageTransfer(
     /** Blank page added to the source because the move emptied it. */
     val placeholderPageId: String?,
     val moved: Boolean,
-)
+    /** Set when the pages did not go into another document but into the trash ([ofDeletion]). */
+    val deletion: PageDeletion? = null,
+) {
+    companion object {
+        /** A deletion as something [PageRepository.undoTransfer] takes back, for whoever offers that. */
+        fun ofDeletion(deletion: PageDeletion) =
+            PageTransfer(deletion.docId, deletion.docId, deletion.items.map { it.id }, emptyList(), null, moved = false, deletion = deletion)
+    }
+}
 
 /** Points of [PageRepository.transferPages] where tests inject failures. */
 internal enum class TransferStep { FILES_COPIED, IN_TRANSACTION, COMMITTED }
@@ -79,6 +87,7 @@ class PageRepository(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Where a moved page whose newest changes stayed behind is reported ([IntegrityEvent.MovedPageKeptBehind]). */
     private val integrity: IntegrityEvents? = null,
+    private val trash: TrashStore = TrashStore(db, files, pageStore, io),
 ) {
     private val pages = db.pageDao()
     private val documents = db.documentDao()
@@ -142,32 +151,17 @@ class PageRepository(
     }
 
     /**
-     * Deletes pages and their engine files. Only pages of [docId] go: ids of another document (a
-     * selection made elsewhere) are left alone. A paged document may end up empty; callers decide
-     * whether to add a blank page.
+     * Moves pages with everything that belongs to them into the trash ([TrashStore.deletePages]);
+     * [restorePages] takes that back. Only pages of [docId] go: ids of another document (a
+     * selection made elsewhere) are left alone. A paged document may end up empty unless
+     * [leaveOne] says what the blank page in their place looks like.
      */
-    suspend fun deletePages(docId: String, ids: List<String>) {
-        // A page never changes its document (a move gives it a new id), so this stays true below.
-        val own = pages.getForDocument(docId).map { it.id }.filter { it in ids }
-        if (own.isNotEmpty()) deleteOwnPages(docId, own)
-    }
+    suspend fun deletePages(docId: String, ids: List<String>, leaveOne: PageSpec? = null): PageDeletion =
+        trash.deletePages(docId, ids, leaveOne)
 
-    private suspend fun deleteOwnPages(docId: String, ids: List<String>) {
-        // An open page must not write its file back after it was deleted (pending or closing save).
-        ids.forEach { pageStore.discard(it) }
-        db.withTransaction {
-            pages.delete(ids)
-            ids.forEach { search.deletePage(it) }
-            search.deleteIndexStateForPages(ids)
-            renumber(docId)
-            documents.refreshPageCount(docId)
-            documents.touch(docId, System.currentTimeMillis())
-        }
-        // A page that was released a moment ago has finished closing before its files go.
-        pageStore.awaitClosed()
-        // With the page go its previous generation and whatever else the engine kept for it. Never
-        // before the deletion is on disk: a power cut would bring back the page without its ink.
-        withContext(io) { if (CommitDurability.committedToDisk(db)) ids.forEach { files.deletePageFiles(docId, it) } }
+    /** Puts the pages of [deletion] back exactly where they were. */
+    suspend fun restorePages(deletion: PageDeletion) {
+        check(trash.restore(deletion.items).failed == 0) { "the pages could not be put back" }
     }
 
     /**
@@ -395,9 +389,13 @@ class PageRepository(
     /**
      * Takes back a move made by [transferPages]: the pages return to their old positions in the
      * source and a blank page added in their place goes again (unless something was written on
-     * it). A copy is taken back by deleting the copies. Runs to its end like the transfer.
+     * it). A copy is taken back by moving the copies into the trash, a deletion by [restorePages].
+     * Runs to its end like the transfer.
      */
-    suspend fun undoTransfer(transfer: PageTransfer) = withContext(NonCancellable) { takeBack(transfer) }
+    suspend fun undoTransfer(transfer: PageTransfer) = withContext(NonCancellable) {
+        val deletion = transfer.deletion
+        if (deletion != null) restorePages(deletion) else takeBack(transfer)
+    }
 
     private suspend fun takeBack(transfer: PageTransfer) {
         val present = pages.getForDocument(transfer.targetDocId).map { it.id }.toSet()

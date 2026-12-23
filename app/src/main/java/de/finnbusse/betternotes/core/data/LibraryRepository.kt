@@ -33,6 +33,7 @@ class LibraryRepository(
     private val files: DocumentFiles,
     private val pageStore: PageStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val trash: TrashStore = TrashStore(db, files, pageStore, io),
 ) {
     private val folders = db.folderDao()
     private val documents = db.documentDao()
@@ -221,7 +222,12 @@ class LibraryRepository(
         }
         pageStore.awaitClosed()
         // Files go only when the deletion is on disk; a power cut must not bring back empty documents.
-        withContext(io) { if (CommitDurability.committedToDisk(db)) ids.forEach(files::deleteDocument) }
+        withContext(io) { if (CommitDurability.committedToDisk(db)) ids.forEach { deleteFiles(it) } }
+    }
+
+    /** The files of a document whose rows are gone. Its deleted pages stay in the trash until their own time is over. */
+    private suspend fun deleteFiles(id: String) {
+        if (trash.detach(id)) files.deleteDocument(id)
     }
 
     /**
@@ -249,12 +255,13 @@ class LibraryRepository(
         doomed.forEach(pageStore::discardDocument)
         pageStore.awaitClosed()
         // As above: never before the deletion is on disk.
-        withContext(io) { if (doomed.isNotEmpty() && CommitDurability.committedToDisk(db)) doomed.forEach(files::deleteDocument) }
+        withContext(io) { if (doomed.isNotEmpty() && CommitDurability.committedToDisk(db)) doomed.forEach { deleteFiles(it) } }
         return doomed
     }
 
-    /** Deletes for good everything that is in the trash and not open ([deleteTrashedDocuments]). */
+    /** Deletes for good everything that is in the trash and not open ([deleteTrashedDocuments]), deleted pages and recordings too. */
     suspend fun emptyTrash() {
+        trash.empty()
         deleteTrashedDocuments(documents.getTrashed().map { it.id })
     }
 

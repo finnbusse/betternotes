@@ -9,8 +9,10 @@ import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.LibraryCheck
 import de.finnbusse.betternotes.core.data.LibraryRepository
 import de.finnbusse.betternotes.core.data.PageRepository
+import de.finnbusse.betternotes.core.data.RetentionClock
 import de.finnbusse.betternotes.core.data.SearchRepository
 import de.finnbusse.betternotes.core.data.SettingsRepository
+import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.ui.ThumbnailStore
@@ -105,8 +107,11 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
 
     /** Compares database and files once after start-up; `libraryCheck.report` holds the result. */
     val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity) }
-    val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore) }
-    val pages: PageRepository by lazy { PageRepository(db, files, pageStore, integrity = integrity) }
+
+    /** Deleted pages and recordings, for as long as they can be put back. */
+    val trash: TrashStore by lazy { TrashStore(db, files, pageStore, clock = RetentionClock(files.trashClock, this.context)) }
+    val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore, trash = trash) }
+    val pages: PageRepository by lazy { PageRepository(db, files, pageStore, integrity = integrity, trash = trash) }
     val search: SearchRepository by lazy { SearchRepository(db) }
 
     val pdfSource: PdfPageSource by lazy { PdfRendererPageSource(this) }
