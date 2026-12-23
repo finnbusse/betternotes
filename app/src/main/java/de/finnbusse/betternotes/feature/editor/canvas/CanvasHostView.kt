@@ -43,7 +43,6 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
     private val pagesView = LayerView(context) { controller.renderer.drawPages(it) }
     private val overlayView = LayerView(context) { controller.renderer.drawOverlay(it) }
     private var velocity: VelocityTracker? = null
-    private var predictor: MotionEventPredictor? = null
     private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private val velocityOut = FloatArray(2)
     private val tick = Runnable { onTick() }
@@ -88,12 +87,11 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         super.onAttachedToWindow()
         velocity = VelocityTracker.obtain()
         // The predictor needs a display; without one (some embedding contexts) writing works unpredicted.
-        predictor = try {
+        controller.input.predictor = try {
             MotionEventPredictor.newInstance(this)
         } catch (e: RuntimeException) {
             null
         }
-        controller.input.predictor = predictor
         context.applicationContext.registerComponentCallbacks(this)
         // Where a device reports pen and fingers in one stream, a pen that lands here while a hand
         // rests on the other pane (or on the chrome) arrives as a further pointer. View groups only
@@ -109,7 +107,6 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         controller.detach(this)
         (parent as? View)?.setOnTouchListener(null)
         context.applicationContext.unregisterComponentCallbacks(this)
-        predictor = null
         velocity?.recycle()
         velocity = null
         removeCallbacks(tick)
@@ -145,7 +142,7 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
             }
         }
         velocity?.addMovement(e)
-        if (controller.settings.motionPrediction) predictor?.record(e)
+        if (controller.settings.motionPrediction) input.predictor?.record(e)
         input.event = e
         input.setStylusButton(e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0)
         if (pointersDown) {

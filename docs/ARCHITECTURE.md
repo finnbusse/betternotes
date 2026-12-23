@@ -168,6 +168,10 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
 - Engine pixels reach bitmaps only through `render/EnginePixels.copy` (true colours on Android and
   on the BGRA host graphics used by JVM tests and screenshots).
+- **Wet ink** (the stroke under the pen, finished strokes until their tiles are there, gestures
+  waiting for their page) is drawn by `canvas/WetInk.kt` and nowhere else, onto whatever canvas it
+  is given in view coordinates. A layer (pencil, highlighter, translucent or two-tone ink) is as
+  large as the ink in it, never as the page (`WetInkE2ETest` counts the pixels and compares).
 - End-to-end tests drive the real canvas and engine with synthetic MotionEvents
   (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
 - Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus

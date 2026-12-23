@@ -12,15 +12,12 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.EraserMode
 import de.finnbusse.betternotes.core.model.LaserMode
 import de.finnbusse.betternotes.core.model.LassoMode
-import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.TextPayload
-import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.TextLinks
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
-import de.finnbusse.betternotes.feature.editor.render.GroundPainter
 import de.finnbusse.betternotes.feature.editor.render.InkTone
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -45,37 +42,11 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private enum class Op { NONE, STROKE, ERASE, LASSO, LASER, TEXT, TAP, PENDING }
 
-    /**
-     * A gesture that began on a page whose engine page is still being opened (a jump far into a
-     * long notebook, a fast fling). Its samples (page pt) are kept and replayed into the engine
-     * as soon as the page is ready, so no input is lost; until then [path] shows it as wet ink.
-     */
-    private class PendingGesture(val slot: PageSlot, val tool: Tool, val kind: PointerKind, val argb: Int, val width: Float, val highlighter: Boolean) {
-        /** Samples `[x, y, pressure, tilt, dtMs]` in page pt. */
-        var samples = FloatArray(5 * 64)
-        var n = 0
-        val path = Path()
-        var tap = false
-        var endX = 0f
-        var endY = 0f
-
-        fun add(x: Float, y: Float, p: Float, tilt: Float, dt: Float) {
-            if (samples.size < (n + 1) * 5) samples = samples.copyOf(samples.size * 2)
-            val o = n * 5
-            samples[o] = x; samples[o + 1] = y; samples[o + 2] = p; samples[o + 3] = tilt; samples[o + 4] = dt
-            if (n == 0) { path.moveTo(x, y); path.lineTo(x + 0.01f, y) } else path.lineTo(x, y)
-            n++
-        }
-    }
-
     /** The live gesture while [op] is [Op.PENDING]. */
     private var pending: PendingGesture? = null
 
     /** Finished gestures whose page is still loading, in input order. */
     private val waiting = ArrayList<PendingGesture>()
-    private val pendingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-    }
 
     private var op = Op.NONE
     private var opSlot: PageSlot? = null
@@ -134,10 +105,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private val range = IntArray(4)
     private val visible = FloatArray(4)
 
-    private val wetPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pencil = WetPencil()
-    private val layerPaint = Paint()
-    private val parts = GroundPainter()
+    private val wetInk = WetInkPainter(c)
     private val tone = InkTone()
     private val cursor = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val cursorFill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1041,77 +1009,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     fun drawOverlay(canvas: Canvas) {
         val vp = c.viewport
         val s = vp.scale
-        for (w in committed) drawWet(canvas, w, s)
-        for (p in waiting) drawPending(canvas, p, s)
-        pending?.let { drawPending(canvas, it, s) }
-        wet?.let { drawWet(canvas, it, s) }
+        for (w in committed) wetInk.draw(canvas, w)
+        for (p in waiting) wetInk.draw(canvas, p)
+        pending?.let { wetInk.draw(canvas, it) }
+        wet?.let { wetInk.draw(canvas, it) }
         if (op == Op.LASSO && lassoN > 1) drawLasso(canvas)
         drawFlashes(canvas)
         drawLaser(canvas)
         if (hoverVisible && op != Op.STROKE) drawCursor(canvas, s)
-    }
-
-    private fun drawWet(canvas: Canvas, w: WetStroke, s: Float) {
-        if (w.isEmpty) return
-        val ps = w.slot
-        canvas.save()
-        canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
-        canvas.scale(s, s)
-        if (!ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
-        w.bounds(rect)
-        if (w.highlighter) {
-            parts.highlight(canvas, ps.ground, rect.left, rect.top, rect.right, rect.bottom) { blend ->
-                canvas.saveLayer(null, blend)
-                drawWetPaths(canvas, w, w.argb)
-                canvas.restore()
-            }
-            canvas.restore()
-            return
-        }
-        tone.set(ps.ground, w.argb, w.exact, rect.left, rect.top, rect.right, rect.bottom)
-        if (w.pencil) {
-            pencil.draw(canvas, w, s, tone)
-            canvas.restore()
-            return
-        }
-        val alpha = (w.argb ushr 24) and 0xFF
-        val layered = alpha < 255 || tone.isSplit
-        if (layered) {
-            layerPaint.alpha = alpha
-            canvas.saveLayer(null, layerPaint)
-        }
-        drawWetPaths(canvas, w, tone.argb)
-        tone.recolor(canvas)
-        if (layered) canvas.restore()
-        canvas.restore()
-    }
-
-    private fun drawWetPaths(canvas: Canvas, w: WetStroke, argb: Int) {
-        wetPaint.color = argb or (0xFF shl 24)
-        for (p in w.chunks) canvas.drawPath(p, wetPaint)
-        canvas.drawPath(w.current, wetPaint)
-        canvas.drawPath(w.tail, wetPaint)
-    }
-
-    /** Provisional wet ink of a gesture waiting for its page (a plain polyline at the tool width). */
-    private fun drawPending(canvas: Canvas, p: PendingGesture, s: Float) {
-        if (p.tool != Tool.PEN && p.tool != Tool.HIGHLIGHTER && p.tool != Tool.SHAPE) return
-        val ps = p.slot
-        canvas.save()
-        canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
-        canvas.scale(s, s)
-        if (!ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
-        pendingPaint.strokeWidth = max(p.width, 1f / s)
-        if (p.highlighter) {
-            canvas.saveLayer(null, parts.blend(PaperColors.isDark(ps.ground.paper)))
-            pendingPaint.color = p.argb or (0xFF shl 24)
-        } else {
-            // (what lies on a page that is not open yet is not known either)
-            pendingPaint.color = (if (c.tools.adaptInk) InkContrast.shown(p.argb, ps.ground.inkPaper) else p.argb) or (0xFF shl 24)
-        }
-        canvas.drawPath(p.path, pendingPaint)
-        if (p.highlighter) canvas.restore()
-        canvas.restore()
     }
 
     private fun drawLasso(canvas: Canvas) {
