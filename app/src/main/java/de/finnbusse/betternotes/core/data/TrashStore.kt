@@ -117,6 +117,7 @@ class TrashStore(
     private val pageStore: PageStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     val clock: RetentionClock = RetentionClock(files.trashClock),
+    private val earlier: EarlierStates = EarlierStates(files, clock),
 ) {
     private val documents = db.documentDao()
     private val pages = db.pageDao()
@@ -403,8 +404,13 @@ class TrashStore(
     /** Deletes items for good. */
     suspend fun deleteForever(items: Collection<TrashItem>) = withContext(NonCancellable) {
         lock.withLock {
+            // An older backup may have brought the page itself back in the meantime.
+            val there = pages.getMany(items.filter { it.page != null }.map { it.id }).mapTo(HashSet()) { it.id }
             withContext(io) {
-                items.forEach { remove(it.folder) }
+                items.forEach { item ->
+                    remove(item.folder)
+                    if (item.page != null && item.id !in there) earlier.forget(item.docId, item.id)
+                }
                 items.map { it.docId }.distinct().forEach(::sweepAssets)
             }
         }
@@ -480,24 +486,29 @@ class TrashStore(
 
     /**
      * [docId] is about to be deleted for good and its rows are gone: what the trash holds of it
-     * takes along the images and PDFs it needs. False when that failed; its folder must stay then.
-     * Blocking.
+     * takes along the images and PDFs it needs, and the earlier states of all other pages go.
+     * False when that failed; its folder must stay then. Blocking.
      */
     internal suspend fun detach(docId: String): Boolean = lock.withLock {
         val items = read(docId)
-        if (items.isEmpty()) return@withLock true
+        takeAssets(docId, items).also { taken -> if (taken) earlier.forgetDocument(docId, except = items.mapTo(HashSet()) { it.id }) }
+    }
+
+    private suspend fun takeAssets(docId: String, items: List<TrashItem>): Boolean {
+        if (items.isEmpty()) return true
         items.forEach { settle(it) }
         val stillInside = items.any { item -> if (item.page != null) files.pageFiles(docId, item.id).isNotEmpty() else soundOf(item.record) != null }
-        if (stillInside) return@withLock false
+        if (stillInside) return false
         val assets = File(files.peekDocDir(docId), "assets")
-        val needed = if (items.any { it.page != null && it.record.assets == null }) assets.list().orEmpty().toList() else items.flatMap { it.record.assets.orEmpty() }.distinct()
+        val names = items.map { neededBy(it) }
+        val needed = if (null in names) assets.list().orEmpty().toList() else names.flatMap { it.orEmpty() }.distinct()
         val target = File(files.trashDir(docId), ASSETS)
         val present = needed.map { File(assets, it) }.filter { it.isFile }
-        if (present.isEmpty()) return@withLock true
+        if (present.isEmpty()) return true
         DurableFiles.makeDirectory(target)
         val moved = present.all { from -> File(target, from.name).let { it.isFile || from.renameTo(it) } }
         DurableFiles.syncDirectory(target)
-        moved
+        return moved
     }
 
     // ---------------------------------------------------------------- files
@@ -532,7 +543,8 @@ class TrashStore(
     /** Images and PDFs that went into the trash with their notebook come back with the first page that shows them. */
     private fun bringAssets(docId: String, items: List<TrashItem>) {
         val kept = File(files.trashDir(docId), ASSETS)
-        val names = if (items.any { it.page != null && it.record.assets == null }) kept.list().orEmpty().toList() else items.flatMap { it.record.assets.orEmpty() }
+        val known = items.map { if (kept.isDirectory) neededBy(it) else it.record.assets ?: if (it.page != null) null else emptyList() }
+        val names = if (null in known) kept.list().orEmpty().toList() else known.flatMap { it.orEmpty() }
         for (name in names.distinct()) {
             val to = files.assetFile(docId, name).let { if (it.parentFile == kept) File(files.assetsDir(docId), name) else it }
             if (to.isFile) continue
@@ -540,6 +552,12 @@ class TrashStore(
             if (from.isFile) rename(from, to) else files.ensureAsset(docId, name)
         }
         if (names.isNotEmpty()) DurableFiles.syncDirectory(files.assetsDir(docId))
+    }
+
+    /** The images and PDFs [item] and its earlier states show; null when they cannot be told. */
+    private fun neededBy(item: TrashItem): Collection<String>? {
+        if (item.page == null) return emptyList()
+        return (item.record.assets ?: return null) + (earlier.assetsOf(item.docId, item.id) ?: return null)
     }
 
     /** Images and PDFs of a notebook that is gone go with the last thing that needed them. */
@@ -604,7 +622,8 @@ class TrashStore(
 
     /** True when there is nothing on [page] that anybody could miss. Blocking. */
     private fun isEmpty(page: PageEntity): Boolean {
-        if (page.pdfAsset != null) return false
+        // A page that was cleared before it was deleted: what was on it is in its earlier states.
+        if (page.pdfAsset != null || earlier.has(page.docId, page.id)) return false
         val all = files.pageFiles(page.docId, page.id)
         if (all.isEmpty()) return true
         val file = all.firstOrNull { it.name == page.id + DocumentFiles.PAGE_EXTENSION } ?: return false

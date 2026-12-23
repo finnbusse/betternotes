@@ -15,6 +15,7 @@ import java.io.File
  * <filesDir>/docs/<docId>/audio/<name>.m4a      recordings
  * <filesDir>/stickers/<name>.png                user made stickers
  * <filesDir>/trash/<docId>/…                    deleted pages and recordings, see [TrashStore]
+ * <filesDir>/earlier/<docId>/<pageId>/…         earlier states of a page, see [EarlierStates]
  * <cacheDir>/thumbs/<docId>/<pageId>_<v>.webp   page thumbnails (re-creatable)
  * <cacheDir>/exports/                           files shared through the FileProvider
  * ```
@@ -64,6 +65,12 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     val trashRoot: File get() = File(filesDir, "trash")
     fun trashDir(docId: String): File = File(trashRoot, docId)
     val trashClock: File get() = File(trashRoot, "clock.json")
+
+    /** Earlier states of pages ([EarlierStates]); not created here either. */
+    val earlierRoot: File get() = File(filesDir, "earlier")
+    fun earlierDir(docId: String, pageId: String): File = File(File(earlierRoot, docId), pageId)
+    val earlierDrafts: File get() = File(cacheDir, "earlier")
+    fun earlierDraft(pageId: String): File = File(earlierDrafts, "$pageId$PAGE_EXTENSION")
 
     /**
      * Makes sure [docId] has the asset [name], copying it from [from] or, when that is null or does

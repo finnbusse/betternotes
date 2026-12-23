@@ -168,6 +168,14 @@ native!(fn pageResetDamaged(_env, handle: jlong) -> jboolean = JNI_FALSE; {
     Ok(to_jboolean(page(handle)?.reset_damaged().map_err(fail)?))
 });
 
+native!(fn pageTakeOver(env, handle: jlong, path: JString<'l>, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
+    write_dirty(env, &out_dirty, Rect::EMPTY)?;
+    let path = string(env, &path)?;
+    let dirty = page(handle)?.take_over(Path::new(&path)).map_err(fail)?;
+    write_dirty(env, &out_dirty, dirty)?;
+    Ok(JNI_TRUE)
+});
+
 native!(fn pageFileCheck(env, path: JString<'l>, full: jboolean) -> jint = 0; {
     let path = string(env, &path)?;
     Ok(storage::check_file(Path::new(&path), full != JNI_FALSE) as jint)

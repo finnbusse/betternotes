@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.engine
 
 import android.util.Log
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.EarlierStates
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.db.DocumentDao
@@ -14,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.cancellation.CancellationException
@@ -82,6 +85,9 @@ class EnginePage internal constructor(
     @Volatile
     internal var discarded: Boolean = false
 
+    /** One save at a time, so that [EarlierStates] sees exactly the file each of them replaces. */
+    internal val saving = Mutex()
+
     val revision: Long get() = NativeEngine.pageRevision(handle)
     override fun toString(): String = "EnginePage($docId/$pageId)"
 }
@@ -134,6 +140,8 @@ class PageStore(
     private val integrity: IntegrityEvents? = null,
     /** A change waits at most this long for its save, however many changes follow it. */
     private val maxSaveDelayMs: Long = SAVE_MAX_WAIT_MS,
+    /** Keeps some of the states a save replaces. */
+    private val earlier: EarlierStates? = null,
 ) {
     /** The engine calls the store makes; an interface so tests can run without the native library. */
     interface Engine {
@@ -553,7 +561,11 @@ class PageStore(
     private suspend fun saveNow(page: EnginePage): Boolean {
         if (page.discarded) return true
         val written = try {
-            engine.save(page.handle)
+            page.saving.withLock {
+                val replaced = earlier?.before(page.docId, page.pageId)
+                // The ink first; what it replaced is kept when it is safe.
+                engine.save(page.handle).also { written -> if (written) earlier?.after(page.docId, page.pageId, replaced) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Exception) {
@@ -586,6 +598,8 @@ class PageStore(
     private fun onSaveFailed(page: EnginePage, t: Throwable) {
         Log.w(TAG, "saving a page failed: ${t.javaClass.simpleName}")
         val first = synchronized(lock) { failing.add(page.pageId) }
+        // Copies of old states must not take the room the ink needs.
+        runCatching { earlier?.giveWay() }
         if (first) {
             _saveFailed.tryEmit(PageSaveFailed(page.docId, page.pageId))
             // "os error 28" is ENOSPC as the engine reports it; the free space check covers the rest.

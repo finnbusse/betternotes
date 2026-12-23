@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Direkt nach dem Löschen -->
+    <plurals name="undo_pages_deleted">
+        <item quantity="one">Seite gelöscht</item>
+        <item quantity="other">%1$d Seiten gelöscht</item>
+    </plurals>
+    <string name="undo_recording_deleted">Aufnahme gelöscht</string>
+    <string name="undo_not_deleted">Nicht gelöscht, weil der Speicher voll ist.</string>
+
+    <!-- Gelöschte Seiten und Aufnahmen im Papierkorb -->
+    <string name="trash_items_header">Seiten und Aufnahmen</string>
+    <string name="trash_page_number">Seite %1$d</string>
+    <string name="trash_restore_all">Alle wiederherstellen</string>
+    <string name="trash_delete_all">Alle endgültig löschen</string>
+    <string name="trash_notebook_gone">Heft gelöscht</string>
+    <string name="trash_empty_all_text">Alles, was hier liegt, wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="trash_msg_deleted">Endgültig gelöscht</string>
+    <string name="trash_msg_emptied">Papierkorb geleert</string>
+    <string name="trash_msg_restore_failed">Das hat nicht geklappt. Es liegt weiter im Papierkorb.</string>
+    <plurals name="trash_pages">
+        <item quantity="one">%1$d Seite</item>
+        <item quantity="other">%1$d Seiten</item>
+    </plurals>
+    <plurals name="trash_recordings">
+        <item quantity="one">%1$d Aufnahme</item>
+        <item quantity="other">%1$d Aufnahmen</item>
+    </plurals>
+    <plurals name="trash_delete_pages_title">
+        <item quantity="one">Diese Seite endgültig löschen?</item>
+        <item quantity="other">%1$d Seiten endgültig löschen?</item>
+    </plurals>
+    <plurals name="trash_delete_recordings_title">
+        <item quantity="one">Diese Aufnahme endgültig löschen?</item>
+        <item quantity="other">%1$d Aufnahmen endgültig löschen?</item>
+    </plurals>
+    <string name="trash_delete_items_title">Alles aus „%1$s“ endgültig löschen?</string>
+    <plurals name="trash_msg_pages_restored">
+        <item quantity="one">Seite wieder in „%2$s“</item>
+        <item quantity="other">%1$d Seiten wieder in „%2$s“</item>
+    </plurals>
+    <plurals name="trash_msg_recordings_restored">
+        <item quantity="one">Aufnahme wieder in „%2$s“</item>
+        <item quantity="other">%1$d Aufnahmen wieder in „%2$s“</item>
+    </plurals>
+</resources>

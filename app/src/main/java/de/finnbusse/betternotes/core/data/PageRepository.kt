@@ -40,11 +40,17 @@ data class PageTransfer(
     val moved: Boolean,
     /** Set when the pages did not go into another document but into the trash ([ofDeletion]). */
     val deletion: PageDeletion? = null,
+    /** Set when a page went back to an earlier state: the one it had before ([ofState]). */
+    val state: EarlierState? = null,
 ) {
     companion object {
         /** A deletion as something [PageRepository.undoTransfer] takes back, for whoever offers that. */
         fun ofDeletion(deletion: PageDeletion) =
             PageTransfer(deletion.docId, deletion.docId, deletion.items.map { it.id }, emptyList(), null, moved = false, deletion = deletion)
+
+        /** The same for a page that went back to an earlier state; [before] is what was on it until then. */
+        fun ofState(before: EarlierState) =
+            PageTransfer(before.docId, before.docId, listOf(before.pageId), emptyList(), null, moved = false, state = before)
     }
 }
 
@@ -88,6 +94,7 @@ class PageRepository(
     /** Where a moved page whose newest changes stayed behind is reported ([IntegrityEvent.MovedPageKeptBehind]). */
     private val integrity: IntegrityEvents? = null,
     private val trash: TrashStore = TrashStore(db, files, pageStore, io),
+    private val history: PageHistory? = null,
 ) {
     private val pages = db.pageDao()
     private val documents = db.documentDao()
@@ -373,6 +380,7 @@ class PageRepository(
                         files.pageFile(sourceDocId, page.id).delete()
                         files.previousPageFile(sourceDocId, page.id).delete()
                         files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(page.id + "_") }?.forEach { it.delete() }
+                        history?.move(sourceDocId, page.id, targetDocId, newIds.getValue(page.id))
                     }
                 }
             }
@@ -393,8 +401,11 @@ class PageRepository(
      * Runs to its end like the transfer.
      */
     suspend fun undoTransfer(transfer: PageTransfer) = withContext(NonCancellable) {
-        val deletion = transfer.deletion
-        if (deletion != null) restorePages(deletion) else takeBack(transfer)
+        when {
+            transfer.deletion != null -> restorePages(transfer.deletion)
+            transfer.state != null -> check(history?.restore(transfer.state) is StateRestored.Done) { "the page stays as it is" }
+            else -> takeBack(transfer)
+        }
     }
 
     private suspend fun takeBack(transfer: PageTransfer) {

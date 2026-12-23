@@ -13,6 +13,7 @@ object LibraryLogic {
 
     /** Days a document stays in the trash before it is deleted for good. */
     const val TRASH_RETENTION_DAYS = 30
+    const val TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 86_400_000L
 
     // ------------------------------------------------------------------ folders
 

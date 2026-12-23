@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.core.ui
 
+import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import java.io.File
 
 /**
  * Live thumbnail of a page. Shows the paper colour until the bitmap is ready, then cross-fades.
@@ -34,6 +36,31 @@ fun PageThumbnail(
     val bitmap by produceState(store.peek(page, widthPx), page.id, page.thumbVersion, widthPx) {
         value = store.load(page, widthPx)
     }
+    PagePicture(bitmap, page, modifier, contentScale, alignment)
+}
+
+/**
+ * Like [PageThumbnail] for content that is not (or no longer) what the notebook has on [page]:
+ * a deleted page or an earlier state, read from [files]. [key] names that content.
+ */
+@Composable
+fun PageFileThumbnail(
+    key: String,
+    page: PageEntity,
+    files: List<File>,
+    modifier: Modifier = Modifier,
+    widthPx: Int = 480,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    val store = LocalAppContainer.current.thumbnails
+    val bitmap by produceState(store.peekFile(key, widthPx), key, widthPx) {
+        value = store.loadFile(key, page, files, widthPx)
+    }
+    PagePicture(bitmap, page, modifier, contentScale, Alignment.TopCenter)
+}
+
+@Composable
+private fun PagePicture(bitmap: Bitmap?, page: PageEntity, modifier: Modifier, contentScale: ContentScale, alignment: Alignment) {
     Box(modifier.background(Color(page.paperColor))) {
         Crossfade(bitmap, label = "thumbnail") { current ->
             if (current != null) {

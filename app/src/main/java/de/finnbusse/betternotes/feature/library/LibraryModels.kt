@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.library
 
 import androidx.compose.runtime.Immutable
+import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
@@ -27,6 +28,8 @@ data class LibraryData(
     val trash: List<DocumentEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val documentTags: Map<String, List<TagEntity>> = emptyMap(),
+    /** Single pages and recordings in the trash, newest first. */
+    val deleted: List<TrashItem> = emptyList(),
 ) {
     val foldersById: Map<String, FolderEntity> = folders.associateBy { it.id }
     val isEmpty: Boolean get() = documents.isEmpty() && folders.isEmpty()
@@ -76,6 +79,11 @@ sealed interface LibraryEvent {
     data class Trashed(val ids: List<String>) : LibraryEvent
     data class Restored(val count: Int) : LibraryEvent
     data class DeletedForever(val count: Int) : LibraryEvent
+
+    /** Pages or recordings came back into the notebook [title]; [failed] says that some could not. */
+    data class ItemsRestored(val pages: Int, val recordings: Int, val title: String, val failed: Boolean) : LibraryEvent
+    data class ItemsDeleted(val count: Int) : LibraryEvent
+    data object TrashEmptied : LibraryEvent
     /** [undo] (document → folder it came from) is set when the move can be undone from the snackbar. */
     data class Moved(val count: Int, val folderName: String?, val undo: Map<String, String?>? = null) : LibraryEvent
     data class Duplicated(val count: Int) : LibraryEvent

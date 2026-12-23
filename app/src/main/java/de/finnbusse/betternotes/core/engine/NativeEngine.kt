@@ -35,7 +35,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 4
+    const val ABI = 5
 
     // Page health (pageHealth)
 
@@ -221,6 +221,14 @@ object NativeEngine {
      * ([HEALTH_OK]). Returns false, changing nothing, for a page in any other state.
      */
     @JvmStatic external fun pageResetDamaged(page: Long): Boolean
+
+    /**
+     * Makes what is in the page file at [path] (an earlier state of [page]) the content of the page,
+     * as one undo step; the selection is cleared. The file is only read. [outDirty] receives the
+     * changed area. Throws, changing nothing, when the file is missing or cannot be read whole and
+     * when the page is read-only.
+     */
+    @JvmStatic external fun pageTakeOver(page: Long, path: String, outDirty: FloatArray): Boolean
 
     /**
      * Classifies the file at [path] without opening a page: one of the `FILE_*` constants.

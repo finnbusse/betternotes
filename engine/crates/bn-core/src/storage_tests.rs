@@ -320,6 +320,59 @@ fn giving_up_on_a_damaged_page_keeps_its_files() {
 }
 
 #[test]
+fn an_earlier_state_is_taken_over_as_one_step_that_can_be_undone() {
+    let path = page_path("storage-take-over");
+    let earlier = path.with_file_name("earlier.bnp");
+    write(&path, &file(3));
+    write(&earlier, PAGE_1_0);
+    let page = Page::open(&path).expect("open");
+    let own: Vec<u64> = page.view().elements.iter().map(|e| e.id()).collect();
+    page.select_all(kind::ALL);
+
+    let dirty = page.take_over(&earlier).expect("take over");
+    let state = storage::load(&earlier).expect("load");
+    assert_eq!(page.element_count(kind::ALL), state.elements.len());
+    assert!(page.view().selection.is_empty(), "nothing selected that is not there any more");
+    for element in storage::load(&path).expect("load").elements.iter().chain(state.elements.iter()) {
+        let b = element.bounds();
+        assert!(dirty.l <= b.l && dirty.t <= b.t && dirty.r >= b.r && dirty.b >= b.b, "both states are redrawn");
+    }
+    assert_eq!(fs::read(&earlier).expect("read"), PAGE_1_0, "the earlier state is only read");
+    let fresh = add(&page, 300.0);
+    assert!(!own.contains(&fresh) && state.elements.iter().all(|e| e.id() != fresh), "ids stay unique");
+    assert!(page.save().expect("save"));
+    assert_eq!(storage::load(&previous_path(&path)).expect("prev").elements.len(), 3, "the present state is the previous generation");
+
+    page.undo().expect("the new stroke");
+    page.undo().expect("the earlier state");
+    assert_eq!(page.view().elements.iter().map(|e| e.id()).collect::<Vec<_>>(), own);
+}
+
+#[test]
+fn an_earlier_state_that_cannot_be_read_changes_nothing() {
+    let good = file(6);
+    let path = page_path("storage-take-over-damaged");
+    let earlier = path.with_file_name("earlier.bnp");
+    write(&path, &file(2));
+    let page = Page::open(&path).expect("open");
+    assert!(page.take_over(&earlier).is_err(), "missing is not empty");
+    for (what, bytes) in damaged_variants(&good) {
+        write(&earlier, &bytes);
+        assert!(page.take_over(&earlier).is_err(), "{what}");
+    }
+    assert_eq!(page.element_count(kind::ALL), 2);
+    assert!(!page.is_dirty() && !page.can_undo());
+
+    // A page that cannot be read itself stays as it is.
+    let broken = page_path("storage-take-over-broken");
+    write(&broken, b"nothing");
+    write(&earlier, &good);
+    let page = Page::open(&broken).expect("open");
+    assert!(matches!(page.take_over(&earlier), Err(EngineError::ReadOnly)));
+    assert_eq!(page.element_count(kind::ALL), 0);
+}
+
+#[test]
 fn a_file_of_a_newer_engine_is_read_only_and_never_replaced() {
     let good = file(4);
     // A higher format version, and an intact file with content this version does not know

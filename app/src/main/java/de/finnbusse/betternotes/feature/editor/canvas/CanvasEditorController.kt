@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.PageReplaced
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -187,6 +188,9 @@ class CanvasEditorController internal constructor(
         scope.launch {
             app.pages.observePages(docId).collect { onPagesChanged(it) }
         }
+        scope.launch {
+            app.pageHistory.replaced.collect { if (it.docId == docId && SharedPages.holder(docId, it.pageId) === this@CanvasEditorController) onPageReplaced(it) }
+        }
     }
 
     // ------------------------------------------------------------------ engine helpers
@@ -234,6 +238,18 @@ class CanvasEditorController internal constructor(
         if (selectionState.slot === ps) selectionState.verify(ps)
         if (textEditor.editingSlot === ps && ps.boxes.none { it.id == textEditor.editingId }) textEditor.cancel()
         invalidate()
+    }
+
+    internal fun finishTyping(pageIds: Collection<String>) {
+        if (!disposed && textEditor.editingSlot?.id in pageIds) textEditor.finish()
+    }
+
+    /** The page went back to an earlier state: a change like any other, and one step for undo. */
+    private fun onPageReplaced(change: PageReplaced) {
+        val ps = slotsById[change.pageId]?.takeIf { it.engine != null } ?: return
+        if (textEditor.editingSlot === ps) textEditor.cancel()
+        if (selectionState.slot === ps) selectionState.reset()
+        applied(ps, change.dirty, 1)
     }
 
     internal fun updateHistoryFlags() {

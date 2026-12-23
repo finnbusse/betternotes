@@ -128,6 +128,8 @@ internal class AudioCore(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Takes a recording out of the notebook (into the trash); without it the row and the file go for good (tests). */
+    private val moveToTrash: (suspend (recordingId: String) -> Unit)? = null,
 ) : AudioController {
 
     private val _state = MutableStateFlow<AudioState>(AudioState.Idle)
@@ -456,6 +458,7 @@ internal class AudioCore(
     override suspend fun delete(recordingId: String) {
         (_state.value as? AudioState.Playing)?.let { if (it.recording.id == recordingId) stopPlayback() }
         storeLock.withLock {
+            if (moveToTrash != null) return moveToTrash(recordingId)
             withContext(io) {
                 val rec = dao.get(recordingId) ?: return@withContext
                 dao.delete(recordingId)

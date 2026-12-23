@@ -66,6 +66,13 @@ internal object SharedPages {
     /** Number of live controllers of [docId] (tests, diagnostics). */
     fun controllerCount(docId: String): Int = controllers.count { it.docId == docId }
 
+    /** The controller that speaks for all that show the page [pageId]. */
+    fun holder(docId: String, pageId: String): CanvasEditorController? =
+        controllers.firstOrNull { it.docId == docId && it.loadedEngine(pageId) != null }
+
+    /** Text that is just being typed on one of [pageIds] goes onto its page, before something happens to the page. */
+    fun finishTyping(docId: String, pageIds: Collection<String>) = controllers.toList().forEach { if (it.docId == docId) it.finishTyping(pageIds) }
+
     fun publish(change: Change) {
         for (c in controllers.toList()) {
             if (c !== change.source && c.docId == change.source.docId) c.onSharedChange(change)

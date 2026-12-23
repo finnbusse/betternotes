@@ -36,7 +36,7 @@
     <string name="audio_rename_title">Rename recording</string>
     <string name="audio_title_label">Title</string>
     <string name="audio_delete_title">Delete recording?</string>
-    <string name="audio_delete_message">“%1$s” will be deleted from this device. Your handwriting stays as it is.</string>
+    <string name="audio_delete_message">“%1$s” stays in the trash for 30 days. Your handwriting stays as it is.</string>
     <string name="audio_share_chooser">Share recording</string>
     <string name="audio_start_failed">The recording couldn’t be started.</string>
 

@@ -5,8 +5,10 @@ import android.content.Context
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class BetterNotesApp : Application() {
     lateinit var container: AppContainer
@@ -32,6 +34,8 @@ class BetterNotesApp : Application() {
                 container.restoreLock.withLock {
                     // First what an interrupted deletion left behind, so the check does not report it.
                     container.trash.settle()
+                    val pageIds = container.db.safetyDao().getPageFileRefs().mapTo(HashSet()) { it.id }
+                    withContext(Dispatchers.IO) { container.earlierStates.tidy(pageIds) }
                     container.libraryCheck.run()
                 }
             } catch (e: Exception) {

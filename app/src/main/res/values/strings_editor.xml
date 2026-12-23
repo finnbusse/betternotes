@@ -102,8 +102,8 @@
     <string name="editor_pages_bookmarked">Bookmarked</string>
     <string name="editor_pages_no_bookmarks_title">No bookmarks yet</string>
     <string name="editor_pages_no_bookmarks_message">Bookmark pages from the menu to find them here quickly.</string>
-    <string name="editor_pages_delete_message">The pages and everything on them are removed. This can\'t be undone.</string>
-    <string name="editor_pages_delete_all_message">Everything is removed and the notebook starts again with one blank page. This can\'t be undone.</string>
+    <string name="editor_pages_delete_message">What you delete stays in the trash for 30 days.</string>
+    <string name="editor_pages_delete_all_message">The notebook starts again with one blank page. What you delete stays in the trash for 30 days.</string>
     <string name="editor_paper_title">Paper</string>
     <string name="editor_paper_template">Template</string>
     <string name="editor_paper_color">Paper colour</string>

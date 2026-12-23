@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ceil
@@ -32,20 +33,39 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
     override suspend fun render(page: PageEntity, widthPx: Int, options: RenderOptions): Bitmap = withContext(Dispatchers.Default) {
         // Thumbnails show a page that cannot be read as its paper, like the editor does.
         app.pageStore.withPage(page.docId, page.id, allowReadOnly = options.allowReadOnly) { ep ->
-            withContext(Dispatchers.Default) {
-                val area = pageArea(page, ep)
-                val w = max(1f, area.width())
-                val scale = max(1, widthPx) / w
-                val heightPx = ceil(area.height() * scale).toInt().coerceIn(1, 16384)
-                val bitmap = Bitmap.createBitmap(max(1, widthPx), heightPx, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                if (options.backgroundColor != 0) canvas.drawColor(options.backgroundColor)
-                canvas.scale(scale, scale)
-                canvas.translate(-area.left, -area.top)
-                drawContent(canvas, page, ep, options, area, scale, rasterInk = true, bitmapCanvas = true)
-                bitmap
-            }
+            withContext(Dispatchers.Default) { bitmapOf(page, ep, widthPx, options) }
         }
+    }
+
+    override suspend fun renderFile(page: PageEntity, content: List<File>, widthPx: Int): Bitmap = withContext(Dispatchers.IO) {
+        // A copy: the engine puts a page file in order when it opens it, and its files may be moved meanwhile.
+        val copy = File.createTempFile("look-", ".bnp", app.context.cacheDir)
+        copy.delete()
+        try {
+            content.firstOrNull { NativeEngine.pageFileCheck(it.path, true) == NativeEngine.FILE_VALID }?.copyTo(copy)
+            val handle = NativeEngine.pageOpen(copy.path)
+            try {
+                withContext(Dispatchers.Default) { bitmapOf(page, EnginePage(handle, page.docId, page.id), widthPx, RenderOptions()) }
+            } finally {
+                NativeEngine.pageClose(handle)
+            }
+        } finally {
+            copy.delete()
+        }
+    }
+
+    private suspend fun bitmapOf(page: PageEntity, ep: EnginePage, widthPx: Int, options: RenderOptions): Bitmap {
+        val area = pageArea(page, ep)
+        val w = max(1f, area.width())
+        val scale = max(1, widthPx) / w
+        val heightPx = ceil(area.height() * scale).toInt().coerceIn(1, 16384)
+        val bitmap = Bitmap.createBitmap(max(1, widthPx), heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        if (options.backgroundColor != 0) canvas.drawColor(options.backgroundColor)
+        canvas.scale(scale, scale)
+        canvas.translate(-area.left, -area.top)
+        drawContent(canvas, page, ep, options, area, scale, rasterInk = true, bitmapCanvas = true)
+        return bitmap
     }
 
     override suspend fun draw(canvas: Canvas, page: PageEntity, options: RenderOptions) {

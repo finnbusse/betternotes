@@ -565,6 +565,14 @@ pub fn load(path: &Path) -> Result<PageData> {
     }
 }
 
+/// Like [`load`], but a missing file is an error as well.
+pub fn load_existing(path: &Path) -> Result<PageData> {
+    match read_optional(path)? {
+        Some(bytes) => decode(&bytes),
+        None => Err(io_error(path, io::ErrorKind::NotFound.into())),
+    }
+}
+
 /// Classifies the file at `path` without building a page. With `full` the whole file is read
 /// and verified ([`verify`]); without, only the header is read and compared with the file size
 /// (a quick test that finds truncated, empty and foreign files).

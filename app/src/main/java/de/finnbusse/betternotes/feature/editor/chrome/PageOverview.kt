@@ -66,6 +66,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -99,6 +100,7 @@ import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.data.PageDeletion
 import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
@@ -112,6 +114,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
@@ -150,13 +153,12 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
         app.pages.getPages(docId).filter { it.id in ids }.sortedByDescending { it.position }.forEach { app.pages.duplicatePage(it.id) }
     }
 
-    /** Deletes pages; a notebook never ends up empty – a fresh blank page takes their place. */
-    suspend fun delete(ids: List<String>) {
-        val pages = app.pages.getPages(docId)
-        val spec = if (deletionLeavesEmpty(pages, ids)) app.pages.defaultSpec(docId, pages.size) else null
-        app.pages.deletePages(docId, ids)
-        if (spec != null) app.pages.addPage(docId, 0, spec)
-    }
+    /**
+     * Moves pages to the trash; a notebook never ends up empty – a fresh blank page takes their
+     * place. [PageRepository.restorePages] takes it back.
+     */
+    suspend fun delete(ids: List<String>): PageDeletion =
+        app.pages.deletePages(docId, ids, leaveOne = app.pages.defaultSpec(docId, app.pages.getPages(docId).size))
 
     suspend fun move(from: Int, to: Int) = app.pages.movePage(docId, from, to)
 
@@ -359,6 +361,23 @@ private fun NotebookOverview(
     val importProgress = inserts.progress[docId]
     val importError = inserts.failures[docId]
     DisposableEffect(inserts, docId) { onDispose { inserts.failures -= docId } }
+    // The sheet covers the editor's snackbar: it has its own, so it can stay open after a deletion.
+    val sheetSnackbar = remember { SnackbarHostState() }
+    val undoScope = rememberCoroutineScope()
+    val undoLabel = stringResource(R.string.action_undo)
+    val undoFailed = stringResource(R.string.trash_msg_restore_failed)
+    val notDeleted = stringResource(R.string.undo_not_deleted)
+
+    fun delete(ids: List<String>) = change {
+        val deletion = actions.delete(ids)
+        if (deletion.items.isNotEmpty()) {
+            val text = resources.getQuantityString(R.plurals.undo_pages_deleted, deletion.items.size, deletion.items.size)
+            val undo = PageTransfer.ofDeletion(deletion)
+            if (panel != null) onTransferred(undo, text) else undoScope.launch { offerTransferUndo(sheetSnackbar, app.pages, undo, text, undoLabel, undoFailed) }
+        }
+        if (deletion.kept.isNotEmpty()) undoScope.launch { sheetSnackbar.showSnackbar(notDeleted) }
+    }
+
     /** Pages waiting for a target notebook, and whether they are moved (else copied). */
     var picking by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
     var transferring by remember { mutableStateOf(false) }
@@ -564,6 +583,7 @@ private fun NotebookOverview(
                         SelectionActionsPill(count = selected.size, actions = selectionActions, slots = if (wide) 7 else 5, enabled = actionsEnabled)
                     }
                 }
+                BnSnackbarHost(sheetSnackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp))
             }
             OverviewMode.Contents -> ContentsPanel(
                 entries = toc,
@@ -618,7 +638,7 @@ private fun NotebookOverview(
             onConfirm = {
                 confirmDelete = false
                 selection = null
-                change { actions.delete(ids) }
+                delete(ids)
             },
             onDismiss = { confirmDelete = false },
         )

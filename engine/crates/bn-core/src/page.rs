@@ -280,6 +280,24 @@ impl Page {
         Ok(true)
     }
 
+    /// Makes what is in the page file at `path` (an earlier state of this page) the content of
+    /// this page, as one undo step like any other change. The file is only read. Returns the
+    /// changed area. Fails, changing nothing, when the file is missing or cannot be read whole,
+    /// or when this page is read-only.
+    pub fn take_over(&self, path: &Path) -> Result<Rect> {
+        self.ensure_writable()?;
+        let data = storage::load_existing(path)?;
+        Ok(self.mutate(|state| {
+            // Ids stay unique across everything this page ever held (undo leads back there).
+            state.next_id = state.next_id.max(data.next_id);
+            let before = state.elements.clone();
+            state.commit(data.elements);
+            let mut dirty = diff_bounds(&before, &state.elements);
+            dirty.extend(&state.set_selection(Vec::new()));
+            dirty
+        }))
+    }
+
     /// File the page is stored in.
     pub fn path(&self) -> &Path {
         &self.path

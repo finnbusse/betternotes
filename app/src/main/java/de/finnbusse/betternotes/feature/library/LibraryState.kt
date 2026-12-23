@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -92,6 +93,7 @@ sealed interface Overlay {
     data class Export(val doc: DocumentEntity) : Overlay
     data class DeleteFolder(val folder: FolderEntity) : Overlay
     data class DeleteForever(val ids: Set<String>) : Overlay
+    data class DeleteItems(val items: List<TrashItem>) : Overlay
     data object EmptyTrash : Overlay
 }
 

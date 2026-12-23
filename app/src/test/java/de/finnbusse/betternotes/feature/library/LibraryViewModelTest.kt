@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -72,6 +73,27 @@ class LibraryViewModelTest {
         awaitUntil { app.library.getDocument(old.id) == null }
         assertNotNull(app.library.getDocument(recent.id))
     }
+
+    /** A tablet whose date jumped by two years: nothing in the trash is overdue because of that. */
+    @Test
+    fun aWrongDateDoesNotEmptyTheTrash() = runBlocking {
+        val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Chemie")
+        val page = app.pages.addPage(doc.id)
+        RealInk.fill(app, doc.id, page.id)
+        val old = app.library.createDocument(DocumentType.NOTEBOOK, "Alt")
+        app.pages.deletePages(doc.id, listOf(page.id))
+        app.library.trashDocuments(listOf(old.id))
+        app.trash.clock.observe()
+
+        val vm = LibraryViewModel(app, now = { System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000 })
+        val data = withTimeout(10_000) { vm.data.first { it.loaded && it.deleted.isNotEmpty() } }
+        delay(300)
+        assertNotNull(app.library.getDocument(old.id))
+        assertEquals(listOf(page.id), app.trash.items.value.map { it.id })
+        assertTrue("the time left counts what has really passed", vm.trashAge(data.deleted.single().deletedAt, vm.nowForTest()) < 60_000)
+    }
+
+    private fun LibraryViewModel.nowForTest() = System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000
 
     @Test
     fun tagsAreAssignedToAndRemovedFromAllDocuments() = runBlocking {

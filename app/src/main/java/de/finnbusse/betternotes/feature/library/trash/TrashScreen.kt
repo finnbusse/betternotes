@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -15,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.feature.library.LibraryActions
 import de.finnbusse.betternotes.feature.library.LibraryData
@@ -38,18 +41,23 @@ import de.finnbusse.betternotes.feature.library.components.relativeTime
 
 /**
  * Papierkorb: deleted documents with the time they have left, restore and delete-for-good per
- * row, and "empty trash". Says plainly how long things are kept.
+ * row, single pages and recordings grouped by their notebook ([DeletedGroupCard]), and "empty
+ * trash". Says plainly how long things are kept.
  */
 @Composable
 fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = Modifier) {
     val chrome = LocalShellChrome.current
     val scheme = MaterialTheme.colorScheme
     val now = LocalNow.current
+    val groups = remember(data.deleted, data.documents, data.trash) {
+        deletedGroups(data.deleted, (data.documents + data.trash).associate { it.id to it.title })
+    }
+    val empty = data.trash.isEmpty() && groups.isEmpty()
     Column(modifier.fillMaxSize()) {
         PaneHeader(
             title = stringResource(R.string.library_nav_trash),
             actions = {
-                if (data.trash.isNotEmpty()) {
+                if (!empty) {
                     TextButton(onClick = { actions.show(Overlay.EmptyTrash) }, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(R.string.library_trash_empty_action), color = scheme.onSurfaceVariant)
                     }
@@ -60,7 +68,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
             DelayedLoading(Modifier.fillMaxSize())
             return@Column
         }
-        if (data.trash.isEmpty()) {
+        if (empty) {
             Box(Modifier.fillMaxSize().padding(bottom = 64.dp), contentAlignment = Alignment.Center) {
                 EmptyState(
                     icon = R.drawable.ms_delete,
@@ -84,9 +92,10 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
             }
             itemsIndexed(data.trash, key = { _, doc -> doc.id }) { index, doc ->
                 val trashedAt = doc.trashedAt ?: now
-                val daysLeft = LibraryLogic.trashDaysLeft(trashedAt, now)
+                val age = actions.vm.trashAge(trashedAt, now)
+                val daysLeft = LibraryLogic.trashDaysLeft(now - age, now)
                 // Always relative ("3 days ago"), so it reads naturally next to the days that are left.
-                val deletedDays = ((now - trashedAt) / 86_400_000L).toInt()
+                val deletedDays = (age / 86_400_000L).toInt()
                 val meta = stringResource(
                     R.string.library_trash_meta,
                     if (deletedDays >= 2) pluralStringResource(R.plurals.library_time_days, deletedDays, deletedDays) else relativeTime(trashedAt),
@@ -139,6 +148,20 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                             tint = scheme.onSurfaceVariant,
                         )
                     },
+                )
+            }
+            if (groups.isNotEmpty() && data.trash.isNotEmpty()) {
+                item(key = "items") {
+                    BnSectionHeader(stringResource(R.string.trash_items_header), Modifier.animateItem().padding(top = 24.dp, bottom = 8.dp))
+                }
+            }
+            items(groups, key = { "items_" + it.docId }) { group ->
+                DeletedGroupCard(
+                    group = group,
+                    daysLeft = { LibraryLogic.trashDaysLeft(now - actions.vm.trashAge(it.deletedAt, now), now) },
+                    onRestore = actions.vm::restoreItems,
+                    onDelete = { actions.show(Overlay.DeleteItems(it)) },
+                    modifier = Modifier.animateItem().fillMaxWidth().padding(bottom = 12.dp),
                 )
             }
         }
