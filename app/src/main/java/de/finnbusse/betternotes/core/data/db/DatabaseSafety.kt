@@ -18,7 +18,9 @@ import java.util.Locale
  * (`docs/ARCHITECTURE.md`, "Database schema changes"; `docs/DATA-SAFETY.md`).
  *
  * - Before Room opens a database written by an older schema version, the database files are
- *   copied to `<noBackupFilesDir>/db-safety/v<old>-<date>/`. The last [KEEP] copies are kept.
+ *   copied to `<noBackupFilesDir>/db-safety/v<old>-<date>/`. The last [KEEP] copies of each of
+ *   the last [KEEP] schema versions are kept, so an upgrade that fails at every start does not
+ *   push out the copies of the one before.
  *   If the copy cannot be made the database is not opened: no migration runs without it.
  * - A database SQLite reports as corrupt is copied to `…/db-safety/damaged-<date>/` before the
  *   framework replaces it with an empty one (its default reaction is to delete the file).
@@ -29,11 +31,12 @@ object DatabaseSafety {
     private const val TAG = "DatabaseSafety"
     private const val DIR = "db-safety"
 
-    /** Number of copies kept per kind (upgrade copies, damaged copies). */
+    /** Number of copies kept per kind (upgrade copies of one schema version, damaged copies). */
     const val KEEP = 2
 
     /** SQLite keeps `PRAGMA user_version`, where Room stores the schema version, at this offset of the file. */
     private const val USER_VERSION_OFFSET = 60L
+    private val UPGRADE_COPY = Regex("v(\\d+)-.*")
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     fun directory(context: Context): File = File(context.noBackupFilesDir, DIR)
@@ -74,8 +77,9 @@ object DatabaseSafety {
         val db = context.getDatabasePath(name)
         var stored = storedVersion(db) ?: return null
         // Room uses a write-ahead log: until it is checkpointed (a process killed early) the header
-        // of a young database still says 0 and the real version is only in the log.
-        if (stored <= 0 && File(db.path + "-wal").length() > 0) {
+        // of a young database still says 0, and that of a database just migrated the old version.
+        // The real version is then only in the log.
+        if (stored < currentVersion && File(db.path + "-wal").length() > 0) {
             stored = versionThroughSqlite(context, db) ?: run {
                 // The version cannot be found out: copy rather than risk a migration without one.
                 val copy = copy(context, db, "unknown-${stamp(now)}")
@@ -86,7 +90,7 @@ object DatabaseSafety {
         }
         if (stored <= 0 || stored >= currentVersion) return null
         val copy = copy(context, db, "v$stored-${stamp(now)}")
-        prune(context, prefix = "v")
+        pruneUpgrades(context)
         Log.i(TAG, "database of schema $stored copied before the upgrade to $currentVersion")
         return copy
     }
@@ -158,11 +162,23 @@ object DatabaseSafety {
         mine.dropLast(KEEP).forEach { it.deleteRecursively() }
     }
 
+    private fun pruneUpgrades(context: Context) {
+        val byVersion = copies(context).filterNot { it.name.endsWith(".part") }
+            .groupBy { UPGRADE_COPY.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }
+        val versions = byVersion.keys.filterNotNull().sorted()
+        for (version in versions) {
+            val copies = byVersion.getValue(version)
+            val kept = if (version in versions.takeLast(KEEP)) copies.takeLast(KEEP) else emptyList()
+            (copies - kept.toSet()).forEach { it.deleteRecursively() }
+        }
+    }
+
     private fun stamp(now: Long): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
 
     /**
-     * Opens databases like the framework does, except that a corrupt database is copied
-     * ([keepDamaged]) before the framework's handler deletes it. [onDamaged] is told afterwards.
+     * Opens databases like the framework does, except that every commit is synced to disk
+     * ([CommitDurability]) and a corrupt database is copied ([keepDamaged]) before the framework's
+     * handler deletes it. [onDamaged] is told afterwards.
      */
     class OpenHelperFactory(
         private val onDamaged: (copy: File?) -> Unit = {},
@@ -172,7 +188,10 @@ object DatabaseSafety {
             val inner = configuration.callback
             val context = configuration.context
             val callback = object : SupportSQLiteOpenHelper.Callback(inner.version) {
-                override fun onConfigure(db: SupportSQLiteDatabase) = inner.onConfigure(db)
+                override fun onConfigure(db: SupportSQLiteDatabase) {
+                    inner.onConfigure(db)
+                    CommitDurability.configure(db)
+                }
                 override fun onCreate(db: SupportSQLiteDatabase) = inner.onCreate(db)
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = inner.onUpgrade(db, oldVersion, newVersion)
                 override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = inner.onDowngrade(db, oldVersion, newVersion)

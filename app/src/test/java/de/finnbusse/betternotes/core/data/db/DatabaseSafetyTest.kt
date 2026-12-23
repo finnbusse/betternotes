@@ -151,6 +151,38 @@ class DatabaseSafetyTest {
     }
 
     @Test
+    fun startsAfterAMigrationNeverPushTheCopyFromBeforeItOut() {
+        // Schema 3 is copied, then migrated to 4. The new version number is still in the log only.
+        databaseOfVersion(3)
+        val real = DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4, now = 1_760_000_000_000)!!
+        val open = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING)
+        open.rawQuery("PRAGMA wal_autocheckpoint=0", null).use { it.moveToFirst() }
+        open.execSQL("ALTER TABLE notes ADD COLUMN colour INTEGER")
+        open.version = 4
+        assertEquals("the file itself does not know yet", 3, DatabaseSafety.storedVersion(dbFile))
+
+        for (start in 1..4) {
+            assertNull(
+                "nothing is left to migrate at start $start",
+                DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4, now = 1_760_000_000_000 + start * 60_000L),
+            )
+        }
+        assertEquals(listOf(real.name), DatabaseSafety.copies(context).map { it.name })
+        assertEquals(listOf("Analysis II"), titlesIn(File(real, AppDatabase.NAME)))
+        open.close()
+    }
+
+    @Test
+    fun aMigrationThatFailsAtEveryStartKeepsTheCopiesOfTheUpgradeBefore() {
+        databaseOfVersion(3)
+        val before = DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 4, now = 1_760_000_000_000)!!
+        // The step to 4 went well; the one to 5 fails, and the app is started again and again.
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 4 }
+        val later = (1..5).map { DatabaseSafety.copyBeforeUpgrade(context, AppDatabase.NAME, currentVersion = 5, now = 1_770_000_000_000 + it * 60_000L)!! }
+        assertEquals(listOf(before.name) + later.takeLast(DatabaseSafety.KEEP).map { it.name }, DatabaseSafety.copies(context).map { it.name })
+    }
+
+    @Test
     fun aDatabaseOfANewerSchemaIsNotOpenedAndStaysUntouched() {
         val newer = AppDatabase.VERSION + 98
         databaseOfVersion(newer)
