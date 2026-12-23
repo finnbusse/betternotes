@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -249,5 +250,7 @@ private fun StatePicture(page: PageEntity, state: EarlierState, widthPx: Int, co
         files = listOf(state.file),
         modifier = Modifier.aspectRatio(aspect).shadow(1.dp, shape, ambientColor = shadow, spotColor = shadow).clip(shape),
         widthPx = widthPx,
+        // A whiteboard is as large as what is on it: all of that is shown.
+        contentScale = if (page.isInfinite) ContentScale.Fit else ContentScale.Crop,
     )
 }
