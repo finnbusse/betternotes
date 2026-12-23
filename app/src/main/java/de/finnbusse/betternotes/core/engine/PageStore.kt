@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.engine
 
 import android.util.Log
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.EarlierStates
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.db.DocumentDao
@@ -85,6 +86,9 @@ class EnginePage internal constructor(
     @Volatile
     internal var discarded: Boolean = false
 
+    /** One save at a time, so that [EarlierStates] sees exactly the file each of them replaces. */
+    internal val saving = Mutex()
+
     val revision: Long get() = NativeEngine.pageRevision(handle)
     override fun toString(): String = "EnginePage($docId/$pageId)"
 }
@@ -144,6 +148,8 @@ class PageStore(
     private val maxSaveDelayMs: Long = SAVE_MAX_WAIT_MS,
     /** False while files and database may belong to two libraries (an interrupted restore). */
     private val libraryReady: () -> Boolean = { true },
+    /** Keeps some of the states a save replaces. */
+    private val earlier: EarlierStates? = null,
 ) {
     /** The engine calls the store makes; an interface so tests can run without the native library. */
     interface Engine {
@@ -412,7 +418,10 @@ class PageStore(
      * files on disk are what [acquire] reads next.
      */
     internal suspend fun awaitClosed() {
-        while (synchronized(lock) { closing.isNotEmpty() } || logs.writesDiscarded()) delay(2)
+        val busy = { synchronized(lock) { closing.isNotEmpty() } || logs.writesDiscarded() }
+        if (!busy()) return
+        // Not on the thread of the caller: it is often the main thread, which has better things to do.
+        withContext(io) { while (busy()) delay(2) }
     }
 
     /**
@@ -501,6 +510,15 @@ class PageStore(
             failing.remove(pageId)
             unsavedSince.remove(pageId)
         }
+    }
+
+    /**
+     * Takes [discard] back: the page [pageId] is there again, or its deletion did not happen.
+     * Whoever still has it open goes on with it, and what they wrote on it is saved as usual.
+     */
+    fun revive(pageId: String) {
+        val page = synchronized(lock) { entries[pageId]?.page?.takeIf { it.discarded }?.also { it.discarded = false } } ?: return
+        if (stillDirty(page)) markChanged(page, 0)
     }
 
     /** [discard] for every open page of [docId] (the document is being deleted for good). */
@@ -663,7 +681,11 @@ class PageStore(
         if (page.discarded) return true
         logs.awaitMoves()
         val written = try {
-            engine.save(page.handle)
+            page.saving.withLock {
+                val replaced = earlier?.before(page.docId, page.pageId)
+                // The ink first; what it replaced is kept when it is safe.
+                engine.save(page.handle).also { written -> if (written) earlier?.after(page.docId, page.pageId, replaced) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Exception) {
@@ -696,6 +718,8 @@ class PageStore(
     private fun onSaveFailed(page: EnginePage, t: Throwable) {
         Log.w(TAG, "saving a page failed: ${t.javaClass.simpleName}")
         val first = synchronized(lock) { failing.add(page.pageId) }
+        // Copies of old states must not take the room the ink needs.
+        runCatching { earlier?.giveWay() }
         if (first) {
             _saveFailed.tryEmit(PageSaveFailed(page.docId, page.pageId))
             // "os error 28" is ENOSPC as the engine reports it; the free space check covers the rest.

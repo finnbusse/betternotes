@@ -62,6 +62,7 @@ import de.finnbusse.betternotes.feature.library.LibraryActions
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.Overlay
+import de.finnbusse.betternotes.feature.library.trash.deleteItemsTitle
 import de.finnbusse.betternotes.feature.library.components.ColorDot
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
 import de.finnbusse.betternotes.feature.library.components.DocumentAction
@@ -201,9 +202,23 @@ fun LibraryOverlays(
                 onDismiss()
             },
         )
+        is Overlay.DeleteItems -> ConfirmDialog(
+            title = deleteItemsTitle(overlay.items),
+            message = stringResource(R.string.library_delete_forever_text),
+            confirmLabel = stringResource(R.string.library_delete_forever),
+            onDismiss = onDismiss,
+            onConfirm = {
+                vm.deleteItems(overlay.items)
+                onDismiss()
+            },
+        )
         Overlay.EmptyTrash -> ConfirmDialog(
             title = stringResource(R.string.library_trash_empty_title),
-            message = pluralStringResource(R.plurals.library_trash_empty_text, data.trash.size, data.trash.size),
+            message = if (data.deleted.isEmpty()) {
+                pluralStringResource(R.plurals.library_trash_empty_text, data.trash.size, data.trash.size)
+            } else {
+                stringResource(R.string.trash_empty_all_text)
+            },
             confirmLabel = stringResource(R.string.library_trash_empty_action),
             onDismiss = onDismiss,
             onConfirm = {

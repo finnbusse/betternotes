@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.audio
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.TrashIndex
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import java.io.File
@@ -46,8 +47,13 @@ internal class LeftoverRecordings(
         }
         val known = rows.groupBy({ it.docId }, { it.fileName })
         for (docId in db.safetyDao().getDocumentIds()) {
-            for (name in File(files.peekDocDir(docId), "audio").list().orEmpty().sorted()) {
-                if (!name.endsWith(AdtsAudio.EXTENSION) || name in known[docId].orEmpty()) continue
+            val audio = File(files.peekDocDir(docId), "audio")
+            val strangers = audio.list().orEmpty().filter { it.endsWith(AdtsAudio.EXTENSION) && it !in known[docId].orEmpty() }.sorted()
+            if (strangers.isEmpty()) continue
+            val trash = TrashIndex.of(files, docId)
+            for (name in strangers) {
+                // Deleted, only its file is not in the trash yet.
+                if (trash.namesSound(File(audio, name))) continue
                 if (attempt { enter(docId, name) }) settled++
             }
         }

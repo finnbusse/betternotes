@@ -59,6 +59,20 @@ class ThumbnailStore(
         }
     }
 
+    /** A picture made by [loadFile], from memory only. */
+    fun peekFile(key: String, widthPx: Int): Bitmap? = memory.get("file_${key}_$widthPx")
+
+    /**
+     * A picture of [page] with the content of [files] (in the trash, an earlier state); [key]
+     * names that content. Kept in memory only: these are looked at now and then. Null if it failed.
+     */
+    suspend fun loadFile(key: String, page: PageEntity, files: List<File>, widthPx: Int): Bitmap? {
+        peekFile(key, widthPx)?.let { return it }
+        return withContext(renderSlots) {
+            peekFile(key, widthPx) ?: runCatching { rasterizer.renderFile(page, files, widthPx) }.getOrNull()?.also { memory.put("file_${key}_$widthPx", it) }
+        }
+    }
+
     /**
      * Writes the thumbnail atomically (temp file + rename, so a reader never sees a half-written
      * image) and removes thumbnails of older versions and other looks of the page; other widths of

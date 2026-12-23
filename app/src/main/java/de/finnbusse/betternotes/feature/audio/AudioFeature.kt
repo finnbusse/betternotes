@@ -19,6 +19,7 @@ class DefaultAudioController internal constructor(private val core: AudioCore) :
             platform = AndroidAudioPlatform(app.context, Dispatchers.IO),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             io = Dispatchers.IO,
+            moveToTrash = { app.trash.deleteRecording(it) },
         ),
     )
 

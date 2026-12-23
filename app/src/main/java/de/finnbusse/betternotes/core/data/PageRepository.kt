@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.core.data
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
+import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.data.safety.stateOf
@@ -39,7 +40,30 @@ data class PageTransfer(
     /** Blank page added to the source because the move emptied it. */
     val placeholderPageId: String?,
     val moved: Boolean,
-)
+    /** Set when the pages did not go into another document but into the trash ([ofDeletion]). */
+    val deletion: PageDeletion? = null,
+    /** Set when a page went back to an earlier state: the one it had before ([ofState]). */
+    val state: EarlierState? = null,
+    /** Set when pages got another paper: how they were before ([ofPaper]). */
+    val paper: PaperBefore? = null,
+) {
+    companion object {
+        /** A deletion as something [PageRepository.undoTransfer] takes back, for whoever offers that. */
+        fun ofDeletion(deletion: PageDeletion) =
+            PageTransfer(deletion.docId, deletion.docId, deletion.items.map { it.id }, emptyList(), null, moved = false, deletion = deletion)
+
+        /** The same for a page that went back to an earlier state; [before] is what was on it until then. */
+        fun ofState(before: EarlierState) =
+            PageTransfer(before.docId, before.docId, listOf(before.pageId), emptyList(), null, moved = false, state = before)
+
+        /** The same for pages of [docId] that got another paper. */
+        fun ofPaper(docId: String, before: PaperBefore) =
+            PageTransfer(docId, docId, before.pages.map { it.id }, emptyList(), null, moved = false, paper = before)
+    }
+}
+
+/** [pages] as they were before [PageRepository.updatePaper], and their [document] when new pages were to follow the choice. */
+data class PaperBefore(val pages: List<PageEntity>, val document: DocumentEntity? = null)
 
 /** Points of [PageRepository.transferPages] where tests inject failures. */
 internal enum class TransferStep { FILES_COPIED, IN_TRANSACTION, COMMITTED }
@@ -80,6 +104,8 @@ class PageRepository(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Where a moved page whose newest changes stayed behind is reported ([IntegrityEvent.MovedPageKeptBehind]). */
     private val integrity: IntegrityEvents? = null,
+    private val trash: TrashStore = TrashStore(db, files, pageStore, io),
+    private val history: PageHistory? = null,
 ) {
     private val pages = db.pageDao()
     private val documents = db.documentDao()
@@ -143,50 +169,25 @@ class PageRepository(
     }
 
     /**
-     * Deletes pages and their engine files. Only pages of [docId] go: ids of another document (a
-     * selection made elsewhere) are left alone. A paged document may end up empty; callers decide
-     * whether to add a blank page.
+     * Moves pages with everything that belongs to them into the trash ([TrashStore.deletePages]);
+     * [restorePages] takes that back. Only pages of [docId] go: ids of another document (a
+     * selection made elsewhere) are left alone. A paged document may end up empty unless
+     * [leaveOne] says what the blank page in their place looks like.
      */
-    suspend fun deletePages(docId: String, ids: List<String>) {
-        // A page never changes its document (a move gives it a new id), so this stays true below.
-        val own = pages.getForDocument(docId).map { it.id }.filter { it in ids }
-        if (own.isEmpty()) return
-        // Runs to its end like a move: rows, files and the note of the deletion belong together.
-        withContext(NonCancellable) {
-            try {
-                deleteOwnPages(docId, own)
-            } catch (t: Throwable) {
-                forgetNotesOf(own)
-                throw t
-            }
-        }
+    suspend fun deletePages(docId: String, ids: List<String>, leaveOne: PageSpec? = null): PageDeletion =
+        trash.deletePages(docId, ids, leaveOne)
+
+    /** Puts the pages of [deletion] back exactly where they were. */
+    suspend fun restorePages(deletion: PageDeletion) {
+        check(trash.restore(deletion.items).failed == 0) { "the pages could not be put back" }
     }
 
-    /** A deletion or move that failed is none: pages that are still in the library are not noted as gone. */
+    /** A move that failed is none: pages that are still in the library are not noted as gone. */
     private suspend fun forgetNotesOf(ids: List<String>) {
         runCatching {
             val alive = pages.getMany(ids).map { it.id }
             withContext(io) { files.notes.forget(pages = alive) }
         }
-    }
-
-    private suspend fun deleteOwnPages(docId: String, ids: List<String>) {
-        // An open page must not write its file back after it was deleted (pending or closing save).
-        ids.forEach { pageStore.discard(it) }
-        db.withTransaction {
-            files.notes.deleting(pages = ids.associateWith { docId })
-            pages.delete(ids)
-            ids.forEach { search.deletePage(it) }
-            search.deleteIndexStateForPages(ids)
-            renumber(docId)
-            documents.refreshPageCount(docId)
-            documents.touch(docId, System.currentTimeMillis())
-        }
-        // A page that was released a moment ago has finished closing before its files go.
-        pageStore.awaitClosed()
-        // With the page go its previous generation and whatever else the engine kept for it. Never
-        // before the deletion is on disk: a power cut would bring back the page without its ink.
-        withContext(io) { if (CommitDurability.committedToDisk(db)) ids.forEach { files.deletePageFiles(docId, it) } }
     }
 
     /**
@@ -236,13 +237,15 @@ class PageRepository(
         width: Float? = null,
         height: Float? = null,
         docId: String? = null,
-    ) {
+    ): List<PageEntity> {
         val now = System.currentTimeMillis()
+        val before = ArrayList<PageEntity>()
         // Read and write in one transaction, and only the paper columns: a concurrent save
         // (thumbVersion) or move (position) is neither lost nor overwritten.
         db.withTransaction {
             for (it in pages.getMany(ids)) {
                 if (docId != null && it.docId != docId) continue
+                before += it
                 pages.setPaper(
                     id = it.id,
                     template = template ?: it.template,
@@ -253,6 +256,26 @@ class PageRepository(
                     now = now,
                 )
             }
+        }
+        return before
+    }
+
+    private suspend fun giveBackPaper(docId: String, before: PaperBefore) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            for (old in before.pages) {
+                if (pages.get(old.id)?.docId == docId) pages.setPaper(old.id, old.template, old.paperColor, old.spacing, old.width, old.height, now)
+            }
+            val document = before.document?.let { documents.get(docId) } ?: return@withTransaction
+            documents.update(
+                document.copy(
+                    defaultTemplate = before.document.defaultTemplate,
+                    defaultPaperColor = before.document.defaultPaperColor,
+                    defaultSpacing = before.document.defaultSpacing,
+                    defaultWidth = before.document.defaultWidth,
+                    defaultHeight = before.document.defaultHeight,
+                ),
+            )
         }
     }
 
@@ -403,6 +426,7 @@ class PageRepository(
                         files.previousPageFile(sourceDocId, page.id).delete()
                         files.pageLogFile(sourceDocId, page.id).delete()
                         files.thumbsDir(sourceDocId).listFiles { f -> f.name.startsWith(page.id + "_") }?.forEach { it.delete() }
+                        history?.move(sourceDocId, page.id, targetDocId, newIds.getValue(page.id))
                     }
                 }
             }
@@ -422,9 +446,17 @@ class PageRepository(
     /**
      * Takes back a move made by [transferPages]: the pages return to their old positions in the
      * source and a blank page added in their place goes again (unless something was written on
-     * it). A copy is taken back by deleting the copies. Runs to its end like the transfer.
+     * it). A copy is taken back by moving the copies into the trash, a deletion by [restorePages].
+     * Runs to its end like the transfer.
      */
-    suspend fun undoTransfer(transfer: PageTransfer) = withContext(NonCancellable) { takeBack(transfer) }
+    suspend fun undoTransfer(transfer: PageTransfer) = withContext(NonCancellable) {
+        when {
+            transfer.deletion != null -> restorePages(transfer.deletion)
+            transfer.paper != null -> giveBackPaper(transfer.sourceDocId, transfer.paper)
+            transfer.state != null -> check(history?.restore(transfer.state) is StateRestored.Done) { "the page stays as it is" }
+            else -> takeBack(transfer)
+        }
+    }
 
     private suspend fun takeBack(transfer: PageTransfer) {
         val present = pages.getForDocument(transfer.targetDocId).map { it.id }.toSet()

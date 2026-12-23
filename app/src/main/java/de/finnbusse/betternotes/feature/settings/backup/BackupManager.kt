@@ -99,7 +99,8 @@ sealed interface RestoreResult {
  *
  * A backup is one ZIP: `manifest.json`, `settings.json`, a JSON dump of every database table
  * (`db/<table>.json`, independent of SQLite file internals) and the user files (`files/docs/…`,
- * `files/stickers/…`).
+ * `files/stickers/…`, and deleted pages and recordings in `files/trash/…`, which versions before
+ * 1.2 unpack and leave alone). Earlier states of pages stay on the device.
  *
  * Restoring never puts existing data at risk: the archive is unpacked and validated in a staging
  * directory first; only then are the file trees swapped by rename and the tables replaced in a
@@ -140,9 +141,9 @@ class BackupManager(
         return "BetterNotes-Backup-$date.zip"
     }
 
-    /** Bytes used by documents, stickers and the database, with the safety copies of it. */
+    /** Bytes used by documents, stickers, the trash, earlier states and the database with its safety copies. */
     suspend fun storageUsed(): Long = withContext(io) {
-        val files = sequenceOf(app.files.docsRoot, app.files.stickersDir)
+        val files = sequenceOf(app.files.docsRoot, app.files.stickersDir, app.files.trashRoot, app.files.earlierRoot)
             .flatMap { it.walkTopDown() }
             .filter { it.isFile }
             .sumOf { it.length() }
@@ -181,7 +182,7 @@ class BackupManager(
     suspend fun exportTo(output: OutputStream, onProgress: (Float) -> Unit = {}): BackupContent {
         val allSaved = app.pageStore.flushAll()
         return withContext(io) {
-            val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir).flatMap { (name, root) ->
+            val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir, "trash" to app.files.trashRoot).flatMap { (name, root) ->
                 BackupFiles.select(root).map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }
             }
             val unreadable = LinkedHashSet<File>()
@@ -198,6 +199,11 @@ class BackupManager(
     private suspend fun ownerOf(file: File): String? {
         val path = file.relativeTo(filesDir).invariantSeparatorsPath.split('/')
         if (path.first() == "stickers") return app.context.getString(R.string.editor_stickers_title)
+        if (path.first() == "trash") {
+            // The notebook is complete without it, unless it was put back while the backup was written.
+            val id = path.getOrNull(2) ?: return null
+            if (app.db.pageDao().get(id) == null && app.db.recordingDao().get(id) == null) return null
+        }
         val pageId = DocumentFiles.pageIdOf(file.name)
         // The page may have been deleted while the backup was written.
         if (pageId != null && app.db.pageDao().get(pageId) == null) return null
@@ -476,16 +482,19 @@ class BackupManager(
                 app.pageStore.invalidateAll()
 
                 // 3. Swap files, then replace the tables in one transaction.
-                try {
-                    swapFiles()
-                    onSwapped()
-                    replaceTables(currentTables, tableFiles, token)
-                } catch (e: Exception) {
-                    // A commit that failed half-way must not leave a transaction open on the connection.
-                    runCatching { app.db.openHelper.writableDatabase.execSQL("ROLLBACK") }
-                    if (!runCatching { rollBackFiles() }.getOrDefault(false)) app.libraryState.value = LibraryState.BLOCKED
-                    return@withContext RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
-                }
+                app.trash.exchange {
+                    try {
+                        swapFiles()
+                        onSwapped()
+                        replaceTables(currentTables, tableFiles, token)
+                        null
+                    } catch (e: Exception) {
+                        // A commit that failed half-way must not leave a transaction open on the connection.
+                        runCatching { app.db.openHelper.writableDatabase.execSQL("ROLLBACK") }
+                        if (!runCatching { rollBackFiles() }.getOrDefault(false)) app.libraryState.value = LibraryState.BLOCKED
+                        RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
+                    }
+                }?.let { return@withContext it }
                 // Another window may have opened a page while its file was being exchanged.
                 app.pageStore.invalidateAll(save = false)
 
@@ -540,6 +549,10 @@ class BackupManager(
             runCatching { deleteLeftovers() }
             return true
         }
+        return app.trash.exchange { settle(journal) }
+    }
+
+    private suspend fun settle(journal: File): Boolean {
         val token = runCatching { json.decodeFromString<Journal>(journal.readText()).token }.getOrNull().orEmpty()
         val committed = token.isNotEmpty() && committedToken(app.db.openHelper.readableDatabase) == token
         if (committed) {
@@ -577,7 +590,7 @@ class BackupManager(
 
     private val trees: List<Tree>
         get() = filesDir.let { dir ->
-            listOf("docs", "stickers").map { Tree(File(dir, it), File(dir, "$it.bak"), File(stagingDir, "files/$it"), File(dir, "$it.undone")) }
+            listOf("docs", "stickers", "trash").map { Tree(File(dir, it), File(dir, "$it.bak"), File(stagingDir, "files/$it"), File(dir, "$it.undone")) }
         }
 
     /**
@@ -673,6 +686,8 @@ class BackupManager(
         for (root in roots) {
             for (file in root.walkTopDown().onEnter { it == root || it !in roots }.filter { it.isFile && it.lastModified() > swappedAt }.toList()) {
                 val path = file.relativeTo(root)
+                // The clock of the trash looked at the time meanwhile.
+                if (tree.live == app.files.trashRoot && path.path == app.files.trashClock.name) continue
                 if (tree.live.name == "docs" && app.db.documentDao().get(path.invariantSeparatorsPath.substringBefore('/')) == null) continue
                 val there = File(tree.live, path.path)
                 val target = if (there.exists()) File(there.path + DocumentFiles.DAMAGED_MARKER + file.lastModified()) else there

@@ -20,6 +20,8 @@ import java.util.concurrent.ConcurrentHashMap
  * <filesDir>/docs/.deleted.json                 what the user deleted for good (`DeletionNotes`)
  * <filesDir>/library.json                       folders and tags, to rebuild the library from
  * <filesDir>/stickers/<name>.png                user made stickers
+ * <filesDir>/trash/<docId>/…                    deleted pages and recordings, see [TrashStore]
+ * <filesDir>/earlier/<docId>/<pageId>/…         earlier states of a page, see [EarlierStates]
  * <cacheDir>/thumbs/<docId>/<pageId>_<v>.webp   page thumbnails (re-creatable)
  * <cacheDir>/exports/                           files shared through the FileProvider
  * ```
@@ -54,6 +56,9 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** What was written on the page since its file was saved (written by the engine, may not exist). */
     fun pageLogFile(docId: String, pageId: String): File = File(pagesDir(docId), "$pageId.bnp$LOG_SUFFIX")
 
+    /** The page file, without creating the folder it is in. */
+    fun peekPageFile(docId: String, pageId: String): File = File(File(peekDocDir(docId), "pages"), pageId + PAGE_EXTENSION)
+
     /**
      * Every file the engine keeps for a page: the page file, its previous generation, its log,
      * damaged files that were set aside and leftovers of interrupted saves.
@@ -66,6 +71,14 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
     /** Deletes everything the engine keeps for a page (the page is being deleted by the user). */
     fun deletePageFiles(docId: String, pageId: String) {
         pageFiles(docId, pageId).forEach { it.delete() }
+    }
+
+    /**
+     * Deletes the files of a page whose content is elsewhere. What was set aside as damaged is not:
+     * nobody could read it, so nobody knows what is in it.
+     */
+    fun deleteCarriedPageFiles(docId: String, pageId: String) {
+        pageFiles(docId, pageId).filterNot { DAMAGED_MARKER in it.name }.forEach { it.delete() }
     }
 
     /** Document and page id of every page with a log on disk (see `PageStore.settleLogs`). Blocking. */
@@ -95,7 +108,20 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         if (root.exists()) root.list()?.filterNot { it.startsWith(".") } else emptyList()
     }
 
-    fun assetFile(docId: String, name: String): File = File(assetsDir(docId), name)
+    /** An image or PDF of [docId]; that of a notebook that is gone, for its pages in the trash, lies there. */
+    fun assetFile(docId: String, name: String): File =
+        if (!peekDocDir(docId).isDirectory && trashDir(docId).isDirectory) File(File(trashDir(docId), "assets"), name) else File(assetsDir(docId), name)
+
+    /** Deleted pages and recordings ([TrashStore]); neither folder is created here. */
+    val trashRoot: File get() = File(filesDir, "trash")
+    fun trashDir(docId: String): File = File(trashRoot, docId)
+    val trashClock: File get() = File(trashRoot, "clock.json")
+
+    /** Earlier states of pages ([EarlierStates]); not created here either. */
+    val earlierRoot: File get() = File(filesDir, "earlier")
+    fun earlierDir(docId: String, pageId: String): File = File(File(earlierRoot, docId), pageId)
+    val earlierDrafts: File get() = File(cacheDir, "earlier")
+    fun earlierDraft(pageId: String): File = File(earlierDrafts, "$pageId$PAGE_EXTENSION")
 
     /**
      * Makes sure [docId] has the asset [name], copying it from [from] or, when that is null or does
@@ -111,6 +137,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         fun assetIn(dir: File) = File(File(dir, "assets"), name).takeIf { it.isFile }
         val source = from?.let { assetIn(peekDocDir(it)) }
             ?: File(filesDir, DOCS).listFiles()?.firstNotNullOfOrNull(::assetIn)
+            ?: trashRoot.listFiles()?.firstNotNullOfOrNull(::assetIn)
             ?: return false
         return try {
             DurableFiles.copy(source, target)

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.NewPage
+import de.finnbusse.betternotes.core.data.TrashIndex
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.DocumentTagCrossRef
@@ -116,12 +117,13 @@ internal class LibraryRebuild(
                 oldDocuments.keys.filter { it !in withFiles && it !in rows && it !in files.busy }
             }
             for (id in missing + withoutFiles) {
+                val trash = TrashIndex.of(files, id)
                 val description = SafetyFile.read(files.descriptionFile(id), NotebookDescription.serializer())?.takeIf { it.id == id }
                 val copied = oldDocuments[id]
                 val known = maxOf(description?.notes ?: -1, if (copied != null) oldNotes else -1)
                 if (notes.isDeleted(id, known)) continue
                 if (description != null || copied != null) {
-                    rebuilt += rebuilt(id, description, copied, old, info, notes, currentFolders + shelfFolders)
+                    rebuilt += rebuilt(id, description, copied, old, info, notes, trash, currentFolders + shelfFolders)
                 } else {
                     unknown += id
                 }
@@ -219,14 +221,16 @@ internal class LibraryRebuild(
         old: AppDatabase?,
         info: DatabaseCopies.Info?,
         notes: DeletionNotes.Content,
+        trash: TrashIndex,
         folders: Map<String, FolderEntity>,
     ): Rebuilt {
+        fun inTrash(page: PageEntity) = trash.holds(page.id, files.peekPageFile(id, page.id))
         val copiedPages = if (copied != null) old!!.pageDao().getForDocument(id) else emptyList()
         // By number, not by date: the clock of a tablet can go backwards.
         val described = description != null && (copied == null || info == null || description.revision > info.described)
         val document = if (described) description.document() else copied!!
-        val describedPages = description?.let { each -> each.pageRows().filterNot { notes.isPageGone(it.id, each.notes) } }.orEmpty()
-        val keptPages = copiedPages.filterNot { notes.isPageGone(it.id, info?.notes ?: -1) }
+        val describedPages = description?.let { each -> each.pageRows().filterNot { notes.isPageGone(it.id, each.notes) || inTrash(it) } }.orEmpty()
+        val keptPages = copiedPages.filterNot { notes.isPageGone(it.id, info?.notes ?: -1) || inTrash(it) }
         val (main, other) = if (described) describedPages to keptPages else keptPages to describedPages
 
         // The newer source has the order; a page only the older one knows comes back when it has files.
@@ -270,17 +274,18 @@ internal class LibraryRebuild(
             // Of recordings only one source knows, those whose sound is there.
             recordings.distinctBy { it.id }.filterIndexed { index, recording ->
                 (described && index < description.recordings.size) || audio(id, recording.fileName).isFile
-            },
+            }.filterNot { trash.names(it.id) },
             bare = false,
         )
     }
 
     /** A document nothing is known about but its files. Null when they hold nothing. */
     private fun bare(id: String): Rebuilt? {
-        val ink = PageFiles.of(files, id)?.pageIds.orEmpty().mapNotNull { FoundPage.of(files, id, it) }.sortedWith(compareBy({ it.time }, { it.id }))
+        val trash = TrashIndex.of(files, id)
+        val ink = PageFiles.of(files, id)?.pageIds.orEmpty().filterNot { trash.holds(it, files.peekPageFile(id, it)) }.mapNotNull { FoundPage.of(files, id, it) }.sortedWith(compareBy({ it.time }, { it.id }))
         val dir = files.peekDocDir(id)
         val pdfs = File(dir, "assets").listFiles { file -> file.name.endsWith(".pdf", ignoreCase = true) && file.length() > 0 }.orEmpty().sortedBy { it.lastModified() }
-        val sounds = File(dir, "audio").listFiles { file -> file.isFile && !file.name.startsWith(".") && file.length() > 0 }.orEmpty().sortedBy { it.lastModified() }
+        val sounds = File(dir, "audio").listFiles { file -> file.isFile && !file.name.startsWith(".") && file.length() > 0 && !trash.namesSound(file) }.orEmpty().sortedBy { it.lastModified() }
         if (ink.isEmpty() && pdfs.isEmpty() && sounds.isEmpty()) return null
 
         val board = ink.size == 1 && pdfs.isEmpty() && ink.single().isBoard
@@ -323,9 +328,13 @@ internal class LibraryRebuild(
     private fun holdsSomething(id: String): Boolean {
         if (files.descriptionFile(id).isFile) return true
         val dir = files.peekDocDir(id)
-        val pages = PageFiles.of(files, id)
-        return pages == null || pages.pageIds.isNotEmpty() ||
-            listOf("assets", "audio").any { name -> File(dir, name).listFiles { file -> !file.name.startsWith(".") && file.length() > 0 }.orEmpty().isNotEmpty() }
+        val pages = PageFiles.of(files, id) ?: return true
+        fun files(name: String) = File(dir, name).listFiles { file -> !file.name.startsWith(".") && file.length() > 0 }.orEmpty()
+        // A notebook that is gone and of which something was just being put back when the app ended:
+        // that goes back into the trash, where it can be put back again.
+        val trash = TrashIndex.of(files, id)
+        if (!trash.isEmpty && pages.pageIds.all { trash.holds(it, files.peekPageFile(id, it)) } && files("audio").all(trash::namesSound)) return false
+        return pages.pageIds.isNotEmpty() || files("assets").isNotEmpty() || files("audio").isNotEmpty()
     }
 
     /** True when every page, picture and recording in folder [id] is also in one of the [documents] of the library. */

@@ -5,13 +5,19 @@ import android.content.Context
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LibraryState
-import de.finnbusse.betternotes.feature.audio.LeftoverRecordings
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class BetterNotesApp : Application() {
     lateinit var container: AppContainer
+        private set
+
+    /** What [onCreate] leaves to the background. */
+    internal lateinit var startUp: Job
         private set
 
     override fun onCreate() {
@@ -19,7 +25,7 @@ class BetterNotesApp : Application() {
         container = AppContainer(this)
         // Before anything else can open the library: it is shown once it is whole (LibrarySafety).
         container.libraryState.value = LibraryState.RECOVERING
-        container.scope.launch {
+        startUp = container.scope.launch {
             // Once per process, before anything reads the library: finish or roll back a restore
             // that was interrupted by a process death. A sync that started the process does the same.
             try {
@@ -29,20 +35,15 @@ class BetterNotesApp : Application() {
             }
             container.awaitLibrary()
             container.indexer.start()
-            // First what an earlier process could not write into the page files any more, so that
-            // whoever looks at the files from here on finds them complete.
-            try {
-                container.restoreLock.withLock {
-                    container.pageStore.settleLogs()
-                    LeftoverRecordings(container).settle()
-                }
-            } catch (e: Exception) {
-                Log.w("BetterNotesApp", "what was left by an earlier start waits: ${e.javaClass.simpleName}")
-            }
+            container.librarySafety.settleLeftovers()
             container.librarySafety.afterStart()
             // Compare database and files once per process. Reports, never changes anything.
             try {
-                container.restoreLock.withLock { container.libraryCheck.run() }
+                container.restoreLock.withLock {
+                    val pageIds = container.db.safetyDao().getPageFileRefs().mapTo(HashSet()) { it.id }
+                    withContext(Dispatchers.IO) { container.earlierStates.tidy(pageIds) }
+                    container.libraryCheck.run()
+                }
             } catch (e: Exception) {
                 Log.w("BetterNotesApp", "library check failed: ${e.javaClass.simpleName}")
             }

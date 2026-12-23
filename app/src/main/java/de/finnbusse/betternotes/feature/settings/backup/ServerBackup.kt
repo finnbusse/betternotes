@@ -760,7 +760,11 @@ class ServerBackup(
         return Plan(notebooks, libraryOf(library.finish(manager.settingsJson()), stickers.damaged), folders, tags, unsaved)
     }
 
-    private fun lookAtNotebook(scan: LibraryScan, id: String) = scan.look(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id")
+    /** The files of a notebook and of what was deleted from it. Damage in the trash is no damage of the notebook. */
+    private fun lookAtNotebook(scan: LibraryScan, id: String): LibraryScan.Content {
+        val notebook = scan.look(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id")
+        return LibraryScan.Content(notebook.items + scan.look(app.files.trashDir(id), "$TRASH_FILES/$id").items, notebook.damaged)
+    }
 
     /** Writes the archive of one notebook to [target]. Returns null when the notebook is gone. */
     private fun buildNotebook(id: String, target: File, scan: LibraryScan): RemoteDocument? {
@@ -1055,7 +1059,7 @@ class ServerBackup(
                                         }
                                     }
                                 }
-                                name.startsWith("files/docs/${doc.id}/") -> out.copyEntry(name, input)
+                                name.startsWith("$DOCUMENT_FILES/${doc.id}/") || name.startsWith("$TRASH_FILES/${doc.id}/") -> out.copyEntry(name, input)
                             }
                         }
                         for (row in links) tagIds[row.text("tagId")]?.let { append("document_tags", JsonObject(row + ("tagId" to JsonPrimitive(it)))) }
@@ -1487,6 +1491,7 @@ class ServerBackup(
 
         /** Where documents and stickers are inside an archive (see [BackupManager]). */
         const val DOCUMENT_FILES = "files/docs"
+        const val TRASH_FILES = "files/trash"
         const val STICKER_FILES = "files/stickers"
         const val ZIP = ".zip"
         const val LIBRARY_PREFIX = "library-"

@@ -13,6 +13,7 @@ object LibraryLogic {
 
     /** Days a document stays in the trash before it is deleted for good. */
     const val TRASH_RETENTION_DAYS = 30
+    const val TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 86_400_000L
 
     // ------------------------------------------------------------------ folders
 
@@ -160,12 +161,9 @@ object LibraryLogic {
     /** Documents trashed before this time are past their retention period. */
     fun trashLimit(now: Long, retentionDays: Int = TRASH_RETENTION_DAYS): Long = now - retentionDays * DAY_MS
 
-    /**
-     * Full days left before a trashed document is deleted for good (never negative). [counted] are
-     * the days it has been in the trash for certain (`TrashClock`); without them the date counts.
-     */
-    fun trashDaysLeft(trashedAt: Long, now: Long, counted: Int? = null, retentionDays: Int = TRASH_RETENTION_DAYS): Int {
-        val elapsed = counted ?: ((now - trashedAt) / DAY_MS).toInt()
+    /** Full days left before a trashed document is deleted for good (never negative). */
+    fun trashDaysLeft(trashedAt: Long, now: Long, retentionDays: Int = TRASH_RETENTION_DAYS): Int {
+        val elapsed = ((now - trashedAt) / DAY_MS).toInt()
         return (retentionDays - elapsed).coerceIn(0, retentionDays)
     }
 

@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.core.data.safety.LostAndFound
 import de.finnbusse.betternotes.core.data.safety.NotebookDescription
 import de.finnbusse.betternotes.core.data.safety.SafetyFile
 import de.finnbusse.betternotes.core.data.safety.StorageReserve
+import de.finnbusse.betternotes.feature.audio.LeftoverRecordings
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.NativePdfToolkit
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -235,6 +236,8 @@ class LibrarySafety(
         app.db.safetyDao().getTags()
         app.db.safetyDao().getDocumentTags()
         val result = rebuild.run(state().rebuild || replaced)
+        // Whoever can see a page from here on sees it with its ink.
+        app.trash.settleReturned()
         if (!result.isEmpty) {
             notice { Notice(result.documents, result.found, result.wholeLibrary, it?.pages ?: 0) }
         } else if (replaced) {
@@ -269,6 +272,24 @@ class LibrarySafety(
     }
 
     /**
+     * What an earlier process left half done, once per process after the library is shown. One after
+     * the other, because each looks at files the one before has put in their place: ink that did not
+     * get into the page files any more, a deletion or a restore from the trash that was cut short,
+     * and recordings that never got their row. Only after that a file without a row is one that was
+     * lost ([afterStart]). What does not work now waits for the next start.
+     */
+    suspend fun settleLeftovers() {
+        for (step in listOf(suspend { app.pageStore.settleLogs() }, suspend { app.trash.settle() }, suspend { LeftoverRecordings(app).settle() })) {
+            try {
+                app.restoreLock.withLock { step() }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "what was left by an earlier start waits: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /**
      * The quiet part, after the library is shown: lost and found pages, and from then on the
      * descriptions follow the database. Returns when the first look is done.
      */
@@ -291,7 +312,7 @@ class LibrarySafety(
     suspend fun lookForPages(thorough: Boolean = true) {
         if (!complete) return
         try {
-            val result = app.restoreLock.withLock { LostAndFound(app.db, app.files, ::foundTitle).run(thorough) }
+            val result = app.restoreLock.withLock { LostAndFound(app.db, app.files, ::foundTitle, deleteFiles = app.library::deleteFiles).run(thorough) }
             if (result.pages > 0) {
                 notice { (it ?: Notice()).copy(pages = result.pages) }
                 withContext(Dispatchers.IO) { report() }

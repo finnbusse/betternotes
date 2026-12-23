@@ -4,14 +4,17 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.EarlierStates
 import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.LibraryCheck
 import de.finnbusse.betternotes.core.data.LibraryRepository
+import de.finnbusse.betternotes.core.data.PageHistory
 import de.finnbusse.betternotes.core.data.PageRepository
+import de.finnbusse.betternotes.core.data.RetentionClock
 import de.finnbusse.betternotes.core.data.SearchRepository
 import de.finnbusse.betternotes.core.data.SettingsRepository
+import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.data.db.AppDatabase
-import de.finnbusse.betternotes.core.data.safety.TrashClock
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.ui.ThumbnailStore
 import de.finnbusse.betternotes.feature.audio.AudioController
@@ -104,16 +107,26 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     /** Descriptions and copies the library can be rebuilt from, and the rebuilding. */
     val librarySafety: LibrarySafety by lazy { LibrarySafety(this, hasFile = database == null) }
 
-    /** How long documents have really been in the trash. */
-    val trashClock: TrashClock by lazy { TrashClock(this.context) }
     val files: DocumentFiles by lazy { DocumentFiles(this.context) }
     val settings: SettingsRepository by lazy { SettingsRepository(this.context, scope) }
-    val pageStore: PageStore by lazy { PageStore(files, db.pageDao(), db.documentDao(), scope, integrity = integrity, libraryReady = { libraryState.value == LibraryState.READY }) }
+
+    /** How long something has really been in the trash, or an earlier state. */
+    private val retentionClock by lazy { RetentionClock(files.trashClock, this.context) }
+
+    /** What pages looked like before, for as long as there is room for it. */
+    val earlierStates: EarlierStates by lazy { EarlierStates(files, retentionClock) }
+    val pageStore: PageStore by lazy {
+        PageStore(files, db.pageDao(), db.documentDao(), scope, integrity = integrity, libraryReady = { libraryState.value == LibraryState.READY }, earlier = earlierStates)
+    }
+    val pageHistory: PageHistory by lazy { PageHistory(earlierStates, pageStore) }
 
     /** Compares database and files once after start-up; `libraryCheck.report` holds the result. */
     val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity) }
-    val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore) }
-    val pages: PageRepository by lazy { PageRepository(db, files, pageStore, integrity = integrity) }
+
+    /** Deleted pages and recordings, for as long as they can be put back. */
+    val trash: TrashStore by lazy { TrashStore(db, files, pageStore, clock = retentionClock, earlier = earlierStates) }
+    val library: LibraryRepository by lazy { LibraryRepository(db, files, pageStore, trash = trash) }
+    val pages: PageRepository by lazy { PageRepository(db, files, pageStore, integrity = integrity, trash = trash, history = pageHistory) }
     val search: SearchRepository by lazy { SearchRepository(db) }
 
     val pdfSource: PdfPageSource by lazy { PdfRendererPageSource(this) }

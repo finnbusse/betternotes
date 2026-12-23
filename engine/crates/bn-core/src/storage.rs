@@ -619,6 +619,28 @@ pub fn load(path: &Path) -> Result<PageData> {
     }
 }
 
+/// Like [`load`], but a missing file is an error as well.
+pub fn load_existing(path: &Path) -> Result<PageData> {
+    match read_optional(&RealDisk, path)? {
+        Some(bytes) => decode(&bytes),
+        None => Err(io_error(path, io::ErrorKind::NotFound.into())),
+    }
+}
+
+/// Whether the page files `a` and `b` hold the same elements in the same order. The id the next
+/// element would get does not count. False when either cannot be read whole.
+pub fn same_content(a: &Path, b: &Path) -> bool {
+    let raw = |path: &Path| read_optional(&RealDisk, path).ok().flatten().and_then(|bytes| container(&bytes).ok());
+    let (Some(a), Some(b)) = (raw(a), raw(b)) else {
+        return false;
+    };
+    let elements = |raw: &[u8]| {
+        let mut r = Reader { buf: raw, pos: 0 };
+        r.varint().ok().map(|_| r.pos)
+    };
+    matches!((elements(&a), elements(&b)), (Some(i), Some(j)) if a[i..] == b[j..])
+}
+
 /// Classifies the file at `path` without building a page. With `full` the whole file is read
 /// and verified ([`verify`]); without, only the header is read and compared with the file size
 /// (a quick test that finds truncated, empty and foreign files).

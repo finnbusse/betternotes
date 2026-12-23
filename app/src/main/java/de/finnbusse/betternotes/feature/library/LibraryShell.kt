@@ -313,6 +313,13 @@ private fun LibraryEvent.message(resources: android.content.res.Resources): Stri
     is LibraryEvent.Trashed -> resources.getQuantityString(R.plurals.library_msg_trashed, ids.size, ids.size)
     is LibraryEvent.Restored -> resources.getQuantityString(R.plurals.library_msg_restored, count, count)
     is LibraryEvent.DeletedForever -> resources.getQuantityString(R.plurals.library_msg_deleted, count, count)
+    is LibraryEvent.ItemsRestored -> when {
+        failed -> resources.getString(R.string.trash_msg_restore_failed)
+        pages > 0 -> resources.getQuantityString(R.plurals.trash_msg_pages_restored, pages, pages, title)
+        else -> resources.getQuantityString(R.plurals.trash_msg_recordings_restored, recordings, recordings, title)
+    }
+    is LibraryEvent.ItemsDeleted -> resources.getString(R.string.trash_msg_deleted)
+    LibraryEvent.TrashEmptied -> resources.getString(R.string.trash_msg_emptied)
     is LibraryEvent.Moved -> if (folderName != null) {
         resources.getQuantityString(R.plurals.library_msg_moved_to, count, count, folderName)
     } else {

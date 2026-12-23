@@ -324,6 +324,17 @@ object NativeEngine {
     @JvmStatic external fun pageResetDamaged(page: Long): Boolean
 
     /**
+     * Makes what is in the page file at [path] (an earlier state of [page]) the content of the page,
+     * as one undo step; the selection is cleared. The file is only read. [outDirty] receives the
+     * changed area. Throws, changing nothing, when the file is missing or cannot be read whole and
+     * when the page is read-only.
+     */
+    @JvmStatic external fun pageTakeOver(page: Long, path: String, outDirty: FloatArray): Boolean
+
+    /** Whether two page files show the same content; false when one of them cannot be read whole. */
+    @JvmStatic external fun pageFilesAlike(path: String, other: String): Boolean
+
+    /**
      * Classifies the file at [path] without opening a page: one of the `FILE_*` constants.
      * With [full] the whole file is read and verified (checksum, unpacked size); without, only
      * the 20 byte header is read and compared with the file size, which finds truncated, empty

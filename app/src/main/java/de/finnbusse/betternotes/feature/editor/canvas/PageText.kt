@@ -92,6 +92,9 @@ internal class PageText(private val c: CanvasEditorController) {
     private val recreating = HashMap<String, Pair<FrameRecord, FlowPart>>()
     private var recreatingJobs = 0
 
+    /** Pages page text no longer needs that are still on their way into the trash. */
+    private var deletingJobs = 0
+
     private val overflowCheck = Runnable { checkOverflow() }
     /** True while the pause pull-back of the edited frame is due (text changed, [idlePull] not yet run). */
     private var pullDue = false
@@ -113,7 +116,7 @@ internal class PageText(private val c: CanvasEditorController) {
     fun wants(id: String): Boolean = session?.pendingPage == id || recreating.containsKey(id)
 
     /** True while a page is being inserted or re-created for page text (the flow continues once it is there). */
-    val busy: Boolean get() = session?.let { it.pendingPage != null || it.pendingAfter != null } == true || recreating.isNotEmpty() || recreatingJobs > 0
+    val busy: Boolean get() = session?.let { it.pendingPage != null || it.pendingAfter != null } == true || recreating.isNotEmpty() || recreatingJobs > 0 || deletingJobs > 0
 
     val canUndoInSession: Boolean get() = isEditing && session?.undo?.isNotEmpty() == true
     val canRedoInSession: Boolean get() = isEditing && session?.redo?.isNotEmpty() == true
@@ -202,10 +205,15 @@ internal class PageText(private val c: CanvasEditorController) {
     private fun deletePage(ps: PageSlot) {
         if (c.slots.size <= 1) return
         val id = ps.id
+        deletingJobs++
         c.scope.launch {
-            // What was on it is safe on the page it went to.
-            c.app.pageStore.awaitMoved()
-            c.app.pages.deletePages(c.docId, listOf(id))
+            try {
+                // What was on it is safe on the page it went to.
+                c.app.pageStore.awaitMoved()
+                c.app.pages.deletePages(c.docId, listOf(id))
+            } finally {
+                deletingJobs--
+            }
         }
     }
 

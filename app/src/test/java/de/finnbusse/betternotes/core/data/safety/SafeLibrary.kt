@@ -39,7 +39,10 @@ internal class SafeLibrary : AutoCloseable {
         app.libraryState.value = LibraryState.RECOVERING
         BackupManager(app).recoverInterruptedRestore()
         assertEquals(LibraryState.READY, app.libraryState.value)
-        if (background) app.librarySafety.afterStart(settle = 0)
+        if (background) {
+            app.librarySafety.settleLeftovers()
+            app.librarySafety.afterStart(settle = 0)
+        }
     }
 
     fun leave() = runBlocking {

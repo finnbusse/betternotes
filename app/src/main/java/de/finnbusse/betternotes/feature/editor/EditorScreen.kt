@@ -119,6 +119,8 @@ import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
 import de.finnbusse.betternotes.feature.editor.chrome.NotebookPickerDialog
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
+import de.finnbusse.betternotes.feature.editor.chrome.EarlierStatesSheet
+import de.finnbusse.betternotes.feature.editor.chrome.hasEarlierStates
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
@@ -127,6 +129,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
 import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
 import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
 import de.finnbusse.betternotes.core.data.PageTransfer
+import de.finnbusse.betternotes.core.data.PaperBefore
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
@@ -717,6 +720,7 @@ internal fun EditorScaffold(
     val panelShownForBack = rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode)
     BackHandler(enabled = panelShownForBack) { chrome.pagePanelOpen = false }
     val undoLabel = stringResource(R.string.action_undo)
+    val paperChanged = stringResource(R.string.undo_paper_changed)
     fun announceTransfer(transfer: PageTransfer, text: String) {
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
     }
@@ -1210,6 +1214,14 @@ internal fun EditorScaffold(
                                         if (host.panes != null) host.onClose() else chrome.sheet = ChromeSheet.SideBySide
                                     }
                                 },
+                                onEarlierStates = if (hasEarlierStates(currentPage?.takeIf { infinite })) {
+                                    {
+                                        chrome.popover = null
+                                        chrome.sheet = ChromeSheet.EarlierStates
+                                    }
+                                } else {
+                                    null
+                                },
                             ),
                             splitOpen = splitPanes != null,
                             compact = compact,
@@ -1330,6 +1342,12 @@ internal fun EditorScaffold(
                 announceTransfer(transfer, text)
             },
         )
+        ChromeSheet.EarlierStates -> currentPage?.let { page ->
+            EarlierStatesSheet(page, onDismiss = { chrome.sheet = null }) { before, text ->
+                chrome.sheet = null
+                before?.let { announceTransfer(PageTransfer.ofState(it), text) }
+            }
+        }
         is ChromeSheet.Paper -> PaperSheet(
             pages = pages,
             currentIndex = pageIndex,
@@ -1338,7 +1356,7 @@ internal fun EditorScaffold(
             onApply = { ids, spec, resize, all ->
                 chrome.sheet = null
                 scope.launch {
-                    pageActions.changePaper(ids, spec, resize)
+                    val before = pageActions.changePaper(ids, spec, resize)
                     val current = document
                     if (all && current != null) {
                         // New pages follow the paper the user just chose for the whole document.
@@ -1352,6 +1370,7 @@ internal fun EditorScaffold(
                             ),
                         )
                     }
+                    announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
                 }
             },
         )

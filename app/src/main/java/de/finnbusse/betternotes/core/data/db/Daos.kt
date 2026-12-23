@@ -10,6 +10,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
 
 @Dao
 interface FolderDao {
@@ -428,4 +429,12 @@ interface SafetyDao {
     /** What the search index knows about document [docId]. */
     @Query("SELECT rowid, * FROM search_index WHERE doc_id = :docId")
     suspend fun getSearchRows(docId: String): List<SearchIndexEntity>
+
+    /** The search index of a page, to keep it with the page in the trash. */
+    @Query("SELECT kind, text, regions FROM search_index WHERE page_id = :pageId")
+    suspend fun getSearchText(pageId: String): List<PageSearchText>
 }
+
+/** One row of the search index without the page it belongs to. */
+@Serializable
+data class PageSearchText(val kind: String, val text: String, val regions: String?)

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.DurableFiles
+import de.finnbusse.betternotes.core.data.TrashIndex
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
@@ -32,14 +33,18 @@ import java.io.IOException
  *   opened anyway.
  * - A deletion that was cut short is finished: only for what is noted as deleted *and* has no row in
  *   a database that is known to be whole and on disk. A note that a row contradicts is dropped.
+ * - Pages in the trash are neither lost nor deleted for good and are left to it ([TrashIndex]).
  *
- * Every row is added in a transaction that asks again whether it is still missing. No page file is
- * changed; one is only deleted when it is noted or its bytes are in the library a second time.
+ * Every row is added in a transaction that asks again whether it is still missing. A page file is
+ * not changed, except that it gets what its log has; one is only deleted when it is noted or its
+ * bytes are in the library a second time.
  */
 internal class LostAndFound(
     private val db: AppDatabase,
     private val files: DocumentFiles,
     private val foundTitle: () -> String,
+    /** Deletes the files of a document whose rows are gone; what the trash still holds of it takes along what it needs. */
+    private val deleteFiles: suspend (docId: String) -> Unit,
     private val lost: LostPages = LostPages(files),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -67,7 +72,11 @@ internal class LostAndFound(
                 }
             }
             val pages = known.toHashSet()
-            found.pageIds.filter { it !in pages && it !in files.busy }.mapTo(orphans) { Orphan(docId, it) }
+            val strangers = found.pageIds.filter { it !in pages && it !in files.busy }
+            if (strangers.isEmpty()) continue
+            // What the trash knows is not lost: it brings its files there itself (`TrashStore.settle`).
+            val trash = TrashIndex.of(files, docId)
+            strangers.filterNot(trash::names).mapTo(orphans) { Orphan(docId, it) }
         }
         finishDeletions(notes, documents.keys)
         // Read again: a page that was deleted since the first look is noted by now.
@@ -85,7 +94,7 @@ internal class LostAndFound(
         val dirs = files.documentDirs().orEmpty()
         val left = notes.documents.keys.filter { it !in present && it in dirs }
         if (left.isEmpty() || !CommitDurability.flushLog(db)) return
-        for (id in left) if (db.documentDao().get(id) == null) files.deleteDocument(id)
+        for (id in left) if (db.documentDao().get(id) == null) deleteFiles(id)
     }
 
     /** [alive] are the documents that are not in the trash: what is in one of them is not lost. */
@@ -104,22 +113,29 @@ internal class LostAndFound(
                 val file = page(orphan.docId, orphan.pageId)
                 val note = notes.pages[orphan.pageId]
                 val moved = note?.movedToPage?.let { db.pageDao().get(it) }
+                // What was written last may be in its log only; from here on the file has everything.
+                val deleted = note != null && note.movedToPage == null
+                if (!deleted && !settleLog(file)) continue
+                val inTrash = if (moved == null && note?.movedToPage != null && note.movedToDocument != null) TrashIndex.of(files, note.movedToDocument) else null
+                fun carried(to: File?) = !file.exists() || (note?.carried != null && stateOf(file) == note.carried) || (to != null && sameBytes(file, to))
                 val superfluous = when {
                     note == null -> false
                     note.movedToPage == null -> true
+                    // The moved page lies in the trash: it can still come back from there, and is not asked to twice.
+                    moved == null && inTrash?.names(note.movedToPage) == true -> carried(inTrash.pageFile(note.movedToPage))
                     // The user deleted the page after it was moved, or the document it was moved to.
                     moved == null -> notes.isPageGone(note.movedToPage) || (note.movedToDocument != null && notes.isDeleted(note.movedToDocument))
                     // What was carried along is what is still here. Anything else is ink that came later.
-                    else -> !file.exists() || (note.carried != null && stateOf(file) == note.carried) || sameBytes(file, page(moved.docId, moved.id))
+                    else -> carried(page(moved.docId, moved.id))
                 }
                 if (superfluous) {
-                    if (CommitDurability.flushLog(db)) files.deletePageFiles(orphan.docId, orphan.pageId)
+                    if (CommitDurability.flushLog(db)) if (deleted) files.deletePageFiles(orphan.docId, orphan.pageId) else files.deleteCarriedPageFiles(orphan.docId, orphan.pageId)
                     continue
                 }
                 val found = FoundPage.of(files, orphan.docId, orphan.pageId) ?: continue
-                if (twin(file)) {
+                if (twin(file) && files.pageFiles(orphan.docId, orphan.pageId).none { DocumentFiles.DAMAGED_MARKER in it.name }) {
                     // Left by a copy that was cut short; what is in it is on another page as well.
-                    if (files.notes.deleting(pages = mapOf(orphan.pageId to orphan.docId))) files.deletePageFiles(orphan.docId, orphan.pageId)
+                    if (files.notes.deleting(pages = mapOf(orphan.pageId to orphan.docId))) files.deleteCarriedPageFiles(orphan.docId, orphan.pageId)
                     continue
                 }
                 withContext(NonCancellable) {
@@ -137,6 +153,26 @@ internal class LostAndFound(
             }
         }
         return back
+    }
+
+    /**
+     * Brings what only the log of a page file has into the file, the way it is done when the page is
+     * opened (nobody has a page without a row open). False when that is not possible now.
+     */
+    private fun settleLog(file: File): Boolean {
+        if (!File(file.path + DocumentFiles.LOG_SUFFIX).isFile) return true
+        return try {
+            val page = NativeEngine.pageOpen(file.path)
+            try {
+                if (NativeEngine.pageRecovery(page) and NativeEngine.RECOVERY_RECOVERED != 0) NativeEngine.pageSave(page)
+            } finally {
+                NativeEngine.pageClose(page)
+            }
+            true
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "a page log waits: ${e.javaClass.simpleName}")
+            false
+        }
     }
 
     /** The page becomes a page of its document again. */
@@ -218,7 +254,7 @@ internal class LostAndFound(
     /** The page is in the library again; the old file goes when that is certain. */
     private fun clearAway(orphan: Orphan, docId: String, pageId: String) {
         if (files.notes.moving(orphan.docId, docId, mapOf(orphan.pageId to pageId)) { stateOf(page(docId, it)) } && CommitDurability.committedToDisk(db)) {
-            files.deletePageFiles(orphan.docId, orphan.pageId)
+            files.deleteCarriedPageFiles(orphan.docId, orphan.pageId)
         }
     }
 

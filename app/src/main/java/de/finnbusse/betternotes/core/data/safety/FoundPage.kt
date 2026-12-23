@@ -49,12 +49,13 @@ internal class FoundPage(
         fun of(files: DocumentFiles, docId: String, pageId: String): FoundPage? {
             val main = File(File(files.peekDocDir(docId), "pages"), pageId + DocumentFiles.PAGE_EXTENSION)
             val previous = File(main.path + DocumentFiles.PREVIOUS_SUFFIX)
-            val modified = main.lastModified().takeIf { it > 0 } ?: previous.lastModified()
+            val log = File(main.path + DocumentFiles.LOG_SUFFIX)
+            val modified = listOf(main, previous, log).firstNotNullOfOrNull { file -> file.lastModified().takeIf { it > 0 } } ?: 0
             val intact = try {
                 listOf(main, previous).firstOrNull { it.isFile && NativeEngine.pageFileCheck(it.path, true) == NativeEngine.FILE_VALID }
             } catch (e: LinkageError) {
                 null
-            }
+            } ?: main.takeIf { log.length() > 0 && !main.exists() && !previous.exists() } // written on for the first time, and never saved
             if (intact == null) {
                 // Damaged or of a newer version: something is there, and the page says so when it is opened.
                 val size = maxOf(main.length(), previous.length())

@@ -7,9 +7,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.RetentionClock
+import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
-import de.finnbusse.betternotes.core.data.safety.TrashClock
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibraryLayout
@@ -23,6 +24,7 @@ import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -33,7 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,7 +63,6 @@ sealed interface ExportState {
 class LibraryViewModel(
     private val app: AppContainer,
     private val now: () -> Long = System::currentTimeMillis,
-    private val trashClock: TrashClock = app.trashClock,
 ) : ViewModel() {
     private val library = app.library
 
@@ -69,13 +71,13 @@ class LibraryViewModel(
     val data: StateFlow<LibraryData> = combine(
         library.observeFolders(),
         library.observeDocuments(),
-        // The clock hears of every document that comes into the trash, so that its days begin to count.
-        library.observeTrash().distinctUntilChanged().map { it to trashClock.days(it) },
+        // The clock looks at the time whenever the trash changes: what is shown is of today then.
+        library.observeTrash().distinctUntilChanged().onEach { app.trash.clock.observe() }.flowOn(Dispatchers.IO),
         library.observeTags(),
         library.observeDocumentTags(),
-    ) { folders, documents, (trash, trashDays), tags, documentTags ->
-        LibraryData(true, folders, documents, trash, tags, documentTags, trashDays)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryData())
+    ) { folders, documents, trash, tags, documentTags ->
+        LibraryData(true, folders, documents, trash, tags, documentTags)
+    }.combine(app.trash.items) { library, deleted -> library.copy(deleted = deleted) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryData())
 
     private val eventChannel = Channel<LibraryEvent>(Channel.BUFFERED)
     val events: Flow<LibraryEvent> = eventChannel.receiveAsFlow()
@@ -92,10 +94,13 @@ class LibraryViewModel(
     init {
         viewModelScope.launch {
             val now = now()
-            val trash = library.observeTrash().first()
-            // By the date and by the time that has really passed: a wrong date deletes nothing.
-            val days = trashClock.days(trash)
-            val expired = LibraryLogic.expiredTrash(trash, now).filter { (days[it] ?: 0) >= LibraryLogic.TRASH_RETENTION_DAYS }
+            app.trash.refresh()
+            app.trash.expire(before = LibraryLogic.trashLimit(now), retentionMs = LibraryLogic.TRASH_RETENTION_MS)
+            // Not by the date alone: with a wrong one everything would look overdue.
+            val expired = LibraryLogic.expiredTrash(library.observeTrash().first(), now).filter { id ->
+                val trashedAt = library.getDocument(id)?.trashedAt
+                trashedAt != null && app.trash.clock.age(trashedAt) >= LibraryLogic.TRASH_RETENTION_MS
+            }
             // Re-checked in one transaction: still trashed, trashed before the limit, not open.
             if (expired.isNotEmpty()) library.deleteTrashedDocuments(expired, trashedBefore = LibraryLogic.trashLimit(now))
         }
@@ -202,9 +207,26 @@ class LibraryViewModel(
 
     fun emptyTrash() = launch {
         val count = data.value.trash.size
+        val items = data.value.deleted.size
         library.emptyTrash()
-        if (count > 0) eventChannel.send(LibraryEvent.DeletedForever(count))
+        if (items > 0) eventChannel.send(LibraryEvent.TrashEmptied) else if (count > 0) eventChannel.send(LibraryEvent.DeletedForever(count))
     }
+
+    /** Puts deleted pages and recordings of one notebook back. */
+    fun restoreItems(items: List<TrashItem>) = launch {
+        val done = app.trash.restore(items)
+        val docId = items.firstOrNull()?.docId ?: return@launch
+        val title = library.getDocument(docId)?.title.orEmpty()
+        eventChannel.send(LibraryEvent.ItemsRestored(done.pageIds.size, done.recordingIds.size, title, failed = done.failed > 0))
+    }
+
+    fun deleteItems(items: List<TrashItem>) = launch {
+        app.trash.deleteForever(items)
+        eventChannel.send(LibraryEvent.ItemsDeleted(items.size))
+    }
+
+    /** How long something trashed at the date [stamp] lies there, in ms, as [RetentionClock] sees it. */
+    fun trashAge(stamp: Long, now: Long): Long = minOf(now - stamp, app.trash.clock.age(stamp)).coerceAtLeast(0)
 
     // ------------------------------------------------------------------ folders
 

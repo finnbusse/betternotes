@@ -1,21 +1,18 @@
 package de.finnbusse.betternotes.core.data.safety
 
-import de.finnbusse.betternotes.core.data.db.DocumentEntity
-import de.finnbusse.betternotes.core.model.DocumentType
-import de.finnbusse.betternotes.core.model.PaperTemplate
-import kotlinx.coroutines.runBlocking
+import de.finnbusse.betternotes.core.data.RetentionClock
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** A document is deleted from the trash for the time that has passed, not for what the date says. */
+/** A document is deleted from the trash for the time that has passed ([RetentionClock]), not for what the date says. */
 class TrashClockTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val day = TrashClock.DAY_MS
+    private val day = 24 * 60 * 60 * 1000L
     private val file by lazy { File(folder.root, "clock.json") }
 
     /** What the tablet says: the date, the time since it was switched on, and the number of that start. */
@@ -23,15 +20,15 @@ class TrashClockTest {
     private var running = 3 * day
     private var boot = 41
 
-    private fun clock() = TrashClock(file, wall = { date }, sinceBoot = { running }, boot = { boot })
+    private class Trashed(val id: String, val at: Long)
 
-    private fun trashed(id: String, at: Long = date) = DocumentEntity(
-        id = id, folderId = null, type = DocumentType.NOTEBOOK, title = id, coverColor = 0, createdAt = 1, modifiedAt = 1, lastOpenedAt = null,
-        trashedAt = at, defaultTemplate = PaperTemplate.BLANK, defaultSpacing = 0f, defaultWidth = 1f, defaultHeight = 1f,
-    )
+    private fun trashed(id: String, at: Long = date) = Trashed(id, at).also { days() }
 
-    /** The process ended in between: only the file is left. */
-    private fun days(vararg trash: DocumentEntity): Map<String, Int> = runBlocking { clock().days(trash.toList()) }
+    /** The full days each has been there, by the date and by the clock. The process ended in between: only the file is left. */
+    private fun days(vararg trash: Trashed): Map<String, Int> {
+        val clock = RetentionClock(file, wall = { date }, uptime = { running }, boot = { boot }).also { it.observe() }
+        return trash.associate { it.id to (minOf(date - it.at, clock.age(it.at)).coerceAtLeast(0) / day).toInt() }
+    }
 
     private fun pass(ms: Long) {
         date += ms
@@ -100,7 +97,7 @@ class TrashClockTest {
         pass(10 * day)
         assertEquals(10, days(doc)["a"])
         // Its file is damaged: everything stays another 30 days.
-        file.writeText(file.readText().replaceFirst("a", "b"))
+        file.writeText(file.readText().replaceFirst("wall", "hall"))
         assertEquals(0, days(doc)["a"])
     }
 
@@ -122,7 +119,7 @@ class TrashClockTest {
 
     @Test
     fun aTabletThatDoesNotNumberItsStartsIsCountedCarefully() {
-        boot = 0
+        boot = -1
         val doc = trashed("a")
         days(doc)
         pass(4 * day)
@@ -131,10 +128,10 @@ class TrashClockTest {
         running = 1_000
         date += 9 * day
         assertEquals(5, days(doc)["a"])
-        // ... or by a beginning that does not fit, when the counter has passed the old value meanwhile.
+        // ... and when that has passed the old value meanwhile, it says itself how much time that was at least.
         running = 50 * day
         date += 60 * day
-        assertEquals(6, days(doc)["a"])
+        assertEquals(5 + 49, days(doc)["a"])
     }
 
     @Test

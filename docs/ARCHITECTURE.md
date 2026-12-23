@@ -87,6 +87,7 @@ feature-specific persistence (recordings) uses its DAO directly.
   generation (`.prev`), damaged files it set aside (`.damaged-<time>`) and, while the page has
   changes that are not saved yet, its log (`.log`); what is guaranteed about all of this is
   written down in `docs/DATA-SAFETY.md`.
+  Deleted pages and recordings (`trash/`) and earlier states of pages (`earlier/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore.
 
@@ -237,7 +238,6 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   documents or pages for good notes it first (`DocumentFiles.notes`, the repositories do); whoever
   puts files of a new document or page in place before its row adds the id to `DocumentFiles.busy`
   first; whoever replaces the whole library calls `onLibraryReplaced()`.
-- `AppContainer.trashClock` (`TrashClock`): days a document has really been in the trash.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
   answer is no. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
@@ -312,6 +312,24 @@ A new place that draws ink or text takes an `InkGround` (`PageSlot.ground` on th
 the `...Over` calls. `exportOutlines` returns stored colours. `InkOnPaperTest` and `BackdropTest`
 hold engine and app together, `InkOnBackdropE2ETest`, `InkGroundE2ETest` and `InkOverrideE2ETest`
 the behaviour on the canvas and in exports, and `BackdropPicturesTest` draws pages to look at.
+
+Additions in 1.2 for taking mistakes back (`docs/DATA-SAFETY.md`, "What can be taken back";
+additive):
+
+- `AppContainer.trash` (`TrashStore`): `deletePages`, `deleteRecording`, `restore`,
+  `deleteForever`, `expire`, `items`. `PageRepository.deletePages` and the recordings sheet go
+  through it. Whoever exchanges the library runs inside `exchange`; `settle` once after the start,
+  before anything looks for files without rows.
+- `AppContainer.earlierStates` (`EarlierStates`): asked by `PageStore` around every save. `tidy`
+  is one bounded portion of work, started once after the start of the app; it has no job or timer
+  of its own. `AppContainer.pageHistory` (`PageHistory`): `of`, `restore`, `replaced` (the canvas
+  makes one undo step of it).
+- `RetentionClock` (`TrashStore.clock`): how long something has been in the trash without
+  believing the date of the device.
+- `PageTransfer.ofDeletion/ofState/ofPaper` with `PageRepository.undoTransfer`, shown by
+  `offerTransferUndo`: one "Rückgängig" for everything that happens to whole pages.
+- `NativeEngine` (ABI 7): `pageTakeOver` (the content of a page file replaces that of an open page
+  in one undo step) and `pageFilesAlike` (the same elements in two page files).
 
 Other additions in 1.2 (all additive, with defaults):
 

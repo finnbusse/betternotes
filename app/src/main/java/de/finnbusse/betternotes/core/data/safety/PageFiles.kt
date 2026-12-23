@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.data.safety
 
 import android.util.Log
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.TrashIndex
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -40,7 +41,10 @@ internal class PageFiles private constructor(private val sizes: MutableMap<Strin
         val size = names[main]
         val written = when {
             // Empty files are what is left of a page: nobody saves one.
-            size != null -> size == 0L || size > EMPTY_PAGE_BYTES
+            size == 0L || (size ?: 0) > EMPTY_PAGE_BYTES -> true
+            // A log is only there when something was written since; the page file follows a moment later.
+            (names[main + DocumentFiles.LOG_SUFFIX] ?: 0) > 0 -> true
+            size != null -> false
             else -> (names[main + DocumentFiles.PREVIOUS_SUFFIX] ?: 0) > EMPTY_PAGE_BYTES
         }
         return PageContent(written, size ?: 0)
@@ -102,6 +106,8 @@ class LostPages(private val files: DocumentFiles) {
         val dir = File(files.peekDocDir(docId), "pages")
         if (dir.exists() && dir.list() == null) return false
         if (files.pageFiles(docId, pageId).isNotEmpty()) return false
+        // Its files are not lost but in the trash, and must find their place free when they come back.
+        if (TrashIndex.hasPageFile(files, docId, pageId)) return false
         return try {
             files.pageFile(docId, pageId).createNewFile().also {
                 if (it) Log.w(TAG, "a page has lost its file")
