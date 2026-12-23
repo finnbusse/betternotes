@@ -74,6 +74,14 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         }
     }
 
+    /** False when nobody can see the canvas: the app is in the background or the display is off. */
+    val isOnScreen: Boolean get() = windowVisibility == VISIBLE && isShown
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible) controller.onShown()
+    }
+
     fun invalidatePages() = pagesView.invalidate()
     fun invalidateOverlay() = overlayView.invalidate()
 

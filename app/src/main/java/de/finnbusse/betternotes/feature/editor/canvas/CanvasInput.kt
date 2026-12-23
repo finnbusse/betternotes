@@ -4,7 +4,9 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.animation.AnimationUtils
 import androidx.compose.ui.geometry.Offset
 import androidx.input.motionprediction.MotionEventPredictor
 import de.finnbusse.betternotes.R
@@ -196,8 +198,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (tool == Tool.LASER) {
             op = Op.LASER
             c.laser.down = true
-            c.laser.add(docX, docY, System.currentTimeMillis())
-            c.requestFrame()
+            pointLaser(docX, docY)
             return
         }
         if (ps == null) {
@@ -532,8 +533,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             Op.LASER -> {
                 val vp = c.viewport
-                c.laser.add(vp.docX(x), vp.docY(y), System.currentTimeMillis())
-                c.requestFrame()
+                pointLaser(vp.docX(x), vp.docY(y))
             }
             Op.PENDING -> {
                 val p = pending ?: return
@@ -548,6 +548,11 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             else -> Unit
         }
+    }
+
+    private fun pointLaser(docX: Float, docY: Float) {
+        c.laser.add(docX, docY, SystemClock.uptimeMillis())
+        c.requestFrame()
     }
 
     /** Collects historical + current samples of pointer [idx] into [pts]; returns the count. */
@@ -610,7 +615,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private fun checkHold() {
         if (op != Op.STROKE || !holdEnabled) return
-        if (hold.check(android.os.SystemClock.uptimeMillis())) snapHold()
+        if (hold.check(SystemClock.uptimeMillis())) snapHold()
     }
 
     private fun snapHold() {
@@ -657,7 +662,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             Op.LASSO -> if (ps != null) finishLasso(ps, x, y, tap)
             Op.LASER -> {
                 c.laser.down = false
-                c.laser.upTime = System.currentTimeMillis()
+                c.laser.upTime = SystemClock.uptimeMillis()
+                c.host?.invalidateOverlay()
                 c.requestFrame()
             }
             Op.TEXT -> if (ps != null && !handleTap(x, y)) textTap(ps, x, y)
@@ -986,12 +992,18 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     // ------------------------------------------------------------------ hover
 
+    /** The pen hovers at ([x], [y]): the canvas is drawn again only when that changes a cursor one can see. */
     fun hover(x: Float, y: Float, kind: PointerKind, button: Boolean) {
-        classifier.hover(android.os.SystemClock.uptimeMillis())
+        classifier.hover(SystemClock.uptimeMillis())
+        val tool = c.toolFor(kind, button)
+        val visible = tool == Tool.PEN || tool == Tool.HIGHLIGHTER || tool == Tool.ERASER || tool == Tool.SHAPE
+        if (visible == hoverVisible) {
+            if (!visible || tool == hoverTool && hypot(x - hoverX, y - hoverY) < HOVER_STEP_PX) return
+        }
         hoverX = x
         hoverY = y
-        hoverTool = c.toolFor(kind, button)
-        hoverVisible = hoverTool == Tool.PEN || hoverTool == Tool.HIGHLIGHTER || hoverTool == Tool.ERASER || hoverTool == Tool.SHAPE
+        hoverTool = tool
+        hoverVisible = visible
         c.host?.invalidateOverlay()
     }
 
@@ -1004,7 +1016,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     // ------------------------------------------------------------------ overlay drawing
 
-    fun overlayAnimating(): Boolean = op == Op.LASSO || c.laser.size > 0 || c.laser.down
+    /** True while the overlay changes with time and not only with input. */
+    fun overlayAnimating(): Boolean = op == Op.LASSO || c.laser.size > 0 || c.flashes.isNotEmpty()
+
+    /** Lets go of what has faded out at [now] (uptime ms). */
+    fun expire(now: Long) {
+        c.laser.expire(now, LASER_FADE_MS)
+        if (c.flashes.isNotEmpty()) c.flashes.removeAll { now - it.startMs > FLASH_MS }
+    }
 
     fun drawOverlay(canvas: Canvas) {
         val vp = c.viewport
@@ -1080,16 +1099,15 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private fun drawLaser(canvas: Canvas) {
         val laser = c.laser
-        val now = System.currentTimeMillis()
-        laser.expire(now, LASER_FADE_MS)
+        if (laser.size == 0 && !laser.down) return
+        val now = AnimationUtils.currentAnimationTimeMillis()
         val vp = c.viewport
         val dp = c.density
         val color = c.tools.laserColor
         if (c.tools.laserMode == LaserMode.DOT) {
             val age = if (laser.down) 0L else now - laser.upTime
-            if (laser.size == 0 && !laser.down) return
             val a = (1f - age / LASER_FADE_MS.toFloat()).coerceIn(0f, 1f)
-            if (a <= 0f) { laser.clear(); return }
+            if (a <= 0f) return
             val x = vp.screenX(laser.lastX)
             val y = vp.screenY(laser.lastY)
             cursorFill.color = color
@@ -1121,11 +1139,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private fun drawFlashes(canvas: Canvas) {
         if (c.flashes.isEmpty()) return
-        val now = System.currentTimeMillis()
-        c.flashes.removeAll { now - it.startMs > FLASH_MS }
+        val now = AnimationUtils.currentAnimationTimeMillis()
         for (f in c.flashes) {
             val ps = c.slot(f.pageId) ?: continue
-            val t = (now - f.startMs) / FLASH_MS.toFloat()
+            val t = ((now - f.startMs) / FLASH_MS.toFloat()).coerceIn(0f, 1f)
             // two soft pulses, then fade out
             val pulse = 0.65f + 0.35f * kotlin.math.cos(t * 4f * Math.PI.toFloat())
             val a = (1f - t * t) * pulse
@@ -1141,5 +1158,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     companion object {
         const val LASER_FADE_MS = 700L
         const val FLASH_MS = 1800L
+
+        /** Shorter ways of a hovering pen are not seen. */
+        const val HOVER_STEP_PX = 0.5f
     }
 }

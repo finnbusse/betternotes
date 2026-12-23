@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
@@ -506,7 +507,7 @@ class CanvasEditorController internal constructor(
             // The padding often changes on every frame (a side panel sliding in): only move the
             // page now; opening pages, saving the view and a new tile level wait until it settles.
             paddingMoving = true
-            paddingSettlesAt = android.os.SystemClock.uptimeMillis() + PADDING_SETTLE_MS
+            paddingSettlesAt = SystemClock.uptimeMillis() + PADDING_SETTLE_MS
             selectionState.publish()
             textEditor.reposition()
             invalidate()
@@ -525,7 +526,7 @@ class CanvasEditorController internal constructor(
     private val paddingHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val paddingSettle: Runnable = object : Runnable {
         override fun run() {
-            val wait = paddingSettlesAt - android.os.SystemClock.uptimeMillis()
+            val wait = paddingSettlesAt - SystemClock.uptimeMillis()
             if (wait > 0 && !disposed) {
                 paddingHandler.postDelayed(this, wait)
                 return
@@ -741,11 +742,18 @@ class CanvasEditorController internal constructor(
             host?.invalidateOverlay()
             again = true
         }
-        if (input.overlayAnimating() || flashes.isNotEmpty()) {
+        if (input.overlayAnimating()) {
+            // What fades ends by the time of the frame, drawn or not; the last frame is the one without it.
+            input.expire(nanos / 1_000_000)
             host?.invalidateOverlay()
-            again = true
+            if (input.overlayAnimating() && host?.isOnScreen == true) again = true
         }
         if (again) requestFrame() else lastFrameNanos = 0L
+    }
+
+    /** The canvas can be seen (again): what changes with time goes on. */
+    internal fun onShown() {
+        if (input.overlayAnimating()) requestFrame()
     }
 
     /** Gesture or animation ended: render at the final resolution. */
@@ -875,7 +883,7 @@ class CanvasEditorController internal constructor(
     override fun flashRegions(pageId: String, regions: List<RectF>) {
         val ps = slotsById[pageId] ?: return
         if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
-        flashes += Flash(pageId, regions.map { RectF(it) }, System.currentTimeMillis())
+        flashes += Flash(pageId, regions.map { RectF(it) }, SystemClock.uptimeMillis())
         requestFrame()
         invalidate()
     }

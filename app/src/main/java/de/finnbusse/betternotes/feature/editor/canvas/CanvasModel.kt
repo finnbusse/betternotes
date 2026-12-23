@@ -215,7 +215,7 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
     }
 }
 
-/** Fading laser pointer trail in document coordinates. */
+/** Fading laser pointer trail in document coordinates. Times are uptime ms, like those of events and frames. */
 class LaserTrail {
     private val cap = 256
     val xs = FloatArray(cap)
@@ -246,9 +246,7 @@ class LaserTrail {
             size--
         }
     }
-
-    fun clear() { size = 0; start = 0 }
 }
 
-/** A search hit highlight (page coordinates) that fades out. */
+/** A search hit highlight (page coordinates) that fades out from [startMs] (uptime) on. */
 class Flash(val pageId: String, val rects: List<RectF>, val startMs: Long)
