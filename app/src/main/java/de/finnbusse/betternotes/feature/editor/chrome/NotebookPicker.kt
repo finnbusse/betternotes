@@ -215,8 +215,9 @@ internal fun NotebookPicker(
                             )
                         }
                     }
+                    // the same 24 dp inset as the title, the search field and the section headers
                     else -> LazyColumn(
-                        modifier = Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp)),
+                        modifier = Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(20.dp)),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
@@ -232,7 +233,7 @@ internal fun NotebookPicker(
                                     ),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 6.dp),
+                                    modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                                 )
                                 is PickerEntry.Up -> PickerRow(
                                     headline = entry.folder.name,

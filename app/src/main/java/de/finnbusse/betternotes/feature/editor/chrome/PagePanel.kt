@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,8 +89,36 @@ internal class PagePanelLayout(
             needsRoomState.value = value
         }
 
-    val space: Dp get() = (width + ChromeDefaults.Margin) * reveal
-    val visible: Boolean get() = reveal > 0f
+    // never negative: the spring may swing a little past closed
+    val space: Dp get() = ((width + ChromeDefaults.Margin) * reveal).coerceAtLeast(0.dp)
+
+    // Derived, so the panel is not recomposed on every frame of its slide.
+    private val visibleState = derivedStateOf { revealState.value > 0f }
+    val visible: Boolean get() = visibleState.value
+}
+
+/** Narrower editors are compact: no side panel, sheets instead. */
+internal val CompactWidth = 600.dp
+
+/** Whether the page panel shows: [open], on a window that is not compact and outside focus mode. */
+internal fun pagePanelShown(open: Boolean, windowWidth: Dp, focusMode: Boolean): Boolean =
+    open && windowWidth >= CompactWidth && !focusMode
+
+/**
+ * [base] plus the room the page panel takes at the end edge. The panel's room is read when the
+ * padding is asked for, so layouts that ask while measuring follow its slide frame by frame
+ * without recomposing.
+ */
+internal class PanelPadding(private val base: PaddingValues, private val panel: PagePanelLayout) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateLeftPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Rtl) panel.space else 0.dp
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateRightPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Ltr) panel.space else 0.dp
+
+    override fun calculateTopPadding(): Dp = base.calculateTopPadding()
+
+    override fun calculateBottomPadding(): Dp = base.calculateBottomPadding()
 }
 
 @Composable

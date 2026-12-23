@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -61,7 +63,9 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Fills offered for sticky notes (soft, readable with dark text). */
@@ -275,15 +279,36 @@ internal fun rememberInsertLaunchers(
             File(path).delete()
         }
     }
-    // PDF pages (picked or scanned) go in after the current page through the PDF import
-    fun insertPdf(uri: Uri) {
-        if (progress != null) return
+    val importing = stringResource(R.string.editor_pdf_importing)
+    // PDF pages (picked or scanned) go in after the current page through the PDF import. The
+    // scanner's own PDF is a temporary file: it goes once its pages are in (or could not be).
+    fun insertPdf(uri: Uri, scanned: Boolean = false) {
+        if (progress != null) {
+            // one import at a time: say so rather than dropping the pages silently
+            if (scanned) discardScan(app, context, uri)
+            currentOnMessage(importing)
+            return
+        }
         // on the main thread whatever dispatcher the composition uses: the result moves the editor
         scope.launch(Dispatchers.Main.immediate) {
             val position = currentPosition()
             progress = 0f
-            val result = app.pdfImporter.insertIntoDocument(docId, position, uri) { progress = it }
-            progress = null
+            var scan: File? = null
+            val result = try {
+                // The import never reads the app's private files by path: a scan the scanner left
+                // in the cache is handed over through the app's own FileProvider instead.
+                val source = if (!scanned) uri else withContext(Dispatchers.IO) {
+                    scanCacheFile(context, uri)?.let { file ->
+                        val shared = shareableScan(context, file)
+                        scan = shared ?: file
+                        shared?.let { FileProvider.getUriForFile(context, context.packageName + ".files", it) }
+                    } ?: uri
+                }
+                app.pdfImporter.insertIntoDocument(docId, position, source) { progress = it }
+            } finally {
+                progress = null
+                scan?.let { discardScanFile(app, it) }
+            }
             when (result) {
                 is ImportResult.Success -> currentOnPdfInserted(position, result.pageCount)
                 is ImportResult.Failed -> currentOnMessage(failures.getValue(result.reason))
@@ -294,10 +319,14 @@ internal fun rememberInsertLaunchers(
         if (uri != null) insertPdf(uri)
     }
     val scanner = LocalWorksheetScanner.current
-    val scanAvailable = remember(scanner) { scanner.isAvailable(context) }
+    // Asking Google Play services takes a binder call: never on the main thread while composing.
+    // The scan tile shows once the answer is known (and yes).
+    val scanAvailable by produceState(false, scanner) {
+        value = if (scanner === MlKitWorksheetScanner) app.documentScannerAvailable.await() else scanner.isAvailable(context)
+    }
     val noScanner = stringResource(R.string.canvas_scan_failed)
     val scanned = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        scanner.pdfOf(result)?.let { insertPdf(it) }
+        scanner.pdfOf(result)?.let { insertPdf(it, scanned = true) }
     }
     return remember(photo, camera, pdf, scanned, scanAvailable) {
         InsertLaunchers(
@@ -329,7 +358,7 @@ internal fun rememberInsertLaunchers(
                                     currentOnMessage(noScanner)
                                 }
                             },
-                            onPdf = { insertPdf(it) },
+                            onPdf = { insertPdf(it, scanned = true) },
                             onFailed = { currentOnMessage(noScanner) },
                         )
                     }
@@ -337,6 +366,35 @@ internal fun rememberInsertLaunchers(
             },
         )
     }
+}
+
+/**
+ * Deletes the scanner's PDF at [uri] once it is no longer needed, but only a file inside the
+ * app's cache: whatever else a scanner might hand back is not ours to delete.
+ */
+internal fun discardScan(app: AppContainer, context: Context, uri: Uri): Job? {
+    if (uri.scheme != "file" || uri.path == null) return null
+    return app.scope.launch(Dispatchers.IO) { scanCacheFile(context, uri)?.delete() }
+}
+
+private fun discardScanFile(app: AppContainer, file: File) {
+    app.scope.launch(Dispatchers.IO) { file.delete() }
+}
+
+/** The file at a `file:` [uri] when it lies inside the app's cache (where the scanner writes), else null. Disk access. */
+private fun scanCacheFile(context: Context, uri: Uri): File? = runCatching {
+    if (uri.scheme != "file") return null
+    val cache = context.cacheDir.canonicalFile
+    val file = File(uri.path ?: return null).canonicalFile
+    file.takeIf { it.isFile && it != cache && it.toPath().startsWith(cache.toPath()) }
+}.getOrNull()
+
+/** Moves a scan into the cache folder the FileProvider shares (`scans/`); null when it cannot be moved. Disk access. */
+private fun shareableScan(context: Context, file: File): File? {
+    val dir = File(context.cacheDir, "scans").apply { mkdirs() }
+    if (file.parentFile?.canonicalFile == dir.canonicalFile) return file
+    val target = File(dir, file.name)
+    return target.takeIf { file.renameTo(it) }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

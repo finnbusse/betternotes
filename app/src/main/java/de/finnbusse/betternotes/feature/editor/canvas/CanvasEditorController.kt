@@ -451,7 +451,38 @@ class CanvasEditorController internal constructor(
             // keep the zoom relative to the new fit width
             val s = vp.baseScale * zoom
             vp.place(s, dx, dy, vp.focusX, vp.height / 2f)
+            // The padding often changes on every frame (a side panel sliding in): only move the
+            // page now; opening pages, saving the view and a new tile level wait until it settles.
+            paddingMoving = true
+            paddingSettlesAt = android.os.SystemClock.uptimeMillis() + PADDING_SETTLE_MS
+            selectionState.publish()
+            textEditor.reposition()
+            invalidate()
+            if (!paddingSettlePosted) {
+                paddingSettlePosted = true
+                paddingHandler.postDelayed(paddingSettle, PADDING_SETTLE_MS)
+            }
+        }
+    }
+
+    /** The content padding is changing (see [setContentPadding]): tiles keep their level meanwhile. */
+    internal var paddingMoving = false
+        private set
+    private var paddingSettlesAt = 0L
+    private var paddingSettlePosted = false
+    private val paddingHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val paddingSettle: Runnable = object : Runnable {
+        override fun run() {
+            val wait = paddingSettlesAt - android.os.SystemClock.uptimeMillis()
+            if (wait > 0 && !disposed) {
+                paddingHandler.postDelayed(this, wait)
+                return
+            }
+            paddingSettlePosted = false
+            paddingMoving = false
+            if (disposed) return
             onViewportChanged()
+            onViewportSettled()
         }
     }
 
@@ -1244,6 +1275,7 @@ class CanvasEditorController internal constructor(
         val viewState = currentViewState()
         disposed = true
         Choreographer.getInstance().removeFrameCallback(frameCallback)
+        paddingHandler.removeCallbacks(paddingSettle)
         persistJob?.cancel()
         for (ps in slots.toList()) releasePage(ps)
         app.scope.launch {
@@ -1263,6 +1295,9 @@ class CanvasEditorController internal constructor(
     internal companion object {
         const val LOAD_AHEAD = 2
         const val KEEP_AROUND = 5
+
+        /** Quiet time after the last content padding change before the view counts as settled. */
+        const val PADDING_SETTLE_MS = 96L
         const val DUPLICATE_OFFSET = 16f
         const val STICKER_SIZE = 140f
 

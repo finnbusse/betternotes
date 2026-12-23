@@ -82,6 +82,13 @@ class ScanInsertTest {
         controller?.dispose()
     }
 
+    /** FileProvider caches its roots statically, and every Robolectric test has its own data dir. */
+    @org.junit.Before
+    fun forgetFileProviderRoots() {
+        val cache = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        synchronized(cache.get(null)!!) { (cache.get(null) as MutableMap<*, *>).clear() }
+    }
+
     @Test
     fun aScanIsInsertedAsPdfPagesAfterTheCurrentPageAndTheEditorGoesThere() {
         warmUpNativeGraphics()
@@ -121,6 +128,59 @@ class ScanInsertTest {
         assertEquals(listOf(before[1].id, before[2].id), after.subList(5, 7).map { it.id })
         // and the editor shows the first scanned page
         waitUntil(20_000, message = "first scanned page") { compose.waitForIdle(); c.currentPageIndex.value == 1 && !c.animator.isRunning }
+    }
+
+    /** Scans [pdf] through the editor's insert menu and returns the controller. */
+    private fun scanThroughTheMenu(app: de.finnbusse.betternotes.app.AppContainer, pdf: Uri): CanvasEditorController {
+        val doc = runBlocking {
+            app.library.createDocument(DocumentType.NOTEBOOK, "Physik", spec = PageSpec(595f, 842f, PaperTemplate.RULED, 0xFFFFFFFF.toInt()))
+                .also { d -> app.pages.addPage(d.id) }
+        }
+        val c = CanvasEditorController(app, doc.id, null)
+        controller = c
+        val chrome = EditorChromeState().apply { popover = ChromePopover.Insert }
+        compose.setContent {
+            TestApp(app) {
+                CompositionLocalProvider(LocalWorksheetScanner provides FakeScanner(pdf)) {
+                    EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                }
+            }
+        }
+        compose.waitForIdle()
+        waitUntil(message = "canvas") { c.slots.size == 2 && c.viewport.hasSize }
+        compose.onNode(hasText(compose.activity.getString(R.string.canvas_insert_scan))).performClick()
+        compose.waitForIdle()
+        return c
+    }
+
+    @Test
+    fun theScannersPdfInTheCacheIsDeletedOnceItsPagesAreIn() {
+        warmUpNativeGraphics()
+        val app = testContainer()
+        resetSettings(app)
+        val scan = PdfFixtures.copy("fixture.pdf", java.io.File(compose.activity.cacheDir, "scanner").apply { mkdirs() })
+        val c = scanThroughTheMenu(app, Uri.fromFile(scan))
+        waitUntil(20_000, message = "scanned pages") { compose.waitForIdle(); c.pages.value.size == 6 }
+        waitUntil(message = "scan deleted") { !scan.exists() && java.io.File(compose.activity.cacheDir, "scans").listFiles().isNullOrEmpty() }
+    }
+
+    @Test
+    fun theScannersPdfIsDeletedWhenItsImportFailsButNothingOutsideTheCacheIs() {
+        val app = testContainer()
+        resetSettings(app)
+        val scan = java.io.File(compose.activity.cacheDir, "scanner/broken.pdf").apply { parentFile!!.mkdirs(); writeText("not a pdf") }
+        val c = scanThroughTheMenu(app, Uri.fromFile(scan))
+        waitUntil(20_000, message = "scan deleted") { compose.waitForIdle(); !scan.exists() }
+        assertEquals("no pages were added", 2, c.pages.value.size)
+
+        // a file the scanner did not leave in the cache is never deleted
+        val outside = java.io.File(compose.activity.filesDir, "kept.pdf").apply { writeText("x") }
+        runBlocking {
+            discardScan(app, compose.activity, Uri.fromFile(outside))?.join()
+            discardScan(app, compose.activity, Uri.fromFile(java.io.File(compose.activity.cacheDir, "../files/kept.pdf")))?.join()
+        }
+        assertNull(discardScan(app, compose.activity, Uri.parse("content://elsewhere/kept.pdf")))
+        assertTrue(outside.exists())
     }
 
     @Test

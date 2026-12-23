@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -118,6 +119,9 @@ import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
+import de.finnbusse.betternotes.feature.editor.chrome.CompactWidth
+import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
+import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
 import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
@@ -652,8 +656,10 @@ internal fun EditorScaffold(
         return true
     }
 
-    // Page overview panel: closed by back once nothing above it wants back (registered first, so it yields).
-    BackHandler(enabled = chrome.pagePanelOpen) { chrome.pagePanelOpen = false }
+    // Page overview panel: closed by back once nothing above it wants back (registered first, so it
+    // yields). Only while it is shown: a compact window or focus mode hides an open panel.
+    val panelShownForBack = rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode)
+    BackHandler(enabled = panelShownForBack) { chrome.pagePanelOpen = false }
     val undoLabel = stringResource(R.string.action_undo)
     fun announceTransfer(transfer: PageTransfer, text: String) {
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
@@ -696,23 +702,25 @@ internal fun EditorScaffold(
                 }
             },
     ) {
-        val compact = maxWidth < 600.dp
+        val compact = maxWidth < CompactWidth
         val windowWidth = maxWidth
         val anchor = dockState.effectiveAnchor
-        val pagePanelOpen = chrome.pagePanelOpen && !compact && !chrome.focusMode
+        val pagePanelOpen = pagePanelShown(chrome.pagePanelOpen, windowWidth, chrome.focusMode)
         val pagePanel = rememberPagePanelLayout(pagePanelOpen, windowWidth)
         val topChrome = ChromeDefaults.Margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
-        canvas(
-            Modifier.fillMaxSize(),
-            PaddingValues(
-                start = insets.calculateStartPadding(layoutDirection) + if (anchor == ToolbarAnchor.START) 72.dp else 0.dp,
-                end = insets.calculateEndPadding(layoutDirection) + pagePanel.space + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
-                top = insets.calculateTopPadding() + topChrome,
-                bottom = insets.calculateBottomPadding() + if (anchor == ToolbarAnchor.BOTTOM) topChrome else ChromeDefaults.Margin,
-            ),
+        // The panel's room is animated: it is read only while laying out (PanelPadding), so its
+        // slide moves the page and the chrome without recomposing either.
+        val chromePadding = PaddingValues(
+            start = insets.calculateStartPadding(layoutDirection) + if (anchor == ToolbarAnchor.START) 72.dp else 0.dp,
+            end = insets.calculateEndPadding(layoutDirection) + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
+            top = insets.calculateTopPadding() + topChrome,
+            bottom = insets.calculateBottomPadding() + if (anchor == ToolbarAnchor.BOTTOM) topChrome else ChromeDefaults.Margin,
         )
+        val canvasPadding = remember(chromePadding, pagePanel) { PanelPadding(chromePadding, pagePanel) }
+        val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
+        canvas(Modifier.fillMaxSize(), canvasPadding)
 
-        Box(Modifier.fillMaxSize().padding(end = pagePanel.space).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
             // Same rule as the audio bar itself: playback of another document's recording shows nothing.
@@ -724,7 +732,10 @@ internal fun EditorScaffold(
             val textEditing = textEdit != null
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
             val dockWidth = with(LocalDensity.current) { dockState.size.width.toDp() }
-            val indicatorOnTop = anchor == ToolbarAnchor.BOTTOM && (windowWidth - pagePanel.space - dockWidth) / 2 < 120.dp
+            // Derived: the chrome recomposes when the answer flips, not on every frame of the slide.
+            val indicatorOnTop by remember(anchor, windowWidth, dockWidth, pagePanel) {
+                derivedStateOf { anchor == ToolbarAnchor.BOTTOM && (windowWidth - pagePanel.space - dockWidth) / 2 < 120.dp }
+            }
             val fade = fadeIn(effects) + scaleIn(spatial, initialScale = 0.94f)
             val fadeAway = fadeOut(effects) + scaleOut(spatial, targetScale = 0.94f)
 
