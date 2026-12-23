@@ -12,6 +12,7 @@
 //! - [`shapes`]: straightening, shape recognition and construction
 //! - [`erase`]: stroke and pixel erasers
 //! - [`select`]: selection, transforms, clipboard
+//! - [`transfer`]: copying elements between pages
 //! - [`handwriting`]: grouping strokes into lines of text
 //! - [`hit`]: hit testing
 //! - [`engine`]: handle registry used by the JNI layer
@@ -37,6 +38,7 @@ pub mod session;
 pub mod shapes;
 pub mod storage;
 pub mod stroke;
+pub mod transfer;
 
 #[cfg(test)]
 mod engine_tests;

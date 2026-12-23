@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::erase::{EraseMode, EraseSession};
 use crate::error::{EngineError, Result};
-use crate::geom::{Rect, Vec2};
+use crate::geom::{Affine, Rect, Vec2};
 use crate::model::Brush;
 use crate::page::{lock, Page};
 use crate::select::Clipboard;
@@ -164,6 +164,13 @@ impl Engine {
             .get(&handle)
             .map(|entry| entry.page.clone())
             .ok_or(EngineError::InvalidHandle { kind: "page", handle })
+    }
+
+    /// Copies the elements `ids` of page `source` to page `target`, which may be the same one
+    /// ([`Page::copy_elements`]). Returns the new ids in z-order and the dirty area of `target`.
+    pub fn page_copy_elements(&self, source: u64, ids: &[u64], target: u64, matrix: &Affine) -> Result<(Vec<u64>, Rect)> {
+        let source = self.page(source)?.view();
+        self.page(target)?.copy_elements(&source, ids, matrix)
     }
 
     // -----------------------------------------------------------------------------------------

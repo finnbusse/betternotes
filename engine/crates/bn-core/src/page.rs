@@ -343,6 +343,11 @@ impl Page {
         self.view().elements.iter().filter(|e| e.kind_bit() & kind_mask != 0).count()
     }
 
+    /// Number of elements of any kind created at or after `since_ms` (epoch ms).
+    pub fn ink_since(&self, since_ms: i64) -> usize {
+        self.view().elements.iter().filter(|e| e.created_ms() >= since_ms).count()
+    }
+
     /// Bounding box of all content, `None` for an empty page.
     pub fn content_bounds(&self) -> Option<Rect> {
         let bounds = self.view().elements.iter().fold(Rect::EMPTY, |acc, e| acc.union(&e.bounds()));
@@ -698,6 +703,25 @@ mod tests {
         assert_eq!(p.element_count(kind::IMAGE), 0);
         p.undo().expect("undo remove");
         assert_eq!(p.element_count(kind::IMAGE), 1);
+    }
+
+    #[test]
+    fn ink_since_counts_by_creation_time() {
+        let p = page("page-since");
+        assert_eq!(p.ink_since(i64::MIN), 0, "empty page");
+        for created_ms in [100, 300, 200, 300] {
+            p.add_stroke(|id| Stroke::new(crate::model::StrokeData { created_ms, ..wavy_stroke(id, Brush::Highlighter, 0.0, 0.0, 1.0) }));
+        }
+        let text = p.add_box(kind::TEXT, Affine::IDENTITY, 9.0, 9.0, String::new(), 250).expect("add");
+        let counts = [i64::MIN, 100, 101, 250, 300, 301, i64::MAX].map(|since| p.ink_since(since));
+        assert_eq!(counts, [5, 5, 4, 3, 2, 0, 0]);
+        // Editing an old element does not make it new, removing one takes it out.
+        assert!(p.set_box_payload(text, "later".into()));
+        assert_eq!(p.ink_since(250), 3);
+        p.remove_element(text);
+        assert_eq!(p.ink_since(250), 2);
+        p.undo().expect("undo");
+        assert_eq!(p.ink_since(250), 3);
     }
 
     #[test]

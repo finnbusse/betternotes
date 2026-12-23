@@ -89,7 +89,7 @@ fn tight_bounds(element: &Element) -> Rect {
 }
 
 /// Applies `matrix` to an element, giving the result the id `id` and optionally a new time.
-fn transformed(element: &Element, matrix: &Affine, id: u64, created_ms: Option<i64>) -> Element {
+pub(crate) fn transformed(element: &Element, matrix: &Affine, id: u64, created_ms: Option<i64>) -> Element {
     match element {
         Element::Stroke(stroke) => {
             let source = stroke.data();
@@ -155,25 +155,15 @@ impl PageState {
         dirty.inflate(DIRTY_MARGIN)
     }
 
-    /// Adds `source` elements, mapped through `matrix`, on top of the page with fresh ids and
-    /// selects them. One undo step.
+    /// [`PageState::append_copies`] whose copies become the selection. Returns their number and
+    /// the dirty area.
     fn add_copies(&mut self, source: &[Arc<Element>], matrix: &Affine, created_ms: Option<i64>) -> (usize, Rect) {
-        if source.is_empty() || self.read_only {
-            return (0, Rect::EMPTY);
+        let (ids, dirty) = self.append_copies(source, matrix, created_ms);
+        let count = ids.len();
+        if count == 0 {
+            return (0, dirty);
         }
-        let mut elements = self.elements.clone();
-        let mut ids = Vec::with_capacity(source.len());
-        let mut dirty = Rect::EMPTY;
-        for element in source {
-            let id = self.alloc_id();
-            let copy = transformed(element, matrix, id, created_ms);
-            dirty.extend(&copy.bounds());
-            elements.push_back(Arc::new(copy));
-            ids.push(id);
-        }
-        self.commit(elements);
-        dirty = dirty.inflate(DIRTY_MARGIN).union(&self.set_selection(ids));
-        (source.len(), dirty)
+        (count, dirty.union(&self.set_selection(ids)))
     }
 
     fn selected(&self) -> Vec<Arc<Element>> {
