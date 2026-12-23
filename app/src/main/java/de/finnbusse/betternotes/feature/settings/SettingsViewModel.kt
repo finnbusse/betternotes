@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.feature.handwriting.HwrLanguage
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
+import de.finnbusse.betternotes.feature.settings.backup.BackupContent
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.BackupManifest
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
@@ -24,8 +25,7 @@ import kotlinx.coroutines.launch
 sealed interface BackupState {
     data object Idle : BackupState
     data class Exporting(val progress: Float) : BackupState
-    /** [allSaved] = false: some changes could not be saved first; their pages are in the backup as last saved. */
-    data class Exported(val allSaved: Boolean = true) : BackupState
+    data class Exported(val content: BackupContent = BackupContent()) : BackupState
     data object ExportFailed : BackupState
 
     /** A backup file was chosen; waiting for the user to confirm replacing the library. */
@@ -87,8 +87,8 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
         if (_backup.value is BackupState.Exporting || _backup.value is BackupState.Restoring) return
         _backup.value = BackupState.Exporting(0f)
         viewModelScope.launch {
-            val allSaved = backupManager.export(destination) { _backup.value = BackupState.Exporting(it) }
-            _backup.value = if (allSaved != null) BackupState.Exported(allSaved) else BackupState.ExportFailed
+            val content = backupManager.export(destination) { _backup.value = BackupState.Exporting(it) }
+            _backup.value = if (content != null) BackupState.Exported(content) else BackupState.ExportFailed
         }
     }
 

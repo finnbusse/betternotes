@@ -124,6 +124,26 @@ class AutoBackupTest {
     }
 
     @Test
+    fun theLastBackupThatLacksNothingIsNeverPushedOut() {
+        fun name(day: Int) = "BetterNotes-Auto-2026-12-%02d-0900.zip".format(day)
+        val folder = (1..3).map(::name).toMutableList()
+        var known: String? = null
+        // From the 4th on a page cannot be read; the versions before made whole backups or none.
+        for (day in 4..9) {
+            folder += name(day)
+            known = AutoBackupRules.lastComplete(folder, name(day), whole = false, known = known)
+            folder -= AutoBackupRules.toDelete(folder, needed = setOfNotNull(name(day), known)).toSet()
+        }
+        assertEquals(listOf(3, 7, 8, 9).map(::name), folder.sorted())
+        // The page is well again: the old one may go.
+        folder += name(10)
+        known = AutoBackupRules.lastComplete(folder, name(10), whole = true, known = known)
+        folder -= AutoBackupRules.toDelete(folder, needed = setOfNotNull(name(10), known)).toSet()
+        assertEquals(name(10), known)
+        assertEquals(listOf(8, 9, 10).map(::name), folder.sorted())
+    }
+
+    @Test
     fun theWholeBackupHoldsTheRestoreLock() = runBlocking {
         val app = testContainer()
         val seen = java.util.Collections.synchronizedList(mutableListOf<Boolean>())

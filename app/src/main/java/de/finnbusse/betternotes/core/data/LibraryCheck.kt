@@ -50,11 +50,16 @@ data class IntegrityReport(
     val keptDamagedFiles: Int,
     /** Free bytes on the volume of the library. */
     val freeBytes: Long,
+    /**
+     * Pages without any file although the search index still holds what was written on them: they
+     * open empty. A page the index does not know cannot be told from one nobody wrote on.
+     */
+    val missingPages: List<PageRef> = emptyList(),
 ) {
     /** True when the user should be told ([IntegrityEvent.LibraryCheck]). */
     val hasProblems: Boolean
         get() = damagedPages.isNotEmpty() || newerPages.isNotEmpty() || unreadablePages.isNotEmpty() ||
-            missingPdfFiles.isNotEmpty() || missingRecordings.isNotEmpty()
+            missingPages.isNotEmpty() || missingPdfFiles.isNotEmpty() || missingRecordings.isNotEmpty()
 }
 
 /**
@@ -94,7 +99,7 @@ class LibraryCheck(
                 TAG,
                 "library check: ${report.damagedPages.size} damaged, ${report.restorablePages.size} restorable, " +
                     "${report.newerPages.size} newer, ${report.unreadablePages.size} unreadable pages; " +
-                    "${report.missingPdfFiles.size} PDF files and ${report.missingRecordings.size} recordings missing",
+                    "${report.missingPages.size} pages, ${report.missingPdfFiles.size} PDF files and ${report.missingRecordings.size} recordings missing",
             )
         }
         report
@@ -142,10 +147,16 @@ class LibraryCheck(
             }
         }
 
+        val missing = ArrayList<PageRef>()
+        val written = if (mainFiles.size < pageRows.size) db.safetyDao().getWrittenPageIds().toHashSet() else emptySet()
         var keptDamaged = 0
         for (row in pageRows) {
             val pageNames = names(row.docId)[row.id].orEmpty()
-            if (pageNames.isEmpty()) continue
+            if (pageNames.isEmpty()) {
+                // Normal for a page nobody wrote on.
+                if (row.id in written) missing += PageRef(row.docId, row.id)
+                continue
+            }
             val dir = File(files.peekDocDir(row.docId), "pages")
             val mainName = row.id + DocumentFiles.PAGE_EXTENSION
             val previous = File(dir, mainName + DocumentFiles.PREVIOUS_SUFFIX).takeIf { it.name in pageNames }
@@ -205,6 +216,7 @@ class LibraryCheck(
             orphanPageFiles = orphanPages,
             keptDamagedFiles = keptDamaged,
             freeBytes = files.freeBytes(),
+            missingPages = missing,
         )
     }
 

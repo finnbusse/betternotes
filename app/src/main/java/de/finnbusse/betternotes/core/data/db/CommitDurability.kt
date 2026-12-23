@@ -28,16 +28,16 @@ object CommitDurability {
      * when that cannot be said. Blocking; call it after the transaction, never inside one.
      */
     @Synchronized
-    fun committedToDisk(database: RoomDatabase): Boolean = check(database) { db ->
+    fun committedToDisk(database: RoomDatabase): Boolean = ask(database) { db ->
         // The framework may have replaced the connection since it was configured.
         syncsEveryCommit(db) || flush(db)
     }
 
     /** Like [committedToDisk], also for what an earlier process (or an older version of the app) committed. */
     @Synchronized
-    fun flushLog(database: RoomDatabase): Boolean = check(database, ::flush)
+    fun flushLog(database: RoomDatabase): Boolean = ask(database, ::flush)
 
-    private inline fun check(database: RoomDatabase, test: (SupportSQLiteDatabase) -> Boolean): Boolean = try {
+    private inline fun ask(database: RoomDatabase, test: (SupportSQLiteDatabase) -> Boolean): Boolean = try {
         val db = database.openHelper.writableDatabase
         (!db.inTransaction() && test(db)).also { if (!it) Log.w(TAG, "the last commit may not be on disk yet; files are kept") }
     } catch (e: RuntimeException) {
@@ -59,9 +59,13 @@ object CommitDurability {
     /** Moves the whole log into the database file and syncs both. False when a reader is in the way. */
     private fun flush(db: SupportSQLiteDatabase): Boolean {
         configure(db)
-        val done = db.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() && it.getInt(0) == 0 }
-        // Commits from before are still only in the log: the next caller has to ask again.
-        if (!done) db.execSQL("PRAGMA synchronous = NORMAL")
+        var done = false
+        try {
+            done = db.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() && it.getInt(0) == 0 }
+        } finally {
+            // Commits from before are still only in the log: the next caller has to ask again.
+            if (!done) db.execSQL("PRAGMA synchronous = NORMAL")
+        }
         return done
     }
 }

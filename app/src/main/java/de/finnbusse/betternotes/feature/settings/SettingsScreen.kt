@@ -423,12 +423,16 @@ internal fun AutoBackupRows(state: AutoBackupState, onToggle: (Boolean) -> Unit,
         state.running -> stringResource(R.string.settings_auto_backup_running)
         state.lastError == AutoBackupError.FOLDER_UNAVAILABLE -> stringResource(R.string.settings_auto_backup_folder_gone)
         state.lastError == AutoBackupError.WRITE_FAILED -> stringResource(R.string.settings_auto_backup_failed, date(state.lastAttemptAt ?: 0L))
+        state.lastSuccessAt != null && state.incomplete.isNotEmpty() ->
+            stringResource(R.string.settings_auto_backup_incomplete, date(state.lastSuccessAt), titleList(state.incomplete))
         state.lastSuccessAt != null -> stringResource(R.string.settings_auto_backup_last, date(state.lastSuccessAt))
         else -> stringResource(R.string.settings_auto_backup_pending)
     }
     BnListRow(
         headline = stringResource(R.string.settings_auto_backup),
         supporting = status,
+        // Which notebooks a backup lacks must be readable in full.
+        supportingMaxLines = if (state.incomplete.isNotEmpty()) 4 else 2,
         icon = R.drawable.ms_history,
         onClick = { toggle(!state.enabled) },
         trailing = { Switch(checked = state.enabled, onCheckedChange = toggle) },

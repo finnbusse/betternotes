@@ -108,9 +108,10 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
    until that is written).
 4. **A copy before every upgrade.** `AppDatabase.create` calls `DatabaseSafety.copyBeforeUpgrade`
    before Room sees a database of an older schema: the database files go to
-   `no_backup/db-safety/v<old>-<date>/`, the last two copies are kept. If the copy cannot be
-   made the database is not opened. A database SQLite reports as corrupt is copied the same way
-   before the framework replaces it (`DatabaseSafety.OpenHelperFactory`).
+   `no_backup/db-safety/v<old>-<date>/`, the last two copies of each of the last two versions are
+   kept. If the copy cannot be made the database is not opened. A database SQLite reports as
+   corrupt is copied the same way before the framework replaces it
+   (`DatabaseSafety.OpenHelperFactory`).
 5. **Older apps and newer data.** An app never opens a database of a higher schema version, and
    `BackupManager` refuses archives with a higher `dbVersion` or `format`.
 6. `BackupManager` keeps a table `restore_marker` in the same database file that is not a Room
@@ -214,6 +215,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   what is still in the trash and not open.
 - `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`.
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
+- `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
+  whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
+  answer is no. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
+  are on disk before the rows that need them.
 - UI: `IntegrityNotices` (`core/ui/components/IntegrityNotices.kt`) shows pending events as
   calm snackbars: the editor takes the events of its document (with "Start over" for a damaged
   page, `EditorController.startOverOnDamagedPage`) and low storage, the library everything not
@@ -225,8 +230,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - Backups: `BackupFiles` (`feature/settings/backup/BackupFiles.kt`) picks the files of an archive
   for the folder and the server backup alike: no temp/`.part` files, no set-aside
   `.damaged-<ms>` files, `.bnp.prev` only when the page file itself is not readable.
-  `BackupManager.exportTo` returns whether everything was saved first (the export dialog says
-  so). The server backup holds back a document whose ink is not on disk yet or that has a
+  `BackupManager.exportTo` returns `BackupContent`: whether everything was saved first and which
+  notebooks had files that could not be read (the export dialog and the automatic backup's row say
+  so; `writeArchive(onUnreadable = …)` skips such files, the server backup does not). A restore
+  refuses an archive that was cut off (`ArchiveInput`, `BackupManifest.files`). The server backup holds back a document whose ink is not on disk yet or that has a
   damaged page file, keeping the copy the server already has. `BackupManager.FORMAT` and
   `RemoteIndex.FORMAT` stay 1: 1.2 writes page files, tables and settings that 1.0 and 1.1 read
   (the page format is unchanged, new settings keys are ignored by `ignoreUnknownKeys`).

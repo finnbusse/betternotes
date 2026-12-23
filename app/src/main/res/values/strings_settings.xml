@@ -72,6 +72,12 @@
     <string name="settings_goodnotes_text">Bring your notebooks over as PDFs, folders included</string>
     <string name="settings_backup_done_text">Keep the file somewhere safe, for example in your cloud storage.</string>
     <string name="settings_backup_done_unsaved_text">Keep the file somewhere safe. Your latest changes on some pages could not be saved yet, so the backup holds those pages as they were last saved.</string>
+    <string name="settings_backup_done_incomplete">Parts of %1$s could not be read. They are missing from the backup or in it as an earlier version.</string>
+    <string name="settings_backup_title_quoted">“%1$s”</string>
+    <plurals name="settings_backup_titles_more">
+        <item quantity="one">%1$d more notebook</item>
+        <item quantity="other">%1$d more notebooks</item>
+    </plurals>
     <string name="settings_backup_failed_title">Backup failed</string>
     <string name="settings_backup_failed_text">The file could not be written. Check the free storage at the chosen location.</string>
     <string name="settings_restore_confirm_title">Replace your library?</string>
@@ -103,6 +109,7 @@
     <string name="settings_auto_backup_folder_gone">The folder is no longer available – choose it again</string>
     <string name="settings_auto_backup_failed">The attempt on %s failed – it will be tried again</string>
     <string name="settings_auto_backup_last">Last backup: %s</string>
+    <string name="settings_auto_backup_incomplete">Last backup: %1$s. Parts of %2$s could not be read.</string>
     <string name="settings_auto_backup_pending">First backup when you next leave the app</string>
     <string name="settings_auto_backup_folder">Backup folder</string>
     <string name="settings_auto_backup_folder_none">No folder chosen</string>
