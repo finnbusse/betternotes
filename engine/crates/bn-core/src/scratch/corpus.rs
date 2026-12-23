@@ -139,10 +139,7 @@ impl Scribble {
             })
             .collect();
         let bend = self.arc * self.w;
-        rounded(&corners, self.round)
-            .into_iter()
-            .map(|p| p + vec2(0.0, bend * (1.0 - (2.0 * p.x / self.w).powi(2))))
-            .collect()
+        rounded(&corners, self.round).into_iter().map(|p| p + vec2(0.0, bend * (1.0 - (2.0 * p.x / self.w).powi(2)))).collect()
     }
 }
 
@@ -156,7 +153,12 @@ pub fn letters_and_signs(s: f32, rng: &mut Rng) -> Vec<(&'static str, Vec<Vec2>)
                 let k = t.floor();
                 let f = t - k;
                 // Up along an arch, then straight down.
-                let (x, y) = if f < 0.55 { let a = PI * f / 0.55; (0.5 - 0.5 * a.cos(), (0.5 * a).sin().powf(0.8)) } else { (1.0, 1.0 - (f - 0.55) / 0.45) };
+                let (x, y) = if f < 0.55 {
+                    let a = PI * f / 0.55;
+                    (0.5 - 0.5 * a.cos(), (0.5 * a).sin().powf(0.8))
+                } else {
+                    (1.0, 1.0 - (f - 0.55) / 0.45)
+                };
                 vec2((k + x) * pitch + slant * y, -y) * s
             },
             n as f32,
@@ -164,7 +166,9 @@ pub fn letters_and_signs(s: f32, rng: &mut Rng) -> Vec<(&'static str, Vec<Vec2>)
     };
     let cups = |n: usize, pitch: f32, slant: f32| humps(n, pitch, slant).into_iter().map(|p| vec2(p.x, -s - p.y)).collect::<Vec<_>>();
     let zigzag = |n: usize, pitch: f32, lean: f32, round: f32| {
-        let corners: Vec<Vec2> = (0..=n).map(|i| vec2(i as f32 * pitch + if i % 2 == 1 { lean } else { 0.0 }, if i % 2 == 0 { 0.0 } else { -1.0 }) * s).collect();
+        let corners: Vec<Vec2> = (0..=n)
+            .map(|i| vec2(i as f32 * pitch + if i % 2 == 1 { lean } else { 0.0 }, if i % 2 == 0 { 0.0 } else { -1.0 }) * s)
+            .collect();
         rounded(&corners, round * s)
     };
     let loops = |n: f32, pitch: f32, wide: f32| dense(|t| vec2(pitch * t / TAU - wide * t.sin(), -0.5 * (1.0 - t.cos())) * s, n * TAU);
@@ -184,7 +188,13 @@ pub fn letters_and_signs(s: f32, rng: &mut Rng) -> Vec<(&'static str, Vec<Vec2>)
         ("narrow nnn", humps(6, 0.36, 0.1)),
         ("uuu", cups(6, 0.55, 0.2)),
         ("narrow uuu", cups(6, 0.36, 0.1)),
-        ("ununu", { let mut p = cups(4, 0.5, 0.2); let end = p[p.len() - 1]; let q = humps(4, 0.5, 0.2); p.extend(q.into_iter().map(|a| a + end)); p }),
+        ("ununu", {
+            let mut p = cups(4, 0.5, 0.2);
+            let end = p[p.len() - 1];
+            let q = humps(4, 0.5, 0.2);
+            p.extend(q.into_iter().map(|a| a + end));
+            p
+        }),
         ("w", zigzag(4, 0.3, 0.05, 0.06)),
         ("ww", zigzag(8, 0.32, 0.05, 0.08)),
         ("www", zigzag(12, 0.35, 0.1, 0.08)),
@@ -199,10 +209,23 @@ pub fn letters_and_signs(s: f32, rng: &mut Rng) -> Vec<(&'static str, Vec<Vec2>)
         ("steep zigzag underline", zigzag(24, 0.3, 0.0, 0.03)),
         ("sawtooth", zigzag(12, 0.4, 0.4, 0.0)),
         ("steep sawtooth", zigzag(12, 0.25, 0.25, 0.0)),
-        ("resistor", { let mut c = vec![(-2.0, -0.5), (0.0, -0.5)]; c.extend((0..6).map(|i| (0.2 + 0.36 * i as f32, if i % 2 == 0 { -1.0 } else { 0.0 }))); c.extend([(2.2, -0.5), (4.2, -0.5)]); poly(&c, 0.02) }),
-        ("upright resistor", { let mut c = vec![(0.0, -2.0), (0.0, 0.0)]; c.extend((0..6).map(|i| (if i % 2 == 0 { 0.5 } else { -0.5 }, 0.2 + 0.36 * i as f32))); c.extend([(0.0, 2.2), (0.0, 4.2)]); poly(&c, 0.02) }),
+        ("resistor", {
+            let mut c = vec![(-2.0, -0.5), (0.0, -0.5)];
+            c.extend((0..6).map(|i| (0.2 + 0.36 * i as f32, if i % 2 == 0 { -1.0 } else { 0.0 })));
+            c.extend([(2.2, -0.5), (4.2, -0.5)]);
+            poly(&c, 0.02)
+        }),
+        ("upright resistor", {
+            let mut c = vec![(0.0, -2.0), (0.0, 0.0)];
+            c.extend((0..6).map(|i| (if i % 2 == 0 { 0.5 } else { -0.5 }, 0.2 + 0.36 * i as f32)));
+            c.extend([(0.0, 2.2), (0.0, 4.2)]);
+            poly(&c, 0.02)
+        }),
         ("spring", dense(|t| vec2(0.32 * t / PI - 0.3 * t.sin(), 0.5 * t.cos()) * s, 9.0 * TAU)),
-        ("upright spring", { let c: Vec<(f32, f32)> = (0..12).map(|i| (if i % 2 == 0 { -0.5 } else { 0.5 }, 0.27 * i as f32)).collect(); poly(&c, 0.03) }),
+        ("upright spring", {
+            let c: Vec<(f32, f32)> = (0..12).map(|i| (if i % 2 == 0 { -0.5 } else { 0.5 }, 0.27 * i as f32)).collect();
+            poly(&c, 0.03)
+        }),
         ("sigma", poly(&[(0.9, -0.9), (0.9, -1.0), (0.0, -1.0), (0.5, -0.5), (0.0, 0.0), (0.9, 0.0), (0.9, -0.1)], 0.01)),
         ("flat sigma", poly(&[(1.8, -1.0), (0.0, -1.0), (0.9, -0.5), (0.0, 0.0), (1.8, 0.0)], 0.01)),
         ("integral", dense(|t| vec2(0.35 * (PI * t).cos().powi(3), -1.6 * (0.5 - t)) * s, 1.0)),
@@ -247,9 +270,15 @@ fn letter(c: char) -> (Vec<Vec<Vec2>>, f32) {
     match c {
         'a' => (vec![join(arc(0.45, -0.45, 0.4, 0.45, -0.7, -TAU), line(&[(0.85, -0.9), (0.85, 0.0)]))], 1.15),
         'e' => (vec![join(line(&[(0.1, -0.5), (0.8, -0.55)]), arc(0.45, -0.45, 0.4, 0.45, -0.2, -5.5))], 1.05),
-        'h' => (vec![join(line(&[(0.1, -1.9), (0.1, 0.0), (0.12, -0.6)]), join(arc(0.4, -0.6, 0.28, 0.35, -PI, 0.0), line(&[(0.7, 0.0)])))], 1.0),
+        'h' => (
+            vec![join(line(&[(0.1, -1.9), (0.1, 0.0), (0.12, -0.6)]), join(arc(0.4, -0.6, 0.28, 0.35, -PI, 0.0), line(&[(0.7, 0.0)])))],
+            1.0,
+        ),
         'i' => (vec![line(&[(0.1, -0.95), (0.1, 0.0)]), line(&[(0.1, -1.4), (0.13, -1.38)])], 0.45),
-        'n' => (vec![join(line(&[(0.1, -0.95), (0.1, 0.0), (0.12, -0.6)]), join(arc(0.4, -0.6, 0.28, 0.35, -PI, 0.0), line(&[(0.7, 0.0)])))], 1.0),
+        'n' => (
+            vec![join(line(&[(0.1, -0.95), (0.1, 0.0), (0.12, -0.6)]), join(arc(0.4, -0.6, 0.28, 0.35, -PI, 0.0), line(&[(0.7, 0.0)])))],
+            1.0,
+        ),
         'o' => (vec![arc(0.45, -0.45, 0.4, 0.45, -1.2, -1.2 - TAU)], 1.1),
         's' => (vec![join(arc(0.4, -0.7, 0.28, 0.24, -0.6, -4.4), arc(0.36, -0.22, 0.3, 0.24, -1.3, 2.6))], 0.95),
         't' => (vec![line(&[(0.3, -1.6), (0.3, -0.1), (0.45, 0.0)]), line(&[(0.0, -1.0), (0.65, -1.02)])], 0.85),
@@ -260,7 +289,13 @@ fn letter(c: char) -> (Vec<Vec<Vec2>>, f32) {
         '3' => (vec![join(arc(0.4, -1.25, 0.35, 0.35, -2.8, 1.3), arc(0.4, -0.45, 0.42, 0.45, -1.4, 2.8))], 1.1),
         '5' => (vec![join(line(&[(0.75, -1.7), (0.15, -1.7), (0.1, -0.95)]), arc(0.4, -0.5, 0.42, 0.5, -2.0, 2.6))], 1.1),
         '7' => (vec![line(&[(0.0, -1.6), (0.85, -1.6), (0.3, 0.0)])], 1.0),
-        '8' => (vec![(0..=48).map(|i| i as f32 * TAU / 48.0).map(|t| vec2(0.45 + 0.38 * (2.0 * t).sin() * 0.9, -0.85 - 0.8 * t.cos())).collect()], 1.1),
+        '8' => (
+            vec![(0..=48)
+                .map(|i| i as f32 * TAU / 48.0)
+                .map(|t| vec2(0.45 + 0.38 * (2.0 * t).sin() * 0.9, -0.85 - 0.8 * t.cos()))
+                .collect()],
+            1.1,
+        ),
         '+' => (vec![line(&[(0.0, -0.6), (0.9, -0.6)]), line(&[(0.45, -1.05), (0.45, -0.15)])], 1.2),
         '=' => (vec![line(&[(0.0, -0.75), (0.9, -0.75)]), line(&[(0.0, -0.4), (0.9, -0.4)])], 1.2),
         _ => (Vec::new(), 0.7),
@@ -276,7 +311,10 @@ pub fn write(text: &str, origin: Vec2, size: f32, rng: &mut Rng) -> Vec<Vec<Vec2
         let (letter, advance) = letter(c);
         let (scale, lift) = (rng.range(0.9, 1.1), rng.range(-0.06, 0.06));
         for stroke in letter {
-            strokes.push(rounded(&stroke.iter().map(|p| origin + vec2(x + scale * (p.x - slant * p.y), lift + scale * p.y) * size).collect::<Vec<_>>(), 0.08 * size));
+            strokes.push(rounded(
+                &stroke.iter().map(|p| origin + vec2(x + scale * (p.x - slant * p.y), lift + scale * p.y) * size).collect::<Vec<_>>(),
+                0.08 * size,
+            ));
         }
         x += advance * scale + rng.range(0.0, 0.15);
     }
@@ -304,7 +342,15 @@ pub fn scratches(rng: &mut Rng) -> Vec<Scene> {
     let ink = bounds(&older);
     // Aimed at the letters, not at the box with its ascenders.
     let aim = vec2(ink.center().x, -0.5 * size) + vec2(rng.range(-0.5, 0.5), rng.range(-0.4, 0.4));
-    let base = Scribble { w: ink.width() + 2.0 * size * rng.range(0.1, 0.6), h: size * rng.range(0.8, 1.6), runs: 5 + (rng.unit() * 6.0) as usize, round: rng.range(0.2, 0.8), ragged: rng.range(0.01, 0.06), arc: rng.range(-0.05, 0.05), back: false };
+    let base = Scribble {
+        w: ink.width() + 2.0 * size * rng.range(0.1, 0.6),
+        h: size * rng.range(0.8, 1.6),
+        runs: 5 + (rng.unit() * 6.0) as usize,
+        round: rng.range(0.2, 0.8),
+        ragged: rng.range(0.01, 0.06),
+        arc: rng.range(-0.05, 0.05),
+        back: false,
+    };
     let over = |name, older: &Vec<Vec<Vec2>>, scribble: Scribble, angle: f32, aim: Vec2, rng: &mut Rng| {
         let (ink, lines) = (bounds(older), if bounds(older).b > 1.5 * size { 2 } else { 1 });
         let mut around = Vec::new();
@@ -322,7 +368,14 @@ pub fn scratches(rng: &mut Rng) -> Vec<Scene> {
 
     scenes.push(over("word, tight", &older, Scribble { runs: 9 + base.runs / 2, ragged: 0.02, ..base }, rng.range(-0.06, 0.06), aim, rng));
     scenes.push(over("word, loose", &older, Scribble { runs: 5 + base.runs / 4, ragged: 0.07, ..base }, rng.range(-0.12, 0.12), aim, rng));
-    scenes.push(over("word, down and up again", &older, Scribble { runs: 9 + base.runs / 2, back: true, ..base }, rng.range(-0.06, 0.06), aim, rng));
+    scenes.push(over(
+        "word, down and up again",
+        &older,
+        Scribble { runs: 9 + base.runs / 2, back: true, ..base },
+        rng.range(-0.06, 0.06),
+        aim,
+        rng,
+    ));
     scenes.push(over("word, round turns", &older, Scribble { round: 0.4 * size, ..base }, rng.range(-0.06, 0.06), aim, rng));
     let tall = Scribble { w: size * rng.range(1.7, 2.4), h: ink.width() + 2.0, ..base };
     let tall = Scribble { runs: (tall.h / (rng.range(0.05, 0.1) * tall.w)) as usize, ..tall };
@@ -341,7 +394,8 @@ pub fn scratches(rng: &mut Rng) -> Vec<Scene> {
     let mut lines = older.clone();
     lines.extend(write("nase rest", vec2(0.0, 2.8 * size), size, rng));
     let ink = bounds(&lines);
-    let both = Scribble { w: ink.width() + rng.range(0.0, 6.0), h: 3.4 * size, runs: 8 + base.runs / 2, round: rng.range(0.5, 1.5), ..base };
+    let both =
+        Scribble { w: ink.width() + rng.range(0.0, 6.0), h: 3.4 * size, runs: 8 + base.runs / 2, round: rng.range(0.5, 1.5), ..base };
     scenes.push(over("two lines", &lines, both, rng.range(-0.06, 0.06), vec2(ink.center().x, 0.9 * size), rng));
     scenes
 }
@@ -378,7 +432,8 @@ fn corner_points(path: &[Vec2], angle: f32) -> Vec<Vec2> {
     let along: Vec<f32> = path.iter().map(|p| p.rotated(-angle).x).collect();
     let turns = (0..path.len()).filter(|&i| {
         let (before, after) = (along[i] - along[i.saturating_sub(3)], along[(i + 3).min(path.len() - 1)] - along[i]);
-        i == 0 || i == path.len() - 1 || (before * after < 0.0 && along[i.saturating_sub(1)] <= along[i]) == (after < 0.0) && before * after < 0.0
+        let is_turn = before * after < 0.0 && (along[i.saturating_sub(1)] <= along[i]) == (after < 0.0);
+        i == 0 || i == path.len() - 1 || is_turn
     });
     let mut points: Vec<Vec2> = Vec::new();
     for p in turns.map(|i| path[i]) {
@@ -417,12 +472,28 @@ pub fn drawings(rng: &mut Rng) -> Vec<Scene> {
     add("shaded circle", vec![circle.clone()], shading(&circle, angle, gap, slop, rng));
     let triangle = line(&[(-0.5, 0.5), (0.5, 0.5), (rng.range(-0.4, 0.4), -0.5), (-0.5, 0.5)]);
     add("shaded triangle", vec![triangle.clone()], shading(&triangle, angle, gap, slop, rng));
-    add("shaded triangle with its height", vec![triangle.clone(), vec![triangle[2], vec2(triangle[2].x, 0.5 * h)]], shading(&triangle, angle, gap, slop, rng));
+    add(
+        "shaded triangle with its height",
+        vec![triangle.clone(), vec![triangle[2], vec2(triangle[2].x, 0.5 * h)]],
+        shading(&triangle, angle, gap, slop, rng),
+    );
     add("shaded rectangle with a diagonal", vec![rect.clone(), line(&[(-0.5, -0.5), (0.5, 0.5)])], shading(&rect, angle, gap, slop, rng));
-    add("shaded rectangle with both diagonals", vec![rect.clone(), line(&[(-0.5, -0.5), (0.5, 0.5)]), line(&[(-0.5, 0.5), (0.5, -0.5)])], shading(&rect, angle, gap, slop, rng));
+    add(
+        "shaded rectangle with both diagonals",
+        vec![rect.clone(), line(&[(-0.5, -0.5), (0.5, 0.5)]), line(&[(-0.5, 0.5), (0.5, -0.5)])],
+        shading(&rect, angle, gap, slop, rng),
+    );
     let cross = [line(&[(-0.6, 0.0), (0.6, 0.0)]), line(&[(0.0, -0.6), (0.0, 0.6)])];
-    add("shaded rectangle with centre lines", vec![rect.clone(), cross[0].clone(), cross[1].clone()], shading(&rect, angle, gap, slop, rng));
-    add("shaded circle with centre lines", vec![circle.clone(), cross[0].clone(), cross[1].clone()], shading(&circle, angle, gap, slop, rng));
+    add(
+        "shaded rectangle with centre lines",
+        vec![rect.clone(), cross[0].clone(), cross[1].clone()],
+        shading(&rect, angle, gap, slop, rng),
+    );
+    add(
+        "shaded circle with centre lines",
+        vec![circle.clone(), cross[0].clone(), cross[1].clone()],
+        shading(&circle, angle, gap, slop, rng),
+    );
     let hole = ring(0.35 * w, 0.35 * w);
     add("shaded ring", vec![circle.clone(), hole.clone()], shading(&circle, angle, gap, slop, rng));
     add("shaded ring with its axes", [vec![circle.clone(), hole], cross.to_vec()].concat(), shading(&circle, angle, gap, slop, rng));
@@ -437,16 +508,26 @@ pub fn drawings(rng: &mut Rng) -> Vec<Scene> {
     add("shaded hexagon of six lines", cube.clone(), shading(&hexagon, angle, gap, slop, rng));
     cube.extend([0, 2, 4].map(|i| vec![Vec2::ZERO, corner(i, r)]));
     add("shaded cube", cube, shading(&hexagon, angle, gap, slop, rng));
-    let puff = |i: usize| -> Vec<Vec2> { (0..=12).map(|k| corner(i, 0.7 * r) + vec2(0.52 * r, 0.0).rotated((i as f32 + 0.5) * TAU / 6.0 + (k as f32 / 6.0 - 1.0) * 1.25)).collect() };
+    let puff = |i: usize| -> Vec<Vec2> {
+        (0..=12)
+            .map(|k| corner(i, 0.7 * r) + vec2(0.52 * r, 0.0).rotated((i as f32 + 0.5) * TAU / 6.0 + (k as f32 / 6.0 - 1.0) * 1.25))
+            .collect()
+    };
     let cloud: Vec<Vec<Vec2>> = (0..6).map(puff).collect();
     let mut outline = cloud.concat();
     outline.push(outline[0]);
     add("shaded cloud of six arcs", cloud, shading(&outline, angle, gap, slop, rng));
-    let side = |up: f32| -> Vec<Vec2> { (0..=24).map(|k| k as f32 / 24.0).map(|t| vec2(r * (2.0 * t - 1.0) * 1.4, up * 0.7 * r * (PI * t).sin())).collect() };
+    let side = |up: f32| -> Vec<Vec2> {
+        (0..=24).map(|k| k as f32 / 24.0).map(|t| vec2(r * (2.0 * t - 1.0) * 1.4, up * 0.7 * r * (PI * t).sin())).collect()
+    };
     let mut leaf = side(1.0);
     leaf.extend(side(-1.0).into_iter().rev());
     let mut veins = vec![leaf.clone(), vec![vec2(-1.4 * r, 0.0), vec2(1.4 * r, 0.0)]];
-    veins.extend((0..5).flat_map(|i| [1.0, -1.0].map(|up| vec![vec2((0.4 * i as f32 - 1.0) * r, 0.0), vec2((0.4 * i as f32 - 0.7) * r, up * 0.3 * r)])));
+    veins.extend(
+        (0..5).flat_map(|i| {
+            [1.0, -1.0].map(|up| vec![vec2((0.4 * i as f32 - 1.0) * r, 0.0), vec2((0.4 * i as f32 - 0.7) * r, up * 0.3 * r)])
+        }),
+    );
     add("shaded leaf with veins", veins.clone(), shading(&leaf, angle, gap, slop, rng));
     let upper = side(-1.0);
     add("shaded half of a leaf with veins", veins, shading(&upper, angle, gap, slop, rng));
@@ -469,7 +550,11 @@ pub fn drawings(rng: &mut Rng) -> Vec<Scene> {
     };
     let single = lines(gap.max(1.0), rng);
     add("cross hatching over single lines", single, shading(&rect, across, gap, 0.5, rng));
-    add("second layer in the same direction", vec![shading(&rect, angle, gap, 0.5, rng)], shading(&rect, angle + rng.range(-0.15, 0.15), gap, 0.5, rng));
+    add(
+        "second layer in the same direction",
+        vec![shading(&rect, angle, gap, 0.5, rng)],
+        shading(&rect, angle + rng.range(-0.15, 0.15), gap, 0.5, rng),
+    );
 
     // Signs that are filled in one go.
     let dot = ring(rng.range(4.5, 9.0), rng.range(4.5, 9.0));
@@ -488,12 +573,23 @@ pub fn drawings(rng: &mut Rng) -> Vec<Scene> {
     graph.push(top);
     add("area under a curve", graph, shading(&region, angle, gap, slop, rng));
     add("hatching over axes", axes, shading(&rect, angle, gap, 1.0, rng));
-    let ruled = |rng: &mut Rng| -> Vec<Vec<Vec2>> { (0..6).map(|i| (i as f32 - 2.5) * 0.2 * h + rng.range(-0.1, 0.1)).map(|y| vec![vec2(-w, y), vec2(w, y)]).collect() };
+    let ruled = |rng: &mut Rng| -> Vec<Vec<Vec2>> {
+        (0..6).map(|i| (i as f32 - 2.5) * 0.2 * h + rng.range(-0.1, 0.1)).map(|y| vec![vec2(-w, y), vec2(w, y)]).collect()
+    };
     add("hatching over ruled lines", ruled(rng), shading(&rect, 0.5 * PI + rng.range(-0.4, 0.4), gap, 0.6, rng));
-    add("hatching beside a word", { let mut o = vec![rect.clone()]; o.extend(write("heiter", vec2(0.55 * w, 0.0), 3.0, rng)); o }, shading(&rect, angle, gap, slop, rng));
+    add(
+        "hatching beside a word",
+        {
+            let mut o = vec![rect.clone()];
+            o.extend(write("heiter", vec2(0.55 * w, 0.0), 3.0, rng));
+            o
+        },
+        shading(&rect, angle, gap, slop, rng),
+    );
 
     // Strokes that are drawn over again and again to make them bolder.
-    let bar = |w: f32, h: f32, runs: usize, rng: &mut Rng| Scribble { w, h, runs, round: 0.1, ragged: 0.02, arc: 0.0, back: false }.path(rng);
+    let bar =
+        |w: f32, h: f32, runs: usize, rng: &mut Rng| Scribble { w, h, runs, round: 0.1, ragged: 0.02, arc: 0.0, back: false }.path(rng);
     let mut underlined = write("heiter", vec2(-9.0, -1.0), 3.0, rng);
     add("bold underline", underlined.clone(), bar(20.0, 0.6, 6, rng));
     underlined.push(vec![vec2(-10.0, 0.0), vec2(10.0, 0.0)]);

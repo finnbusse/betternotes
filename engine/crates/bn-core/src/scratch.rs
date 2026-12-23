@@ -30,6 +30,9 @@ use zigzag::{length, spread, Turn, Zigzag};
 const MAX_DURATION: f32 = 2_500.0;
 /// Slowest mean speed of a scratch, mm/s.
 const MIN_SPEED: f32 = 80.0;
+/// Fewest samples per run. With less, nobody saw where the pen turned, at a contour or beside
+/// it. A hand turns about fifteen times a second, so even 60 samples a second are enough.
+const MIN_SAMPLES: usize = 3;
 /// Way of the pen relative to the larger side of the scribble.
 const MIN_LENGTH: f32 = 3.5;
 /// Least share of the way made along the axis. Loops and curls have less.
@@ -146,7 +149,8 @@ fn analyse(samples: &[Sample], glass_mm_per_pt: f32) -> Option<ScratchArea> {
     }
     let zigzag = Zigzag::find(samples.iter().map(Sample::pos), mm)?;
     let steep = zigzag.axis.y.abs() > zigzag.axis.x.abs();
-    let is_scratch = zigzag.length >= MIN_LENGTH * zigzag.width.max(zigzag.height)
+    let is_scratch = samples.len() >= MIN_SAMPLES * zigzag.runs.len()
+        && zigzag.length >= MIN_LENGTH * zigzag.width.max(zigzag.height)
         && zigzag.length >= MIN_SPEED * mm * duration / 1000.0
         && zigzag.alignment >= MIN_ALIGNMENT
         && zigzag.spacing <= if steep { MAX_SPACING_STEEP } else { MAX_SPACING };

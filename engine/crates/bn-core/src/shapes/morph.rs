@@ -151,10 +151,8 @@ fn routes(shape: &ShapeMeta, seam: Vec2) -> Vec<Route> {
 
     let stride = if shape.kind == ShapeKind::Ellipse { n.div_ceil(ELLIPSE_ANCHORS) } else { 1 };
     let corners: Vec<usize> = (1..=n).step_by(stride).collect();
-    let backwards = Route {
-        vertices: vertices.iter().rev().copied().collect(),
-        corners: corners.iter().rev().map(|corner| n + 1 - corner).collect(),
-    };
+    let backwards =
+        Route { vertices: vertices.iter().rev().copied().collect(), corners: corners.iter().rev().map(|corner| n + 1 - corner).collect() };
     vec![Route { vertices, corners }, backwards]
 }
 

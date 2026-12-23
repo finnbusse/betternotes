@@ -26,7 +26,11 @@ struct Drawing {
 
 /// Points along the polyline through `corners`.
 fn along(corners: &[Vec2]) -> Vec<Vec2> {
-    corners.windows(2).flat_map(|w| (0..60).map(|i| w[0].lerp(w[1], i as f32 / 60.0)).collect::<Vec<_>>()).chain(corners.last().copied()).collect()
+    corners
+        .windows(2)
+        .flat_map(|w| (0..60).map(|i| w[0].lerp(w[1], i as f32 / 60.0)).collect::<Vec<_>>())
+        .chain(corners.last().copied())
+        .collect()
 }
 
 fn by_hand(name: &'static str, kind: ShapeKind, path: Vec<Vec2>, rng: &mut Rng) -> Drawing {
@@ -53,8 +57,11 @@ fn turned(points: &[Vec2], angle: f32) -> Vec<Vec2> {
 /// directions, with a gap between the ends and past the start.
 fn drawings(rng: &mut Rng) -> Vec<Drawing> {
     let (tl, tr, br, bl) = (vec2(40.0, 40.0), vec2(220.0, 46.0), vec2(216.0, 150.0), vec2(43.0, 146.0));
-    let circle = |from: f32, sweep: f32| curve(|t| vec2(130.0, 100.0) + vec2(70.0 * (from + sweep * t).cos(), 66.0 * (from + sweep * t).sin()), 1.0);
-    let oval = |from: f32, sweep: f32| turned(&curve(|t| vec2(130.0, 100.0) + vec2(95.0 * (from + sweep * t).cos(), 40.0 * (from + sweep * t).sin()), 1.0), 0.5);
+    let circle =
+        |from: f32, sweep: f32| curve(|t| vec2(130.0, 100.0) + vec2(70.0 * (from + sweep * t).cos(), 66.0 * (from + sweep * t).sin()), 1.0);
+    let oval = |from: f32, sweep: f32| {
+        turned(&curve(|t| vec2(130.0, 100.0) + vec2(95.0 * (from + sweep * t).cos(), 40.0 * (from + sweep * t).sin()), 1.0), 0.5)
+    };
     let hexagon: Vec<Vec2> = (0..=6).map(|i| vec2(130.0, 100.0) + vec2(75.0, 0.0).rotated(0.3 - i as f32 * TAU / 6.0)).collect();
     let (from, tip) = (vec2(30.0, 160.0), vec2(210.0, 60.0));
     let back = (from - tip).normalized();
@@ -68,7 +75,11 @@ fn drawings(rng: &mut Rng) -> Vec<Drawing> {
         ("rectangle past its start", Rectangle, along(&[tl, tr, br, bl, tl, tl.lerp(tr, 0.08)])),
         ("tilted rectangle", Rectangle, turned(&along(&[br, bl, tl, tr, br]), 0.4)),
         ("triangle", Triangle, along(&[vec2(120.0, 30.0), vec2(220.0, 160.0), vec2(40.0, 150.0), vec2(120.0, 30.0)])),
-        ("triangle from a side", Triangle, along(&[vec2(130.0, 155.0), vec2(40.0, 150.0), vec2(120.0, 30.0), vec2(220.0, 160.0), vec2(136.0, 156.0)])),
+        (
+            "triangle from a side",
+            Triangle,
+            along(&[vec2(130.0, 155.0), vec2(40.0, 150.0), vec2(120.0, 30.0), vec2(220.0, 160.0), vec2(136.0, 156.0)]),
+        ),
         ("hexagon", Polygon, along(&hexagon)),
         ("circle", Ellipse, circle(-1.4, TAU)),
         ("circle the other way", Ellipse, circle(0.6, -TAU)),
@@ -127,10 +138,7 @@ fn shown(wire: &[f32]) -> Contours {
 
 /// Largest distance of a point of `a` from the polyline `b`.
 fn away(a: &[Vec2], b: &[Vec2]) -> f32 {
-    a.iter()
-        .map(|p| b.windows(2).map(|w| dist_sq_point_segment(*p, w[0], w[1])).fold(f32::INFINITY, f32::min))
-        .fold(0.0, f32::max)
-        .sqrt()
+    a.iter().map(|p| b.windows(2).map(|w| dist_sq_point_segment(*p, w[0], w[1])).fold(f32::INFINITY, f32::min)).fold(0.0, f32::max).sqrt()
 }
 
 /// Area (pt²) that is inked in exactly one of the two pictures.
@@ -359,6 +367,7 @@ fn morph_sheet() {
     let vp = viewport(Rect { l: 0.0, t: 0.0, r: cell_w * STEPS as f32, b: cell_h * drawings.len() as f32 }, 1.0);
     let mut pixels = vec![0u8; vp.byte_len()];
     fill_contours(&sheet, 0xFF10_2040, &vp, &mut pixels).expect("fill");
-    let rgb: Vec<u8> = pixels.chunks_exact(4).flat_map(|px| [0, 1, 2].map(|i| (u16::from(px[i]) + 255 - u16::from(px[3])).min(255) as u8)).collect();
+    let rgb: Vec<u8> =
+        pixels.chunks_exact(4).flat_map(|px| [0, 1, 2].map(|i| (u16::from(px[i]) + 255 - u16::from(px[3])).min(255) as u8)).collect();
     write_png("morph.png", &vp, &rgb);
 }

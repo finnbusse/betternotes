@@ -177,8 +177,7 @@ impl Run {
     }
 
     fn touches(&self, p: Vec2, reach: f32) -> bool {
-        self.bounds.inflate(reach).contains(p)
-            && self.points.windows(2).any(|w| dist_sq_point_segment(p, w[0], w[1]) <= reach * reach)
+        self.bounds.inflate(reach).contains(p) && self.points.windows(2).any(|w| dist_sq_point_segment(p, w[0], w[1]) <= reach * reach)
     }
 }
 
