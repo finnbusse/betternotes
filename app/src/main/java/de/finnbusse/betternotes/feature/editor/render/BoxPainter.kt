@@ -53,7 +53,7 @@ class BoxItem(val element: BoxElement) {
     internal var layout: StaticLayout? = null
     internal var layoutWidth = -1f
 
-    /** Part of [layout]: draws the text readable on the paper it is given before each draw. */
+    /** Part of [layout]: draws its coloured and marked runs readable on the paper it is given before each draw. */
     internal val contrast = InkContrastSpan()
     internal var cachedKey: String? = null
     internal var cachedBucket = 0
@@ -288,8 +288,11 @@ class BoxPainter(private val images: ImageCache) {
             canvas.drawRoundRect(tmp, p.cornerRadius, p.cornerRadius, fillPaint)
         }
         val layout = layoutFor(item, p, w)
-        // the text is seen on the fill of its box, or on the paper
-        item.contrast.paper = InkContrast.under(p.background, paper)
+        // The text is seen on the fill of its box, or on the paper: plain runs are drawn with the
+        // paint of the layout, runs with a colour or a marker by the spans of item.contrast.
+        val under = InkContrast.under(p.background, paper)
+        item.contrast.paper = under
+        layout.paint.color = InkContrast.shown(p.color, under)
         canvas.save()
         canvas.translate(p.padding, p.padding)
         layout.paint.alpha = (((p.color ushr 24) and 0xFF) * alpha).toInt()

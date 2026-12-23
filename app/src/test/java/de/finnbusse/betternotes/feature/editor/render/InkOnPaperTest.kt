@@ -208,6 +208,47 @@ class InkOnPaperTest {
     }
 
     @Test
+    fun aFrameOfTextDoesTheWorkItDidBefore() {
+        // plain text gets no span at all: the paint of its layout carries the colour it is shown in
+        val plain = TextPayload(text = "Nur Text\nzwei Zeilen", fontSize = 22f, color = dark, paragraphs = listOf(ParagraphFormat(0, 8, 0, 1)))
+        val painter = painter()
+        val plainItem = item(plain)
+        val layout = painter.layoutFor(plainItem, plain, 360f)
+        val text = layout.text as android.text.Spanned
+        assertEquals(0, text.getSpans(0, text.length, CharacterStyle::class.java).size)
+        draw(painter, plainItem, PaperColors.INK)
+        assertEquals(InkContrast.ON_DARK, layout.paint.color)
+        draw(painter, plainItem, PaperColors.WHITE)
+        assertEquals(dark, layout.paint.color)
+        draw(painter, plainItem, InkContrast.AS_STORED, background = Color.WHITE)
+        assertEquals(dark, layout.paint.color)
+
+        // with a red and a marked word only those two runs carry one span more than they did
+        val black = 0xFF000000.toInt()
+        val rich = TextPayload(text = "Dunkel rot markiert", fontSize = 30f, color = black, spans = listOf(TextSpan(7, 10, color = red), TextSpan(11, 19, highlight = marker)))
+        val richItem = item(rich)
+        val richLayout = painter.layoutFor(richItem, rich, 360f)
+        val richText = richLayout.text as android.text.Spanned
+        assertEquals(0, richText.getSpans(0, 6, CharacterStyle::class.java).size)
+        assertEquals(2, richText.getSpans(8, 9, CharacterStyle::class.java).size)
+        assertEquals(2, richText.getSpans(12, 18, CharacterStyle::class.java).size)
+        // and each run is judged with its stored colour: black on the marker stays this black on any paper
+        val markedStart = (rich.padding + richLayout.getPrimaryHorizontal(11)).toInt() + 3
+        val plainEnd = (rich.padding + richLayout.getPrimaryHorizontal(7)).toInt() - 2
+        val onWhite = draw(painter, richItem, PaperColors.WHITE)
+        val onInk = draw(painter, richItem, PaperColors.INK)
+        val marked = count(onWhite, l = markedStart) { it == black }
+        assertTrue("black on the marker ($marked)", marked > 100)
+        assertEquals(marked, count(onInk, l = markedStart) { it == black })
+        assertEquals(0, count(onInk, l = markedStart) { it == dark })
+        assertTrue(count(onInk, r = plainEnd, p = ::isLight) > 150)
+        val plainBlack = count(onWhite, r = plainEnd) { it == black }
+        assertTrue("plain text keeps its own black on white paper ($plainBlack)", plainBlack > 100)
+        assertEquals(0, count(onInk, r = plainEnd) { it == black })
+        assertTrue(draw(painter, richItem, PaperColors.WHITE).sameAs(onWhite))
+    }
+
+    @Test
     fun textOnTheFillOfItsBoxIsJudgedAgainstThatFill() {
         val note = TextPayload(text = "Merkzettel", fontSize = 30f, color = dark, background = 0xFFFFF3B0.toInt())
         val painter = painter()

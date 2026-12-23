@@ -315,8 +315,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
     }
 
     /** What the edited text is seen on: the fill of its box or the paper of its page. */
-    private fun paperUnderText(): Int =
-        editingSlot?.let { InkContrast.under(base.background, PageText.paperOf(it)) } ?: InkContrast.AS_STORED
+    private fun paperUnderText(): Int {
+        val ps = editingSlot ?: return InkContrast.AS_STORED
+        return InkContrast.under(base.background, PageText.paperOf(ps))
+    }
 
     private fun padPx(): Int = base.padding.roundToInt()
     private fun widthPx(): Int = RichText.wrapWidth(base, boxW) + 2 * padPx()
