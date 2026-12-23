@@ -8,12 +8,12 @@ import androidx.core.content.FileProvider
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import java.io.File
+import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.WeakHashMap
 
 /**
  * Puts PDF pages, picked or scanned, into notebooks. One for the whole process: a scan can be the

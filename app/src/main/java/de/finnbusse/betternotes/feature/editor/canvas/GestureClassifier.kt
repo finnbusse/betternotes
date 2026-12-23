@@ -64,6 +64,10 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     var state = State.IDLE
         private set
 
+    /** The pointer that was lifted last. */
+    var liftedId = -1
+        private set
+
     private val maxIds = 32
     private val active = BooleanArray(maxIds)
     private val ignored = BooleanArray(maxIds)
@@ -115,8 +119,13 @@ class GestureClassifier(private val listener: GestureListener, private val prese
      * pen really touches.
      */
     internal fun penElsewhere(down: Boolean) {
-        if (state == State.IDLE || state == State.IGNORE || isStylusActive) return
         if (!down && (committed || !palmRejection)) return
+        dropFingers()
+    }
+
+    /** What fingers began here is taken back; until they are lifted they do nothing. The pen goes on. */
+    internal fun dropFingers() {
+        if (state == State.IDLE || state == State.IGNORE || isStylusActive) return
         abortCurrent()
         for (i in 0 until maxIds) ignored[i] = active[i]
         state = State.IGNORE
@@ -301,6 +310,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         px[id] = x
         py[id] = y
         active[id] = false
+        liftedId = id
         val wasIgnored = ignored[id]
         ignored[id] = false
         if (kinds[id] == PointerKind.STYLUS || kinds[id] == PointerKind.ERASER) {
@@ -379,6 +389,14 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         }
         ignored[id] = false
         if (noPointers()) state = State.IDLE
+    }
+
+    /**
+     * Only the pointers in [ids] (one bit each) are still there: a contact whose end never got to
+     * this canvas is taken back, so nothing waits for it.
+     */
+    fun keepOnly(ids: Int, timeMs: Long) {
+        for (i in 0 until maxIds) if (active[i] && ids and (1 shl i) == 0) cancelPointer(i, timeMs)
     }
 
     /** The whole gesture was cancelled (`ACTION_CANCEL` at [timeMs], or by the app). */

@@ -168,4 +168,25 @@ class HandwritingRecognizerTest {
         val again = runCatching { r.recognize(listOf(inkLine(0f), inkLine(50f))) }.exceptionOrNull()
         assertTrue(again is RecognitionFailedException)
     }
+
+    @Test
+    fun aModelThatIsGoneAlthoughItWasWrittenDownIsNoticed() = runBlocking {
+        val notes = object : ModelNotes {
+            val known = java.util.concurrent.ConcurrentHashMap(mapOf("de-DE" to true))
+            override fun isReady(tag: String) = known[tag]
+            override fun note(tag: String, ready: Boolean?) {
+                if (ready == null) known.remove(tag) else known[tag] = ready
+            }
+        }
+        val backend = FakeBackend().apply { recognizeFailure = IOException("model not found") }
+        val r = HandwritingRecognizer(scope, language, backend, notes = notes)
+        r.awaitStatus(HwrModelStatus.READY)
+        assertTrue(runCatching { r.recognize(listOf(inkLine(0f))) }.isFailure)
+        assertEquals("the settings offer the download again", HwrModelStatus.MISSING, r.status.value)
+        assertEquals(false, notes.isReady("de-DE"))
+        r.downloadModel()
+        r.awaitStatus(HwrModelStatus.READY)
+        backend.recognizeFailure = null
+        assertEquals(1, r.recognize(listOf(inkLine(0f))).size)
+    }
 }

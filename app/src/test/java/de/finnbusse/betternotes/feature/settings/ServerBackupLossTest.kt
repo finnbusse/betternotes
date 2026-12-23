@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import de.finnbusse.betternotes.feature.settings.backup.SyncOutcome
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -17,7 +18,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Stories in which the server's copy was the last one left and used to go: long gaps, wrong

@@ -5,12 +5,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.settings.backup.SecretCipher
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
+import java.util.Collections
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.Collections
 
 /** What the settings do with the server backup happens off the main thread: it forces files to disk. */
 @RunWith(AndroidJUnit4::class)

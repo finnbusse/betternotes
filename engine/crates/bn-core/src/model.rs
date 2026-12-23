@@ -260,6 +260,10 @@ pub const STROKE_CUT_END: u8 = 2;
 /// Stroke flag: the geometry is a uniform-width polyline through the samples (a piece of a
 /// shape that was cut by the eraser).
 pub const STROKE_POLYLINE: u8 = 4;
+/// Stroke flag: the stroke is always drawn in its stored colour, also where neutral ink would
+/// be shown in another one to stay readable ([`crate::render::Paper::ink`]). Since 1.2; older
+/// versions keep the bit and draw every stroke as stored anyway.
+pub const STROKE_EXACT_COLOR: u8 = 8;
 
 /// Smallest and largest stroke width the engine stores, in pt.
 pub const WIDTH_RANGE: (f32, f32) = (0.05, 400.0);
@@ -277,7 +281,7 @@ pub struct StrokeData {
     pub width: f32,
     /// Pressure sensitivity `0..=1` (multiples of 1/255).
     pub sensitivity: f32,
-    /// `STROKE_CUT_*` flags.
+    /// `STROKE_CUT_*`, [`STROKE_POLYLINE`] and [`STROKE_EXACT_COLOR`].
     pub flags: u8,
     /// Creation time, epoch ms.
     pub created_ms: i64,
@@ -291,6 +295,12 @@ impl StrokeData {
     /// True when the geometry is a uniform-width polyline through the samples.
     pub fn is_polyline(&self) -> bool {
         self.brush == Brush::Shape || self.shape.is_some() || self.flags & STROKE_POLYLINE != 0
+    }
+
+    /// True when the stored colour is the one to draw on every ground.
+    #[inline]
+    pub fn has_exact_color(&self) -> bool {
+        self.flags & STROKE_EXACT_COLOR != 0
     }
 
     /// `KIND_STROKE` or `KIND_HIGHLIGHT`.

@@ -12,6 +12,7 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.EraserMode
 import de.finnbusse.betternotes.core.model.LaserMode
 import de.finnbusse.betternotes.core.model.LassoMode
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.TextPayload
@@ -19,7 +20,8 @@ import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.TextLinks
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
-import de.finnbusse.betternotes.feature.editor.render.InkGeometry
+import de.finnbusse.betternotes.feature.editor.render.GroundPainter
+import de.finnbusse.betternotes.feature.editor.render.InkTone
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.max
@@ -38,8 +40,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     var event: MotionEvent? = null
     var predictor: MotionEventPredictor? = null
 
-    /** Pointer index lookup and velocity are provided by the host. */
-    var velocityProvider: (() -> FloatArray)? = null
+    /** The velocity of a pointer (by id), provided by the host. */
+    var velocityProvider: ((pointerId: Int) -> FloatArray)? = null
 
     private enum class Op { NONE, STROKE, ERASE, LASSO, LASER, TEXT, TAP, PENDING }
 
@@ -135,7 +137,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private val wetPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pencil = WetPencil()
     private val layerPaint = Paint()
-    private val blendPaint = Paint()
+    private val parts = GroundPainter()
+    private val tone = InkTone()
     private val cursor = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val cursorFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ants = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -305,7 +308,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private fun beginPending(ps: PageSlot, tool: Tool, kind: PointerKind, px: Float, py: Float, pressure: Float, tilt: Float) {
         val t = c.tools
         val hl = tool == Tool.HIGHLIGHTER
-        val p = PendingGesture(ps, tool, kind, if (hl) t.highlighterColor else InkContrast.forPaper(t.pen.color, PageText.paperOf(ps)), if (hl) t.highlighterWidth else t.pen.width, hl)
+        val p = PendingGesture(ps, tool, kind, if (hl) t.highlighterColor else t.pen.color, if (hl) t.highlighterWidth else t.pen.width, hl)
         p.add(px, py, pressure, tilt, 0f)
         pending = p
         op = Op.PENDING
@@ -461,7 +464,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             Tool.SHAPE -> {
                 brush = NativeEngine.BRUSH_SHAPE
-                color = InkContrast.forPaper(t.pen.color, PageText.paperOf(ps))
+                color = t.pen.color
                 width = t.pen.width
             }
             else -> {
@@ -471,16 +474,19 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                     PenStyle.FELT -> NativeEngine.BRUSH_FELT
                     PenStyle.PENCIL -> NativeEngine.BRUSH_PENCIL
                 }
-                // near-black ink on dark paper (and near-white on light paper) would be invisible
-                color = InkContrast.forPaper(t.pen.color, PageText.paperOf(ps))
+                color = t.pen.color
                 width = t.pen.width
             }
         }
+        // The colour is stored as it was chosen; what makes it readable on dark paper or on a dark
+        // image (InkContrast) happens when the ink is drawn, unless the pen is set to exact colours.
+        val exact = !t.adaptInk && tool != Tool.HIGHLIGHTER
+        if (exact) flags = flags or NativeEngine.STROKE_EXACT
         val pressure = if (kind == PointerKind.STYLUS || kind == PointerKind.ERASER) s.pressureSensitivity else 0f
         stroke = c.engineCall { NativeEngine.strokeBegin(page, brush, color, width, pressure, flags, System.currentTimeMillis()) } ?: 0L
         if (stroke == 0L) { op = Op.TAP; return }
         op = Op.STROKE
-        wet = WetStroke(ps, color, tool == Tool.HIGHLIGHTER, brush == NativeEngine.BRUSH_PENCIL)
+        wet = WetStroke(ps, color, tool == Tool.HIGHLIGHTER, brush == NativeEngine.BRUSH_PENCIL, exact)
         shapeFixed = if (tool == Tool.SHAPE) shapeConst(t.shapeKind) else 0
         autoShape = tool == Tool.SHAPE && t.shapeKind == ShapeKind.AUTO
         shapeSet = false
@@ -778,7 +784,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         when {
             id != 0L && c.pageText.isFrame(ps, id) -> c.pageText.editAt(ps, id, px, py)
             id != 0L -> c.textEditor.edit(ps, id)
-            else -> c.textEditor.createAt(ps, px, py, TextPayload(color = InkContrast.forPaper(c.tools.pen.color, PageText.paperOf(ps))), centred = false)
+            else -> c.textEditor.createAt(ps, px, py, TextPayload(color = c.tools.pen.color, exactColor = !c.tools.adaptInk), centred = false)
         }
     }
 
@@ -988,7 +994,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.onViewportSettled()
             return
         }
-        val v = if (fling && !wasPinching) velocityProvider?.invoke() else null
+        val v = if (fling && !wasPinching) velocityProvider?.invoke(classifier.liftedId) else null
         if (vp.scale < vp.minScale || vp.scale > vp.maxScale) {
             c.animator.springBack(lastFocusX, lastFocusY)
         } else if (v != null) {
@@ -1053,28 +1059,39 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
         canvas.scale(s, s)
         if (!ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
+        w.bounds(rect)
+        if (w.highlighter) {
+            parts.highlight(canvas, ps.ground, rect.left, rect.top, rect.right, rect.bottom) { blend ->
+                canvas.saveLayer(null, blend)
+                drawWetPaths(canvas, w, w.argb)
+                canvas.restore()
+            }
+            canvas.restore()
+            return
+        }
+        tone.set(ps.ground, w.argb, w.exact, rect.left, rect.top, rect.right, rect.bottom)
         if (w.pencil) {
-            pencil.draw(canvas, w, s)
+            pencil.draw(canvas, w, s, tone)
             canvas.restore()
             return
         }
         val alpha = (w.argb ushr 24) and 0xFF
-        val layered = w.highlighter || alpha < 255
+        val layered = alpha < 255 || tone.isSplit
         if (layered) {
-            if (w.highlighter) {
-                InkGeometry.highlighterBlend(blendPaint, ps.entity.paperColor)
-                canvas.saveLayer(null, blendPaint)
-            } else {
-                layerPaint.alpha = alpha
-                canvas.saveLayer(null, layerPaint)
-            }
+            layerPaint.alpha = alpha
+            canvas.saveLayer(null, layerPaint)
         }
-        wetPaint.color = w.argb or (0xFF shl 24)
+        drawWetPaths(canvas, w, tone.argb)
+        tone.recolor(canvas)
+        if (layered) canvas.restore()
+        canvas.restore()
+    }
+
+    private fun drawWetPaths(canvas: Canvas, w: WetStroke, argb: Int) {
+        wetPaint.color = argb or (0xFF shl 24)
         for (p in w.chunks) canvas.drawPath(p, wetPaint)
         canvas.drawPath(w.current, wetPaint)
         canvas.drawPath(w.tail, wetPaint)
-        if (layered) canvas.restore()
-        canvas.restore()
     }
 
     /** Provisional wet ink of a gesture waiting for its page (a plain polyline at the tool width). */
@@ -1085,12 +1102,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
         canvas.scale(s, s)
         if (!ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
-        if (p.highlighter) {
-            InkGeometry.highlighterBlend(blendPaint, ps.entity.paperColor)
-            canvas.saveLayer(null, blendPaint)
-        }
-        pendingPaint.color = p.argb or (0xFF shl 24)
         pendingPaint.strokeWidth = max(p.width, 1f / s)
+        if (p.highlighter) {
+            canvas.saveLayer(null, parts.blend(PaperColors.isDark(ps.ground.paper)))
+            pendingPaint.color = p.argb or (0xFF shl 24)
+        } else {
+            // (what lies on a page that is not open yet is not known either)
+            pendingPaint.color = (if (c.tools.adaptInk) InkContrast.shown(p.argb, ps.ground.inkPaper) else p.argb) or (0xFF shl 24)
+        }
         canvas.drawPath(p.path, pendingPaint)
         if (p.highlighter) canvas.restore()
         canvas.restore()
@@ -1138,11 +1157,21 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 canvas.drawCircle(hoverX, hoverY, max(t.highlighterWidth * s / 2f, 2f * dp), cursorFill)
             }
             else -> {
-                cursorFill.color = t.pen.color
+                cursorFill.color = penColorAt(hoverX, hoverY)
                 cursorFill.alpha = 200
                 canvas.drawCircle(hoverX, hoverY, max(t.pen.width * s / 2f, 1.5f * dp), cursorFill)
             }
         }
+    }
+
+    /** The colour ink of the current pen would have at a screen point. */
+    private fun penColorAt(x: Float, y: Float): Int {
+        val pen = c.tools.pen.color
+        val ps = c.slotNear(c.viewport.docX(x), c.viewport.docY(y)) ?: return pen
+        val px = c.toPageX(ps, x)
+        val py = c.toPageY(ps, y)
+        tone.set(ps.ground, pen, !c.tools.adaptInk, px, py, px, py)
+        return tone.argb
     }
 
     private fun drawLaser(canvas: Canvas) {

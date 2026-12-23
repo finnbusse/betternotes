@@ -196,7 +196,16 @@ deleted since are gone. A moved or deleted page would come back as a row without
   the library check).
 - **Files are on disk before the rows that need them:** duplicated, moved and restored pages and
   imported PDFs, and a notebook that comes back from the server as a copy, are synced with their
-  folders before the transaction (`DurableFiles`).
+  folders before the transaction (`DurableFiles`). A new folder is synced into the one above it as
+  soon as it is made (`DurableFiles.makeDirectory`): a file is lost with a folder that a power cut
+  took back.
+- **What has begun runs to its end.** Moving pages, taking a move back and putting the pages of a
+  PDF into a notebook do not stop when the screen that asked for them is left: a caller that is
+  cancelled during the commit does not hear that it worked, and would delete files that have rows.
+  Whoever cleans up after a failure asks the database first whether anything refers to the files.
+  *Tests:* `PageTransferTest.aCallerThatGoesAwayDuringTheCommitLosesNothing`,
+  `…anUndoRunsToItsEndWhenTheEditorIsLeft`,
+  `PdfFeatureTest.anInsertThatIsCancelledDuringItsCommitKeepsThePdfOfItsPages`.
 - *Tests:* `CommitDurabilityTest` (every commit is synced, also after a restart; a commit that may
   be lost is not called durable; files stay while their deletion could be undone).
 
@@ -214,23 +223,45 @@ interruption leaves something harmless:
 | Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed once that is on disk | before the commit: pages stay in the source, copied files are removed; after it: stale source files without rows, as above |
 | Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
-| Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, delete the previous files; each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start |
+| Scan of a worksheet | the scanner's PDF stays in the cache until its pages are in the notebook, or the user was told that they could not be (`PdfInserts`) | the scan has to be made again; nothing else is touched |
+| Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, take over the settings, delete the previous files; each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start, before the library opens |
 
 A restore that is finished at the next start does everything the restore itself would have done:
-it repeats renames a power cut took back, and tells the server backup that the library was
-replaced, so notebooks missing from it are not taken for deleted ones. Until the new tables are on
-disk (or the previous files back in place) the journal and the previous files stay, and another
-restore is refused. The journal also stays until the server backup's note about the restore is on
-disk. While there is a journal the library may be between two states: whoever backs it up brings
-the restore to its end first, waiting for others who are busy with the library
-(`BackupManager.recoverInterruptedRestore`, `settleRestore`), and backs up nothing if that fails.
-That matters because the system may start the process for a waiting server backup before the user
-opens the app. *Tests:* `BackupIntegrityTest.aRestoreFinishedAtTheNextStartTellsTheServerBackup`,
+it repeats renames a power cut took back, brings the settings of the backup, and tells the server
+backup that the library was replaced, so notebooks missing from it are not taken for deleted ones.
+Until the new tables are on disk (or the previous files back in place) the journal and the
+previous files stay, and another restore is refused. The journal also stays until the server
+backup's note about the restore is on disk. While there is a journal the library may be between
+two states: whoever backs it up brings the restore to its end first, waiting for others who are
+busy with the library (`BackupManager.recoverInterruptedRestore`, `settleRestore`), and backs up
+nothing if that fails. That matters because the system may start the process for a waiting server
+backup before the user opens the app. *Tests:*
+`BackupIntegrityTest.aRestoreFinishedAtTheNextStartTellsTheServerBackup`,
 `…theRestoreIsNotOverUntilTheServerBackupKnowsOfIt`,
 `…renamesAPowerCutTookBackAreRepeatedAtTheNextStart`,
 `…thePreviousFilesStayWhileTheRestoredTablesCouldStillBeLost`,
 `BackupManagerTest.recoveryIsNotSkippedBecauseSomebodyElseIsBusyWithTheLibrary`,
-`AutoBackupTest.aLibraryInTheMiddleOfARestoreIsNotBackedUp`.
+`AutoBackupTest.aLibraryInTheMiddleOfARestoreIsNotBackedUp`,
+`BackupIntegrityTest.aRestoreFinishedAtTheNextStartBringsItsSettings`.
+
+**While files and database may belong to two libraries, nobody opens a page.** It would show one
+library and be saved into the other. `AppContainer.libraryState` is not `READY` from the start of
+the process until the recovery is over; `LibraryGate` shows nothing of the library until then, and
+shortcuts and the start-up work wait (`awaitLibrary`). Pages that were opened all the same (another
+window during the swap) are dropped without being saved. If the previous files cannot be put back,
+the library stays closed (`BLOCKED`): the screen says that the notes are safe and offers to try
+again, and every start tries again as well. *Tests:* `LibraryGateTest`,
+`BackupIntegrityTest.aPageOpenedBeforeTheRollBackNeverOverwritesThePreviousOne`,
+`…aRestoreThatFailsDropsPagesOpenedDuringTheSwap`.
+
+**A roll-back deletes last.** The restored files are renamed aside, the previous ones renamed back,
+each rename is checked, and only when all are in place the others go. Files in there that are newer
+than the swap are the user's (versions before 1.2 let them go on after a roll-back that had failed):
+they are put into the library, next to a file of the same name as `.damaged-<unix ms>`. Previous
+files that an old version left behind are removed at a start, unless a page of the library is only
+there. *Tests:* `BackupIntegrityTest.foldersThatAppearDuringTheRollBackDoNotStandInItsWay`,
+`…theLibraryStaysClosedUntilARollBackWorkedAndNothingWrittenSinceIsLost`,
+`…leftoversOfAnOldRestoreAreRemovedUnlessSomethingInThemIsMissed`.
 
 ### Library check at start-up (`LibraryCheck`, `AppContainer.libraryCheck`)
 
@@ -250,6 +281,10 @@ what was typed or written on them (`missingPages`). **It reports and never repai
   not notes. *Test:* `DatabaseSafetyTest.aSettingsFileThatCannotBeParsedFallsBackToTheDefaults`.
 - **Thumbnails** are written to a temporary file and renamed; they are a cache and are rebuilt.
 - **Images, stickers, recordings** are written directly by their features (section 12).
+- **The list of earlier GoodNotes imports** (`ImportLedger`) is on disk before the import goes on.
+  A document it calls unfinished is deleted at the next import only when it really is (no pages, or
+  no PDF); a complete one is kept and noted as done.
+  *Test:* `GoodNotesImportTest.aCompleteNotebookIsNeverDeletedAsUnfinished`.
 
 ## 6. Trash
 
@@ -286,7 +321,7 @@ what was typed or written on them (`missingPages`). **It reports and never repai
 | Settings | old or new file | same | write fails, old file stays | defaults | unknown fields ignored, missing ones default | replaced with the archive's settings |
 | Import | section 4 table | same | importer removes its half-made document | unreadable PDF is refused before anything is created | n/a | n/a |
 | Backup export | incomplete archive at the destination, refused by a restore; library untouched | same | export reports failure | the rest is written; the result names the notebook | n/a | n/a |
-| Restore | finished or rolled back at next start | same | rolled back, old library stays | damaged or cut-off archive refused before anything is swapped | n/a | replaces the whole library with the archive's state |
+| Restore | finished or rolled back at next start; the library stays closed until then | same | rolled back, old library stays | damaged or cut-off archive refused before anything is swapped | n/a | replaces the whole library with the archive's state |
 | Trash | one-column change, atomic | same | nothing changes | n/a | untouched | as in the archive |
 
 ## 8. Updates and old versions
@@ -452,8 +487,12 @@ Plain statements of what is not guaranteed today.
   notebook without the page; the archive before stays as the previous version, but only until the
   next upload.
 - **Folders and tags of another device** that backed up into the same server folder are not
-  merged: this device's are current, the others stay on the server for 30 days without being
-  offered. Its notebooks come back at the top level.
+  merged: this device's are current, the others stay on the server for 30 days. A full restore takes
+  the folders of its notebooks from there and their tags from the notebooks' own archives; after the
+  30 days the notebooks come back at the top level. Folders without notebooks do not come back.
+- **An archive that somebody deleted or damaged on the server** costs that version. The next sync
+  of a device that has the notebook uploads it again only when it notices: it does when the archive
+  is gone, not when its content was changed there without changing its size.
 - **Silent damage in an unchanged notebook** is noticed by the server backup within a day of
   use, not in the same sync. The server's copy is not affected.
 
@@ -471,30 +510,43 @@ the index it found is a set of pure functions (`ServerMerge`).
   any other archive it is a conflict: the server's version, the one before it and this device's
   version go to the *kept* versions, and the newer one (`modifiedAt`) is current, the one a full
   restore brings. When this device's version lost and the user writes on, it wins from then on,
-  even if the other device's clock is ahead.
+  even if the other device's clock is ahead. Only writing does that: a favourite, a tag or another
+  folder on an older copy does not make it the current one.
 - **Kept versions** stay for 30 days of the server's clock (its `Date` header), whatever is
   uploaded meanwhile; without a server time nothing expires. The restore sheet offers them all.
+  The index remembers when it was written by both clocks. When they did not go on alike since then
+  (two days of tolerance), one of them is or was wrong, and every retention time starts anew.
 - **Damaged pages.** A page that cannot be read and has no intact previous generation does not
   hold its notebook back: it is archived as it is (as an empty file when it cannot be read at
   all, so that it is never mistaken for an empty page), and the archive that still holds the good
   page is kept until the notebook is whole again; only then do its 30 days start. Any other file
   of the library that cannot be read, or whose bytes changed although its size and time did not,
-  counts the same. The status line names the notebook.
+  counts the same, stickers included. A good version that only an interrupted sync brought to the
+  server, named by no index yet, is kept as well. The status line names the notebook.
 - **Missing notebooks.** A notebook that is gone here is marked deleted only when the server's
   entry is exactly the version this device had, and stays restorable for 30 days. Notebooks that
-  were in the trash need no question; many others at once (more than half, or ten) do. Until the
-  user answers they stay as they are, and everything else is backed up.
+  were in the trash need no question; others do when they are many at once: all, more than half of
+  what this device had, or ten. Until the user answers they stay as they are, with the folders and
+  tags they were in, and everything else is backed up.
+- **A full server.** What does not fit waits, smaller archives are still tried, and the index says
+  what is there. First, and once per sync, versions and deleted notebooks whose 30 days are over
+  make room; nothing else is ever deleted for that.
 - **A lost index.** When `index.json` is missing or unreadable although the folder holds archives
   of this app (or this device wrote an index there), nothing is changed and the user is told. On
   request the index is made again from the archives: each one tells in its first kilobytes which
   notebook it holds; the newest version is current, all others are kept for 30 days. An
   unreadable index file is set aside, not overwritten. Restoring works without an index too.
-  Archives nobody names (another device's unfinished sync) are taken into the index as well.
+  Archives nobody names (another device's unfinished sync) are taken into the index as well, and
+  the restore list shows them before that.
 - **A restore meanwhile** (`SyncState.libraryGeneration`): a sync that was planned from the old
-  library writes no index and is tried again. A restore that was cut short is finished or taken
-  back before a sync looks at the library (section 4).
+  library writes no index and is tried again, and does not note its uploads as this device's own
+  (it would delete them, and they hold what the restore took away). A restore that was cut short
+  is finished or taken back before a sync looks at the library (section 4).
 - **Bringing notebooks back.** Every archive is checked for being complete (section 12) before
-  anything of it reaches the library, the whole library or a single notebook as a copy.
+  anything of it reaches the library, the whole library or a single notebook as a copy. An archive
+  that is missing or damaged costs a full restore only that version: the one before it takes its
+  place, and the dialog at the end names notebooks that came back older or not at all. When one of
+  those is in the library that would be replaced, nothing is replaced: this may be its last copy.
 - **Reading.** `LibraryScan` remembers hash and check of every file by size and time for a day.
   An unchanged notebook is not read at all; after one stroke a sync reads the page that changed
   and, for the archive, the files of that notebook. Once a day every file is read and verified
@@ -502,5 +554,5 @@ the index it found is a set of pure functions (`ServerMerge`).
   compared with what was seen, so damage in a changed notebook is found at once.
 
 *Tests:* `ServerMergeTest` (the rules, and random turns of two devices with wrong clocks),
-`ServerBackupSafetyTest` (each point above against a WebDAV server), `ServerBackupTest` (a sync cut
-short at any request).
+`ServerBackupSafetyTest` and `ServerBackupLossTest` (each point above against a WebDAV server),
+`ServerBackupTest` (a sync cut short at any request).

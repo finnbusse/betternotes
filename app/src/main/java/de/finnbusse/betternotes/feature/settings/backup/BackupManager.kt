@@ -483,7 +483,7 @@ class BackupManager(
                 } catch (e: Exception) {
                     // A commit that failed half-way must not leave a transaction open on the connection.
                     runCatching { app.db.openHelper.writableDatabase.execSQL("ROLLBACK") }
-                    if (!rollBackFiles()) app.libraryState.value = LibraryState.BLOCKED
+                    if (!runCatching { rollBackFiles() }.getOrDefault(false)) app.libraryState.value = LibraryState.BLOCKED
                     return@withContext RestoreResult.Failed(if (e is IOException) RestoreFailure.IO else RestoreFailure.CORRUPT)
                 }
                 // Another window may have opened a page while its file was being exchanged.

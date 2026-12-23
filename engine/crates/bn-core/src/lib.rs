@@ -8,6 +8,7 @@
 //! - [`raster`]: anti-aliased coverage rasteriser
 //! - [`grain`]: paper grain of pencil strokes
 //! - [`render`]: tile renderer and outline export
+//! - [`backdrop`]: what lies under the ink, light or dark
 //! - [`session`]: stroke input sessions (wet ink)
 //! - [`shapes`]: straightening, shape recognition and construction
 //! - [`erase`]: stroke and pixel erasers
@@ -21,6 +22,7 @@
 
 #![warn(missing_docs)]
 
+pub mod backdrop;
 pub mod engine;
 pub mod erase;
 pub mod error;
@@ -39,6 +41,8 @@ pub mod storage;
 pub mod stroke;
 
 #[cfg(test)]
+mod backdrop_tests;
+#[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
 mod paper_tests;
@@ -55,4 +59,4 @@ pub use engine::Engine;
 pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
-pub const ABI_VERSION: i32 = 4;
+pub const ABI_VERSION: i32 = 5;

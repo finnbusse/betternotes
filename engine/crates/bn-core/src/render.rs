@@ -18,14 +18,19 @@
 //! Ink colours are stored as chosen. When the caller names the paper the tile is composited
 //! onto ([`RENDER_PAPER`]), neutral ink that would not contrast with it is drawn in the
 //! contrasting neutral ([`Paper::ink`]); nothing stored changes, so another paper shows the
-//! ink as it was.
+//! ink as it was. Where something else than the paper lies under the ink, a
+//! [`Backdrop`] says so, and the rule is applied to the ground at each place ([`Paper::tone`]):
+//! a stroke on one side of a border is drawn like any other, one that crosses it changes its
+//! colour from pixel to pixel. Strokes marked as exact
+//! ([`STROKE_EXACT_COLOR`](crate::model::STROKE_EXACT_COLOR)) are always drawn as stored.
 
+use crate::backdrop::{is_below, Backdrop, Place, LEVELS};
 use crate::error::{EngineError, Result};
 use crate::geom::{Rect, Vec2};
 use crate::grain;
 use crate::model::{Brush, Stroke};
 use crate::page::PageView;
-use crate::raster::Rasterizer;
+use crate::raster::{even_odd_mask, Rasterizer};
 use crate::stroke::{Contours, Outline};
 
 /// Render flag: leave out selected elements (`NativeEngine.RENDER_SKIP_SELECTED`).
@@ -152,19 +157,59 @@ impl Paper {
         RENDER_PAPER | (rgb & 0x00FF_FFFF) << RENDER_PAPER_SHIFT
     }
 
+    /// True for black, white and grey, the only inks the rule ever changes.
+    #[inline]
+    pub fn is_neutral(argb: u32) -> bool {
+        let (r, g, b) = channels(argb);
+        r.max(g).max(b) - r.min(g).min(b) <= Paper::NEUTRAL_SPREAD
+    }
+
     /// The colour ink stored as `argb` is drawn with on this paper: black, white and grey ink
     /// whose luminance is too close to the paper's becomes the contrasting neutral with the
     /// alpha of `argb`; coloured ink and greys that contrast stay as they are.
     #[inline]
     pub fn ink(&self, argb: u32) -> u32 {
-        let (r, g, b) = channels(argb);
-        if r.max(g).max(b) - r.min(g).min(b) > Paper::NEUTRAL_SPREAD {
+        if !Paper::is_neutral(argb) {
             return argb;
         }
         if (luminance(argb) - self.luminance).abs() >= Paper::MIN_CONTRAST {
             return argb;
         }
         (argb & 0xFF00_0000) | self.neutral
+    }
+
+    /// The colours of ink stored as `argb` on a page of this paper with a backdrop
+    /// (`InkContrast.tone`): on the paper itself and on ground of the other kind.
+    pub fn tone(&self, argb: u32) -> Tone {
+        let base = self.ink(argb);
+        let (dark, middle, light) = (Paper::new(DARK_GROUND).ink(argb), Paper::new(MIDDLE_GROUND).ink(argb), Paper::new(LIGHT_GROUND).ink(argb));
+        // Ink looks the same on middle ground as on one of the two others; its colour changes at
+        // the level that separates them. A grey that would need a third colour takes the light one.
+        let level = usize::from(middle != light && middle == dark);
+        Tone { argb: base, other: if is_below(self.luminance, level) { light } else { dark }, level }
+    }
+}
+
+/// Grounds that stand for everything dark, light and in between under the ink.
+const DARK_GROUND: u32 = 0x0014_1414;
+const MIDDLE_GROUND: u32 = 0x007C_7C7C;
+const LIGHT_GROUND: u32 = 0x00FF_FFFF;
+
+/// How ink of one stored colour looks on a page with a backdrop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tone {
+    /// On ground like the paper.
+    pub argb: u32,
+    /// Inside the flipped area of [`Tone::level`].
+    pub other: u32,
+    /// The level whose area counts for this colour.
+    pub level: usize,
+}
+
+impl Tone {
+    /// The same colour everywhere.
+    fn uniform(argb: u32) -> Tone {
+        Tone { argb, other: argb, level: 0 }
     }
 }
 
@@ -175,19 +220,45 @@ fn channels(argb: u32) -> (u32, u32, u32) {
 
 /// Relative luminance 0..1 (sRGB weights, no gamma), evaluated like `InkContrast.luminance`.
 #[inline]
-fn luminance(argb: u32) -> f32 {
+pub(crate) fn luminance(argb: u32) -> f32 {
     let (r, g, b) = channels(argb);
     (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0
 }
 
-/// The colour a stroke of `layer` is drawn with. Highlighters keep their colour on every
-/// paper: the app blends their layer with the paper.
-#[inline]
-fn shown(stroke: &Stroke, layer: Layer, paper: Option<Paper>) -> u32 {
-    match (layer, paper) {
-        (Layer::Ink, Some(paper)) => paper.ink(stroke.argb),
-        _ => stroke.argb,
+/// What the ink of a tile is drawn on: the paper named by the render flags (none: colours as
+/// stored) and what lies between it and the ink.
+#[derive(Clone, Copy)]
+struct Ground<'a> {
+    paper: Option<Paper>,
+    backdrop: Option<&'a Backdrop<'a>>,
+}
+
+impl Ground<'_> {
+    /// The colours a stroke of `layer` is drawn with inside `area`, its bounds within the tile.
+    /// Highlighters keep their colour everywhere: the app blends their layer with the ground.
+    #[inline]
+    fn shown(&self, stroke: &Stroke, layer: Layer, area: impl FnOnce() -> Rect) -> Tone {
+        let Some(paper) = self.paper.filter(|_| layer == Layer::Ink && !stroke.has_exact_color()) else {
+            return Tone::uniform(stroke.argb);
+        };
+        let Some(backdrop) = self.backdrop else {
+            return Tone::uniform(paper.ink(stroke.argb));
+        };
+        let tone = paper.tone(stroke.argb);
+        if tone.argb == tone.other {
+            return tone;
+        }
+        match backdrop.place(tone.level, &area()) {
+            Place::Paper => Tone::uniform(tone.argb),
+            Place::Flipped => Tone::uniform(tone.other),
+            Place::Both => tone,
+        }
     }
+}
+
+/// The part of `a` inside `b`.
+fn intersection(a: &Rect, b: &Rect) -> Rect {
+    Rect { l: a.l.max(b.l), t: a.t.max(b.t), r: a.r.min(b.r), b: a.b.min(b.b) }
 }
 
 /// Scales the alpha channel of a non-premultiplied ARGB colour.
@@ -201,18 +272,23 @@ fn with_alpha(argb: u32, factor: f32) -> u32 {
 struct Paint {
     /// Colour, `0xAARRGGBB`, not premultiplied.
     argb: u32,
+    /// Colour inside the flipped area of `level` (same alpha); equal to `argb` for ink that has
+    /// one colour in this tile.
+    other: u32,
+    level: usize,
     /// Fill through the paper grain (pencil strokes); the alpha is then the average opacity.
     grain: bool,
 }
 
 impl Paint {
     fn solid(argb: u32) -> Paint {
-        Paint { argb, grain: false }
+        Paint { argb, other: argb, level: 0, grain: false }
     }
 
-    /// The paint of `stroke` drawn with the colour `base`, dimmed by the replay when asked to.
-    fn of(stroke: &Stroke, base: u32, dimmed: bool) -> Paint {
-        Paint { argb: if dimmed { with_alpha(base, DIM_ALPHA) } else { base }, grain: stroke.has_grain() }
+    /// The paint of `stroke` drawn with the colours `tone`, dimmed by the replay when asked to.
+    fn of(stroke: &Stroke, tone: Tone, dimmed: bool) -> Paint {
+        let shown = |argb: u32| if dimmed { with_alpha(argb, DIM_ALPHA) } else { argb };
+        Paint { argb: shown(tone.argb), other: shown(tone.other), level: tone.level, grain: stroke.has_grain() }
     }
 }
 
@@ -226,12 +302,15 @@ struct Canvas<'a> {
     pending: Option<(Paint, bool)>,
     /// The paper grain as seen through the viewport, set up by the first pencil stroke.
     grain: Option<grain::Sampler>,
+    backdrop: Option<&'a Backdrop<'a>>,
+    /// The flipped area of each level as pixels, set up by the first stroke that crosses its border.
+    masks: [Option<Vec<u8>>; LEVELS],
     drew: bool,
 }
 
 impl<'a> Canvas<'a> {
     /// Validates the viewport, clears the tile and wraps it.
-    fn new(viewport: &Viewport, dst: &'a mut [u8]) -> Result<Canvas<'a>> {
+    fn new(viewport: &Viewport, backdrop: Option<&'a Backdrop<'a>>, dst: &'a mut [u8]) -> Result<Canvas<'a>> {
         viewport.validate(dst.len())?;
         let pixels = &mut dst[..viewport.byte_len()];
         pixels.fill(0);
@@ -242,6 +321,8 @@ impl<'a> Canvas<'a> {
             clip: viewport.page_rect(),
             pending: None,
             grain: None,
+            backdrop,
+            masks: [None, None],
             drew: false,
         })
     }
@@ -274,15 +355,28 @@ impl<'a> Canvas<'a> {
         let Some((paint, _)) = self.pending.take() else {
             return;
         };
-        if paint.grain {
-            let viewport = self.viewport;
-            let grain = self.grain.get_or_insert_with(|| {
-                grain::Sampler::for_tile(viewport.origin, viewport.scale, viewport.width as usize, viewport.height as usize)
-            });
-            grain.set_gain(grain::gain_for_alpha(paint.argb >> 24));
-            self.raster.fill_shaded(self.pixels, paint.argb | 0xFF00_0000, grain);
+        let viewport = self.viewport;
+        let (width, height) = (viewport.width as usize, viewport.height as usize);
+        let mut argb = paint.argb;
+        let grain = if paint.grain {
+            let grain = self.grain.get_or_insert_with(|| grain::Sampler::for_tile(viewport.origin, viewport.scale, width, height));
+            grain.set_gain(grain::gain_for_alpha(argb >> 24));
+            argb |= 0xFF00_0000;
+            Some(grain)
         } else {
-            self.raster.fill(self.pixels, paint.argb);
+            None
+        };
+        let mask = match self.backdrop.filter(|_| paint.other != paint.argb) {
+            Some(backdrop) => Some(&*self.masks[paint.level].get_or_insert_with(|| {
+                let device = |p: Vec2| ((p.x - viewport.origin.x) * viewport.scale, (p.y - viewport.origin.y) * viewport.scale);
+                even_odd_mask(width, height, backdrop.polygons(paint.level).map(|polygon| polygon.map(device)))
+            })),
+            None => None,
+        };
+        match (mask, grain) {
+            (Some(mask), grain) => self.raster.fill_two_tone(self.pixels, argb, paint.other, mask, grain),
+            (None, Some(grain)) => self.raster.fill_shaded(self.pixels, argb, grain),
+            (None, None) => self.raster.fill(self.pixels, argb),
         }
         self.drew = true;
     }
@@ -297,9 +391,22 @@ impl<'a> Canvas<'a> {
 /// RGBA8888 rows). The region is always fully written. Returns whether anything was drawn.
 /// `flags` are the `RENDER_*` bits.
 pub fn render_tile(view: &PageView, layer: Layer, viewport: &Viewport, flags: u32, dst: &mut [u8]) -> Result<bool> {
-    let mut canvas = Canvas::new(viewport, dst)?;
+    render_tile_over(view, layer, viewport, flags, None, dst)
+}
+
+/// [`render_tile`] on a page where more than its paper lies under the ink. Without
+/// [`RENDER_PAPER`] the backdrop does not matter.
+pub fn render_tile_over(
+    view: &PageView,
+    layer: Layer,
+    viewport: &Viewport,
+    flags: u32,
+    backdrop: Option<&Backdrop>,
+    dst: &mut [u8],
+) -> Result<bool> {
+    let mut canvas = Canvas::new(viewport, backdrop, dst)?;
     let skip_selected = flags & RENDER_SKIP_SELECTED != 0 && !view.selection.is_empty();
-    let paper = Paper::from_flags(flags);
+    let ground = Ground { paper: Paper::from_flags(flags), backdrop };
     for element in &view.elements {
         let Some(stroke) = element.as_stroke() else {
             continue;
@@ -312,12 +419,15 @@ pub fn render_tile(view: &PageView, layer: Layer, viewport: &Viewport, flags: u3
         }
         // Highlighters are drawn opaque: the app multiplies the tile onto the paper, and
         // overlapping strokes of one colour must not darken.
-        let base = if layer == Layer::Highlight { stroke.argb | 0xFF00_0000 } else { shown(stroke, layer, paper) };
+        let tone = match layer {
+            Layer::Highlight => Tone::uniform(stroke.argb | 0xFF00_0000),
+            Layer::Ink => ground.shown(stroke, layer, || intersection(&stroke.outline().bounds, &canvas.clip)),
+        };
         let dimmed = view.is_dimmed(element);
-        let paint = Paint::of(stroke, base, dimmed);
+        let paint = Paint::of(stroke, tone, dimmed);
         // Dimmed opaque ink is united so the dimming does not reveal overlaps (pencil strokes
         // show theirs anyway).
-        canvas.add_outline(stroke.outline(), paint, dimmed && base >> 24 == 0xFF && !paint.grain);
+        canvas.add_outline(stroke.outline(), paint, dimmed && tone.argb >> 24 == 0xFF && !paint.grain);
     }
     Ok(canvas.finish())
 }
@@ -326,11 +436,16 @@ pub fn render_tile(view: &PageView, layer: Layer, viewport: &Viewport, flags: u3
 /// first and at half opacity (the floating selection sprite). Of `flags` only the paper
 /// ([`RENDER_PAPER`]) matters: with it the sprite shows the ink as the tiles of that paper do.
 pub fn render_selection(view: &PageView, viewport: &Viewport, flags: u32, dst: &mut [u8]) -> Result<bool> {
-    let mut canvas = Canvas::new(viewport, dst)?;
+    render_selection_over(view, viewport, flags, None, dst)
+}
+
+/// [`render_selection`] with the colours the ink has where it lies on its page.
+pub fn render_selection_over(view: &PageView, viewport: &Viewport, flags: u32, backdrop: Option<&Backdrop>, dst: &mut [u8]) -> Result<bool> {
+    let mut canvas = Canvas::new(viewport, backdrop, dst)?;
     if view.selection.is_empty() {
         return Ok(false);
     }
-    let paper = Paper::from_flags(flags);
+    let ground = Ground { paper: Paper::from_flags(flags), backdrop };
     for layer in [Layer::Highlight, Layer::Ink] {
         for element in &view.elements {
             let Some(stroke) = element.as_stroke() else {
@@ -340,11 +455,14 @@ pub fn render_selection(view: &PageView, viewport: &Viewport, flags: u32, dst: &
                 continue;
             }
             let dimmed = view.is_dimmed(element);
-            let (base, unite) = match layer {
-                Layer::Highlight => (with_alpha(stroke.argb | 0xFF00_0000, SELECTION_HIGHLIGHT_ALPHA), true),
-                Layer::Ink => (shown(stroke, layer, paper), dimmed && stroke.argb >> 24 == 0xFF && !stroke.has_grain()),
+            let (tone, unite) = match layer {
+                Layer::Highlight => (Tone::uniform(with_alpha(stroke.argb | 0xFF00_0000, SELECTION_HIGHLIGHT_ALPHA)), true),
+                Layer::Ink => (
+                    ground.shown(stroke, layer, || intersection(&stroke.outline().bounds, &canvas.clip)),
+                    dimmed && stroke.argb >> 24 == 0xFF && !stroke.has_grain(),
+                ),
             };
-            canvas.add_outline(stroke.outline(), Paint::of(stroke, base, dimmed), unite);
+            canvas.add_outline(stroke.outline(), Paint::of(stroke, tone, dimmed), unite);
         }
         canvas.flush();
     }
@@ -353,7 +471,7 @@ pub fn render_selection(view: &PageView, viewport: &Viewport, flags: u32, dst: &
 
 /// Fills raw contours (for example the wet geometry of a stroke in progress) with one colour.
 pub fn fill_contours(contours: &Contours, argb: u32, viewport: &Viewport, dst: &mut [u8]) -> Result<bool> {
-    let mut canvas = Canvas::new(viewport, dst)?;
+    let mut canvas = Canvas::new(viewport, None, dst)?;
     canvas.add(contours, None, Paint::solid(argb), false);
     Ok(canvas.finish())
 }
@@ -363,8 +481,8 @@ pub fn fill_contours(contours: &Contours, argb: u32, viewport: &Viewport, dst: &
 /// `NativeEngine.strokeColor` this is pixel for pixel the committed stroke, and it is the
 /// reference for how the app draws wet pencil ink.
 pub fn fill_pencil_contours(contours: &Contours, argb: u32, viewport: &Viewport, dst: &mut [u8]) -> Result<bool> {
-    let mut canvas = Canvas::new(viewport, dst)?;
-    canvas.add(contours, None, Paint { argb, grain: true }, false);
+    let mut canvas = Canvas::new(viewport, None, dst)?;
+    canvas.add(contours, None, Paint { grain: true, ..Paint::solid(argb) }, false);
     Ok(canvas.finish())
 }
 
@@ -373,12 +491,30 @@ pub fn fill_pencil_contours(contours: &Contours, argb: u32, viewport: &Viewport,
 /// its average opacity, so the flat fill is as dark as the textured stroke. Colours are the
 /// stored ones; whoever fills the outlines onto a paper applies the readability rule.
 pub fn export_outlines(view: &PageView, layer: Layer) -> Vec<u8> {
+    outlines(view, layer, |stroke, out| out.extend_from_slice(&stroke.argb.to_le_bytes()))
+}
+
+/// [`export_outlines`] with the colours each stroke is shown in (`NativeEngine.exportOutlinesOver`):
+/// the colour on the paper, the colour inside the flipped area, and the level of that area.
+/// Both colours are equal for a stroke of one colour.
+pub fn export_outlines_over(view: &PageView, layer: Layer, flags: u32, backdrop: Option<&Backdrop>) -> Vec<u8> {
+    let ground = Ground { paper: Paper::from_flags(flags), backdrop };
+    outlines(view, layer, |stroke, out| {
+        let tone = ground.shown(stroke, layer, || stroke.outline().bounds);
+        for word in [tone.argb, tone.other, tone.level as u32] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+    })
+}
+
+/// Every stroke of `layer`: its head as written by `head`, then its contours.
+fn outlines(view: &PageView, layer: Layer, head: impl Fn(&Stroke, &mut Vec<u8>)) -> Vec<u8> {
     let strokes: Vec<&Stroke> = view.elements.iter().filter_map(|e| e.as_stroke()).filter(|s| layer.contains(s)).collect();
     let mut out = Vec::new();
     out.extend_from_slice(&(strokes.len() as u32).to_le_bytes());
     for stroke in strokes {
         let contours = &stroke.outline().contours;
-        out.extend_from_slice(&stroke.argb.to_le_bytes());
+        head(stroke, &mut out);
         out.extend_from_slice(&(contours.len() as u32).to_le_bytes());
         for contour in contours.iter() {
             out.extend_from_slice(&((contour.len() / 2) as u32).to_le_bytes());
