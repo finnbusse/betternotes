@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -94,6 +95,63 @@ class PageFlightTest : PageFlightTestBase(motion = 1f) {
     }
 
     @Test
+    fun aPenThatTappedTheCardAndHoversOverItLetsThePageFly() {
+        open()
+        start()
+        halfWay()
+        pen(MotionEvent.ACTION_HOVER_ENTER, 500f, 500f)
+        play(1)
+        val hovering = shot()
+        settle()
+        assertTrue("it is still on its way", differs(hovering, shot(), Rect(0f, 100f, 280f, 700f)))
+    }
+
+    @Test
+    fun aStrokeGoesOnWhereItIsWhenABackGestureIsTakenBack() = writeWhileOneGoesBack(andLeaves = false)
+
+    @Test
+    fun aStrokeIsKeptWhereItIsWhenOneLeaves() = writeWhileOneGoesBack(andLeaves = true)
+
+    private fun writeWhileOneGoesBack(andLeaves: Boolean) {
+        open(written = false)
+        tap(NAME)
+        settle()
+        val c = host()!!.controller
+        val ps = c.slots[0]
+        val expected = floatArrayOf(c.toPageX(ps, 400f), c.toPageY(ps, 400f), c.toPageX(ps, 580f), c.toPageY(ps, 400f))
+        compose.mainClock.autoAdvance = false
+        pen(MotionEvent.ACTION_DOWN, 400f, 400f)
+        var x = 400f
+        fun write() {
+            x += 10f
+            pen(MotionEvent.ACTION_MOVE, x, 400f)
+            play(1)
+        }
+        repeat(4) { write() }
+        val dispatcher = compose.activity.onBackPressedDispatcher
+        fun event(p: Float) = BackEventCompat(p * 200f, 400f, p, BackEventCompat.EDGE_LEFT)
+        compose.runOnUiThread { dispatcher.dispatchOnBackStarted(event(0f)) }
+        for (i in 1..8) {
+            compose.runOnUiThread { dispatcher.dispatchOnBackProgressed(event(i / 12f)) }
+            write()
+        }
+        compose.runOnUiThread { if (andLeaves) dispatcher.onBackPressed() else dispatcher.dispatchOnBackCancelled() }
+        repeat(6) { write() }
+        pen(MotionEvent.ACTION_UP, x, 400f)
+        settle()
+        assertEquals(andLeaves, host() == null)
+        val page = runBlocking { app.pageStore.acquire(c.docId, ps.id) }
+        try {
+            assertEquals(1, NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_STROKE))
+            val b = FloatArray(4)
+            assertTrue(NativeEngine.pageContentBounds(page.handle, b))
+            for (i in 0..3) assertEquals("side $i of ${b.toList()}", expected[i], b[i], 4f)
+        } finally {
+            app.pageStore.release(page)
+        }
+    }
+
+    @Test
     fun aTapReachesTheLibraryWhileThePageStillFliesHome() {
         open()
         tap(NAME)
@@ -102,11 +160,7 @@ class PageFlightTest : PageFlightTestBase(motion = 1f) {
         back()
         play(4)
         assertNotNull("the editor is still seen", host())
-        val folder = card("Uni")
-        val t = SystemClock.uptimeMillis()
-        root.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, folder.center.x, folder.center.y, 0))
-        play(1)
-        root.dispatchTouchEvent(MotionEvent.obtain(t, t + 16, MotionEvent.ACTION_UP, folder.center.x, folder.center.y, 0))
+        finger(card("Uni").center)
         settle()
         assertNull(host())
         assertTrue("the folder is open", shown("Analysis II") && shown("Skript Experimentalphysik"))
@@ -151,7 +205,7 @@ class PageFlightTest : PageFlightTestBase(motion = 1f) {
         // touched on the way, then back
         start(home)
         halfWay()
-        pen(MotionEvent.ACTION_HOVER_ENTER, 500f, 500f)
+        finger(Offset(500f, 500f))
         settle()
         back()
         settle()
@@ -221,7 +275,7 @@ abstract class PageFlightTestBase(motion: Float) {
         override val scaleFactor = motion
     })
 
-    private val app = testContainer()
+    internal val app = testContainer()
     private lateinit var nav: NavHostController
     private var penDown = 0L
 
@@ -307,6 +361,14 @@ abstract class PageFlightTestBase(motion: Float) {
         val event = MotionEvent.obtain(if (hovers) now else penDown, now, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN, 0)
         compose.runOnUiThread { if (hovers) root.dispatchGenericMotionEvent(event) else root.dispatchTouchEvent(event) }
         ShadowLooper.idleMainLooper(8, TimeUnit.MILLISECONDS)
+    }
+
+    /** A finger taps a place of the window. */
+    protected fun finger(at: Offset) {
+        val t = SystemClock.uptimeMillis()
+        root.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, at.x, at.y, 0))
+        play(1)
+        root.dispatchTouchEvent(MotionEvent.obtain(t, t + 16, MotionEvent.ACTION_UP, at.x, at.y, 0))
     }
 
     protected fun shot(): Bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { compose.runOnUiThread { root.draw(Canvas(it)) } }

@@ -97,13 +97,17 @@ private fun fadingIn(there: Boolean): Modifier {
     return Modifier.graphicsLayer { alpha = shown.value }
 }
 
-/** Thumbnail of the first page of a document (empty box for documents without pages); in the library the page lifts out of it when it opens. */
+/**
+ * Thumbnail of the first page of a document (empty box for documents without pages), with a slim
+ * [spine] in the cover colour if it has one; in the library the page lifts out of it when it opens.
+ */
 @Composable
 fun DocumentThumbnail(
     docId: String,
     modifier: Modifier = Modifier,
     widthPx: Int = 480,
     contentScale: ContentScale = ContentScale.Crop,
+    spine: Color = Color.Unspecified,
 ) {
     val firstPages by LocalAppContainer.current.firstPages.collectAsStateWithLifecycle()
     val page = firstPages[docId]
@@ -113,5 +117,5 @@ fun DocumentThumbnail(
     }
     val bitmap = rememberThumbnail(page, widthPx)
     val aspect = if (bitmap != null) bitmap.width.toFloat() / bitmap.height else page.width / page.height.coerceAtLeast(1f)
-    PagePicture(bitmap, page, modifier.flightPicture(docId, bitmap, Color(page.paperColor), aspect), contentScale, Alignment.TopCenter)
+    PagePicture(bitmap, page, modifier.flightPicture(docId, bitmap, Color(page.paperColor), aspect, page.isInfinite, spine), contentScale, Alignment.TopCenter)
 }
