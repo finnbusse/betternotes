@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The spine of a small cover, see widget_spine.xml. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetRight="@dimen/widget_spine_reach">
+    <shape>
+        <solid android:color="#FFFFFF" />
+        <corners android:radius="@dimen/widget_cover_radius" />
+    </shape>
+</inset>

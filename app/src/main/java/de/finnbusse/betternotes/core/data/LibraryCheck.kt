@@ -56,20 +56,23 @@ data class IntegrityReport(
      */
     val missingPages: List<PageRef> = emptyList(),
 ) {
+    /** What the user should be told about, by kind. */
+    internal val problems: List<List<Any>>
+        get() = listOf(damagedPages, newerPages, unreadablePages, missingPages, missingPdfFiles, missingRecordings)
+
     /** True when the user should be told ([IntegrityEvent.LibraryCheck]). */
-    val hasProblems: Boolean
-        get() = damagedPages.isNotEmpty() || newerPages.isNotEmpty() || unreadablePages.isNotEmpty() ||
-            missingPages.isNotEmpty() || missingPdfFiles.isNotEmpty() || missingRecordings.isNotEmpty()
+    val hasProblems: Boolean get() = problems.any { it.isNotEmpty() }
 }
 
 /**
- * The check of the library that runs once after the app started (`BetterNotesApp`), off the main
- * thread: compares the database with the files and looks at every page file.
+ * The check of the library that runs once after the app started (`BetterNotesApp`) and whenever every
+ * file was read (`Upkeep`), off the main thread: compares the database with the files and looks at
+ * every page file.
  *
  * - Every page file gets the quick test (header and size: finds empty, cut off and foreign
  *   files). Files changed during the last [FULL_VERIFY_DAYS] days, the newest [FULL_VERIFY_MAX]
  *   at most, are read and verified completely (checksum), because the last writes are the ones a
- *   crash or power loss can have hit.
+ *   crash or power loss can have hit. What was read since is not read again ([suspects]).
  * - It reports and never repairs or deletes: findings go to [report] and, when the user should
  *   know, to [IntegrityEvents] as [IntegrityEvent.LibraryCheck]; little free storage is reported
  *   as [IntegrityEvent.StorageLow].
@@ -82,7 +85,16 @@ class LibraryCheck(
     /** `NativeEngine.pageFileCheck`; replaced in tests. */
     private val checkFile: (path: String, full: Boolean) -> Int = { path, full -> NativeEngine.pageFileCheck(path, full) },
     private val now: () -> Long = System::currentTimeMillis,
+    /**
+     * Sees to it that all page files which are [PageFile.due] are read completely, and returns the
+     * paths of those it cannot vouch for, also of others it knows to be damaged: this looks closely
+     * at them. Alone it knows nothing and reads them all itself.
+     */
+    private val suspects: (List<PageFile>) -> Set<String> = { files -> files.filter { it.due }.mapTo(HashSet()) { it.file.path } },
 ) {
+    /** The file of a page; [due]: it is new enough to be verified completely. */
+    class PageFile(val docId: String, val file: File, val due: Boolean)
+
     private val _report = MutableStateFlow<IntegrityReport?>(null)
 
     /** The result of the last [run]; null until the first check has finished. */
@@ -91,8 +103,10 @@ class LibraryCheck(
     /** Checks the library and publishes the result. Safe to call again at any time. */
     suspend fun run(): IntegrityReport = withContext(io) {
         val report = inspect()
+        val before = _report.value
         _report.value = report
-        if (report.hasProblems) integrity.report(IntegrityEvent.LibraryCheck(report))
+        // What was told since the app was started is not told again.
+        if (report.hasProblems && report.problems != before?.problems) integrity.report(IntegrityEvent.LibraryCheck(report))
         if (report.freeBytes in 0 until LOW_STORAGE_BYTES) integrity.report(IntegrityEvent.StorageLow(report.freeBytes))
         if (report.hasProblems || report.restorablePages.isNotEmpty()) {
             Log.w(
@@ -121,19 +135,20 @@ class LibraryCheck(
         val recentLimit = started - FULL_VERIFY_DAYS * DAY_MS
         val mainFiles = pageRows.mapNotNull { row ->
             val name = row.id + DocumentFiles.PAGE_EXTENSION
-            if (names(row.docId)[row.id]?.contains(name) == true) File(File(files.peekDocDir(row.docId), "pages"), name) else null
+            if (names(row.docId)[row.id]?.contains(name) == true) row.docId to File(File(files.peekDocDir(row.docId), "pages"), name) else null
         }
-        val verifyFully = mainFiles.map { it to it.lastModified() }
+        val recent = mainFiles.map { it.second to it.second.lastModified() }
             .filter { it.second >= recentLimit }
             .sortedByDescending { it.second }
             .take(FULL_VERIFY_MAX)
             .mapTo(HashSet()) { it.first.path }
+        val suspects = suspects(mainFiles.map { (docId, file) -> PageFile(docId, file, due = file.path in recent) })
 
         val damaged = ArrayList<PageRef>()
         val restorable = ArrayList<PageRef>()
         val newer = ArrayList<PageRef>()
         val unreadable = ArrayList<PageRef>()
-        var verified = 0
+        var verified = recent.count { it !in suspects }
         var engineMissing = false
         fun check(file: File, full: Boolean): Int {
             if (engineMissing) return NativeEngine.FILE_VALID
@@ -164,7 +179,7 @@ class LibraryCheck(
             keptDamaged += pageNames.count { DocumentFiles.DAMAGED_MARKER in it }
             val ref = PageRef(row.docId, row.id)
             val main = File(dir, mainName)
-            val state = if (mainName in pageNames) check(main, main.path in verifyFully) else NativeEngine.FILE_MISSING
+            val state = if (mainName in pageNames) check(main, main.path in suspects) else NativeEngine.FILE_MISSING
             when (state) {
                 NativeEngine.FILE_VALID -> Unit
                 NativeEngine.FILE_NEWER -> newer += ref

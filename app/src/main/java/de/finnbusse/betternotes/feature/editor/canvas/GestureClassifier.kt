@@ -14,6 +14,13 @@ interface GestureListener {
      */
     fun onCommit() = Unit
 
+    /**
+     * A finger touches the canvas while nothing else does. True when it caught a page that was
+     * moving: the touch holds the page and pushes it from the first pixel on, and is nothing else
+     * (no tap, no long press, no ink).
+     */
+    fun onTouch(): Boolean = false
+
     /** A pointer went down on something interactive (selection, handles); true routes the gesture to the claim callbacks. */
     fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean
     fun onClaimMove(x: Float, y: Float)
@@ -36,6 +43,9 @@ interface GestureListener {
 
     /** Incremental pan ([dx], [dy] px) and zoom ([scale] factor around [focusX], [focusY]). */
     fun onPanZoom(dx: Float, dy: Float, scale: Float, focusX: Float, focusY: Float)
+
+    /** One of the fingers that push the page together is about to be lifted. */
+    fun onPanLift(timeMs: Long) = Unit
     fun onPanEnd(fling: Boolean)
 
     fun onTap(x: Float, y: Float, stylus: Boolean)
@@ -84,7 +94,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     var liftedId = -1
         private set
 
-    private val maxIds = 32
+    private val maxIds = MAX_IDS
     private val active = BooleanArray(maxIds)
     private val ignored = BooleanArray(maxIds)
     private val kinds = arrayOfNulls<PointerKind>(maxIds)
@@ -113,6 +123,21 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private var multiStartCx = 0f
     private var multiStartCy = 0f
     private var multiStartSpan = 0f
+
+    /** The fingers move apart or together on purpose, and no longer only push. */
+    private var zooming = false
+
+    /** How far the finger that pushes the page has gone since it touched. */
+    val wayX: Float get() = if (state == State.PAN) px[primaryId] - downX else 0f
+    val wayY: Float get() = if (state == State.PAN) py[primaryId] - downY else 0f
+
+    /** Calls [act] for every pointer of the gesture under way. */
+    inline fun forEachPointer(act: (id: Int) -> Unit) {
+        for (i in 0 until MAX_IDS) if (counts(i)) act(i)
+    }
+
+    @PublishedApi
+    internal fun counts(id: Int): Boolean = active[id] && !ignored[id]
 
     /** Stylus hovering counts as "stylus near the screen" for palm rejection. */
     fun hover(timeMs: Long) {
@@ -203,6 +228,12 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                 beginPrimary(id, x, y, timeMs)
                 maxFingers = 1
                 claimByStylus = false
+                if (listener.onTouch()) {
+                    commit()
+                    state = State.PAN
+                    listener.onPanBegin()
+                    return
+                }
                 state = when {
                     listener.onClaim(x, y, false) -> State.CLAIMED
                     fingerDraws && !stylusPans -> { listener.onDrawBegin(id, kind, x, y, timeMs); State.FINGER_DRAW }
@@ -226,8 +257,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             }
             State.MULTI -> {
                 maxFingers = maxOf(maxFingers, fingerCount())
-                resetBaseline()
-                if (!moved) { multiStartCx = baseCx; multiStartCy = baseCy; multiStartSpan = baseSpan }
+                startBaseline()
             }
             else -> ignored[id] = true
         }
@@ -247,10 +277,17 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private fun enterMulti() {
         state = State.MULTI
         maxFingers = maxOf(maxFingers, fingerCount())
+        zooming = false
+        startBaseline()
+    }
+
+    /** A finger came or went: the page does not jump for it, and what the fingers mean is measured from here. */
+    private fun startBaseline() {
         resetBaseline()
+        multiStartSpan = baseSpan
+        if (moved) return
         multiStartCx = baseCx
         multiStartCy = baseCy
-        multiStartSpan = baseSpan
     }
 
     private fun fingerCount(): Int {
@@ -284,10 +321,10 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         if (id == primaryId && !(moved && written)) {
             val way = hypot(x - downX, y - downY)
             if (way > writtenPx) written = true
-            if (!moved && way > touchSlop) {
+            // two fingers are judged together (see endMove)
+            if (!moved && way > touchSlop && state != State.MULTI) {
                 moved = true
-                // two fingers commit together (see endMove)
-                if (state != State.MULTI) commit()
+                commit()
             }
         }
         when (state) {
@@ -314,23 +351,32 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         var span = 0f
         for (i in 0 until maxIds) if (active[i] && !ignored[i]) span += hypot(px[i] - cx, py[i] - cy)
         span /= n
-        val factor = if (n >= 2 && baseSpan > 1f && span > 1f) span / baseSpan else 1f
-        val dx = cx - baseCx
-        val dy = cy - baseCy
-        if (!moved && (hypot(cx - multiStartCx, cy - multiStartCy) > touchSlop * 1.5f || kotlin.math.abs(span - multiStartSpan) > touchSlop)) moved = true
-        if (moved) {
-            commit()
-            listener.onPanZoom(dx, dy, factor, cx, cy)
+        val spread = kotlin.math.abs(span - multiStartSpan)
+        if (!moved) {
+            if (hypot(cx - multiStartCx, cy - multiStartCy) <= touchSlop * 1.5f && spread <= touchSlop) return
+            // from here on, without a jump
+            moved = true
             baseCx = cx
             baseCy = cy
-            if (n >= 2) baseSpan = span
         }
+        // Two fingers that push the page never keep quite the same distance.
+        if (!zooming && n >= 2 && spread > if (committed) touchSlop * 1.5f else touchSlop) {
+            zooming = true
+            baseSpan = span
+        }
+        commit()
+        val factor = if (zooming && n >= 2 && baseSpan > 1f && span > 1f) span / baseSpan else 1f
+        listener.onPanZoom(cx - baseCx, cy - baseCy, factor, cx, cy)
+        baseCx = cx
+        baseCy = cy
+        if (n >= 2) baseSpan = span
     }
 
     fun up(id: Int, x: Float, y: Float, timeMs: Long) {
         if (id !in 0 until maxIds || !active[id]) return
         px[id] = x
         py[id] = y
+        if (state == State.MULTI && !ignored[id] && fingerCount() > 1) listener.onPanLift(timeMs)
         active[id] = false
         liftedId = id
         val wasIgnored = ignored[id]
@@ -378,8 +424,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                     }
                     state = State.IGNORE
                 } else {
-                    resetBaseline()
-                    if (!moved) { multiStartCx = baseCx; multiStartCy = baseCy; multiStartSpan = baseSpan }
+                    startBaseline()
                 }
             }
             else -> Unit
@@ -482,5 +527,10 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private fun noPointers(): Boolean {
         for (i in 0 until maxIds) if (active[i]) return false
         return true
+    }
+
+    companion object {
+        @PublishedApi
+        internal const val MAX_IDS = 32
     }
 }

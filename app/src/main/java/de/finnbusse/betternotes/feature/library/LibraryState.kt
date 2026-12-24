@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
@@ -50,6 +52,9 @@ class LibraryNavigator(
     /** Shows everything carrying [tagId], across all folders. */
     fun openTag(tagId: String) = openFolder(null, DocumentFilter(tagIds = setOf(tagId)))
 
+    /** Whether the search was opened from outside of the app: it starts anew, ready to type. */
+    var searchesAnew by mutableStateOf(false)
+
     /** One step back; false when already at the start (the system then handles back). */
     fun back(foldersById: Map<String, FolderEntity>): Boolean = when {
         section == LibrarySection.NOTES && filter.isActive -> {
@@ -91,6 +96,18 @@ class LibraryNavigator(
     }
 }
 
+/** What a widget or a launcher shortcut asks of the library. */
+sealed interface LibraryRequest {
+    /** The notebooks of [folderId] (null = all). */
+    data class Notes(val folderId: String? = null) : LibraryRequest
+
+    /** The system's file picker, for everything that can be imported. */
+    data object Import : LibraryRequest
+
+    /** The search, ready to type. */
+    data object Search : LibraryRequest
+}
+
 /** Sheets and dialogs the shell can show on top of any section. */
 sealed interface Overlay {
     data class NewNotebook(val folderId: String?) : Overlay
@@ -126,4 +143,19 @@ class LibraryActions(
     val bringBackNotebooks: () -> Unit = {},
     /** Notebooks and folders being dragged into folders. */
     val drag: LibraryDragState? = null,
-)
+) {
+    private var touched by mutableStateOf(emptySet<String>())
+
+    /** Notes what is about to change its place because it was pinned or brought back. */
+    fun touch(ids: Collection<String>) {
+        touched = ids.toSet()
+    }
+
+    fun setPinned(ids: Collection<String>, pinned: Boolean) {
+        touch(ids)
+        vm.setPinned(ids, pinned)
+    }
+
+    /** What was touched last flies above the others; goes outside of `moving()`. */
+    fun above(id: String): Modifier = Modifier.zIndex(if (id in touched) 1f else 0f)
+}

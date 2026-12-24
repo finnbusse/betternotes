@@ -6,8 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.LruCache
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.feature.editor.render.BoardFrame
 import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
 import de.finnbusse.betternotes.feature.editor.render.RenderOptions
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Page thumbnails with a memory LRU and a disk cache. A thumbnail is identified by
@@ -31,6 +35,9 @@ class ThumbnailStore(
     private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
+
+    /** The picture of each page that was seen last, whatever its width and version (keys of [memory]). */
+    private val latest = LruCache<String, String>(512)
     private val renderSlots = Dispatchers.IO.limitedParallelism(2)
     private val locks = HashMap<String, Mutex>()
 
@@ -41,6 +48,9 @@ class ThumbnailStore(
 
     /** Thumbnail from memory only (no I/O), or null. */
     fun peek(page: PageEntity, widthPx: Int): Bitmap? = memory.get(key(page, widthPx, look))
+
+    /** What is in memory of the page: its thumbnail, or one of another width or an earlier version that can stand in for it; or null. */
+    fun peekAny(page: PageEntity, widthPx: Int): Bitmap? = peek(page, widthPx) ?: latest.get(page.id)?.let(memory::get)
 
     override fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
@@ -57,20 +67,30 @@ class ThumbnailStore(
 
     override fun onConfigurationChanged(newConfig: Configuration) = Unit
 
-    /** Loads or renders the thumbnail of [page], [widthPx] wide. Returns null if rendering failed. */
-    suspend fun load(page: PageEntity, widthPx: Int): Bitmap? {
+    /**
+     * Loads or renders the thumbnail of [page], [widthPx] wide. Returns null if rendering failed.
+     * [board] is the shape an infinite page is shown in; other pages have their own.
+     */
+    suspend fun load(page: PageEntity, widthPx: Int, board: BoardFrame? = null): Bitmap? {
         val look = look
-        val key = key(page, widthPx, look)
+        val frame = board?.takeIf { page.isInfinite }
+        val drawn = if (frame == null) look else "${look}_${(frame.ratio * 1000).roundToInt()}-${(frame.head * 1000).roundToInt()}-${(frame.foot * 1000).roundToInt()}"
+        val key = key(page, widthPx, drawn)
         memory.get(key)?.let { return it }
         val mutex = synchronized(locks) { locks.getOrPut(key) { Mutex() } }
         try {
             return mutex.withLock {
                 memory.get(key)?.let { return@withLock it }
                 withContext(renderSlots) {
-                    val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx, look)
+                    val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx, drawn)
                     val cached = if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
-                    val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx, RenderOptions(allowReadOnly = true)) }.getOrNull()?.also { if (look == rasterizer.look) write(it, file, page, look) }
-                    if (bitmap != null && look == rasterizer.look) memory.put(key, bitmap)
+                    if (cached == null) Meter.sink?.add(Count.THUMBNAIL)
+                    val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx, RenderOptions(allowReadOnly = true, board = frame)) }.getOrNull()?.also { if (look == rasterizer.look) write(it, file, page, look) }
+                    if (bitmap != null && look == rasterizer.look) {
+                        memory.put(key, bitmap)
+                        // A board cut to the shape of a widget stands in for no card.
+                        if (frame == null) latest.put(page.id, key)
+                    }
                     bitmap
                 }
             }

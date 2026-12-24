@@ -8,6 +8,8 @@ import android.util.LongSparseArray
 import de.finnbusse.betternotes.feature.editor.render.Cut
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.feature.editor.render.GpuUploads
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import java.nio.ByteBuffer
@@ -479,6 +481,7 @@ class TileCache(
         val ox = TileGrid.colOf(key) * size
         val oy = TileGrid.rowOf(key) * size
         if (layer == TileGrid.LAYER_PDF) {
+            Meter.sink?.add(Count.TILE)
             val bmp = obtainBitmap()
             if (source.renderPdf(slot, RectF(ox, oy, ox + size, oy + size), bmp)) result.bitmap = bmp else { recycleToPool(bmp); result.ok = false }
             return
@@ -508,6 +511,7 @@ class TileCache(
                 result.base = old?.let { TileBase(it.bitmap, view[0], flags, backdrop) }
             }
             NativeEngine.TILE_DRAWN -> {
+                Meter.sink?.add(Count.TILE)
                 val bmp = obtainBitmap()
                 EnginePixels.copy(buf, bmp)
                 result.bitmap = bmp

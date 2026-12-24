@@ -47,13 +47,13 @@ object LibraryLogic {
         return build(null, 0)
     }
 
-    /** Depth-first list of the tree; children of folders not in [expanded] are skipped (null = all open). */
-    fun flatten(nodes: List<FolderNode>, expanded: Set<String>? = null): List<FolderNode> {
+    /** Depth-first list of the tree. */
+    fun flatten(nodes: List<FolderNode>): List<FolderNode> {
         val out = ArrayList<FolderNode>()
         fun visit(list: List<FolderNode>) {
             for (node in list) {
                 out += node
-                if (expanded == null || node.folder.id in expanded) visit(node.children)
+                visit(node.children)
             }
         }
         visit(nodes)

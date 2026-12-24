@@ -2,12 +2,8 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,6 +20,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -36,11 +33,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -64,7 +64,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +71,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -91,6 +91,7 @@ import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
@@ -124,6 +125,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.EditorLayoutState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorShortcut
 import de.finnbusse.betternotes.feature.editor.chrome.ExportSheet
 import de.finnbusse.betternotes.feature.editor.chrome.FindPanel
+import de.finnbusse.betternotes.feature.editor.chrome.FloatingVisibility
 import de.finnbusse.betternotes.feature.editor.chrome.FocusRestoreHandle
 import de.finnbusse.betternotes.feature.editor.chrome.HandwritingModelDialog
 import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
@@ -138,11 +140,13 @@ import de.finnbusse.betternotes.feature.editor.chrome.PageActions
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
+import de.finnbusse.betternotes.feature.editor.chrome.PEN_HAS_RESTED_MS
 import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverSide
+import de.finnbusse.betternotes.feature.editor.chrome.PopoverSlots
 import de.finnbusse.betternotes.feature.editor.chrome.RenameDialog
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionActions
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionBar
@@ -160,6 +164,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.UserStickers
 import de.finnbusse.betternotes.feature.editor.chrome.emojiPayload
 import de.finnbusse.betternotes.feature.editor.chrome.hasEarlierStates
+import de.finnbusse.betternotes.feature.editor.chrome.isGone
 import de.finnbusse.betternotes.feature.editor.chrome.isVertical
 import de.finnbusse.betternotes.feature.editor.chrome.matchingRegions
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
@@ -167,16 +172,21 @@ import de.finnbusse.betternotes.feature.editor.chrome.openLink
 import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
 import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
+import de.finnbusse.betternotes.feature.editor.chrome.rememberDockRoom
 import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.rememberFloatingState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
+import de.finnbusse.betternotes.feature.editor.chrome.rememberPageRoom
 import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.replaySeekTarget
 import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
 import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
+import de.finnbusse.betternotes.feature.editor.chrome.show
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLayout
+import de.finnbusse.betternotes.feature.editor.chrome.toolbarLength
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -271,6 +281,17 @@ fun EditorScreen(
             }
         }
 
+        // A widget asked for one of the two. On a narrow window the one pane shows it from then on,
+        // and this runs once more with its controller.
+        LaunchedEffect(split.wanted, primary, second) {
+            val wanted = split.wanted ?: return@LaunchedEffect
+            val second = wanted.docId == split.secondDocId
+            activate(second)
+            val pane = (if (second) other else first) ?: return@LaunchedEffect
+            if (wanted.pageId != null) pane.scrollToPageId(wanted.pageId)
+            split.wanted = null
+        }
+
         val panes = remember(primary, second, docId, secondId) {
             if (second != null && secondId != null) listOf(SplitPane(docId, primary), SplitPane(secondId, second)) else null
         }
@@ -303,10 +324,7 @@ fun EditorScreen(
             EditorScaffold(
                 docId = if (secondActive) secondId!! else shownId,
                 controller = if (secondActive) second!! else primary,
-                onBack = {
-                    split.close()
-                    onBack()
-                },
+                onBack = onBack,
                 onSwitchDocument = switch,
                 onOpenInNewWindow = onOpenInNewWindow,
                 split = host,
@@ -351,6 +369,9 @@ internal suspend fun EditorController.markWords(search: SearchRepository, docId:
 
 /** The screen has opened by then, so nobody misses where the words are. */
 private const val HIT_MARK_DELAY_MS = 350L
+
+/** The two places of the page indicator: whether it is the upper one. */
+private val TopAndBottom = booleanArrayOf(true, false)
 
 /** One pane of the split view: its document and controller. */
 internal class SplitPane(val docId: String, val controller: EditorController)
@@ -627,7 +648,7 @@ internal fun EditorScaffold(
     val steppedBack = remember { Animatable(0f) }
     LaunchedEffect(controller) {
         controller.isDrawing.collectLatest { drawing ->
-            if (drawing) chrome.popover = null else delay(500)
+            if (drawing) chrome.popover = null else delay(PEN_HAS_RESTED_MS)
             stepBack = drawing
         }
     }
@@ -835,7 +856,6 @@ internal fun EditorScaffold(
     val imeVisible = WindowInsets.isImeVisible
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     BoxWithConstraints(
         modifier
@@ -862,7 +882,8 @@ internal fun EditorScaffold(
     ) {
         val compact = maxWidth < CompactWidth
         val windowWidth = maxWidth
-        val anchor = dockState.effectiveAnchor
+        // The edge the toolbar has, not the one it is held over: page and chrome move once, when it is let go.
+        val anchor = dockState.anchor
         val pagePanelOpen = pagePanelShown(chrome.pagePanelOpen, windowWidth, chrome.focusMode)
         val pagePanel = rememberPagePanelLayout(pagePanelOpen, windowWidth)
         val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
@@ -870,57 +891,64 @@ internal fun EditorScaffold(
         // The room a toolbar at the top or bottom takes with any tool, also while it is collapsed:
         // neither the page nor what keeps clear of the toolbar moves when a tool is chosen.
         val sideInsets = insets.calculateStartPadding(layoutDirection) + insets.calculateEndPadding(layoutDirection)
-        fun toolbarAlong(width: Dp) = toolbarLayout(vertical = false, maxWidth = width - sideInsets - pagePanel.space - margin * 2, maxHeight = maxHeight, toolState)
+        fun toolbarAlong(width: Dp) = toolbarLayout(vertical = false, maxWidth = width - sideInsets - pagePanel.targetSpace - margin * 2, maxHeight = maxHeight, toolState)
         val twoRows by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
             derivedStateOf { !anchor.isVertical && !toolbarAlong(windowWidth).single }
         }
-        val dockRoom = ChromeDefaults.PillHeight + ChromeDefaults.Gap + if (twoRows) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
-        val topDock = if (anchor == ToolbarAnchor.TOP) dockRoom else 0.dp
-        val bottomDock = if (anchor == ToolbarAnchor.BOTTOM) dockRoom else 0.dp
-        // The panel's room is animated: it is read only while laying out (PanelPadding), so its
-        // slide moves the page and the chrome without recomposing either.
+        val alongEdge = ChromeDefaults.PillHeight + ChromeDefaults.Gap + if (twoRows) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
+        val topDock = if (anchor == ToolbarAnchor.TOP) alongEdge else 0.dp
+        val bottomDock = if (anchor == ToolbarAnchor.BOTTOM) alongEdge else 0.dp
+        // The rooms of the panel and of the toolbar are animated: they are read only while laying out
+        // (PanelPadding), so the page and the chrome follow them without recomposing.
+        val dockRoom = rememberDockRoom(anchor, along = alongEdge)
         val chromePadding = PaddingValues(
-            start = insets.calculateStartPadding(layoutDirection) + if (anchor == ToolbarAnchor.START) 72.dp else 0.dp,
-            end = insets.calculateEndPadding(layoutDirection) + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
-            top = insets.calculateTopPadding() + topChrome + topDock,
-            bottom = insets.calculateBottomPadding() + ChromeDefaults.Margin + bottomDock,
+            start = insets.calculateStartPadding(layoutDirection),
+            end = insets.calculateEndPadding(layoutDirection),
+            top = insets.calculateTopPadding() + topChrome,
+            bottom = insets.calculateBottomPadding() + ChromeDefaults.Margin,
         )
-        val canvasPadding = remember(chromePadding, pagePanel) { PanelPadding(chromePadding, pagePanel) }
+        val besideChrome = remember(chromePadding, pagePanel, dockRoom) { PanelPadding(chromePadding, pagePanel, dockRoom) }
+        val pageRoom = rememberPageRoom(besideChrome, remember(panes) { panes.map { it.controller.isDrawing } })
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
-        canvas(Modifier.fillMaxSize(), canvasPadding)
+        canvas(Modifier.fillMaxSize(), pageRoom)
 
         Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
+            // What comes to a place waits until what was there has gone: the handle of focus mode and the
+            // actions have one corner, the pill of read mode and the toolbar one edge.
+            val handleState = rememberFloatingState(chrome.focusMode)
+            val chromeShown = !chrome.focusMode && derived { handleState.isGone }
+            val actionsState = rememberFloatingState(chromeShown)
             // Same rule as the audio bar itself: playback of another document's recording shows nothing.
-            val chromeShown = !chrome.focusMode
             // In the split view the bar of a recording or playback in either pane stays.
             val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
-            val audioShown = chromeShown && audioState.barVisibleFor(audioDoc)
-            // Measured: the player is higher than a pill, and wraps on a phone.
-            var audioBarHeight by remember { mutableIntStateOf(0) }
-            val topReserved = topRow + if (audioShown) maxOf(ChromeDefaults.PillHeight, with(density) { audioBarHeight.toDp() }) + ChromeDefaults.Gap else 0.dp
-            // What opens below the top row leaves a toolbar at the top or at the end free.
-            val belowTop = topReserved + topDock
-            val besideDock = margin + if (anchor == ToolbarAnchor.END) 72.dp - ChromeDefaults.Margin + ChromeDefaults.Gap else 0.dp
+            // Measured, while recording and while playing: the player is higher than a pill, and wraps on a phone.
+            val barHeights = remember { mutableStateMapOf<Boolean, Int>() }
+            val barHeight = with(density) { (barHeights[audioState is AudioState.Recording] ?: 0).toDp() }
+            val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, barHeight) + ChromeDefaults.Gap else 0.dp
+            // Where the chrome goes on below the bar; it stays there while all of it goes.
+            val topReserved = topRow + audioRoom
+            val pillRoom = roomForTheBar(audioRoom)
+            val noticeRoom = roomForTheBar(if (chromeShown) audioRoom else 0.dp)
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
-            // Derived: the chrome recomposes when the answer flips, not on every frame of the slide.
+            // Derived: the chrome recomposes when the answer flips, not whenever something it rests on changes.
             val indicatorOnTop by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
                 derivedStateOf {
-                    anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - pagePanel.space - toolbarAlong(windowWidth).length) / 2 < 112.dp
+                    // While the panel makes room it comes down once that is there.
+                    val panel = maxOf(pagePanel.space, pagePanel.targetSpace)
+                    anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - panel - toolbarAlong(windowWidth).length) / 2 < 112.dp
                 }
             }
-            val fade = fadeIn(effects) + scaleIn(spatial, initialScale = 0.94f)
-            val fadeAway = fadeOut(effects) + scaleOut(spatial, targetScale = 0.94f)
 
-            // Top row: document pill and actions pill.
-            AnimatedVisibility(chromeShown, Modifier.align(Alignment.TopCenter), enter = fade, exit = fadeAway) {
-                Row(
-                    Modifier.fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha() },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.weight(1f)) {
+            // Top row: document pill and actions pill, each from its corner.
+            Row(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    FloatingVisibility(chromeShown, origin = Alignment.TopStart) {
                         DocumentPill(
                             title = title,
                             activeDocId = docId,
@@ -934,7 +962,9 @@ internal fun EditorScaffold(
                             compact = compact,
                         )
                     }
-                    Spacer(Modifier.width(ChromeDefaults.Gap))
+                }
+                Spacer(Modifier.width(ChromeDefaults.Gap))
+                FloatingVisibility(chromeShown, origin = Alignment.TopEnd, state = actionsState) {
                     ActionsPill(
                         canUndo = canUndo && !chrome.readMode,
                         canRedo = canRedo && !chrome.readMode,
@@ -951,32 +981,26 @@ internal fun EditorScaffold(
             }
 
             // Second row: audio transport, find panel, running work.
-            if (chromeShown) {
-                AudioBar(
-                    audioDoc,
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = topRow, start = margin, end = margin)
-                        .onSizeChanged { if (it.height > 0) audioBarHeight = it.height }
-                        .graphicsLayer { alpha = secondaryAlpha() },
-                )
-            }
-            AnimatedVisibility(
+            AudioBar(
+                audioDoc,
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topRow, start = margin, end = margin)
+                    .graphicsLayer { alpha = secondaryAlpha() },
+                visible = chromeShown,
+                onHeight = { recording, px -> if (px > 0) barHeights[recording] = px },
+            )
+            FloatingVisibility(
                 chrome.findOpen && chromeShown,
                 // Below the audio bar when one is shown, so the two never overlap.
-                Modifier.align(Alignment.TopEnd).padding(top = belowTop, start = margin, end = besideDock),
-                enter = fade,
-                exit = fadeAway,
+                Modifier.align(Alignment.TopEnd).padding(top = topRow, start = margin, end = margin).below(pillRoom).padding(dockRoom.beside),
+                origin = Alignment.TopEnd,
             ) {
                 FindPanel(
                     docId = docId,
                     onClose = { chrome.findOpen = false },
                     foldOnHit = compact,
-                    onOpenHit = { hit, query ->
-                        controller.scrollToPage(hit.pageIndex)
-                        val regions = matchingRegions(hit.regions, query).map { RectF(it.l, it.t, it.r, it.b) }
-                        if (regions.isNotEmpty()) controller.flashRegions(hit.pageId, regions)
-                    },
+                    onOpenHit = controller::show,
                 )
             }
             val notice = when {
@@ -984,25 +1008,29 @@ internal fun EditorScaffold(
                 recognizing -> stringResource(R.string.editor_hwr_recognizing)
                 else -> null
             }
-            AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = belowTop), enter = fade, exit = fadeAway) {
+            FloatingVisibility(
+                notice != null,
+                Modifier.align(Alignment.TopCenter).padding(top = topRow).offset { IntOffset(0, (noticeRoom.value + dockRoom.top).roundToPx()) },
+                origin = Alignment.TopCenter,
+            ) {
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
             }
 
-            // Page indicator; in the split view one per pane, in the pane's outer corner.
+            // Page indicator; in the split view one per pane, in the pane's outer corner. It makes room
+            // for the toolbar that is held over the top: let go there, that is at the top itself.
+            val numberOnTop = indicatorOnTop && !derived { dockState.dragAnchor == ToolbarAnchor.TOP }
             if (splitPanes != null) {
                 splitPanes.forEachIndexed { index, pane ->
                     val second = index == 1
-                    val alignment = when {
-                        indicatorOnTop && second -> Alignment.TopEnd
-                        indicatorOnTop -> Alignment.TopStart
-                        second -> Alignment.BottomEnd
-                        else -> Alignment.BottomStart
-                    }
-                    AnimatedVisibility(
-                        chromeShown && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen && second),
-                        if (indicatorOnTop) Modifier.align(alignment).padding(top = topReserved, start = margin, end = margin) else Modifier.align(alignment).padding(margin),
-                        enter = fade,
-                        exit = fadeAway,
+                    // It has two places and is never on its way between them: it goes at one and comes at the other.
+                    for (onTop in TopAndBottom) FloatingVisibility(
+                        chromeShown && (if (onTop) numberOnTop && !(chrome.findOpen && second) else !indicatorOnTop) && !(textEditing && imeVisible),
+                        if (onTop) {
+                            Modifier.align(if (second) Alignment.TopEnd else Alignment.TopStart).padding(top = topRow, start = margin, end = margin).below(pillRoom)
+                        } else {
+                            Modifier.align(if (second) Alignment.BottomEnd else Alignment.BottomStart).padding(margin)
+                        },
+                        origin = BiasAlignment(if (second) 1f else -1f, if (onTop) -1f else 1f),
                     ) {
                         PanePageIndicator(
                             controller = pane.controller,
@@ -1019,11 +1047,10 @@ internal fun EditorScaffold(
                     }
                 }
             }
-            AnimatedVisibility(
-                splitPanes == null && chromeShown && pageCount > 0 && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
-                if (indicatorOnTop) Modifier.align(Alignment.TopEnd).padding(top = topReserved, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
-                enter = fade,
-                exit = fadeAway,
+            for (onTop in TopAndBottom) FloatingVisibility(
+                splitPanes == null && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0 && !(textEditing && imeVisible),
+                if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
+                origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
             ) {
                 PageIndicator(
                     pageIndex = pageIndex,
@@ -1042,50 +1069,65 @@ internal fun EditorScaffold(
             }
 
             // The tool pill; it steps back entirely while reading.
-            AnimatedVisibility(chromeShown && !(textEditing && imeVisible) && !chrome.readMode, enter = fadeIn(effects), exit = fadeOut(effects)) {
+            val readState = rememberFloatingState(chrome.readMode && chromeShown)
+            val toolbarShown = chromeShown && !(textEditing && imeVisible) && !chrome.readMode && derived { readState.isGone }
+            val toolbarState = rememberFloatingState(toolbarShown)
+            FloatingVisibility(
+                toolbarShown,
+                state = toolbarState,
+                origin = when (anchor) {
+                    ToolbarAnchor.TOP -> Alignment.TopCenter
+                    ToolbarAnchor.BOTTOM -> Alignment.BottomCenter
+                    ToolbarAnchor.START -> Alignment.CenterStart
+                    ToolbarAnchor.END -> Alignment.CenterEnd
+                },
+            ) {
+                // Reading begins with the hand: the toolbar that goes still looks as it was used.
+                val tools = rememberLastNonNull(toolState.takeUnless { chrome.readMode || it.active == Tool.PAN }) ?: toolState
+                val toolbarActions = ToolbarActions(
+                    onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
+                    onInsert = chrome::toggleInsert,
+                    onCollapse = { collapse ->
+                        // A second finger on the toolbar that the first one holds folds nothing.
+                        if (collapse != chrome.toolbarCollapsed && !dockState.isDragging) {
+                            chrome.popover = null
+                            chrome.toolbarCollapsed = collapse
+                            haptics.toggle(!collapse)
+                        }
+                    },
+                    onUpdate = controller::updateTools,
+                    onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
+                    onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
+                    onPageText = if (infinite) null else ({ controller.startPageText() }),
+                    onActiveToolBounds = { if (toolbarShown) chrome.activeToolBounds = it },
+                    onInsertBounds = { if (toolbarShown) chrome.insertBounds = it },
+                    onFullStrip = { chrome.fullStrip = it },
+                )
                 ToolbarDock(
                     state = dockState,
                     onAnchorChange = { edge -> scope.launch { app.settings.update { it.copy(toolbarAnchor = edge) } } },
                     margin = margin,
                     topReserved = topReserved,
-                    bottomReserved = margin + if (indicatorOnTop) 0.dp else ChromeDefaults.PillHeight,
+                    top = { topRow + pillRoom.value },
+                    // Counts at the sides only, and there the page indicator is at the bottom.
+                    bottomReserved = margin + ChromeDefaults.PillHeight,
                     modifier = Modifier.graphicsLayer { alpha = toolbarAlpha() },
                     collapsed = chrome.toolbarCollapsed,
-                    length = { edge, maxWidth, maxHeight -> toolbarLayout(edge.isVertical, maxWidth, maxHeight, toolState).length },
-                    onBounds = { chrome.dockBounds = it },
-                ) { edge, maxWidth, maxHeight ->
-                    ToolPill(
-                        anchor = edge,
-                        maxWidth = maxWidth,
-                        maxHeight = maxHeight,
-                        toolState = toolState,
-                        collapsed = chrome.toolbarCollapsed,
-                        actions = ToolbarActions(
-                            onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
-                            onInsert = chrome::toggleInsert,
-                            onToggleCollapsed = {
-                                chrome.popover = null
-                                chrome.toolbarCollapsed = !chrome.toolbarCollapsed
-                                haptics.toggle(!chrome.toolbarCollapsed)
-                            },
-                            onUpdate = controller::updateTools,
-                            onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
-                            onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
-                            onPageText = if (infinite) null else ({ controller.startPageText() }),
-                            onActiveToolBounds = { chrome.activeToolBounds = it },
-                            onInsertBounds = { chrome.insertBounds = it },
-                            onFullStrip = { chrome.fullStrip = it },
-                        ),
-                    )
+                    length = { edge, maxWidth, maxHeight -> toolbarLength(edge.isVertical, maxWidth, maxHeight, tools, toolbarActions) },
+                    inUse = toolbarShown,
+                    onBounds = { if (toolbarShown) chrome.dockBounds = it },
+                    onTaken = { chrome.popover = null },
+                ) { docked ->
+                    ToolPill(docked, tools, toolbarActions, onTools = { dockState.tools = it })
                 }
             }
 
             // Read mode: a quiet pill in place of the tool pill, which also ends it.
-            AnimatedVisibility(
-                chrome.readMode && chromeShown,
+            FloatingVisibility(
+                chrome.readMode && chromeShown && derived { toolbarState.isGone },
                 Modifier.align(Alignment.BottomCenter).padding(bottom = margin),
-                enter = fade,
-                exit = fadeAway,
+                origin = Alignment.BottomCenter,
+                state = readState,
             ) {
                 NoticePill(
                     stringResource(R.string.editor_read_mode),
@@ -1097,11 +1139,10 @@ internal fun EditorScaffold(
             }
 
             // Stylus hint, just above a bottom toolbar.
-            AnimatedVisibility(
+            FloatingVisibility(
                 chrome.stylusHint,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = messageRoom + ChromeDefaults.Gap),
-                enter = fade,
-                exit = fadeAway,
+                origin = Alignment.BottomCenter,
             ) {
                 NoticePill(
                     stringResource(R.string.editor_stylus_hint),
@@ -1116,7 +1157,13 @@ internal fun EditorScaffold(
             OwnScope {
                 val shownSelection = rememberLastNonNull(derived { selection?.copy(bounds = Rect.Zero) })
                 if (shownSelection != null) {
-                    ContextBarLayout(rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) }, topInset = topRow - margin + topDock, bottomInset = bottomDock) {
+                    ContextBarLayout(
+                        rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) },
+                        topInset = topRow - margin + topDock,
+                        bottomInset = bottomDock,
+                        // The knob that turns the selection stands above it; the crop frame has none.
+                        gapAbove = if (cropping) 16.dp else 44.dp,
+                    ) {
                         ContextBarVisibility(derived { selection?.transforming == false && !isDrawing } && !textEditing) {
                             if (cropping) {
                                 CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })
@@ -1166,7 +1213,12 @@ internal fun EditorScaffold(
             }
 
             // Focus mode: only this small handle remains.
-            AnimatedVisibility(chrome.focusMode, Modifier.align(Alignment.TopEnd).padding(margin), enter = fade, exit = fadeAway) {
+            FloatingVisibility(
+                chrome.focusMode && derived { actionsState.isGone },
+                Modifier.align(Alignment.TopEnd).padding(margin),
+                origin = Alignment.TopEnd,
+                state = handleState,
+            ) {
                 FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
             }
 
@@ -1192,9 +1244,8 @@ internal fun EditorScaffold(
 
         // ------------------------------------------------------------- popover
         val open = chrome.popover
-        val shown = rememberLastNonNull(open)
-        if (shown != null) {
-            val anchorRect = chrome.anchorOf(shown)
+        val popovers = remember { PopoverSlots() }
+        popovers.with(open).forEach { shown ->
             val fromDock = shown is ChromePopover.ToolOptions || shown == ChromePopover.Insert
             val side = when {
                 fromDock -> when (dockState.anchor) {
@@ -1208,13 +1259,14 @@ internal fun EditorScaffold(
             }
             key(shown::class) {
                 AnchoredPopover(
-                    visible = open != null,
-                    anchor = anchorRect,
+                    visible = shown == open,
+                    anchor = { chrome.anchorOf(shown) },
                     side = side,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-                    avoid = if (fromDock) chrome.dockBounds else anchorRect,
+                    avoid = { if (fromDock) chrome.dockBounds else chrome.anchorOf(shown) },
                     topMargin = if (side == PopoverSide.START || side == PopoverSide.END) topChrome else ChromeDefaults.Margin,
-                    onBounds = { chrome.popoverBounds = it },
+                    // One that makes room for another has no say any more.
+                    onBounds = { if (chrome.popover == null || chrome.popover == shown) chrome.popoverBounds = it },
                 ) {
                     when (shown) {
                         is ChromePopover.ToolOptions -> ToolOptions(
@@ -1458,102 +1510,103 @@ internal fun EditorScaffold(
     }
 
     // ------------------------------------------------------- sheets and dialogs
-    when (val sheet = chrome.sheet) {
-        ChromeSheet.Pages -> PageOverviewSheet(
-            docId = docId,
-            pages = pages,
-            currentIndex = pageIndex,
-            onDismiss = { chrome.sheet = null },
-            onJump = { index ->
-                chrome.sheet = null
-                controller.scrollToPage(index)
-            },
-            onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
-            onTransferred = { transfer, text ->
-                chrome.sheet = null
-                announceTransfer(transfer, text)
-            },
-        )
-        ChromeSheet.EarlierStates -> currentPage?.let { page ->
-            EarlierStatesSheet(page, onDismiss = { chrome.sheet = null }) { before, text ->
-                chrome.sheet = null
-                before?.let { announceTransfer(PageTransfer.ofState(it), text) }
-            }
-        }
-        is ChromeSheet.Paper -> PaperSheet(
-            pages = pages,
-            currentIndex = pageIndex,
-            allPages = sheet.allPages,
-            onDismiss = { chrome.sheet = null },
-            onApply = { ids, spec, resize, all ->
-                chrome.sheet = null
-                scope.launch {
-                    val before = pageActions.changePaper(ids, spec, resize)
-                    val current = document
-                    if (all && current != null) {
-                        // New pages follow the paper the user just chose for the whole document.
-                        app.library.updateDocument(
-                            (app.library.getDocument(docId) ?: current).copy(
-                                defaultTemplate = spec.template,
-                                defaultPaperColor = spec.paperColor,
-                                defaultSpacing = spec.spacing,
-                                defaultWidth = if (resize) spec.width else current.defaultWidth,
-                                defaultHeight = if (resize) spec.height else current.defaultHeight,
-                            ),
-                        )
-                    }
-                    announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
+    SheetHost(chrome.sheet, which = { it::class }) { sheet ->
+        when (sheet) {
+            ChromeSheet.Pages -> PageOverviewSheet(
+                docId = docId,
+                pages = pages,
+                currentIndex = pageIndex,
+                onDismiss = { chrome.sheet = null },
+                onJump = { index ->
+                    chrome.sheet = null
+                    controller.scrollToPage(index)
+                },
+                onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
+                onTransferred = { transfer, text ->
+                    chrome.sheet = null
+                    announceTransfer(transfer, text)
+                },
+            )
+            ChromeSheet.EarlierStates -> currentPage?.let { page ->
+                EarlierStatesSheet(page, onDismiss = { chrome.sheet = null }) { before, text ->
+                    chrome.sheet = null
+                    before?.let { announceTransfer(PageTransfer.ofState(it), text) }
                 }
-            },
-        )
-        ChromeSheet.Stickers -> StickerSheet(
-            onDismiss = { chrome.sheet = null },
-            onInsert = { asset ->
-                chrome.sheet = null
-                controller.insertSticker(asset)
-            },
-            onEmoji = { emoji ->
-                chrome.sheet = null
-                controller.insertText(emojiPayload(emoji))
-            },
-        )
-        is ChromeSheet.Export -> ExportSheet(
-            docId = docId,
-            title = title,
-            currentPageId = currentPage?.id,
-            pageCount = pageCount,
-            selection = sheet.pageIds,
-            onDismiss = { chrome.sheet = null },
-            onSaved = { message(exportSaved) },
-        )
-        ChromeSheet.Recordings -> RecordingsSheet(docId, currentPage?.id, onDismiss = { chrome.sheet = null })
-        ChromeSheet.SideBySide -> NotebookPickerDialog(
-            count = 0,
-            move = false,
-            excludeDocId = "",
-            onDismiss = { chrome.sheet = null },
-            onPick = { picked ->
-                chrome.sheet = null
-                split?.onOpen(picked.id)
-            },
-            title = stringResource(R.string.editor_split_open),
-            openTabs = tabs.map { it.docId }.filter { it != docId },
-            whiteboards = true,
-        )
-        ChromeSheet.Documents -> NotebookPickerDialog(
-            count = 0,
-            move = false,
-            excludeDocId = docId,
-            onDismiss = { chrome.sheet = null },
-            onPick = { picked ->
-                chrome.sheet = null
-                onSwitchDocument(picked.id)
-            },
-            title = stringResource(R.string.editor_documents_title),
-            openTabs = tabs.map { it.docId }.filter { it != docId },
-            whiteboards = true,
-        )
-        null -> Unit
+            }
+            is ChromeSheet.Paper -> PaperSheet(
+                pages = pages,
+                currentIndex = pageIndex,
+                allPages = sheet.allPages,
+                onDismiss = { chrome.sheet = null },
+                onApply = { ids, spec, resize, all ->
+                    chrome.sheet = null
+                    scope.launch {
+                        val before = pageActions.changePaper(ids, spec, resize)
+                        val current = document
+                        if (all && current != null) {
+                            // New pages follow the paper the user just chose for the whole document.
+                            app.library.updateDocument(
+                                (app.library.getDocument(docId) ?: current).copy(
+                                    defaultTemplate = spec.template,
+                                    defaultPaperColor = spec.paperColor,
+                                    defaultSpacing = spec.spacing,
+                                    defaultWidth = if (resize) spec.width else current.defaultWidth,
+                                    defaultHeight = if (resize) spec.height else current.defaultHeight,
+                                ),
+                            )
+                        }
+                        announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
+                    }
+                },
+            )
+            ChromeSheet.Stickers -> StickerSheet(
+                onDismiss = { chrome.sheet = null },
+                onInsert = { asset ->
+                    chrome.sheet = null
+                    controller.insertSticker(asset)
+                },
+                onEmoji = { emoji ->
+                    chrome.sheet = null
+                    controller.insertText(emojiPayload(emoji))
+                },
+            )
+            is ChromeSheet.Export -> ExportSheet(
+                docId = docId,
+                title = title,
+                currentPageId = currentPage?.id,
+                pageCount = pageCount,
+                selection = sheet.pageIds,
+                onDismiss = { chrome.sheet = null },
+                onSaved = { message(exportSaved) },
+            )
+            ChromeSheet.Recordings -> RecordingsSheet(docId, currentPage?.id, onDismiss = { chrome.sheet = null })
+            ChromeSheet.SideBySide -> NotebookPickerDialog(
+                count = 0,
+                move = false,
+                excludeDocId = "",
+                onDismiss = { chrome.sheet = null },
+                onPick = { picked ->
+                    chrome.sheet = null
+                    split?.onOpen(picked.id)
+                },
+                title = stringResource(R.string.editor_split_open),
+                openTabs = tabs.map { it.docId }.filter { it != docId },
+                whiteboards = true,
+            )
+            ChromeSheet.Documents -> NotebookPickerDialog(
+                count = 0,
+                move = false,
+                excludeDocId = docId,
+                onDismiss = { chrome.sheet = null },
+                onPick = { picked ->
+                    chrome.sheet = null
+                    onSwitchDocument(picked.id)
+                },
+                title = stringResource(R.string.editor_documents_title),
+                openTabs = tabs.map { it.docId }.filter { it != docId },
+                whiteboards = true,
+            )
+        }
     }
     if (chrome.renaming) {
         RenameDialog(
@@ -1606,6 +1659,21 @@ private fun PanePageIndicator(
         quiet = !active,
     )
 }
+
+/**
+ * The [room] the audio bar takes from what is there. That makes way quickly, for the bar comes to
+ * its place, and goes back with the bar's edge; neither swings into the bar.
+ */
+@Composable
+private fun roomForTheBar(room: Dp): State<Dp> {
+    val motion = MaterialTheme.motionScheme
+    val last = remember { arrayOf(room) }
+    val spec = remember(room, motion) { (if (room > last[0]) motion.fastEffectsSpec<Dp>() else motion.slowEffectsSpec()).also { last[0] = room } }
+    return animateDpAsState(room, spec, label = "roomForTheBar")
+}
+
+/** Lower by [room], which is on its way: read only while laying out. */
+private fun Modifier.below(room: State<Dp>): Modifier = offset { IntOffset(0, room.value.roundToPx()) }
 
 /** What this has once [known] says that it is something, and what is [stored] until then. */
 @OptIn(ExperimentalCoroutinesApi::class)

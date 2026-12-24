@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import kotlinx.serialization.Serializable
+import java.io.InputStream
 
 /** Why the copy on this tablet does not hold everything, in words the settings can explain. */
 enum class CopyProblem {
@@ -62,6 +63,12 @@ data class ArchiveNote(
 )
 
 /**
+ * An archive that need not be made again: [open] reads it, and what comes out has to be [size] bytes
+ * with the checksum [sha256]. Whoever finds something else says so ([onDamaged]).
+ */
+internal class ReadyArchive(val size: Long, val sha256: String, val open: () -> InputStream, val onDamaged: () -> Unit)
+
+/**
  * Bookkeeping of the copy on this tablet (`no_backup/tablet_copy.json`): never copied to another
  * device, gone after "clear storage". Losing it costs a new folder with a new copy, nothing else.
  */
@@ -80,8 +87,9 @@ data class TabletCopyState(
     val problemSince: Long? = null,
     /** The problem the user was told about in the library, until there is a complete copy again. */
     val toldProblem: CopyProblem? = null,
-    /** What the last run wrote. */
+    /** What the last run wrote, and when one last wrote anything and came to its end, whether everything had room or not. */
     val lastBytes: Long = 0,
+    val wroteAt: Long? = null,
     /**
      * Runs in a row that ended before the copy was complete although nothing was wrong: the user
      * came back, or the system stopped the app. [cutSince] is when the first of them began (time of

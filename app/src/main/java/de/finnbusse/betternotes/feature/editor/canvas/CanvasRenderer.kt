@@ -66,6 +66,18 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         c.input.checkCommittedWet()
         c.input.requestTilesOutOfView()
         c.selectionState.checkLeaving()
+        c.flight?.let { if (!it.isShown && isComplete()) c.host?.post { it.isShown = true } }
+    }
+
+    /** The page in the middle is drawn with everything that is on it, as far as one sees it. */
+    private fun isComplete(): Boolean {
+        val ps = c.slots.getOrNull(c.viewport.centerPage()) ?: return false
+        if (ps.engine == null || ps.entity.pdfAsset != null && !ps.infinite && ps.pdfPreview == null) return false
+        clip.set(0f, 0f, ps.clipW, ps.clipH)
+        if (!cutToView(ps, clip)) return true
+        return (TileGrid.LAYER_INK..TileGrid.LAYER_HIGHLIGHT).all { layer ->
+            c.tiles.isCurrent(ps.slot, layer, renderLevel, clip.left, clip.top, clip.right, clip.bottom, ps.clipW, ps.clipH, 0L, range)
+        }
     }
 
     private fun drawPage(canvas: Canvas, ps: PageSlot) {
@@ -85,6 +97,11 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         if (!ps.infinite) {
             val sr = vp.screenX(left + e.width)
             val sb = vp.screenY(top + e.height)
+            if (c.input.pull.isOpening(ps)) {
+                c.input.pull.drawOpening(canvas, sl, st, sr, sb, e.paperColor) { drawContent(canvas, ps, visL, visT, visR, visB) }
+                canvas.restore()
+                return
+            }
             // Black paper on the dark backdrop: a line shows where it ends, a shadow would not.
             if (c.colors.pageEdge != 0 && e.pdfAsset == null && e.paperColor == PaperColors.INK) {
                 shadow.color = c.colors.pageEdge
@@ -94,6 +111,12 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             }
             canvas.clipRect(sl, st, sr, sb)
         }
+        drawContent(canvas, ps, visL, visT, visR, visB)
+        canvas.restore()
+    }
+
+    /** Draws the paper and everything on it, as far as the page area [visL], [visT], [visR], [visB] shows it. */
+    private fun drawContent(canvas: Canvas, ps: PageSlot, visL: Float, visT: Float, visR: Float, visB: Float) {
         drawGround(canvas, ps, visL, visT, visR, visB)
         // 4. highlighter, 5. ink
         if (ps.engine != null) {
@@ -104,11 +127,10 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             if (ep != null && ep.readOnly && !ps.infinite) {
                 readOnlyNotice.draw(
                     canvas, ep.health, PaperColors.isDark(ps.ground.overall),
-                    sl, st, vp.screenX(left + e.width), vp.screenY(top + e.height),
+                    c.toScreenX(ps, 0f), c.toScreenY(ps, 0f), c.toScreenX(ps, ps.entity.width), c.toScreenY(ps, ps.entity.height),
                 )
             }
         }
-        canvas.restore()
     }
 
     /** Draws what lies under the highlighters and the ink of the page, as far as the page area [visL], [visT], [visR], [visB] shows it. */
@@ -396,7 +418,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** Overlay: lasso, laser, flashes and the selection; wet ink and the cursor ([ink]) unless they have a surface of their own. */
+    /** Overlay: flashes and the selection; wet ink, the lasso, the laser and the cursor ([ink]) unless they have a surface of their own. */
     fun drawOverlay(canvas: Canvas, ink: Boolean = true) {
         // may draw a part of the page once more: before everything that lies above the page
         if (ink) c.input.drawWetHighlighters(canvas)

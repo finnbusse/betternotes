@@ -1,10 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +48,7 @@ import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
@@ -76,12 +73,11 @@ internal fun ToolOptions(
 ) {
     var editing by remember(tool, initialEditColor) { mutableStateOf(initialEditColor) }
     BackHandler(enabled = editing != null) { editing = null }
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    AnimatedContent(
-        targetState = editing,
+    StepContent(
+        editing,
         modifier = modifier.widthIn(max = 344.dp).fillMaxWidth(),
-        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-        label = "toolOptions",
+        depth = { if (it == null) 0 else 1 },
+        sized = true,
     ) { index ->
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(20.dp),

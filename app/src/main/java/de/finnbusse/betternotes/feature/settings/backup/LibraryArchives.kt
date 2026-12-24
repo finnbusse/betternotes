@@ -1,13 +1,13 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.LIBRARY_PREFIX
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.SKIP_TABLES
-import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.STICKER_FILES
-import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.TRASH_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.VOLATILE_COLUMNS
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.ZIP
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.documentRows
@@ -34,13 +34,17 @@ internal class LibraryArchives(
     private val onFileRead: (String) -> Unit = {},
     private val onBytes: () -> Unit = {},
 ) {
-    /** The library as it would be on the server. [unsaved] are notebooks with ink that is only in memory. */
+    /**
+     * The library as it would be on the server. [unsaved] are notebooks with ink that is only in
+     * memory, [bytes] says how large the files of each archive are together, by its name.
+     */
     class Plan(
         val notebooks: List<RemoteDocument>,
         val library: RemoteArchive,
         val folders: List<RemoteFolder>,
         val tags: List<RemoteTag>,
         val unsaved: Set<String>,
+        val bytes: Map<String, Long>,
     )
 
     /** Fingerprints of every notebook and of the library part; only files that changed are read ([LibraryScan]). */
@@ -53,26 +57,24 @@ internal class LibraryArchives(
         val tags = ArrayList<RemoteTag>()
         db.query("SELECT id, name FROM tags ORDER BY id").use { c -> while (c.moveToNext()) tags += RemoteTag(c.getString(0), c.getString(1)) }
 
+        val bytes = HashMap<String, Long>()
         val notebooks = ids.mapNotNull { id ->
             val fingerprinter = Fingerprinter()
             manager.observeRows(documentSelection(id, emptyList()), fingerprinter)
-            val content = lookAtNotebook(scan, id)
+            val content = scan.lookAtNotebook(app.files, id)
             content.items.forEach { fingerprinter.addFile(it.name, it.hash) }
             fingerprinter.document?.let { notebookOf(it, fingerprinter.finish(), damaged = content.damaged + lostFiles(scan, id, fingerprinter)) }
+                ?.also { bytes[it.archive] = content.bytes }
         }
-        val library = Fingerprinter()
-        manager.observeRows(librarySelection(emptyList()), library)
-        val stickers = scan.look(app.files.stickersDir, STICKER_FILES)
-        stickers.items.forEach { library.addFile(it.name, it.hash) }
+        val rows = Fingerprinter()
+        manager.observeRows(librarySelection(emptyList()), rows)
+        val stickers = scan.lookAtStickers(app.files)
+        stickers.items.forEach { rows.addFile(it.name, it.hash) }
+        val library = libraryOf(rows.finish(manager.settingsJson()), stickers.damaged)
+        bytes[library.archive] = stickers.bytes
         scan.retainSeen()
         val unsaved = if (saved) emptySet() else ids.filterTo(HashSet(), app.pageStore::hasUnsavedChanges)
-        return Plan(notebooks, libraryOf(library.finish(manager.settingsJson()), stickers.damaged), folders, tags, unsaved)
-    }
-
-    /** The files of a notebook and of what was deleted from it. Damage in the trash is no damage of the notebook. */
-    private fun lookAtNotebook(scan: LibraryScan, id: String): LibraryScan.Content {
-        val notebook = scan.look(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id")
-        return LibraryScan.Content(notebook.items + scan.look(app.files.trashDir(id), "$TRASH_FILES/$id").items, notebook.damaged)
+        return Plan(notebooks, library, folders, tags, unsaved, bytes)
     }
 
     /**
@@ -84,13 +86,13 @@ internal class LibraryArchives(
 
     /** Writes the archive of one notebook to [target]. Returns null when the notebook is gone. */
     fun buildNotebook(id: String, target: File, scan: LibraryScan): RemoteDocument? {
-        val built = build(target, scan, look = { lookAtNotebook(scan, id) }) { files -> documentSelection(id, files) }
+        val built = build(target, scan, look = { scan.lookAtNotebook(app.files, id) }) { files -> documentSelection(id, files) }
         return built.rows.document?.let { notebookOf(it, built.fingerprint, damaged = built.damaged + lostFiles(scan, id, built.rows)) }
     }
 
     fun buildLibrary(target: File, scan: LibraryScan): RemoteArchive {
         val settings = manager.settingsJson()
-        val built = build(target, scan, look = { scan.look(app.files.stickersDir, STICKER_FILES) }, settings, ::librarySelection)
+        val built = build(target, scan, look = { scan.lookAtStickers(app.files) }, settings, ::librarySelection)
         return libraryOf(built.fingerprint, built.damaged)
     }
 
@@ -112,7 +114,8 @@ internal class LibraryArchives(
             val content = look()
             val fingerprinter = Fingerprinter(onFileRead, onBytes)
             try {
-                target.outputStream().use { manager.writeArchive(it, select(content.files), fingerprinter) }
+                Meter.spend(Count.ARCHIVE_BYTES) { target.outputStream().use { manager.writeArchive(it, select(content.files), fingerprinter) } }
+                Meter.sink?.add(Count.ARCHIVE_BYTES, target.length())
                 val fingerprint = fingerprinter.finish(settings)
                 if (scan.agrees(content, fingerprinter.fileHashes)) return Built(fingerprint, fingerprinter, content.damaged)
             } catch (e: IOException) {

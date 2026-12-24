@@ -2,13 +2,13 @@ package de.finnbusse.betternotes.core.ui
 
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
@@ -16,6 +16,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,19 +25,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.flow.first
 
 // The movements the whole app shares; which change uses which is in docs/DESIGN.md, "Motion".
 
@@ -64,19 +71,16 @@ fun <S> StepContent(
     val motion = MaterialTheme.motionScheme
     val spatial = if (sized) motion.fastSpatialSpec<Float>() else motion.defaultSpatialSpec()
     val effects = if (sized) motion.fastEffectsSpec<Float>() else motion.defaultEffectsSpec()
-    val resize = motion.fastSpatialSpec<IntSize>()
+    // As fast as a spatial spring, but without its swing: in less room than it needs the content is cut.
+    val resize = motion.slowEffectsSpec<IntSize>()
     val steps = updateTransition(state, label = "step")
-    val asked = remember { intArrayOf(0) }
+    val layers = remember(sized) { Layers { if (sized) SizeTransform { _, _ -> resize } else null } }
+    layers.raise(contentKey(state))
     steps.AnimatedContent(
         modifier = modifier,
         contentAlignment = Alignment.TopStart,
         contentKey = contentKey,
-        transitionSpec = {
-            // What was asked for last lies on top and gets the touches.
-            asked[0]++
-            (EnterTransition.None togetherWith ExitTransition.None).apply { targetContentZIndex = asked[0].toFloat() } using
-                if (sized) SizeTransform { _, _ -> resize } else null
-        },
+        transitionSpec = { layers.of(contentKey(targetState)) },
     ) { mine ->
         // How far from its place (a spring that may swing), and how gone: -1 not yet, 0 here, 1 no more.
         val away = transition.animateFloat({ spatial }, label = "away") { if (it == EnterExitState.Visible) 0f else 1f }
@@ -94,12 +98,45 @@ fun <S> StepContent(
             side[0] = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -lies else lies
         }
         Box(
-            Modifier.graphicsLayer {
+            Modifier.untouched(transition.targetState == EnterExitState.PostExit).graphicsLayer {
                 val g = gone.value
                 alpha = (if (g < 0f) (0.75f + g) / 0.75f else 1f - g / 0.35f).coerceIn(0f, 1f)
                 translationX = side[0] * away.value * StepShift.toPx()
             },
         ) { content(mine) }
+    }
+}
+
+/**
+ * How the states of a [StepContent] lie on top of each other: what was asked for last is the
+ * uppermost and gets the touches, also when it comes back before it was gone.
+ */
+private class Layers(private val size: () -> SizeTransform?) {
+    private val transforms = HashMap<Any?, ContentTransform>()
+    private var top: ContentTransform? = null
+    private var asked = 0f
+
+    fun of(key: Any?): ContentTransform = transforms.getOrPut(key) {
+        ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = size())
+    }
+
+    fun raise(key: Any?) {
+        val next = of(key)
+        if (next !== top) {
+            top = next
+            next.targetContentZIndex = ++asked
+        }
+    }
+}
+
+/** What is [leaving] is no longer there for a finger, even where nothing new has taken its place. */
+private fun Modifier.untouched(leaving: Boolean): Modifier = if (!leaving) {
+    this
+} else {
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
     }
 }
 
@@ -126,7 +163,16 @@ class SheetLeave internal constructor() {
     var leaving by mutableStateOf(false)
         internal set
     internal var sheets = 0
-    internal var gone: () -> Unit = {}
+
+    /** Fingers were on the sheet, and all of them have let it go. */
+    internal var letGo by mutableStateOf(false)
+
+    /** It has slid out. */
+    internal var gone by mutableStateOf(false)
+}
+
+private class Opening<T>(val id: Int, var value: T) {
+    val leave = SheetLeave()
 }
 
 val LocalSheetLeave = staticCompositionLocalOf<SheetLeave?> { null }
@@ -135,39 +181,92 @@ val LocalSheetLeave = staticCompositionLocalOf<SheetLeave?> { null }
  * Shows [content] for [open], and when [open] becomes null keeps it until the sheet in it has slid
  * out. Dialogs and anything else without a [rememberLeavingSheetState] go at once. Nobody waits
  * for it: what was chosen has already happened, and a leaving sheet lets touches through.
+ *
+ * @param which tells sheets apart: while it stays the same, the sheet that is there shows the new
+ * [open]; otherwise that one leaves and another one comes
  */
 @Composable
-fun <T : Any> SheetHost(open: T?, content: @Composable (T) -> Unit) {
-    val leave = remember { SheetLeave() }
-    var last by remember { mutableStateOf(open) }
-    if (open != null && last != open) last = open
-    SideEffect {
-        leave.gone = { last = null }
-        if (open == null && last != null && leave.sheets == 0) last = null
-        leave.leaving = open == null && last != null
+fun <T : Any> SheetHost(open: T?, which: (T) -> Any = { Unit }, content: @Composable (T) -> Unit) {
+    // The one that is open is the last one; those before it are leaving. What is opened while
+    // another one leaves is a new one: it comes from below by itself and knows nothing of the old.
+    val openings = remember { ArrayList<Opening<T>>() }
+    val current = openings.lastOrNull()?.takeIf { !it.leave.leaving }
+    if (open != null && current != null && which(open) == which(current.value)) {
+        current.value = open
+    } else {
+        current?.leave?.leaving = true
+        if (open != null) openings += Opening((0..openings.size).first { id -> openings.none { it.id == id } }, open)
     }
-    val shown = open ?: last ?: return
-    CompositionLocalProvider(LocalSheetLeave provides leave) { content(shown) }
+    openings.removeAll { it.leave.gone }
+    for (opening in openings) key(opening.id) {
+        val leave = opening.leave
+        SideEffect { if (leave.leaving && leave.sheets == 0) leave.gone = true }
+        CompositionLocalProvider(LocalSheetLeave provides leave) { content(opening.value) }
+    }
 }
 
-/** State of a bottom sheet that slides out by itself once its [SheetHost] has nothing open any more. */
+/**
+ * State of a bottom sheet that slides out by itself once its [SheetHost] has nothing open any more.
+ *
+ * @param onLeave the sheet was tapped or pulled away, or left with back: called when it starts to
+ * go, so that whoever opened it closes it there and then, not when it is gone. The sheet has to be
+ * a [heldSheet] for that.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun rememberLeavingSheetState(dismissible: Boolean = true): SheetState {
+fun rememberLeavingSheetState(dismissible: Boolean = true, onLeave: () -> Unit = {}): SheetState {
     val leave = LocalSheetLeave.current
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { dismissible || leave?.leaving == true })
+    val swipes by rememberUpdatedState(dismissible)
+    val close by rememberUpdatedState(onLeave)
+    // The same function for as long as the sheet lives: with another one Material starts it from below again.
+    val mayGoTo = remember(leave) { { to: SheetValue -> to != SheetValue.Hidden || swipes || leave?.leaving == true } }
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = mayGoTo)
     if (leave != null) {
         DisposableEffect(leave) {
             leave.sheets++
             onDispose { leave.sheets-- }
         }
+        LaunchedEffect(leave, state) {
+            state.awaitLeaving(leave)
+            if (!leave.leaving) close()
+        }
         LaunchedEffect(leave.leaving) {
             if (leave.leaving) {
-                try { state.hide() } finally { if (leave.leaving) leave.gone() }
+                try { state.hide() } finally { leave.gone = true }
             }
         }
     }
     return state
+}
+
+/** Waits until the sheet is on its way out. Under a finger it may still come back, and so may one that was thrown up again. */
+@OptIn(ExperimentalMaterial3Api::class)
+private suspend fun SheetState.awaitLeaving(leave: SheetLeave) {
+    var last = Float.MAX_VALUE
+    snapshotFlow {
+        when {
+            targetValue != SheetValue.Hidden -> null
+            isAnimationRunning -> Float.POSITIVE_INFINITY
+            // Let go, it falls without an animation of its own.
+            leave.letGo -> requireOffset()
+            else -> null
+        }
+    }.first { at ->
+        val falls = at != null && at > last
+        last = at ?: Float.MAX_VALUE
+        falls || at == Float.POSITIVE_INFINITY
+    }
+}
+
+/** Goes on the sheet itself: tells one that a finger holds from one that was let go. */
+@Composable
+fun Modifier.heldSheet(): Modifier {
+    val leave = LocalSheetLeave.current ?: return this
+    return pointerInput(leave) {
+        awaitPointerEventScope {
+            while (true) leave.letGo = awaitPointerEvent(PointerEventPass.Initial).changes.none { it.pressed }
+        }
+    }
 }
 
 /** Put this into the sheet: while it leaves, its window takes no touches and nobody waits for it. */

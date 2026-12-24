@@ -1,12 +1,10 @@
 package de.finnbusse.betternotes.feature.library.notes
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,12 +69,14 @@ import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibraryLayout
 import de.finnbusse.betternotes.core.model.LibrarySort
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
@@ -101,13 +104,16 @@ import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuLabel
 import de.finnbusse.betternotes.feature.library.components.LibraryPopover
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
-import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
+import de.finnbusse.betternotes.feature.library.components.PaneTitle
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
+import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
+import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.create.CreateFabMenu
 import de.finnbusse.betternotes.feature.library.dragScroll
 import de.finnbusse.betternotes.feature.library.folderDropTarget
@@ -129,6 +135,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
 
     val folderId = nav.folderId
     val filter = nav.filter
+    val list = settings.libraryLayout == LibraryLayout.LIST
     val documents = remember(data, folderId, filter, settings.librarySort, nameOrder) {
         LibraryLogic.visibleDocuments(data, folderId, filter, settings.librarySort, nameOrder)
     }
@@ -161,10 +168,15 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
 
     // Going into a folder and back, the list is where it was; a folder left upwards starts anew.
     val positions = rememberSaveableStateHolder()
+    val stands = remember { HashMap<String?, Stand>() }
     var openPath by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(folderId, data.foldersById) {
         val path = LibraryLogic.folderPath(folderId, data.foldersById).map { it.id }
-        (openPath - path.toSet()).forEach(positions::removeState)
+        for (left in openPath - path.toSet()) {
+            positions.removeState(Place(left, list = false).key)
+            positions.removeState(Place(left, list = true).key)
+            stands -= left
+        }
         openPath = path
     }
 
@@ -172,14 +184,12 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
     val slow = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = selecting,
-                transitionSpec = { fadeIn(fast) togetherWith fadeOut(fast) },
-                label = "header",
-            ) { inSelection ->
-                if (inSelection) {
+            // The bar goes with what it says: once none of the chosen ones is here any more, the selection is over.
+            val chosen = if (selecting) documents.filter { it.id in selected } else null
+            StepContent(chosen?.takeIf { it.isNotEmpty() || selected.isEmpty() }, contentKey = { it != null }) { chosen ->
+                if (chosen != null) {
                     SelectionBar(
-                        documents = documents.filter { it.id in selected },
+                        documents = chosen,
                         total = documents.size,
                         onClose = leaveSelection,
                         onSelectAll = { selected = documents.mapTo(LinkedHashSet()) { it.id } },
@@ -187,20 +197,21 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                         onDone = leaveSelection,
                     )
                 } else {
-                    BrowserHeader(data, actions, folderId, settings.librarySort, settings.libraryLayout == LibraryLayout.LIST, canSelect = documents.isNotEmpty()) { selecting = true }
+                    BrowserHeader(data, actions, folderId, settings.librarySort, list, canSelect = documents.isNotEmpty()) { selecting = true }
                 }
             }
             if (data.loaded) {
-                AnimatedContent(
-                    targetState = folderId,
-                    transitionSpec = { fadeIn(slow) togetherWith fadeOut(fast) },
-                    label = "folder",
-                ) { folder ->
-                    positions.SaveableStateProvider(folder ?: "") {
+                StepContent(
+                    Place(folderId, list, filter),
+                    depth = { LibraryLogic.folderPath(it.folderId, data.foldersById).size },
+                    contentKey = { it.key },
+                ) { place ->
+                    positions.SaveableStateProvider(place.key) {
                         NotesGrid(
                             data = data,
                             actions = actions,
-                            folderId = folder,
+                            place = place,
+                            stands = stands,
                             selecting = selecting,
                             selected = selected,
                             onSelected = { selected = it },
@@ -224,7 +235,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
         AnimatedVisibility(
             // Out of the way while something is dragged: a folder may lie under it.
             visible = !selecting && actions.drag?.payload == null,
-            modifier = Modifier.align(Alignment.BottomEnd),
+            modifier = Modifier.align(Alignment.BottomEnd).atPaneEnd(chrome),
             enter = fadeIn(slow),
             exit = fadeOut(fast),
         ) {
@@ -242,12 +253,22 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
     }
 }
 
-/** What is in [folderId]: pinned notebooks, folders, the other notebooks. */
+/** What a list shows: a folder (null = top level) as cards or as a [list], narrowed by [filter]. */
+private data class Place(val folderId: String?, val list: Boolean, val filter: DocumentFilter = DocumentFilter()) {
+    /** Another folder or layout is another list; a filter works in the one that is there. */
+    val key: String get() = (if (list) "rows " else "cards ") + folderId.orEmpty()
+}
+
+/** Where the list of a folder stands, for its other layout to go on there. */
+private class Stand(val list: Boolean, val grid: LazyGridState)
+
+/** What is in [place]: pinned notebooks, folders, the other notebooks. */
 @Composable
 private fun NotesGrid(
     data: LibraryData,
     actions: LibraryActions,
-    folderId: String?,
+    place: Place,
+    stands: MutableMap<String?, Stand>,
     selecting: Boolean,
     selected: Set<String>,
     onSelected: (Set<String>) -> Unit,
@@ -258,7 +279,9 @@ private fun NotesGrid(
     val settings by actions.vm.settings.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     val nameOrder = rememberNameOrder()
-    val filter = nav.filter
+    val folderId = place.folderId
+    val filter = place.filter
+    val list = place.list
     val documents = remember(data, folderId, filter, settings.librarySort, nameOrder) {
         LibraryLogic.visibleDocuments(data, folderId, filter, settings.librarySort, nameOrder)
     }
@@ -272,7 +295,6 @@ private fun NotesGrid(
     }
     val pinned = remember(documents) { documents.takeWhile { it.favorite } }
     val others = remember(documents) { documents.drop(pinned.size) }
-    val list = settings.libraryLayout == LibraryLayout.LIST
     val rows = documents.size + folders.size
     val drag = actions.drag
 
@@ -296,7 +318,7 @@ private fun NotesGrid(
                 doc = doc,
                 tags = data.tagsOf(doc.id),
                 onClick = onClick,
-                modifier = Modifier.animateItem().padding(bottom = 2.dp).clip(rowShape(position, rows)),
+                modifier = moving(actions.above(doc.id)).toPaneEnd(chrome).padding(bottom = 2.dp).clip(rowShape(position, rows)),
                 selected = isSelected,
                 selecting = selecting,
                 folderName = folderName,
@@ -309,7 +331,7 @@ private fun NotesGrid(
                 doc = doc,
                 tags = data.tagsOf(doc.id),
                 onClick = onClick,
-                modifier = Modifier.animateItem().padding(bottom = CardGap),
+                modifier = moving(actions.above(doc.id)).padding(bottom = CardGap),
                 selected = isSelected,
                 selecting = selecting,
                 folderName = folderName,
@@ -327,18 +349,30 @@ private fun NotesGrid(
     ) { index, doc -> document(doc, before + index) }
 
     val grid = rememberLazyGridState()
+    remember(grid) {
+        // Cards and rows stand in the same order.
+        val other = stands[folderId]?.takeIf { it.list != list }?.grid
+        if (other != null) {
+            Snapshot.withoutReadObservation { other.firstVisibleItemIndex to other.firstVisibleItemScrollOffset }.let { (index, offset) ->
+                // What is above the notebooks looks the same in both.
+                grid.requestScrollToItem(index, if (index < ItemsAbove) offset else 0)
+            }
+        }
+        grid
+    }
+    LaunchedEffect(grid) { stands[folderId] = Stand(list, grid) }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(chrome.cardWidth),
         state = grid,
-        modifier = Modifier.fillMaxSize().dragScroll(drag, grid),
-        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, top = 8.dp, bottom = 104.dp),
+        modifier = Modifier.fillMaxSize().overhanging(chrome).dragScroll(drag, grid),
+        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 8.dp, bottom = 104.dp),
         horizontalArrangement = Arrangement.spacedBy(CardGap),
     ) {
         item(key = "goodnotes", span = { GridItemSpan(maxLineSpan) }, contentType = "goodnotes") {
-            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 12.dp))
+            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.toPaneEnd(chrome).padding(bottom = 12.dp))
         }
         item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
-            FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.padding(bottom = 16.dp))
+            FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.toPaneEnd(chrome).padding(bottom = 16.dp))
         }
         documents(pinned, 0)
         if (list) {
@@ -352,7 +386,7 @@ private fun NotesGrid(
                     node = node,
                     papers = data.folderPapers[node.folder.id].orEmpty(),
                     onClick = { nav.openFolder(node.folder.id) },
-                    modifier = Modifier.animateItem().padding(bottom = 2.dp).clip(rowShape(pinned.size + index, rows)),
+                    modifier = moving().toPaneEnd(chrome).padding(bottom = 2.dp).clip(rowShape(pinned.size + index, rows)),
                     menu = { expanded, dismiss -> FolderMenu(expanded, dismiss) { actions.onFolderAction(it, node.folder) } },
                     drag = drag,
                     folders = data.folders,
@@ -362,15 +396,22 @@ private fun NotesGrid(
             folderCards(folders, data, actions)
         }
         documents(others, pinned.size + folders.size)
-        if (rows == 0) {
-            item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
-                Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
-                    EmptyNotes(filter, folderId, actions)
+        item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
+            // It comes up in its place, and gives way to the first notebook like the rest of the list.
+            val way = if (rows == 0) Modifier.animateItem(placementSpec = null) else moving()
+            StepContent(if (rows == 0) filter else null, way, contentKey = { it?.isActive }) { nothingFor ->
+                if (nothingFor != null) {
+                    Box(Modifier.toPaneEnd(chrome).padding(top = 48.dp), contentAlignment = Alignment.Center) {
+                        EmptyNotes(nothingFor, folderId, actions)
+                    }
                 }
             }
         }
     }
 }
+
+/** The running import and the filters. */
+private const val ItemsAbove = 2
 
 /** The rows of the list look like one group: round at its ends, almost square between. */
 private fun rowShape(position: Int, count: Int): Shape {
@@ -412,23 +453,35 @@ private fun BrowserHeader(
             if (current != null) FolderMenu(folderOpen, { folderOpen = false }) { actions.onFolderAction(it, current) }
         }
     }
-    if (current == null) {
-        PaneHeader(title = stringResource(R.string.library_nav_notes), actions = { headerActions() })
-    } else {
-        PaneHeaderRow(
-            navigation = {
+    val openDrawer = LocalShellChrome.current.openDrawer
+    // Stands still from folder to folder. On a phone it takes the place of the menu button.
+    val leading: @Composable () -> Unit = {
+        StepContent(current, contentKey = { it != null }) { folder ->
+            if (folder != null) {
                 // The button leads out of the folder, also for what is dropped on it.
                 HeaderButton(
                     R.drawable.ms_arrow_back,
                     stringResource(R.string.action_back),
-                    { nav.openFolder(current.parentId) },
-                    Modifier.dropMark(actions.drag, current.parentId, CircleShape),
+                    { nav.openFolder(folder.parentId) },
+                    Modifier.dropMark(actions.drag, folder.parentId, CircleShape),
                 )
-            },
-            actions = { headerActions() },
-        ) {
-            Breadcrumb(path, actions.drag, onOpen = nav::openFolder)
+            } else if (openDrawer != null) {
+                HeaderButton(R.drawable.ic_menu_short, stringResource(R.string.library_nav_open), openDrawer)
+            }
         }
+    }
+    PaneHeaderRow(navigation = leading.takeIf { openDrawer != null }, actions = { headerActions() }) {
+        StepContent(path, depth = { it.size }, contentKey = { it.lastOrNull()?.id }) { steps ->
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                if (steps.isEmpty()) {
+                    PaneTitle(stringResource(R.string.library_nav_notes))
+                } else {
+                    // Beside the button that is laid over it where the top level has none.
+                    Box(Modifier.padding(start = if (openDrawer == null) 60.dp else 0.dp)) { Breadcrumb(steps, actions.drag, onOpen = nav::openFolder) }
+                }
+            }
+        }
+        if (openDrawer == null) leading()
     }
 }
 
@@ -614,7 +667,8 @@ private fun SelectionBar(
     val single = documents.singleOrNull()
     val allPinned = any && documents.all { it.favorite }
     val copyFormat = stringResource(R.string.library_copy_title)
-    Box(Modifier.fillMaxWidth().padding(top = chrome.topPadding).padding(horizontal = chrome.contentPadding - 8.dp)) {
+    val haptics = rememberHaptics()
+    Box(Modifier.toPaneEnd(chrome).padding(top = chrome.topPadding).padding(horizontal = chrome.contentPadding - 8.dp)) {
         Surface(shape = CircleShape, color = BnTheme.cardSelected, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().height(48.dp)) {
             Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BnIconButton(R.drawable.ms_close, stringResource(R.string.library_selection_close), onClose)
@@ -628,7 +682,10 @@ private fun SelectionBar(
                 BnIconButton(
                     icon = if (allPinned) R.drawable.ms_keep_fill else R.drawable.ms_keep,
                     label = stringResource(if (allPinned) R.string.library_action_unpin else R.string.library_action_pin),
-                    onClick = { actions.vm.setPinned(ids, !allPinned) },
+                    onClick = {
+                        haptics.toggle(!allPinned)
+                        actions.setPinned(ids, !allPinned)
+                    },
                     enabled = any,
                 )
                 if (!chrome.compact) {

@@ -84,7 +84,7 @@ internal object BackupFiles {
     /**
      * Not cached here: flash damage changes neither length nor modification time, so an earlier
      * result says nothing certain about the bytes now. The folder backup reads every file anyway;
-     * the server backup remembers results for a day and compares what it uploads ([LibraryScan]).
+     * the copies of single notebooks remember results for a day and compare what they store ([LibraryScan]).
      */
     private fun check(page: File): Int = NativeEngine.pageFileCheck(page.path, true)
 }

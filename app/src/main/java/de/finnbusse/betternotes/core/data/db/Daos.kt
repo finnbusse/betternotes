@@ -135,6 +135,10 @@ interface PageDao {
     @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
     suspend fun getFirst(docId: String): PageEntity?
 
+    /** The page at [index], counted from 0; null when there are fewer. */
+    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1 OFFSET :index")
+    suspend fun getAt(docId: String, index: Int): PageEntity?
+
     /** The first page of every document that has one. */
     @Query("SELECT p.* FROM documents d INNER JOIN pages p ON p.id = (SELECT id FROM pages WHERE docId = d.id ORDER BY position LIMIT 1)")
     fun observeFirstPages(): Flow<List<PageEntity>>

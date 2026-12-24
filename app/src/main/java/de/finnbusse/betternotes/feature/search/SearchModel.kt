@@ -156,12 +156,28 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
         result.copy(settled = typed.trim() == result.query)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
+    private var over = false
+
     fun setQuery(value: String) {
+        over = false
         _query.value = value
     }
 
+    /** This search is over. What is on screen stays as it is until it is gone; the next search starts with an empty field. */
+    fun leave() {
+        over = true
+    }
+
+    /** The screen comes up: a new search, or the one a result was opened from. */
+    fun enter() {
+        if (over) setQuery("")
+    }
+
     /** Remembers the current query (the user acted on it: opened a hit or pressed search). */
-    fun commit() = saveRecents(SearchLogic.addRecent(_recents.value, _query.value))
+    fun commit() {
+        over = false
+        saveRecents(SearchLogic.addRecent(_recents.value, _query.value))
+    }
 
     fun removeRecent(query: String) = saveRecents(_recents.value - query)
 

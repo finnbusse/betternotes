@@ -49,6 +49,16 @@ class UserPresence(private val clock: () -> Long = { System.nanoTime() / 1_000_0
         lastInputAt = clock()
     }
 
+    /**
+     * How long it takes until nobody has written for [restMs]: 0 unless a notebook is open in front of
+     * the user. A finger on it counts like the pen, whoever scrolls in it wants it to follow.
+     */
+    fun writesFor(restMs: Long): Long {
+        if (!inFront) return 0
+        val left = (lastInputAt + restMs - clock()).coerceIn(0, restMs)
+        return if (left > 0 && synchronized(lock) { notebooks.isNotEmpty() }) left else 0
+    }
+
     fun shown() {
         touched()
         hiddenAt = null

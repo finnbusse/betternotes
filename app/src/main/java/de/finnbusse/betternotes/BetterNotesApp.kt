@@ -7,8 +7,10 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.feature.handwriting.MlKitStarter
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,18 +48,28 @@ class BetterNotesApp : Application() {
         quietly = container.scope.launch {
             startUp.join()
             container.librarySafety.afterStart()
-            // Compare database and files once per process. Reports, never changes anything.
-            try {
+            step("tidying earlier states") {
                 container.restoreLock.withLock {
                     // Nothing may be concluded from a database that does not know everything.
                     if (!container.librarySafety.isComplete) return@withLock
                     val pageIds = container.db.safetyDao().getPageFileRefs().mapTo(HashSet()) { it.id }
                     withContext(Dispatchers.IO) { container.earlierStates.tidy(pageIds) }
-                    container.libraryCheck.run()
                 }
-            } catch (e: Exception) {
-                Log.w("BetterNotesApp", "library check failed: ${e.javaClass.simpleName}")
             }
+            // It tells the user what is wrong. A process the system started for a backup has nobody to tell.
+            container.presence.changes.first { container.presence.inFront }
+            // Compare database and files once per process. Reports, never changes anything.
+            step("library check") { container.libraryVerifier.check() }
+        }
+    }
+
+    private inline fun step(name: String, work: () -> Unit) {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("BetterNotesApp", "$name failed: ${e.javaClass.simpleName}")
         }
     }
 

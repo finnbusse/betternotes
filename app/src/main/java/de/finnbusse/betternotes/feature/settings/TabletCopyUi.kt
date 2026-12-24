@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
@@ -144,7 +146,9 @@ internal fun TabletCopySheet(offer: Boolean = false, onUseFolder: (() -> Unit)? 
     }
     val back = { if (origin == null || offer) onDismiss() else origin = null }
 
-    LibrarySheet(stringResource(if (origin == null) R.string.copy_title else R.string.copy_restore), onDismiss = { back() }, dismissible = !restoring) {
+    // Pulled down the sheet is closed, whatever page it shows; back goes one page back.
+    LibrarySheet(stringResource(if (origin == null) R.string.copy_title else R.string.copy_restore), onDismiss, dismissible = !restoring) {
+        BackHandler(enabled = origin != null && !offer && !restoring) { back() }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             if (origin == null) {
                 TabletCopyOverview(
@@ -322,8 +326,17 @@ private fun DeleteEarlier(index: RemoteIndex, failed: Boolean, onDelete: () -> U
 
 @Composable
 private fun CopyRestoreDialogs(restore: CopyRestoreState, vm: TabletCopyViewModel) {
-    val open = restore as? CopyRestoreState.Open ?: return
-    val choice = open.choice
+    val open = restore as? CopyRestoreState.Open
+    SheetHost(open?.takeIf { it.state is ServerRestoreState.PickVersion }) { (choice, state) ->
+        if (state is ServerRestoreState.PickVersion) {
+            VersionSheet(
+                document = state.document,
+                onDismiss = { vm.open(choice) },
+                onPick = { version -> vm.restoreNotebook(choice, state.document, version) },
+            )
+        }
+    }
+    val choice = open?.choice ?: return
     when (val state = open.state) {
         is ServerRestoreState.Confirm -> ConfirmDialog(
             title = stringResource(R.string.settings_restore_confirm_title),
@@ -333,11 +346,6 @@ private fun CopyRestoreDialogs(restore: CopyRestoreState, vm: TabletCopyViewMode
             onConfirm = { vm.restoreAll(choice, state.replaced) },
         )
         is ServerRestoreState.Restored -> RestoredDialog(state.gaps, missing = R.string.copy_restore_missing)
-        is ServerRestoreState.PickVersion -> VersionSheet(
-            document = state.document,
-            onDismiss = { vm.open(choice) },
-            onPick = { version -> vm.restoreNotebook(choice, state.document, version) },
-        )
         else -> Unit
     }
 }

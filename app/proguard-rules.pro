@@ -2,6 +2,9 @@
 -keep class de.finnbusse.betternotes.core.engine.NativeEngine { *; }
 -keep class de.finnbusse.betternotes.core.engine.NativePdf { *; }
 
+# Work that version 1.2.1 or an earlier one queued names these classes (EarlierWorkers.kt); nothing else does.
+-keep class * extends de.finnbusse.betternotes.feature.settings.backup.UpkeepWorker { <init>(...); }
+
 # kotlinx.serialization: keep generated serializers of our models.
 -keepattributes *Annotation*, InnerClasses, Signature
 -keepclassmembers class de.finnbusse.betternotes.** {

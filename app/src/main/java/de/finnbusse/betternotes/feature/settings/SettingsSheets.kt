@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.settings
 
 import androidx.compose.foundation.layout.widthIn
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import android.content.Context
 import android.content.Intent
@@ -133,19 +134,6 @@ private val Licenses = listOf(
 internal fun LicensesSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     var showing by remember { mutableStateOf<License?>(null) }
-    val current = showing
-    if (current?.text != null) {
-        val text = remember(current) { context.resources.openRawResource(current.text).bufferedReader().use { it.readText() } }
-        LibrarySheet(current.name, onDismiss = { showing = null }) {
-            Text(
-                text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            )
-        }
-        return
-    }
     LibrarySheet(stringResource(R.string.settings_licenses), onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             BnListGroup {
@@ -159,6 +147,17 @@ internal fun LicensesSheet(onDismiss: () -> Unit) {
             }
         }
     }
+    SheetHost(showing) { license ->
+        val text = remember(license) { license.text?.let { id -> context.resources.openRawResource(id).bufferedReader().use { it.readText() } } }
+        LibrarySheet(license.name, onDismiss = { showing = null }) {
+            Text(
+                text.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            )
+        }
+    }
 }
 
 /** Progress, confirmation and results of backup export and restore. */
@@ -166,14 +165,20 @@ internal fun LicensesSheet(onDismiss: () -> Unit) {
 internal fun BackupDialogs(vm: SettingsViewModel) {
     val state by vm.backup.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Done, it slides out behind the dialog that says so.
+    SheetHost(state.takeIf { it is BackupState.Exporting || it is BackupState.Restoring }) { current ->
+        when (current) {
+            is BackupState.Exporting -> ProgressSheet(R.string.settings_backup_exporting, R.string.settings_backup_exporting_text, current.progress)
+            is BackupState.Restoring -> ProgressSheet(
+                if (current.back) R.string.copy_replaced_running else R.string.settings_backup_restoring,
+                if (current.back) R.string.copy_replaced_running_text else R.string.settings_backup_restoring_text,
+                current.progress,
+            )
+            else -> Unit
+        }
+    }
     when (val current = state) {
-        BackupState.Idle -> Unit
-        is BackupState.Exporting -> ProgressSheet(R.string.settings_backup_exporting, R.string.settings_backup_exporting_text, current.progress)
-        is BackupState.Restoring -> ProgressSheet(
-            if (current.back) R.string.copy_replaced_running else R.string.settings_backup_restoring,
-            if (current.back) R.string.copy_replaced_running_text else R.string.settings_backup_restoring_text,
-            current.progress,
-        )
+        BackupState.Idle, is BackupState.Exporting, is BackupState.Restoring -> Unit
         is BackupState.Exported -> InfoDialog(
             R.string.settings_backup_done_title,
             backupDoneText(current.content),

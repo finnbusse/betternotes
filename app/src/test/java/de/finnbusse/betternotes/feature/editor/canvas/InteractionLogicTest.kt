@@ -35,7 +35,7 @@ class InteractionLogicTest {
         override fun onMultiFingerTap(fingers: Int) { log += "tap$fingers" }
     }
 
-    private fun classifier(r: Recorder, fingerDraws: Boolean = false, presence: StylusPresence = StylusPresence()) = GestureClassifier(r, presence).apply {
+    private fun classifier(r: GestureListener, fingerDraws: Boolean = false, presence: StylusPresence = StylusPresence()) = GestureClassifier(r, presence).apply {
         touchSlop = 10f
         palmMajorPx = 100f
         this.fingerDraws = fingerDraws
@@ -229,12 +229,73 @@ class InteractionLogicTest {
         g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
         g.down(1, PointerKind.FINGER, 200f, 10f, 10f, 80)
         g.move(0, 0f, 10f, 100); g.move(1, 260f, 10f, 100); g.endMove(100)
-        g.up(1, 260f, 10f, 200)
+        assertEquals("the page does not jump when the pinch is noticed", 1f, r.lastScale, 0f)
+        g.move(1, 340f, 10f, 110); g.endMove(110)
+        g.up(1, 340f, 10f, 200)
         g.up(0, 0f, 10f, 210)
         assertEquals("draw:FINGER", r.log[0])
         assertEquals("drawCancel", r.log[1])
         assertEquals("panBegin", r.log[2])
         assertTrue(r.lastScale > 1.1f)
+    }
+
+    @Test
+    fun twoFingersThatPushDoNotZoom() {
+        val r = Recorder()
+        val g = classifier(r)
+        fun both(y: Float, span: Float, t: Long) { g.move(0, 100f, y, t); g.move(1, 100f + span, y, t); g.endMove(t) }
+        g.down(0, PointerKind.FINGER, 100f, 900f, 10f, 0)
+        g.down(1, PointerKind.FINGER, 260f, 900f, 10f, 10)
+        for (i in 1..20) both(900f - i * 20f, 160f + i * 1.4f, 10L + i * 8) // 28 px further apart in the end
+        assertEquals(1f, r.lastScale, 0f)
+        // on purpose: from where it is noticed on, without a jump
+        both(500f, 200f, 200)
+        assertEquals(1f, r.lastScale, 0f)
+        both(500f, 300f, 208)
+        assertEquals(1.5f, r.lastScale, 1e-4f)
+        // and a pinch is noticed at once when the fingers do nothing else
+        val p = Recorder()
+        classifier(p).run {
+            down(0, PointerKind.FINGER, 100f, 100f, 10f, 0)
+            down(1, PointerKind.FINGER, 200f, 100f, 10f, 10)
+            move(1, 222f, 100f, 20); endMove(20)
+            move(1, 344f, 100f, 28); endMove(28)
+        }
+        assertEquals(2f, p.lastScale, 1e-4f)
+    }
+
+    /** A finger on a page that is gliding holds it, and is nothing else. */
+    @Test
+    fun aTouchThatCatchesThePageIsNoTap() {
+        var moving = true
+        val r = Recorder()
+        val g = classifier(object : GestureListener by r {
+            override fun onTouch() = moving.also { moving = false }
+            override fun onCommit() = r.onCommit()
+        }, fingerDraws = true)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
+        g.tick(900)
+        g.up(0, 10f, 10f, 950)
+        assertEquals(listOf("panBegin", "panEnd(true)"), r.log)
+        assertEquals(1, r.commits)
+        // the next one is a first tap again
+        r.log.clear()
+        g.fingerDraws = false
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 1000)
+        g.up(0, 10f, 10f, 1040)
+        assertEquals(listOf("tap"), r.log)
+        // it pushes from the first pixel on
+        r.log.clear()
+        moving = true
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 3000)
+        g.move(0, 10f, 12f, 3008); g.endMove(3008)
+        assertEquals(listOf("panBegin", "pan"), r.log)
+        g.up(0, 10f, 12f, 3016)
+        // the pen is not asked: it writes
+        moving = true
+        r.log.clear()
+        g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 5000)
+        assertEquals(listOf("draw:STYLUS"), r.log)
     }
 
     @Test

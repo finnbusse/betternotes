@@ -2,10 +2,10 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathEffect
-import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.LassoMode
@@ -24,7 +24,7 @@ import java.time.Duration
 import java.util.Collections
 import java.util.IdentityHashMap
 
-/** The dashes of the lasso march by the clock, and a frame of them costs no more than drawing the line. */
+/** The line of the lasso grows with the pen, and nothing else about it moves. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = Devices.TABLET)
@@ -42,17 +42,13 @@ internal class LassoLineE2ETest : BackdropCanvas() {
 
     private fun open() {
         openNotebook(PaperColors.WHITE)
-        // from now on the screen gives the beat: the lasso asks for one frame after the other
+        // from now on the screen gives the beat
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(8))
         tools { it.copy(active = Tool.LASSO) }
     }
 
-    /** Starts at a full second, so that the dashes of two lines can be compared. */
-    private fun down(at: Pt) {
-        h.advance(1000 - SystemClock.uptimeMillis() % 1000)
-        h.pen(MotionEvent.ACTION_DOWN, at)
-    }
+    private fun down(at: Pt) = h.pen(MotionEvent.ACTION_DOWN, at)
 
     private fun up(at: Pt) {
         h.pen(MotionEvent.ACTION_UP, at)
@@ -60,35 +56,34 @@ internal class LassoLineE2ETest : BackdropCanvas() {
     }
 
     @Test
-    fun theSameDashesAreDrawnAgainAndAgain() {
+    fun theDashesLieStill() {
         open()
         down(loop.first())
         for (p in loop.drop(1)) h.pen(MotionEvent.ACTION_MOVE, p)
         val canvas = DashCanvas(h.blank())
-        val frames = 600
-        repeat(frames) {
-            h.advance(if (it % 3 == 0) 9 else 8) // 120 a second
+        val was = h.renderOverlay()
+        repeat(60) {
+            h.advance(8)
             h.controller.renderer.drawOverlay(canvas)
         }
+        assertTrue("a pen that rests moves nothing", was.sameAs(h.renderOverlay()))
+        assertEquals("one effect for all of them", 1, canvas.effects.size)
+        // the part of the line that was drawn stays as it is while the line grows
+        val half = loop.size / 2
         up(loop.last())
-        assertTrue("${canvas.effects.size} dash effects for $frames frames", canvas.effects.size in 20..80)
-    }
-
-    @Test
-    fun theDashesMarchByTheClockAndNotByTheFrame() {
-        open()
-        fun after(ms: Long, frameMs: Long): Bitmap {
-            down(loop.first())
-            for (p in loop.drop(1)) h.pen(MotionEvent.ACTION_MOVE, p)
-            for (t in frameMs..ms step frameMs) { h.advance(frameMs); h.renderOverlay() }
-            return h.renderOverlay().also { up(loop.last()) }
+        down(loop.first())
+        for (p in loop.subList(1, half)) h.pen(MotionEvent.ACTION_MOVE, p)
+        val before = h.renderOverlay()
+        for (p in loop.drop(half)) h.pen(MotionEvent.ACTION_MOVE, p)
+        val after = h.renderOverlay()
+        var ink = 0
+        for (x in 140..240) for (dy in -2..2) { // along the first side, away from where the line is closed
+            val (px, py) = h.sx(x.toFloat()).toInt() to h.sy(100f + (x - 100f) * 30f / 160f).toInt() + dy
+            if (isVisible(after.getPixel(px, py))) ink++
+            assertEquals("at $x pt", Color.alpha(before.getPixel(px, py)) / 255f, Color.alpha(after.getPixel(px, py)) / 255f, 0.05f)
         }
-        val at60 = after(480, 16)
-        assertTrue("as far at 120 Hz as at 60 Hz", at60.sameAs(after(480, 8)))
-        assertTrue("and with a frame left out", at60.sameAs(after(480, 160)))
-        assertFalse("they do march", at60.sameAs(after(560, 16)))
-        // 12 dp in a third of a second: 36 dp/s
-        assertTrue("and are back after a second", after(1000, 20).sameAs(after(2000, 20)))
+        assertTrue("there is a line: $ink", ink > 50)
+        up(loop.last())
     }
 
     @Test
@@ -121,6 +116,7 @@ internal class LassoLineE2ETest : BackdropCanvas() {
             val c = h.controller
             val moved = stepwise {
                 c.viewport.place(c.viewport.scale * 1.5f, c.pageLeft(h.slot()) + 150f, c.pageTop(h.slot()) + 180f, 500f, 420f)
+                c.viewport.clampNow()
                 c.onViewportChanged()
             }
             assertFalse("$mode: it moved", expected.sameAs(moved))

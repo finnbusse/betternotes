@@ -253,8 +253,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
             else -> 0f
         }
         if (kotlin.math.abs(dy) > 1f) {
-            c.animator.animateTo(vp.scale, vp.docX(vp.focusX), vp.docY(vp.focusY) + dy / vp.scale, vp.focusX, vp.focusY)
-            c.requestFrame()
+            c.glideTo(vp.scale, vp.docX(vp.focusX), vp.docY(vp.focusY) + dy / vp.scale)
         }
     }
 
@@ -455,8 +454,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
         publish()
     }
 
-    fun onImeInsets(bottom: Int) {
+    /** The keyboard sets out to cover [bottom] px of the window, [due] px of them more than the system bars do. */
+    fun onImeInsets(bottom: Int, due: Int) {
         imeBottom = bottom
+        c.viewport.keyboardDue = due.toFloat()
         ensureVisible()
     }
 
@@ -477,8 +478,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
             val top = c.toScreenY(ps, m[5])
             val shift = minOf(dy, max(0f, top - vp.padTop - 16f * c.density))
             if (shift > 1f) {
-                c.animator.animateTo(vp.scale, vp.docX(vp.focusX), vp.docY(vp.focusY) + shift / vp.scale, vp.focusX, vp.focusY)
-                c.requestFrame()
+                c.glideTo(vp.scale, vp.docX(vp.focusX), vp.docY(vp.focusY) + shift / vp.scale)
             }
         }
     }

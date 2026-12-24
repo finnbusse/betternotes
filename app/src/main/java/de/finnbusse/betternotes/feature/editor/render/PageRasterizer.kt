@@ -20,7 +20,18 @@ data class RenderOptions(
      * failing (thumbnails). Exports leave it false: they never show an empty page in its place.
      */
     val allowReadOnly: Boolean = false,
+    /** The shape of the picture of an infinite page; null: that of its content. */
+    val board: BoardFrame? = null,
 )
+
+/**
+ * A picture of an infinite page that has a given shape: paper is added around the content.
+ *
+ * @param ratio height by width of the picture
+ * @param foot the part of its height at the bottom that is covered by something: the content stands above it
+ * @param head the part of its height at the top that stays free in the same way
+ */
+data class BoardFrame(val ratio: Float, val foot: Float = 0f, val head: Float = 0f)
 
 /**
  * Draws complete pages (paper, PDF background, images, text, highlighter, ink) outside the
@@ -38,7 +49,8 @@ interface PageRasterizer {
 
     /**
      * Renders the whole page [widthPx] wide (height follows the aspect ratio). Infinite pages
-     * render their content bounds plus a small margin (or an empty 4:3 area when blank).
+     * render their content bounds plus a small margin (or an empty 4:3 area when blank), in the
+     * middle of [RenderOptions.board] if that is given.
      */
     suspend fun render(page: PageEntity, widthPx: Int, options: RenderOptions = RenderOptions()): Bitmap
 

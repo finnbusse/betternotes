@@ -1,14 +1,12 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.ScrollableState
@@ -52,6 +50,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -61,11 +60,13 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.OpenTab
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import kotlinx.coroutines.delay
 
 /**
  * Top-left pill: back, the open documents as tabs (the active one carries the title – tap to
@@ -320,12 +321,7 @@ internal fun OverflowMenu(
 ) {
     var more by remember { mutableStateOf(false) }
     BackHandler(enabled = more) { more = false }
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    AnimatedContent(
-        targetState = more,
-        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-        label = "overflowMenu",
-    ) { rare ->
+    StepContent(more, depth = { if (it) 1 else 0 }, sized = true) { rare ->
         PopoverMenu {
             if (rare) {
                 RareOptions(actions, compact, paged, scrollMode, fingerDrawing, pageText, onBack = { more = false })
@@ -420,6 +416,13 @@ private fun RareOptions(
     pageText: Boolean,
     onBack: () -> Unit,
 ) {
+    // "Open in new window" may come to lie where "More options" was: the second of two quick taps does not mean it.
+    var read by remember { mutableStateOf(false) }
+    val doubleTap = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    LaunchedEffect(Unit) {
+        delay(doubleTap)
+        read = true
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
         Text(
@@ -449,7 +452,7 @@ private fun RareOptions(
             onClick = actions.onToggleFingerDrawing,
             trailing = { Switch(checked = fingerDrawing, onCheckedChange = null) },
         )
-        MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)
+        MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = { if (read) actions.onNewWindow() })
         if (compact) {
             actions.onSplit?.let { MenuRow(stringResource(R.string.editor_split_choose), icon = R.drawable.ms_splitscreen_right, onClick = it) }
         }

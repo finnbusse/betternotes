@@ -6,6 +6,8 @@ import android.os.PowerManager
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.UserPresence
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.SearchRepository
 import de.finnbusse.betternotes.core.data.db.DocumentDao
 import de.finnbusse.betternotes.core.data.db.PageDao
@@ -72,9 +74,12 @@ internal class EnginePageContentSource(private val pageStore: PageStore) : PageC
     override suspend fun read(docId: String, pageId: String, includeInk: Boolean): PageSnapshot =
         pageStore.withPage(docId, pageId) { page ->
             withContext(Dispatchers.IO) {
-                val json = NativeEngine.elementsJson(page.handle, NativeEngine.KIND_TEXT)
-                val lines = if (includeInk) InkParser.parse(NativeEngine.handwritingLines(page.handle, false)) else emptyList()
-                PageSnapshot(json, lines)
+                Meter.sink?.add(Count.PAGE_READ)
+                Meter.spend(Count.PAGE_READ) {
+                    val json = NativeEngine.elementsJson(page.handle, NativeEngine.KIND_TEXT)
+                    val lines = if (includeInk) InkParser.parse(NativeEngine.handwritingLines(page.handle, false)) else emptyList()
+                    PageSnapshot(json, lines)
+                }
             }
         }
 
@@ -116,7 +121,7 @@ internal data class IndexerTiming(
  *   while and stops at the next line when it is.
  * - **A backlog** (an imported library, a new language, a new model) is worked off in small
  *   portions while the user is idle and the battery charges or is well filled, the rest by
- *   [IndexBacklogWorker] on the charger while the app is not in front. What was typed on those
+ *   `Upkeep` on the charger while the app is not in front. What was typed on those
  *   pages does not wait for that.
  * - **When somebody searches**, [catchUp] does everything that is missing at once, latest change
  *   first. So a search never misses something because of the rules above.
@@ -183,7 +188,7 @@ class ContentIndexer internal constructor(
         memory = LineMemory(File(app.context.cacheDir, "handwriting")),
         playing = { (app.audio.state.value as? AudioState.Playing)?.playing == true },
         powered = { app.context.hasPowerToSpare() },
-        scheduleBacklog = { IndexBacklogWorker.schedule(app.context) },
+        scheduleBacklog = { app.upkeep.onBacklog() },
     )
 
     private val started = AtomicBoolean(false)

@@ -3,6 +3,11 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,6 +26,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.LocalFlightPage
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.EditorController
@@ -82,20 +88,34 @@ fun EditorCanvas(
         onInk = scheme.onPrimary.toArgb(),
     )
     val covers = LocalCanvasCovers.current
+    val ime = WindowInsets.ime
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    // a notebook that opens or closes flies with the page it shows
+    val flight = LocalFlightPage.current?.takeIf { it.docId == canvas.docId }
+    DisposableEffect(flight, canvas) {
+        if (flight != null) {
+            flight.place = canvas::pageInView
+            canvas.flight = flight
+        }
+        onDispose { canvas.flight = null }
+    }
     key(canvas) {
         AndroidView(
             factory = { ctx -> CanvasHostView(ctx, canvas) },
             // The padding is read while laying out, not while composing: a padding that changes on
             // every frame (the page panel sliding in) moves the page without recomposing anything.
             modifier = modifier.then(CancelledInputElement(canvas)).onGloballyPositioned {
+                flight?.canvas = it
                 canvas.host?.ink?.onSurroundingsChanged()
             }.layout { measurable, constraints ->
                 val p = contentPadding
+                val bottom = p.calculateBottomPadding().toPx()
                 canvas.setContentPadding(
                     p.calculateLeftPadding(layoutDirection).toPx(),
                     p.calculateTopPadding().toPx(),
                     p.calculateRightPadding(layoutDirection).toPx(),
-                    p.calculateBottomPadding().toPx(),
+                    bottom,
+                    keyboard = (ime.getBottom(this) - bars.getBottom(this)).toFloat().coerceIn(0f, bottom),
                 )
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }

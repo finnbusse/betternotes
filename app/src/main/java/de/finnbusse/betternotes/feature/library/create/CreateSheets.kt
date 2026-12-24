@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.library.create
 
+import androidx.compose.runtime.rememberUpdatedState
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
 import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
@@ -154,7 +156,7 @@ private fun FolderField(data: LibraryData, actions: LibraryActions, folderId: St
             trailing = { BnIcon(R.drawable.ms_chevron_right, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) },
         )
     }
-    if (picking) {
+    SheetHost(Unit.takeIf { picking }) {
         FolderPickerSheet(
             title = stringResource(R.string.library_folder_choose),
             data = data,
@@ -174,6 +176,21 @@ private fun FolderField(data: LibraryData, actions: LibraryActions, folderId: St
     }
 }
 
+/** [action] for the first call only: what a sheet creates it creates once, however often its button is tapped. */
+@Composable
+private fun rememberOnce(action: () -> Unit): () -> Unit {
+    val latest by rememberUpdatedState(action)
+    return remember {
+        var done = false
+        {
+            if (!done) {
+                done = true
+                latest()
+            }
+        }
+    }
+}
+
 /** "Neues Notizheft": title, cover colour, folder and paper; creates the notebook and opens it. */
 @Composable
 fun NewNotebookSheet(
@@ -189,7 +206,7 @@ fun NewNotebookSheet(
     var cover by remember { mutableIntStateOf(DEFAULT_COVER_COLOR) }
     var folderId by remember { mutableStateOf(initialFolderId) }
     var spec by remember { mutableStateOf(actions.vm.defaultSpec()) }
-    val create = {
+    val create = rememberOnce {
         actions.vm.createNotebook(title.text.ifBlank { suggestion }, folderId, spec, cover) {
             onDismiss()
             onCreated(it)
@@ -235,7 +252,7 @@ fun NewWhiteboardSheet(
     var paper by remember { mutableIntStateOf(PaperColors.WHITE) }
     var folderId by remember { mutableStateOf(initialFolderId) }
     val haptics = rememberHaptics()
-    val create = {
+    val create = rememberOnce {
         actions.vm.createWhiteboard(title.text.ifBlank { suggestion }, folderId, template, paper, DEFAULT_COVER_COLOR) {
             onDismiss()
             onCreated(it)
@@ -336,17 +353,29 @@ fun <T> ChoiceRow(
 @Composable
 fun PdfImportSheet(vm: LibraryViewModel, onPickAnother: () -> Unit) {
     val state by vm.pdfImport.collectAsStateWithLifecycle()
-    when (val current = state) {
-        PdfImportState.Idle -> Unit
-        is PdfImportState.Running -> LibrarySheet(stringResource(R.string.library_import_running), onDismiss = {}, dismissible = false) {
-            Text(
-                stringResource(R.string.library_import_running_text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(20.dp))
-            if (current.progress > 0f) {
-                LinearWavyProgressIndicator(progress = { current.progress }, modifier = Modifier.fillMaxWidth())
+    SheetHost(state.takeIf { it != PdfImportState.Idle }) { PdfImportSheet(it, vm, onPickAnother) }
+}
+
+@Composable
+private fun PdfImportSheet(current: PdfImportState, vm: LibraryViewModel, onPickAnother: () -> Unit) {
+    val (title, text) = when (current) {
+        is PdfImportState.Failed -> when (current.reason) {
+            ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_title to R.string.library_import_locked_text
+            ImportFailure.UNREADABLE -> R.string.library_import_unreadable_title to R.string.library_import_unreadable_text
+            ImportFailure.IO -> R.string.library_import_io_title to R.string.library_import_io_text
+        }
+        is PdfImportState.Unsupported if current.goodNotes -> R.string.library_import_goodnotes_title to R.string.library_import_goodnotes_text
+        is PdfImportState.Unsupported -> R.string.library_import_unsupported_title to R.string.library_import_unsupported_text
+        else -> R.string.library_import_running to R.string.library_import_running_text
+    }
+    val running = current as? PdfImportState.Running
+    // One sheet for all of it: when something is wrong the running one says so.
+    LibrarySheet(stringResource(title), onDismiss = vm::dismissImport, dismissible = running == null) {
+        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(20.dp))
+        if (running != null) {
+            if (running.progress > 0f) {
+                LinearWavyProgressIndicator(progress = { running.progress }, modifier = Modifier.fillMaxWidth())
             } else {
                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
@@ -354,30 +383,16 @@ fun PdfImportSheet(vm: LibraryViewModel, onPickAnother: () -> Unit) {
             TextButton(onClick = vm::dismissImport, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
                 Text(stringResource(R.string.action_cancel))
             }
-        }
-        is PdfImportState.Failed, is PdfImportState.Unsupported -> {
-            val (title, text) = when (current) {
-                is PdfImportState.Failed -> when (current.reason) {
-                    ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_title to R.string.library_import_locked_text
-                    ImportFailure.UNREADABLE -> R.string.library_import_unreadable_title to R.string.library_import_unreadable_text
-                    ImportFailure.IO -> R.string.library_import_io_title to R.string.library_import_io_text
-                }
-                is PdfImportState.Unsupported if current.goodNotes -> R.string.library_import_goodnotes_title to R.string.library_import_goodnotes_text
-                else -> R.string.library_import_unsupported_title to R.string.library_import_unsupported_text
-            }
-            LibrarySheet(stringResource(title), onDismiss = vm::dismissImport) {
-                Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(20.dp))
-                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = vm::dismissImport, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_close)) }
-                    FilledTonalButton(
-                        onClick = {
-                            vm.dismissImport()
-                            onPickAnother()
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.library_import_other)) }
-                }
+        } else {
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = vm::dismissImport, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_close)) }
+                FilledTonalButton(
+                    onClick = {
+                        vm.dismissImport()
+                        onPickAnother()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) { Text(stringResource(R.string.library_import_other)) }
             }
         }
     }

@@ -40,7 +40,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 11
+    const val ABI = 13
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -322,6 +322,12 @@ object NativeEngine {
 
     @JvmStatic external fun abiVersion(): Int
 
+    /**
+     * What page files and page logs have cost the storage since the process started: into [out] go
+     * the bytes written, the forced writes and the names changed. For measuring only.
+     */
+    @JvmStatic external fun diskCounters(out: LongArray)
+
     // ---------------------------------------------------------------------------------------
     // Pages
     // ---------------------------------------------------------------------------------------
@@ -346,13 +352,23 @@ object NativeEngine {
 
     /**
      * Writes the page when it is dirty and returns true if a file was written. The new content
-     * goes to a temporary file that is synced; the current page file is kept as
-     * `<page>.bnp.prev`; then the temporary file is renamed over the page file. The page file is
-     * therefore always the complete old or the complete new content. Throws when writing fails
+     * goes to a temporary file that is synced; that and the page file change places, and the file
+     * that was replaced is kept as `<page>.bnp.prev`. The page file is therefore always the
+     * complete old or the complete new content. Throws when writing fails
      * (storage full): the page stays dirty and nothing on disk has changed. A read-only page is
      * never written (returns false).
      */
     @JvmStatic external fun pageSave(page: Long): Boolean
+
+    /**
+     * Writes the page as it was before something went from it that never was in the page file, when
+     * that is more than a word, and returns true if a file was written: there may be another one to
+     * write then. Only what had gone at the [pageRevision] [until] counts, so this comes to an end
+     * however much is erased meanwhile. [pageSave] has to follow; what is written here becomes the previous generation,
+     * where the earlier states find it. The page itself does not change and stays dirty, and its log
+     * leads from this file to what it is now. Throws when writing fails; nothing has changed then.
+     */
+    @JvmStatic external fun pageSaveErased(page: Long, until: Long): Boolean
 
     @JvmStatic external fun pageIsDirty(page: Long): Boolean
 
