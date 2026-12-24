@@ -144,6 +144,19 @@ class DragMotionTest {
         assertEquals(listOf("Reisen", "Reisen"), listOf(folderOf("Biologie LK"), folderOf("Rezepte")))
     }
 
+    /** The folder may lie where the message comes up. */
+    @Test
+    fun theMessageComesOnceThePictureIsInTheFolder() = with(stage) {
+        show()
+        holdOver("Biologie LK", "Reisen")
+        release()
+        waitWithoutFrames("it is not in the folder") { folderOf("Biologie LK") == "Reisen" }
+        framesUntil("the message", max = 60) {
+            has("Nach „Reisen“ verschoben").also { said -> assertTrue("it is still flying", !said || HapticFeedbackType.Confirm in felt) }
+        }
+        settle()
+    }
+
     @Test
     fun whatIsSelectedGoesTogether() = with(stage) {
         show()

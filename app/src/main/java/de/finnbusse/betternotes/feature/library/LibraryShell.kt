@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -89,6 +90,7 @@ import de.finnbusse.betternotes.feature.settings.SettingsScreen
 import de.finnbusse.betternotes.feature.settings.TabletCopySheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -202,6 +204,8 @@ internal fun LibraryShell(
 
     LaunchedEffect(vm) {
         vm.events.collect { event ->
+            // What flies into a folder is above everything: the message would come up under it.
+            snapshotFlow { drag.carried?.landing }.first { it == null }
             snackbar.currentSnackbarData?.dismiss()
             launch {
                 val undoable = event is LibraryEvent.Trashed || (event is LibraryEvent.Moved && event.undo != null) || event is LibraryEvent.FolderMoved
