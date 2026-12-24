@@ -136,7 +136,7 @@ class RoomCommitTest {
             step = it
             moved(it)
         }
-        assertEquals(done, step != null)
+        assertEquals(done == RoomResult.DONE, step != null)
         step
     }
 
@@ -250,7 +250,7 @@ class RoomCommitTest {
         assertEquals(everything, onDisk(sourceId))
 
         // Redo makes another page for them.
-        runBlocking { assertTrue(commit.redo(step)) }
+        runBlocking { assertEquals(RoomResult.DONE, commit.redo(step)) }
         assertEquals(after, picture(source))
         val again = step.target!!
         assertEquals(listOf(sourceId, again, nextId), order())
@@ -274,7 +274,7 @@ class RoomCommitTest {
         assertEquals(1, count(target))
         assertEquals(listOf(sourceId, target.pageId, nextId), order())
         // Redo brings them to this page again.
-        runBlocking { assertTrue(commit.redo(step)) }
+        runBlocking { assertEquals(RoomResult.DONE, commit.redo(step)) }
         assertEquals(everything - count(27, 28), count(source))
         assertEquals(count(27, 28) + 1, count(target))
         assertEquals(3, order().size)
@@ -293,7 +293,7 @@ class RoomCommitTest {
         assertEquals(everything, count(source))
         assertEquals("the page waits for it", listOf(sourceId, target.pageId, nextId), order())
         assertEquals(0, count(target))
-        runBlocking { assertTrue(commit.redo(step)) }
+        runBlocking { assertEquals(RoomResult.DONE, commit.redo(step)) }
         assertTrue(NativeEngine.redo(target.handle, dirty))
         assertEquals(both, picture(target))
         assertEquals(everything - count(27, 28), count(source))
@@ -330,13 +330,90 @@ class RoomCommitTest {
         val step = pull()!!
         runBlocking { assertTrue(commit.undo(step)) }
         disk.full = { it != source.handle }
-        runBlocking { assertFalse(commit.redo(step)) }
+        runBlocking { assertEquals(RoomResult.NOT_WRITTEN, commit.redo(step)) }
         disk.full = { false }
         assertEquals(before, picture(source))
         assertEquals(listOf(sourceId, nextId), order())
         assertTrue(app.integrity.pending.value.isEmpty())
-        runBlocking { assertTrue("and it can be tried again", commit.redo(step)) }
+        runBlocking { assertEquals("and it can be tried again", RoomResult.DONE, commit.redo(step)) }
         assertEquals(3, order().size)
+    }
+
+    /** Writes a line at the height [y] of [page], as the pen does while something is being saved. */
+    private fun line(page: EnginePage, y: Float) {
+        RealInk.line(page.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, y, 300f, y)
+        store.markChanged(page)
+    }
+
+    /** While redo writes the new page the pen is on the page already: then that is what counts. */
+    @Test
+    fun thePenIsFasterThanRedo() {
+        val step = pull()!!
+        runBlocking { assertTrue(commit.undo(step)) }
+        val before = picture(source)
+        for (at in listOf(RoomStage.PAGE_ADDED, RoomStage.COPIED, RoomStage.TARGET_SAVED)) {
+            commit.fault = { if (it == at) line(source, 100f) }
+            assertEquals("$at", RoomResult.OVER, runBlocking { commit.redo(step) })
+            commit.fault = null
+            assertEquals("$at", everything + 1, count(source))
+            assertEquals("no page is left behind", listOf(sourceId, nextId), order())
+            assertTrue("the line of the pen is what undo finds", NativeEngine.undo(source.handle, FloatArray(4)))
+            assertEquals(before, picture(source))
+        }
+    }
+
+    /** The same when the new page has stayed, because something else is on it. */
+    @Test
+    fun redoOnBothPagesOrOnNone() {
+        val step = pull()!!
+        val target = open(step.target!!)
+        line(target, 400f)
+        assertTrue(NativeEngine.undo(target.handle, FloatArray(4)))
+        runBlocking { assertTrue(commit.undo(step)) }
+        line(source, 100f)
+        assertEquals(RoomResult.OVER, runBlocking { commit.redo(step) })
+        assertEquals(everything + 1, count(source))
+        assertEquals("not on both", 0, count(target))
+    }
+
+    /** What is erased while the new page is written does not come back there. */
+    @Test
+    fun whatIsErasedMeanwhileStaysErased() {
+        val out = FloatArray(4)
+        for (at in listOf(RoomStage.PAGE_ADDED, RoomStage.COPIED, RoomStage.TARGET_SAVED)) {
+            for (row in listOf(27, 20)) {
+                val gone = ids(row)[0]
+                commit.fault = {
+                    if (it == at) {
+                        assertTrue(NativeEngine.spreadApply(source.handle, LongArray(0), 0f, longArrayOf(gone), out))
+                        store.markChanged(source)
+                    }
+                }
+                val step = pull()!!
+                commit.fault = null
+                val target = open(step.target!!)
+                assertEquals("$at, row $row", everything - 1, count(source) + count(target))
+                assertEquals(count(27, 28) - (if (row == 27) 1 else 0), count(target))
+                runBlocking {
+                    store.awaitMoved()
+                    store.flush(target.pageId)
+                    store.flush(sourceId)
+                }
+                assertEquals("on the disk", everything - 1, onDisk(sourceId) + onDisk(target.pageId))
+                runBlocking { assertTrue(commit.undo(step)) }
+                assertEquals(everything - 1, count(source))
+                assertEquals(listOf(sourceId, nextId), order())
+                assertTrue(NativeEngine.undo(source.handle, out))
+                assertEquals("undo of the eraser", everything, count(source))
+            }
+        }
+        // all of them: there is nothing to move
+        commit.fault = {
+            if (it == RoomStage.COPIED) NativeEngine.spreadApply(source.handle, LongArray(0), 0f, ids(27, 28), out)
+        }
+        assertNull(pull())
+        assertEquals(everything - count(27, 28), count(source))
+        assertEquals(listOf(sourceId, nextId), order())
     }
 
     @Test
@@ -347,7 +424,7 @@ class RoomCommitTest {
         runBlocking {
             store.awaitClosed()
             assertFalse(commit.undo(step))
-            assertFalse(commit.redo(step))
+            assertEquals(RoomResult.OVER, commit.redo(step))
         }
         assertEquals(everything - count(27, 28), onDisk(sourceId))
     }

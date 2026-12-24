@@ -47,6 +47,17 @@ internal interface RoomPages {
     suspend fun taken(pageId: String)
 }
 
+/** What has become of a step over two pages. */
+internal enum class RoomResult {
+    DONE,
+
+    /** It could not be written. Nothing has changed, and it can be tried again. */
+    NOT_WRITTEN,
+
+    /** It is not possible any more: its page is closed, or was written on meanwhile. Nothing has changed. */
+    OVER,
+}
+
 /** Points of [RoomCommit] where tests cut the power. */
 internal enum class RoomStage { PAGE_ADDED, COPIED, TARGET_SAVED, SOURCE_CHANGED }
 
@@ -55,7 +66,13 @@ internal enum class RoomStage { PAGE_ADDED, COPIED, TARGET_SAVED, SOURCE_CHANGED
  * fitted went to a page made for them. [RoomCommit.undo] and [RoomCommit.redo] take it back and
  * bring it back. Main thread.
  */
-internal class RoomStep internal constructor(val source: String, internal val goes: LongArray, internal val rise: Float) {
+internal class RoomStep internal constructor(
+    val source: String,
+    /** The lines that go to the other page, as they are called on [source]; fewer when some are erased before they go. */
+    internal var goes: LongArray,
+    internal val rise: Float,
+) {
+
     /** The page the lines went to; null while there is none. */
     var target: String? = null
         internal set
@@ -98,17 +115,22 @@ internal class RoomCommit(
 
     /**
      * Moves the elements [stays] of [source] by [dy], and [goes] to a new page behind it, where they
-     * lie [rise] pt higher than now. As soon as that is done [moved] gets the step for undo. False
-     * when it could not be written and nothing was moved. Goes on when the caller is cancelled.
+     * lie [rise] pt higher than now. As soon as that is done [moved] gets the step for undo. Goes on
+     * when the caller is cancelled. Both pages can be used all the while: what has left [source]
+     * before the lines go does not come to the new page either.
      */
     suspend fun overflow(
         source: EnginePage, stays: LongArray, dy: Float, goes: LongArray, rise: Float, moved: (RoomStep) -> Unit,
-    ): Boolean = withContext(NonCancellable) {
+    ): RoomResult = withContext(NonCancellable) {
         val step = RoomStep(source.pageId, goes, rise)
         // held for itself: the editor may close meanwhile
-        val held = opened(source.pageId) ?: return@withContext false
+        val held = opened(source.pageId) ?: return@withContext RoomResult.OVER
         try {
-            give(step, held, null, moved) { d -> NativeEngine.spreadApply(held.handle, stays, dy, goes, d) }
+            when {
+                give(step, held, null, moved) { d -> NativeEngine.spreadApply(held.handle, stays, dy, step.goes, d) } -> RoomResult.DONE
+                goes.none { isOn(held, it) } -> RoomResult.OVER
+                else -> RoomResult.NOT_WRITTEN
+            }
         } finally {
             store.release(held)
         }
@@ -123,21 +145,28 @@ internal class RoomCommit(
         val target = existing ?: attempt { withContext(io) { store.acquire(docId, id) } }
         var copies = LongArray(0)
         var done = false
+        fun copy(target: EnginePage) {
+            copies = NONE
+            step.goes = step.goes.filter { isOn(source, it) }.toLongArray()
+            val dirty = FloatArray(4)
+            attempt { copies = NativeEngine.pageCopyElements(source.handle, step.goes, target.handle, floatArrayOf(1f, 0f, 0f, 1f, 0f, -step.rise), dirty) }
+            if (copies.isEmpty()) return
+            if (existing == null) pages.copied(target, copies)
+            show(target, dirty)
+        }
         if (target != null) {
-            attempt {
-                val dirty = FloatArray(4)
-                copies = NativeEngine.pageCopyElements(source.handle, step.goes, target.handle, floatArrayOf(1f, 0f, 0f, 1f, 0f, -step.rise), dirty)
-                if (copies.isNotEmpty()) {
-                    if (existing == null) pages.copied(target, copies)
-                    show(target, dirty)
-                }
-            }
+            copy(target)
             fault?.invoke(RoomStage.COPIED)
             if (copies.size == step.goes.size && store.flush(id)) {
                 fault?.invoke(RoomStage.TARGET_SAVED)
                 val dirty = FloatArray(4)
                 store.moveContent(listOf(source, target)) {
-                    done = attempt { take(dirty) } ?: false
+                    if (step.goes.any { !isOn(source, it) }) {
+                        // somebody was faster than the disk
+                        clear(target, copies, FloatArray(4))
+                        copy(target)
+                    }
+                    done = copies.size == step.goes.size && copies.isNotEmpty() && attempt { take(dirty) && hasLeft(step, source) } ?: false
                     listOf(target, source)
                 }
                 if (done) show(source, dirty)
@@ -155,6 +184,13 @@ internal class RoomCommit(
         }
         if (existing == null && target != null) store.release(target)
         return done
+    }
+
+    /** The lines of [step] are not on [source] any more. If they are, what was done there was another step, and is taken back. */
+    private fun hasLeft(step: RoomStep, source: EnginePage): Boolean {
+        if (step.goes.none { isOn(source, it) }) return true
+        NativeEngine.undo(source.handle, FloatArray(4))
+        return false
     }
 
     /** Nothing was moved: the page the lines were to go to is as it was before, and is gone if it was [new]. */
@@ -190,7 +226,7 @@ internal class RoomCommit(
                 // written there and taken back since: redo can still bring it
                 written = attempt { NativeEngine.canRedo(target.handle) } ?: true
                 back = attempt { NativeEngine.undo(source.handle, dirty) } ?: false
-                if (back) attempt { clear(step, target, left) }
+                if (back) step.takenBack = attempt { clear(target, step.copies, left) } ?: false
                 listOf(source, target)
             }
             if (!back) return@withContext false
@@ -208,39 +244,55 @@ internal class RoomCommit(
         }
     }
 
-    /** Takes the copies from [target], and nothing else that lies there. */
-    private fun clear(step: RoomStep, target: EnginePage, dirty: FloatArray) {
-        step.takenBack = NativeEngine.undo(target.handle, dirty) && step.copies.none { isOn(target, it) }
-        if (step.takenBack) return
-        // that was the step of something else
-        NativeEngine.redo(target.handle, dirty)
-        NativeEngine.spreadApply(target.handle, NONE, 0f, step.copies, dirty)
+    /** Takes the [copies] from [target], and nothing else that lies there. True when the engine's redo brings them back. */
+    private fun clear(target: EnginePage, copies: LongArray, dirty: FloatArray): Boolean {
+        if (NativeEngine.undo(target.handle, dirty)) {
+            if (copies.none { isOn(target, it) }) return true
+            // that was the step of something else
+            NativeEngine.redo(target.handle, dirty)
+        }
+        NativeEngine.spreadApply(target.handle, NONE, 0f, copies, dirty)
+        return false
     }
 
-    /** Brings [step] back after [undo], on a new page when the old one is gone. False when that could not be written: then nothing has changed. */
-    suspend fun redo(step: RoomStep): Boolean = withContext(NonCancellable) {
-        val source = opened(step.source) ?: return@withContext false
+    /** Brings [step] back after [undo], on a new page when the old one is gone. Unless that is done, nothing has changed. */
+    suspend fun redo(step: RoomStep): RoomResult = withContext(NonCancellable) {
+        val source = opened(step.source) ?: return@withContext RoomResult.OVER
         val target = step.target?.let(::opened)
         try {
-            if (target == null || !step.takenBack) return@withContext give(step, source, target, {}) { d -> NativeEngine.redo(source.handle, d) }
-            val dirty = FloatArray(4)
-            val there = FloatArray(4)
-            var done = false
-            store.moveContent(listOf(source, target)) {
-                val arrived = attempt { NativeEngine.redo(target.handle, there) && step.copies.all { isOn(target, it) } } ?: false
-                done = arrived && attempt { NativeEngine.redo(source.handle, dirty) } ?: false
-                listOf(target, source)
+            val done = if (target == null || !step.takenBack) {
+                give(step, source, target, {}) { d -> NativeEngine.redo(source.handle, d) }
+            } else {
+                bringBack(step, source, target)
             }
-            if (done) {
-                step.takenBack = false
-                show(target, there)
-                show(source, dirty)
+            when {
+                done -> RoomResult.DONE
+                attempt { NativeEngine.canRedo(source.handle) } == true -> RoomResult.NOT_WRITTEN
+                // the pen was on the page meanwhile, and that ends all redo there
+                else -> RoomResult.OVER
             }
-            done
         } finally {
             target?.let(store::release)
             store.release(source)
         }
+    }
+
+    /** The redo of [step] on both pages at once; on none of them when one refuses. */
+    private suspend fun bringBack(step: RoomStep, source: EnginePage, target: EnginePage): Boolean {
+        val dirty = FloatArray(4)
+        val there = FloatArray(4)
+        var done = false
+        store.moveContent(listOf(source, target)) {
+            step.takenBack = attempt { NativeEngine.redo(target.handle, there) } ?: false
+            done = step.takenBack && step.copies.all { isOn(target, it) } && attempt { NativeEngine.redo(source.handle, dirty) && hasLeft(step, source) } ?: false
+            if (step.takenBack && !done) attempt { NativeEngine.undo(target.handle, there) }
+            listOf(target, source)
+        }
+        if (!done) return false
+        step.takenBack = false
+        show(target, there)
+        show(source, dirty)
+        return true
     }
 
     private fun isOn(page: EnginePage, id: Long): Boolean = NativeEngine.elementTime(page.handle, id) != 0L

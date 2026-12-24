@@ -741,6 +741,9 @@ internal class MakeRoom(
     private class Move(val ink: RoomInk, val from: Int, val rise: Float, val dy: Float) {
         var page: EnginePage? = null
         var copies = NOTHING
+
+        /** Nothing was taken from them since their pictures were made. */
+        var isWhole = true
     }
 
     private fun overflow(p: RoomPull, dy: Float, from: Int) {
@@ -753,7 +756,7 @@ internal class MakeRoom(
         touched = false
         perform {
             var written: RoomStep? = null
-            val done = commit.overflow(source, stays, dy, p.plan.idsFrom(from), m.rise) { step ->
+            val result = commit.overflow(source, stays, dy, p.plan.idsFrom(from), m.rise) { step ->
                 written = step
                 left(m)
                 host.record(step)
@@ -761,16 +764,16 @@ internal class MakeRoom(
             }
             move = null
             val step = written
-            if (!done) {
-                stayed()
+            if (result != RoomResult.DONE) {
+                stayed(result)
             } else if (step != null) {
                 tell(step, blocks.subList(from, blocks.size), m.rise, p.onlyLines(from))
             }
         }
     }
 
-    /** Nothing could be written: everything is where it was, and the lines spring back to it. */
-    private fun stayed() {
+    /** Nothing was moved: everything is where it was, and the lines spring back to it. */
+    private fun stayed(result: RoomResult) {
         state = State.OPEN
         rest.target = 0f
         if (!ValueAnimator.areAnimatorsEnabled()) rest.snapTo(0f)
@@ -778,7 +781,7 @@ internal class MakeRoom(
         unsay()
         show()
         if (touched) drop()
-        host.tell(c.context.getString(R.string.room_not_saved), null)
+        if (result == RoomResult.NOT_WRITTEN) host.tell(c.context.getString(R.string.room_not_saved), null)
     }
 
     /** Does [work], which spans two pages; others wait for it ([defer]). */
@@ -812,20 +815,20 @@ internal class MakeRoom(
     }
 
     /**
-     * Takes [step] back ([undo]) or brings it back, and says in [then] whether that was possible.
-     * When undo was not, its pages are not open any more; when redo was not, nothing could be
-     * written and it can be tried again.
+     * Takes [step] back ([undo]) or brings it back, and says in [then] what has become of it. The
+     * pen may have written meanwhile: whoever keeps the order of the steps finds this one in it by
+     * what it is, not by where it was.
      */
-    fun step(step: RoomStep, undo: Boolean, then: (Boolean) -> Unit) {
+    fun step(step: RoomStep, undo: Boolean, then: (RoomResult) -> Unit) {
         close(atOnce = true)
         giveBack()
         hush()
         perform {
-            val done = if (undo) commit.undo(step) else commit.redo(step)
-            then(done)
+            val result = if (!undo) commit.redo(step) else if (commit.undo(step)) RoomResult.DONE else RoomResult.OVER
+            then(result)
             val source = c.slot(step.source)
-            if (done && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)
-            if (!done && !undo) host.tell(c.context.getString(R.string.room_not_saved), null)
+            if (result == RoomResult.DONE && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)
+            if (result == RoomResult.NOT_WRITTEN) host.tell(c.context.getString(R.string.room_not_saved), null)
         }
     }
 
@@ -932,6 +935,7 @@ internal class MakeRoom(
 
         override fun copied(target: EnginePage, copies: LongArray) {
             val m = move ?: return
+            m.isWhole = m.page == null
             m.page = target
             m.copies = copies
             // the tiles do without them from the first one on
@@ -950,7 +954,7 @@ internal class MakeRoom(
             val page = slot?.let(c::loadNow)
             val m = move
             if (m != null) {
-                if (page != null) {
+                if (page != null && m.isWhole) {
                     arriving = m.ink.arriving(m.from, m.dy + m.rise, slot, page, m.copies)
                 } else {
                     m.page?.let { c.engineCall { NativeEngine.selectionClear(it.handle, FloatArray(4)) } }

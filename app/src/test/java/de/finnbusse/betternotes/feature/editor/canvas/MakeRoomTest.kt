@@ -435,9 +435,9 @@ internal class MakeRoomTest {
         assertTrue("${h.sy(line(3), 1)}", h.sy(line(3), 1) in 90f..300f)
         view(1.2f, 320f)
 
-        var done: Boolean? = null
+        var done: RoomResult? = null
         room.step(step, undo = true) { done = it }
-        waitUntil(message = "undone") { done == true && room.isIdle && c.pages.value.size == 1 }
+        waitUntil(message = "undone") { done == RoomResult.DONE && room.isIdle && c.pages.value.size == 1 }
         settle()
         assertEquals(everything, count())
         assertEquals(top27, top(27), 0.05f)
