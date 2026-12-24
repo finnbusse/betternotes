@@ -318,9 +318,9 @@ internal class PagePull(private val c: CanvasEditorController) {
     fun isOpening(ps: PageSlot): Boolean = (phase == Phase.OPENING || phase == Phase.ADDING) && ps.index == countAtRelease
 
     /**
-     * What is seen of the page that lies at [l], [t], [r], [b] (view px): between the circle where it
-     * was let go and the whole page. [page] draws the page into it, on [paper] where that does not
-     * reach yet.
+     * What is seen of the page that lies at [l], [t], [r], [b] (view px): it comes out from behind the
+     * circle, which draws in where it was let go. [page] draws the page into it, on [paper] where that
+     * does not reach yet.
      */
     inline fun drawOpening(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, paper: Int, page: () -> Unit) {
         val vp = c.viewport
@@ -330,8 +330,7 @@ internal class PagePull(private val c: CanvasEditorController) {
         val from = radiusAtRelease
         shape.set(x - from + (l - x + from) * p, y - from + (t - y + from) * p, x + from + (r - x - from) * p, y + from + (b - y - from) * p)
         val corner = from * (1f - p)
-        val ink = (1f - 4f * p).coerceAtLeast(0f)
-        fill.color = blend(paper, c.colors.ink, ink)
+        fill.color = paper
         fill.setShadowLayer(4f * c.density, 0f, 1.5f * c.density, withAlpha(c.colors.pullShadow, 1f))
         canvas.drawRoundRect(shape, corner, corner, fill)
         fill.clearShadowLayer()
@@ -339,11 +338,11 @@ internal class PagePull(private val c: CanvasEditorController) {
         path.addRoundRect(shape, corner, corner, Path.Direction.CW)
         canvas.clipPath(path)
         page()
-        if (ink > 0f) {
+        val disc = from * (1f - 2.5f * p)
+        if (disc > 0f) {
             fill.color = c.colors.ink
-            fill.alpha = (255 * ink).toInt()
-            canvas.drawRoundRect(shape, corner, corner, fill)
-            drawPlus(canvas, shape.centerX(), shape.centerY(), from, c.colors.onInk, ink)
+            canvas.drawCircle(x, y, disc, fill)
+            drawPlus(canvas, x, y, disc, c.colors.onInk, 1f)
         }
     }
 

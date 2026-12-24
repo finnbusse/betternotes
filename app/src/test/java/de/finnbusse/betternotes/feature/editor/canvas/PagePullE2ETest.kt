@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.PdfBackground
@@ -311,6 +312,21 @@ class PagePullE2ETest {
         h.settle()
         assertFalse(c.animator.isRunning)
         assertEquals(2, c.currentPageIndex.value)
+    }
+
+    @Test
+    fun theCircleNeverTurnsIntoAGreyBox() {
+        letGoOfAPage()
+        var frames = 0
+        while (c.input.pull.isActive) {
+            val seen = h.renderScreen()
+            // ink inside of the circle and its plus; around it paper with its lines, the desk and a soft shadow
+            var grey = 0
+            for (y in 0 until seen.height step 2) for (x in 0 until seen.width step 2) if (Color.red(seen.getPixel(x, y)) in 30..150) grey++
+            assertTrue("frame $frames: ${grey * 4} px are neither ink nor paper", grey * 4 < 500)
+            h.advance(16)
+            check(++frames < 60)
+        }
     }
 
     @Test
