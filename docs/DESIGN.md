@@ -143,7 +143,8 @@ Rules:
   quarter of its width.
 - One notebook: its last page fills the widget, with the spine in the colour of the notebook and a
   paper label (title, page, "+" for a fresh page). Too small for a label, the page stands alone
-  or the words do; whiteboards are shown whole and have no "+".
+  or the words do; whiteboards are shown whole and have no "+". A small page begins a little lower,
+  its paper going on above it, so that no round corner cuts into its first line.
 - Shelves: covers in the shape of a page, the name beneath, or beside when there is height for only
   one line of them. As many as fit without getting small, never stretched.
 - Quick access: the tool pill of the editor. The new notebook is filled with ink; what does not fit

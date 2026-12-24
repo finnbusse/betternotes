@@ -96,7 +96,7 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
             delay(SECOND_LOOK_MS)
             if (!app.presence.inFront) update(placed)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) updateGallery()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && !app.presence.inFront) updateGallery()
     }
 
     /** What the launcher asks for: these widgets are [ids] of [kind], and they have to be drawn. */
