@@ -85,6 +85,23 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         h.pen(MotionEvent.ACTION_UP, way.last())
     }
 
+    /** The pages take a finished stroke from the surface of the pen. The overlay showed nothing of it before and does not after. */
+    @Test
+    fun aFinishedStrokeLeavesTheOverlayAlone() {
+        open()
+        val way = word(200f, 300f)
+        write(way)
+        frames.skip()
+        lift(way.last())
+        var pages = 0
+        frames.rest(h) {
+            assertFalse("the overlay is left alone", frames.overlayDrawn)
+            if (frames.pagesDrawn) pages++
+        }
+        assertTrue("the pages have the stroke", pages > 0 && h.count() == 1)
+        assertFalse("nothing is wet any more", h.controller.input.inkArea(Rect()))
+    }
+
     private enum class Ink { FOUNTAIN, BALLPOINT, FELT, PENCIL, TRANSLUCENT, HIGHLIGHTER }
 
     private fun take(ink: Ink) = tools {

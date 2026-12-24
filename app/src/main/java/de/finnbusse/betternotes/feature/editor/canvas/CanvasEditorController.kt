@@ -248,8 +248,8 @@ class CanvasEditorController internal constructor(
 
     /**
      * Bookkeeping after an engine mutation of [ps]: invalidates tiles in [d], refreshes box
-     * elements, records [steps] undo steps and schedules the save. [layer] is the only layer of
-     * tiles the mutation can have changed, null when it can be both.
+     * elements, records [steps] undo steps and schedules the save. [layer] is given for a stroke
+     * that has just been finished: the only layer of tiles it can have changed.
      */
     internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null) {
         if (isDirty(d)) invalidateInk(ps, d, layer)
@@ -264,7 +264,8 @@ class CanvasEditorController internal constructor(
         if (ps.index == viewport.centerPage()) updatePageTextFlag()
         if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this, layer))
         updateHistoryFlags()
-        invalidate()
+        // Whoever has finished the stroke knows where it was shown: in the overlay, or beside it ([InkStage]).
+        if (layer == null) invalidate() else host?.invalidatePages()
     }
 
     /** The ink in the area [d] of [ps] is out of date, in one [layer] of the tiles or (null) in both. */
