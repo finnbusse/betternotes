@@ -50,6 +50,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.FolderNode
+import de.finnbusse.betternotes.feature.library.DropMouth
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryDragState
 import de.finnbusse.betternotes.feature.library.LibraryLogic
@@ -57,6 +58,7 @@ import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
 import de.finnbusse.betternotes.feature.library.components.ColorDot
 import de.finnbusse.betternotes.feature.library.folderDropTarget
+import de.finnbusse.betternotes.feature.library.spot
 
 @get:StringRes
 internal val LibrarySection.label: Int
@@ -136,6 +138,7 @@ internal fun NavColumn(
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            val mouth = remember { DropMouth() }
             // The drawer of a phone starts with the folders: the places are in the bar below.
             if (onToggle != null) PrimarySections.forEach { section ->
                 // An open folder or tag is marked further down instead.
@@ -146,12 +149,12 @@ internal fun NavColumn(
                     selected = selected || (section == LibrarySection.NOTES && drag?.isOver(null) == true),
                     expanded = expanded,
                     // The notes are the top level: what is dropped here leaves its folder.
-                    modifier = if (section == LibrarySection.NOTES) Modifier.folderDropTarget(drag, null) else Modifier,
+                    modifier = if (section == LibrarySection.NOTES) Modifier.folderDropTarget(drag, null, mouth) else Modifier,
                     onClick = {
                         if (section == LibrarySection.NOTES) nav.openFolder(null) else nav.open(section)
                         onNavigated()
                     },
-                ) { IconSlot(section.icon(selected), selected) }
+                ) { IconSlot(section.icon(selected), selected, if (section == LibrarySection.NOTES) Modifier.spot(mouth.picture) else Modifier) }
                 Spacer(Modifier.height(4.dp))
             }
             AnimatedVisibility(
@@ -200,11 +203,12 @@ private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder:
         val id = node.folder.id
         val selected = nav.marked == LibrarySection.NOTES && nav.folderId == id
         val unfolded = id in open || id in path
+        val mouth = remember(id) { DropMouth() }
         NavItem(
             label = node.folder.name,
             selected = selected || drag?.isOver(id) == true,
             expanded = true,
-            modifier = Modifier.folderDropTarget(drag, id),
+            modifier = Modifier.folderDropTarget(drag, id, mouth),
             indent = 16.dp * node.depth.coerceAtMost(4),
             onClick = {
                 nav.openFolder(id)
@@ -225,7 +229,7 @@ private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, onNewFolder:
                 null
             },
         ) {
-            IconSlot(if (selected) R.drawable.ms_folder_fill else R.drawable.ms_folder, selected)
+            IconSlot(if (selected) R.drawable.ms_folder_fill else R.drawable.ms_folder, selected, Modifier.spot(mouth.picture))
         }
         Spacer(Modifier.height(4.dp))
     }
@@ -263,9 +267,9 @@ private fun NavSectionLabel(text: String, action: @Composable () -> Unit) {
 }
 
 @Composable
-private fun IconSlot(@DrawableRes icon: Int, selected: Boolean) {
+private fun IconSlot(@DrawableRes icon: Int, selected: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    BnIcon(icon, null, Modifier.size(22.dp), if (selected) scheme.onSurface else scheme.onSurfaceVariant)
+    BnIcon(icon, null, modifier.size(22.dp), if (selected) scheme.onSurface else scheme.onSurfaceVariant)
 }
 
 /** One destination: a 48dp pill, paper-white when selected. Collapsed it shows only [icon] plus a tooltip. */

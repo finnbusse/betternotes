@@ -69,8 +69,10 @@ import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
 import de.finnbusse.betternotes.feature.library.DragPayload
+import de.finnbusse.betternotes.feature.library.DragSource
 import de.finnbusse.betternotes.feature.library.LibraryDragState
 import de.finnbusse.betternotes.feature.library.libraryDrag
+import de.finnbusse.betternotes.feature.library.spot
 
 /** What can be done with a document from its context menu or the selection bar. */
 enum class DocumentAction { SELECT, PIN, RENAME, TAGS, COLOR, MOVE, DUPLICATE, EXPORT, DELETE }
@@ -187,11 +189,12 @@ internal fun LibraryCard(
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     drag: LibraryDragState? = null,
     dragPayload: (() -> DragPayload)? = null,
+    dragSource: DragSource? = null,
     titleMark: (@Composable () -> Unit)? = null,
     metaMark: (@Composable () -> Unit)? = null,
     picture: @Composable BoxScope.() -> Unit,
 ) {
-    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload)
+    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload, dragSource)
     val container by animateColorAsState(
         if (selected || press.menuOpen) BnTheme.cardSelected else BnTheme.card,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -206,7 +209,7 @@ internal fun LibraryCard(
                 .then(press.modifier)
                 .padding(10.dp),
         ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(PictureRatio), content = picture)
+            Box(Modifier.fillMaxWidth().aspectRatio(PictureRatio).spot(dragSource?.picture), content = picture)
             Spacer(Modifier.height(10.dp))
             Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -251,10 +254,11 @@ internal fun LibraryRow(
     clickOpensMenu: Boolean = false,
     drag: LibraryDragState? = null,
     dragPayload: (() -> DragPayload)? = null,
+    dragSource: DragSource? = null,
     trailing: @Composable RowScope.() -> Unit = {},
     picture: @Composable BoxScope.() -> Unit,
 ) {
-    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload, clickOpensMenu)
+    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload, dragSource, clickOpensMenu)
     val container by animateColorAsState(
         if (selected || press.menuOpen) BnTheme.cardSelected else BnTheme.card,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -272,7 +276,7 @@ internal fun LibraryRow(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(width = 68.dp, height = 48.dp), content = picture)
+            Box(Modifier.size(width = 68.dp, height = 48.dp).spot(dragSource?.picture), content = picture)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -306,13 +310,14 @@ private fun rememberLibraryPress(
     hasMenu: Boolean,
     drag: LibraryDragState?,
     dragPayload: (() -> DragPayload)?,
+    dragSource: DragSource?,
     clickOpensMenu: Boolean = false,
 ): LibraryPress {
     val haptics = rememberHaptics()
     val menuOpen = remember { mutableStateOf(false) }
     val alpha = animateFloatAsState(if (dragged) 0.4f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dragged")
     // Draggable: a long press followed by a move drags; released in place it acts as before.
-    val canDrag = drag != null && dragPayload != null
+    val canDrag = drag != null && dragPayload != null && dragSource != null
     val openMenu = {
         if (selecting) {
             onClick()
@@ -328,6 +333,7 @@ private fun rememberLibraryPress(
         .libraryDrag(
             drag.takeIf { canDrag },
             { dragPayload!!() },
+            dragSource,
             onHold = { if (!selecting) haptics.longPress() },
             onHoldReleased = { if (selecting) onClick() else if (hasMenu) menuOpen.value = true },
         )
@@ -391,10 +397,11 @@ fun DocumentCard(
         modifier = modifier,
         selected = selected,
         selecting = selecting,
-        dragged = drag?.payload?.ids?.contains(doc.id) == true,
+        dragged = drag?.isAway(doc.id) == true,
         menu = menu,
         drag = drag,
         dragPayload = dragPayload,
+        dragSource = remember { DragSource(12.dp, widthPx = 480) },
         titleMark = { PinMark(doc.favorite, gap = 6.dp) },
         metaMark = { TagDots(tags) },
     ) {
@@ -440,11 +447,12 @@ fun DocumentRow(
         modifier = modifier,
         selected = selected,
         selecting = selecting,
-        dragged = drag?.payload?.ids?.contains(doc.id) == true,
+        dragged = drag?.isAway(doc.id) == true,
         menu = menu,
         clickOpensMenu = clickOpensMenu,
         drag = drag,
         dragPayload = dragPayload,
+        dragSource = remember { DragSource(8.dp, widthPx = 240) },
         trailing = {
             if (trailing != null) {
                 Spacer(Modifier.width(8.dp))

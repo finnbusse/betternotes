@@ -175,7 +175,7 @@ internal fun LibraryShell(
     var copiesOpen by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val drag = remember(vm) {
-        LibraryDragState(onDrop = vm::drop, onEnterTarget = haptics::tick)
+        LibraryDragState(onDrop = vm::drop, onEnterTarget = haptics::tick, onLanded = haptics::confirm)
     }
 
     val actions = remember(vm, nav) {

@@ -8,6 +8,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -123,6 +124,22 @@ internal class LibraryStage(private val rule: AndroidComposeTestRule<*, *>) {
         repeat(5) { advanceEventTime(50); moveBy(Offset.Zero) }
         up()
     }
+
+    /** A finger stays at [place] until the long press is felt. */
+    fun hold(place: Offset) {
+        finger { down(place) }
+        repeat(34) { frame() }
+    }
+
+    /** The finger that is down moves on by [distance], a frame for each of the [steps]. */
+    fun drag(distance: Offset, steps: Int = 14) = repeat(steps) {
+        finger { moveBy(distance / steps.toFloat()) }
+        frame()
+    }
+
+    fun release() = finger { up() }
+
+    private fun finger(block: TouchInjectionScope.() -> Unit) = rule.onAllNodes(isRoot()).onFirst().performTouchInput(block).let {}
 
     fun openMenuOf(title: String) {
         last(title).performTouchInput {
