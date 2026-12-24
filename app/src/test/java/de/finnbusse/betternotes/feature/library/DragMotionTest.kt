@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 
 /** What is let go is done at once, and only its picture still flies. */
 @RunWith(AndroidJUnit4::class)
@@ -31,6 +32,7 @@ class DragMotionTest {
     private fun waitWithoutFrames(message: String, condition: () -> Boolean) {
         repeat(200) {
             if (condition()) return
+            ShadowLooper.idleMainLooper()
             Thread.sleep(10)
         }
         throw AssertionError(message)
@@ -103,6 +105,33 @@ class DragMotionTest {
         tap(at("Biologie LK")!!.center)
         settle(4)
         assertEquals(listOf("Biologie LK"), opened)
+    }
+
+    @Test
+    fun fromFarAwayNothingSwingsOutAtTheOtherSideOfTheFolder() = with(stage) {
+        show(list = true)
+        button("Sortieren und mehr").performClick()
+        settle(4)
+        first("Auswählen").performClick()
+        settle(4)
+        last("Biologie LK").performClick()
+        last("Rezepte").performClick()
+        settle(4)
+        val from = at("Biologie LK")!!.center
+        hold(from)
+        // Near the end of the row, far from the small picture of the folder at its start.
+        drag(Offset(1150f, at("Reisen")!!.center.y) - from)
+        repeat(20) { frame() }
+        release()
+        val way = ArrayList<Float>()
+        repeat(80) {
+            frame()
+            at("2")?.let { way += it.center.x }
+        }
+        assertTrue("it flew there: $way", way.size > 10 && way.first() - way.last() > 300f)
+        assertTrue("and not beyond: $way", way.min() > way.last() - 6f)
+        settle()
+        assertEquals(listOf("Reisen", "Reisen"), listOf(folderOf("Biologie LK"), folderOf("Rezepte")))
     }
 
     @Test

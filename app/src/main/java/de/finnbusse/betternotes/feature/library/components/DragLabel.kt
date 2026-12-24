@@ -68,14 +68,16 @@ private fun CarriedPicture(state: LibraryDragState, carried: Carried) {
     if (landing != null && flight != null) {
         LaunchedEffect(flight) {
             val home = flight.kind == Flight.Kind.HOME
+            // A folder is no wider than what goes into it: nothing swings out at its other side.
+            val into = motion.defaultEffectsSpec<Offset>()
             val way = launch {
                 val moving = this
                 fun look() {
                     if (flight.isThere) state.arrive(carried)
                     if (if (flight.staysInSight) flight.isAtRest else flight.isThere) moving.cancel()
                 }
-                launch { flight.apart.animateTo(Offset.Zero, if (home) motion.defaultSpatialSpec() else motion.fastSpatialSpec(), landing.speed) { look() } }
-                launch { flight.rest.animateTo(0f, if (home) motion.defaultSpatialSpec() else motion.fastSpatialSpec()) { look() } }
+                launch { flight.apart.animateTo(Offset.Zero, if (home) motion.defaultSpatialSpec() else into, landing.speed) { look() } }
+                launch { flight.rest.animateTo(0f, if (home) motion.defaultSpatialSpec() else motion.defaultEffectsSpec()) { look() } }
             }
             way.join()
             state.arrive(carried)
