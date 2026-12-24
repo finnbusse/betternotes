@@ -911,6 +911,11 @@ class CanvasEditorController internal constructor(
     internal fun holdStill() {
         handler.removeCallbacks(goHome)
         input.pull.land()
+        if (flashes.isNotEmpty()) {
+            // whoever writes has found the place, and nothing runs beside the pen
+            flashes.clear()
+            host?.invalidateOverlay()
+        }
         if (!animator.isRunning) return
         animator.stop()
         stopped = true
@@ -1181,11 +1186,12 @@ class CanvasEditorController internal constructor(
         invalidate()
         if (isDirty(union)) {
             val changed = RectF(union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
-            if (isNoticed(ps, changed)) return
+            // a hand on the page keeps it where it is
+            if (input.isGesturing || isNoticed(ps, changed)) return
             reveal(ps, changed)
             flashes.removeAll { it.quiet }
             light(Flash(ps.id, listOf(changed), quiet = true))
-        } else if (!isPageVisible(ps)) {
+        } else if (!input.isGesturing && !isPageVisible(ps)) {
             scrollToPage(ps.index, animate = true)
         }
     }

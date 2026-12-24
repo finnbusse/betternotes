@@ -322,6 +322,49 @@ class RevealE2ETest {
     }
 
     @Test
+    fun whoeverWritesHasSeenItAndNothingRunsBesideThePen() {
+        open(12)
+        write(500f, 300f)
+        for (quiet in listOf(true, false)) {
+            c.scrollToPage(10, animate = false)
+            h.advance(200)
+            if (quiet) c.undo() else find(2, RectF(60f, 700f, 160f, 720f))
+            rest()
+            h.advance(32)
+            assertTrue("lit", c.flashes.single().startMs > 0L)
+            h.press(500f, 500f, PointerKind.STYLUS)
+            for (i in 1..20) {
+                h.slide(500f + i * 5f, 500f)
+                assertFalse("no frames are asked for", c.input.overlayAnimating())
+                assertFalse("the ink goes its quick way", c.input.drawsAboveInk)
+                h.advance(8)
+            }
+            h.lift()
+            h.advance(200)
+            assertTrue(c.flashes.isEmpty())
+        }
+    }
+
+    @Test
+    fun undoDoesNotTakeThePageOutOfTheHand() {
+        open(12)
+        write(500f, 300f)
+        c.scrollToPage(8, animate = false)
+        h.advance(500)
+        h.press(500f, 300f)
+        for (i in 1..6) { h.advance(16); h.slide(500f, 300f + i * 10f) }
+        val way = vp.ty
+        c.undo()
+        assertEquals("done", 0, h.count(NativeEngine.KIND_STROKE))
+        for (i in 7..20) { h.advance(16); h.slide(500f, 300f + i * 10f) }
+        assertEquals("the page follows the finger and nothing else", way + 140f, vp.ty, 0.5f)
+        h.lift()
+        h.settle()
+        assertEquals(8, c.currentPageIndex.value)
+        assertTrue(c.flashes.isEmpty())
+    }
+
+    @Test
     fun undoInSightIsStill() {
         open(3)
         write(500f, 300f)
