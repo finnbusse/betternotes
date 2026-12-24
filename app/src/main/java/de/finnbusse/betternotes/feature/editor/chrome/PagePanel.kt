@@ -22,13 +22,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,19 +39,37 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 internal object PagePanelDefaults {
-    /** The narrow strip: one column of thumbnails and a row of four tools. */
+    /**
+     * The panel grows with the window. At the least it is one column of thumbnails and a row of
+     * four tools; from a tablet in landscape on there are two columns.
+     */
     val NarrowWidth = 208.dp
-    val ExpandedWidth = 392.dp
+    val NarrowMaxWidth = 376.dp
+    const val NARROW_FRACTION = 0.22f
 
-    /** Smallest cell of the expanded grid (three columns at the full width). */
-    val GridCell = 104.dp
+    /** The same panel as a grid: three columns on a tablet in landscape, four on a larger screen. */
+    val ExpandedWidth = 392.dp
+    val ExpandedMaxWidth = 616.dp
+    const val EXPANDED_FRACTION = 0.36f
+
+    /** Smallest cells of the two forms. */
+    val NarrowCell = 116.dp
+    val GridCell = 128.dp
 
     /** Share of the window the expanded panel may take at most, so the page stays usable. */
     const val MAX_FRACTION = 0.45f
@@ -59,9 +78,10 @@ internal object PagePanelDefaults {
 /** Width of the page panel in a window [windowWidth] wide. */
 internal fun pagePanelWidth(expanded: Boolean, windowWidth: Dp): Dp =
     if (expanded) {
-        min(PagePanelDefaults.ExpandedWidth, windowWidth * PagePanelDefaults.MAX_FRACTION).coerceAtLeast(PagePanelDefaults.NarrowWidth)
+        val wide = (windowWidth * PagePanelDefaults.EXPANDED_FRACTION).coerceIn(PagePanelDefaults.ExpandedWidth, PagePanelDefaults.ExpandedMaxWidth)
+        min(wide, windowWidth * PagePanelDefaults.MAX_FRACTION).coerceAtLeast(PagePanelDefaults.NarrowWidth)
     } else {
-        PagePanelDefaults.NarrowWidth
+        (windowWidth * PagePanelDefaults.NARROW_FRACTION).coerceIn(PagePanelDefaults.NarrowWidth, PagePanelDefaults.NarrowMaxWidth)
     }
 
 /** A swipe of [offsetPx] towards the edge (of a panel [widthPx] wide) at [velocity] px/s closes the panel. */
@@ -124,7 +144,7 @@ internal class PanelPadding(private val base: PaddingValues, private val panel: 
 @Composable
 internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelLayout {
     val needsRoom = remember { mutableStateOf(false) }
-    val settings by LocalAppContainer.current.settings.settings.collectAsState()
+    val settings by LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle()
     val reveal = animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanel")
     val width = animateDpAsState(
         pagePanelWidth(settings.pagePanelExpanded || needsRoom.value, windowWidth),
@@ -135,8 +155,55 @@ internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelL
 }
 
 /**
+ * [pages] for the small pictures next to a page somebody writes on. What a save changes on the page
+ * the pen is on ([drawnPage]) is the picture alone, below one's own hand: it comes once the pen has
+ * rested for [PEN_REST_MS] or has gone on to another page, one for all the saves until then, and
+ * every [PICTURE_MS] if somebody writes on and on. Everything else (another page, a new one, another
+ * paper, a bookmark) is there at once.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@Composable
+private fun pagesOnceThePenRests(pages: List<PageEntity>, isDrawing: StateFlow<Boolean>, drawnPage: () -> String?): List<PageEntity> {
+    val latest by rememberUpdatedState(pages)
+    var shown by remember(isDrawing) { mutableStateOf(pages) }
+    LaunchedEffect(isDrawing) {
+        val resting = isDrawing.transformLatest { drawing ->
+            if (!drawing) delay(PEN_REST_MS)
+            emit(!drawing)
+        }.onStart { emit(!isDrawing.value) }
+        launch {
+            combine(resting, snapshotFlow { latest }, ::Pair).collect { (rests, now) ->
+                val below = if (rests) null else drawnPage()
+                shown = now.withPicturesOf(shown) { it.id == below }
+            }
+        }
+        snapshotFlow { shown != latest }.collectLatest { waits ->
+            if (waits) {
+                delay(PICTURE_MS)
+                shown = latest
+            }
+        }
+    }
+    // Which picture comes when is decided above; the rest does not wait for that.
+    return remember(pages, shown) { pages.withPicturesOf(shown) { true } }
+}
+
+/** These pages; those that are [held] and differ from [shown] in nothing but what is written on them stay as they are there. */
+private inline fun List<PageEntity>.withPicturesOf(shown: List<PageEntity>, held: (PageEntity) -> Boolean): List<PageEntity> {
+    val before = shown.associateBy { it.id }
+    val pages = map { page ->
+        before[page.id]?.takeIf { held(page) && it.copy(modifiedAt = page.modifiedAt, thumbVersion = page.thumbVersion) == page } ?: page
+    }
+    return if (pages == shown) shown else pages
+}
+
+private const val PEN_REST_MS = 2_000L
+private const val PICTURE_MS = 15_000L
+
+/**
  * The page overview as a side panel: a full-height floating surface at the end edge. It is not
  * modal; the page next to it stays usable, jumps keep it open. A swipe towards the edge closes it.
+ * [isDrawing] says whether the pen is at work, [drawnPage] on which page it is or was last.
  */
 @Composable
 internal fun PageOverviewPanel(
@@ -144,6 +211,8 @@ internal fun PageOverviewPanel(
     open: Boolean,
     docId: String,
     pages: List<PageEntity>,
+    isDrawing: StateFlow<Boolean>,
+    drawnPage: () -> String?,
     currentIndex: Int,
     onClose: () -> Unit,
     onJump: (Int) -> Unit,
@@ -153,10 +222,11 @@ internal fun PageOverviewPanel(
 ) {
     if (!layout.visible) return
     val app = LocalAppContainer.current
+    val shownPages = pagesOnceThePenRests(pages, isDrawing, drawnPage)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    val settings by app.settings.settings.collectAsState()
+    val settings by app.settings.settings.collectAsStateWithLifecycle()
     val drag = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
@@ -203,7 +273,7 @@ internal fun PageOverviewPanel(
         ) {
             PageOverviewContent(
                 docId = docId,
-                pages = pages,
+                pages = shownPages,
                 currentIndex = currentIndex,
                 onJump = onJump,
                 onExport = onExport,

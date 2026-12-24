@@ -6,7 +6,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +20,7 @@ import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
+import de.finnbusse.betternotes.feature.editor.canvas.WindowFrames
 import de.finnbusse.betternotes.feature.editor.canvas.isDark
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
@@ -88,7 +89,12 @@ class AppSmokeTest {
             return MotionEvent.obtain(down, t, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
         }
         host.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, down, 100f, 150f))
-        for (i in 1..40) host.dispatchTouchEvent(ev(MotionEvent.ACTION_MOVE, down + i * 8L, 100f + i * 8f, 150f + (i % 8) * 4f))
+        val frames = WindowFrames(compose.activity)
+        for (i in 1..40) {
+            host.dispatchTouchEvent(ev(MotionEvent.ACTION_MOVE, down + i * 8L, 100f + i * 8f, 150f + (i % 8) * 4f))
+            frames.next()
+        }
+        assertTrue("a frame of ink draws the ink and not the window", frames.inkViewDrawn && !frames.overlayDrawn && !frames.pagesDrawn)
         host.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, down + 400L, 420f, 150f))
     }
 

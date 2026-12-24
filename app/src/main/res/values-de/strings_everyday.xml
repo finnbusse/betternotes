@@ -9,6 +9,7 @@
     <string name="editor_read_mode_hint">Nur blättern und zoomen</string>
     <string name="editor_read_mode_end">Beenden</string>
     <string name="editor_recording_failed">Aufnahme beendet: Das Mikrofon ist ausgefallen. Was bis dahin aufgenommen wurde, bleibt erhalten.</string>
+    <string name="editor_recording_saved">Aufnahme gespeichert</string>
 
     <string name="shortcut_new_notebook">Neues Notizheft</string>
     <string name="shortcut_new_notebook_short">Notizheft</string>

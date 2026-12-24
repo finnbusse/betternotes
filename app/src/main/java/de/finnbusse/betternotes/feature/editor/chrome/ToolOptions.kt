@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +27,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +41,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.EraserMode
 import de.finnbusse.betternotes.core.model.LaserMode
 import de.finnbusse.betternotes.core.model.LassoMode
@@ -50,6 +54,7 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 
 /**
  * Content of the popover that grows out of the active tool: everything that can be set for
@@ -57,6 +62,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIconButton
  *
  * @param initialEditColor palette index to open the colour picker for right away, or null
  * @param paperColor paper of the current page, so previews show ink on the real background
+ * @param stripShown the toolbar right beside shows all quick settings: they are left out here
  */
 @Composable
 internal fun ToolOptions(
@@ -66,8 +72,10 @@ internal fun ToolOptions(
     modifier: Modifier = Modifier,
     initialEditColor: Int? = null,
     paperColor: Int = PaperColors.WHITE,
+    stripShown: Boolean = false,
 ) {
     var editing by remember(tool, initialEditColor) { mutableStateOf(initialEditColor) }
+    BackHandler(enabled = editing != null) { editing = null }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     AnimatedContent(
         targetState = editing,
@@ -83,11 +91,11 @@ internal fun ToolOptions(
                 PaletteEditor(tool, index, state, onUpdate, onBack = { editing = null })
             } else {
                 when (tool) {
-                    Tool.PEN -> PenOptions(state, onUpdate, paperColor, onEdit = { editing = it })
-                    Tool.HIGHLIGHTER -> HighlighterOptions(state, onUpdate, paperColor, onEdit = { editing = it })
-                    Tool.ERASER -> EraserOptions(state, onUpdate)
+                    Tool.PEN -> PenOptions(state, onUpdate, paperColor, stripShown, onEdit = { editing = it })
+                    Tool.HIGHLIGHTER -> HighlighterOptions(state, onUpdate, paperColor, stripShown, onEdit = { editing = it })
+                    Tool.ERASER -> EraserOptions(state, onUpdate, stripShown)
                     Tool.LASSO -> LassoOptions(state, onUpdate)
-                    Tool.SHAPE -> ShapeOptions(state, onUpdate, onEdit = { editing = it })
+                    Tool.SHAPE -> ShapeOptions(state, onUpdate, stripShown, onEdit = { editing = it })
                     Tool.LASER -> LaserOptions(state, onUpdate)
                     Tool.TEXT, Tool.PAN -> Unit
                 }
@@ -103,6 +111,7 @@ private fun PenOptions(
     state: ToolState,
     onUpdate: ((ToolState) -> ToolState) -> Unit,
     paperColor: Int,
+    stripShown: Boolean,
     onEdit: (Int) -> Unit,
 ) {
     ConnectedChoice(
@@ -118,23 +127,29 @@ private fun PenOptions(
     )
     StrokePreview(
         brush = state.penStyle.previewBrush(),
-        color = state.pen.color,
+        color = InkContrast.preview(state.pen.color, paperColor, state.adaptInk && inkAdaptsAtAll()),
         widthPt = state.pen.width,
         modifier = Modifier.fillMaxWidth().height(72.dp),
         paperColor = paperColor,
     )
-    PenWidthSection(state, onUpdate)
-    PenPaletteSection(state, onUpdate, onEdit)
+    PenWidthSection(state, onUpdate, presets = !stripShown)
+    PenPaletteSection(state, onUpdate, onEdit, colors = !stripShown)
+    SwitchRow(
+        title = stringResource(R.string.editor_shape_hold),
+        supporting = stringResource(R.string.editor_shape_hold_hint),
+        checked = state.holdToShape,
+        onCheckedChange = { on -> onUpdate { it.copy(holdToShape = on) } },
+    )
 }
 
 /** Width slider with the three presets; moving the slider while a preset is selected re-defines it. */
 @Composable
-private fun PenWidthSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
+private fun PenWidthSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, presets: Boolean = true) {
     val haptics = rememberChromeHaptics()
     val width = state.pen.width
     Column {
         SectionLabel(stringResource(R.string.editor_width_label, formatWidth(width))) {
-            state.penWidths.forEach { preset ->
+            if (presets) state.penWidths.forEach { preset ->
                 WidthDot(
                     widthPt = preset,
                     selected = matchingPreset(listOf(preset), width) == 0,
@@ -162,9 +177,9 @@ private fun PenWidthSection(state: ToolState, onUpdate: ((ToolState) -> ToolStat
 }
 
 @Composable
-private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit) {
+private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit, colors: Boolean = true) {
     val haptics = rememberChromeHaptics()
-    Column {
+    if (colors) Column {
         SectionLabel(stringResource(R.string.editor_color_label))
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -187,7 +202,37 @@ private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolSt
             }
         }
     }
+    AdaptRow(neutral = InkContrast.isNeutral(state.pen.color), adapts = state.adaptInk, onChange = { on -> onUpdate { it.copy(adaptInk = on) } })
 }
+
+/**
+ * "Adapt automatically" under the colours of a pen or text: whether black and white follow what
+ * lies under them. Says why it has no effect when the colour is not [neutral].
+ */
+@Composable
+internal fun AdaptRow(neutral: Boolean, adapts: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val atAll = inkAdaptsAtAll()
+    SwitchRow(
+        title = stringResource(R.string.editor_adapt),
+        supporting = stringResource(
+            when {
+                !atAll -> R.string.editor_adapt_off_everywhere
+                !neutral -> R.string.editor_adapt_coloured
+                adapts -> R.string.editor_adapt_on
+                else -> R.string.editor_adapt_exact
+            },
+        ),
+        icon = R.drawable.ms_contrast,
+        enabled = atAll && neutral,
+        checked = adapts && atAll,
+        onCheckedChange = onChange,
+        modifier = modifier,
+    )
+}
+
+/** The switch for everything (`AppSettings.adaptInk`): without it the ones for pens and selections have no effect. */
+@Composable
+internal fun inkAdaptsAtAll(): Boolean = LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle().value.adaptInk
 
 /** Colour picker page for one palette entry of the pen or the highlighter. */
 @Composable
@@ -203,9 +248,16 @@ private fun PaletteEditor(
     val color = palette.getOrElse(index) { if (highlighter) state.highlighterColor else state.pen.color }
     val latestColor by rememberUpdatedState(color)
     val latestUpdate by rememberUpdatedState(onUpdate)
-    // Remember the colour as "recently used" once the user is done with the picker.
+    // Once the user is done with the picker, the new colour is "recently used", and so is the one
+    // it took the place of: a colour is never gone by accident.
     DisposableEffect(Unit) {
-        onDispose { latestUpdate { it.copy(recentColors = addRecentColor(it.recentColors, latestColor)) } }
+        val before = color
+        onDispose {
+            latestUpdate {
+                val recent = if (latestColor == before) it.recentColors else addRecentColor(it.recentColors, before)
+                it.copy(recentColors = addRecentColor(recent, latestColor))
+            }
+        }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
@@ -236,6 +288,7 @@ private fun HighlighterOptions(
     state: ToolState,
     onUpdate: ((ToolState) -> ToolState) -> Unit,
     paperColor: Int,
+    stripShown: Boolean,
     onEdit: (Int) -> Unit,
 ) {
     val haptics = rememberChromeHaptics()
@@ -254,7 +307,7 @@ private fun HighlighterOptions(
             valueRange = 6f..30f,
         )
     }
-    Column {
+    if (!stripShown) Column {
         SectionLabel(stringResource(R.string.editor_color_label))
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -288,8 +341,8 @@ private fun HighlighterOptions(
 // ---------------------------------------------------------------------------------------- eraser
 
 @Composable
-private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
-    ConnectedChoice(
+private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, stripShown: Boolean) {
+    if (!stripShown) ConnectedChoice(
         choices = listOf(
             Choice(EraserMode.STROKE, stringResource(R.string.editor_eraser_stroke), R.drawable.ms_stroke_full),
             Choice(EraserMode.PIXEL, stringResource(R.string.editor_eraser_pixel), R.drawable.ms_stroke_partial),
@@ -312,7 +365,7 @@ private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState)
             valueRange = 3f..30f,
         )
     }
-    SwitchRow(
+    if (!stripShown) SwitchRow(
         title = stringResource(R.string.editor_eraser_highlighter_only),
         supporting = stringResource(R.string.editor_eraser_highlighter_only_hint),
         checked = state.eraserHighlighterOnly,
@@ -343,9 +396,9 @@ private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
 // ----------------------------------------------------------------------------------------- shape
 
 @Composable
-private fun ShapeOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit) {
+private fun ShapeOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, stripShown: Boolean, onEdit: (Int) -> Unit) {
     val haptics = rememberChromeHaptics()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (!stripShown) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ShapeKind.entries.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { kind ->
@@ -381,12 +434,6 @@ private fun ShapeOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
             }
         }
     }
-    SwitchRow(
-        title = stringResource(R.string.editor_shape_hold),
-        supporting = stringResource(R.string.editor_shape_hold_hint),
-        checked = state.holdToShape,
-        onCheckedChange = { on -> onUpdate { it.copy(holdToShape = on) } },
-    )
     PenWidthSection(state, onUpdate)
     PenPaletteSection(state, onUpdate, onEdit)
 }

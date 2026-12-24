@@ -5,6 +5,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -49,6 +51,9 @@ internal sealed interface ChromeSheet {
 
     /** Choose the notebook for the second pane of the split view. */
     data object SideBySide : ChromeSheet
+
+    /** Of the whiteboard; pages of a notebook have theirs in the page overview. */
+    data object EarlierStates : ChromeSheet
 }
 
 /**
@@ -56,17 +61,17 @@ internal sealed interface ChromeSheet {
  * anchors of popovers currently are. Pure state, no document logic.
  */
 @Stable
-internal class EditorChromeState {
+internal class EditorChromeState(private val layout: EditorLayoutState = EditorLayoutState()) {
     var popover by mutableStateOf<ChromePopover?>(null)
     var sheet by mutableStateOf<ChromeSheet?>(null)
     var findOpen by mutableStateOf(false)
     var focusMode by mutableStateOf(false)
-    var toolbarCollapsed by mutableStateOf(false)
+    var toolbarCollapsed by layout::toolbarCollapsed
     var renaming by mutableStateOf(false)
     var stylusHint by mutableStateOf(false)
 
     /** The page overview as a side panel (wide windows; narrow ones use [ChromeSheet.Pages]). */
-    var pagePanelOpen by mutableStateOf(false)
+    var pagePanelOpen by layout::pagePanelOpen
 
     /** Read mode: the tool that was active before it began (restored when it ends); null = not reading. */
     var toolBeforeReading by mutableStateOf<Tool?>(null)
@@ -79,6 +84,9 @@ internal class EditorChromeState {
     var activeToolBounds by mutableStateOf(Rect.Zero)
     var insertBounds by mutableStateOf(Rect.Zero)
     var dockBounds by mutableStateOf(Rect.Zero)
+
+    /** All quick settings of the active tool are in sight in the toolbar (reported by it). */
+    var fullStrip by mutableStateOf(false)
 
     /** Bounds of the open popover (not observed, only hit-tested). */
     var popoverBounds: Rect? = null
@@ -97,13 +105,17 @@ internal class EditorChromeState {
     /**
      * Called for every pointer press anywhere in the editor: presses outside close the popover.
      * Presses on the popover's own anchor are left to that button, which toggles it.
+     *
+     * @return whether this press closed one; a tap that does so does nothing else
      */
-    fun onRootPress(position: Offset) {
-        val open = popover ?: return
+    fun onRootPress(position: Offset): Boolean {
+        val open = popover ?: return false
         val insidePopover = popoverBounds?.contains(position) == true
         val insideDock = (open is ChromePopover.ToolOptions || open == ChromePopover.Insert) && dockBounds.contains(position)
         val onAnchor = open !is ChromePopover.Context && anchorOf(open).contains(position)
-        if (!insidePopover && !insideDock && !onAnchor) popover = null
+        if (insidePopover || insideDock || onAnchor) return false
+        popover = null
+        return true
     }
 
     /** Opens [next], or closes it when the same kind of popover is already open (button toggles). */
@@ -116,13 +128,20 @@ internal class EditorChromeState {
         if (tool != active) {
             popover = null
             select(tool)
-        } else if (tool.hasOptions) {
+        } else if (tool.hasOptions(fullStrip)) {
             popover = if (popover is ChromePopover.ToolOptions) null else ChromePopover.ToolOptions(tool)
         }
     }
 
     fun toggleInsert() {
         popover = if (popover == ChromePopover.Insert) null else ChromePopover.Insert
+    }
+
+    /** Closes whatever asks about one notebook (menus, sheets, dialogs): another one becomes the active one. */
+    fun closeQuestions() {
+        popover = null
+        sheet = null
+        renaming = false
     }
 
     /** Closes the top-most transient UI; false when nothing was open. */
@@ -139,9 +158,38 @@ internal class EditorChromeState {
     }
 }
 
-/** Tools whose settings live in a popover (text formatting appears while editing instead). */
-internal val Tool.hasOptions: Boolean
-    get() = this != Tool.TEXT && this != Tool.PAN
+/**
+ * How the editor is set up around the page. Every tab is an editor of its own; whoever keeps this
+ * for all of them finds the page panel and a folded toolbar as they were left.
+ */
+@Stable
+class EditorLayoutState(pagePanelOpen: Boolean = false, toolbarCollapsed: Boolean = false) {
+    var pagePanelOpen by mutableStateOf(pagePanelOpen)
+    var toolbarCollapsed by mutableStateOf(toolbarCollapsed)
+
+    /** The editor was left: next time it starts as usual. */
+    fun reset() {
+        pagePanelOpen = false
+        toolbarCollapsed = false
+    }
+
+    companion object {
+        val Saver: Saver<EditorLayoutState, Any> = listSaver(
+            save = { listOf(it.pagePanelOpen, it.toolbarCollapsed) },
+            restore = { EditorLayoutState(it[0] as Boolean, it[1] as Boolean) },
+        )
+    }
+}
+
+/**
+ * Tools with settings in a popover (text formatting appears while editing instead). What the
+ * lasso and the laser pointer have to offer is already there while [fullStrip].
+ */
+internal fun Tool.hasOptions(fullStrip: Boolean): Boolean = when (this) {
+    Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SHAPE -> true
+    Tool.LASSO, Tool.LASER -> !fullStrip
+    Tool.TEXT, Tool.PAN -> false
+}
 
 @Composable
-internal fun rememberEditorChromeState(): EditorChromeState = remember { EditorChromeState() }
+internal fun rememberEditorChromeState(layout: EditorLayoutState = remember { EditorLayoutState() }): EditorChromeState = remember(layout) { EditorChromeState(layout) }

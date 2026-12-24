@@ -7,13 +7,14 @@
 
 use std::path::Path;
 
-use jni::objects::{JByteBuffer, JFloatArray, JLongArray, JString};
-use jni::sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jlongArray, jstring, JNI_FALSE};
+use jni::objects::{JByteBuffer, JFloatArray, JIntArray, JLongArray, JString};
+use jni::sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jlongArray, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
+use bn_core::backdrop::{self, Backdrop, Composite, LEVELS};
 use bn_core::geom::{vec2, Rect, Vec2};
 use bn_core::page::Replay;
-use bn_core::render::{self, Layer, Viewport};
+use bn_core::render::{self, Layer, TileUpdate, Viewport};
 use bn_core::session::EdgeGuide;
 use bn_core::stroke::pencil;
 use bn_core::{grain, handwriting, storage};
@@ -46,6 +47,33 @@ fn with_tile<R>(
     draw(pixels, w as u32, h as u32)
 }
 
+/// Runs `body` with what the direct `ByteBuffer` `backdrop` holds for the page area `area`, or
+/// with `None` when it is null. The app never writes to a finished backdrop, so its bytes can be
+/// read in place.
+fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, area: &Rect, body: impl FnOnce(&mut JNIEnv<'_>, Option<&Backdrop>) -> JniResult<R>) -> JniResult<R> {
+    if backdrop.is_null() {
+        return body(env, None);
+    }
+    let address = env.get_direct_buffer_address(backdrop).map_err(|_| "backdrop must be a direct ByteBuffer".to_string())?;
+    let capacity = env.get_direct_buffer_capacity(backdrop).map_err(jni_fail)?;
+    if address.is_null() {
+        return Err("backdrop has no memory".into());
+    }
+    // SAFETY: the buffer is a parameter of the running native call, which keeps it alive, and
+    // `address` points to `capacity` bytes that are never written after the buffer was filled.
+    let bytes = unsafe { std::slice::from_raw_parts(address, capacity) };
+    let backdrop = Backdrop::parse(bytes, area).map_err(fail)?;
+    body(env, Some(&backdrop))
+}
+
+/// Every place of a page.
+const EVERYWHERE: Rect = Rect { l: f32::NEG_INFINITY, t: f32::NEG_INFINITY, r: f32::INFINITY, b: f32::INFINITY };
+
+/// The page area of a tile and of the pixels around it (nothing for a tile the renderer refuses).
+fn tile_area(origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint) -> Rect {
+    Rect { l: origin_x, t: origin_y, r: origin_x + width as f32 / scale, b: origin_y + height as f32 / scale }.inflate(2.0 / scale)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Pages
 // ---------------------------------------------------------------------------------------------
@@ -69,12 +97,46 @@ native!(fn pageResetDamaged(_env, handle: jlong) -> jboolean = JNI_FALSE; {
     Ok(to_jboolean(page(handle)?.reset_damaged().map_err(fail)?))
 });
 
+native!(fn pageLog(_env, handle: jlong, sync: jboolean) -> () = (); { page(handle)?.log_changes(sync != JNI_FALSE).map_err(fail) });
+
+native!(fn pageDraft(env, handle: jlong, id: jlong, payload: JString<'l>, height: jfloat) -> () = (); {
+    let payload = if payload.is_null() { None } else { Some(string(env, &payload)?) };
+    page(handle)?.set_draft(id as u64, payload, height);
+    Ok(())
+});
+
+native!(fn pageRecovery(_env, handle: jlong) -> jint = 0; {
+    let recovery = page(handle)?.recovery();
+    Ok(jint::from(recovery.recovered) | jint::from(recovery.kept) << 1)
+});
+
+native!(fn pageMoveBegin(_env, handle: jlong) -> () = (); { page(handle)?.move_begin(); Ok(()) });
+
+native!(fn pageMoveEnd(_env, handle: jlong) -> () = (); { page(handle)?.move_end(); Ok(()) });
+
+native!(fn pageMoveDone(_env, handle: jlong) -> () = (); { page(handle)?.move_done(); Ok(()) });
+
+native!(fn pageTakeOver(env, handle: jlong, path: JString<'l>, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
+    write_dirty(env, &out_dirty, Rect::EMPTY)?;
+    let path = string(env, &path)?;
+    let dirty = page(handle)?.take_over(Path::new(&path)).map_err(fail)?;
+    write_dirty(env, &out_dirty, dirty)?;
+    Ok(JNI_TRUE)
+});
+
+native!(fn pageFilesAlike(env, path: JString<'l>, other: JString<'l>) -> jboolean = JNI_FALSE; {
+    let (path, other) = (string(env, &path)?, string(env, &other)?);
+    Ok(to_jboolean(storage::same_content(Path::new(&path), Path::new(&other))))
+});
+
 native!(fn pageFileCheck(env, path: JString<'l>, full: jboolean) -> jint = 0; {
     let path = string(env, &path)?;
     Ok(storage::check_file(Path::new(&path), full != JNI_FALSE) as jint)
 });
 
 native!(fn pageRevision(_env, handle: jlong) -> jlong = 0; { Ok(page(handle)?.revision() as jlong) });
+
+native!(fn pageBoxesRevision(_env, handle: jlong) -> jlong = 0; { Ok(page(handle)?.view().boxes as jlong) });
 
 native!(fn pageElementCount(_env, handle: jlong, kind_mask: jint) -> jint = 0; {
     Ok(page(handle)?.element_count(kind_mask as u32) as jint)
@@ -104,6 +166,12 @@ native!(fn pageCopyElements(env, source: jlong, ids: JLongArray<'l>, target: jlo
 native!(fn strokeBegin(_env, handle: jlong, brush: jint, argb: jint, width: jfloat, sensitivity: jfloat, flags: jint, time_ms: jlong) -> jlong = 0; {
     let stroke = engine().stroke_begin(handle as u64, brush, argb as u32, width, sensitivity, flags as u32, time_ms).map_err(fail)?;
     Ok(stroke as jlong)
+});
+
+native!(fn strokeFeed(env, stroke: jlong, points: JFloatArray<'l>, n: jint) -> () = (); {
+    let n = count(n, "n")?;
+    let points = read_floats(env, &points, n.saturating_mul(5), "points")?;
+    engine().stroke_feed(stroke as u64, &points, n).map_err(fail)
 });
 
 native!(fn strokeAdd(env, stroke: jlong, points: JFloatArray<'l>, n: jint, predicted: JFloatArray<'l>, m: jint) -> jfloatArray = std::ptr::null_mut(); {
@@ -234,6 +302,14 @@ native!(fn selectionSetColor(env, handle: jlong, argb: jint, out_dirty: JFloatAr
     Ok(to_jboolean(write_dirty(env, &out_dirty, dirty)?))
 });
 
+native!(fn selectionSetExact(env, handle: jlong, exact: jboolean, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
+    write_dirty(env, &out_dirty, Rect::EMPTY)?;
+    let dirty = page(handle)?.selection_set_exact(exact != JNI_FALSE);
+    Ok(to_jboolean(write_dirty(env, &out_dirty, dirty)?))
+});
+
+native!(fn selectionInk(_env, handle: jlong) -> jint = 0; { Ok(page(handle)?.selection_ink() as jint) });
+
 native!(fn selectionScaleWidth(env, handle: jlong, factor: jfloat, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {
     write_dirty(env, &out_dirty, Rect::EMPTY)?;
     let dirty = page(handle)?.selection_scale_width(factor).map_err(fail)?;
@@ -361,6 +437,102 @@ native!(fn exportOutlines(env, handle: jlong, layer: jint) -> jbyteArray = std::
     let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
     let bytes = render::export_outlines(&page(handle)?.view(), layer);
     byte_array(env, &bytes)
+});
+
+native!(fn renderTileOver(env, handle: jlong, layer: jint, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>) -> jint = 0; {
+    let view = page(handle)?.view();
+    let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
+    let area = tile_area(origin_x, origin_y, scale, width, height);
+    with_backdrop(env, &ground, &area, |env, ground| {
+        with_tile(env, &dst, width, height, |pixels, width, height| {
+            let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+            Ok(jint::from(render::render_tile_over(&view, layer, &viewport, flags as u32, ground, pixels).map_err(fail)?))
+        })
+    })
+});
+
+native!(fn updateTile(env, handle: jlong, layer: jint, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>, view: JLongArray<'l>) -> jint = 0; {
+    let page = page(handle)?;
+    let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
+    if env.get_array_length(&view).map_err(jni_fail)? < 1 {
+        return Err("view must have one element".into());
+    }
+    let mut seen = [0i64];
+    env.get_long_array_region(&view, 0, &mut seen).map_err(jni_fail)?;
+    let (old, now) = (page.view_with(seen[0] as u64), page.view());
+    let area = tile_area(origin_x, origin_y, scale, width, height);
+    let update = with_backdrop(env, &ground, &area, |env, ground| {
+        with_tile(env, &dst, width, height, |pixels, width, height| {
+            let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+            render::update_tile(old.as_deref(), &now, layer, &viewport, flags as u32, ground, pixels).map_err(fail)
+        })
+    })?;
+    env.set_long_array_region(&view, 0, &[now.id as i64]).map_err(jni_fail)?;
+    Ok(match update {
+        TileUpdate::Empty => 0,
+        TileUpdate::Drawn => 1,
+        TileUpdate::Same => 2,
+    })
+});
+
+native!(fn renderSelectionOver(env, handle: jlong, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>) -> jint = 0; {
+    let view = page(handle)?.view();
+    let area = tile_area(origin_x, origin_y, scale, width, height);
+    with_backdrop(env, &ground, &area, |env, ground| {
+        with_tile(env, &dst, width, height, |pixels, width, height| {
+            let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+            Ok(jint::from(render::render_selection_over(&view, &viewport, flags as u32, ground, pixels).map_err(fail)?))
+        })
+    })
+});
+
+native!(fn exportOutlinesOver(env, handle: jlong, layer: jint, flags: jint, ground: JByteBuffer<'l>) -> jbyteArray = std::ptr::null_mut(); {
+    let view = page(handle)?.view();
+    let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
+    let bytes = with_backdrop(env, &ground, &EVERYWHERE, |_, ground| Ok(render::export_outlines_over(&view, layer, flags as u32, ground)))?;
+    byte_array(env, &bytes)
+});
+
+native!(fn backdropField(env, colors: JIntArray<'l>, layers: JIntArray<'l>, layer_count: jint, width: jint, height: jint, oversample: jint, origin_x: jfloat, origin_y: jfloat, cell: jfloat, paper: jint) -> jbyteArray = std::ptr::null_mut(); {
+    let (width, height) = (count(width, "width")?, count(height, "height")?);
+    let oversample = count(oversample, "oversample")?;
+    let cells = width.checked_mul(height).ok_or("backdrop size overflows")?;
+    let pixels = cells.saturating_mul(oversample).saturating_mul(oversample);
+    let colors = read_words(env, &colors, pixels, "colors")?;
+    // The app draws them as opaque colours; what it left transparent has no layer.
+    let mut layers = read_words(env, &layers, pixels, "layers")?;
+    for layer in &mut layers {
+        *layer = if *layer >> 24 == 0 { backdrop::NO_LAYER } else { *layer & 0x00FF_FFFF };
+    }
+    let composite = Composite {
+        colors: &colors,
+        layers: &layers,
+        layer_count: count(layer_count, "layerCount")?,
+        width,
+        height,
+        oversample,
+        origin: vec2(origin_x, origin_y),
+        cell,
+        paper: paper as u32,
+    };
+    let field = backdrop::field(&composite).map_err(fail)?;
+    byte_array(env, &backdrop::encode_field(&field))
+});
+
+native!(fn backdropPart(env, points: JFloatArray<'l>, counts: JIntArray<'l>, polygons: JIntArray<'l>) -> jbyteArray = std::ptr::null_mut(); {
+    let per_level = read_words(env, &polygons, LEVELS, "polygons")?;
+    let mut rest = read_polygons(env, &points, &counts)?.into_iter();
+    let levels: [Vec<Vec<Vec2>>; LEVELS] = std::array::from_fn(|level| rest.by_ref().take(per_level[level] as usize).collect());
+    byte_array(env, &backdrop::encode_part(levels.each_ref().map(Vec::as_slice)))
+});
+
+native!(fn backdropPlace(env, ground: JByteBuffer<'l>, level: jint, l: jfloat, t: jfloat, r: jfloat, b: jfloat) -> jint = 0; {
+    let level = count(level, "level")?;
+    if level >= LEVELS {
+        return Err(format!("unknown level {level}"));
+    }
+    let area = Rect { l, t, r, b };
+    with_backdrop(env, &ground, &area, |_, ground| Ok(ground.map_or(0, |ground| ground.place(level, &area) as jint)))
 });
 
 native!(fn pencilGrain(env, size: jint) -> jbyteArray = std::ptr::null_mut(); {

@@ -12,7 +12,9 @@ import org.junit.Test
 class InteractionLogicTest {
     private class Recorder : GestureListener {
         val log = ArrayList<String>()
+        var commits = 0
         var claim = false
+        override fun onCommit() { commits++ }
         var lastScale = 1f
         override fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean { if (claim) log += "claim"; return claim }
         override fun onClaimMove(x: Float, y: Float) { log += "claimMove" }
@@ -20,7 +22,7 @@ class InteractionLogicTest {
         override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) { log += "draw:$kind" }
         override fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long) { log += "drawMove" }
         override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) { log += "drawEnd(tap=$tap)" }
-        override fun onDrawCancel() { log += "drawCancel" }
+        override fun onDrawCancel(written: Boolean) { log += if (written) "drawCancel(written)" else "drawCancel" }
         override fun onPanBegin() { log += "panBegin" }
         override fun onPanZoom(dx: Float, dy: Float, scale: Float, focusX: Float, focusY: Float) {
             if (log.lastOrNull() != "pan") log += "pan"
@@ -33,7 +35,7 @@ class InteractionLogicTest {
         override fun onMultiFingerTap(fingers: Int) { log += "tap$fingers" }
     }
 
-    private fun classifier(r: Recorder, fingerDraws: Boolean = false) = GestureClassifier(r).apply {
+    private fun classifier(r: Recorder, fingerDraws: Boolean = false, presence: StylusPresence = StylusPresence()) = GestureClassifier(r, presence).apply {
         touchSlop = 10f
         palmMajorPx = 100f
         this.fingerDraws = fingerDraws
@@ -49,6 +51,162 @@ class InteractionLogicTest {
         g.down(0, PointerKind.STYLUS, 100f, 100f, 1f, 1000)
         g.up(0, 101f, 100f, 1050)
         assertEquals(listOf("draw:STYLUS", "drawMove", "drawEnd(tap=false)", "draw:STYLUS", "drawEnd(tap=true)"), r.log)
+    }
+
+    /** The moment a contact counts as meant for the canvas: the pen at once, a finger only when it does something. */
+    @Test
+    fun gesturesCommitOnceAndOnlyWhenMeant() {
+        val r = Recorder()
+        val g = classifier(r)
+        fun commits(block: () -> Unit): Int { val before = r.commits; block(); return r.commits - before }
+
+        assertEquals(1, commits { g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 0) })
+        assertEquals(0, commits { g.move(0, 90f, 10f, 8); g.endMove(8); g.up(0, 90f, 10f, 16) })
+        // a finger that only touches and trembles; then it drags
+        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 2000); g.move(0, 15f, 10f, 2010); g.endMove(2010) })
+        assertEquals(1, commits { g.move(0, 60f, 10f, 2020); g.endMove(2020); g.move(0, 90f, 10f, 2030); g.endMove(2030); g.up(0, 90f, 10f, 2040) })
+        // tap, double tap, two-finger tap, long press
+        assertEquals(1, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 4000); g.up(0, 10f, 10f, 4050) })
+        assertEquals(1, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 4100); g.up(0, 10f, 10f, 4150) })
+        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 6000); g.down(1, PointerKind.FINGER, 200f, 10f, 40f, 6010) })
+        assertEquals(1, commits { g.up(1, 200f, 10f, 6100); g.up(0, 10f, 10f, 6110) })
+        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 8000); g.tick(8100) })
+        assertEquals(1, commits { g.tick(8600); g.up(0, 10f, 10f, 8700) })
+        // two resting fingers slide only within the slop, then pinch
+        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 10_000); g.down(1, PointerKind.FINGER, 200f, 10f, 40f, 10_010); g.move(1, 204f, 10f, 10_020); g.endMove(10_020) })
+        assertEquals(1, commits { g.move(1, 300f, 10f, 10_030); g.endMove(10_030); g.up(1, 300f, 10f, 10_040); g.up(0, 10f, 10f, 10_050) })
+        // a cancelled touch and a palm mean nothing
+        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 40f, 12_000); g.cancel(12_010) })
+        assertEquals(0, commits { g.down(0, PointerKind.FINGER, 10f, 10f, 200f, 14_000); g.move(0, 90f, 10f, 14_010); g.endMove(14_010); g.up(0, 90f, 10f, 14_020) })
+    }
+
+    @Test
+    fun fingersAreTheHandWhileThePenIsAtAnotherCanvas() {
+        for (fingerDraws in listOf(false, true)) {
+            val presence = StylusPresence()
+            val pen = classifier(Recorder(), fingerDraws, presence)
+            val r = Recorder()
+            val other = classifier(r, fingerDraws, presence)
+            fun touch(at: Long): Boolean {
+                val before = r.log.size
+                other.down(0, PointerKind.FINGER, 10f, 10f, 50f, at)
+                other.move(0, 60f, 10f, at + 10); other.endMove(at + 10)
+                other.up(0, 60f, 10f, at + 20)
+                return r.log.size > before
+            }
+            // never used, then hovering (also without a new event for a while), then gone
+            assertTrue(touch(1_000))
+            pen.hover(10_000)
+            assertFalse(touch(10_050))
+            assertFalse(touch(11_000))
+            pen.hoverExit()
+            assertTrue(touch(11_100))
+            pen.hover(20_000); pen.hoverExit()
+            assertFalse(touch(20_100))
+            assertTrue(touch(20_500))
+            // down, however long the stroke takes, then just lifted
+            pen.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 30_000)
+            assertFalse(touch(39_000))
+            pen.up(0, 10f, 10f, 40_000)
+            assertFalse(touch(40_300))
+            assertTrue(touch(40_500))
+            // cancelled by the system: the hand is still there
+            pen.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 50_000)
+            pen.cancel(52_000)
+            assertFalse(touch(52_300))
+            assertTrue(touch(52_500))
+            // the mouse has no hand
+            pen.down(0, PointerKind.MOUSE, 10f, 10f, 1f, 60_000)
+            assertTrue(touch(60_100))
+            pen.up(0, 10f, 10f, 60_200)
+            // without palm rejection only a pen that is down counts, as in a single canvas
+            other.palmRejection = false
+            pen.hover(70_000)
+            assertTrue(touch(70_010))
+            pen.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 70_100)
+            assertFalse(touch(70_200))
+            // a pane that closes while the pen is down takes the pen with it
+            pen.release()
+            assertTrue(touch(70_300))
+        }
+    }
+
+    @Test
+    fun whatTheHandBeganIsTakenBackWhenThePenComesToAnotherCanvas() {
+        val presence = StylusPresence()
+        val pen = classifier(Recorder(), presence = presence)
+        val r = Recorder()
+        val other = classifier(r, fingerDraws = true, presence = presence)
+        other.down(0, PointerKind.FINGER, 10f, 10f, 50f, 1_000)
+        pen.hover(1_050)
+        other.move(0, 90f, 10f, 1_060); other.endMove(1_060)
+        other.up(0, 90f, 10f, 1_070)
+        assertEquals(listOf("draw:FINGER", "drawCancel"), r.log)
+        assertEquals(0, r.commits)
+
+        // A stroke or pan under way goes on under a hovering pen and ends when the pen touches.
+        r.log.clear()
+        pen.hoverExit()
+        other.down(0, PointerKind.FINGER, 10f, 10f, 50f, 5_000)
+        other.move(0, 90f, 10f, 5_010); other.endMove(5_010)
+        pen.hover(5_020)
+        other.move(0, 95f, 10f, 5_030); other.endMove(5_030)
+        assertEquals(listOf("draw:FINGER", "drawMove", "drawMove"), r.log)
+        pen.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 5_040)
+        other.move(0, 99f, 10f, 5_050); other.endMove(5_050)
+        assertEquals("drawCancel", r.log.last())
+        other.up(0, 99f, 10f, 5_060)
+        assertEquals("drawCancel", r.log.last())
+        assertEquals(GestureClassifier.State.IDLE, other.state)
+    }
+
+    /** Input runs hundreds of times a second: classifying it and sharing where the pen is allocates nothing. */
+    @Test
+    fun classifyingInputAllocatesNothing() {
+        val quiet = object : GestureListener {
+            var n = 0L
+            override fun onCommit() { n++ }
+            override fun onClaim(x: Float, y: Float, stylus: Boolean) = false
+            override fun onClaimMove(x: Float, y: Float) { n++ }
+            override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean) { n++ }
+            override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) { n++ }
+            override fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long) { n++ }
+            override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) { n++ }
+            override fun onDrawCancel(written: Boolean) { n++ }
+            override fun onPanBegin() { n++ }
+            override fun onPanZoom(dx: Float, dy: Float, scale: Float, focusX: Float, focusY: Float) { n++ }
+            override fun onPanEnd(fling: Boolean) { n++ }
+            override fun onTap(x: Float, y: Float, stylus: Boolean) { n++ }
+            override fun onDoubleTap(x: Float, y: Float) { n++ }
+            override fun onLongPress(x: Float, y: Float, onClaim: Boolean) { n++ }
+            override fun onMultiFingerTap(fingers: Int) { n++ }
+        }
+        val presence = StylusPresence()
+        val pen = GestureClassifier(quiet, presence)
+        val other = GestureClassifier(quiet, presence)
+        fun gestures(count: Int) {
+            for (i in 0 until count) {
+                val t = i * 1000L
+                pen.hover(t)
+                pen.hoverExit()
+                pen.down(0, PointerKind.STYLUS, 10f, 10f, 4f, t + 10)
+                other.down(0, PointerKind.FINGER, 10f, 10f, 40f, t + 20)
+                for (k in 1..20) {
+                    pen.move(0, 10f + k * 3f, 10f, t + 20 + k); pen.endMove(t + 20 + k)
+                    other.move(0, 10f + k, 10f, t + 20 + k); other.endMove(t + 20 + k)
+                }
+                pen.up(0, 70f, 10f, t + 50)
+                other.up(0, 30f, 10f, t + 60)
+            }
+        }
+        val threads = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        fun allocated() = threads.getThreadAllocatedBytes(Thread.currentThread().id)
+        gestures(200)
+        allocated()
+        val before = allocated()
+        gestures(2_000)
+        val bytes = allocated() - before
+        assertTrue("$bytes bytes for 88000 events", bytes < 2_000)
     }
 
     @Test
@@ -149,9 +307,29 @@ class InteractionLogicTest {
         val r = Recorder()
         val g = classifier(r)
         g.down(0, PointerKind.STYLUS, 10f, 10f, 1f, 0)
-        g.cancelPointer(0)
+        g.cancelPointer(0, 50)
         assertEquals(listOf("draw:STYLUS", "drawCancel"), r.log)
         assertEquals(GestureClassifier.State.IDLE, g.state)
+    }
+
+    /** What the system takes from a pen that has written is ink; from a finger it is a gesture or the hand. */
+    @Test
+    fun onlyAPenHasWrittenWhenItIsTakenAway() {
+        fun end(kind: PointerKind, way: Float, ms: Long, byApp: Boolean = false): String {
+            val r = Recorder()
+            val g = classifier(r, fingerDraws = true)
+            g.down(0, kind, 10f, 10f, 10f, 1000)
+            g.move(0, 10f + way, 10f, 1000 + ms); g.endMove(1000 + ms)
+            g.cancel(1000 + ms, byApp)
+            assertEquals(GestureClassifier.State.IDLE, g.state)
+            return r.log.last()
+        }
+        assertEquals("a touch", "drawCancel", end(PointerKind.STYLUS, 5f, 40))
+        assertEquals("a quick line", "drawCancel(written)", end(PointerKind.STYLUS, 60f, 40))
+        assertEquals("a small letter", "drawCancel(written)", end(PointerKind.STYLUS, 5f, 120))
+        assertEquals("the hand", "drawCancel", end(PointerKind.FINGER, 60f, 2000))
+        assertEquals("a finger that writes in an editor that closes", "drawCancel(written)", end(PointerKind.FINGER, 60f, 2000, byApp = true))
+        assertEquals("a finger that may become a pinch", "drawCancel", end(PointerKind.FINGER, 60f, 100, byApp = true))
     }
 
     @Test
@@ -169,6 +347,32 @@ class InteractionLogicTest {
         g.down(0, PointerKind.FINGER, 12f, 10f, 10f, 2150)
         g.up(0, 12f, 10f, 2200)
         assertEquals(listOf("tap", "doubleTap"), r.log)
+    }
+
+    @Test
+    fun longPressWhileTheFingerDrawsOpensTheMenu() {
+        val r = Recorder()
+        val g = classifier(r).apply { fingerDraws = true; longPressWhileDrawing = true }
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 0)
+        g.tick(200)
+        g.tick(600)
+        g.up(0, 10f, 10f, 700)
+        assertEquals(listOf("draw:FINGER", "drawCancel", "longPress(false)"), r.log)
+
+        // an eraser is not interrupted, and neither is a stroke that has set off
+        r.log.clear()
+        g.longPressWhileDrawing = false
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 2000)
+        g.tick(2600)
+        g.up(0, 10f, 10f, 2700)
+        assertEquals(false, "longPress(false)" in r.log)
+        r.log.clear()
+        g.longPressWhileDrawing = true
+        g.down(0, PointerKind.FINGER, 10f, 10f, 10f, 4000)
+        g.move(0, 90f, 90f, 4100); g.endMove(4100)
+        g.tick(4700)
+        g.up(0, 90f, 90f, 4800)
+        assertEquals(false, "longPress(false)" in r.log)
     }
 
     @Test

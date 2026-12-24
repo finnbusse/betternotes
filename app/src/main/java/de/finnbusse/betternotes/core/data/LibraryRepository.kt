@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.core.data
 
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.core.data.db.AppDatabase
+import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.DocumentTagCrossRef
 import de.finnbusse.betternotes.core.data.db.FolderEntity
@@ -17,9 +18,12 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 fun newId(): String = UUID.randomUUID().toString()
@@ -32,6 +36,7 @@ class LibraryRepository(
     private val files: DocumentFiles,
     private val pageStore: PageStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val trash: TrashStore = TrashStore(db, files, pageStore, io),
 ) {
     private val folders = db.folderDao()
     private val documents = db.documentDao()
@@ -208,10 +213,11 @@ class LibraryRepository(
      * document whose import failed). For the trash use [deleteTrashedDocuments], which cannot
      * hit a document that was restored or opened in the meantime.
      */
-    suspend fun deleteDocumentsPermanently(ids: List<String>) {
+    suspend fun deleteDocumentsPermanently(ids: List<String>) = deleting(ids) {
         // Open pages of these documents must not write their files back after the deletion.
         ids.forEach(pageStore::discardDocument)
         db.withTransaction {
+            files.notes.deleting(documents = ids)
             ids.forEach {
                 search.deleteDocument(it)
                 search.deleteIndexStateForDocument(it)
@@ -219,7 +225,13 @@ class LibraryRepository(
             ids.chunked(SQL_CHUNK).forEach { documents.delete(it) }
         }
         pageStore.awaitClosed()
-        withContext(io) { ids.forEach(files::deleteDocument) }
+        // Files go only when the deletion is on disk; a power cut must not bring back empty documents.
+        withContext(io) { if (CommitDurability.committedToDisk(db)) ids.forEach { deleteFiles(it) } }
+    }
+
+    /** The files of a document whose rows are gone. Its deleted pages stay in the trash until their own time is over. */
+    internal suspend fun deleteFiles(id: String) {
+        if (trash.detach(id)) files.deleteDocument(id)
     }
 
     /**
@@ -232,11 +244,12 @@ class LibraryRepository(
      * is never restored and then deleted. A document that is still open in an editor window is
      * skipped: delete it again after the window was closed.
      */
-    suspend fun deleteTrashedDocuments(ids: List<String>, trashedBefore: Long = Long.MAX_VALUE): List<String> {
+    suspend fun deleteTrashedDocuments(ids: List<String>, trashedBefore: Long = Long.MAX_VALUE): List<String> = deleting(ids) {
         val doomed = db.withTransaction {
             val trashed = ids.distinct().chunked(SQL_CHUNK)
                 .flatMap { db.safetyDao().getTrashedIds(it, trashedBefore) }
                 .filterNot(pageStore::isDocumentOpen)
+            if (trashed.isNotEmpty()) files.notes.deleting(documents = trashed)
             trashed.forEach {
                 search.deleteDocument(it)
                 search.deleteIndexStateForDocument(it)
@@ -246,12 +259,31 @@ class LibraryRepository(
         }
         doomed.forEach(pageStore::discardDocument)
         pageStore.awaitClosed()
-        withContext(io) { doomed.forEach(files::deleteDocument) }
-        return doomed
+        // As above: never before the deletion is on disk.
+        withContext(io) { if (doomed.isNotEmpty() && CommitDurability.committedToDisk(db)) doomed.forEach { deleteFiles(it) } }
+        doomed
     }
 
-    /** Deletes for good everything that is in the trash and not open ([deleteTrashedDocuments]). */
+    /**
+     * Runs a deletion of [ids] to its end, also when the caller goes away: rows, files and the note
+     * of it (`DeletionNotes`, written before either) belong together. One that failed is no
+     * deletion: what is still in the library is not noted as deleted.
+     */
+    private suspend fun <T> deleting(ids: List<String>, block: suspend () -> T): T = withContext(NonCancellable) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            runCatching {
+                val alive = ids.chunked(SQL_CHUNK).flatMap { documents.getMany(it) }.map { it.id }
+                withContext(io) { files.notes.forget(documents = alive) }
+            }
+            throw t
+        }
+    }
+
+    /** Deletes for good everything that is in the trash and not open ([deleteTrashedDocuments]), deleted pages and recordings too. */
     suspend fun emptyTrash() {
+        trash.empty()
         deleteTrashedDocuments(documents.getTrashed().map { it.id })
     }
 
@@ -282,32 +314,49 @@ class LibraryRepository(
             rec.copy(id = newId(), docId = copy.id, pageId = rec.pageId?.let(pageIdMap::get))
         }
         val indexStates = search.getIndexStatesForDocument(id)
+        files.busy += copy.id
         withContext(io) {
-            files.assetsDir(id).copyRecursively(files.assetsDir(copy.id), overwrite = true)
-            files.audioDir(id).copyRecursively(files.audioDir(copy.id), overwrite = true)
-            sourcePages.zip(pageCopies).forEach { (from, to) ->
-                val file = files.pageFile(id, from.id)
-                if (file.exists()) file.copyTo(files.pageFile(copy.id, to.id), overwrite = true)
+            try {
+                val target = files.copyDir(copy.id)
+                files.assetsDir(id).copyRecursively(File(target, "assets"), overwrite = true)
+                files.audioDir(id).copyRecursively(File(target, "audio"), overwrite = true)
+                val targetPages = File(target, "pages").apply { mkdirs() }
+                sourcePages.zip(pageCopies).forEach { (from, to) ->
+                    copyPageFile(files.pageFile(id, from.id), File(targetPages, to.id + DocumentFiles.PAGE_EXTENSION)) { a, b -> a.copyTo(b, overwrite = true) }
+                }
+                // On disk before the rows: a copy that is there has everything.
+                files.finishCopy(copy.id)
+            } catch (e: IOException) {
+                files.dropCopy(copy.id)
+                throw e
             }
         }
-        db.withTransaction {
-            documents.insert(copy)
-            pages.insert(pageCopies)
-            tags.addCrossRefs(tags.getForDocument(id).map { DocumentTagCrossRef(copy.id, it.id) })
-            search.replace(copy.id, "", SearchKind.TITLE, copy.title, null)
-            recordingCopies.forEach { recordings.upsert(it) }
-            // PDF text is only written at import time; the content index is copied so the copy is
-            // searchable at once and not recognised again.
-            for ((from, to) in pageIdMap) {
-                search.copyPage(from, copy.id, to, listOf(SearchKind.TEXT, SearchKind.HANDWRITING, SearchKind.PDF))
+        try {
+            db.withTransaction {
+                documents.insert(copy)
+                pages.insert(pageCopies)
+                tags.addCrossRefs(tags.getForDocument(id).map { DocumentTagCrossRef(copy.id, it.id) })
+                search.replace(copy.id, "", SearchKind.TITLE, copy.title, null)
+                recordingCopies.forEach { recordings.upsert(it) }
+                // PDF text is only written at import time; the content index is copied so the copy is
+                // searchable at once and not recognised again.
+                for ((from, to) in pageIdMap) {
+                    search.copyPage(from, copy.id, to, listOf(SearchKind.TEXT, SearchKind.HANDWRITING, SearchKind.PDF))
+                }
+                val sourceModified = sourcePages.associate { it.id to it.modifiedAt }
+                indexStates.forEach { state ->
+                    val newPage = pageIdMap[state.pageId] ?: return@forEach
+                    // The copy needs to be indexed exactly when the original does.
+                    val behind = sourceModified.getValue(state.pageId) - state.indexedModifiedAt
+                    search.upsertIndexState(state.copy(pageId = newPage, docId = copy.id, indexedModifiedAt = now - behind))
+                }
             }
-            val sourceModified = sourcePages.associate { it.id to it.modifiedAt }
-            indexStates.forEach { state ->
-                val newPage = pageIdMap[state.pageId] ?: return@forEach
-                // Only an index of the page's current content is still valid for the copy.
-                if (state.indexedModifiedAt < (sourceModified[state.pageId] ?: Long.MAX_VALUE)) return@forEach
-                search.upsertIndexState(state.copy(pageId = newPage, docId = copy.id, indexedModifiedAt = now))
+        } catch (t: Throwable) {
+            // A commit that failed may come back with the next start, and then needs its files.
+            withContext(NonCancellable + io) {
+                if (CommitDurability.failedCommitIsGone(db) && documents.get(copy.id) == null) files.deleteDocument(copy.id)
             }
+            throw t
         }
         return copy.id
     }

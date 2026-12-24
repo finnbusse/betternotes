@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,18 +40,24 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -73,6 +80,9 @@ internal object ChromeDefaults {
 
     /** Height of a pill holding standard buttons. */
     val PillHeight = ButtonSize + PillPadding * 2
+
+    /** Room above the keyboard for the text bar docked there and a little air: typed text keeps clear of it. */
+    val TextBarRoom = Gap + PillHeight + 16.dp
 
     val PopoverShape = RoundedCornerShape(28.dp)
     val CardShape = RoundedCornerShape(20.dp)
@@ -112,7 +122,7 @@ internal fun Hairline(vertical: Boolean = false) {
 /**
  * Icon toggle with a neutral selected state (filled icon on a quiet disc). Used where the ink
  * colour is already taken by a more important element of the same surface, e.g. mode switches
- * next to the active tool.
+ * next to the active tool. With [text] it says what it does next to the icon.
  */
 @Composable
 internal fun QuietToggleButton(
@@ -124,6 +134,8 @@ internal fun QuietToggleButton(
     @DrawableRes selectedIcon: Int = icon,
     width: Dp = 44.dp,
     height: Dp = 44.dp,
+    enabled: Boolean = true,
+    text: String? = null,
 ) {
     val disc by animateColorAsState(
         if (selected) ChromeDefaults.wellSelectedColor else Color.Transparent,
@@ -135,15 +147,35 @@ internal fun QuietToggleButton(
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
+        val glyph = @Composable {
+            BnIcon(
+                if (selected) selectedIcon else icon, label, Modifier.size(22.dp),
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha),
+            )
+        }
         Box(
             modifier
-                .size(width, height)
+                .then(if (text == null) Modifier.size(width, height) else Modifier.height(height))
                 .clip(CircleShape)
-                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(36.dp).background(disc, CircleShape))
-            BnIcon(if (selected) selectedIcon else icon, label, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface)
+            if (text == null) {
+                Box(Modifier.size(36.dp).alpha(if (enabled) 1f else DisabledAlpha).background(disc, CircleShape))
+                glyph()
+            } else {
+                Row(Modifier.height(36.dp).background(disc, CircleShape).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    glyph()
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.clearAndSetSemantics {}, // [label] says it
+                    )
+                }
+            }
         }
     }
 }
@@ -162,27 +194,31 @@ internal fun MenuRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     headlineStyle: androidx.compose.ui.text.TextStyle? = null,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dim = if (enabled) 1f else DisabledAlpha
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            BnIcon(icon, null, Modifier.size(22.dp), if (selected) scheme.onSurface else scheme.onSurfaceVariant)
+            val tint = if (destructive) scheme.error else if (selected) scheme.onSurface else scheme.onSurfaceVariant
+            BnIcon(icon, null, Modifier.size(22.dp), tint.copy(alpha = dim))
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 headline,
                 style = headlineStyle ?: if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
-                color = scheme.onSurface,
+                color = (if (destructive) scheme.error else scheme.onSurface).copy(alpha = dim),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -194,6 +230,63 @@ internal fun MenuRow(
             Spacer(Modifier.width(12.dp))
             trailing()
         }
+    }
+}
+
+/**
+ * Tile of a popover: icon over a short label, for the things one reaches for often (rows are for
+ * the rest). Lay them out in rows of two or three with 8dp gaps.
+ *
+ * @param description what a screen reader says when the short [label] alone is not clear enough
+ * @param selected for tiles that switch something on and off: a neutral darker tone, never ink
+ */
+@Composable
+internal fun RowScope.MenuTile(
+    @DrawableRes icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    description: String? = null,
+    selected: Boolean? = null,
+    @DrawableRes selectedIcon: Int = icon,
+) {
+    val on = selected == true
+    val fill by animateColorAsState(
+        if (on) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "menuTile",
+    )
+    val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.3f)
+    Column(
+        Modifier
+            .weight(1f)
+            .height(76.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(fill)
+            .then(
+                if (selected == null) {
+                    Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+                },
+            )
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        BnIcon(if (on) selectedIcon else icon, null, Modifier.size(22.dp), content)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            // Set a little tighter than usual: "Umbenennen" has to fit beside two others.
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = if (description != null) Modifier.clearAndSetSemantics {} else Modifier, // [description] says it
+        )
     }
 }
 
@@ -213,6 +306,9 @@ internal fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing:
     }
 }
 
+/** Content that cannot be used at the moment but keeps its place. */
+private const val DisabledAlpha = 0.38f
+
 /** A full-width row with a title, optional supporting line and a switch; the whole row toggles. */
 @Composable
 internal fun SwitchRow(
@@ -221,6 +317,8 @@ internal fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     supporting: String? = null,
+    @DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
 ) {
     val haptics = rememberChromeHaptics()
     Row(
@@ -229,6 +327,7 @@ internal fun SwitchRow(
             .clip(RoundedCornerShape(16.dp))
             .toggleable(
                 value = checked,
+                enabled = enabled,
                 role = Role.Switch,
                 onValueChange = {
                     haptics.toggle(it)
@@ -239,15 +338,20 @@ internal fun SwitchRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha)
+        if (icon != null) {
+            BnIcon(icon, null, Modifier.size(22.dp), content)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = content)
             if (supporting != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

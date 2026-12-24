@@ -35,6 +35,8 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
   can call `NativeEngine` for real.
 - Screenshot tests use Roborazzi: `screenshot("name") { Composable }` from
   `app/src/test/.../testing/TestSupport.kt` writes `app/build/outputs/roborazzi/name.png`.
+- Tests with Compose use the rules of `androidx.compose.ui.test.(junit4.)v2` (coroutines of the
+  composition stay on the main thread, as in the app) and wait with `compose.waitFor`.
   **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
 - Toolchain: AGP 9.5 (built-in Kotlin 2.4), Gradle 9.9, compileSdk 37.2, minSdk 26, targetSdk 36,
   Compose BOM 2026.11.01 (Compose 1.13, Material 3 **1.5.0**), Room 2.8, Rust 1.97, NDK r29.
@@ -83,9 +85,16 @@ feature-specific persistence (recordings) uses its DAO directly.
   Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
+  The small pictures of the library all take their page from `AppContainer.firstPages`: one query
+  for every notebook, and a notebook seen before has its picture in the first frame.
 - Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
-  generation (`.prev`) and damaged files it set aside (`.damaged-<time>`); what is guaranteed
-  about all of this is written down in `docs/DATA-SAFETY.md`.
+  generation (`.prev`), damaged files it set aside (`.damaged-<time>`) and, while the page has
+  changes that are not saved yet, its log (`.log`); what is guaranteed about all of this is
+  written down in `docs/DATA-SAFETY.md`.
+  Folders below `docs/` whose name begins with a dot are no documents: a copy that is being made
+  (`.copy-<id>`), a notebook that is being deleted (`.going-<id>`).
+  Deleted pages and recordings (`trash/`), earlier states of pages (`earlier/`) and libraries that a
+  restore replaced (`replaced/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore.
 
@@ -108,20 +117,26 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
    until that is written).
 4. **A copy before every upgrade.** `AppDatabase.create` calls `DatabaseSafety.copyBeforeUpgrade`
    before Room sees a database of an older schema: the database files go to
-   `no_backup/db-safety/v<old>-<date>/`, the last two copies are kept. If the copy cannot be
-   made the database is not opened. A database SQLite reports as corrupt is copied the same way
-   before the framework replaces it (`DatabaseSafety.OpenHelperFactory`).
+   `no_backup/db-safety/v<old>-<date>/`, the last two copies of each of the last two versions are
+   kept. If the copy cannot be made the database is not opened. A database SQLite reports as
+   corrupt is copied the same way before the framework replaces it
+   (`DatabaseSafety.OpenHelperFactory`), and the library is rebuilt (`app/LibrarySafety.kt`). So is
+   one that only the app cannot read (`core/data/db/LibraryReading.kt`): a new table or a column with a
+   fixed set of names belongs into the list there.
 5. **Older apps and newer data.** An app never opens a database of a higher schema version, and
    `BackupManager` refuses archives with a higher `dbVersion` or `format`.
 6. `BackupManager` keeps a table `restore_marker` in the same database file that is not a Room
    entity; migrations leave it alone.
+7. **What is new in the tables goes into the descriptions as well.** A column the user would miss
+   belongs into `NotebookDescription` or `LibraryDescription` (`core/data/safety/Descriptions.kt`,
+   additive, with a default), or a rebuilt library lacks it.
 
 ## 4. Engine (Rust)
 
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (5 since 1.3) of both sides.
+compares names, parameter types, results and the ABI number (11) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -130,13 +145,27 @@ Principles:
 - **One page lock at a time**: `pageCopyElements` reads the source page from its snapshot and only
   locks the target (`bn-core/src/transfer.rs`), so copies in both directions at once, next to
   tile renderers and savers, cannot block each other. Code for two pages must keep it that way.
-  Elements are moved by copying them, saving the target and only then removing them from the
-  source: a crash in between can double ink, never lose it.
+  Elements are moved by copying them to the target and then removing them from the source, both
+  inside `PageStore.moveContent`, which writes the target first: a crash at any moment can double
+  ink, never lose it (`bn-core/src/feature_log_tests.rs`).
+- **Whatever changes a page is in its log**: every change is a `PageState::commit`, one undo step
+  with one revision, and the log (`journal.rs`) writes the difference between two such states.
+  A function that changes a page needs nothing of its own for that, only its case in
+  `feature_log_tests.rs`: after a crash the page is the one before the change or the one after it.
 - **One geometry for wet and dry ink**: the outline returned by `strokeAdd` is exactly what
   `renderTile` rasterises after `strokeEnd` (apart from documented snapping), so nothing jumps
   when the pen lifts.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
+- **A tile is completed, not drawn again**: `updateTile` (ABI 10) takes the old pixels of a tile and
+  the number of the page state they show. The page keeps its last 128 states; what differs between
+  that one and the current one is cleared in the tile and drawn again with everything that touches
+  it, in order. The result is the tile `renderTile` would make, bit by bit
+  (`render_tests.rs`, `an_updated_tile_is_a_new_tile_bit_by_bit`); wherever that cannot be known
+  (state no longer kept, replay) it is drawn from nothing. It also says when nothing changed.
+- **Changes announce what they are**: `pageBoxesRevision` stands still while only ink is added or
+  erased, so the app reads texts and images again only when they can have changed. Whatever does
+  not say that it touches ink alone (`PageState::only_ink`) counts as a change of the boxes.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
   that is a function of the page position only (`bn-core/src/grain.rs`: 64 pt period, integer
   mip pyramid), so tiles, zoom levels and re-renders agree. The tone of a stroke (pressure) is
@@ -194,7 +223,9 @@ Rules of single features:
   `extractText` (`Walker` and `Sink` in `bn-pdf/src/text.rs`) and works in display space only, so
   rotation, crop box and forms need no cases of their own.
 
-Their functions have files of their own, so that they can be changed independently:
+ABI 11 is these functions, `pageInkSince`, `pageCopyElements` (`bn-core/src/transfer.rs`) and
+`strokeSetGuide` (`bn-core/src/session.rs`). The larger ones have files of their own, so that they
+can be changed independently:
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
@@ -209,9 +240,9 @@ Layers the app composites per page, bottom to top:
 1. paper colour + ruling (Kotlin, vector) **or** PDF page raster (Kotlin, `PdfRenderer`)
 2. image elements (Kotlin)
 3. text elements (Kotlin, `StaticLayout`)
-4. `LAYER_HIGHLIGHT` tiles – multiply blend on light paper, normal blending at 48 % opacity on dark paper (screen would hide dark text under the highlight)
+4. `LAYER_HIGHLIGHT` tiles – multiply blend on light ground, normal blending at 48 % opacity on dark ground (screen would hide dark text under the highlight); the ground is that of the place, not of the page (§6, "Ink on its ground")
 5. `LAYER_INK` tiles
-6. overlays: wet stroke, selection sprite + handles, eraser cursor, laser pointer, search flashes
+6. overlays: wet stroke (a wet highlighter lies at 4), selection sprite + handles, eraser cursor, laser pointer, search flashes
 
 Box elements (images, text) are stored, selected, transformed, undone and hit-tested by the
 engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.kt`.
@@ -222,16 +253,119 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   chrome. The canvas provides `rememberEditorController` + `EditorCanvas`
   (`feature/editor/canvas/EditorCanvas.kt`); the chrome builds `EditorScreen` around them.
 - Engine pages are obtained through `PageStore.acquire/release`; call `PageStore.markChanged`
-  after every mutation (debounced save → `PageStore.saved` → thumbnails + search index refresh).
+  after every mutation (debounced save → `PageStore.saved` → thumbnails; the search index follows
+  when the page or notebook is left, see "Search index" in section 6).
+- What the user asks for on a page that may still be loading (paste, text box, sticker, select
+  all) goes through `PageRequests` (`canvas/PageRequests.kt`): done at once, or as soon as the page
+  is open, once and at its place, and not at all when it is out of view by then. Pictures picked
+  outside the app and page text open their page at once (`loadNow`); ink waits in `CanvasInput`.
+  A jump (`scrollToPage`) before the notebook is laid out goes before the stored place.
+- A save costs one page file and one commit: `DocumentDao.touchWithPage` changes the page row and
+  the document row together. The open editor hears about it as new `modifiedAt`/`thumbVersion`
+  values and does nothing with them: pages are laid out and drawn again only when their list, size
+  or paper changed, and the place in the notebook is written only when it is another one
+  (`SaveCostTest`).
+- `EditorScaffold` only declares the state of controller and database; it is about a thousand lines
+  and must not run while somebody writes. What changes with the pen, a selection or a save is read
+  by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
+  while laying out and drawing (the place of the selection bar, the chrome stepping back).
+  `ShellCompositionTest` counts it: a stroke composes nothing at all.
+- The page panel shows what a save changed on the page the pen is on (`drawnPageId`) once the pen has
+  rested for two seconds or has gone on to another page, one picture for all the saves until then,
+  and one every 15 s if somebody writes on and on (`pagesOnceThePenRests`); everything else, the
+  other pages included, at once (`PagePanelWhileWritingTest`).
+- Behind another app a screen asks for nothing: whatever comes from the database, the settings or
+  the recorder is collected with `collectAsStateWithLifecycle`. Saving does not hang on it:
+  `ON_STOP` writes the open pages at once (`CoveredEditorTest`).
+  The library looks at the clock when the next label changes (`LibraryLogic.nextTimeLabel`), not
+  in an interval, and only while it is seen (`LibraryClockTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
-- Engine pixels reach bitmaps only through `render/EnginePixels.copy` (true colours on Android and
-  on the BGRA host graphics used by JVM tests and screenshots).
+- Engine pixels reach bitmaps only through `render/EnginePixels.copy`, and come back through
+  `read` (true colours on Android and on the BGRA host graphics used by JVM tests and screenshots).
+- **Wet ink** (the stroke under the pen, finished strokes until their tiles are there, gestures
+  waiting for their page) is drawn by `canvas/WetInk.kt` and nowhere else, onto whatever canvas it
+  is given in view coordinates. A layer (pencil, highlighter, translucent or two-tone ink) is as
+  large as the ink in it, never as the page (`WetInkE2ETest` counts the pixels and compares).
+- **A wet highlighter lies under the ink from the start.** On top of the page it would colour marked
+  ink (blue under yellow is nearly black) and be darker where it crosses another one, until the pen
+  is lifted. Where the tiles show ink or highlighters, the area of the wet one is therefore drawn
+  once more with all that is on it: ground, one layer for the highlighters with the wet one among
+  them, ink (`CanvasRenderer.drawWithWetHighlighters`). What shows a part of the page like this is
+  drawn again with every frame of the pages (`InkStage.onPagesChanged`), because the bitmaps of
+  tiles are reused. Only its smoothed edge differs from the dry one (`InkSurfaceE2ETest`).
+- **Finished ink changes over tile by tile.** A stroke gives only its own layer new tiles, and they
+  arrive over several frames, because the uploads of a frame have a limit. Where a tile already
+  shows the stroke (`TileCache.shows`: rendered from its revision of the page or a later one, even
+  if there is more to come), the wet ink is left out, for ink on top of itself is darker; elsewhere
+  it stays. `InkSurfaceE2ETest` checks every frame in between, for every pen. A stroke is let go when
+  one zoom level has all of it, not when it is out of view: the tiles there may be older than it.
+- **What a tile lacks is shown by one that has it** (`canvas/TilePieces.kt`). A tile rendered before
+  something was written stays in memory when the zoom changes. Coming back to its level, the place of
+  the tile is divided among the tiles of all levels, those that know more of the page first and
+  never two on top of each other, until it is rendered again; `dropOtherLevels` therefore keeps
+  what was on the screen and what a page still needs (`InkPresenceE2ETest`).
+- **Selected ink is lifted off the tiles and put back tile by tile** (`canvas/LiftedInk.kt`,
+  `SelectionState`). It floats above the page as a picture, one for the highlighters and one for the
+  rest (`RENDER_ONLY_*`, ABI 10), because the tiles of the two layers do not come together. The tiles
+  are drawn without it (`RENDER_SKIP_SELECTED`) only once the picture is there, and after the ink is
+  let go the picture stays until every tile has it again, out of view and at other zoom levels as
+  well. In between it is cut to the tiles that lack the ink. Which these are is known from the state
+  of the page a tile was drawn from (`Tile.view`) against the states in which the ink was selected
+  (`pageBoxesRevision`). Pictures and texts are no ink: selecting them draws no tile. Every frame of
+  selecting, changing, copying and undoing is compared in `SelectionFramesE2ETest`.
+- **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
+  samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
+  and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink
+  is drawn) and once more without a tip when the pen is lifted. The committed stroke depends on
+  the samples and their order alone (`StrokeInputE2ETest`, `engine_tests.rs`).
+- **A frame of ink redraws the surroundings of the pen, not the window** (`canvas/InkSurface.kt`).
+  A frame costs what changed in it, and for Android all of Compose is one view: a small view inside
+  of it has the whole window drawn again. Wet ink and the hover cursor are therefore on a view of
+  their own (`InkView`) beside the Compose view and above it, in the same window, because the
+  highlighter mixes with the page. That view is never laid out again, only moved and scaled by
+  powers of two; another size would redraw the window as well.
+- `InkStage.place` alone decides, for every frame, whether the ink is on that view or in the
+  overlay: the overlay takes it as soon as its area touches chrome or the edge of the canvas, while
+  the overlay shows something above it (lasso, laser, selection, text, page pull) and while the
+  screen comes or goes. Ink so lies under the translucent pills as ever. **Everything drawn above
+  the canvases in the editor's window has to register** with `Modifier.coversCanvas`
+  (`BnFloatingSurface` does); `ChromeCoversTest` finds what does not. `InkSurfaceE2ETest` and
+  `InkUnderChromeE2ETest` count the pixels of a frame and compare both ways frame by frame.
+- The overlay (lasso, laser, flashes, selection, and ink where the above says so) is drawn when
+  something on it changed, and only then. The frame loop runs while something changes with time and
+  the canvas can be seen; every age is counted in uptime against the time of the frame, so what
+  fades ends even if the window went away meanwhile, and nothing runs on during a recording with
+  the display off (`OverlayFramesE2ETest`). The dashes of the lasso (`canvas/LassoLine.kt`) march
+  by the same clock, as fast on a 120 Hz display as at 60 Hz.
+- A frame of a scroll looks for pages to open or close only when other pages are in view or the
+  answer can have changed (`ensurePages`, `pagesStale`), and one coroutine stores the view once it
+  has been left alone (`ScrollFramesE2ETest`).
+- Tiles (`canvas/TileCache.kt`): up to three workers. `PdfRenderer` draws one tile at a time, so at
+  most one worker waits for it and the others go on with the ink; a single worker does the ink
+  first. `PdfRendererPageSource` keeps the page open from one tile to the next. A finished stroke
+  makes only the tiles of its own layer stale (`applied(…, layer)`); undo, erasing, pasting and
+  whatever else can touch both leave the layer out. A worker lets go of an engine page before it
+  waits for anything else, because `dropPage` holds back the release of the page until then, for
+  everyone who asked meanwhile (a page can be left, opened and left again during one PDF tile).
+- What was made on a worker goes to the GPU from there (`render/GpuUploads.kt`: tiles, decoded
+  images, the PDF preview, the lifted selection), at most 6 MB per frame, instead of in the frame
+  that first shows it. Bitmaps for software canvases (thumbnails, exports) are never uploaded.
+- Memory: the tile cache forgets the longest unused tiles beyond its bytes and beyond 2,000
+  entries. What lies around the view is only prepared where it fits in beside what is in use:
+  prefetched tiles that push out each other would be drawn for ever (`ScrollFramesE2ETest`). When Android asks for memory, tiles and images (`CanvasHostView.onTrimMemory`) and the
+  thumbnails (`ThumbnailStore`) are given back; both come back from what is on disk.
 - End-to-end tests drive the real canvas and engine with synthetic MotionEvents
   (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
 - Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus
   button/eraser end; hold-to-shape; two-finger tap = undo, three-finger tap = redo.
+- **What the pen has written stays**, however its stroke ends (`InterruptedInputE2ETest`). When the
+  system takes the pen away (`ACTION_CANCEL`, `FLAG_CANCELED`), or the canvas goes while it is down,
+  the stroke is finished as if the pen had been lifted, on a page that is still loading as well;
+  only a touch of less than 100 ms and 3 mm is dropped. A finger the system takes back was a gesture
+  or the hand and leaves nothing (`GestureListener.onDrawCancel(written)`). Undo under the pen
+  finishes the stroke and takes back that one step, so redo has it.
 - Audio replay: the chrome forwards `AudioController.state` to `EditorController.setReplay`; the
   canvas dims later ink via `NativeEngine.replaySet` and emits `EditorEvent.ReplaySeek` on taps.
 - `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails and
@@ -264,6 +398,16 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `FILE_*` constants. A page whose file cannot be read opens empty and read-only; the engine
   ignores changes to it (`strokeBegin`/`eraseBegin` throw, `elementAdd` returns 0, `pageSave`
   writes nothing).
+- `NativeEngine` (ABI 7), the page log: `pageLog` (everything that changed, appended and synced;
+  never on the main thread), `pageDraft` (text that is being typed), `pageRecovery` and the
+  `RECOVERY_*` constants, `pageMoveBegin` / `pageMoveEnd` / `pageMoveDone` (content that moves
+  between pages). Features do not call them: `PageStore.markChanged` writes the log (`PageLogs`),
+  `PageStore.draft` is for an open text editor, and whoever takes content from one page and puts it
+  on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
+  page). `PageStore.settleLogs` looks after the logs an earlier process left; `flushAll` does it too.
+- `LeftoverRecordings` (`feature/audio`) completes recordings that ended with the process, once
+  after the start. New recordings are ADTS files (`AdtsAudio`, `.aac`).
+- A new file a page or a row refers to is written with `DurableFiles.write` / `copy`, never in place.
 - `PageStore`: `EnginePage.health` / `.readOnly` (`PageHealth`), `acquire(…, allowReadOnly)`
   (throws `PageUnreadableException` for an unreadable page unless asked for it),
   `resetDamagedPage`, `flush`/`flushAll` returning whether everything is on disk,
@@ -274,8 +418,28 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   (`LibraryCheck.report`) holds the result of the start-up check of database against files.
 - `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)`: deletes from the trash only
   what is still in the trash and not open.
-- `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`.
+- `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`,
+  `ensureAsset` (an image pasted into another notebook brings its file along).
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
+- `AppContainer.librarySafety` (`LibrarySafety`, parts in `core/data/safety/`): the library is rebuilt
+  when the database misses what the files hold. `settleLeftovers()` is what `BetterNotesApp` does first
+  in the background (unfinished copies and deletions, page logs, `TrashStore.settle`,
+  `LeftoverRecordings`), `afterStart()` what follows. `ensureComplete()` says whether the library may be
+  shown, `open()` shows it; otherwise `libraryState` is `BLOCKED`.
+  `upkeep()` is the daily check and copy of the database, `describe()` writes the descriptions; both
+  are called by `Upkeep`. `makeRoom` lets the parts give way in the one order (`StorageOrder`): whoever
+  keeps copies of something puts them into that list. Four rules for code that changes the library: whoever deletes rows of
+  documents or pages for good notes it first (`DocumentFiles.notes`, the repositories do); whoever
+  puts files of a new document or page in place before its row adds the id to `DocumentFiles.busy`
+  first; whoever replaces the whole library calls `onLibraryReplaced()`; whoever takes a file without
+  a row for lost asks the trash first (`TrashIndex`).
+- `AppContainer.upkeep` (`Upkeep`): the one owner of the work after the app was left. `watch()` from
+  `MainActivity`; new work gets a step in `onAppLeft`, or a worker that runs `inTurn { … }` and stops
+  when `undisturbed()` says so. The turn is taken before `restoreLock`, never while holding it.
+- `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
+  whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
+  answer is no. Whoever cleans up after a transaction that failed asks `failedCommitIsGone(db)` first. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
+  are on disk before the rows that need them.
 - UI: `IntegrityNotices` (`core/ui/components/IntegrityNotices.kt`) shows pending events as
   calm snackbars: the editor takes the events of its document (with "Start over" for a damaged
   page, `EditorController.startOverOnDamagedPage`) and low storage, the library everything not
@@ -285,24 +449,96 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   (`pdf_export_error_damaged`). The trash (delete for ever, 30-day purge) goes through
   `deleteTrashedDocuments`.
 - Backups: `BackupFiles` (`feature/settings/backup/BackupFiles.kt`) picks the files of an archive
-  for the folder and the server backup alike: no temp/`.part` files, no set-aside
-  `.damaged-<ms>` files, `.bnp.prev` only when the page file itself is not readable.
-  `BackupManager.exportTo` returns whether everything was saved first (the export dialog says
-  so). The server backup holds back a document whose ink is not on disk yet or that has a
-  damaged page file, keeping the copy the server already has. `BackupManager.FORMAT` and
-  `RemoteIndex.FORMAT` stay 1: 1.2 writes page files, tables and settings that 1.0 and 1.1 read
-  (the page format is unchanged, new settings keys are ignored by `ignoreUnknownKeys`).
+  for the folder and the server backup alike: no temp/`.part` files, no set-aside `.damaged-<ms>`
+  files, `.bnp.prev` only when the page file itself is not readable. `BackupManager.exportTo`
+  returns `BackupContent`: whether everything was saved first and which notebooks had files that
+  could not be read (the export dialog and the automatic backup's row say so).
+  `writeArchive(onUnreadable = …)` works around such files; the server backup decides about them
+  itself before it writes (`LibraryScan`), always uploads what is on disk and keeps the archive
+  that still holds a page that got damaged (docs/DATA-SAFETY.md, section 13). A restore refuses an
+  archive that was cut off (`ArchiveInput`, `BackupManifest.files`). A backup starts with
+  `BackupManager.recoverInterruptedRestore` (`settleRestore` under the restore lock) and does
+  nothing when that returns false. Until that recovery is over `AppContainer.libraryState` is not
+  `READY`: `LibraryGate` (`app/LibraryGate.kt`, around `AppNavHost` in `MainActivity`) shows
+  nothing of the library, and whoever works on it at the start of the process calls
+  `awaitLibrary()` first. `PageStore.invalidateAll(save = false)` drops pages whose files were
+  exchanged under them. `BackupManager.FORMAT` and `RemoteIndex.FORMAT` stay 1: 1.2 writes page
+  files, tables and settings that 1.0 and 1.1 read (the page format is unchanged, a new stroke
+  flag is kept by them, new settings and text keys are ignored by `ignoreUnknownKeys`).
 
-Ink on a paper that changed (1.2, ABI 4; display only, nothing stored changes): a page keeps the
-colours it was written with, and everything that draws it applies `InkContrast.forPaper` again
-for the paper it is drawn on (`InkContrast.shown`, `InkContrast.paperOf`: a PDF page is white
-paper). Engine tiles take the paper in the render flags (`NativeEngine.RENDER_PAPER`,
-`NativeEngine.renderPaper(color)`, `Paper::ink` in `bn-core/src/render.rs`; no flag = stored
-colours), the lifted selection through `renderSelectionOn`, vector ink for PDF export in
-`CanvasPageRasterizer`, text through `InkContrastSpan` (`render/RichText.kt`), which reads the
-resolved colour at draw time and leaves the spans of the payload alone. `exportOutlines` returns
-stored colours. The highlighter layer is never changed. A new place that draws ink or text has
-to pass the paper; `InkOnPaperTest` holds engine and app rule together.
+Ink on its ground (1.2, ABI 5; display only, nothing stored changes). What is stored is the
+colour the user chose; black, white and grey ink and text is shown readable on whatever lies
+under it. The colour is a pure function of the stored colour and of the *place* on the page,
+never of the whole page, the whole stroke or of time, so wet and dry ink, tiles, the lifted
+selection, thumbnails, PNG and PDF agree:
+
+- **The rule** is `InkContrast.forPaper` (`feature/editor/render/InkContrast.kt`; in the engine
+  `Paper::ink` in `bn-core/src/render.rs`): a neutral with too little contrast becomes the other
+  neutral, everything else stays. On plain paper that is all: the paper travels in the render
+  flags (`NativeEngine.RENDER_PAPER`), and a PDF page is white paper (`InkContrast.paperOf`).
+- **The backdrop** (`render/Backdrop.kt`) exists only where something else lies under the ink:
+  a PDF page, images, filled text boxes. Four levels of luminance (`THRESHOLDS` in
+  `bn-core/src/backdrop.rs`, `InkContrast.band`) divide grounds into five bands within which no
+  black, white or grey ink changes its mind; each band has a stand-in ground, the band of the
+  paper is the paper itself. The backdrop is the *flipped area* of the page per level: where the
+  ground is on the other side of that level than the paper. Images and fills of at most 30 %
+  opacity are no ground.
+- **Finding it** (`render/BackdropSource.kt`) is a pure function of what lies on the page, in
+  three steps that are remembered one by one, so a change costs only what it changes. The *look*
+  of an image or PDF page is the expensive one: it is drawn small (2 pt per cell, coarser on
+  large pictures), and `NativeEngine.backdropField` lets every cell vote with its surroundings of
+  4 mm and drops islands below 1 cm2, so print, lines and noise do not count. It does not depend
+  on where the image lies, unless one sees through it. A *piece* is a group of images and notes that touch, each cut with its
+  exact outline; the backdrop of the *page* is its pieces at their places. Moving, undoing or
+  recolouring needs no new look. Canvas, thumbnails and exports share one instance
+  (`AppContainer.backdrops`); visible pictures are looked at first, two at a time, and what
+  nobody waits for any more is dropped.
+- **Drawing**: ink that lies on one kind of ground (`backdropPlace`, constant time) takes the
+  path it always took. Only a stroke across a border has two colours; its coverage is computed
+  once and only the colour depends on the pixel, so there is no seam and no fringe
+  (`fill_two_tone` in the engine, `InkTone` for wet ink, `GroundPainter` for text and for the
+  highlighter, which is multiplied on light and translucent on dark ground). What Kotlin has to
+  clip is cut out once and kept while view and ground stay the same (`Cut`), not in every frame.
+  Text in a filled box is seen on the fill, marked text on its marker.
+- **On the canvas** `PageGrounds` keeps `PageSlot.ground` in step with paper, PDF, images and
+  notes, whatever changed them, and only ink tiles where the ground differs are drawn again.
+  Most changes are known at once and take effect before the next frame. While a new picture is
+  looked at, no ink shows a wrong colour: on an open page the ink around it keeps its look
+  (`PageSlot.groundHeld`); on a page that opens or gets another paper all ink is there at once
+  except on pictures not looked at yet (`InkGround.unknown`). A PDF page counts as light until
+  then. While a selection is dragged the grounds stay as they are.
+- **The user has the last word**, on three levels: `AppSettings.adaptInk` (everything, at once,
+  thumbnails included: `PageRasterizer.look` is part of their key), `ToolState.adaptInk` (what
+  is written from now on) and per stroke or text box (`NativeEngine.STROKE_EXACT`, a flag of the
+  stroke that 1.0 and 1.1 read and keep but do not know, and `TextPayload.exactColor`), set by
+  the pen, for a selection (`EditorController.setSelectionAdapts`, one undo step) or in the
+  colour menu of the edited text (`TextFormat.Adapt`; page text on all its pages). Such ink is
+  drawn in its stored colour everywhere.
+
+A new place that draws ink or text takes an `InkGround` (`PageSlot.ground` on the canvas,
+`BackdropSource.ground` elsewhere) and draws through `InkTone`, `GroundPainter`, `BoxPainter` or
+the `...Over` calls. `exportOutlines` returns stored colours. `InkOnPaperTest` and `BackdropTest`
+hold engine and app together, `InkOnBackdropE2ETest`, `InkGroundE2ETest`, `InkGroundTimingE2ETest`
+(what is shown while a picture is looked at) and `InkOverrideE2ETest` the behaviour on the canvas
+and in exports, and `BackdropPicturesTest` draws pages to look at.
+
+Additions in 1.2 for taking mistakes back (`docs/DATA-SAFETY.md`, "What can be taken back";
+additive):
+
+- `AppContainer.trash` (`TrashStore`, one folder of it `TrashFolder`): `deletePages`, `deleteRecording`,
+  `restore`, `deleteForever`, `expire`, `items`. `PageRepository.deletePages` and the recordings sheet go
+  through it. Whoever exchanges the library runs inside `exchange`; `settle` once after the start,
+  before anything looks for files without rows.
+- `AppContainer.earlierStates` (`EarlierStates`): asked by `PageStore` around every save. `tidy`
+  is one bounded portion of work, started once after the start of the app; it has no job or timer
+  of its own. `AppContainer.pageHistory` (`PageHistory`): `of`, `restore`, `replaced` (the canvas
+  makes one undo step of it).
+- `RetentionClock` (`TrashStore.clock`): how long something has been in the trash without
+  believing the date of the device.
+- `PageTransfer.ofDeletion/ofState/ofPaper` with `PageRepository.undoTransfer`, shown by
+  `offerTransferUndo`: one "Rückgängig" for everything that happens to whole pages.
+- `NativeEngine` (ABI 7): `pageTakeOver` (the content of a page file replaces that of an open page
+  in one undo step) and `pageFilesAlike` (the same elements in two page files).
 
 Other additions in 1.2 (all additive, with defaults):
 
@@ -310,32 +546,118 @@ Other additions in 1.2 (all additive, with defaults):
   windows of 600 dp and wider; EditorScreen only needs `rememberPagePanelLayout(open,
   windowWidth).space` (added to the canvas end padding and the chrome box) and
   `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded`, `ChromeState.pagePanelOpen`.
-- Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied
-  first, one transaction, source files deleted last; refuses pages whose latest ink cannot be
-  saved), `NotebookPicker` (`feature/editor/chrome/NotebookPicker.kt`).
+- Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied first,
+  one transaction, source files deleted last; refuses pages whose latest ink cannot be saved; both
+  run to their end when the caller is cancelled), `NotebookPicker`
+  (`feature/editor/chrome/NotebookPicker.kt`).
 - Pull for a new page (`feature/editor/canvas/PagePull.kt`): the rubber band at the end of a
   notebook turns into a pull that calls `PageRepository.addPage`.
 - Scan (`WorksheetScanner` / `LocalWorksheetScanner` in `feature/editor/chrome/Insert.kt`): the
   ML Kit document scanner, its PDF inserted through the PDF-pages import path. Emoji live in
   the sticker sheet.
+- PDF pages into a notebook, picked or scanned, all go through `PdfInserts.of(app)`
+  (`feature/editor/chrome/PdfInserts.kt`): one queue per process in `app.scope`, so another tab or
+  a closed editor ends no import, and a second one waits for the first. An editor listens for the
+  result; a failure nobody was there for is told to the next one.
 - GoodNotes import (`feature/library/goodnotes/`): `GoodNotesImportSheet(onDismiss)` (library
   create menu, first-run start screen, Settings › Data), `GoodNotesImport.of(app)` running in
-  `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile`; drag into folders
+  `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile` / `completeImport` (is an
+  import complete whose end nobody noted?); drag into folders
   (`feature/library/LibraryDrag.kt`, `LibraryDragState`).
 - Split view (`feature/editor/SplitView.kt`): two documents side by side inside the editor on
   windows of 840 dp and wider. `SplitViewState` (second document, divider fraction, active pane)
   is hoisted in `AppNavHost` with `rememberSaveable`, so it survives tab switches, rotation and
   process death, and ends when the library is shown. `EditorScreen` creates one controller per
-  pane and hands `EditorScaffold` the active one (the pane touched last) plus a `SplitHost`; the
-  chrome exists once and acts on the active pane. `EditorController.onTouchDown` (called by the
-  canvas before it handles a down event) switches the active pane without swallowing the touch.
-  The same document in both panes uses the shared pages of `SharedPages`; all live canvases share
-  one tile budget (`SharedPages.TILE_BUDGET`, `TileCache.budgetBytes`).
-  `EditorController.cutSelectionWithPicture` cuts exactly what was selected when asked.
+  pane and hands `EditorScaffold` the active one plus a `SplitHost`; the chrome exists once and
+  acts on the active pane. Below 840 dp the split is only out of sight: opening a tab replaces
+  the notebook shown and never uncovers the other one. The notebook that stays on screen keeps its
+  controller, and with it undo. The page a search hit leads to is used once, by the document it was
+  opened for.
+  - *Active pane.* `EditorController.onEngaged` switches it, without swallowing the touch. The
+    canvas calls it once per gesture, when `GestureClassifier` commits to one (`onCommit`): pen
+    down at once, a finger when it draws, taps, pans or zooms. A resting hand never commits.
+    `StylusPresence` (one per `EditorScreen`, handed to both controllers) says whether the pen
+    is down, hovering or was just lifted in either pane, so the hand holding it is recognised in
+    the other pane too, however small its contact is. `CanvasHostView` also takes a pen that
+    lands while a hand rests on the other pane, on devices that report both in one event stream.
+    All of it is plain fields: nothing is allocated per event.
+  - *Gestures that end without a word.* Compose passes a cancel on only to a view that got the first
+    contact of the window. `EditorCanvas` therefore listens for it itself
+    (`CanvasHostView.cancelGesture`), and with every event `GestureClassifier.keepOnly` forgets
+    contacts that are not in it. An event that Compose hands over twice counts once.
+  - *Answers* (picked pictures, scans, paper, page deletion, handwriting to text) go to the
+    notebook they were asked for, whichever pane or tab is active by then: selections and dialogs
+    are keyed by document (`ChromeState.closeQuestions`), pickers remember their `InsertTarget`,
+    and `PageRepository.deletePages`, `setBookmarked` and `updatePaper` leave the pages of any
+    other document alone.
+  - *Divider.* The handle shares its input with the canvases below it: a finger pulling sideways
+    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. It consumes
+    nothing, because Compose would keep the rest of the gesture, a pen included, from the canvas;
+    what the finger began on a page is taken back instead (`StylusPresence.takeFingers`). A pull
+    ends without effect as soon as the pen shows the finger to be the writing hand. TalkBack gets
+    a state and the actions wider, narrower, close left and close right; with a keyboard the
+    arrow keys move it.
+  - The same document in both panes uses the shared pages of `SharedPages`; all live canvases
+    share one tile budget (`SharedPages.TILE_BUDGET`, `TileCache.budgetBytes`).
+  - `EditorController.cutSelectionWithPicture` cuts exactly what was selected when asked, with
+    the picture of exactly that (`Selection.revision` notices a selection that changed meanwhile).
+- `HandwritingRecognizer.readyLanguage` names the language whose model is ready. `status` alone
+  still describes the old model for a moment after the language changed, so the indexer goes by
+  `readyLanguage`; `recognize` returns null for a language that is not ready and the page stays due.
+- **Search index** (`feature/handwriting/ContentIndexer.kt`). Recognition is the most expensive
+  thing the app does. It never runs beside the pen, and a search still misses nothing.
+  - *When.* Never for a page on screen, and not for an open notebook written in during the last 3
+    minutes. Its turn comes 30 s after the notebook was closed, or in one burst of 8 s at most when
+    the app leaves the screen. In front it also needs 10 s without any input and no playback, and
+    the next touch stops it after the line under way. `UserPresence` (`app/`) knows all of that:
+    `MainActivity` reports input, `CanvasEditorController` the open notebook and its visible pages.
+  - *Backlog.* More than 10 pages waiting from earlier (an import, a new language, a new model) are
+    done 10 at a time, a minute apart, while the user is idle and the battery charges or is at least
+    half full. `IndexBacklogWorker` does the rest on the charger; it is queued only when the app
+    leaves the screen with a backlog. Typed text of those pages is indexed right away.
+  - *Only what changed.* `LineMemory` keeps the recognised text of every line of a page in a small
+    file in `cacheDir/handwriting`, found again by a key from the ink itself that survives moving
+    the line, but not moving a stroke within it. One more line costs one line. A missing or damaged
+    file means recognising again; the folder is held to 8 MB. Text that is already in the index is
+    not written again. A page counts as changed when its `modifiedAt` is another one than that in
+    `page_index_state`, not only a later one: clocks are set back. Copied pages are due exactly
+    when the original is.
+  - *Lines that cannot be read* do not hold up the others. What is known is stored, the page keeps
+    the state `TEXT_ONLY`, and the next search or the next time the app leaves the screen asks for
+    the missing line alone. After three refusals the page counts as done until it changes. When no
+    line at all was read, the recogniser is asked for a plain stroke: if it cannot read that
+    either, the line is not to blame, nothing is counted, and ML Kit is asked whether the model is
+    still there.
+  - *Search.* `ContentIndexer.catchUp` runs while the search or the find panel is open and indexes
+    whatever is missing at once, typed text first, then handwriting, latest change first.
+    `ContentIndexer.revision` grows with every page; the result lists look again then.
+  - *Nothing is polled.* The worker sleeps until a save, `UserPresence.changes`, a language or a
+    model wakes it. Without a model or with the switch off no ink is read.
+  - *ML Kit* is started by its first use (`MlKitStarter`), not with the app; `ModelNotes` remembers
+    which models are on the device so that it need not be asked. A loaded model is let go after 30 s
+    without use and at once after the burst. Google's metrics transport stays in the manifest, the
+    reason is written there.
+  - `LessonSimulationTest` counts what a lesson costs, `IndexerMomentsTest` covers the moments.
+- `AudioController.watch()`: level, clock and position of `AudioController.state` are kept up to
+  date only while somebody shows them (the audio bar, the replayed ink). Who needs neither uses
+  `state.withoutTicks()`.
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
   `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
-  `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups.
+  `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read.
+  `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups. What the indexer
+  makes from the pages does not make a notebook a changed one; the text of a PDF does, because only
+  the import reads it.
+- Copy on this tablet (`feature/settings/backup/`: `TabletCopy`, `TabletCopyWorker`,
+  `TabletCopyReader`, `SharedFolder`): `AppContainer.tabletCopy`; on by default, in
+  `Documents/BetterNotes` (`MediaStoreFolder`; Android 8 and 9 `DocumentsFolder` with permission).
+  Same archives as the server backup: `LibraryArchives` builds them, `ArchiveRestore` brings them
+  back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn, sparing)` is one bounded piece of
+  work without a timer of its own; `TabletCopyWorker` is the only caller, and `Upkeep` tells it when
+  the app comes and goes. `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still
+  be brought back from it.
+- `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
+  `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 17.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only

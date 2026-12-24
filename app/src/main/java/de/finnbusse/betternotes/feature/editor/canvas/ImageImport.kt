@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import de.finnbusse.betternotes.core.data.DurableFiles
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -13,7 +14,8 @@ import kotlin.math.max
 
 /**
  * Copies images into a document's assets directory: downsampled to at most [MAX_SIDE] px,
- * EXIF orientation applied. Blocking; call on an I/O dispatcher.
+ * EXIF orientation applied. An image is complete on the disk before its name is returned, so a
+ * page never refers to a part of one. Blocking; call on an I/O dispatcher.
  */
 internal object ImageImport {
     const val MAX_SIDE = 4096
@@ -21,7 +23,9 @@ internal object ImageImport {
     class Imported(val name: String, val width: Int, val height: Int)
 
     fun importUri(context: Context, uri: Uri, assetsDir: File): Imported? {
-        val tmp = File(assetsDir, ".import-${UUID.randomUUID()}")
+        sweep(assetsDir)
+        // ".part": never in a backup, should the app end now.
+        val tmp = File(assetsDir, "$TEMP_PREFIX${UUID.randomUUID()}.part")
         return try {
             val input = context.contentResolver.openInputStream(uri) ?: return null
             input.use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
@@ -33,6 +37,12 @@ internal object ImageImport {
         } finally {
             tmp.delete()
         }
+    }
+
+    /** Copies that were cut off when the app ended; no page has ever heard of them. */
+    private fun sweep(assetsDir: File) {
+        val old = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        assetsDir.listFiles { file -> file.name.startsWith(TEMP_PREFIX) && file.lastModified() < old }?.forEach { it.delete() }
     }
 
     fun importFile(source: File, assetsDir: File): Imported? {
@@ -47,7 +57,7 @@ internal object ImageImport {
             if (keepOriginal) {
                 val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
                 val name = "${UUID.randomUUID()}.$ext"
-                source.copyTo(File(assetsDir, name), overwrite = true)
+                DurableFiles.copy(source, File(assetsDir, name))
                 return Imported(name, bounds.outWidth, bounds.outHeight)
             }
             var sample = 1
@@ -64,9 +74,7 @@ internal object ImageImport {
             }
             val png = bmp.hasAlpha()
             val name = "${UUID.randomUUID()}.${if (png) "png" else "jpg"}"
-            File(assetsDir, name).outputStream().use { out ->
-                bmp.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, out)
-            }
+            DurableFiles.write(File(assetsDir, name), bmp, if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92)
             val result = Imported(name, bmp.width, bmp.height)
             bmp.recycle()
             result
@@ -88,5 +96,6 @@ internal object ImageImport {
         0
     }
 
+    private const val TEMP_PREFIX = ".import-"
     private val KEEP_TYPES = setOf("image/jpeg", "image/png", "image/webp")
 }

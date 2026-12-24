@@ -287,7 +287,7 @@ fn a_plot_is_one_undo_step_and_the_selection() {
         assert!(s.samples.iter().all(|p| dirty.contains(p.pos())));
     }
     // The preview is what has been added, bit for bit.
-    let alone = PageView { elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::new(Vec::new()), replay: None };
+    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::new(Vec::new()), replay: None };
     assert!(export_outlines(&alone, Layer::Ink) == shown);
 
     let after = page.view();
@@ -430,6 +430,15 @@ fn axes_are_read_after_moving_stretching_and_storing() {
         page.selection_transform(&Affine::from_array([s, 0.0, 0.0, s, 3.3, 1.7])).expect("transform");
     }
     assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some(one));
+}
+
+#[test]
+fn axes_are_read_in_any_colour() {
+    let page = usual_axes("plot-colours");
+    page.selection_set_color(0xFF25_63EB);
+    page.selection_set_exact(true);
+    assert!(data(&page).iter().all(|stroke| stroke.has_exact_color()));
+    assert_axes(&page, vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), (Some(1.0), Some(1.0)), USUAL_AREA);
 }
 
 #[test]

@@ -12,10 +12,14 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.testContainer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -57,7 +61,7 @@ class ContentIndexerTest {
     private val recognizer = HandwritingRecognizer(scope, language, backend)
     private val source = FakeSource()
     private val saved = MutableSharedFlow<PageSaved>(extraBufferCapacity = 64)
-    private val timing = IndexerTiming(quietMs = 0, throttleMs = 1, batchSize = 2, startDelayMs = 0, recheckMs = 60_000)
+    private val timing = IndexerTiming(quietMs = 0, throttleMs = 1, settleMs = 0, leftMs = 0, hiddenSettleMs = 0)
 
     @After
     fun tearDown() {
@@ -237,6 +241,64 @@ class ContentIndexerTest {
         assertEquals(2, source.inkRequests["p1"]!!.get())
     }
 
+    /**
+     * The language changes before the recogniser has looked at its model: what it knows then is
+     * about the model of the old language. Nothing is recognised, or marked as such, on that.
+     */
+    @Test
+    fun readinessOfTheOldLanguageDoesNotCountForTheNewOne() = runBlocking {
+        val thread = Executors.newSingleThreadExecutor()
+        val held = CountDownLatch(1)
+        try {
+            // The recogniser runs on a thread of its own, so it can be late.
+            val r = HandwritingRecognizer(CoroutineScope(scope.coroutineContext + thread.asCoroutineDispatcher()), language, backend)
+            addDocument("d1", "p1")
+            backend.texts[0f] = "text"
+            source.snapshots["p1"] = PageSnapshot("[]", listOf(inkLine(0f)))
+            eventually(message = "model ready") { r.status.value == HwrModelStatus.READY }
+            ContentIndexer(scope, db.searchDao(), container.search, db.pageDao(), db.documentDao(), settings, r, source, saved, timing).start()
+            eventually(message = "de index") { db.searchDao().getIndexState("p1")?.language == "de-DE" }
+
+            thread.execute { held.await() }
+            // The English model is not on the device.
+            setLanguage("en-US")
+            saved.emit(PageSaved("d1", "p1"))
+            delay(400)
+            assertEquals("de-DE", db.searchDao().getIndexState("p1")?.language)
+            assertEquals(1, source.inkRequests["p1"]!!.get())
+            assertEquals(1, backend.recognizeCalls.get())
+
+            held.countDown()
+            eventually(message = "model missing") { r.status.value == HwrModelStatus.MISSING }
+            r.downloadModel()
+            eventually(message = "en index") { db.searchDao().getIndexState("p1")?.language == "en-US" }
+            assertEquals(2, source.inkRequests["p1"]!!.get())
+        } finally {
+            held.countDown()
+            thread.shutdown()
+        }
+    }
+
+    /** The language changes while a page is being recognised: its result is not kept, and the page is taken up again without waiting for the next save. */
+    @Test
+    fun aPageRecognizedDuringALanguageChangeIsTakenUpAgain() = runBlocking {
+        backend.downloadedTags += "en-US"
+        addDocument("d1", "p1")
+        backend.texts[0f] = "text"
+        source.snapshots["p1"] = PageSnapshot("[]", listOf(inkLine(0f)))
+        awaitReady()
+        val gate = CompletableDeferred<Unit>()
+        backend.recognizeGate = gate
+        indexer().start()
+        eventually(message = "recognition began") { backend.recognizeCalls.get() == 1 }
+        setLanguage("en-US")
+        awaitReady()
+        backend.recognizeGate = null
+        gate.complete(Unit)
+        eventually(message = "en index") { db.searchDao().getIndexState("p1")?.language == "en-US" }
+        assertEquals("text", container.search.getPageText("p1", SearchKind.HANDWRITING))
+    }
+
     @Test
     fun textOnlyPagesAreNotReadAgainAfterARestart() = runBlocking {
         val noModel = FakeBackend()
@@ -245,7 +307,8 @@ class ContentIndexerTest {
         val first = ContentIndexer(scope, db.searchDao(), container.search, db.pageDao(), db.documentDao(), settings, r, source, saved, timing)
         first.start()
         eventually(message = "both pages") { source.readCount("p1") == 1 && source.readCount("p2") == 1 }
-        eventually(message = "state stored") { db.searchDao().getIndexState("p2") != null }
+        // The latest change comes first, so p1 is the last one to be written down.
+        eventually(message = "states stored") { listOf("p1", "p2").all { db.searchDao().getIndexState(it) != null } }
         first.stop()
 
         // Next app start: a new indexer must not open every page again.
@@ -282,7 +345,7 @@ class ContentIndexerTest {
         addDocument("d1", "p1")
         source.snapshots["p1"] = PageSnapshot(textJson("later"), emptyList())
         awaitReady()
-        indexer(timing.copy(quietMs = 400, startDelayMs = 150)).start()
+        indexer(timing.copy(quietMs = 400, settleMs = 400)).start()
         repeat(16) {
             delay(50)
             saved.emit(PageSaved("d1", "p1"))

@@ -90,12 +90,15 @@ enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SHAPE, TEXT, LASER, PAN }
 enum class PenStyle {
     FOUNTAIN, BALLPOINT, FELT, PENCIL;
 
-    /** Colour and width a pen starts with, also for settings saved before the style existed. */
+    /**
+     * Colour and width a pen starts with, also for settings saved before the style existed: one of
+     * the palette and of the width presets, so the toolbar shows what is chosen.
+     */
     val defaultConfig: PenConfig
         get() = when (this) {
-            FOUNTAIN -> PenConfig(0xFF1B2A4A.toInt(), 1.6f)
-            BALLPOINT -> PenConfig(0xFF1F1F1F.toInt(), 1.2f)
-            FELT -> PenConfig(0xFFD9483B.toInt(), 2.4f)
+            FOUNTAIN -> PenConfig(0xFF1B4FD8.toInt(), 1.4f)
+            BALLPOINT -> PenConfig(0xFF1F1F1F.toInt(), 1.4f)
+            FELT -> PenConfig(0xFFD9483B.toInt(), 2.6f)
             // graphite: the tone comes from the pressure, so the plain ink black of the palette reads as pencil
             PENCIL -> PenConfig(0xFF1F1F1F.toInt(), 1.4f)
         }
@@ -149,6 +152,11 @@ data class ToolState(
     val laserColor: Int = 0xFFFF3B30.toInt(),
     val laserMode: LaserMode = LaserMode.TRAIL,
     val recentColors: List<Int> = emptyList(),
+    /**
+     * New ink, shapes and text boxes in black, white or grey are shown readable on whatever lies
+     * under them. False: they keep exactly the chosen colour everywhere.
+     */
+    val adaptInk: Boolean = true,
 ) {
     val pen: PenConfig get() = pens[penStyle] ?: penStyle.defaultConfig
 
@@ -185,6 +193,10 @@ enum class ToolbarAnchor { TOP, BOTTOM, START, END }
 @Serializable
 enum class LibrarySort { MODIFIED, CREATED, TITLE }
 
+/** Order of the documents on Start. */
+@Serializable
+enum class StartSort { OPENED, TITLE }
+
 @Serializable
 enum class LibraryLayout { GRID, LIST }
 
@@ -194,15 +206,23 @@ data class AppSettings(
     /** Wallpaper-tinted accent (Android 12+). On by default (product decision). */
     val dynamicColor: Boolean = true,
     val accent: AccentColor = AccentColor.INK,
-    /** When false only the stylus draws and fingers pan/zoom. Enabled automatically until a stylus is seen. */
+    /** When false only the stylus draws and fingers pan/zoom. What applies is [fingersDraw]. */
     val fingerDrawing: Boolean = false,
-    /** Set once any stylus event was received; until then fingers always draw. */
+    /** The switch for [fingerDrawing] was used: it then counts also on a device without a pen. */
+    val fingerChosen: Boolean = false,
+    /** Set once any stylus event was received; until then fingers draw, unless [fingerChosen]. */
     val stylusSeen: Boolean = false,
     val palmRejection: Boolean = true,
     val stylusButtonAction: StylusButtonAction = StylusButtonAction.ERASER,
     /** 0 = pressure ignored, 1 = full pressure response. */
     val pressureSensitivity: Float = 0.7f,
     val motionPrediction: Boolean = true,
+    /**
+     * Black, white and grey ink and text is shown readable on its ground (`InkContrast`). False:
+     * everything is shown exactly as chosen, on every page, in thumbnails and exports. Nothing
+     * stored depends on it.
+     */
+    val adaptInk: Boolean = true,
     val hapticFeedback: Boolean = true,
     val keepScreenOn: Boolean = false,
     val toolbarAnchor: ToolbarAnchor = ToolbarAnchor.BOTTOM,
@@ -217,12 +237,18 @@ data class AppSettings(
     val defaultScrollMode: ScrollMode = ScrollMode.VERTICAL,
     val librarySort: LibrarySort = LibrarySort.MODIFIED,
     val libraryLayout: LibraryLayout = LibraryLayout.GRID,
+    val startSort: StartSort = StartSort.OPENED,
     /** BCP-47 tag of the handwriting recognition model, e.g. "de-DE". */
     val handwritingLanguage: String = "de-DE",
     val handwritingIndexing: Boolean = true,
     val displayName: String = "",
     val onboardingDone: Boolean = false,
 ) {
+    /** Whether a finger draws now: by default until a pen was seen, then only when switched on. */
+    val fingersDraw: Boolean get() = if (stylusSeen || fingerChosen) fingerDrawing else true
+
+    fun withFingersDrawing(on: Boolean): AppSettings = copy(fingerDrawing = on, fingerChosen = true)
+
     /** The paper new notebooks start with. */
     fun defaultPageSpec(): PageSpec {
         val (w, h) = if (defaultLandscape) defaultPaperSize.landscape() else defaultPaperSize.width to defaultPaperSize.height

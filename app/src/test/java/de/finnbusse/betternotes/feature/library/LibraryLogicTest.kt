@@ -5,13 +5,17 @@ import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibrarySort
+import de.finnbusse.betternotes.core.model.StartSort
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 
 class LibraryLogicTest {
     private fun folder(id: String, parent: String? = null, name: String = id) = FolderEntity(id, parent, name, 0, 0, 0)
@@ -24,7 +28,9 @@ class LibraryLogicTest {
         modified: Long = 0,
         created: Long = 0,
         trashedAt: Long? = null,
-    ) = DocumentEntity(id, folder, type, title, 0, created, modified, null, trashedAt = trashedAt)
+        opened: Long? = null,
+        pinned: Boolean = false,
+    ) = DocumentEntity(id, folder, type, title, 0, created, modified, opened, favorite = pinned, trashedAt = trashedAt)
 
     private val folders = listOf(folder("uni", name = "Uni"), folder("math", "uni", "Mathe"), folder("bio", "uni", "Bio"), folder("home", name = "Privat"))
     private val tagExam = TagEntity("t1", "Klausur", 0, 0)
@@ -94,6 +100,56 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun pinnedDocumentsComeFirstInTheirFolderWhateverTheOrder() {
+        val pinned = data.copy(documents = docs.map { if (it.id == "c") it.copy(favorite = true) else it })
+        for (sort in LibrarySort.entries) {
+            assertEquals(listOf("c", "b"), LibraryLogic.visibleDocuments(pinned, "math", DocumentFilter(), sort).map { it.id })
+        }
+        assertEquals("the top level does not change", listOf("root", "orphan"), LibraryLogic.visibleDocuments(pinned, null, DocumentFilter(), LibrarySort.MODIFIED).map { it.id })
+    }
+
+    @Test
+    fun aFolderShowsTheNewestNotebooksInItAndBelowIt() {
+        val papers = LibraryLogic.folderPapers(data.foldersById, docs)
+        assertEquals(listOf("a", "b", "c"), papers["uni"]?.map { it.id })
+        assertEquals(listOf("b", "c"), papers["math"]?.map { it.id })
+        assertNull("nothing in it", papers["home"])
+        assertEquals(setOf("uni", "math", "bio"), papers.keys)
+    }
+
+    private fun shelves(documents: List<DocumentEntity>, columns: Int, rows: Int = 1, type: DocumentType? = null) =
+        LibraryLogic.startShelves(LibraryData(loaded = true, folders = folders, documents = documents), type, StartSort.OPENED, columns, rows)
+
+    @Test
+    fun startShowsEveryNotebookOnceAndPinnedOnesFirst() {
+        val many = (1..9L).map { doc("n$it", if (it % 3 == 0L) "uni" else null, opened = it, pinned = it == 2L) }
+        val start = shelves(many, columns = 4)
+        assertEquals(listOf("n2", "n9", "n8", "n7"), start.next.map { it.id })
+        assertEquals(listOf("home", "uni"), start.folders.map { it.folder.id })
+        // What lies in a folder is found in the folder, not beside it.
+        assertEquals(listOf("n5", "n4", "n1"), start.loose.map { it.id })
+        assertEquals(listOf("n2", "n9", "n8", "n7", "n6", "n5"), shelves(many, columns = 3, rows = 2).next.map { it.id })
+    }
+
+    @Test
+    fun manyPinnedNotebooksNeverCrowdOutTheLastOnes() {
+        val many = (1..9L).map { doc("n$it", opened = it, pinned = it <= 5) }
+        val next = shelves(many, columns = 4).next.map { it.id }
+        assertEquals("whole rows: the pinned ones, then the last opened", listOf("n5", "n4", "n3", "n2", "n1", "n9", "n8", "n7"), next)
+        assertEquals("only pinned ones", 5, shelves(many.take(5), columns = 4).next.size)
+        assertEquals("one place is enough to stay in one row", listOf("n5", "n4", "n3", "n9"), shelves(many.drop(2), columns = 4).next.map { it.id })
+    }
+
+    @Test
+    fun startFilteredByKindHasOneShelf() {
+        val mixed = listOf(doc("p", "uni", DocumentType.PDF), doc("n"), doc("orphan", "gone"))
+        val start = shelves(mixed, columns = 1, type = DocumentType.PDF)
+        assertEquals(listOf("p"), start.next.map { it.id })
+        assertTrue(start.folders.isEmpty() && start.loose.isEmpty())
+        assertEquals("a notebook whose folder is gone lies at the top", listOf("orphan"), shelves(mixed, columns = 2).loose.map { it.id })
+    }
+
+    @Test
     fun filtersSearchSubFolders() {
         val pdfs = LibraryLogic.visibleDocuments(data, "uni", DocumentFilter(type = DocumentType.PDF), LibrarySort.MODIFIED)
         assertEquals(listOf("c"), pdfs.map { it.id })
@@ -157,5 +213,30 @@ class LibraryLogicTest {
         assertEquals(RelativeTime.Hours(2), LibraryLogic.relativeTime(at(29, 23), at(30, 1), zone))
         val lastYear = LocalDateTime.of(2025, 12, 24, 9, 0).toInstant(zone).toEpochMilli()
         assertFalse((LibraryLogic.relativeTime(lastYear, now, zone) as RelativeTime.Date).sameYear)
+    }
+
+    /** Whatever the clock and the notebooks say: until [LibraryLogic.nextTimeLabel] every label stays, and then one changes or an hour is full. */
+    @Test
+    fun theNextLabelIsNeverMissed() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val minute = 60_000L
+        val day = 24 * 60 * minute
+        val random = Random(5)
+        val start = LocalDateTime.of(2026, 11, 30, 19, 20).atZone(zone).toInstant().toEpochMilli()
+        fun hour(t: Long) = Instant.ofEpochMilli(t).atZone(zone).hour
+        repeat(400) {
+            val now = start + random.nextLong(400 * day)
+            // Some a moment ago, some today, some long ago, and one from a tablet whose clock is ahead.
+            val changed = List(random.nextInt(4)) { now - random.nextLong(longArrayOf(2 * minute, day, 40 * day)[random.nextInt(3)]) } + (now + random.nextLong(3 * minute))
+            val trashed = List(random.nextInt(3)) { now - random.nextLong(30 * day) }
+            fun labels(t: Long) = listOf(hour(t)) + changed.map { LibraryLogic.relativeTime(it, t, zone) } +
+                trashed.flatMap { listOf(LibraryLogic.relativeTime(it, t, zone), (t - it) / day, LibraryLogic.trashDaysLeft(it, t)) }
+            val next = LibraryLogic.nextTimeLabel(now, changed, trashed, zone)
+            assertTrue(next > now)
+            val before = labels(now)
+            for (t in listOf(next - 1) + List(20) { now + random.nextLong(next - now) }) assertEquals(before, labels(t))
+            // Not for nothing either; the one from the future waits in minutes until it is one old.
+            assertTrue("$now", before != labels(next) || changed.any { it > next - minute })
+        }
     }
 }

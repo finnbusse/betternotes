@@ -6,19 +6,26 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.BackupManifest
 import de.finnbusse.betternotes.feature.settings.backup.ConnectionResult
 import de.finnbusse.betternotes.feature.settings.backup.IServ
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
+import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
+import de.finnbusse.betternotes.feature.settings.backup.ReplacedPlan
+import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
 import de.finnbusse.betternotes.feature.settings.backup.ServerConfig
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** "Test connection" / "Save" in the account form. */
 sealed interface ConnectionTestState {
@@ -32,12 +39,14 @@ sealed interface ServerRestoreState {
     data object Loading : ServerRestoreState
     data class Failed(val problem: ServerProblem) : ServerRestoreState
     data class Ready(val remote: RemoteBackup) : ServerRestoreState
-    data class Confirm(val remote: RemoteBackup) : ServerRestoreState
+
+    /** [replaced]: what happens to the library that is here now. */
+    data class Confirm(val remote: RemoteBackup, val replaced: ReplacedPlan = ReplacedPlan.KEPT) : ServerRestoreState
     data class Restoring(val progress: Float, val cancellable: Boolean) : ServerRestoreState
-    data class Restored(val manifest: BackupManifest) : ServerRestoreState
+    data class Restored(val manifest: BackupManifest, val gaps: RestoreGaps = RestoreGaps()) : ServerRestoreState
     data class RestoreFailed(val problem: ServerProblem, val remote: RemoteBackup) : ServerRestoreState
 
-    /** A notebook was chosen: current or previous version as a copy. */
+    /** A notebook was chosen: one of its versions comes back as a copy. */
     data class PickVersion(val remote: RemoteBackup, val document: RemoteDocument) : ServerRestoreState
     data class CopyRunning(val remote: RemoteBackup) : ServerRestoreState
     data class CopyDone(val remote: RemoteBackup, val title: String) : ServerRestoreState
@@ -45,8 +54,7 @@ sealed interface ServerRestoreState {
 }
 
 /** The server backup's sheet: settings, account form and restore. */
-class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
-    private val server = app.serverBackup
+class ServerBackupViewModel(private val app: AppContainer, private val server: ServerBackup = app.serverBackup) : ViewModel() {
     val status: StateFlow<ServerBackupStatus> = server.status
 
     private val _test = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
@@ -56,19 +64,33 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
     val restore: StateFlow<ServerRestoreState> = _restore.asStateFlow()
     private var restoreJob: Job? = null
 
-    fun setEnabled(enabled: Boolean) = server.setEnabled(enabled)
-    fun setWifiOnly(wifiOnly: Boolean) = server.setWifiOnly(wifiOnly)
-    fun backUpNow() = server.backUpNow()
-    fun signOut() = server.signOut()
+    /**
+     * What the user decides is written to disk, behind a lock a running sync may hold: off the
+     * main thread, one after the other, and to its end also when the settings are left meanwhile.
+     */
+    private val storage = Dispatchers.IO.limitedParallelism(1)
+    private fun store(change: () -> Unit) {
+        app.scope.launch(storage) { change() }
+    }
 
-    /** Answers the problem the server backup reports: take over the folder, or confirm missing notebooks. */
+    fun setEnabled(enabled: Boolean) = store { server.setEnabled(enabled) }
+    fun setWifiOnly(wifiOnly: Boolean) = store { server.setWifiOnly(wifiOnly) }
+    fun backUpNow() = store { server.backUpNow() }
+    fun signOut() = store { server.signOut() }
+
+    /** Answers what the server backup asks: take over the folder, rebuild its index, or confirm missing notebooks. */
     fun resolve() {
-        when (server.status.value.problem) {
+        val status = server.status.value
+        when (status.problem) {
             ServerProblem.OTHER_DEVICE -> viewModelScope.launch {
-                if (server.takeOver() == null) server.backUpNow()
+                if (server.takeOver() == null) backUpNow()
             }
-            ServerProblem.MANY_MISSING -> {
-                server.allowMissing()
+            ServerProblem.INDEX_LOST -> store {
+                server.rebuildIndex()
+                server.backUpNow()
+            }
+            null -> if (status.missing > 0) store {
+                server.confirmMissing()
                 server.backUpNow()
             }
             else -> Unit
@@ -98,7 +120,7 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
             _test.value = ConnectionTestState.Result(result.problem)
             if (save && (result.problem == null || result.problem.transient)) {
                 val address = if (form.iserv) result.address else form.address
-                server.saveAccount(address, form.user, form.effectiveFolder, password)
+                withContext(storage) { server.saveAccount(address, form.user, form.effectiveFolder, password) }
                 _test.value = ConnectionTestState.Idle
                 onSaved()
             }
@@ -114,24 +136,27 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
     }
 
     fun confirmRestore(remote: RemoteBackup) {
-        _restore.value = ServerRestoreState.Confirm(remote)
+        viewModelScope.launch { _restore.value = ServerRestoreState.Confirm(remote, BackupManager(app).planForReplaced(remote.index.size)) }
     }
 
     fun backToList(remote: RemoteBackup) {
         _restore.value = ServerRestoreState.Ready(remote)
     }
 
-    fun restoreAll(remote: RemoteBackup) {
+    fun restoreAll(remote: RemoteBackup, replaced: ReplacedPlan) {
         _restore.value = ServerRestoreState.Restoring(0f, cancellable = true)
         restoreJob = viewModelScope.launch {
             var cancellable = true
+            var gaps = RestoreGaps()
             val problem = server.restoreAll(
                 remote,
                 onProgress = { _restore.value = ServerRestoreState.Restoring(it, cancellable) },
                 onSwapping = { cancellable = false },
+                onGaps = { gaps = it },
+                keepReplaced = replaced != ReplacedPlan.NO_ROOM,
             )
             _restore.value = if (problem == null) {
-                ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.liveDocuments.size))
+                ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.liveDocuments.size), gaps)
             } else {
                 ServerRestoreState.RestoreFailed(problem, remote)
             }
@@ -151,10 +176,10 @@ class ServerBackupViewModel(private val app: AppContainer) : ViewModel() {
         _restore.value = ServerRestoreState.PickVersion(remote, document)
     }
 
-    fun restoreCopy(remote: RemoteBackup, document: RemoteDocument, previous: Boolean) {
+    fun restoreCopy(remote: RemoteBackup, document: RemoteDocument, version: RemoteVersion) {
         _restore.value = ServerRestoreState.CopyRunning(remote)
         viewModelScope.launch {
-            val result = server.restoreCopy(document, previous)
+            val result = server.restoreCopy(version)
             _restore.value = result.fold(
                 { ServerRestoreState.CopyDone(remote, document.title) },
                 { ServerRestoreState.CopyFailed(remote, server.problemOf(it)) },

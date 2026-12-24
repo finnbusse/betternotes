@@ -67,6 +67,7 @@ fn kotlin_type(jni: &str) -> &str {
         "JString" | "jstring" => "String",
         "JFloatArray" | "jfloatArray" => "FloatArray",
         "JLongArray" | "jlongArray" => "LongArray",
+        "JIntArray" => "IntArray",
         "jbyteArray" => "ByteArray",
         "JByteBuffer" => "ByteBuffer",
         other => panic!("no Kotlin type for {other}"),

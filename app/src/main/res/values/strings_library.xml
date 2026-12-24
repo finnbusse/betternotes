@@ -2,7 +2,6 @@
 <resources>
     <string name="library_nav_home">Start</string>
     <string name="library_nav_notes">Notes</string>
-    <string name="library_nav_favorites">Favourites</string>
     <string name="library_nav_search">Search</string>
     <string name="library_nav_trash">Trash</string>
     <string name="library_nav_settings">Settings</string>
@@ -23,14 +22,16 @@
     <string name="library_greeting_night_name">Still up, %1$s?</string>
     <string name="library_home_continue">Continue</string>
     <string name="library_home_all">Show all</string>
+    <string name="library_home_by_title">By title</string>
+    <string name="library_home_none_of_type">Nothing of this kind yet.</string>
     <string name="library_welcome">Welcome to BetterNotes</string>
     <string name="library_welcome_name">Welcome, %1$s</string>
-    <string name="library_welcome_text">Your first page is waiting. Start a notebook, sketch on a whiteboard or bring in a PDF.</string>
+    <string name="library_welcome_text">Your notes stay on this device and work without the internet.</string>
     <string name="library_create">Create</string>
     <string name="library_new_notebook">New notebook</string>
     <string name="library_new_whiteboard">New whiteboard</string>
     <string name="library_new_folder">New folder</string>
-    <string name="library_import_pdf">Import PDF</string>
+    <string name="library_import">Import</string>
     <string name="library_field_name">Name</string>
     <string name="library_field_color">Colour</string>
     <string name="library_field_folder">Folder</string>
@@ -38,10 +39,10 @@
     <string name="library_field_background">Background</string>
     <string name="library_field_paper_color">Paper colour</string>
     <string name="library_color_n">Colour %1$d</string>
-    <string name="library_folder_root">Notes (top level)</string>
+    <string name="library_folder_root">Notes</string>
     <string name="library_folder_choose">Choose folder</string>
     <string name="library_folder_options">Folder options</string>
-    <string name="library_import_running">Importing PDF</string>
+    <string name="library_import_running">Importing</string>
     <string name="library_import_running_text">The pages are being copied into your library. This takes a moment for large files.</string>
     <string name="library_import_locked_title">This PDF is locked</string>
     <string name="library_import_locked_text">Password-protected PDFs cannot be imported. Remove the password in another app and try again.</string>
@@ -50,25 +51,35 @@
     <string name="library_import_io_title">Import failed</string>
     <string name="library_import_io_text">The file could not be copied. Check that there is enough free storage and that the file is still available.</string>
     <string name="library_import_other">Choose another file</string>
-    <string name="library_sort">Sort</string>
+    <string name="library_import_unsupported_title">BetterNotes cannot read this format</string>
+    <string name="library_import_unsupported_text">You can import PDFs, pictures, ZIP files with PDFs and BetterNotes backups. Save Word and PowerPoint files as PDF first.</string>
+    <string name="library_import_goodnotes_title">Only GoodNotes can open this file</string>
+    <string name="library_import_goodnotes_text">In GoodNotes choose “Export All” as PDF. You can import the ZIP file it makes here.</string>
+    <string name="library_sort">Sort by</string>
+    <string name="library_sort_opened">Last opened</string>
+    <string name="library_show">Show</string>
+    <string name="library_options">Sort and more</string>
     <string name="library_sort_modified">Last modified</string>
     <string name="library_sort_created">Date created</string>
     <string name="library_sort_title">Title</string>
     <string name="library_layout_grid">Show as grid</string>
     <string name="library_layout_list">Show as list</string>
+    <string name="library_layout_grid_short">Grid</string>
+    <string name="library_layout_list_short">List</string>
+    <string name="library_msg_folder_moved_to">“%1$s” moved to “%2$s”</string>
+    <string name="library_msg_folder_moved_root">“%1$s” moved to Notes</string>
     <string name="library_filter_all">All</string>
     <string name="library_filter_notebooks">Notebooks</string>
     <string name="library_filter_whiteboards">Whiteboards</string>
     <string name="library_filter_pdfs">PDFs</string>
     <string name="library_filter_reset">Clear filters</string>
-    <string name="library_favorite">Favourite</string>
+    <string name="library_pinned">Pinned</string>
     <string name="library_action_select">Select</string>
-    <string name="library_action_favorite">Add to favourites</string>
-    <string name="library_action_unfavorite">Remove from favourites</string>
+    <string name="library_action_pin">Pin</string>
+    <string name="library_action_unpin">Unpin</string>
     <string name="library_action_tags">Tags</string>
     <string name="library_action_color">Colour</string>
     <string name="library_action_move">Move</string>
-    <string name="library_action_export">Export</string>
     <string name="library_action_trash">Move to trash</string>
     <string name="library_select_all">Select all</string>
     <string name="library_selection_close">End selection</string>
@@ -79,11 +90,9 @@
     <string name="library_move_create">Create and move</string>
     <string name="library_empty_notes_title">Nothing here yet</string>
     <string name="library_empty_folder_title">This folder is empty</string>
-    <string name="library_empty_notes_text">Create a notebook, a whiteboard or import a PDF with the button below.</string>
+    <string name="library_empty_notes_text">Use the button below to create a notebook or import what you already have.</string>
     <string name="library_empty_filter_title">No matches</string>
     <string name="library_empty_filter_text">No document matches these filters.</string>
-    <string name="library_empty_favorites_title">No favourites yet</string>
-    <string name="library_empty_favorites_text">Mark documents as favourites to keep them close at hand here.</string>
     <string name="library_tags_manage">Manage tags</string>
     <string name="library_tags_new">New tag</string>
     <string name="library_tags_edit">Edit tag</string>
@@ -94,9 +103,9 @@
         <item quantity="other">The tag is removed from %d documents. The documents themselves stay.</item>
     </plurals>
     <string name="library_tags_empty">Tags group documents across folders. Create your first one below.</string>
-    <string name="library_export_title">Export</string>
+    <string name="library_export_title">Share</string>
     <string name="library_export_format">Format</string>
-    <string name="library_export_images">Images</string>
+    <string name="library_export_images">Images (PNG)</string>
     <string name="library_export_paper">Include paper</string>
     <string name="library_export_paper_text">Paper colour and rulings are part of the export</string>
     <string name="library_export_running">Preparing your export …</string>
@@ -112,7 +121,7 @@
     <string name="library_trash_empty_action">Empty trash</string>
     <string name="library_trash_empty_title">Empty the trash?</string>
     <string name="library_trash_none_title">The trash is empty</string>
-    <string name="library_trash_retention">Deleted documents stay here for %1$d days. After that they are removed permanently.</string>
+    <string name="library_trash_retention">What you delete stays here for %1$d days. After that it is removed permanently.</string>
     <string name="library_trash_meta">Deleted %1$s · %2$s</string>
     <string name="library_time_now">Just now</string>
     <string name="library_time_minutes">%1$d min ago</string>
@@ -122,9 +131,11 @@
         <item quantity="one">%1$d document</item>
         <item quantity="other">%1$d documents</item>
     </plurals>
-    <plurals name="library_home_subline">
-        <item quantity="one">One document is waiting for you.</item>
-        <item quantity="other">%1$d documents are waiting for you.</item>
+    <!-- Second line of a folder's card -->
+    <string name="library_folder_empty">Empty</string>
+    <plurals name="library_folder_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
     </plurals>
     <plurals name="library_selected">
         <item quantity="one">%1$d selected</item>
@@ -163,8 +174,8 @@
         <item quantity="other">%1$d documents moved to “%2$s”</item>
     </plurals>
     <plurals name="library_msg_moved_root">
-        <item quantity="one">Moved to the top level</item>
-        <item quantity="other">%1$d documents moved to the top level</item>
+        <item quantity="one">Moved to Notes</item>
+        <item quantity="other">%1$d documents moved to Notes</item>
     </plurals>
     <plurals name="library_msg_duplicated">
         <item quantity="one">Copy created</item>
@@ -182,27 +193,27 @@
     <string name="library_goodnotes_pick_zip_text">The archive from “Export All”</string>
     <string name="library_goodnotes_pick_folder">Choose folder</string>
     <string name="library_goodnotes_pick_folder_text">A backup folder in PDF format</string>
-    <string name="library_goodnotes_running_title">Importing from GoodNotes</string>
-    <string name="library_goodnotes_scanning">Reading the export …</string>
+    <string name="library_goodnotes_running_title">Importing</string>
+    <string name="library_goodnotes_scanning">Reading files …</string>
     <string name="library_goodnotes_progress">%1$d of %2$d</string>
     <string name="library_goodnotes_progress_current">%1$s · %2$d of %3$d</string>
     <string name="library_goodnotes_background">You can close this; the import goes on in the background.</string>
     <string name="library_goodnotes_done_title">Import finished</string>
     <string name="library_goodnotes_cancelled_title">Import stopped</string>
     <string name="library_goodnotes_cancelled_text">Everything imported so far stays. Start again to continue where it stopped.</string>
-    <string name="library_goodnotes_problem_title">The export cannot be read</string>
+    <string name="library_goodnotes_problem_title">This cannot be read</string>
     <string name="library_goodnotes_problem_unreadable">This is not a zip archive, or the folder is no longer available.</string>
-    <string name="library_goodnotes_problem_too_many">This archive holds far too many files to be a GoodNotes export.</string>
-    <string name="library_goodnotes_nothing">No PDFs were found in this export.</string>
+    <string name="library_goodnotes_problem_too_many">This archive contains far too many files.</string>
+    <string name="library_goodnotes_nothing">There are no PDFs in it.</string>
     <string name="library_goodnotes_failed_header">Not imported</string>
     <string name="library_goodnotes_reason_password">Protected with a password</string>
     <string name="library_goodnotes_reason_damaged">Damaged or incomplete</string>
-    <string name="library_goodnotes_reason_not_pdf">Not a PDF</string>
+    <string name="library_goodnotes_reason_not_pdf">This format is not supported</string>
     <string name="library_goodnotes_reason_goodnotes">GoodNotes format – export it as PDF</string>
     <string name="library_goodnotes_reason_space">Not enough free storage</string>
     <string name="library_goodnotes_reason_unsafe">Invalid name in the archive</string>
-    <string name="library_goodnotes_row_running">Importing from GoodNotes</string>
-    <string name="library_goodnotes_row_done">GoodNotes import finished</string>
+    <string name="library_goodnotes_row_running">Importing</string>
+    <string name="library_goodnotes_row_done">Import finished</string>
     <plurals name="library_goodnotes_imported">
         <item quantity="one">%d document imported</item>
         <item quantity="other">%d documents imported</item>

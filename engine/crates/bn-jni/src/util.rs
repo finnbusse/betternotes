@@ -7,11 +7,11 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
-use jni::objects::{JFloatArray, JLongArray, JString};
+use jni::objects::{JFloatArray, JIntArray, JLongArray, JString};
 use jni::sys::{jboolean, jbyteArray, jfloatArray, jint, jlong, jlongArray, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
-use bn_core::geom::{Affine, Rect};
+use bn_core::geom::{vec2, Affine, Rect, Vec2};
 use bn_core::page::Page;
 use bn_core::snapping::PaperGrid;
 use bn_core::{Engine, EngineError};
@@ -143,6 +143,33 @@ pub fn read_grid(env: &mut JNIEnv<'_>, grid: &JFloatArray<'_>) -> JniResult<Opti
 /// Reads an affine map (`[a, b, c, d, tx, ty]`).
 pub fn read_matrix(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>) -> JniResult<Affine> {
     Ok(Affine::from_array(read_array(env, array, "matrix")?))
+}
+
+/// Reads the first `needed` integers of `array` as unsigned words.
+pub fn read_words(env: &mut JNIEnv<'_>, array: &JIntArray<'_>, needed: usize, what: &str) -> JniResult<Vec<u32>> {
+    if array.is_null() {
+        return Err(format!("{what} must not be null"));
+    }
+    let len = env.get_array_length(array).map_err(jni_fail)? as usize;
+    if len < needed {
+        return Err(format!("{what} must hold at least {needed} integers, got {len}"));
+    }
+    let mut values = vec![0i32; needed];
+    env.get_int_array_region(array, 0, &mut values).map_err(jni_fail)?;
+    Ok(values.into_iter().map(|v| v as u32).collect())
+}
+
+/// Closed polygons given as `counts` (points of each) and `points` (x, y one after the other).
+pub fn read_polygons(env: &mut JNIEnv<'_>, points: &JFloatArray<'_>, counts: &JIntArray<'_>) -> JniResult<Vec<Vec<Vec2>>> {
+    if counts.is_null() {
+        return Err("counts must not be null".into());
+    }
+    let n = env.get_array_length(counts).map_err(jni_fail)? as usize;
+    let counts = read_words(env, counts, n, "counts")?;
+    let total: usize = counts.iter().map(|&c| c as usize).sum();
+    let points = read_floats(env, points, total.saturating_mul(2), "points")?;
+    let mut rest = points.chunks_exact(2).map(|p| vec2(p[0], p[1]));
+    Ok(counts.iter().map(|&c| rest.by_ref().take(c as usize).collect()).collect())
 }
 
 /// Reads all element ids in `array`.

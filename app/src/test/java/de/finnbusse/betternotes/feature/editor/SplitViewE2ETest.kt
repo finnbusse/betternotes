@@ -2,47 +2,36 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.os.SystemClock
-import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.app.AppContainer
-import de.finnbusse.betternotes.core.data.db.DocumentEntity
-import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
-import de.finnbusse.betternotes.feature.editor.canvas.Pt
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
-import de.finnbusse.betternotes.feature.editor.canvas.trace
-import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.testing.Devices
-import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
+import de.finnbusse.betternotes.testing.waitFor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,7 +41,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -63,102 +51,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = Devices.TABLET)
-class SplitViewE2ETest {
-    @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
-
-    private lateinit var app: AppContainer
-    private lateinit var a: DocumentEntity
-    private lateinit var b: DocumentEntity
-    private val switched = mutableListOf<String>()
-
-    private fun setUp(ink: Boolean = false) {
-        warmUpNativeGraphics()
-        app = testContainer()
-        resetSettings(app)
-        a = notebook("Mechanik", PaperTemplate.RULED)
-        b = notebook("Vokabeln", PaperTemplate.GRID)
-        if (ink) {
-            RealInk.fill(app, a.id, runBlocking { app.pages.getFirstPage(a.id)!!.id })
-            RealInk.fill(app, b.id, runBlocking { app.pages.getFirstPage(b.id)!!.id })
-        }
-        runBlocking {
-            app.library.openTab(a.id)
-            app.library.openTab(b.id)
-        }
-    }
-
-    private fun notebook(title: String, template: PaperTemplate) = runBlocking {
-        app.library.createDocument(DocumentType.NOTEBOOK, title, spec = PageSpec(595f, 842f, template, PaperColors.WHITE))
-    }
-
-    private fun show(split: SplitViewState, dark: Boolean = false, content: (@Composable () -> Unit)? = null) {
-        compose.setContent {
-            TestApp(app, dark) {
-                content?.invoke() ?: EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, onOpenInNewWindow = {}, split = split)
-            }
-        }
-        waitForCanvases(if (split.isOpen) 2 else 1)
-    }
-
-    private fun waitForCanvases(n: Int) {
-        compose.waitForIdle()
-        waitUntil(message = "$n canvases") {
-            val c = canvases()
-            c.size == n && c.all { it.controller.slots.isNotEmpty() && it.controller.slots[0].engine != null && it.controller.viewport.hasSize }
-        }
-        compose.waitForIdle()
-    }
-
-    private fun canvases(): List<CanvasHostView> {
-        val out = ArrayList<CanvasHostView>()
-        fun find(v: View) {
-            if (v is CanvasHostView && v.isAttachedToWindow) out += v
-            if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))
-        }
-        find(compose.activity.window.decorView)
-        return out.sortedBy { IntArray(2).also(it::getLocationInWindow)[0] }
-    }
-
-    private fun left() = canvases()[0]
-    private fun right() = canvases()[1]
-
-    private fun count(view: CanvasHostView) = NativeEngine.pageElementCount(view.controller.slots[0].engine!!.handle, NativeEngine.KIND_ALL)
-
-    /** A pen stroke through page points of the first page of [view], sent to the window. */
-    private fun write(view: CanvasHostView, pts: List<Pt>) {
-        val c = view.controller
-        val slot = c.slots[0]
-        val loc = IntArray(2).also(view::getLocationInWindow)
-        fun wx(x: Float) = loc[0] + c.toScreenX(slot, x)
-        fun wy(y: Float) = loc[1] + c.toScreenY(slot, y)
-        val down = SystemClock.uptimeMillis()
-        var t = down
-        fun event(action: Int, p: Pt): MotionEvent {
-            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS })
-            val coords = arrayOf(MotionEvent.PointerCoords().apply { x = wx(p.x); y = wy(p.y); pressure = p.pressure; size = 0.05f; touchMajor = 4f; touchMinor = 4f })
-            return MotionEvent.obtain(down, t, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN, 0)
-        }
-        val window = compose.activity.window.decorView
-        fun send(e: MotionEvent) {
-            window.dispatchTouchEvent(e)
-            e.recycle()
-        }
-        send(event(MotionEvent.ACTION_DOWN, pts.first()))
-        for (p in pts.drop(1)) {
-            t += 8
-            send(event(MotionEvent.ACTION_MOVE, p))
-        }
-        t += 8
-        send(event(MotionEvent.ACTION_UP, pts.last()))
-        shadowOf(android.os.Looper.getMainLooper()).idle()
-        compose.waitForIdle()
-    }
-
-    private fun line(y: Float) = trace(120f, y, 420f, y)
-
-    private fun text(id: Int) = compose.activity.getString(id)
-
+internal class SplitViewE2ETest : SplitViewTestBase() {
     @Test
     fun theFirstStrokeInTheOtherPaneLandsThereAndUndoFollowsTheActivePane() {
         setUp()
@@ -191,32 +84,6 @@ class SplitViewE2ETest {
         compose.waitForIdle()
         waitUntil(message = "left undone") { count(left()) == 1 }
         assertEquals(0, count(right()))
-    }
-
-    /** A contact of [tool] at window point ([x], [y]) moving [dx] to the side, sent to the window. */
-    private fun contact(x: Float, y: Float, dx: Float, tool: Int, touchMajor: Float = 4f) {
-        val down = SystemClock.uptimeMillis()
-        var t = down
-        val source = if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
-        fun event(action: Int, px: Float): MotionEvent {
-            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = tool })
-            val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = px; this.y = y; pressure = 0.5f; size = 0.05f; this.touchMajor = touchMajor; touchMinor = touchMajor })
-            return MotionEvent.obtain(down, t, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, source, 0)
-        }
-        val window = compose.activity.window.decorView
-        fun send(e: MotionEvent) {
-            window.dispatchTouchEvent(e)
-            e.recycle()
-        }
-        send(event(MotionEvent.ACTION_DOWN, x))
-        for (i in 1..10) {
-            t += 8
-            send(event(MotionEvent.ACTION_MOVE, x + dx * i / 10f))
-        }
-        t += 8
-        send(event(MotionEvent.ACTION_UP, x + dx))
-        shadowOf(android.os.Looper.getMainLooper()).idle()
-        compose.waitForIdle()
     }
 
     @Test
@@ -271,15 +138,6 @@ class SplitViewE2ETest {
         compose.waitForIdle()
         assertNull(split.secondDocId)
         assertEquals(listOf(b.id), switched)
-    }
-
-    private fun drag(dx: Float) {
-        compose.onNodeWithTag(SPLIT_DIVIDER_TAG).performTouchInput {
-            down(center)
-            repeat(10) { moveBy(Offset(dx / 10f, 0f)) }
-            up()
-        }
-        compose.waitForIdle()
     }
 
     @Test
@@ -350,7 +208,7 @@ class SplitViewE2ETest {
         repeat(10) {
             bmp.eraseColor(0)
             c.renderer.drawPages(Canvas(bmp))
-            waitUntil(message = "tiles") { c.tiles.isIdle }
+            waitUntil(message = "tiles") { c.isRenderIdle }
         }
         var n = 0
         val y = c.toScreenY(c.slots[0], 200f).toInt()
@@ -371,7 +229,7 @@ class SplitViewE2ETest {
 
         compose.onNodeWithContentDescription(text(R.string.action_more)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.editor_split_close)).performClick()
+        compose.onNodeWithContentDescription(text(R.string.editor_split_close)).performClick()
         waitForCanvases(1)
 
         assertNull(split.secondDocId)
@@ -387,10 +245,10 @@ class SplitViewE2ETest {
         show(split)
         compose.onNodeWithContentDescription(text(R.string.action_more)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.editor_split_choose)).performClick()
+        compose.onNodeWithContentDescription(text(R.string.editor_split_choose)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText(text(R.string.editor_pages_picker_tabs)).assertExistsCompat()
-        compose.onAllNodes(hasText("Vokabeln") and hasAnyAncestor(isDialog()))[0].performClick()
+        awaitNode(hasText("Vokabeln") and hasAnyAncestor(isDialog())).performClick()
         waitForCanvases(2)
         assertEquals(b.id, split.secondDocId)
         assertTrue(split.secondActive)
@@ -417,7 +275,7 @@ class SplitViewE2ETest {
                 val c = v.controller
                 val probe = Bitmap.createBitmap(c.viewport.width.toInt().coerceAtLeast(1), c.viewport.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 c.renderer.drawPages(Canvas(probe))
-                waitUntil(message = "tiles") { c.tiles.isIdle }
+                waitUntil(message = "tiles") { c.isRenderIdle }
             }
             compose.mainClock.advanceTimeBy(50)
             compose.waitForIdle()
@@ -445,13 +303,13 @@ class SplitViewNarrowTest {
             TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
         }
         compose.waitForIdle()
-        waitUntil(message = "canvas") { countCanvases() == 1 }
+        compose.waitFor("canvas") { countCanvases() == 1 }
         compose.waitForIdle()
         assertEquals(0, SharedPages.controllerCount(b.id))
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.action_more)).performClick()
         compose.waitForIdle()
-        assertEquals(0, compose.onAllNodesWithText(compose.activity.getString(R.string.editor_split_choose)).fetchSemanticsNodes().size)
-        assertEquals(0, compose.onAllNodesWithText(compose.activity.getString(R.string.editor_split_close)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.editor_split_choose)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.editor_split_close)).fetchSemanticsNodes().size)
         assertEquals(1, countCanvases())
     }
 
@@ -491,7 +349,7 @@ class SplitViewNarrowTest {
             TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
         }
         compose.waitForIdle()
-        waitUntil(message = "canvas") { countCanvases() == 1 }
+        compose.waitFor("canvas") { countCanvases() == 1 }
         compose.waitForIdle()
         assertEquals(listOf(b.id), canvasDocs())
         assertEquals(0, SharedPages.controllerCount(a.id))

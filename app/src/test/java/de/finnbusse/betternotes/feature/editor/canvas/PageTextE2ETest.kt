@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.StateRestored
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.LassoMode
@@ -202,6 +203,29 @@ class PageTextE2ETest {
         assertEquals(longText, story())
     }
 
+    /** Its page is far from what is in view, so only the text itself asks for it. */
+    @Test
+    fun aPageTheTextWaitsForIsTriedAgainWithTheNextSave() {
+        runBlocking { repeat(11) { app.pages.addPage(h.docId) } }
+        waitPages(12)
+        val known = c.pages.value.map { it.id }
+        c.startPageText()
+        h.idle()
+        var tries = 0
+        c.beforeAcquire = { id -> if (id !in known && tries++ == 0) throw IllegalStateException("busy") }
+        c.scrollToPage(11, animate = false)
+        h.idle()
+        editText()!!.text.insert(0, words(700))
+        waitUntil(message = "the first try") { h.idle(); tries == 1 && c.slots.size == 13 && c.slots.none { it.loading } }
+        assertTrue("the text waits", c.pageText.busy)
+        assertEquals("out of view", 11, c.currentPageIndex.value)
+        runBlocking { assertTrue(app.pageStore.flush(c.slots[0].id)) }
+        waitUntil(message = "the text goes on") { !c.pageText.busy }
+        c.beforeAcquire = null
+        finish()
+        assertEquals(words(700), story())
+    }
+
     @Test
     fun deletingTextPullsLinesBackAndRemovesTheInsertedPages() {
         c.startPageText()
@@ -363,12 +387,45 @@ class PageTextE2ETest {
     }
 
     @Test
+    fun removedPageTextCanBeFoundWhenUndoIsGone() {
+        c.startPageText()
+        type(longText)
+        finish()
+        assertEquals(3, pageCount())
+        val ids = c.slots.map { it.id }
+        val written = frames().map { it!!.text }
+        // the notebook was put away an hour ago, and is opened again now
+        h.close()
+        runBlocking { app.pageStore.awaitClosed() }
+        ids.forEach { app.files.pageFile(h.docId, it).setLastModified(System.currentTimeMillis() - 3_600_000) }
+        h = CanvasHarness(app, h.docId)
+        waitPages(3)
+        c.slots.forEach { c.loadNow(it) }
+        c.removePageText()
+        waitPages(1)
+        val docId = h.docId
+        h.close()
+        runBlocking { app.pageStore.awaitClosed() }
+        // pages 2 and 3 went into the trash; how they were is with them, and with page 1
+        assertEquals(ids.drop(1).toSet(), app.trash.items.value.map { it.id }.toSet())
+        runBlocking { app.trash.restore(app.trash.items.value) }
+        for ((id, text) in ids.zip(written)) runBlocking {
+            val state = app.pageHistory.of(docId, id).single()
+            assertTrue(app.pageHistory.restore(state) is StateRestored.Done)
+            val there = app.pageStore.withPage(docId, id) { BoxItem.parse(NativeEngine.elementsJson(it.handle, NativeEngine.KIND_TEXT)) }
+            assertEquals(text, there.single().text!!.text)
+        }
+        assertEquals(ids, runBlocking { app.pages.getPages(docId).map { it.id } })
+        h = CanvasHarness(app, docId)
+    }
+
+    @Test
     fun lassoAndSelectAllLeavePageTextAlone() {
         c.startPageText()
         type(words(80))
         finish()
         h.stroke(trace(100f, 150f, 400f, 170f))
-        configure(app, tools = { it.copy(active = Tool.LASSO, lassoMode = LassoMode.FREEFORM) })
+        h.configure(tools = { it.copy(active = Tool.LASSO, lassoMode = LassoMode.FREEFORM) })
         h.stroke(trace(10f, 10f, 585f, 10f, 585f, 830f, 10f, 830f, 10f, 10f))
         val sel = c.selection.value
         assertNotNull(sel)
@@ -417,7 +474,7 @@ class PageTextE2ETest {
         val light = h.countPixels(bmp, 100f, 195f, 300f, 205f) { Color.red(it) > 170 && Color.green(it) > 170 }
         assertTrue("black ink is drawn light on dark paper ($light)", light > 100)
         // coloured ink stays as chosen
-        configure(app, tools = { it.copy(pens = it.pens + (it.penStyle to it.pen.copy(color = 0xFFD9483B.toInt()))) })
+        h.configure(tools = { it.copy(pens = it.pens + (it.penStyle to it.pen.copy(color = 0xFFD9483B.toInt()))) })
         h.stroke(trace(100f, 280f, 300f, 280f))
         val red = h.countPixels(h.renderPages(), 100f, 275f, 300f, 285f) { Color.red(it) > 150 && Color.green(it) < 110 }
         assertTrue("red stays red ($red)", red > 100)

@@ -1,14 +1,10 @@
 package de.finnbusse.betternotes.feature.settings
 
-import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.core.engine.NativeEngine
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import android.content.Context
 import de.finnbusse.betternotes.app.AppContainer
-import de.finnbusse.betternotes.core.data.db.AppDatabase
-import de.finnbusse.betternotes.core.data.db.RecordingEntity
-import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
+import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -20,101 +16,29 @@ import de.finnbusse.betternotes.feature.settings.backup.SyncOutcome
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowLog
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import kotlin.random.Random
 
 @RunWith(AndroidJUnit4::class)
-class ServerBackupTest {
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val server = FakeWebDav()
-    private val containers = ArrayList<AppContainer>()
-    private lateinit var app: AppContainer
-    private lateinit var backup: ServerBackup
-    private val json = Json { ignoreUnknownKeys = true }
-    private val root = "/dav/BetterNotes-Backup"
-
-    @Before
-    fun setUp() {
-        ShadowLog.clear()
-        freshApp()
-        backup.saveAccount(server.url, "anna", "BetterNotes-Backup", server.password)
-    }
-
-    @After
-    fun tearDown() {
-        containers.forEach { runCatching { it.db.close() } }
-        server.close()
-    }
-
+class ServerBackupTest : ServerBackupTestBase() {
     /** An empty app on this device: new database, no library files (settings and sync state stay). */
     private fun freshApp(wipeFiles: Boolean = false) {
         if (wipeFiles) {
             File(context.filesDir, "docs").deleteRecursively()
             File(context.filesDir, "stickers").deleteRecursively()
         }
-        app = AppContainer(context, AppDatabase.inMemory(context)).also { containers += it }
-        backup = ServerBackup(app, FakeCipher(), server.client)
-    }
-
-    private fun index(): RemoteIndex = json.decodeFromString(server.files.getValue("$root/index.json").decodeToString())
-
-    private fun sync(): SyncOutcome = runBlocking { backup.sync() }
-
-    /** Writes a real page file with [strokes] strokes (the server backup never replaces a good copy by an unreadable page). */
-    private fun writePage(file: File, strokes: Int, offset: Float) {
-        file.parentFile!!.mkdirs()
-        val temp = File(context.cacheDir, "page-${System.nanoTime()}.bnp")
-        val handle = NativeEngine.pageOpen(temp.absolutePath)
-        try {
-            repeat(strokes) { RealInk.scribble(handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 80f + it * 40f, seed = offset) }
-            assertTrue(NativeEngine.pageSave(handle))
-        } finally {
-            NativeEngine.pageClose(handle)
-        }
-        temp.copyTo(file, overwrite = true)
-        temp.delete()
-    }
-
-    private fun seed(random: Random = Random(1), documents: Int = 3): List<String> = runBlocking {
-        val folder = app.library.createFolder("Mathe", colorIndex = 2)
-        val sub = app.library.createFolder("Analysis", folder.id)
-        val tag = app.library.createTag("Klausur", 1)
-        val ids = (0 until documents).map { i ->
-            val doc = app.library.createDocument(
-                if (i % 3 == 2) DocumentType.WHITEBOARD else DocumentType.NOTEBOOK,
-                "Heft $i ${random.nextInt(1000)}",
-                if (i % 2 == 0) sub.id else null,
-                coverColor = i,
-            )
-            if (i % 3 != 2) repeat(random.nextInt(0, 3)) { app.pages.addPage(doc.id) }
-            app.pages.getPages(doc.id).forEach { page ->
-                writePage(app.files.pageFile(doc.id, page.id), random.nextInt(1, 6), random.nextFloat() * 400f)
-                app.search.setPageText(doc.id, page.id, SearchKind.HANDWRITING, "Seite ${random.nextInt()}")
-            }
-            if (i == 0) {
-                app.library.setDocumentTags(doc.id, listOf(tag.id))
-                app.files.assetFile(doc.id, "scan 1.pdf").writeBytes(random.nextBytes(20_000))
-                app.files.audioFile(doc.id, "rec.m4a").writeBytes(random.nextBytes(5000))
-                app.db.recordingDao().upsert(RecordingEntity("rec-${doc.id}", doc.id, null, "Stunde", "rec.m4a", 1L, 1000L, 5000L))
-            }
-            doc.id
-        }
-        File(app.files.stickersDir, "star.png").writeBytes(random.nextBytes(300))
-        ids
+        device.fresh()
     }
 
     /** Every user table (rows sorted) and every library file (path to SHA-256). */
@@ -138,17 +62,6 @@ class ServerBackupTest {
         }
         return result
     }
-
-    private fun exportFile(): ByteArray = runBlocking { ByteArrayOutputStream().also { BackupManager(app).exportTo(it) }.toByteArray() }
-
-    private fun restoreFromServer(): ServerProblem? = runBlocking {
-        val remote = backup.loadRemote().getOrThrow()
-        backup.restoreAll(remote, onProgress = {})
-    }
-
-    private val DAY = 24L * 60 * 60 * 1000
-
-    private fun puts(prefix: String) = server.log.count { it.startsWith("PUT $prefix") }
 
     // ----------------------------------------------------------------------------- tests
 
@@ -176,6 +89,15 @@ class ServerBackupTest {
         sync()
         assertEquals(0, puts("$root/docs/"))
 
+        // Nor do pages whose handwriting was recognised after the notebook was closed.
+        runBlocking {
+            val page = app.pages.getFirstPage(ids[1])!!
+            app.search.setPageContent(PageIndexStateEntity(page.id, ids[1], page.modifiedAt, "de-DE"), "", "Integral", null)
+        }
+        server.log.clear()
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(0, puts("$root/docs/"))
+
         // One page changed: exactly that notebook goes up.
         runBlocking {
             val page = app.pages.getFirstPage(ids[1])!!
@@ -199,16 +121,15 @@ class ServerBackupTest {
         val page = runBlocking { app.pages.getFirstPage(ids[0])!! }
         // A broken save left an empty file: the good copy on the server must stay.
         app.files.pageFile(ids[0], page.id).writeBytes(ByteArray(0))
-        server.log.clear()
-        // The sync is not reported as complete: that notebook's server copy is older.
-        assertEquals(SyncOutcome.Partial(1), sync())
-        assertEquals(0, puts("$root/docs/"))
+        assertEquals(SyncOutcome.Done, sync())
         val after = index().documents.first { it.id == ids[0] }
-        assertEquals(before.archive, after.archive)
-        assertEquals(before.fingerprint, after.fingerprint)
-        assertEquals(1, backup.status.value.heldBack)
-        // The next background sync is not skipped as "nothing changed".
-        assertTrue(backup.libraryChanged())
+        // The rest of the notebook is backed up, and what holds the page is kept until it is whole.
+        assertEquals(listOf("files/docs/${ids[0]}/pages/${page.id}.bnp"), after.damaged)
+        assertTrue(before.archive in after.kept.map { it.archive })
+        assertTrue(server.files.containsKey("$root/docs/${before.archive}"))
+        assertEquals(listOf(before.title), backup.status.value.damaged)
+        // Nothing more can be done about it: the next background sync has nothing to do.
+        assertFalse(backup.libraryChanged())
     }
 
     @Test
@@ -229,11 +150,18 @@ class ServerBackupTest {
         file.setLastModified(modified)
         assertEquals(NativeEngine.FILE_DAMAGED, NativeEngine.pageFileCheck(file.path, true))
 
-        // Backups carry the intact previous generation, and the server copy is not replaced.
+        // Backups carry the intact previous generation, so nothing of the notebook is lost: the
+        // server gets it like any other change, and the version before stays there too.
         assertTrue(BackupFiles.belongs(previous))
         assertTrue(BackupFiles.isDamagedPage(file))
-        assertEquals(SyncOutcome.Partial(1), sync())
+        assertEquals("unchanged by size and time, so only the daily check sees it", SyncOutcome.Done, sync())
         assertEquals(before.archive, index().documents.first { it.id == ids[0] }.archive)
+        clockOffset += DAY
+        assertEquals(SyncOutcome.Done, sync())
+        val after = index().documents.first { it.id == ids[0] }
+        assertEquals(before.archive, after.previous)
+        assertArrayEquals(previous.readBytes(), inArchive(after.archive, "files/docs/${ids[0]}/pages/${previous.name}"))
+        assertTrue(after.damaged.isEmpty())
     }
 
     @Test
@@ -249,7 +177,7 @@ class ServerBackupTest {
         val entry = index().documents.first { it.id == ids[0] }
         assertNotNull(entry.previous)
 
-        val copyId = runBlocking { backup.restoreCopy(entry, previous = true).getOrThrow() }
+        val copyId = runBlocking { backup.restoreCopy(entry.previousVersion!!).getOrThrow() }
         val copy = runBlocking { app.library.getDocument(copyId)!! }
         assertTrue(copy.title.endsWith("(restored)"))
         val copyPage = runBlocking { app.pages.getFirstPage(copyId)!! }
@@ -352,11 +280,11 @@ class ServerBackupTest {
         assertEquals(2, index().liveDocuments.size)
         assertTrue(server.files.containsKey("$root/docs/${gone.archive}"))
 
-        // The server's clock decides, not the device's.
-        server.clockOffset = 29L * DAY
+        // The server's clock decides; it goes on like the device's.
+        pass(days = 29)
         assertEquals(SyncOutcome.Done, sync())
         assertTrue(server.files.containsKey("$root/docs/${gone.archive}"))
-        server.clockOffset = 31L * DAY
+        pass(days = 2)
         assertEquals(SyncOutcome.Done, sync())
         assertTrue(index().documents.none { it.id == ids[2] })
         assertFalse(server.files.containsKey("$root/docs/${gone.archive}"))
@@ -368,16 +296,18 @@ class ServerBackupTest {
         seed()
         sync()
         val before = server.snapshot()
-        // The database was found damaged and the app started empty; the user writes one new note.
-        freshApp()
+        // The database and the notebooks are gone and the app started empty; the user writes one new note.
+        freshApp(wipeFiles = true)
         runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Neu") }
-        assertEquals(SyncOutcome.Failed(ServerProblem.MANY_MISSING), sync())
-        assertEquals(before.first.keys, server.files.keys)
-        assertEquals(ServerProblem.MANY_MISSING, backup.status.value.problem)
+        assertEquals(SyncOutcome.Done, sync())
+        assertEquals(3, backup.status.value.missing)
+        assertTrue(server.files.keys.containsAll(before.first.keys))
+        assertEquals(4, index().liveDocuments.size)
 
         // Only when the user confirms are they marked deleted, and even then their archives stay.
-        backup.allowMissing()
+        backup.confirmMissing()
         assertEquals(SyncOutcome.Done, sync())
+        assertEquals(0, backup.status.value.missing)
         val index = index()
         assertEquals(1, index.liveDocuments.size)
         assertEquals(3, index.documents.count { it.deleted })
@@ -463,19 +393,26 @@ class ServerBackupTest {
         assertEquals(SyncOutcome.Done, sync())
         val dumpA = dump()
         val serverA = server.snapshot()
-        val stateFile = File(context.noBackupFilesDir, "server_backup_state.json")
         val stateA = stateFile.readBytes()
 
         // State B: one notebook changed, one deleted, one new, a folder renamed.
+        var new = ""
         runBlocking {
             val page = app.pages.getFirstPage(ids[0])!!
             writePage(app.files.pageFile(ids[0], page.id), 3, 123f)
             app.library.deleteDocumentsPermanently(listOf(ids[3]))
-            app.library.createDocument(DocumentType.NOTEBOOK, "Neu")
+            new = app.library.createDocument(DocumentType.NOTEBOOK, "Neu").id
             app.library.updateFolder(app.db.folderDao().getAll().first().id, name = "Mathematik")
         }
         val dumpB = dump()
         val fileB = exportFile()
+        // An archive has no notes of deletions; here they stand for the tablet on which the user deleted.
+        val notesB = File(app.files.docsRoot, DeletionNotes.FILE_NAME).readBytes()
+        // A, and the new notebook that had already arrived when the sync broke off.
+        val dumpAWithNew = (dumpA.keys + dumpB.keys).mapNotNull { key ->
+            val rows = (dumpA[key] as? List<*>)?.let { (it + (dumpB.getValue(key) as List<*>).filter { row -> new in row.toString() }).map(Any?::toString).sorted() }
+            (rows ?: dumpA[key] ?: dumpB[key].takeIf { new in key })?.let { key to it }
+        }.toMap()
 
         // How many requests the whole sync from A to B takes.
         server.restore(serverA)
@@ -496,15 +433,16 @@ class ServerBackupTest {
             assertTrue("run $n: $outcome", outcome is SyncOutcome.Failed || outcome == SyncOutcome.Done)
             val stateAfterFailure = stateFile.readBytes()
 
-            // Whatever is on the server restores to exactly A or exactly B.
+            // Whatever is on the server restores to exactly A or exactly B; a new notebook that is there already is not held back.
             assertNull("run $n", restoreFromServer())
             val restored = dump()
-            assertTrue("run $n restored neither A nor B", restored == dumpA || restored == dumpB)
+            assertTrue("run $n restored neither A nor B", restored == dumpA || restored == dumpB || restored == dumpAWithNew)
 
             // Back to B, and the interrupted sync resumes.
             val back = runBlocking { BackupManager(app).restoreFrom(ByteArrayInputStream(fileB), fileB.size.toLong()) }
             assertTrue(back is RestoreResult.Success)
             assertEquals(dumpB, dump())
+            File(app.files.docsRoot, DeletionNotes.FILE_NAME).writeBytes(notesB)
             stateFile.writeBytes(stateAfterFailure)
             freshBackupObject()
             assertEquals("resume after $n", SyncOutcome.Done, sync())
@@ -514,9 +452,7 @@ class ServerBackupTest {
         assertTrue("the sync took $total requests", total > 8)
     }
 
-    private fun freshBackupObject() {
-        backup = ServerBackup(app, FakeCipher(), server.client)
-    }
+    private fun freshBackupObject() = device.reopenBackup()
 
     @Test
     fun anInterruptedSyncDoesNotUploadFinishedArchivesAgain() {
@@ -573,7 +509,7 @@ class ServerBackupTest {
         val remote = runBlocking { backup.loadRemote().getOrThrow() }
         assertEquals(3, remote.index.documents.size)
         assertTrue(remote.index.size > 20_000)
-        server.files.remove("$root/index.json")
+        server.files.keys.removeAll { it.startsWith(root) }
         assertEquals(ServerProblem.NO_BACKUP, runBlocking { backup.problemOf(backup.loadRemote().exceptionOrNull()!!) })
     }
 

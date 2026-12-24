@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -8,11 +9,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +47,7 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 
 /**
@@ -74,10 +78,13 @@ internal fun placeContextBar(
     return IntOffset(x, y.coerceIn(minY, maxY))
 }
 
-/** Places [content] next to [bounds] (root px) with [placeContextBar]; fills its parent. */
+/**
+ * Places [content] next to [bounds] (root px) with [placeContextBar]; fills its parent. [bounds]
+ * is asked for while placing, so content that moves is followed without composing or measuring.
+ */
 @Composable
 internal fun ContextBarLayout(
-    bounds: Rect,
+    bounds: () -> Rect,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
@@ -98,7 +105,7 @@ internal fun ContextBarLayout(
                 val layer = coordinates?.positionInRoot() ?: Offset.Zero
                 placeable.place(
                     placeContextBar(
-                        bounds = bounds.translate(-layer.x, -layer.y).roundToIntRect(),
+                        bounds = bounds().translate(-layer.x, -layer.y).roundToIntRect(),
                         bar = IntSize(placeable.width, placeable.height),
                         container = IntSize(constraints.maxWidth, constraints.maxHeight),
                         margin = margin,
@@ -115,6 +122,8 @@ internal fun ContextBarLayout(
 /** What the selection bar can do. */
 internal class SelectionActions(
     val onRecolor: (Int) -> Unit,
+    /** Whether the selected ink and text adapts to what lies under it. */
+    val onAdapt: (Boolean) -> Unit,
     val onScaleWidth: (Float) -> Unit,
     val onDuplicate: () -> Unit,
     val onCopy: () -> Unit,
@@ -127,7 +136,7 @@ internal class SelectionActions(
 private enum class SelectionBarMode { MAIN, COLOR, WIDTH }
 
 /**
- * The contextual pill of a selection. Ink selections get colour and stroke-width controls, a
+ * The contextual pill of a selection. Ink selections get colour and stroke-width controls, text colour ones, a
  * single image gets crop; everything gets duplicate, copy, cut, delete and "more".
  */
 @Composable
@@ -139,8 +148,10 @@ internal fun SelectionBar(
     moreOpen: Boolean = false,
 ) {
     val hasInk = info.kinds and (NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT) != 0
+    val hasColor = hasInk || info.kinds and NativeEngine.KIND_TEXT != 0
     var mode by remember(info.pageId) { mutableStateOf(SelectionBarMode.MAIN) }
-    if (!hasInk && mode != SelectionBarMode.MAIN) mode = SelectionBarMode.MAIN
+    if (mode == SelectionBarMode.COLOR && !hasColor || mode == SelectionBarMode.WIDTH && !hasInk) mode = SelectionBarMode.MAIN
+    BackHandler(enabled = mode != SelectionBarMode.MAIN) { mode = SelectionBarMode.MAIN }
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     val haptics = rememberChromeHaptics()
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -153,8 +164,10 @@ internal fun SelectionBar(
             Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
                 when (current) {
                     SelectionBarMode.MAIN -> {
-                        if (hasInk) {
+                        if (hasColor) {
                             BnIconButton(R.drawable.ms_palette, stringResource(R.string.editor_selection_color), { mode = SelectionBarMode.COLOR })
+                        }
+                        if (hasInk) {
                             BnIconButton(R.drawable.ms_pen_size_2, stringResource(R.string.editor_selection_width), { mode = SelectionBarMode.WIDTH })
                         }
                         if (info.singleImageId != 0L) {
@@ -165,7 +178,7 @@ internal fun SelectionBar(
                         BnIconButton(R.drawable.ms_library_add, stringResource(R.string.action_duplicate), actions.onDuplicate)
                         BnIconButton(R.drawable.ms_delete, stringResource(R.string.action_delete), actions.onDelete)
                         QuietToggleButton(
-                            R.drawable.ms_more_horiz,
+                            R.drawable.ms_more_vert,
                             stringResource(R.string.action_more),
                             selected = moreOpen,
                             onClick = { actions.onMore(moreBounds) },
@@ -174,15 +187,34 @@ internal fun SelectionBar(
                     }
                     SelectionBarMode.COLOR -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
-                        palette.forEach { color ->
-                            ColorSwatch(
-                                color = color,
-                                selected = color == info.strokeColor,
+                        // on a phone the colours scroll beside the toggle
+                        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                            palette.forEach { color ->
+                                ColorSwatch(
+                                    color = color,
+                                    selected = color == info.strokeColor,
+                                    onClick = {
+                                        haptics.tick()
+                                        actions.onRecolor(color)
+                                    },
+                                    label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                                )
+                            }
+                        }
+                        // Coloured ink never changes, and nothing does while that is off in the settings.
+                        if (inkAdaptsAtAll() && info.adaption != InkAdaption.NONE) {
+                            val automatic = info.adaption == InkAdaption.AUTOMATIC
+                            Hairline()
+                            QuietToggleButton(
+                                R.drawable.ms_contrast,
+                                stringResource(R.string.editor_adapt),
+                                selected = automatic,
                                 onClick = {
-                                    haptics.tick()
-                                    actions.onRecolor(color)
+                                    haptics.toggle(!automatic)
+                                    actions.onAdapt(!automatic)
                                 },
-                                label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                                selectedIcon = R.drawable.ms_contrast_fill,
+                                text = stringResource(R.string.editor_adapt_short),
                             )
                         }
                     }
@@ -247,14 +279,16 @@ internal class SelectionMoreActions(
 internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreActions) {
     val hasInk = info.kinds and NativeEngine.KIND_STROKE != 0
     PopoverMenu(width = 264.dp) {
+        if (hasInk) {
+            BnListGroup {
+                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_text_fields, onClick = actions.onConvertToText)
+            }
+        }
         BnListGroup {
             MenuRow(stringResource(R.string.editor_selection_front), icon = R.drawable.ms_flip_to_front, onClick = actions.onToFront)
             MenuRow(stringResource(R.string.editor_selection_back), icon = R.drawable.ms_flip_to_back, onClick = actions.onToBack)
         }
         BnListGroup {
-            if (hasInk) {
-                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_translate, onClick = actions.onConvertToText)
-            }
             MenuRow(stringResource(R.string.editor_selection_sticker), icon = R.drawable.ms_add_reaction, onClick = actions.onSaveSticker)
             MenuRow(stringResource(R.string.editor_selection_share), icon = R.drawable.ms_ios_share, onClick = actions.onShareImage)
         }

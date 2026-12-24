@@ -188,7 +188,9 @@ pub fn check(term: &str) -> i32 {
 /// [`Page::add_plot`] would add them.
 pub fn preview(description: &str) -> Result<Vec<u8>> {
     let elements: ElementList = elements(description)?.into();
-    Ok(export_outlines(&PageView { elements, selection: Arc::new(Vec::new()), replay: None }, Layer::Ink))
+    // Seen by nobody but the export, so the numbers no page uses will do.
+    let view = PageView { id: 0, boxes: 0, elements, selection: Arc::new(Vec::new()), replay: None };
+    Ok(export_outlines(&view, Layer::Ink))
 }
 
 impl Page {

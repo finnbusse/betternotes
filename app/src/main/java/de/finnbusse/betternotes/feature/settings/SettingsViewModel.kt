@@ -11,8 +11,11 @@ import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.feature.handwriting.HwrLanguage
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
+import de.finnbusse.betternotes.feature.settings.backup.BackupContent
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.BackupManifest
+import de.finnbusse.betternotes.feature.settings.backup.ReplacedLibrary
+import de.finnbusse.betternotes.feature.settings.backup.ReplacedPlan
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,14 +27,15 @@ import kotlinx.coroutines.launch
 sealed interface BackupState {
     data object Idle : BackupState
     data class Exporting(val progress: Float) : BackupState
-    /** [allSaved] = false: some changes could not be saved first; their pages are in the backup as last saved. */
-    data class Exported(val allSaved: Boolean = true) : BackupState
+    data class Exported(val content: BackupContent = BackupContent()) : BackupState
     data object ExportFailed : BackupState
 
-    /** A backup file was chosen; waiting for the user to confirm replacing the library. */
-    data class Confirm(val uri: Uri, val manifest: BackupManifest) : BackupState
-    data class Restoring(val progress: Float) : BackupState
-    data class Restored(val manifest: BackupManifest) : BackupState
+    /** A backup file was chosen; waiting for the user to confirm replacing the library. [replaced]: what happens to it. */
+    data class Confirm(val uri: Uri, val manifest: BackupManifest, val replaced: ReplacedPlan = ReplacedPlan.KEPT) : BackupState
+
+    /** [back]: it is no backup, but the library from before a restore. */
+    data class Restoring(val progress: Float, val back: Boolean = false) : BackupState
+    data class Restored(val manifest: BackupManifest, val back: Boolean = false) : BackupState
     data class RestoreFailed(val reason: RestoreFailure) : BackupState
 }
 
@@ -59,6 +63,11 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
         viewModelScope.launch { app.autoBackup.setFolder(treeUri) }
     }
 
+    private val _replaced = MutableStateFlow<List<ReplacedLibrary>>(emptyList())
+
+    /** The libraries that restores replaced and that can still be brought back, the latest first. */
+    val replaced: StateFlow<List<ReplacedLibrary>> = _replaced.asStateFlow()
+
     private val _backup = MutableStateFlow<BackupState>(BackupState.Idle)
     val backup: StateFlow<BackupState> = _backup.asStateFlow()
 
@@ -68,7 +77,10 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
 
     fun refresh() {
         app.handwriting.refreshStatus()
-        viewModelScope.launch { _storage.value = runCatching { backupManager.storageUsed() }.getOrNull() }
+        viewModelScope.launch {
+            _replaced.value = runCatching { backupManager.replacedLibraries() }.getOrDefault(emptyList())
+            _storage.value = runCatching { backupManager.storageUsed() }.getOrNull()
+        }
     }
 
     fun update(transform: (AppSettings) -> AppSettings) {
@@ -87,8 +99,8 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
         if (_backup.value is BackupState.Exporting || _backup.value is BackupState.Restoring) return
         _backup.value = BackupState.Exporting(0f)
         viewModelScope.launch {
-            val allSaved = backupManager.export(destination) { _backup.value = BackupState.Exporting(it) }
-            _backup.value = if (allSaved != null) BackupState.Exported(allSaved) else BackupState.ExportFailed
+            val content = backupManager.export(destination) { _backup.value = BackupState.Exporting(it) }
+            _backup.value = if (content != null) BackupState.Exported(content) else BackupState.ExportFailed
         }
     }
 
@@ -96,18 +108,36 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
     fun inspectBackup(source: Uri) {
         viewModelScope.launch {
             val manifest = backupManager.inspect(source)
-            _backup.value = if (manifest != null) BackupState.Confirm(source, manifest) else BackupState.RestoreFailed(RestoreFailure.NOT_A_BACKUP)
+            _backup.value = if (manifest != null) {
+                BackupState.Confirm(source, manifest, backupManager.planForReplaced(source))
+            } else {
+                BackupState.RestoreFailed(RestoreFailure.NOT_A_BACKUP)
+            }
         }
     }
 
-    fun restoreBackup(source: Uri) {
-        _backup.value = BackupState.Restoring(0f)
+    /** [replaced] is what the user was told in [BackupState.Confirm]. */
+    fun restoreBackup(source: Uri, replaced: ReplacedPlan) =
+        restoring(back = false) { backupManager.restore(source, keepReplaced = replaced != ReplacedPlan.NO_ROOM, it) }
+
+    /** Back to the library that a restore replaced; the one that is here now takes its place. */
+    fun restoreReplaced(library: ReplacedLibrary) = restoring(back = true) { backupManager.restoreReplaced(library.id, it) }
+
+    private fun restoring(back: Boolean, restore: suspend (onProgress: (Float) -> Unit) -> RestoreResult) {
+        if (_backup.value is BackupState.Exporting || _backup.value is BackupState.Restoring) return
+        _backup.value = BackupState.Restoring(0f, back)
         viewModelScope.launch {
-            val result = backupManager.restore(source) { _backup.value = BackupState.Restoring(it) }
-            _backup.value = when (result) {
-                is RestoreResult.Success -> BackupState.Restored(result.manifest)
+            _backup.value = when (val result = restore { _backup.value = BackupState.Restoring(it, back) }) {
+                is RestoreResult.Success -> BackupState.Restored(result.manifest, back)
                 is RestoreResult.Failed -> BackupState.RestoreFailed(result.reason)
             }
+            refresh()
+        }
+    }
+
+    fun deleteReplaced(library: ReplacedLibrary) {
+        viewModelScope.launch {
+            backupManager.deleteReplaced(library.id)
             refresh()
         }
     }

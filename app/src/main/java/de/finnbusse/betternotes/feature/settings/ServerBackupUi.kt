@@ -2,16 +2,20 @@ package de.finnbusse.betternotes.feature.settings
 
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -25,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -58,7 +64,9 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
+import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
+import de.finnbusse.betternotes.feature.settings.backup.ServerMerge
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import kotlin.math.roundToInt
 
@@ -67,7 +75,7 @@ import kotlin.math.roundToInt
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun dateTime(time: Long): String = DateUtils.formatDateTime(
+internal fun dateTime(time: Long): String = DateUtils.formatDateTime(
     LocalContext.current,
     time,
     DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
@@ -80,11 +88,19 @@ internal fun folderBackupStatus(state: AutoBackupState): String = when {
     state.running -> stringResource(R.string.settings_auto_backup_running)
     state.lastError == AutoBackupError.FOLDER_UNAVAILABLE -> stringResource(R.string.settings_auto_backup_folder_gone)
     state.lastError == AutoBackupError.WRITE_FAILED -> stringResource(R.string.settings_auto_backup_failed, dateTime(state.lastAttemptAt ?: 0L))
+    state.lastSuccessAt != null && state.incomplete.isNotEmpty() ->
+        stringResource(R.string.settings_auto_backup_incomplete, dateTime(state.lastSuccessAt), titleList(state.incomplete))
     state.lastSuccessAt != null -> stringResource(R.string.settings_auto_backup_last, dateTime(state.lastSuccessAt))
     else -> stringResource(R.string.settings_auto_backup_pending)
 }
 
-/** The status line of the server backup: off, running, the problem in plain words, or the last backup. */
+/** “Analysis II”, or “Analysis II” and 2 more. */
+@Composable
+internal fun namesOf(titles: List<String>): String =
+    if (titles.size == 1) stringResource(R.string.settings_server_name, titles[0])
+    else pluralStringResource(R.plurals.settings_server_names, titles.size - 1, titles[0], titles.size - 1)
+
+/** The status line of the server backup: off, running, what is wrong or asked in plain words, or the last backup. */
 @Composable
 internal fun serverBackupStatus(status: ServerBackupStatus): String = when {
     !status.config.configured -> stringResource(R.string.settings_server_off)
@@ -93,15 +109,17 @@ internal fun serverBackupStatus(status: ServerBackupStatus): String = when {
     status.passwordUnreadable -> stringResource(R.string.settings_server_problem_password)
     !status.config.enabled -> stringResource(R.string.settings_backup_off)
     status.problem != null -> stringResource(problemText(status.problem))
-    status.heldBack > 0 -> pluralStringResource(R.plurals.settings_server_held_back, status.heldBack, status.heldBack)
+    status.missing > 0 -> pluralStringResource(R.plurals.settings_server_missing, status.missing, status.missing)
+    status.waiting.isNotEmpty() -> stringResource(R.string.settings_server_waiting, namesOf(status.waiting))
+    status.damaged.isNotEmpty() -> stringResource(R.string.settings_server_damaged, namesOf(status.damaged))
     status.lastSuccessAt != null -> stringResource(R.string.settings_server_last, dateTime(status.lastSuccessAt))
     else -> stringResource(R.string.settings_server_pending)
 }
 
-/** True when [serverBackupStatus] is a sentence about a problem: it is then shown in full, never cut. */
+/** True when [serverBackupStatus] tells or asks more than the last backup: it is then shown in full, never cut. */
 internal fun serverStatusIsProblem(status: ServerBackupStatus): Boolean =
     status.config.configured && !status.running &&
-        (status.passwordUnreadable || (status.config.enabled && (status.problem != null || status.heldBack > 0)))
+        (status.passwordUnreadable || (status.config.enabled && (status.problem != null || status.missing > 0 || status.waiting.isNotEmpty() || status.damaged.isNotEmpty())))
 
 internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.PASSWORD_NEEDED -> R.string.settings_server_problem_password
@@ -116,7 +134,7 @@ internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.LOCKED -> R.string.settings_server_problem_locked
     ServerProblem.OTHER_DEVICE -> R.string.settings_server_problem_other_device
     ServerProblem.EMPTY_LIBRARY -> R.string.settings_server_problem_empty
-    ServerProblem.MANY_MISSING -> R.string.settings_server_problem_many_missing
+    ServerProblem.INDEX_LOST -> R.string.settings_server_problem_index_lost
     ServerProblem.LOCAL_STORAGE -> R.string.settings_server_problem_storage
     ServerProblem.NO_BACKUP -> R.string.settings_server_problem_no_backup
     ServerProblem.DAMAGED -> R.string.settings_server_problem_damaged
@@ -130,6 +148,8 @@ internal fun BackupDestinationRows(folder: AutoBackupState, server: ServerBackup
     BnListRow(
         headline = stringResource(R.string.settings_folder_backup),
         supporting = folderBackupStatus(folder),
+        // Which notebooks a backup lacks must be readable in full.
+        supportingMaxLines = if (folder.incomplete.isNotEmpty()) 4 else 2,
         icon = if (folderUnavailable) R.drawable.ms_folder_off else R.drawable.ms_history,
         onClick = onFolder,
     )
@@ -165,7 +185,7 @@ internal fun FolderBackupContent(state: AutoBackupState, onToggle: (Boolean) -> 
 }
 
 @Composable
-private fun Explainer(text: Int) {
+internal fun Explainer(text: Int) {
     Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(16.dp))
 }
@@ -178,9 +198,10 @@ private enum class ServerPage { OVERVIEW, ACCOUNT, RESTORE }
 
 /** The server backup: switches and status, the account form, and restore – pages of one sheet. */
 @Composable
-internal fun ServerBackupSheet(onDismiss: () -> Unit) {
-    val app = LocalAppContainer.current
-    val vm: ServerBackupViewModel = viewModel(factory = ServerBackupViewModel.factory(app))
+internal fun ServerBackupSheet(
+    onDismiss: () -> Unit,
+    vm: ServerBackupViewModel = viewModel(factory = ServerBackupViewModel.factory(LocalAppContainer.current)),
+) {
     val status by vm.status.collectAsStateWithLifecycle()
     val test by vm.test.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
@@ -188,17 +209,21 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
     var page by remember { mutableStateOf(if (needsAccount) ServerPage.ACCOUNT else ServerPage.OVERVIEW) }
     var form by remember(status.config) { mutableStateOf(AccountForm.of(status.config)) }
     val restoring = restore is ServerRestoreState.Restoring || restore is ServerRestoreState.CopyRunning
-    val back = {
-        vm.resetTest()
-        if (page == ServerPage.OVERVIEW || needsAccount) onDismiss() else page = ServerPage.OVERVIEW
-    }
+    // What the last attempt said is of no use on the next page or the next time.
+    DisposableEffect(page) { onDispose { vm.resetTest() } }
 
     val title = when (page) {
         ServerPage.OVERVIEW -> R.string.settings_server_backup
         ServerPage.ACCOUNT -> if (needsAccount) R.string.settings_server_backup else R.string.settings_server_account
         ServerPage.RESTORE -> R.string.settings_server_restore
     }
-    LibrarySheet(stringResource(title), onDismiss = { if (page == ServerPage.OVERVIEW || needsAccount) onDismiss() else back() }, dismissible = !restoring) {
+    var removing by remember { mutableStateOf(false) }
+    val saveAccount = { vm.testAccount(form, save = true) { page = ServerPage.OVERVIEW } }
+    val canSave = form.complete && test != ConnectionTestState.Testing &&
+        (form.password.isNotEmpty() || (status.config.passwordData != null && !status.passwordUnreadable))
+    // Pulled down the sheet is closed, whatever page it shows; back goes one page back.
+    LibrarySheet(stringResource(title), onDismiss = onDismiss, dismissible = !restoring) {
+        BackHandler(enabled = page != ServerPage.OVERVIEW && !needsAccount && !restoring) { page = ServerPage.OVERVIEW }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (page) {
                 ServerPage.OVERVIEW -> ServerOverview(
@@ -221,6 +246,8 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
                     explain = needsAccount,
                     passwordStored = status.config.passwordData != null && !status.passwordUnreadable,
                     test = test,
+                    onSave = { if (canSave) saveAccount() },
+                    onRemove = if (needsAccount) null else ({ removing = true }),
                 )
                 ServerPage.RESTORE -> ServerRestoreContent(
                     state = restore,
@@ -241,55 +268,45 @@ internal fun ServerBackupSheet(onDismiss: () -> Unit) {
                     enabled = status.config.enabled && !status.running && !status.passwordUnreadable,
                     shapes = ButtonDefaults.shapes(),
                 ) { Text(stringResource(R.string.settings_server_now)) }
-                ServerPage.ACCOUNT -> {
-                    if (!needsAccount) {
-                        TextButton(onClick = {
-                            vm.signOut()
-                            onDismiss()
-                        }, shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.settings_server_remove), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.weight(1f))
-                    }
-                    TextButton(
-                        onClick = { vm.testAccount(form, save = false) },
-                        enabled = form.complete && test != ConnectionTestState.Testing,
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.settings_server_test)) }
-                    Button(
-                        onClick = { vm.testAccount(form, save = true) { page = ServerPage.OVERVIEW } },
-                        enabled = form.complete && test != ConnectionTestState.Testing &&
-                            (form.password.isNotEmpty() || (status.config.passwordData != null && !status.passwordUnreadable)),
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.action_save)) }
+                ServerPage.ACCOUNT -> Button(onClick = saveAccount, enabled = canSave, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.action_save))
                 }
                 ServerPage.RESTORE -> if (!restoring) {
-                    Button(onClick = back, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_done)) }
+                    Button(onClick = { page = ServerPage.OVERVIEW }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_done)) }
                 }
             }
         }
     }
 
+    if (removing) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_server_remove_title),
+            message = stringResource(R.string.settings_server_remove_text),
+            confirmLabel = stringResource(R.string.settings_server_remove),
+            onDismiss = { removing = false },
+            onConfirm = {
+                removing = false
+                vm.signOut()
+                onDismiss()
+            },
+        )
+    }
+
     when (val current = restore) {
         is ServerRestoreState.Confirm -> if (page == ServerPage.RESTORE) {
-            val count = current.remote.index.liveDocuments.size
             ConfirmDialog(
                 title = stringResource(R.string.settings_restore_confirm_title),
-                message = stringResource(
-                    R.string.settings_restore_confirm_text,
-                    dateTime(current.remote.index.createdAt),
-                    pluralStringResource(R.plurals.library_document_count, count, count),
-                ),
+                message = restoreConfirmText(dateTime(current.remote.index.createdAt), current.remote.index.liveDocuments.size, current.replaced),
                 confirmLabel = stringResource(R.string.settings_restore_confirm_action),
                 onDismiss = { vm.backToList(current.remote) },
-                onConfirm = { vm.restoreAll(current.remote) },
+                onConfirm = { vm.restoreAll(current.remote, current.replaced) },
             )
         }
-        is ServerRestoreState.Restored -> RestoredDialog()
+        is ServerRestoreState.Restored -> RestoredDialog(current.gaps)
         is ServerRestoreState.PickVersion -> VersionSheet(
             document = current.document,
             onDismiss = { vm.backToList(current.remote) },
-            onPick = { previous -> vm.restoreCopy(current.remote, current.document, previous) },
+            onPick = { version -> vm.restoreCopy(current.remote, current.document, version) },
         )
         else -> Unit
     }
@@ -303,7 +320,7 @@ internal fun ServerOverview(
     onWifiOnly: (Boolean) -> Unit,
     onAccount: () -> Unit,
     onRestore: () -> Unit,
-    /** The action that answers [ServerBackupStatus.problem] (take over the folder, confirm missing notebooks). */
+    /** The action that answers what the status line asks (see [ServerBackupViewModel.resolve]). */
     onResolve: () -> Unit,
 ) {
     val haptics = rememberHaptics()
@@ -358,10 +375,11 @@ internal fun ServerOverview(
     }
     val resolve = when (status.problem) {
         ServerProblem.OTHER_DEVICE -> R.string.settings_server_take_over
-        ServerProblem.MANY_MISSING -> R.string.settings_server_allow_missing
+        ServerProblem.INDEX_LOST -> R.string.settings_server_rebuild_index
+        null -> if (status.missing > 0) R.string.settings_server_confirm_missing else null
         else -> null
     }
-    if (resolve != null && status.config.enabled) {
+    if (resolve != null && status.config.enabled && !status.running) {
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onResolve, shapes = ButtonDefaults.shapes()) { Text(stringResource(resolve)) }
     }
@@ -375,6 +393,10 @@ internal fun ServerAccountForm(
     explain: Boolean,
     passwordStored: Boolean,
     test: ConnectionTestState,
+    /** "Done" on the keyboard in the last field. */
+    onSave: () -> Unit = {},
+    /** Forgets the server; null while there is none. */
+    onRemove: (() -> Unit)? = null,
 ) {
     if (explain) Explainer(R.string.settings_server_backup_text)
     ChoiceRow(
@@ -401,10 +423,11 @@ internal fun ServerAccountForm(
         if (passwordStored) stringResource(R.string.settings_server_password_keep) else null,
         KeyboardType.Password,
         secret = true,
+        onDone = if (form.iserv) onSave else null,
     )
     if (!form.iserv) {
         FieldLabel(stringResource(R.string.settings_server_folder))
-        CredentialField(form.folder, { onFormChange(form.copy(folder = it)) }, null, KeyboardType.Uri)
+        CredentialField(form.folder, { onFormChange(form.copy(folder = it)) }, null, KeyboardType.Uri, onDone = onSave)
     }
     Spacer(Modifier.height(12.dp))
     val line = when (test) {
@@ -418,11 +441,25 @@ internal fun ServerAccountForm(
         style = MaterialTheme.typography.bodySmall,
         color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (onRemove != null) {
+        Spacer(Modifier.height(8.dp))
+        // The icon, not its padding, stands on the edge of the text above.
+        TextButton(
+            onClick = onRemove,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.offset(x = (-12).dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) {
+            BnIcon(R.drawable.ms_delete, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.settings_server_remove))
+        }
+    }
 }
 
 /** A single-line field for addresses and credentials: no autocorrect, no capitals, the password hidden. */
 @Composable
-private fun CredentialField(value: String, onValueChange: (String) -> Unit, placeholder: String?, type: KeyboardType, secret: Boolean = false) {
+private fun CredentialField(value: String, onValueChange: (String) -> Unit, placeholder: String?, type: KeyboardType, secret: Boolean = false, onDone: (() -> Unit)? = null) {
     TextField(
         value = value,
         onValueChange = { onValueChange(it.replace("\n", "")) },
@@ -432,7 +469,8 @@ private fun CredentialField(value: String, onValueChange: (String) -> Unit, plac
         placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         shape = RoundedCornerShape(16.dp),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = ImeAction.Next),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next),
+        keyboardActions = if (onDone != null) KeyboardActions { onDone() } else KeyboardActions.Default,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = BnTheme.card,
             unfocusedContainerColor = BnTheme.card,
@@ -443,7 +481,15 @@ private fun CredentialField(value: String, onValueChange: (String) -> Unit, plac
     )
 }
 
-/** What the server holds: summary, "restore everything", and each notebook. */
+/** What differs between the places a library is brought back from. */
+internal class RestoreTexts(
+    val loading: Int = R.string.settings_server_restore_loading,
+    val restoring: Int = R.string.settings_server_restoring_text,
+    val icon: Int = R.drawable.ms_cloud_download,
+    val problem: (ServerProblem) -> Int = ::problemText,
+)
+
+/** What the server (or the copy on this tablet) holds: summary, "restore everything", and each notebook. */
 @Composable
 internal fun ServerRestoreContent(
     state: ServerRestoreState,
@@ -452,6 +498,7 @@ internal fun ServerRestoreContent(
     onPick: (RemoteBackup, RemoteDocument) -> Unit,
     onBack: (RemoteBackup) -> Unit,
     onCancel: (RemoteBackup?) -> Unit,
+    texts: RestoreTexts = RestoreTexts(),
 ) {
     val context = LocalContext.current
     var lastRemote by remember { mutableStateOf<RemoteBackup?>(null) }
@@ -467,13 +514,13 @@ internal fun ServerRestoreContent(
     }
     LaunchedEffect(remote) { if (remote != null) lastRemote = remote }
     when (state) {
-        ServerRestoreState.Loading -> Busy(stringResource(R.string.settings_server_restore_loading))
+        ServerRestoreState.Loading -> Busy(stringResource(texts.loading))
         is ServerRestoreState.Failed -> {
-            Message(stringResource(problemText(state.problem)), error = true)
+            Message(stringResource(texts.problem(state.problem)), error = true)
             TextButton(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_server_restore_retry)) }
         }
         is ServerRestoreState.Restoring -> {
-            Message(stringResource(R.string.settings_server_restoring_text))
+            Message(stringResource(texts.restoring))
             Spacer(Modifier.height(8.dp))
             if (state.progress > 0f) {
                 LinearWavyProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
@@ -490,10 +537,10 @@ internal fun ServerRestoreContent(
             val index = remote.index
             val count = index.liveDocuments.size
             when (state) {
-                is ServerRestoreState.RestoreFailed -> Message(stringResource(R.string.settings_server_restore_failed, stringResource(problemText(state.problem))), error = true)
+                is ServerRestoreState.RestoreFailed -> Message(stringResource(R.string.settings_server_restore_failed, stringResource(texts.problem(state.problem))), error = true)
                 is ServerRestoreState.CopyDone -> Message(stringResource(R.string.settings_server_copy_done, stringResource(R.string.settings_server_copy_title, state.title)))
-                is ServerRestoreState.CopyFailed -> Message(stringResource(R.string.settings_server_copy_failed) + " – " + stringResource(problemText(state.problem)), error = true)
-                is ServerRestoreState.CopyRunning -> Busy(stringResource(R.string.settings_server_restore_loading))
+                is ServerRestoreState.CopyFailed -> Message(stringResource(R.string.settings_server_copy_failed) + " – " + stringResource(texts.problem(state.problem)), error = true)
+                is ServerRestoreState.CopyRunning -> Busy(stringResource(texts.loading))
                 else -> Unit
             }
             BnListGroup {
@@ -505,17 +552,17 @@ internal fun ServerRestoreContent(
                         pluralStringResource(R.plurals.settings_server_notebook_count, count, count),
                         Formatter.formatShortFileSize(context, index.size),
                     ),
-                    icon = R.drawable.ms_cloud_download,
+                    icon = texts.icon,
                     onClick = if (state is ServerRestoreState.CopyRunning) null else ({ onRestoreAll(remote) }),
                 )
             }
             if (index.documents.isNotEmpty()) {
                 FieldLabel(stringResource(R.string.settings_server_restore_notebooks))
                 BnListGroup {
-                    index.documents.filter { !it.trashed }.sortedByDescending { it.modifiedAt }.forEach { doc ->
+                    index.restorable.forEach { doc ->
                         BnListRow(
                             headline = doc.title,
-                            supporting = stringResource(R.string.settings_server_summary, dateTime(doc.modifiedAt), Formatter.formatShortFileSize(context, doc.size)),
+                            supporting = describe(doc),
                             icon = R.drawable.ms_description,
                             onClick = if (state is ServerRestoreState.CopyRunning) null else ({ onPick(remote, doc) }),
                         )
@@ -527,7 +574,7 @@ internal fun ServerRestoreContent(
 }
 
 @Composable
-private fun Busy(text: String) {
+internal fun Busy(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.size(12.dp))
@@ -537,7 +584,7 @@ private fun Busy(text: String) {
 }
 
 @Composable
-private fun Message(text: String, error: Boolean = false) {
+internal fun Message(text: String, error: Boolean = false) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -546,29 +593,54 @@ private fun Message(text: String, error: Boolean = false) {
     )
 }
 
-/** Restore one notebook as a copy: its current version or the one before. */
+/** When a version was last changed, and its size. */
 @Composable
-private fun VersionSheet(document: RemoteDocument, onDismiss: () -> Unit, onPick: (previous: Boolean) -> Unit) {
-    val context = LocalContext.current
+private fun describe(version: RemoteVersion): String {
+    val size = Formatter.formatShortFileSize(LocalContext.current, version.size)
+    return if (version.modifiedAt > 0) stringResource(R.string.settings_server_summary, dateTime(version.modifiedAt), size) else size
+}
+
+/** The same for the current version of a notebook, and whether it is in the trash or deleted. */
+@Composable
+private fun describe(document: RemoteDocument): String {
+    val gone = when {
+        document.deletedAt != null -> stringResource(
+            R.string.settings_server_deleted_until,
+            DateUtils.formatDateTime(LocalContext.current, document.deletedAt + ServerMerge.RETENTION_MS, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
+        )
+        document.deleted -> stringResource(R.string.settings_server_deleted)
+        document.trashed -> stringResource(R.string.settings_server_trashed)
+        else -> return describe(document.current)
+    }
+    return stringResource(R.string.settings_server_summary, describe(document.current), gone)
+}
+
+/** Restore one notebook as a copy: its current version, the one before, or one that is kept. */
+@Composable
+internal fun VersionSheet(document: RemoteDocument, onDismiss: () -> Unit, onPick: (RemoteVersion) -> Unit) {
     LibrarySheet(document.title, onDismiss) {
-        Explainer(R.string.settings_server_copy_text)
-        BnListGroup {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { VersionList(document, onPick) }
+    }
+}
+
+@Composable
+internal fun VersionList(document: RemoteDocument, onPick: (RemoteVersion) -> Unit) {
+    Explainer(R.string.settings_server_copy_text)
+    BnListGroup {
+        document.versions.forEach { version ->
+            val current = version.archive == document.archive
             BnListRow(
-                headline = stringResource(R.string.settings_server_copy_current),
-                supporting = stringResource(R.string.settings_server_summary, dateTime(document.modifiedAt), Formatter.formatShortFileSize(context, document.size)),
-                icon = R.drawable.ms_description,
-                onClick = { onPick(false) },
+                headline = stringResource(
+                    when {
+                        current -> R.string.settings_server_copy_current
+                        version.archive == document.previous -> R.string.settings_server_copy_previous
+                        else -> R.string.settings_server_copy_kept
+                    },
+                ),
+                supporting = describe(version),
+                icon = if (current) R.drawable.ms_description else R.drawable.ms_history,
+                onClick = { onPick(version) },
             )
-            if (document.previous != null) {
-                BnListRow(
-                    headline = stringResource(R.string.settings_server_copy_previous),
-                    supporting = document.previousModifiedAt?.let {
-                        stringResource(R.string.settings_server_summary, dateTime(it), Formatter.formatShortFileSize(context, document.previousSize))
-                    } ?: Formatter.formatShortFileSize(context, document.previousSize),
-                    icon = R.drawable.ms_history,
-                    onClick = { onPick(true) },
-                )
-            }
         }
     }
 }

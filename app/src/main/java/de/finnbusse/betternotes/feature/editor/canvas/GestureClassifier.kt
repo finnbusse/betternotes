@@ -7,6 +7,13 @@ enum class PointerKind { FINGER, STYLUS, ERASER, MOUSE, PALM }
 
 /** Receives the classified gestures. Coordinates are view px. */
 interface GestureListener {
+    /**
+     * The gesture is meant for this canvas: the pen is down, or a finger became a tap, long press,
+     * stroke, drag or pan. Called once per gesture, before the callback that acts on it; a contact
+     * that only rests, trembles within the slop or is taken for a hand never gets here.
+     */
+    fun onCommit() = Unit
+
     /** A pointer went down on something interactive (selection, handles); true routes the gesture to the claim callbacks. */
     fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean
     fun onClaimMove(x: Float, y: Float)
@@ -17,7 +24,13 @@ interface GestureListener {
 
     /** [tap] is true when the pointer barely moved and was lifted quickly. */
     fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean)
-    fun onDrawCancel()
+
+    /**
+     * The pointer was not lifted, it was taken away. [written]: by then it had drawn something that
+     * was meant, and ink that was meant stays; otherwise it had only touched, or was a finger that
+     * turned out to be a gesture or the hand.
+     */
+    fun onDrawCancel(written: Boolean)
 
     fun onPanBegin()
 
@@ -36,14 +49,21 @@ interface GestureListener {
  * [down]/[move]/[endMove]/[up]/[cancel] calls; the classifier decides who handles the pointer:
  * stylus always draws (and wins over fingers), fingers draw / pan / pinch depending on
  * [fingerDraws], large contacts and fingers near the stylus are rejected, short multi-finger
- * taps become undo/redo, a still finger becomes a long press.
+ * taps become undo/redo, a still finger becomes a long press. [presence] is shared by the canvases
+ * of one editor: while the pen is at another one, fingers here are the hand that holds it.
  */
-class GestureClassifier(private val listener: GestureListener) {
+class GestureClassifier(private val listener: GestureListener, private val presence: StylusPresence = StylusPresence()) {
     enum class State { IDLE, CLAIMED, STYLUS_DRAW, STYLUS_PAN, FINGER_PENDING, FINGER_DRAW, PAN, MULTI, IGNORE }
 
     var touchSlop = 12f
     var palmMajorPx = 160f
     var fingerDraws = false
+
+    /**
+     * A finger that draws but rests in one place opens the menu too: what it began is taken back.
+     * Off for tools that must not be interrupted (an eraser has already erased, a laser points).
+     */
+    var longPressWhileDrawing = false
     var stylusPans = false
     var palmRejection = true
     var tapTimeoutMs = 300L
@@ -53,7 +73,15 @@ class GestureClassifier(private val listener: GestureListener) {
     var multiTapMs = 350L
     var fingerDrawTakeoverMs = 260L
 
+    /** After this time or way a pen has written; before that it has only touched. */
+    var writtenMs = 100L
+    var writtenPx = 40f
+
     var state = State.IDLE
+        private set
+
+    /** The pointer that was lifted last. */
+    var liftedId = -1
         private set
 
     private val maxIds = 32
@@ -69,12 +97,14 @@ class GestureClassifier(private val listener: GestureListener) {
     private var downY = 0f
     private var gestureStart = 0L
     private var moved = false
+    private var written = false
     private var maxFingers = 0
     private var lastStylusTime = Long.MIN_VALUE / 2
     private var lastTapTime = Long.MIN_VALUE / 2
     private var lastTapX = 0f
     private var lastTapY = 0f
     private var longPressFired = false
+    private var committed = false
 
     // MULTI baseline
     private var baseCx = 0f
@@ -87,6 +117,41 @@ class GestureClassifier(private val listener: GestureListener) {
     /** Stylus hovering counts as "stylus near the screen" for palm rejection. */
     fun hover(timeMs: Long) {
         lastStylusTime = timeMs
+        presence.penHovers(this, timeMs)
+    }
+
+    /** The stylus no longer hovers over this canvas. */
+    fun hoverExit() = presence.penLeft(this)
+
+    init {
+        presence.join(this)
+    }
+
+    /** This canvas is gone: it no longer takes part in [presence]. */
+    fun release() = presence.leave(this)
+
+    /**
+     * The pen came to another canvas ([down], or hovering over it): fingers here are the hand that
+     * holds it, and what they began is taken back. A gesture already under way ends only when the
+     * pen really touches.
+     */
+    internal fun penElsewhere(down: Boolean) {
+        if (!down && (committed || !palmRejection)) return
+        dropFingers()
+    }
+
+    /** What fingers began here is taken back; until they are lifted they do nothing. The pen goes on. */
+    internal fun dropFingers() {
+        if (state == State.IDLE || state == State.IGNORE || isStylusActive) return
+        abortCurrent()
+        for (i in 0 until maxIds) ignored[i] = active[i]
+        state = State.IGNORE
+    }
+
+    private fun commit() {
+        if (committed) return
+        committed = true
+        listener.onCommit()
     }
 
     val isStylusActive: Boolean get() = state == State.STYLUS_DRAW || state == State.STYLUS_PAN || (state == State.CLAIMED && claimByStylus)
@@ -108,13 +173,17 @@ class GestureClassifier(private val listener: GestureListener) {
             return
         }
         if (isPen) {
-            if (kind != PointerKind.MOUSE) lastStylusTime = timeMs
+            if (kind != PointerKind.MOUSE) {
+                lastStylusTime = timeMs
+                presence.penDown(this, timeMs)
+            }
             if (state != State.IDLE && state != State.IGNORE) {
                 if (isStylusActive) { ignored[id] = true; return }
                 abortCurrent()
             }
             beginPrimary(id, x, y, timeMs)
             claimByStylus = true
+            commit()
             state = when {
                 listener.onClaim(x, y, true) -> State.CLAIMED
                 stylusPans -> { listener.onPanBegin(); State.STYLUS_PAN }
@@ -123,7 +192,9 @@ class GestureClassifier(private val listener: GestureListener) {
             return
         }
         // finger
-        if (isStylusActive || (palmRejection && timeMs - lastStylusTime < palmGraceMs && !fingerDraws)) {
+        if (isStylusActive || presence.isDownElsewhere(this) ||
+            (palmRejection && (timeMs - lastStylusTime < palmGraceMs && !fingerDraws || presence.isNearElsewhere(this, timeMs, palmGraceMs)))
+        ) {
             ignored[id] = true
             return
         }
@@ -145,7 +216,7 @@ class GestureClassifier(private val listener: GestureListener) {
             State.PAN -> enterMulti()
             State.FINGER_DRAW -> {
                 if (timeMs - gestureStart < fingerDrawTakeoverMs) {
-                    listener.onDrawCancel()
+                    listener.onDrawCancel(false)
                     listener.onPanBegin()
                     moved = false
                     enterMulti()
@@ -168,7 +239,9 @@ class GestureClassifier(private val listener: GestureListener) {
         downY = y
         gestureStart = timeMs
         moved = false
+        written = false
         longPressFired = false
+        committed = false
     }
 
     private fun enterMulti() {
@@ -208,7 +281,15 @@ class GestureClassifier(private val listener: GestureListener) {
         px[id] = x
         py[id] = y
         if (ignored[id]) return
-        if (id == primaryId && !moved && hypot(x - downX, y - downY) > touchSlop) moved = true
+        if (id == primaryId && !(moved && written)) {
+            val way = hypot(x - downX, y - downY)
+            if (way > writtenPx) written = true
+            if (!moved && way > touchSlop) {
+                moved = true
+                // two fingers commit together (see endMove)
+                if (state != State.MULTI) commit()
+            }
+        }
         when (state) {
             State.CLAIMED -> if (id == primaryId) listener.onClaimMove(x, y)
             State.STYLUS_DRAW, State.FINGER_DRAW -> if (id == primaryId) listener.onDrawMove(id, x, y, timeMs)
@@ -238,6 +319,7 @@ class GestureClassifier(private val listener: GestureListener) {
         val dy = cy - baseCy
         if (!moved && (hypot(cx - multiStartCx, cy - multiStartCy) > touchSlop * 1.5f || kotlin.math.abs(span - multiStartSpan) > touchSlop)) moved = true
         if (moved) {
+            commit()
             listener.onPanZoom(dx, dy, factor, cx, cy)
             baseCx = cx
             baseCy = cy
@@ -250,9 +332,13 @@ class GestureClassifier(private val listener: GestureListener) {
         px[id] = x
         py[id] = y
         active[id] = false
+        liftedId = id
         val wasIgnored = ignored[id]
         ignored[id] = false
-        if (kinds[id] == PointerKind.STYLUS || kinds[id] == PointerKind.ERASER) lastStylusTime = timeMs
+        if (kinds[id] == PointerKind.STYLUS || kinds[id] == PointerKind.ERASER) {
+            lastStylusTime = timeMs
+            presence.penUp(this, timeMs)
+        }
         if (wasIgnored) {
             if (noPointers()) state = State.IDLE
             return
@@ -260,10 +346,11 @@ class GestureClassifier(private val listener: GestureListener) {
         val quick = timeMs - gestureStart < tapTimeoutMs
         when (state) {
             State.CLAIMED -> if (id == primaryId) {
-                if (!longPressFired) listener.onClaimEnd(x, y, false)
+                if (!longPressFired) { commit(); listener.onClaimEnd(x, y, false) }
                 state = State.IGNORE
             }
             State.STYLUS_DRAW, State.FINGER_DRAW -> if (id == primaryId) {
+                commit()
                 listener.onDrawEnd(id, x, y, timeMs, !moved && quick)
                 state = State.IGNORE
             }
@@ -284,6 +371,7 @@ class GestureClassifier(private val listener: GestureListener) {
                 if (remaining == 0) {
                     if (!moved && timeMs - gestureStart < multiTapMs && maxFingers in 2..3) {
                         listener.onPanEnd(false)
+                        commit()
                         listener.onMultiFingerTap(maxFingers)
                     } else {
                         listener.onPanEnd(moved)
@@ -300,6 +388,7 @@ class GestureClassifier(private val listener: GestureListener) {
     }
 
     private fun fireTap(x: Float, y: Float, timeMs: Long) {
+        commit()
         if (timeMs - lastTapTime < doubleTapMs && hypot(x - lastTapX, y - lastTapY) < touchSlop * 4) {
             lastTapTime = Long.MIN_VALUE / 2
             listener.onDoubleTap(x, y)
@@ -312,20 +401,33 @@ class GestureClassifier(private val listener: GestureListener) {
     }
 
     /** A pointer was cancelled by the system (`FLAG_CANCELED`). */
-    fun cancelPointer(id: Int) {
+    fun cancelPointer(id: Int, timeMs: Long) {
         if (id !in 0 until maxIds || !active[id]) return
         active[id] = false
+        if (kinds[id] == PointerKind.STYLUS || kinds[id] == PointerKind.ERASER) presence.penUp(this, timeMs)
         if (!ignored[id] && id == primaryId) {
-            abortCurrent()
+            abortCurrent(hasWritten(timeMs))
             state = State.IGNORE
         }
         ignored[id] = false
         if (noPointers()) state = State.IDLE
     }
 
-    /** The whole gesture was cancelled (`ACTION_CANCEL`). */
-    fun cancel() {
-        abortCurrent()
+    /**
+     * Only the pointers in [ids] (one bit each) are still there: a contact whose end never got to
+     * this canvas is taken back, so nothing waits for it.
+     */
+    fun keepOnly(ids: Int, timeMs: Long) {
+        for (i in 0 until maxIds) if (active[i] && ids and (1 shl i) == 0) cancelPointer(i, timeMs)
+    }
+
+    /**
+     * The whole gesture was cancelled at [timeMs]: by the system (`ACTION_CANCEL`), or [byApp],
+     * which goes on to something else and calls nothing a mistake.
+     */
+    fun cancel(timeMs: Long, byApp: Boolean = false) {
+        abortCurrent(hasWritten(timeMs, byApp))
+        presence.penUp(this, timeMs)
         for (i in 0 until maxIds) { active[i] = false; ignored[i] = false }
         state = State.IDLE
     }
@@ -337,12 +439,21 @@ class GestureClassifier(private val listener: GestureListener) {
         when (state) {
             State.FINGER_PENDING -> {
                 longPressFired = true
+                commit()
+                listener.onLongPress(px[primaryId], py[primaryId], false)
+                state = State.IGNORE
+            }
+            State.FINGER_DRAW -> if (longPressWhileDrawing) {
+                longPressFired = true
+                commit()
+                listener.onDrawCancel(false)
                 listener.onLongPress(px[primaryId], py[primaryId], false)
                 state = State.IGNORE
             }
             State.CLAIMED -> if (!claimByStylus) {
                 longPressFired = true
                 listener.onClaimEnd(px[primaryId], py[primaryId], true)
+                commit()
                 listener.onLongPress(px[primaryId], py[primaryId], true)
                 state = State.IGNORE
             }
@@ -350,10 +461,18 @@ class GestureClassifier(private val listener: GestureListener) {
         }
     }
 
-    private fun abortCurrent() {
+    /** The gesture under way has drawn something that was meant, see [GestureListener.onDrawCancel]. */
+    private fun hasWritten(timeMs: Long, byApp: Boolean = false): Boolean = when (state) {
+        State.STYLUS_DRAW -> written || timeMs - gestureStart >= writtenMs
+        // Until the takeover time is over a second finger may still make a pinch of it.
+        State.FINGER_DRAW -> byApp && timeMs - gestureStart >= fingerDrawTakeoverMs
+        else -> false
+    }
+
+    private fun abortCurrent(written: Boolean = false) {
         when (state) {
             State.CLAIMED -> listener.onClaimEnd(px.getOrElse(primaryId) { 0f }, py.getOrElse(primaryId) { 0f }, true)
-            State.STYLUS_DRAW, State.FINGER_DRAW -> listener.onDrawCancel()
+            State.STYLUS_DRAW, State.FINGER_DRAW -> listener.onDrawCancel(written)
             State.STYLUS_PAN, State.PAN, State.MULTI -> listener.onPanEnd(false)
             else -> Unit
         }

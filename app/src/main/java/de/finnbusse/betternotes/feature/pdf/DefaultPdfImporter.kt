@@ -3,9 +3,12 @@ package de.finnbusse.betternotes.feature.pdf
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.room.withTransaction
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.NewPage
 import de.finnbusse.betternotes.core.data.PdfBackground
+import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.data.newId
@@ -178,32 +181,57 @@ class DefaultPdfImporter internal constructor(
 
     /**
      * Moves the prepared file into the document's assets, inserts one page per PDF page at
-     * [position] and indexes the text (progress 0.3 … 1).
+     * [position] and indexes the text (progress 0.3 … 1). The file goes again only when no page
+     * shows it, now or after the next start: a caller that is cancelled during the commit does not
+     * hear that it worked, and a commit that reported an error may have reached the disk.
      */
     private suspend fun addPdfPages(docId: String, position: Int, prepared: Prepared, onProgress: (Float) -> Unit): List<PageEntity> {
         val asset = "pdf-${newId()}.pdf"
         val target = app.files.assetFile(docId, asset)
-        withContext(io) {
-            if (!prepared.file.renameTo(target)) {
-                prepared.file.copyTo(target, overwrite = true)
-                prepared.file.delete()
+        val created = withContext(NonCancellable) {
+            try {
+                withContext(io) {
+                    if (!prepared.file.renameTo(target)) {
+                        prepared.file.copyTo(target, overwrite = true)
+                        prepared.file.delete()
+                    }
+                    // On disk before the pages that show it.
+                    DurableFiles.syncTree(target)
+                }
+                app.pages.addPages(docId, position, pdfPages(asset, prepared.info))
+            } catch (e: Exception) {
+                if (withContext(io) { CommitDurability.failedCommitIsGone(app.db) } && runCatching { app.pages.getPages(docId).none { it.pdfAsset == asset } }.getOrDefault(false)) deleteQuietly(target)
+                throw e
             }
         }
-        val created = try {
-            app.pages.addPages(docId, position, pdfPages(asset, prepared.info))
-        } catch (e: Exception) {
-            deleteQuietly(target)
-            throw e
-        }
         onProgress(0.35f)
-        indexText(docId, target, created) { onProgress(0.35f + 0.65f * it) }
+        indexText(docId, target, created, changes = true) { onProgress(0.35f + 0.65f * it) }
         onProgress(1f)
         return created
     }
 
-    /** Adds the PDF text of [pages] (in PDF page order) to the search index; best effort. */
-    private suspend fun indexText(docId: String, file: File, pages: List<PageEntity>, onProgress: (Float) -> Unit) {
+    /**
+     * Finishes the import of [docId], a document made by [importStagedFile] whose end the caller
+     * did not see. Returns false when it is not complete (no pages, or their PDF is missing).
+     * [changes]: whether the document counts as changed by that; one that only came back keeps its date.
+     */
+    suspend fun completeImport(docId: String, changes: Boolean = true): Boolean {
+        val pages = app.pages.getPages(docId)
+        val file = app.files.assetFile(docId, pages.firstOrNull()?.pdfAsset ?: return false)
+        if (withContext(io) { file.length() } == 0L) return false
+        if (pages.all { it.pdfAsset == file.name }) indexText(docId, file, pages.sortedBy { it.pdfPageIndex }, changes) {}
+        return true
+    }
+
+    /**
+     * Adds the PDF text of [pages] (in PDF page order) to the search index; best effort. The
+     * document counts as changed when that is done, not only when its pages came: a backup that
+     * was made in between has none of the text or a part of it, and nobody reads it again. Not so
+     * without [changes].
+     */
+    private suspend fun indexText(docId: String, file: File, pages: List<PageEntity>, changes: Boolean, onProgress: (Float) -> Unit) {
         var from = 0
+        var found = false
         while (from < pages.size) {
             val to = minOf(from + TEXT_BATCH, pages.size)
             val texts = withContext(io) {
@@ -215,9 +243,15 @@ class DefaultPdfImporter internal constructor(
                     emptyList()
                 }
             }
-            for (i in from until to) {
-                val text = texts.getOrNull(i - from).orEmpty()
-                if (text.isNotBlank()) app.search.setPageText(docId, pages[i].id, SearchKind.PDF, text)
+            // One commit for the batch: every commit waits for the disk.
+            app.db.withTransaction {
+                for (i in from until to) {
+                    val text = texts.getOrNull(i - from).orEmpty()
+                    if (text.isBlank()) continue
+                    app.search.setPageText(docId, pages[i].id, SearchKind.PDF, text)
+                    found = true
+                }
+                if (changes && found && to == pages.size) app.db.documentDao().touch(docId, System.currentTimeMillis())
             }
             from = to
             onProgress(from.toFloat() / pages.size)

@@ -12,14 +12,27 @@ import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
+
+/** Whether the ink and text of a selection adapts to what lies under it (`InkContrast`). */
+enum class InkAdaption {
+    /** Neutral ink or text that is shown readable everywhere; also when only a part of it is. */
+    AUTOMATIC,
+
+    /** All of it is shown exactly in its stored colours. */
+    EXACT,
+
+    /** Nothing in the selection ever adapts: coloured ink, highlighter, images. */
+    NONE,
+}
 
 /** The current selection as the chrome needs it. All geometry is px relative to the canvas composable. */
 data class SelectionInfo(
@@ -34,10 +47,14 @@ data class SelectionInfo(
     /** Element id when exactly one image / one text box is selected, else 0. */
     val singleImageId: Long = 0,
     val singleTextId: Long = 0,
-    /** Common colour (ARGB) of the selected strokes; null when no stroke is selected or their colours differ. */
+    /**
+     * Common colour (ARGB) of the selected strokes; null when no stroke is selected or their colours
+     * differ. For a selection of text boxes only, their common text colour.
+     */
     val strokeColor: Int? = null,
     /** Mean nominal width (pt) of the selected strokes; 0 when no stroke is selected. */
     val strokeWidth: Float = 0f,
+    val adaption: InkAdaption = InkAdaption.NONE,
 )
 
 /** Formatting at the cursor/selection of the text box being edited. */
@@ -63,6 +80,8 @@ data class TextEditInfo(
     val highlight: Int? = null,
     /** True when the text being edited is page text (flows across pages; no sticky-note fill). */
     val pageText: Boolean = false,
+    /** Whether the whole text adapts to what lies under it; NONE when all of it is coloured. */
+    val adaption: InkAdaption = InkAdaption.AUTOMATIC,
 )
 
 /** A formatting command for the text box being edited (applies to the selection or the typing style). */
@@ -78,6 +97,9 @@ sealed interface TextFormat {
     data class ListStyle(val list: Int) : TextFormat
     data class Highlight(val argb: Int?) : TextFormat
     data class Background(val argb: Int) : TextFormat
+
+    /** Whether the whole text (page text: on all its pages) adapts to what lies under it. */
+    data class Adapt(val adapts: Boolean) : TextFormat
 }
 
 /** Time window of an audio recording being replayed; elements after [cursorMs] are dimmed. */
@@ -137,6 +159,9 @@ open class EditorController {
     /** True while a stroke/erase/lasso gesture is in progress; chrome fades secondary UI. */
     open val isDrawing: StateFlow<Boolean> get() = mutableIsDrawing
 
+    /** The page the latest gesture of [isDrawing] is or was on. */
+    open val drawnPageId: String? get() = null
+
     open fun scrollToPage(index: Int, animate: Boolean = true) {
         mutableCurrentPage.value = index.coerceIn(0, (pages.value.size - 1).coerceAtLeast(0))
     }
@@ -194,6 +219,12 @@ open class EditorController {
     fun selectTool(tool: Tool) = updateTools { it.copy(active = tool) }
 
     /**
+     * The colour of what most of [page] shows under its ink: its paper, or for a PDF page white
+     * or dark paper, whatever is printed on it. For previews of the pens.
+     */
+    open fun groundColor(page: PageEntity): Int = InkContrast.paperOf(page)
+
+    /**
      * Read mode: the canvas only scrolls, zooms and follows links. Taps select nothing, double
      * taps do not open text for editing, there is no context menu, finger taps do not undo and
      * the stylus (also its button and eraser end) only pans.
@@ -210,6 +241,9 @@ open class EditorController {
 
     open fun undo() = Unit
     open fun redo() = Unit
+
+    /** The press at [timeMs] (uptime) closed a menu above the canvas: as a tap it does nothing else. */
+    open fun onPressTaken(timeMs: Long) = Unit
 
     // ------------------------------------------------------------------ selection
 
@@ -250,7 +284,15 @@ open class EditorController {
 
     /** Pastes the clipboard at [position] (px, canvas relative) or at the viewport centre. */
     open fun paste(position: Offset? = null) = Unit
+
+    /** Gives the selected ink and text the colour [argb]; ink set to exact colours stays exact. */
     open fun recolorSelection(argb: Int) = Unit
+
+    /**
+     * Switches whether the selected ink and text adapts to what lies under it ([SelectionInfo.adaption]).
+     * A change of the notes: one undo step, saved with the page.
+     */
+    open fun setSelectionAdapts(adapts: Boolean) = Unit
     open fun scaleSelectionStrokeWidth(factor: Float) = Unit
     open fun reorderSelection(toFront: Boolean) = Unit
     open fun selectAllOnCurrentPage() = Unit
@@ -263,6 +305,20 @@ open class EditorController {
 
     /** Replaces the selected ink by a text box containing [text] (handwriting → text). */
     open fun replaceSelectionWithText(text: String) = Unit
+
+    /**
+     * Handwriting → text: replaces what is selected at the call by the text [recognize] reads from
+     * it, false when it finds none. [recognize] gets the page while that selection is the engine's
+     * and must read the ink before it suspends. Exactly that ink is replaced even if the selection
+     * changes while the recogniser works; a selection made meanwhile stays.
+     */
+    open suspend fun convertSelectionToText(recognize: suspend (EnginePage) -> String?): Boolean {
+        val page = selectionPage() ?: return false
+        val text = recognize(page)
+        if (text.isNullOrBlank()) return false
+        replaceSelectionWithText(text)
+        return true
+    }
 
     // ------------------------------------------------------------------ insert
 
@@ -334,12 +390,13 @@ open class EditorController {
     open val events: SharedFlow<EditorEvent> get() = mutableEvents
 
     /**
-     * Called by the canvas when it accepts a contact as input (the pen goes down, or a finger
-     * becomes a tap, stroke or pan; never a palm or a resting hand), before the input is handled
-     * (no allocation; main thread). The split view uses it to make the pane used last the active
-     * one without swallowing the input.
+     * Called by the canvas once per gesture that is really meant for it: the pen goes down, or a
+     * finger became a tap, long press, stroke or pan (never where it only touched, and never for a
+     * palm or the hand that holds the pen), before the gesture is acted on (no allocation; main
+     * thread). The split view uses it to make the pane used last the active one without
+     * swallowing the input.
      */
-    var onTouchDown: (() -> Unit)? = null
+    var onEngaged: (() -> Unit)? = null
 
     /** Writes pending changes to disk (called when the editor stops). */
     open suspend fun flush() = Unit

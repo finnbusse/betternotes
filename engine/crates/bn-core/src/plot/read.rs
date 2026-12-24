@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use super::axes::{Layout, Scale, TICK};
 use super::digits;
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
-use crate::model::{Element, ShapeKind, StrokeData, STROKE_POLYLINE};
+use crate::model::{Element, ShapeKind, StrokeData, STROKE_EXACT_COLOR, STROKE_POLYLINE};
 use crate::page::PageView;
 
 /// How far a line may be from horizontal or vertical, per pt of its length and in pt.
@@ -243,7 +243,8 @@ pub fn read_axes(view: &PageView) -> Option<Axes> {
     // one axis lies in the direction of the other.
     let stretch = dvec2(ticks_y.stretch, ticks_x.stretch);
     let layout = Layout::new(dvec2(ticks_x.distance / stretch.x, ticks_y.distance / stretch.y));
-    let writing = strokes.iter().filter(|s| s.shape.is_none() && s.flags == STROKE_POLYLINE);
+    // Whether the ink keeps its colour on every ground says nothing about what it is.
+    let writing = strokes.iter().filter(|s| s.shape.is_none() && s.flags & !STROKE_EXACT_COLOR == STROKE_POLYLINE);
     let lines: Vec<Vec<DVec2>> = writing
         .filter(|s| s.samples.len() <= digits::MAX_POINTS)
         .map(|s| s.samples.iter().map(|p| dvec2((f64::from(p.x) - y.at) / stretch.x, (f64::from(p.y) - x.at) / stretch.y)).collect())

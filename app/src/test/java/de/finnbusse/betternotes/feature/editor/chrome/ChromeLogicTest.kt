@@ -5,9 +5,12 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.data.SearchHit
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -102,6 +105,35 @@ class ChromeLogicTest {
         assertEquals(IntOffset(16, 80 + (800 - 16 - 80 - 400) / 2), restingOffset(ToolbarAnchor.START, window, column, 16, 80, 16))
         assertEquals(1280 - 56 - 16, restingOffset(ToolbarAnchor.END, window, column, 16, 80, 16).x)
         assertEquals(1280 - 56 - 16, restingOffset(ToolbarAnchor.START, window, column, 16, 80, 16, rtl = true).x)
+    }
+
+    @Test
+    fun toolsStayWhereTheyAreWhateverToolIsActive() {
+        val pen = IntSize(740, 56)
+        val lasso = IntSize(500, 56)
+        val left = restingOffset(ToolbarAnchor.BOTTOM, window, pen, 16, 80, 16, length = 740, centred = 0f).x
+        assertEquals(270, left)
+        assertEquals(left, restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, length = 740, centred = 0f).x)
+        // Right to left the first tool is at the other end, and that end stays.
+        val right = restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, rtl = true, length = 740, centred = 0f).x + lasso.width
+        assertEquals(270 + 740, right)
+        // Collapsed there is one button, in the middle.
+        val button = IntSize(56, 56)
+        assertEquals((1280 - 56) / 2, restingOffset(ToolbarAnchor.BOTTOM, window, button, 16, 80, 16, length = 740, centred = 1f).x)
+        val column = restingOffset(ToolbarAnchor.START, window, IntSize(56, 500), 16, 80, 16, length = 600, centred = 0f)
+        assertEquals(80 + (800 - 16 - 80 - 600) / 2, column.y)
+    }
+
+    @Test
+    fun toolbarLayoutDependsOnTheWindowAlone() {
+        val states = Tool.entries.map { ToolState(active = it) }
+        for (vertical in listOf(false, true)) for (size in listOf(360.dp, 412.dp, 640.dp, 800.dp, 1280.dp)) {
+            assertEquals(1, states.map { toolbarLayout(vertical, size, size, it) }.distinct().size)
+        }
+        assertTrue(toolbarLayout(false, 1248.dp, 800.dp, ToolState()).single)
+        assertFalse(toolbarLayout(false, 396.dp, 800.dp, ToolState()).single)
+        val phone = toolbarLayout(false, 396.dp, 800.dp, ToolState())
+        assertTrue("all tools fit on a phone: $phone", phone.length <= 396.dp && phone.length == phone.tools)
     }
 
     // ---------------------------------------------------------------- popover

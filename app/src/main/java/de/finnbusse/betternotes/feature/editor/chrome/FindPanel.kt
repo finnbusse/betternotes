@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +37,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -46,6 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.SearchHit
@@ -54,7 +60,9 @@ import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.handwriting.paced
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -84,6 +92,8 @@ internal fun parseSnippet(snippet: String): ParsedSnippet {
 internal data class WordRegion(val s: String = "", val l: Float = 0f, val t: Float = 0f, val r: Float = 0f, val b: Float = 0f)
 
 private val RegionJson = Json { ignoreUnknownKeys = true; isLenient = true }
+/** Hits that keep coming in refresh the list this often at most. */
+private const val REFRESH_MS = 250L
 private val WordSplit = Regex("[^\\p{L}\\p{N}]+")
 
 /**
@@ -111,19 +121,50 @@ internal fun FindPanel(
     onOpenHit: (SearchHit, query: String) -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
+    /** On a phone the list would lie over the page it just jumped to: it folds until the words change or the field is tapped. */
+    foldOnHit: Boolean = false,
 ) {
-    val search = LocalAppContainer.current.search
+    val app = LocalAppContainer.current
+    val search = app.search
+    val lifecycle = LocalLifecycleOwner.current
     var query by remember { mutableStateOf(initialQuery) }
-    var hits by remember { mutableStateOf<List<SearchHit>?>(null) }
+    // Hits belong to one notebook; the words stay when the other pane becomes the active one.
+    var hits by remember(docId) { mutableStateOf<List<SearchHit>?>(null) }
     LaunchedEffect(query, docId) {
         if (query.isBlank()) {
             hits = null
         } else {
             delay(180)
-            hits = runCatching { search.search(query, docId).filter { it.pageIndex >= 0 } }.getOrDefault(emptyList())
+            // Again whenever the index caught up with a page that was not in it yet.
+            app.indexer.revision.paced(REFRESH_MS).collect {
+                hits = runCatching { search.search(query, docId).filter { it.pageIndex >= 0 } }.getOrDefault(emptyList())
+            }
         }
     }
-    FindPanelContent(query, { query = it }, hits, onClose, { onOpenHit(it, query) }, modifier)
+    LaunchedEffect(docId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { query }.conflate().collect { app.indexer.catchUp(docId) }
+        }
+    }
+    var folded by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    FindPanelContent(
+        query = query,
+        onQueryChange = {
+            query = it
+            folded = false
+        },
+        hits = hits,
+        onClose = onClose,
+        onOpenHit = {
+            keyboard?.hide()
+            folded = foldOnHit
+            onOpenHit(it, query)
+        },
+        modifier = modifier,
+        folded = folded,
+        onUnfold = { folded = false },
+    )
 }
 
 @Composable
@@ -135,6 +176,9 @@ internal fun FindPanelContent(
     onOpenHit: (SearchHit) -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = true,
+    /** The hits are put away; "show hits" brings them back. */
+    folded: Boolean = false,
+    onUnfold: () -> Unit = {},
 ) {
     val focus = remember { FocusRequester() }
     val scheme = MaterialTheme.colorScheme
@@ -162,6 +206,22 @@ internal fun FindPanelContent(
             }
             when {
                 hits == null -> Unit
+                folded && hits.isNotEmpty() -> Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(onClick = onUnfold)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        pluralStringResource(R.plurals.editor_find_hits, hits.size, hits.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BnIcon(R.drawable.ms_keyboard_arrow_down, null, Modifier.size(20.dp), scheme.onSurfaceVariant)
+                }
                 hits.isEmpty() -> Text(
                     stringResource(R.string.editor_find_none),
                     style = MaterialTheme.typography.bodyMedium,

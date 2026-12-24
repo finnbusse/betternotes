@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
@@ -59,6 +60,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
 
@@ -86,65 +88,65 @@ internal fun TextFormatBar(
 ) {
     val haptics = rememberChromeHaptics()
     BnFloatingSurface(modifier) {
-        Row(
-            Modifier.padding(ChromeDefaults.PillPadding).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StyleToggles(info, onFormat)
-            Hairline()
-            BnIconButton(
-                R.drawable.ms_text_decrease,
-                stringResource(R.string.editor_text_smaller),
-                {
-                    haptics.tick()
-                    onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = false)))
-                },
-                size = 40.dp,
-            )
-            Text(
-                info.fontSize.toInt().toString(),
-                style = BnTheme.type.numeral.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 28.dp),
-            )
-            BnIconButton(
-                R.drawable.ms_text_increase,
-                stringResource(R.string.editor_text_larger),
-                {
-                    haptics.tick()
-                    onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = true)))
-                },
-                size = 40.dp,
-            )
-            Hairline()
-            MenuButton(R.drawable.ms_format_color_text, stringResource(R.string.editor_text_color), TextMenuKind.COLOR, onMenu, underline = info.color)
-            MenuButton(R.drawable.ms_ink_highlighter, stringResource(R.string.editor_text_highlight), TextMenuKind.HIGHLIGHT, onMenu)
-            BnIconButton(
-                alignIcon(info.align),
-                stringResource(R.string.editor_text_align),
-                {
-                    haptics.tick()
-                    onFormat(TextFormat.Align((info.align + 1) % 3))
-                },
-            )
-            MenuButton(
-                if (info.list == 2) R.drawable.ms_format_list_numbered else if (info.list >= 3) R.drawable.ms_checklist else R.drawable.ms_format_list_bulleted,
-                stringResource(R.string.editor_text_list),
-                TextMenuKind.LIST,
-                onMenu,
-                active = info.list != 0,
-            )
-            MenuButton(R.drawable.ms_format_size, stringResource(R.string.editor_text_font), TextMenuKind.FONT, onMenu)
-            // page text flows over the paper: a sticky-note background has no meaning there
-            if (!info.pageText) {
-                MenuButton(
-                    R.drawable.ms_sticky_note_2,
-                    stringResource(R.string.editor_text_note),
-                    TextMenuKind.NOTE,
-                    onMenu,
-                    active = info.background != 0,
-                    activeIcon = R.drawable.ms_sticky_note_2_fill,
+        Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
+            val scroll = rememberScrollState()
+            Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                StyleToggles(info, onFormat)
+                Hairline()
+                BnIconButton(
+                    R.drawable.ms_text_decrease,
+                    stringResource(R.string.editor_text_smaller),
+                    {
+                        haptics.tick()
+                        onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = false)))
+                    },
+                    size = 40.dp,
                 )
+                Text(
+                    info.fontSize.toInt().toString(),
+                    style = BnTheme.type.numeral.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(min = 28.dp),
+                )
+                BnIconButton(
+                    R.drawable.ms_text_increase,
+                    stringResource(R.string.editor_text_larger),
+                    {
+                        haptics.tick()
+                        onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = true)))
+                    },
+                    size = 40.dp,
+                )
+                Hairline()
+                MenuButton(R.drawable.ms_format_color_text, stringResource(R.string.editor_text_color), TextMenuKind.COLOR, onMenu, underline = info.color)
+                MenuButton(R.drawable.ms_ink_highlighter, stringResource(R.string.editor_text_highlight), TextMenuKind.HIGHLIGHT, onMenu)
+                BnIconButton(
+                    alignIcon(info.align),
+                    stringResource(R.string.editor_text_align),
+                    {
+                        haptics.tick()
+                        onFormat(TextFormat.Align((info.align + 1) % 3))
+                    },
+                )
+                MenuButton(
+                    if (info.list == 2) R.drawable.ms_format_list_numbered else if (info.list >= 3) R.drawable.ms_checklist else R.drawable.ms_format_list_bulleted,
+                    stringResource(R.string.editor_text_list),
+                    TextMenuKind.LIST,
+                    onMenu,
+                    active = info.list != 0,
+                )
+                MenuButton(R.drawable.ms_format_size, stringResource(R.string.editor_text_font), TextMenuKind.FONT, onMenu)
+                // page text flows over the paper: a sticky-note background has no meaning there
+                if (!info.pageText) {
+                    MenuButton(
+                        R.drawable.ms_sticky_note_2,
+                        stringResource(R.string.editor_text_note),
+                        TextMenuKind.NOTE,
+                        onMenu,
+                        active = info.background != 0,
+                        activeIcon = R.drawable.ms_sticky_note_2_fill,
+                    )
+                }
             }
             Hairline()
             BnIconButton(R.drawable.ms_check, stringResource(R.string.action_done), onDone)
@@ -181,7 +183,7 @@ private fun MenuButton(
         )
         if (underline != null) {
             // The current text colour as a small bar under the glyph.
-            Canvas(Modifier.padding(bottom = 7.dp).size(width = 18.dp, height = 4.dp)) {
+            Canvas(Modifier.padding(bottom = 11.dp).size(width = 18.dp, height = 4.dp)) {
                 drawRoundRect(Color(underline), cornerRadius = CornerRadius(size.height / 2f))
                 drawRoundRect(ring, Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2f), style = Stroke(1.dp.toPx()))
             }
@@ -277,7 +279,16 @@ internal fun TextMenu(
                 haptics.tick()
                 onFormat(TextFormat.Color(it))
             },
-        )
+            width = 340.dp,
+            perRow = 7,
+        ) {
+            AdaptRow(
+                neutral = info.adaption != InkAdaption.NONE,
+                adapts = info.adaption != InkAdaption.EXACT,
+                onChange = { onFormat(TextFormat.Adapt(it)) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
         TextMenuKind.HIGHLIGHT -> SwatchMenu(
             colors = highlights,
             selected = info.highlight,
@@ -365,9 +376,12 @@ private fun SwatchMenu(
     onPick: (Int) -> Unit,
     noneLabel: String? = null,
     onNone: () -> Unit = {},
+    width: Dp = 232.dp,
+    perRow: Int = 5,
+    below: (@Composable () -> Unit)? = null,
 ) {
-    PopoverMenu(width = 232.dp) {
-        FlowRow(Modifier.padding(4.dp), maxItemsInEachRow = 5) {
+    PopoverMenu(width = width) {
+        FlowRow(Modifier.padding(4.dp), maxItemsInEachRow = perRow) {
             colors.forEach { color ->
                 ColorSwatch(
                     color = color,
@@ -383,5 +397,6 @@ private fun SwatchMenu(
         if (noneLabel != null) {
             BnListGroup { MenuRow(noneLabel, icon = R.drawable.ms_cancel, onClick = onNone) }
         }
+        below?.invoke()
     }
 }

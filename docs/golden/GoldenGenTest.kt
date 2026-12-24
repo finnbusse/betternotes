@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -11,21 +13,33 @@ import de.finnbusse.betternotes.core.model.BoxElement
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.TextFlow
+import de.finnbusse.betternotes.feature.audio.AdtsAudio
+import de.finnbusse.betternotes.feature.audio.AudioCore
+import de.finnbusse.betternotes.feature.audio.AudioPlatform
+import de.finnbusse.betternotes.feature.audio.RecorderEngine
+import de.finnbusse.betternotes.feature.audio.recordingTitle
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.testing.RealInk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -33,7 +47,9 @@ import kotlinx.serialization.json.put
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
 /**
  * Generator of a golden library (`docs/DATA-SAFETY.md`, "Golden libraries"). Not part of this
@@ -42,9 +58,15 @@ import java.security.MessageDigest
  * `expected.json` are written by that release's own repositories, engine, importer and backup.
  * Output: `app/build/golden/` of that worktree.
  *
- * This is the generator as it ran for 1.1 (for 1.0 the pencil strokes and the page text
- * document were left out: 1.0 had neither). Add content for whatever the release introduced,
- * and keep the fields of `expected.json` in step with `UpgradeTest.describe`.
+ * This is the generator as it ran for 1.2.1 (for 1.2 the notebook "Chemie" with the ways back and
+ * the `.aac` recordings were left out, for 1.1 also the dark notebook, the ink and text that keep
+ * their colour and the moved pages, for 1.0 also the pencil strokes and the page text document).
+ * Add content for whatever the release introduced, and keep the fields of `expected.json` in step
+ * with `UpgradeTest.describe`.
+ *
+ * Since 1.2.1 there are two processes: the first one writes the library and is killed while there is
+ * ink only in the log of a page. What it leaves on the disk is the golden library. The next start of
+ * the same version finishes that page, makes the backup and says what it sees.
  */
 @RunWith(AndroidJUnit4::class)
 class GoldenGenTest {
@@ -52,10 +74,125 @@ class GoldenGenTest {
 
     private fun sha(file: File): String = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
 
+    /** A straight pen stroke that keeps its stored colour on every paper (since 1.2). */
+    private fun exactLine(page: Long, argb: Int, x0: Float, y0: Float, x1: Float, y1: Float) {
+        val points = FloatArray(24 * 5) { k ->
+            val i = k / 5
+            when (k % 5) { 0 -> x0 + (x1 - x0) * i / 23; 1 -> y0 + (y1 - y0) * i / 23; 2 -> 0.5f; 3 -> 0f; else -> i * 8f }
+        }
+        val stroke = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_BALLPOINT, argb, 1.6f, 0f, NativeEngine.STROKE_EXACT, System.currentTimeMillis())
+        NativeEngine.strokeAdd(stroke, points, 24, null, 0)
+        NativeEngine.strokeEnd(stroke, FloatArray(4))
+    }
+
+    private fun pen(page: Long, y: Float, seed: Float = 0f) = RealInk.scribble(page, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.4f, 60f, 360f, y, seed = seed)
+
+    private fun image(page: Long, asset: String, x: Float, y: Float) = NativeEngine.elementAdd(
+        page, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, x, y), 120f, 90f,
+        ElementJson.encodeToString(ImagePayload.serializer(), ImagePayload(asset = asset)), System.currentTimeMillis(),
+    )
+
+    /** Everything of the tablet a recording needs. The microphone hears [frames] AAC frames, small ones with a header each, as the system writes them. */
+    private class Lesson(private val context: Context, private val frames: Int, private val tone: Int) : AudioPlatform {
+        private fun sound(): ByteArray {
+            val length = 24
+            val frame = ByteArray(length) { (it * tone).toByte() }
+            val header = intArrayOf(0xFF, 0xF1, 1 shl 6 or (4 shl 2), 1 shl 6 or (length shr 11), length shr 3 and 0xFF, (length and 7 shl 5) or 0x1F, 0xFC)
+            header.forEachIndexed { i, b -> frame[i] = b.toByte() }
+            return ByteArray(length * frames) { frame[it % length] }
+        }
+
+        override fun createRecorder(onError: () -> Unit) = object : RecorderEngine {
+            override fun start(file: File) = file.writeBytes(sound())
+            override fun maxAmplitude() = 0
+            override fun stop() = Unit
+            override fun release() = Unit
+        }
+
+        override fun hasMicPermission() = true
+        override suspend fun openPlayer(file: File, onCompleted: () -> Unit, onError: () -> Unit) = throw IOException()
+        override fun probeDurationMs(file: File) = AdtsAudio.durationMs(file)
+        override fun requestFocus(onLoss: () -> Unit) = true
+        override fun abandonFocus() = Unit
+        override fun registerNoisy(onNoisy: () -> Unit) = Unit
+        override fun unregisterNoisy() = Unit
+        override fun startForegroundService() = Unit
+        override fun stopForegroundService() = Unit
+        override fun defaultTitle(index: Int, startedAt: Long) = recordingTitle(context, index, startedAt)
+        override fun wallClockMs() = System.currentTimeMillis()
+        override fun monotonicMs() = System.nanoTime() / 1_000_000
+    }
+
+    /** Records and stops, as the audio bar does; returns the id of the recording. */
+    private suspend fun record(app: AppContainer, docId: String, pageId: String, frames: Int, tone: Int): String {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val before = app.db.recordingDao().getForDocument(docId).map { it.id }.toSet()
+        val core = AudioCore(app.files, app.db.recordingDao(), Lesson(app.context, frames, tone), scope, Dispatchers.IO)
+        check(core.startRecording(docId, pageId))
+        delay(200)
+        core.stopRecording()
+        core.unfinished.first { it.isEmpty() }
+        scope.cancel()
+        val made = app.db.recordingDao().getForDocument(docId).single { it.id !in before }
+        check(made.durationMs == frames * 1024 * 1000L / 44_100 && made.fileName.endsWith(AdtsAudio.EXTENSION)) { "$made" }
+        return made.id
+    }
+
+    /** Runs [block] on what the page file [file] holds by itself, without the files that belong to it. */
+    private fun <T> readAlone(file: File, block: (Long) -> T): T {
+        val copy = File.createTempFile("look", ".bnp").also { file.copyTo(it, overwrite = true) }
+        val handle = NativeEngine.pageOpen(copy.path)
+        try {
+            return block(handle)
+        } finally {
+            NativeEngine.pageClose(handle)
+            copy.delete()
+        }
+    }
+
+    private fun texts(handle: Long): List<BoxElement> =
+        ElementJson.decodeFromString(ListSerializer(BoxElement.serializer()), NativeEngine.elementsJson(handle, NativeEngine.KIND_TEXT))
+
+    private fun textsIn(handle: Long) = JsonArray(texts(handle).map { JsonPrimitive(ElementJson.decodeFromString(TextPayload.serializer(), it.payload).text) })
+
+    /** A page as [app] sees it: `UpgradeTest.describePage`. */
+    private suspend fun describePage(app: AppContainer, page: PageEntity): JsonObject = buildJsonObject {
+        put("id", page.id); put("position", page.position); put("width", page.width); put("height", page.height)
+        put("template", page.template.name); put("paperColor", page.paperColor); put("spacing", page.spacing)
+        put("pdfAsset", page.pdfAsset); put("pdfPageIndex", page.pdfPageIndex); put("bookmarked", page.bookmarked)
+        app.pageStore.withPage(page.docId, page.id) { ep ->
+            put("strokes", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_STROKE))
+            put("highlights", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_HIGHLIGHT))
+            put("images", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_IMAGE))
+            put("textBoxes", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_TEXT))
+            val bounds = FloatArray(4)
+            val has = NativeEngine.pageContentBounds(ep.handle, bounds)
+            put("bounds", JsonArray((if (has) bounds.toList() else emptyList()).map(::JsonPrimitive)))
+            put("texts", textsIn(ep.handle))
+            put("textPayloads", JsonArray(texts(ep.handle).map { JsonPrimitive(it.payload) }))
+            NativeEngine.selectAll(ep.handle, NativeEngine.KIND_STROKE, FloatArray(4))
+            put("inkAdaption", NativeEngine.selectionInk(ep.handle))
+            NativeEngine.selectionClear(ep.handle, FloatArray(4))
+        }
+        put("fileSha256", app.files.pageFile(page.docId, page.id).takeIf { it.isFile }?.let(::sha))
+        put("searchText", app.search.getPageText(page.id, SearchKind.TEXT))
+        put("searchInk", app.search.getPageText(page.id, SearchKind.HANDWRITING))
+        put("searchPdf", app.search.getPageText(page.id, SearchKind.PDF))
+    }
+
+    private fun describeRecording(r: RecordingEntity) = buildJsonObject {
+        put("id", r.id); put("pageId", r.pageId); put("title", r.title); put("fileName", r.fileName)
+        put("startedAt", r.startedAt); put("durationMs", r.durationMs); put("sizeBytes", r.sizeBytes)
+    }
+
     @Test
     fun generate() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val app = (context as BetterNotesApp).container
+        val started = context as BetterNotesApp
+        val app = started.container
+        // What the app does by itself in its first seconds is over before there is a library.
+        started.startUp.join()
+        started.quietly.join()
         out.deleteRecursively()
         out.mkdirs()
 
@@ -63,10 +200,10 @@ class GoldenGenTest {
         app.settings.update {
             it.copy(
                 themeMode = ThemeMode.DARK, displayName = "Golden", handwritingLanguage = "en-US", keepScreenOn = true,
-                onboardingDone = true, pressureSensitivity = 0.4f, fingerDrawing = true, stylusSeen = true,
+                onboardingDone = true, pressureSensitivity = 0.4f, fingerDrawing = true, stylusSeen = true, adaptInk = false,
             )
         }
-        app.settings.updateToolState { it.copy(active = Tool.HIGHLIGHTER) }
+        app.settings.updateToolState { it.copy(active = Tool.HIGHLIGHTER, adaptInk = false) }
 
         // ---- folders and tags
         val uni = app.library.createFolder("Uni", colorIndex = 3)
@@ -150,6 +287,9 @@ class GoldenGenTest {
             RealInk.scribble(page, NativeEngine.BRUSH_FOUNTAIN, 0xFF1F1F1F.toInt(), 1.6f, 60f, 300f, 120f)
             RealInk.text(page, 60f, 160f, 240f, 30f, TextPayload(text = "Verworfene Notiz", fontSize = 14f))
         }
+        // Found by a search while it was still in the library: nothing in the trash is indexed.
+        app.indexer.start()
+        app.indexer.catchUp()
         app.library.trashDocuments(listOf(old.id))
 
         // ---- page text running over two pages
@@ -164,27 +304,159 @@ class GoldenGenTest {
             RealInk.text(page, 56f, 76.5f, 483f, 714f, TextPayload(text = "auf der zweiten Seite weiter bis zum Schluss.", fontSize = 15f, padding = 0f, flow = TextFlow(story = "story-golden", pitch = 25.5f, joined = true, ownsPage = true)))
         }
 
+        // ---- dark paper: ink that adapts, ink and text that keep their colour, a stroke cut by the eraser
+        val night = app.library.createDocument(DocumentType.NOTEBOOK, "Nachtheft", mathe.id, coverColor = 1)
+        val n1 = app.pages.getFirstPage(night.id)!!
+        app.pages.updatePaper(listOf(n1.id), template = PaperTemplate.GRID, paperColor = 0xFF1E1F22.toInt(), docId = night.id)
+        app.files.assetFile(night.id, "weiss.png").writeBytes(png)
+        RealInk.fill(app, night.id, n1.id) { page ->
+            RealInk.scribble(page, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.4f, 60f, 400f, 100f)
+            exactLine(page, 0xFF1F1F1F.toInt(), 60f, 150f, 400f, 150f)
+            exactLine(page, 0xFFFFFFFF.toInt(), 60f, 180f, 400f, 180f)
+            RealInk.text(page, 60f, 210f, 300f, 30f, TextPayload(text = "Passt sich dem Papier an", fontSize = 14f))
+            RealInk.text(page, 60f, 250f, 300f, 30f, TextPayload(text = "Bleibt immer Schwarz", fontSize = 14f, exactColor = true))
+            RealInk.line(page, NativeEngine.BRUSH_FELT, 0xFFD9483B.toInt(), 3f, 60f, 320f, 400f, 320f)
+            val erase = NativeEngine.eraseBegin(page, NativeEngine.ERASE_PIXEL, 8f, NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT)
+            check(NativeEngine.eraseMove(erase, floatArrayOf(230f, 300f, 230f, 320f, 230f, 340f), 3, FloatArray(4)))
+            check(NativeEngine.eraseEnd(erase))
+            NativeEngine.elementAdd(
+                page, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, 60f, 380f), 200f, 150f,
+                ElementJson.encodeToString(ImagePayload.serializer(), ImagePayload(asset = "weiss.png")), System.currentTimeMillis(),
+            )
+            RealInk.scribble(page, NativeEngine.BRUSH_FOUNTAIN, 0xFF1F1F1F.toInt(), 1.8f, 40f, 320f, 450f, seed = 9f)
+        }
+
+        // ---- pages that came from another notebook, one moved and one copied, with their image
+        val source = app.library.createDocument(DocumentType.NOTEBOOK, "Quelle", uni.id, coverColor = 4)
+        val s1 = app.pages.getFirstPage(source.id)!!
+        val s2 = app.pages.addPage(source.id)
+        app.files.assetFile(source.id, "skizze.png").writeBytes(png)
+        for ((page, text) in listOf(s1 to "Kopierte Seite Magnetfeld", s2 to "Verschobene Seite Kondensator")) {
+            RealInk.fill(app, source.id, page.id) { p ->
+                RealInk.text(p, 60f, 60f, 300f, 30f, TextPayload(text = text, fontSize = 16f))
+                RealInk.scribble(p, NativeEngine.BRUSH_BALLPOINT, 0xFF1B4FD8.toInt(), 1.2f, 60f, 420f, 140f)
+                NativeEngine.elementAdd(
+                    p, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, 60f, 200f), 120f, 90f,
+                    ElementJson.encodeToString(ImagePayload.serializer(), ImagePayload(asset = "skizze.png")), System.currentTimeMillis(),
+                )
+            }
+        }
+        app.pages.transferPages(source.id, listOf(s1.id), night.id, move = false)
+        app.pages.transferPages(source.id, listOf(s2.id), night.id, move = true)
+
         // ---- a sticker
         File(app.files.stickersDir, "stern.png").writeBytes(png)
 
-        // ---- let the indexer finish with the text boxes, then freeze everything
-        app.pageStore.flushAll()
-        repeat(100) {
-            if (app.search.getPageText(oldPage.id, SearchKind.TEXT) != null && app.search.getPageText(nb2.id, SearchKind.TEXT) != null) return@repeat
-            delay(200)
+        // ---- a recording in the format that survives a kill, beside the older one (since 1.2.1)
+        record(app, notebook.id, nb2.id, frames = 215, tone = 31)
+
+        // ---- the ways back (since 1.2.1): a deleted page and recording, earlier states, ink in the log
+        val chemie = app.library.createDocument(DocumentType.NOTEBOOK, "Chemie", uni.id, coverColor = 6)
+        val c1 = app.pages.getFirstPage(chemie.id)!!
+        val c2 = app.pages.addPage(chemie.id)
+        val c3 = app.pages.addPage(chemie.id)
+        val c4 = app.pages.addPage(chemie.id)
+        app.files.assetFile(chemie.id, "apparatur.png").writeBytes(png)
+        app.pages.setBookmarked(c2.id, true)
+        RealInk.fill(app, chemie.id, c1.id) { page ->
+            RealInk.text(page, 60f, 60f, 300f, 30f, TextPayload(text = "Titration und Puffer", fontSize = 16f))
+            pen(page, 120f)
         }
+        RealInk.fill(app, chemie.id, c2.id) { page ->
+            RealInk.text(page, 60f, 60f, 300f, 30f, TextPayload(text = "Gelöschte Seite Redoxreaktion", fontSize = 16f))
+            for (i in 0 until 3) pen(page, 120f + 40f * i, seed = 13f * i)
+            RealInk.line(page, NativeEngine.BRUSH_HIGHLIGHTER, 0xFFFFE14D.toInt(), 14f, 62f, 76f, 260f, 76f)
+        }
+        // Saved a second time: its previous generation goes into the trash as well.
+        RealInk.fill(app, chemie.id, c2.id) { page -> image(page, "apparatur.png", 380f, 120f) }
+
+        // Three sessions on different days. A state is kept when the page file had stood for some time before
+        // the next save; the date of the file is all that has to be older for that.
+        val day = 24 * 60 * 60 * 1000L
+        for ((session, daysAgo) in listOf(0 to 3, 1 to 1, 2 to 0)) {
+            RealInk.fill(app, chemie.id, c3.id) { page ->
+                if (session == 0) RealInk.text(page, 60f, 60f, 300f, 30f, TextPayload(text = "Orbitalmodell", fontSize = 16f))
+                for (i in 0..session) pen(page, 120f + 100f * session + 30f * i, seed = 7f * i)
+            }
+            app.pageStore.awaitClosed()
+            if (daysAgo > 0) check(app.files.pageFile(chemie.id, c3.id).setLastModified(System.currentTimeMillis() - daysAgo * day))
+        }
+        check(app.pageHistory.of(chemie.id, c3.id).size == 2) { "no two earlier states" }
+
+        var box = 0L
+        RealInk.fill(app, chemie.id, c4.id) { page ->
+            box = RealInk.text(page, 60f, 60f, 300f, 30f, TextPayload(text = "Messwerte", fontSize = 16f))
+            pen(page, 120f)
+            pen(page, 150f, seed = 5f)
+        }
+
+        app.indexer.catchUp()
+        val deletedPage = describePage(app, app.pages.getPage(c2.id)!!)
+        val wholeOrder = app.pages.getPages(chemie.id).map { it.id }
+        val deletion = app.pages.deletePages(chemie.id, listOf(c2.id))
+        check(deletion.kept.isEmpty() && deletion.items.single().folder != null)
+        val deletedSound = record(app, chemie.id, c1.id, frames = 130, tone = 17)
+        val deletedRecording = describeRecording(app.db.recordingDao().get(deletedSound)!!)
+        check(app.trash.deleteRecording(deletedSound)?.folder != null)
+
+        // ---- search index as after a search (since 1.2 pages are read when it is quiet or when somebody searches)
+        app.pageStore.flushAll()
+        app.indexer.catchUp()
+        check(app.search.getPageText(oldPage.id, SearchKind.TEXT) != null && app.search.getPageText(nb2.id, SearchKind.TEXT) != null) { "the text boxes were not indexed" }
+
+        // ---- the app was left: the library is described (since 1.2.1)
+        app.librarySafety.describe()
+        check(app.files.descriptionFile(chemie.id).isFile && app.files.libraryDescriptionFile.isFile) { "the library was not described" }
         delay(1500)
+
+        // ---- the app is killed while somebody writes: three strokes, a deleted one and the text of an
+        // open box are in the log of the page, whose file is one step older (since 1.2.1)
+        val olderFile = sha(app.files.pageFile(chemie.id, c4.id))
+        val writing = app.pageStore.acquire(chemie.id, c4.id)
+        for (i in 0 until 3) {
+            pen(writing.handle, 200f + 30f * i, seed = 3f * i)
+            app.pageStore.markChanged(writing, delayMs = 60_000)
+        }
+        NativeEngine.selectAll(writing.handle, NativeEngine.KIND_STROKE, FloatArray(4))
+        val oldest = NativeEngine.selectionIds(writing.handle).min()
+        NativeEngine.selectionClear(writing.handle, FloatArray(4))
+        check(NativeEngine.selectIds(writing.handle, longArrayOf(oldest), FloatArray(4)) == 1 && NativeEngine.selectionDelete(writing.handle, FloatArray(4)))
+        app.pageStore.markChanged(writing, delayMs = 60_000)
+        app.pageStore.draft(writing, box, ElementJson.encodeToString(TextPayload.serializer(), TextPayload(text = "Messwerte vom Freitag", fontSize = 16f)), 30f)
+        val log = app.files.pageLogFile(chemie.id, c4.id)
+        var length = -1L
+        while (log.length() == 0L || log.length() != length) {
+            length = log.length()
+            delay(100)
+        }
+        app.pageStore.invalidateAll(save = false)
+        check(log.length() == length && sha(app.files.pageFile(chemie.id, c4.id)) == olderFile) { "the page was saved" }
         app.scope.cancel()
         delay(500)
 
+        // ---- the app data as it lies on disk
+        app.db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+        app.db.close()
+        val databases = context.getDatabasePath("betternotes.db").parentFile!!
+        File(out, "databases").mkdirs()
+        databases.listFiles()!!.filter { it.isFile && it.name.startsWith("betternotes.db") && it.length() > 0 }.forEach { it.copyTo(File(out, "databases/${it.name}"), overwrite = true) }
+        for (name in listOf("docs", "stickers", "datastore", "trash", "earlier", "library.json")) File(context.filesDir, name).copyRecursively(File(out, "files/$name"), overwrite = true)
+
+        // ---- the next start of this version
+        val next = AppContainer(context)
+        check(BackupManager(next).recoverInterruptedRestore())
+        next.librarySafety.settleLeftovers()
+        next.pageStore.awaitClosed()
+        check(!next.files.pageLogFile(chemie.id, c4.id).exists() && next.integrity.pending.value.isEmpty()) { "${next.integrity.pending.value}" }
+
         // ---- backup archive written by this version
-        File(out, "backup.zip").outputStream().use { BackupManager(app).exportTo(it) }
+        File(out, "backup.zip").outputStream().use { check(BackupManager(next).exportTo(it).let { made -> made.allSaved && made.incomplete.isEmpty() }) }
 
         // ---- what this version sees: the expectations of the upgrade test
-        val folders = app.db.folderDao().getAll()
+        val folders = next.db.folderDao().getAll()
         val tagsByDoc = HashMap<String, List<String>>()
-        val docs = listOf(notebook.id, board.id, imported.docId, old.id) + (app.db.documentDao().getTrashed().map { it.id }) //ALLDOCS
-        val allDocs = (docs + folders.flatMap { f -> app.db.documentDao().getInFolders(listOf(f.id)).map { it.id } }).distinct()
+        val docs = listOf(notebook.id, board.id, imported.docId, old.id) + (next.db.documentDao().getTrashed().map { it.id }) //ALLDOCS
+        val allDocs = (docs + folders.flatMap { f -> next.db.documentDao().getInFolders(listOf(f.id)).map { it.id } }).distinct()
         val expected = buildJsonObject {
             put("appVersion", BuildConfig.VERSION_NAME)
             put("folders", buildJsonArray {
@@ -197,79 +469,72 @@ class GoldenGenTest {
             })
             put("documents", buildJsonArray {
                 for (id in allDocs) {
-                    val doc = app.library.getDocument(id)!!
+                    val doc = next.library.getDocument(id)!!
                     add(buildJsonObject {
                         put("id", doc.id); put("title", doc.title); put("type", doc.type.name)
                         put("folder", folders.firstOrNull { it.id == doc.folderId }?.name)
                         put("favorite", doc.favorite); put("trashed", doc.trashedAt != null); put("coverColor", doc.coverColor)
                         put("pageCount", doc.pageCount); put("scrollMode", doc.scrollMode.name); put("lastPageIndex", doc.lastPageIndex)
                         put("createdAt", doc.createdAt)
-                        put("tags", JsonArray(app.db.tagDao().getForDocument(doc.id).map { it.name }.sorted().map(::JsonPrimitive)))
+                        put("tags", JsonArray(next.db.tagDao().getForDocument(doc.id).map { it.name }.sorted().map(::JsonPrimitive)))
                         put("pages", buildJsonArray {
-                            for (page in app.pages.getPages(doc.id)) add(buildJsonObject {
-                                put("id", page.id); put("position", page.position); put("width", page.width); put("height", page.height)
-                                put("template", page.template.name); put("paperColor", page.paperColor); put("spacing", page.spacing)
-                                put("pdfAsset", page.pdfAsset); put("pdfPageIndex", page.pdfPageIndex); put("bookmarked", page.bookmarked)
-                                app.pageStore.withPage(doc.id, page.id) { ep ->
-                                    put("strokes", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_STROKE))
-                                    put("highlights", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_HIGHLIGHT))
-                                    put("images", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_IMAGE))
-                                    put("textBoxes", NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_TEXT))
-                                    val bounds = FloatArray(4)
-                                    val has = NativeEngine.pageContentBounds(ep.handle, bounds)
-                                    put("bounds", JsonArray((if (has) bounds.toList() else emptyList()).map(::JsonPrimitive)))
-                                    val boxes = ElementJson.decodeFromString(ListSerializer(BoxElement.serializer()), NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_TEXT))
-                                    val payloads = boxes.map { ElementJson.decodeFromString(TextPayload.serializer(), it.payload) }
-                                    put("texts", JsonArray(payloads.map { JsonPrimitive(it.text) }))
-                                    put("textPayloads", JsonArray(boxes.map { JsonPrimitive(it.payload) }))
-                                }
-                                put("fileSha256", app.files.pageFile(doc.id, page.id).takeIf { it.isFile }?.let(::sha))
-                                put("searchText", app.search.getPageText(page.id, SearchKind.TEXT))
-                                put("searchInk", app.search.getPageText(page.id, SearchKind.HANDWRITING))
-                                put("searchPdf", app.search.getPageText(page.id, SearchKind.PDF))
-                            })
+                            for (page in next.pages.getPages(doc.id)) add(describePage(next, page))
                         })
                         put("recordings", buildJsonArray {
-                            for (r in app.db.recordingDao().getForDocument(doc.id)) add(buildJsonObject {
-                                put("id", r.id); put("pageId", r.pageId); put("title", r.title); put("fileName", r.fileName)
-                                put("startedAt", r.startedAt); put("durationMs", r.durationMs); put("sizeBytes", r.sizeBytes)
-                            })
+                            for (r in next.db.recordingDao().getForDocument(doc.id)) add(describeRecording(r))
                         })
                     })
                 }
             })
-            put("tabs", JsonArray(app.db.tabDao().getAll().sortedBy { it.position }.map { JsonPrimitive(it.docId) }))
+            put("tabs", JsonArray(next.db.tabDao().getAll().sortedBy { it.position }.map { JsonPrimitive(it.docId) }))
             put("search", buildJsonArray {
-                for (query in listOf("Analysis", "Hauptsatz", "Entropie", "Ableitung", "Kerning", "Wetterstation", "Randnotiz", "Verworfene", "Fluss", "Schluss", "nirgendwo")) {
+                for (query in listOf("Analysis", "Hauptsatz", "Entropie", "Ableitung", "Kerning", "Wetterstation", "Randnotiz", "Verworfene", "Fluss", "Schluss", "Magnetfeld", "Kondensator", "Titration", "Redoxreaktion", "nirgendwo")) {
                     add(buildJsonObject {
                         put("query", query)
-                        put("hits", JsonArray(app.search.search(query).map { "${it.document.id}|${it.pageId}|${it.kind}" }.sorted().map(::JsonPrimitive)))
+                        put("hits", JsonArray(next.search.search(query).map { "${it.document.id}|${it.pageId}|${it.kind}" }.sorted().map(::JsonPrimitive)))
                     })
                 }
             })
-            val settings = app.settings.loaded()
+            val settings = next.settings.loaded()
             put("settings", buildJsonObject {
                 put("themeMode", settings.themeMode.name); put("displayName", settings.displayName)
                 put("handwritingLanguage", settings.handwritingLanguage); put("keepScreenOn", settings.keepScreenOn)
                 put("onboardingDone", settings.onboardingDone); put("pressureSensitivity", settings.pressureSensitivity)
-                put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen)
+                put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen); put("adaptInk", settings.adaptInk)
             })
-            put("toolState", Json { encodeDefaults = true }.encodeToString(ToolState.serializer(), app.settings.toolState.value))
+            put("toolState", Json { encodeDefaults = true }.encodeToString(ToolState.serializer(), next.settings.toolState.value))
+            // What a backup holds as well. The rest (previous generations, descriptions, earlier states) is only on the device.
             put("files", buildJsonObject {
                 val filesDir = context.filesDir
-                filesDir.walkTopDown().filter { it.isFile && !it.name.endsWith(".bnp") && !it.path.contains("/datastore/") }
+                listOf(next.files.docsRoot, next.files.stickersDir, next.files.trashRoot).flatMap { BackupFiles.select(it) }.filter { !it.name.endsWith(".bnp") }
                     .sortedBy { it.path }.forEach { put(it.relativeTo(filesDir).invariantSeparatorsPath, sha(it)) }
             })
+            // As they were before they were deleted; [order]: the pages of the notebook with this one in its place.
+            put("trash", buildJsonArray {
+                add(buildJsonObject { put("docId", chemie.id); put("page", deletedPage); put("order", JsonArray(wholeOrder.map(::JsonPrimitive))) })
+                add(buildJsonObject { put("docId", chemie.id); put("recording", deletedRecording) })
+            })
+            put("earlierStates", buildJsonArray {
+                add(buildJsonObject {
+                    put("docId", chemie.id); put("pageId", c3.id)
+                    put("states", buildJsonArray {
+                        for (state in next.pageHistory.of(chemie.id, c3.id)) add(buildJsonObject {
+                            put("savedAt", state.savedAt); put("keptAt", state.keptAt); put("fileSha256", sha(state.file))
+                            readAlone(state.file) { put("strokes", NativeEngine.pageElementCount(it, NativeEngine.KIND_STROKE)); put("texts", textsIn(it)) }
+                        })
+                    })
+                })
+            })
+            // The page file as the kill left it; what it has with its log is in "documents".
+            put("journal", buildJsonObject {
+                put("docId", chemie.id); put("pageId", c4.id); put("fileSha256", olderFile)
+                readAlone(File(out, "files/docs/${chemie.id}/pages/${c4.id}.bnp")) { put("strokes", NativeEngine.pageElementCount(it, NativeEngine.KIND_STROKE)); put("texts", textsIn(it)) }
+            })
         }
-        File(out, "expected.json").writeText(Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), expected))
+        File(out, "expected.json").writeText(Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), expected))
 
-        // ---- the app data as it lies on disk
-        app.db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
-        app.db.close()
-        val databases = context.getDatabasePath("betternotes.db").parentFile!!
-        File(out, "databases").mkdirs()
-        databases.listFiles()!!.filter { it.isFile && it.name.startsWith("betternotes.db") && it.length() > 0 }.forEach { it.copyTo(File(out, "databases/${it.name}"), overwrite = true) }
-        for (name in listOf("docs", "stickers", "datastore")) File(context.filesDir, name).copyRecursively(File(out, "files/$name"), overwrite = true)
+        next.scope.cancel()
+        next.db.close()
         println("GOLDEN written to $out: " + out.walkTopDown().filter { it.isFile }.sumOf { it.length() } + " bytes")
     }
 }

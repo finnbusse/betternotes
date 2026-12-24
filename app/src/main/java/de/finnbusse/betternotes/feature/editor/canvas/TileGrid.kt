@@ -55,6 +55,15 @@ object TileGrid {
     fun slotOf(key: Long): Int = ((key ushr 48) and 0xFFFF).toInt()
     fun layerOf(key: Long): Int = ((key ushr 46) and 0x3).toInt()
     fun levelOf(key: Long): Int = ((key ushr 40) and 0x3F).toInt() - LEVEL_OFFSET
+
+    /** The page slot and the layer of [key] together. */
+    fun pageLayer(key: Long): Long = key ushr 46
+
+    /** So many levels can be told apart; [levelIndex] counts them from 0. */
+    const val LEVELS = 64
+    fun levelIndex(level: Int): Int = level + LEVEL_OFFSET
+    fun levelIndex(key: Long): Int = levelIndex(levelOf(key))
+
     fun colOf(key: Long): Int = ((key ushr 20) and COORD_MASK).toInt() - COORD_OFFSET
     fun rowOf(key: Long): Int = (key and COORD_MASK).toInt() - COORD_OFFSET
 

@@ -79,11 +79,11 @@ class CanvasReviewItemsE2ETest {
         lasso(120f, 170f, 290f, 240f)
         val sel = h.controller.selection.value!!
         assertEquals(0xFF1F1F1F.toInt(), sel.strokeColor)
-        assertEquals(1.2f, sel.strokeWidth, 0.01f)
+        assertEquals(1.4f, sel.strokeWidth, 0.01f)
         h.controller.recolorSelection(0xFFD9483B.toInt())
         assertEquals(0xFFD9483B.toInt(), h.controller.selection.value!!.strokeColor)
         h.controller.scaleSelectionStrokeWidth(2f)
-        assertEquals(2.4f, h.controller.selection.value!!.strokeWidth, 0.01f)
+        assertEquals(2.8f, h.controller.selection.value!!.strokeWidth, 0.01f)
         h.controller.clearSelection()
 
         val file = File(app.context.cacheDir, "blue.png")

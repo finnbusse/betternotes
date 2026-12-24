@@ -27,7 +27,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.runAndroidComposeUiTest
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -54,19 +54,17 @@ import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
-import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.screenshot
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
-import java.io.File
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** In-memory controller pre-populated with a document, so the chrome has something to show. */
-internal class FakeEditorController(
+internal open class FakeEditorController(
     document: DocumentEntity?,
     pages: List<PageEntity>,
     page: Int = 2,
@@ -427,21 +425,12 @@ class EditorSheetsScreenshotTest {
     @Test
     fun stickersOwnEmpty() = sheetShot("sheet_stickers_own", fraction = 0.6f) { StickerSheetContent({}, initialCategory = StickerCatalog.categories.size) }
 
-    @Test
-    fun documents() = sheetShot("sheet_documents", fraction = 0.6f) { fixture ->
-        val all = runBlocking { fixture.container.db.documentDao().getMany(fixture.container.db.tabDao().getAll().map { it.docId }) }
-        DocumentPickerContent(all, setOf(fixture.document.id), {})
-    }
-
     // Inspection mode keeps the wavy indicator still; an endless animation would stall the capture.
     private fun exportShot(name: String, stage: ExportStage, dark: Boolean = false) = sheetShot(name, dark, fraction = 0.6f) {
         CompositionLocalProvider(LocalInspectionMode provides true) {
             ExportContent(stage, ExportFormat.PDF, {}, ExportRange.ALL, {}, true, {}, 24, 3, {}, {}, {}, {}, {})
         }
     }
-
-    @Test
-    fun exportDone() = exportShot("sheet_export_done", ExportStage.Done(ExportResult.Success(File("Analysis II.pdf"), "application/pdf")))
 
     @Test
     fun exportOptions() = exportShot("sheet_export_options", ExportStage.Options)

@@ -45,6 +45,9 @@ enum class SourceProblem { UNREADABLE, TOO_MANY_ENTRIES }
  * ([scan]) and then streamed one after another ([read]); nothing is held in memory.
  */
 internal interface ImportSource {
+    /** True when files that an earlier run brought in are imported again instead of skipped. */
+    val always: Boolean get() = false
+
     /** Lists the files (no folders), in the order [read] visits them. Hidden and system files are left out. */
     suspend fun scan(): List<SourceEntry>
 

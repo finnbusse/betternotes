@@ -53,7 +53,7 @@ fun BnFloatingSurface(
 ) {
     val dark = BnTheme.isDark
     Surface(
-        modifier = modifier.shadow(
+        modifier = modifier.coversCanvas(SHADOW_REACH).shadow(
             elevation = if (dark) 16.dp else 14.dp,
             shape = shape,
             ambientColor = Color.Black.copy(alpha = if (dark) 0.5f else 0.14f),
@@ -66,6 +66,9 @@ fun BnFloatingSurface(
         content = content,
     )
 }
+
+/** How far the shadow of a floating surface is seen around it. */
+private val SHADOW_REACH = 40.dp
 
 /**
  * The standard icon button: Material Symbols icon, expressive press shape-morph, and a tooltip +

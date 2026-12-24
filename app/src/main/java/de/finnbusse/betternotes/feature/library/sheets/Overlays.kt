@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.library.sheets
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -61,7 +63,9 @@ import de.finnbusse.betternotes.feature.library.ExportState
 import de.finnbusse.betternotes.feature.library.LibraryActions
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
+import de.finnbusse.betternotes.feature.library.LibraryViewModel
 import de.finnbusse.betternotes.feature.library.Overlay
+import de.finnbusse.betternotes.feature.library.trash.deleteItemsTitle
 import de.finnbusse.betternotes.feature.library.components.ColorDot
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
 import de.finnbusse.betternotes.feature.library.components.DocumentAction
@@ -90,7 +94,7 @@ fun rememberDocumentActionHandler(
         { action, doc ->
             when (action) {
                 DocumentAction.SELECT -> select?.invoke(doc)
-                DocumentAction.FAVORITE -> actions.vm.setFavorite(listOf(doc.id), !doc.favorite)
+                DocumentAction.PIN -> actions.vm.setPinned(listOf(doc.id), !doc.favorite)
                 DocumentAction.RENAME -> actions.show(Overlay.RenameDocument(doc))
                 DocumentAction.TAGS -> actions.show(Overlay.EditTags(setOf(doc.id)))
                 DocumentAction.COLOR -> actions.show(Overlay.CoverColor(setOf(doc.id), doc.coverColor))
@@ -174,7 +178,10 @@ fun LibraryOverlays(
                 vm.moveFolder(overlay.folder.id, it)
                 onDismiss()
             },
-            onCreateFolder = null,
+            onCreateFolder = { name ->
+                vm.createFolder(name, null, DEFAULT_COVER_COLOR) { folder -> vm.moveFolder(overlay.folder.id, folder.id) }
+                onDismiss()
+            },
         )
         is Overlay.EditTags -> TagAssignSheet(overlay.ids, data, actions, onDismiss)
         Overlay.ManageTags -> TagManagerSheet(data, actions, onDismiss)
@@ -193,7 +200,11 @@ fun LibraryOverlays(
         )
         is Overlay.DeleteForever -> ConfirmDialog(
             title = pluralStringResource(R.plurals.library_delete_forever_title, overlay.ids.size, overlay.ids.size),
-            message = stringResource(R.string.library_delete_forever_text),
+            message = if (inCopy(vm, overlay.ids)) {
+                pluralStringResource(R.plurals.trash_forever_in_copy, overlay.ids.size)
+            } else {
+                stringResource(R.string.library_delete_forever_text)
+            },
             confirmLabel = stringResource(R.string.library_delete_forever),
             onDismiss = onDismiss,
             onConfirm = {
@@ -201,9 +212,25 @@ fun LibraryOverlays(
                 onDismiss()
             },
         )
+        is Overlay.DeleteItems -> ConfirmDialog(
+            title = deleteItemsTitle(overlay.items),
+            message = stringResource(R.string.library_delete_forever_text),
+            confirmLabel = stringResource(R.string.library_delete_forever),
+            onDismiss = onDismiss,
+            onConfirm = {
+                vm.deleteItems(overlay.items)
+                onDismiss()
+            },
+        )
         Overlay.EmptyTrash -> ConfirmDialog(
             title = stringResource(R.string.library_trash_empty_title),
-            message = pluralStringResource(R.plurals.library_trash_empty_text, data.trash.size, data.trash.size),
+            message = if (inCopy(vm, data.trash.map { it.id })) {
+                if (data.deleted.isEmpty()) pluralStringResource(R.plurals.trash_empty_in_copy, data.trash.size, data.trash.size) else stringResource(R.string.trash_empty_all_in_copy)
+            } else if (data.deleted.isEmpty()) {
+                pluralStringResource(R.plurals.library_trash_empty_text, data.trash.size, data.trash.size)
+            } else {
+                stringResource(R.string.trash_empty_all_text)
+            },
             confirmLabel = stringResource(R.string.library_trash_empty_action),
             onDismiss = onDismiss,
             onConfirm = {
@@ -213,6 +240,11 @@ fun LibraryOverlays(
         )
     }
 }
+
+/** Whether the copy on the tablet has all of [notebooks]; no until that was looked up, which takes a moment. */
+@Composable
+private fun inCopy(vm: LibraryViewModel, notebooks: Collection<String>): Boolean =
+    produceState(false, notebooks) { value = vm.inCopy(notebooks) }.value
 
 @Composable
 private fun NewFolderDialog(onDismiss: () -> Unit, onCreate: (name: String, colorIndex: Int) -> Unit) {
@@ -237,7 +269,8 @@ private fun NewFolderDialog(onDismiss: () -> Unit, onCreate: (name: String, colo
 
 /**
  * Chooses a destination folder. A tap picks immediately. Folders in [excluded] are not offered
- * (a folder cannot move into itself). [onCreateFolder] adds "Neuer Ordner" when non-null.
+ * (a folder cannot move into itself). [onCreateFolder] makes a folder with the given name and
+ * picks it; [createLabel] says what that does.
  */
 @Composable
 fun FolderPickerSheet(
@@ -247,7 +280,8 @@ fun FolderPickerSheet(
     excluded: Set<String>,
     onDismiss: () -> Unit,
     onPick: (folderId: String?) -> Unit,
-    onCreateFolder: ((name: String) -> Unit)?,
+    onCreateFolder: (name: String) -> Unit,
+    @StringRes createLabel: Int = R.string.library_move_create,
 ) {
     val rows = remember(data.folders, data.documents, excluded) {
         LibraryLogic.flatten(LibraryLogic.buildFolderTree(data.folders, data.documents)).filter { it.folder.id !in excluded }
@@ -266,21 +300,19 @@ fun FolderPickerSheet(
                 }
             }
         }
-        if (onCreateFolder != null) {
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = { creating = true }, shapes = ButtonDefaults.shapes()) {
-                BnIcon(R.drawable.ms_create_new_folder, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.library_new_folder))
-            }
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = { creating = true }, shapes = ButtonDefaults.shapes()) {
+            BnIcon(R.drawable.ms_create_new_folder, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.library_new_folder))
         }
     }
-    if (creating && onCreateFolder != null) {
+    if (creating) {
         TextInputDialog(
             title = stringResource(R.string.library_new_folder),
             initial = "",
             placeholder = stringResource(R.string.library_field_name),
-            confirmLabel = stringResource(R.string.library_move_create),
+            confirmLabel = stringResource(createLabel),
             onDismiss = { creating = false },
             onConfirm = {
                 creating = false
@@ -388,8 +420,6 @@ private fun TagManagerSheet(data: LibraryData, actions: LibraryActions, onDismis
         map
     }
     LibrarySheet(stringResource(R.string.library_tags_manage), onDismiss) {
-        NewTagField(data) { name, color -> vm.createTag(name, color) }
-        Spacer(Modifier.height(16.dp))
         if (data.tags.isEmpty()) {
             Text(
                 stringResource(R.string.library_tags_empty),
@@ -431,6 +461,8 @@ private fun TagManagerSheet(data: LibraryData, actions: LibraryActions, onDismis
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        NewTagField(data) { name, color -> vm.createTag(name, color) }
     }
     editing?.let { tag ->
         var color by remember(tag.id) { mutableIntStateOf(tag.colorIndex) }

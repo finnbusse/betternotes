@@ -9,10 +9,10 @@ use std::sync::Arc;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::geom::{vec2, Affine, Rect};
-use crate::model::{kind, BoxElement, Brush, Element, ElementList, ShapeKind, ShapeMeta, Stroke, StrokeData};
+use crate::model::{kind, BoxElement, Brush, Element, ElementList, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_CUT_END, STROKE_CUT_START, STROKE_EXACT_COLOR};
 use crate::page::Page;
 use crate::storage::{self, check_file, decode, encode, previous_path, FileCheck, Health, DAMAGED_SUFFIX, FORMAT_VERSION, TEMP_SUFFIX};
-use crate::testutil::{stored, temp_dir, wavy_stroke};
+use crate::testutil::{temp_dir, wavy_stroke};
 
 /// A page written by version 1.0 of the app (five strokes, one text box).
 const PAGE_1_0: &[u8] = include_bytes!("../testdata/page-1.0.bnp");
@@ -187,7 +187,7 @@ fn a_number_that_is_none_does_not_make_the_page_unreadable() {
         })));
         let page = decode(&encode(&elements, 6)).expect("readable");
         assert_eq!(page.elements.len(), 5);
-        let intact = |list: &ElementList| stored(&list.iter().take(3).cloned().collect());
+        let intact = |list: &ElementList| encode(&list.iter().take(3).cloned().collect(), 0);
         assert_eq!(intact(&page.elements), intact(&elements), "the others are as they were");
     }
 }
@@ -342,6 +342,75 @@ fn giving_up_on_a_damaged_page_keeps_its_files() {
     assert_eq!(Page::open(&path).expect("reopen").element_count(kind::ALL), 1);
     assert!(!page.reset_damaged().expect("healthy pages are not reset"));
     assert_eq!(siblings(&path, DAMAGED_SUFFIX).len(), 2);
+}
+
+#[test]
+fn an_earlier_state_is_taken_over_as_one_step_that_can_be_undone() {
+    let path = page_path("storage-take-over");
+    let earlier = path.with_file_name("earlier.bnp");
+    write(&path, &file(3));
+    write(&earlier, PAGE_1_0);
+    let page = Page::open(&path).expect("open");
+    let own: Vec<u64> = page.view().elements.iter().map(|e| e.id()).collect();
+    page.select_all(kind::ALL);
+
+    let dirty = page.take_over(&earlier).expect("take over");
+    let state = storage::load(&earlier).expect("load");
+    assert_eq!(page.element_count(kind::ALL), state.elements.len());
+    assert!(page.view().selection.is_empty(), "nothing selected that is not there any more");
+    for element in storage::load(&path).expect("load").elements.iter().chain(state.elements.iter()) {
+        let b = element.bounds();
+        assert!(dirty.l <= b.l && dirty.t <= b.t && dirty.r >= b.r && dirty.b >= b.b, "both states are redrawn");
+    }
+    assert_eq!(fs::read(&earlier).expect("read"), PAGE_1_0, "the earlier state is only read");
+    let fresh = add(&page, 300.0);
+    assert!(!own.contains(&fresh) && state.elements.iter().all(|e| e.id() != fresh), "ids stay unique");
+    assert!(page.save().expect("save"));
+    assert_eq!(storage::load(&previous_path(&path)).expect("prev").elements.len(), 3, "the present state is the previous generation");
+
+    page.undo().expect("the new stroke");
+    page.undo().expect("the earlier state");
+    assert_eq!(page.view().elements.iter().map(|e| e.id()).collect::<Vec<_>>(), own);
+}
+
+#[test]
+fn a_page_that_took_a_state_over_has_the_same_content() {
+    let path = page_path("storage-same-content");
+    let earlier = path.with_file_name("earlier.bnp");
+    write(&path, &file(40));
+    write(&earlier, &file(3));
+    assert!(!storage::same_content(&path, &earlier));
+    let page = Page::open(&path).expect("open");
+    page.take_over(&earlier).expect("take over");
+    assert!(page.save().expect("save"));
+    assert_ne!(fs::read(&path).expect("read"), fs::read(&earlier).expect("read"), "the next id stays the higher one");
+    assert!(storage::same_content(&path, &earlier));
+    write(&earlier, b"nothing");
+    assert!(!storage::same_content(&path, &earlier) && !storage::same_content(&earlier, &earlier), "what cannot be read is like nothing");
+}
+
+#[test]
+fn an_earlier_state_that_cannot_be_read_changes_nothing() {
+    let good = file(6);
+    let path = page_path("storage-take-over-damaged");
+    let earlier = path.with_file_name("earlier.bnp");
+    write(&path, &file(2));
+    let page = Page::open(&path).expect("open");
+    assert!(page.take_over(&earlier).is_err(), "missing is not empty");
+    for (what, bytes) in damaged_variants(&good) {
+        write(&earlier, &bytes);
+        assert!(page.take_over(&earlier).is_err(), "{what}");
+    }
+    assert_eq!(page.element_count(kind::ALL), 2);
+    assert!(!page.is_dirty() && !page.can_undo());
+
+    // A page that cannot be read itself stays as it is.
+    let broken = page_path("storage-take-over-broken");
+    write(&broken, b"nothing");
+    write(&earlier, &good);
+    let page = Page::open(&broken).expect("open");
+    assert!(matches!(page.take_over(&earlier), Err(EngineError::ReadOnly)));
+    assert_eq!(page.element_count(kind::ALL), 0);
 }
 
 #[test]
@@ -535,4 +604,38 @@ fn pages_of_every_released_version_open_healthy_and_are_kept_when_saved() {
     let text = page.elements.iter().find_map(|e| e.as_box()).expect("text box");
     assert_eq!((text.kind, text.payload.as_str(), text.created_ms), (kind::TEXT, "{\"text\":\"written by 1.1\"}", 1_760_000_000_000));
     assert_eq!(page.next_id, 8);
+}
+
+/// A page of version 1.2 with ink that keeps its exact colour (`STROKE_EXACT_COLOR`), and the
+/// same page after the engine of version 1.1 (git commit 65be446) had opened it, rubbed out the
+/// middle of the first stroke, moved and duplicated the second and saved it.
+const PAGE_EXACT: &[u8] = include_bytes!("../testdata/page-1.2-exact.bnp");
+const PAGE_EXACT_BY_1_1: &[u8] = include_bytes!("../testdata/page-1.2-exact-by-1.1.bnp");
+
+#[test]
+fn exact_ink_needs_no_new_format_and_survives_version_1_1() {
+    let strokes_of = |bytes: &[u8]| -> Vec<(Brush, u8)> {
+        let page = decode(bytes).expect("decodes");
+        page.elements.iter().filter_map(|e| e.as_stroke()).map(|s| (s.brush, s.flags)).collect()
+    };
+    assert_eq!(u16::from_le_bytes([PAGE_EXACT[4], PAGE_EXACT[5]]), 1, "every released version opens it");
+    let exact = STROKE_EXACT_COLOR;
+    assert_eq!(strokes_of(PAGE_EXACT), [(Brush::Fountain, exact), (Brush::Ballpoint, exact), (Brush::Pencil, exact), (Brush::Shape, exact), (Brush::Fountain, 0)]);
+    let page = decode(PAGE_EXACT).expect("decodes");
+    assert_eq!(encode(&page.elements, page.next_id), PAGE_EXACT);
+
+    // 1.1 kept the wish through everything it did, also next to its own flags.
+    assert_eq!(PAGE_EXACT_BY_1_1[4..6], [1, 0]);
+    assert_eq!(
+        strokes_of(PAGE_EXACT_BY_1_1),
+        [
+            (Brush::Fountain, exact | STROKE_CUT_END),
+            (Brush::Fountain, exact | STROKE_CUT_START),
+            (Brush::Ballpoint, exact),
+            (Brush::Pencil, exact),
+            (Brush::Shape, exact),
+            (Brush::Fountain, 0),
+            (Brush::Ballpoint, exact),
+        ]
+    );
 }

@@ -44,14 +44,15 @@ abstract class AppDatabase : RoomDatabase() {
          * this version cannot migrate (a newer one) makes opening fail and stays untouched.
          *
          * Before a database of an older schema is opened it is copied ([DatabaseSafety]); a
-         * database SQLite finds corrupt is copied before it is replaced, and [onDamaged] is told.
+         * database SQLite finds corrupt is copied before it is replaced; [beforeReplaced] and
+         * [onDamaged] are told.
          *
          * @throws java.io.IOException when the copy before an upgrade could not be made.
          */
-        fun create(context: Context, onDamaged: (copy: java.io.File?) -> Unit = {}): AppDatabase {
+        fun create(context: Context, beforeReplaced: () -> Unit = {}, onDamaged: (copy: java.io.File?) -> Unit = {}): AppDatabase {
             DatabaseSafety.copyBeforeUpgrade(context, NAME, VERSION)
             return Room.databaseBuilder(context, AppDatabase::class.java, NAME)
-                .openHelperFactory(DatabaseSafety.OpenHelperFactory(onDamaged))
+                .openHelperFactory(DatabaseSafety.OpenHelperFactory(onDamaged, beforeReplaced = beforeReplaced))
                 .build()
         }
 

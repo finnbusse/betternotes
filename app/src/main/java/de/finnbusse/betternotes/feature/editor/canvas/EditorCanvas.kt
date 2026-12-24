@@ -11,21 +11,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.EditorController
 
 /**
  * Creates the controller of the document [docId] and keeps it alive across recompositions and
- * configuration changes. [initialPageId] scrolls to that page when the document opens. When the
- * document leaves composition, pending changes are saved and its pages are released.
+ * configuration changes. [initialPageId] scrolls to that page when the document opens. [stylus]
+ * is shared by the canvases of one editor (split view), so a hand resting on one while the pen is
+ * at the other is told from a finger. When the document leaves composition, pending changes are
+ * saved and its pages are released.
  */
 @Composable
-fun rememberEditorController(docId: String, initialPageId: String? = null): EditorController {
+fun rememberEditorController(
+    docId: String,
+    initialPageId: String? = null,
+    stylus: StylusPresence = remember { StylusPresence() },
+): EditorController {
     val app = LocalAppContainer.current
-    val controller = remember(docId) { CanvasEditorController(app, docId, initialPageId) }
+    val controller = remember(docId) { CanvasEditorController(app, docId, initialPageId, stylus) }
     DisposableEffect(controller) {
         onDispose { controller.dispose() }
     }
@@ -55,6 +69,7 @@ fun EditorCanvas(
     val colors = CanvasColors(
         backdrop = BnTheme.backdrop.toArgb(),
         pageShadow = scheme.scrim.copy(alpha = if (dark) 0.5f else 0.16f).toArgb(),
+        pageEdge = if (dark) scheme.outlineVariant.toArgb() else 0,
         ink = scheme.primary.toArgb(),
         handleFill = (if (dark) scheme.onSurface else scheme.surfaceContainerLowest).toArgb(),
         flash = scheme.tertiary.copy(alpha = 0.32f).toArgb(),
@@ -66,12 +81,15 @@ fun EditorCanvas(
         pullShadow = Color.Black.copy(alpha = if (dark) 0.5f else 0.22f).toArgb(),
         onInk = scheme.onPrimary.toArgb(),
     )
+    val covers = LocalCanvasCovers.current
     key(canvas) {
         AndroidView(
             factory = { ctx -> CanvasHostView(ctx, canvas) },
             // The padding is read while laying out, not while composing: a padding that changes on
             // every frame (the page panel sliding in) moves the page without recomposing anything.
-            modifier = modifier.layout { measurable, constraints ->
+            modifier = modifier.then(CancelledInputElement(canvas)).onGloballyPositioned {
+                canvas.host?.ink?.onSurroundingsChanged()
+            }.layout { measurable, constraints ->
                 val p = contentPadding
                 canvas.setContentPadding(
                     p.calculateLeftPadding(layoutDirection).toPx(),
@@ -83,11 +101,33 @@ fun EditorCanvas(
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
             update = {
+                it.ink.covers = covers
                 if (canvas.colors != colors) {
                     canvas.colors = colors
                     canvas.invalidate()
                 }
             },
         )
+    }
+}
+
+/**
+ * Tells the canvas of a cancelled gesture. Compose passes a cancel on only to a view that got the
+ * first contact of the whole window; a pane whose fingers came second would wait for them forever.
+ */
+private data class CancelledInputElement(val canvas: CanvasEditorController) : ModifierNodeElement<CancelledInputNode>() {
+    override fun create() = CancelledInputNode(canvas)
+    override fun update(node: CancelledInputNode) {
+        node.canvas = canvas
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "cancelledInput"
+    }
+}
+
+private class CancelledInputNode(var canvas: CanvasEditorController) : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+    override fun onCancelPointerInput() {
+        canvas.host?.cancelGesture()
     }
 }

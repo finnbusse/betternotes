@@ -45,13 +45,14 @@ private class FakeRecorder(private val platform: FakePlatform) : RecorderEngine 
     var started: File? = null
     var released = false
     var amplitude = 0
+    var levelReads = 0
     override fun start(file: File) {
         if (platform.recorderFailsToStart) throw IllegalStateException("start failed")
         file.writeBytes(ByteArray(64) { 1 })
         started = file
     }
 
-    override fun maxAmplitude() = amplitude
+    override fun maxAmplitude() = amplitude.also { levelReads++ }
     override fun stop() {
         if (platform.recorderFailsToStop) throw RuntimeException("stop failed")
     }
@@ -62,7 +63,9 @@ private class FakeRecorder(private val platform: FakePlatform) : RecorderEngine 
 }
 
 private class FakePlayer(override val durationMs: Long) : PlayerEngine {
+    var positionReads = 0
     override var positionMs: Long = 0
+        get() = field.also { positionReads++ }
     var playing = false
     var appliedSpeed = 1f
     var released = false
@@ -165,6 +168,14 @@ class AudioCoreTest {
 
     private fun TestScope.core(platform: FakePlatform, scope: CoroutineScope = backgroundScope) =
         AudioCore(files, dao, platform, scope, StandardTestDispatcher(testScheduler), newId = { "r${++ids}" })
+
+    private fun TestScope.watchedController(platform: FakePlatform): DefaultAudioController {
+        val watched = MutableStateFlow(false)
+        val core = AudioCore(
+            files, dao, platform, backgroundScope, StandardTestDispatcher(testScheduler), newId = { "r${++ids}" }, watched = watched,
+        )
+        return DefaultAudioController(core, watched)
+    }
 
     private fun TestScope.settle() {
         testScheduler.advanceTimeBy(1)
@@ -383,6 +394,90 @@ class AudioCoreTest {
         assertFalse(c.startRecording("other", null))
         assertEquals(1, p.recorders.size)
         c.stopRecording()
+    }
+
+    // ------------------------------------------------------------- nobody watches
+
+    @Test
+    fun aRecordedLessonTicksOnlyWhileSomebodySeesIt() = runTest {
+        val p = FakePlatform(this)
+        val c = watchedController(p)
+        var changes = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { c.state.collect { changes++ } }
+        assertTrue(c.startRecording("doc", null))
+        settle()
+        val before = changes
+        advanceTimeBy(45 * 60_000)
+        assertEquals("the screen was off for the whole lesson", 0, p.recorders.single().levelReads)
+        assertEquals(before, changes)
+
+        // Uncovered: the clock is right at once and the level lively.
+        p.recorders.single().amplitude = 20_000
+        val watch = c.watch()
+        runCurrent()
+        val shown = c.state.value as AudioState.Recording
+        assertNear(45 * 60_000, shown.elapsedMs, 5)
+        assertTrue(shown.amplitude > 0f)
+        advanceTimeBy(10_000)
+        assertTrue("${p.recorders.single().levelReads} levels in ten seconds", p.recorders.single().levelReads in 195..205)
+
+        // Two bars (a second window): it goes on until the last of them is gone, closed once or twice.
+        val other = c.watch()
+        watch.close()
+        watch.close()
+        advanceTimeBy(1_000)
+        val reads = p.recorders.single().levelReads
+        assertTrue(reads in 215..225)
+        other.close()
+        advanceTimeBy(60_000)
+        assertTrue(p.recorders.single().levelReads <= reads + 1)
+
+        // What is kept does not depend on who watched.
+        c.pauseRecording()
+        assertNear(45 * 60_000 + 71_000, (c.state.value as AudioState.Recording).elapsedMs, 5)
+        c.stopRecording()
+        settle()
+        assertEquals(1, dao.rows.value.size)
+    }
+
+    @Test
+    fun aPausedPlaybackDoesNotTick() = runTest {
+        val p = FakePlatform(this)
+        val c = watchedController(p)
+        c.watch()
+        val rec = seedRecording()
+        c.play(rec.id, 0)
+        settle()
+        val player = p.players.single()
+        player.positionMs = 700
+        advanceTimeBy(100)
+        assertEquals(700L, (c.state.value as AudioState.Playing).positionMs)
+        c.pause()
+        settle()
+        val reads = player.positionReads
+        advanceTimeBy(10 * 60_000)
+        assertTrue(player.positionReads <= reads + 1)
+        c.resume()
+        player.positionMs = 900
+        advanceTimeBy(100)
+        assertEquals(900L, (c.state.value as AudioState.Playing).positionMs)
+    }
+
+    @Test
+    fun aPlaybackNobodySeesDoesNotTickAndIsRightAgainWhenSeen() = runTest {
+        val p = FakePlatform(this)
+        val c = watchedController(p)
+        val rec = seedRecording()
+        c.play(rec.id, 0)
+        settle()
+        val player = p.players.single()
+        val reads = player.positionReads
+        player.positionMs = 2_345
+        advanceTimeBy(60_000)
+        assertEquals(reads, player.positionReads)
+        c.watch()
+        runCurrent()
+        assertEquals(2_345L, (c.state.value as AudioState.Playing).positionMs)
     }
 
     // ------------------------------------------------------------------- playback

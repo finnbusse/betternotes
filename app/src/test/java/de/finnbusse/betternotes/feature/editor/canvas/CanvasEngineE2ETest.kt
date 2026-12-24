@@ -384,12 +384,11 @@ class CanvasEngineE2ETest {
 
     @Test
     fun fingerDrawsUntilAStylusIsSeen() {
-        configure(app, { it.copy(stylusSeen = false) })
+        h.configure({ it.copy(stylusSeen = false) })
         h.stroke(trace(100f, 300f, 300f, 300f), kind = PointerKind.FINGER)
         assertEquals(1, h.count(NativeEngine.KIND_STROKE))
         h.stroke(trace(100f, 400f, 300f, 400f))
-        waitUntil(message = "stylus seen") { app.settings.settings.value.stylusSeen }
-        h.idle()
+        waitUntil(message = "stylus seen") { app.settings.settings.value.stylusSeen && !h.controller.input.classifier.fingerDraws }
         h.stroke(trace(100f, 500f, 300f, 450f), kind = PointerKind.FINGER)
         assertEquals(2, h.count(NativeEngine.KIND_STROKE))
     }
@@ -414,12 +413,12 @@ class CanvasEngineE2ETest {
 
     @Test
     fun palmsAndFingersNearTheStylusAreRejected() {
-        configure(app, { it.copy(fingerDrawing = true) })
+        h.configure({ it.copy(fingerDrawing = true) })
         // a large contact is a palm
         h.stroke(trace(100f, 300f, 300f, 300f), kind = PointerKind.FINGER, major = 400f)
         assertEquals(0, h.count())
         // a finger right after the stylus lifted is the writing hand
-        configure(app, { it.copy(fingerDrawing = false) })
+        h.configure({ it.copy(fingerDrawing = false) })
         h.stroke(trace(100f, 200f, 300f, 200f), gapMs = 50)
         val before = h.controller.viewport.docY(0f)
         h.stroke(trace(100f, 500f, 100f, 300f), kind = PointerKind.FINGER)

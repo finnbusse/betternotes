@@ -846,6 +846,6 @@ mod tests {
 
     /// The view with only its first `count` elements.
     fn page_view_of(view: &PageView, count: usize) -> PageView {
-        PageView { elements: view.elements.iter().take(count).cloned().collect(), selection: view.selection.clone(), replay: None }
+        PageView { id: 0, boxes: 0, elements: view.elements.iter().take(count).cloned().collect(), selection: view.selection.clone(), replay: None }
     }
 }

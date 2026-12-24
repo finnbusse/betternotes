@@ -14,15 +14,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,13 +37,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
-import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.printPdf
 import kotlinx.coroutines.launch
+
+/** What happens with the exported file. */
+private enum class ExportTarget { SHARE, SAVE, PRINT }
 
 /** Which pages an export covers. */
 internal enum class ExportRange { ALL, CURRENT, SELECTION }
@@ -51,7 +55,6 @@ internal enum class ExportRange { ALL, CURRENT, SELECTION }
 internal sealed interface ExportStage {
     data object Options : ExportStage
     data class Running(val progress: Float) : ExportStage
-    data class Done(val result: ExportResult.Success, val saved: Boolean = false) : ExportStage
     data class Failed(val message: String?) : ExportStage
 }
 
@@ -63,8 +66,9 @@ internal fun exportPageIds(range: ExportRange, currentPageId: String?, selection
 }
 
 /**
- * Export & share: format, page range and paper, then a wavy progress indicator, then "Share" or
- * "Save as…". Failures end in a friendly message with a way back.
+ * Export & share: format, page range and paper, and in the same row what is to happen with it:
+ * print, "Save as…" or "Share". A wavy progress indicator bridges the work, then the system's
+ * dialog opens. Failures end in a friendly message with a way back.
  */
 @Composable
 internal fun ExportSheet(
@@ -74,6 +78,8 @@ internal fun ExportSheet(
     pageCount: Int,
     selection: List<String>?,
     onDismiss: () -> Unit,
+    /** The file was written where the user wanted it; the sheet is closed. */
+    onSaved: () -> Unit,
 ) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
@@ -82,13 +88,56 @@ internal fun ExportSheet(
     var format by remember { mutableStateOf(ExportFormat.PDF) }
     var range by remember { mutableStateOf(if (selection.isNullOrEmpty()) ExportRange.ALL else ExportRange.SELECTION) }
     var includePaper by remember { mutableStateOf(true) }
-    val done = stage as? ExportStage.Done
+    /** The file that waits for a place chosen in the system's picker. */
+    var toSave by remember { mutableStateOf<ExportResult.Success?>(null) }
     val printUnavailable = stringResource(R.string.editor_print_unavailable)
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(done?.result?.mimeType ?: "application/pdf")) { uri ->
-        val result = (stage as? ExportStage.Done)?.result
-        if (uri != null && result != null) {
+    val mimeType = toSave?.mimeType ?: "application/pdf"
+    val save = rememberLauncherForActivityResult(remember(mimeType) { ActivityResultContracts.CreateDocument(mimeType) }) { uri ->
+        val result = toSave
+        toSave = null
+        if (uri == null || result == null) {
+            // Nothing was chosen: back to the choices.
+            stage = ExportStage.Options
+        } else {
             scope.launch {
-                stage = if (app.exporter.saveTo(result, uri)) ExportStage.Done(result, saved = true) else ExportStage.Failed(null)
+                if (app.exporter.saveTo(result, uri)) {
+                    onDismiss()
+                    onSaved()
+                } else {
+                    stage = ExportStage.Failed(null)
+                }
+            }
+        }
+    }
+    LaunchedEffect(toSave) {
+        val result = toSave ?: return@LaunchedEffect
+        val extension = result.file.extension.ifEmpty { if (format == ExportFormat.PDF) "pdf" else "png" }
+        try {
+            save.launch(title.ifBlank { "BetterNotes" } + "." + extension)
+        } catch (e: ActivityNotFoundException) {
+            toSave = null
+            stage = ExportStage.Failed(null)
+        }
+    }
+
+    fun export(target: ExportTarget) {
+        scope.launch {
+            stage = ExportStage.Running(0f)
+            // Printing always goes through a PDF, whatever format is chosen for sharing.
+            val request = ExportRequest(docId, exportPageIds(range, currentPageId, selection), if (target == ExportTarget.PRINT) ExportFormat.PDF else format, includePaper)
+            when (val result = runCatching { app.exporter.export(request) { stage = ExportStage.Running(it) } }.getOrNull()) {
+                is ExportResult.Success -> when (target) {
+                    ExportTarget.SHARE -> try {
+                        context.startActivity(app.exporter.shareIntent(result))
+                        onDismiss()
+                    } catch (e: ActivityNotFoundException) {
+                        stage = ExportStage.Failed(null)
+                    }
+                    ExportTarget.SAVE -> toSave = result
+                    ExportTarget.PRINT -> if (printPdf(context, result.file, title)) onDismiss() else stage = ExportStage.Failed(printUnavailable)
+                }
+                is ExportResult.Failed -> stage = ExportStage.Failed(result.message)
+                null -> stage = ExportStage.Failed(null)
             }
         }
     }
@@ -103,47 +152,11 @@ internal fun ExportSheet(
             onIncludePaper = { includePaper = it },
             pageCount = pageCount,
             selectionCount = selection?.size ?: 0,
-            onExport = {
-                scope.launch {
-                    stage = ExportStage.Running(0f)
-                    val request = ExportRequest(docId, exportPageIds(range, currentPageId, selection), format, includePaper)
-                    stage = when (val result = runCatching { app.exporter.export(request) { stage = ExportStage.Running(it) } }.getOrNull()) {
-                        is ExportResult.Success -> ExportStage.Done(result)
-                        is ExportResult.Failed -> ExportStage.Failed(result.message)
-                        null -> ExportStage.Failed(null)
-                    }
-                }
-            },
-            onShare = { result ->
-                try {
-                    context.startActivity(app.exporter.shareIntent(result))
-                } catch (e: ActivityNotFoundException) {
-                    stage = ExportStage.Failed(null)
-                }
-            },
-            onSave = { result ->
-                val extension = result.file.extension.ifEmpty { if (format == ExportFormat.PDF) "pdf" else "png" }
-                save.launch(title.ifBlank { "BetterNotes" } + "." + extension)
-            },
+            onShare = { export(ExportTarget.SHARE) },
+            onSave = { export(ExportTarget.SAVE) },
+            onPrint = { export(ExportTarget.PRINT) },
             onRetry = { stage = ExportStage.Options },
-            onDone = onDismiss,
-            onPrint = {
-                scope.launch {
-                    stage = ExportStage.Running(0f)
-                    // Printing always goes through a PDF, whatever format is chosen for sharing.
-                    val request = ExportRequest(docId, exportPageIds(range, currentPageId, selection), ExportFormat.PDF, includePaper)
-                    stage = when (val result = runCatching { app.exporter.export(request) { stage = ExportStage.Running(it) } }.getOrNull()) {
-                        is ExportResult.Success -> if (printPdf(context, result.file, title)) {
-                            onDismiss()
-                            ExportStage.Options
-                        } else {
-                            ExportStage.Failed(printUnavailable)
-                        }
-                        is ExportResult.Failed -> ExportStage.Failed(result.message)
-                        null -> ExportStage.Failed(null)
-                    }
-                }
-            },
+            onClose = onDismiss,
         )
     }
 }
@@ -159,18 +172,17 @@ internal fun ExportContent(
     onIncludePaper: (Boolean) -> Unit,
     pageCount: Int,
     selectionCount: Int,
-    onExport: () -> Unit,
-    onShare: (ExportResult.Success) -> Unit,
-    onSave: (ExportResult.Success) -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit,
+    /** Prints the chosen pages through the system dialog. */
+    onPrint: () -> Unit,
     onRetry: () -> Unit,
-    onDone: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Prints the chosen pages through the system dialog; null hides "Print". */
-    onPrint: (() -> Unit)? = null,
 ) {
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Column(modifier) {
-        SheetHeader(stringResource(R.string.editor_export_title))
+        SheetHeader(stringResource(R.string.action_share))
         AnimatedContent(
             targetState = stage,
             contentKey = { it::class },
@@ -208,47 +220,20 @@ internal fun ExportContent(
                             onCheckedChange = onIncludePaper,
                         )
                         Spacer(Modifier.height(16.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                            if (onPrint != null) {
-                                FilledTonalButton(onClick = onPrint, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
-                                    BnIcon(R.drawable.ms_print, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.editor_print), maxLines = 1)
-                                }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // The icon, not its touch area, stands on the edge of the text above.
+                            BnIconButton(R.drawable.ms_print, stringResource(R.string.editor_print), onPrint, Modifier.offset(x = (-12).dp))
+                            Spacer(Modifier.weight(1f))
+                            FilledTonalButton(onClick = onSave, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.editor_export_save), maxLines = 1)
                             }
-                            PrimaryButton(stringResource(R.string.editor_export_start), onExport)
+                            PrimaryButton(stringResource(R.string.action_share), onShare)
                         }
                     }
                     is ExportStage.Running -> {
                         Spacer(Modifier.height(24.dp))
                         ProgressLine(stringResource(R.string.editor_export_running, (current.progress * 100).toInt().coerceIn(0, 100)), current.progress)
                         Spacer(Modifier.height(40.dp))
-                    }
-                    is ExportStage.Done -> {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BnIcon(R.drawable.ms_task_alt, null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    stringResource(if (current.saved) R.string.editor_export_saved else R.string.editor_export_done),
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                )
-                                Text(
-                                    current.result.file.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(24.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                            TextButton(onClick = onDone) { Text(stringResource(R.string.action_done)) }
-                            FilledTonalButton(onClick = { onSave(current.result) }, shapes = ButtonDefaults.shapes()) {
-                                Text(stringResource(R.string.editor_export_save))
-                            }
-                            PrimaryButton(stringResource(R.string.action_share), { onShare(current.result) })
-                        }
                     }
                     is ExportStage.Failed -> {
                         Spacer(Modifier.height(8.dp))
@@ -261,7 +246,7 @@ internal fun ExportContent(
                         )
                         Spacer(Modifier.height(24.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                            TextButton(onClick = onDone) { Text(stringResource(R.string.action_close)) }
+                            TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) }
                             PrimaryButton(stringResource(R.string.editor_export_retry), onRetry)
                         }
                     }

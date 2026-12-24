@@ -10,8 +10,13 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.testContainer
+import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -145,6 +150,32 @@ class PdfFeatureTest {
         val file = File(dir, "fake.pdf").apply { writeText("%PDF-") }
         assertEquals(ImportResult.Failed(ImportFailure.UNREADABLE), DefaultPdfImporter(app, fake).importAsDocument(Uri.fromFile(file), null))
         assertEquals(0, documentCount(app))
+    }
+
+    /** Runs everything on its own thread and cancels [job] as soon as [when] holds before a step. */
+    private class CancelWhen(val condition: () -> Boolean) : CoroutineDispatcher() {
+        lateinit var job: Job
+        private val thread = Executors.newSingleThreadExecutor()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (::job.isInitialized && job.isActive && condition()) job.cancel()
+            thread.execute(block)
+        }
+    }
+
+    @Test
+    fun anInsertThatIsCancelledDuringItsCommitKeepsThePdfOfItsPages() {
+        val app = testContainer()
+        val doc = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Physik") }
+        val pdf = Uri.fromFile(PdfFixtures.copy("fixture.pdf", dir))
+        val count = { app.db.openHelper.writableDatabase.query("SELECT COUNT(*) FROM pages").use { it.moveToFirst(); it.getInt(0) } }
+        // The editor is left at the moment its pages are in the database.
+        val left = CancelWhen { count() > 1 }
+        left.job = CoroutineScope(left).launch(start = CoroutineStart.LAZY) { DefaultPdfImporter(app).insertIntoDocument(doc.id, 1, pdf) }
+        runBlocking { left.job.join() }
+        assertTrue(left.job.isCancelled)
+        val inserted = runBlocking { app.pages.getPages(doc.id) }.filter { it.pdfAsset != null }
+        assertEquals(4, inserted.size)
+        assertTrue(app.files.assetFile(doc.id, inserted[0].pdfAsset!!).isFile)
     }
 
     @Test

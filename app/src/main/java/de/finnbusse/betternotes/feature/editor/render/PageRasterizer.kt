@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.render
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import java.io.File
 
 /** What to include when a page is drawn outside the interactive canvas. */
 data class RenderOptions(
@@ -30,10 +31,23 @@ data class RenderOptions(
  */
 interface PageRasterizer {
     /**
+     * Names everything besides the page itself that decides how [render] draws it (settings, and
+     * the rules of this version of the app). Pictures drawn with another look are outdated.
+     */
+    val look: String get() = ""
+
+    /**
      * Renders the whole page [widthPx] wide (height follows the aspect ratio). Infinite pages
      * render their content bounds plus a small margin (or an empty 4:3 area when blank).
      */
     suspend fun render(page: PageEntity, widthPx: Int, options: RenderOptions = RenderOptions()): Bitmap
+
+    /**
+     * Like [render] for a page that is not in its notebook as it is wanted: the paper of [page]
+     * with what is in the first readable one of [content] (page files in the trash, an earlier
+     * state), or the bare paper. The files are only read.
+     */
+    suspend fun renderFile(page: PageEntity, content: List<File>, widthPx: Int): Bitmap
 
     /**
      * Draws the page onto [canvas] in page units (pt) with the page's top-left at the origin.

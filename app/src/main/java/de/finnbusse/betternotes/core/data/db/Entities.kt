@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
+import kotlinx.serialization.Serializable
 
 /** A folder of the library. Folders nest through [parentId] (null = top level). */
 @Entity(tableName = "folders", indices = [Index("parentId")])
@@ -23,7 +24,14 @@ data class FolderEntity(
     val modifiedAt: Long,
 )
 
-/** A notebook, whiteboard or PDF. Page content lives in engine files, see `DocumentFiles`. */
+/**
+ * A notebook, whiteboard or PDF. Page content lives in engine files, see `DocumentFiles`.
+ *
+ * [DocumentEntity], [PageEntity] and [RecordingEntity] are serializable for the trash, which keeps
+ * the row of a deleted page or recording next to its files (`TrashStore`): keep the names of their
+ * fields, and give new ones a default.
+ */
+@Serializable
 @Entity(
     tableName = "documents",
     indices = [Index("folderId"), Index("trashedAt"), Index("lastOpenedAt"), Index("modifiedAt")],
@@ -61,6 +69,7 @@ data class DocumentEntity(
  * One page. For whiteboards there is exactly one page with [width] = [height] = 0 (infinite canvas).
  * The ink/elements of a page are stored by the engine in `docs/<docId>/pages/<id>.bnp`.
  */
+@Serializable
 @Entity(
     tableName = "pages",
     foreignKeys = [
@@ -133,6 +142,7 @@ data class OpenTabEntity(
  * An audio recording attached to a document. Ink is synchronised through timestamps: every
  * element stores its creation wall-clock time, a recording covers [startedAt, startedAt + durationMs].
  */
+@Serializable
 @Entity(
     tableName = "recordings",
     foreignKeys = [ForeignKey(DocumentEntity::class, ["id"], ["docId"], onDelete = ForeignKey.CASCADE)],
@@ -184,11 +194,11 @@ data class PageIndexStateEntity(
     val docId: String,
     /** `PageEntity.modifiedAt` of the content that was indexed. */
     val indexedModifiedAt: Long,
-    /** Recognition language, or [TEXT_ONLY] when only the typed text was indexed. */
+    /** Recognition language, or [TEXT_ONLY] when the handwriting was not indexed or not all of it. */
     val language: String,
 ) {
     companion object {
-        /** [language] of pages whose typed text was indexed without handwriting recognition. */
+        /** [language] of pages whose typed text is indexed and whose handwriting is still to come. */
         const val TEXT_ONLY = ""
     }
 }

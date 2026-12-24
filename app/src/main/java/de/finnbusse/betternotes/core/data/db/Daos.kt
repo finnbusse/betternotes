@@ -10,6 +10,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
 
 @Dao
 interface FolderDao {
@@ -106,6 +107,13 @@ interface DocumentDao {
     @Query("UPDATE documents SET modifiedAt = :now WHERE id = :id")
     suspend fun touch(id: String, now: Long)
 
+    /** [PageDao.touch] and [touch] for the page's document, as one commit: a save costs one sync of the log. */
+    @Transaction
+    suspend fun touchWithPage(id: String, pageId: String, pages: PageDao, now: Long) {
+        pages.touch(pageId, now)
+        touch(id, now)
+    }
+
     @Query("UPDATE documents SET lastPageIndex = :pageIndex, viewState = :viewState WHERE id = :id")
     suspend fun setViewState(id: String, pageIndex: Int, viewState: String?)
 
@@ -127,8 +135,9 @@ interface PageDao {
     @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
     suspend fun getFirst(docId: String): PageEntity?
 
-    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
-    fun observeFirst(docId: String): Flow<PageEntity?>
+    /** The first page of every document that has one. */
+    @Query("SELECT p.* FROM documents d INNER JOIN pages p ON p.id = (SELECT id FROM pages WHERE docId = d.id ORDER BY position LIMIT 1)")
+    fun observeFirstPages(): Flow<List<PageEntity>>
 
     @Query("SELECT * FROM pages WHERE id = :id")
     suspend fun get(id: String): PageEntity?
@@ -327,26 +336,64 @@ interface SearchDao {
     suspend fun clearIndexState()
 
     /**
-     * Pages whose current content was not indexed yet (oldest change first). A state row with
-     * language [PageIndexStateEntity.TEXT_ONLY] means only the typed text was indexed; with [handwriting] such pages
-     * (and pages recognised in another language) are picked up again.
+     * Writes what was found on a page together with the [state] that says so. [text] (typed) and
+     * [handwriting] replace the rows of their kind; null leaves them as they are.
+     */
+    @Transaction
+    suspend fun writePage(state: PageIndexStateEntity, text: String?, handwriting: String?, regions: String?) {
+        if (text != null) replace(state.docId, state.pageId, SearchKind.TEXT, text, null)
+        if (handwriting != null) replace(state.docId, state.pageId, SearchKind.HANDWRITING, handwriting, regions)
+        upsertIndexState(state)
+    }
+
+    /**
+     * Pages whose current content was not indexed yet, latest change first; only of [docId] when
+     * given and never of [skipDocs]. A state row with language [PageIndexStateEntity.TEXT_ONLY]
+     * means that handwriting was not indexed, or not all of it; with [handwriting] such pages (and
+     * pages recognised in another language) are picked up again. Any other time than that of the
+     * page means other content, a later one too: the clock of the tablet may have been set back.
      */
     @Query(
         "SELECT p.* FROM pages p INNER JOIN documents d ON d.id = p.docId " +
             "LEFT JOIN page_index_state s ON s.pageId = p.id " +
-            "WHERE d.trashedAt IS NULL AND (s.pageId IS NULL OR s.indexedModifiedAt < p.modifiedAt " +
-            "OR (:handwriting AND s.language != :language)) " +
-            "ORDER BY p.modifiedAt LIMIT :limit",
+            "WHERE d.trashedAt IS NULL AND (:docId IS NULL OR p.docId = :docId) AND p.docId NOT IN (:skipDocs) " +
+            "AND (s.pageId IS NULL OR s.indexedModifiedAt != p.modifiedAt OR (:handwriting AND s.language != :language)) " +
+            "ORDER BY p.modifiedAt DESC, p.position LIMIT :limit",
     )
-    suspend fun pagesNeedingIndex(language: String, handwriting: Boolean, limit: Int): List<PageEntity>
+    suspend fun pagesNeedingIndex(
+        language: String,
+        handwriting: Boolean,
+        limit: Int,
+        docId: String? = null,
+        skipDocs: List<String> = emptyList(),
+    ): List<PageEntity>
 }
 
 /** A page and the files it refers to (see `LibraryCheck`). */
 data class PageFileRef(val id: String, val docId: String, val pdfAsset: String?)
 
 /**
- * Queries of the data-safety code (`LibraryCheck`, the trash). A DAO of its own so the other
- * DAOs, and the fakes tests keep of them, stay as they are. It adds no table.
+ * The pages of one document in numbers: any change of its pages that its description has to follow
+ * changes one of them. [order], [paper], [bookmarks] and [written] are what must not be lost;
+ * [modified] and [versions] change with every save.
+ */
+data class PageSums(
+    val docId: String,
+    val pages: Int,
+    val order: Long,
+    val paper: Double,
+    val bookmarks: Long,
+    val written: Int,
+    val modified: Long,
+    val versions: Long,
+)
+
+/** A page row as far as the library's safety needs it. */
+data class PagePlace(val id: String, val docId: String)
+
+/**
+ * Queries of the data-safety code (`LibraryCheck`, the trash, `LibraryDescriber`). A DAO of its own
+ * so the other DAOs, and the fakes tests keep of them, stay as they are. It adds no table.
  */
 @Dao
 interface SafetyDao {
@@ -363,4 +410,58 @@ interface SafetyDao {
 
     @Query("SELECT * FROM recordings")
     suspend fun getRecordings(): List<RecordingEntity>
+
+    /**
+     * Pages somebody has typed or written on, as far as the search index knows: it holds text of
+     * these kinds only for content it read from the page file.
+     */
+    @Query("SELECT DISTINCT page_id FROM search_index WHERE kind IN ('${SearchKind.TEXT}', '${SearchKind.HANDWRITING}')")
+    suspend fun getWrittenPageIds(): List<String>
+
+    @Query("SELECT * FROM documents")
+    suspend fun getDocuments(): List<DocumentEntity>
+
+    @Query("SELECT * FROM document_tags")
+    suspend fun getDocumentTags(): List<DocumentTagCrossRef>
+
+    @Query("SELECT * FROM tags")
+    suspend fun getTags(): List<TagEntity>
+
+    @Query(
+        // A number for "this page at this place", mixed well: the sum tells any two orders apart.
+        "SELECT docId, COUNT(*) AS pages, SUM(place * place % 2147483629) AS `order`, " +
+            "TOTAL((position + 1) * (width + 3.0 * height + 7.0 * spacing + paperColor + unicode(template) * 11.0 + length(template) * 13.0 + pdfPageIndex)) AS paper, " +
+            "SUM(bookmarked * (position + 1)) AS bookmarks, SUM(thumbVersion > 0) AS written, " +
+            "SUM(modifiedAt) AS modified, SUM(thumbVersion) AS versions " +
+            "FROM (SELECT *, mixed * mixed % 2147483647 AS place FROM " +
+            "(SELECT *, ((rowid % 1000003) * 2039 + position % 2039 + 1) * 1103515245 % 2147483629 AS mixed FROM pages)) GROUP BY docId",
+    )
+    suspend fun getPageSums(): List<PageSums>
+
+    @Query("SELECT id, docId FROM pages WHERE id IN (:ids)")
+    suspend fun getPagePlaces(ids: List<String>): List<PagePlace>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addFolders(folders: List<FolderEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addTags(tags: List<TagEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addRecordings(recordings: List<RecordingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addTabs(tabs: List<OpenTabEntity>)
+
+    /** What the search index knows about document [docId]. */
+    @Query("SELECT rowid, * FROM search_index WHERE doc_id = :docId")
+    suspend fun getSearchRows(docId: String): List<SearchIndexEntity>
+
+    /** The search index of a page, to keep it with the page in the trash. */
+    @Query("SELECT kind, text, regions FROM search_index WHERE page_id = :pageId")
+    suspend fun getSearchText(pageId: String): List<PageSearchText>
 }
+
+/** One row of the search index without the page it belongs to. */
+@Serializable
+data class PageSearchText(val kind: String, val text: String, val regions: String?)

@@ -78,10 +78,16 @@ class BoxItem(val element: BoxElement) {
 
 /**
  * Decoded images keyed by asset and size bucket (power of two ≥ on-screen size), plus built-in
- * sticker drawables. Decoding runs on a background thread; [onLoaded] is posted to the main
- * thread when a requested image arrives.
+ * sticker drawables. Decoding runs on a background thread, and what was requested for the screen
+ * goes to the GPU from there ([GpuUploads]); [onLoaded] is posted to the main thread when a
+ * requested image arrives.
  */
-class ImageCache(private val context: Context, private val files: DocumentFiles, maxBytes: Int) {
+class ImageCache(
+    private val context: Context,
+    private val files: DocumentFiles,
+    maxBytes: Int,
+    private val uploads: GpuUploads = GpuUploads.shared,
+) {
     private val lru = object : LruCache<String, Bitmap>(maxBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -91,8 +97,11 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
     private val main = Handler(Looper.getMainLooper())
     private val stickers = HashMap<String, Drawable?>()
 
-    /** Called on the main thread after an asynchronously requested image was decoded. */
-    var onLoaded: (() -> Unit)? = null
+    /** Called on the main thread with the name of an asynchronously requested image that was decoded. */
+    var onLoaded: ((asset: String) -> Unit)? = null
+
+    /** True when no image is being loaded. */
+    val isIdle: Boolean get() = synchronized(loading) { loading.isEmpty() }
 
     fun key(docId: String, asset: String, bucket: Int): String = "$docId/$asset@$bucket"
 
@@ -112,23 +121,34 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
             if (key in failed || !loading.add(key)) return
         }
         executor.execute {
-            val bmp = decode(files.assetFile(docId, asset), bucket)
+            val bmp = load(docId, asset, bucket)
             synchronized(loading) {
                 loading.remove(key)
                 if (bmp == null) failed += key
             }
             if (bmp != null) {
+                uploads.upload(bmp)
                 lru.put(key, bmp)
-                main.post { onLoaded?.invoke() }
+                main.post { onLoaded?.invoke(asset) }
             }
         }
+    }
+
+    /**
+     * Up to version 1.1 an image pasted into another notebook did not bring its file along: it is
+     * fetched from the notebook that still has it, once, the first time the image is shown.
+     */
+    private fun load(docId: String, asset: String, bucket: Int): Bitmap? {
+        val file = files.assetFile(docId, asset)
+        if (!file.isFile && !files.ensureAsset(docId, asset)) return null
+        return decode(file, bucket)
     }
 
     /** Synchronous variant for the rasterizer (call off the main thread). */
     fun getBlocking(docId: String, asset: String, bucket: Int): Bitmap? {
         val key = key(docId, asset, bucket)
         lru.get(key)?.let { return it }
-        val bmp = decode(files.assetFile(docId, asset), bucket) ?: return null
+        val bmp = load(docId, asset, bucket) ?: return null
         lru.put(key, bmp)
         return bmp
     }
@@ -188,6 +208,7 @@ class BoxPainter(private val images: ImageCache) {
     private val dst = RectF()
     private val clip = Path()
     private val tmp = RectF()
+    private val parts = GroundPainter()
 
     /**
      * Draws [item] onto [canvas] (page units).
@@ -195,28 +216,47 @@ class BoxPainter(private val images: ImageCache) {
      * @param alpha 0..1 opacity multiplier (replay dimming)
      * @param blocking decode synchronously (rasterizer)
      * @param placeholderColor fill shown while an image loads (0 = nothing)
-     * @param paper the paper the page is drawn on (`InkContrast.paperOf`): text whose stored
-     *   colour would not be readable on it is drawn in the contrasting neutral.
-     *   [InkContrast.AS_STORED] draws the stored colours.
+     * @param ground what the page is seen on: text whose stored colour would not be readable
+     *   there is drawn in the contrasting neutral, part by part when it lies across a border
      */
     fun draw(
         canvas: Canvas, docId: String, item: BoxItem, pxPerPt: Float, alpha: Float, blocking: Boolean,
-        placeholderColor: Int = 0, paper: Int = InkContrast.AS_STORED,
+        placeholderColor: Int, ground: InkGround,
     ) {
-        canvas.save()
-        canvas.concat(item.matrix)
         val w = item.element.w
         val h = item.element.h
-        item.image?.let { drawImage(canvas, docId, item, it, w, h, pxPerPt, alpha, blocking, placeholderColor) }
-        item.text?.let { drawText(canvas, item, it, w, h, alpha, paper) }
-        canvas.restore()
+        item.image?.let {
+            canvas.save()
+            canvas.concat(item.matrix)
+            drawImage(canvas, docId, item, it, w, h, pxPerPt, alpha, blocking, placeholderColor)
+            canvas.restore()
+        }
+        item.text?.let { drawText(canvas, item, it, w, h, alpha, ground) }
     }
 
+    /** [draw] on plain [paper]; [InkContrast.AS_STORED] draws the stored colours. */
+    fun draw(
+        canvas: Canvas, docId: String, item: BoxItem, pxPerPt: Float, alpha: Float, blocking: Boolean,
+        placeholderColor: Int = 0, paper: Int = InkContrast.AS_STORED,
+    ) = draw(canvas, docId, item, pxPerPt, alpha, blocking, placeholderColor, if (paper == InkContrast.AS_STORED) InkGround.NONE else InkGround(paper, null, true))
+
+    /**
+     * Draws what [box] puts under the ink, in the coordinates of the box: its picture, or the
+     * fill of a text box without the text. Blocking; false when the picture is not there.
+     */
+    internal fun drawGround(canvas: Canvas, docId: String, box: BackdropSource.Box, pxPerPt: Float): Boolean {
+        if (box.image != null) return drawImage(canvas, docId, null, box.image, box.w, box.h, pxPerPt, 1f, blocking = true, placeholderColor = 0)
+        drawFill(canvas, box.fill, box.radius, box.w, box.h, 1f)
+        return true
+    }
+
+    /** Returns whether there was a picture to draw. [item] keeps the cache key of a non-[blocking] draw. */
     private fun drawImage(
-        canvas: Canvas, docId: String, item: BoxItem, p: ImagePayload, w: Float, h: Float,
+        canvas: Canvas, docId: String, item: BoxItem?, p: ImagePayload, w: Float, h: Float,
         pxPerPt: Float, alpha: Float, blocking: Boolean, placeholderColor: Int,
-    ) {
+    ): Boolean {
         val a = (p.opacity * alpha).coerceIn(0f, 1f)
+        var drawn = false
         val rounded = p.cornerRadius > 0f
         if (rounded) {
             clip.reset()
@@ -228,6 +268,7 @@ class BoxPainter(private val images: ImageCache) {
         if (p.isBuiltInSticker) {
             val d = images.sticker(p.stickerId)
             if (d != null) {
+                drawn = true
                 d.setBounds(0, 0, max(1, w.toInt()), max(1, h.toInt()))
                 d.alpha = (a * 255).toInt()
                 canvas.save()
@@ -240,7 +281,7 @@ class BoxPainter(private val images: ImageCache) {
             val ch = (p.crop.getOrElse(3) { 1f } - p.crop.getOrElse(1) { 0f }).coerceAtLeast(1e-3f)
             val needPx = max(w / cw, h / ch) * pxPerPt
             val bucket = ImageCache.bucketFor(needPx)
-            val bmp = if (blocking) {
+            val bmp = if (blocking || item == null) {
                 images.getBlocking(docId, p.asset, bucket)
             } else {
                 if (item.cachedBucket != bucket || item.cachedKey == null) {
@@ -250,6 +291,7 @@ class BoxPainter(private val images: ImageCache) {
                 images.get(docId, p.asset, bucket, item.cachedKey!!)
             }
             if (bmp != null) {
+                drawn = true
                 src.set(
                     (p.crop.getOrElse(0) { 0f } * bmp.width).toInt(),
                     (p.crop.getOrElse(1) { 0f } * bmp.height).toInt(),
@@ -265,6 +307,14 @@ class BoxPainter(private val images: ImageCache) {
             }
         }
         if (rounded) canvas.restore()
+        return drawn
+    }
+
+    private fun drawFill(canvas: Canvas, fill: Int, radius: Float, w: Float, h: Float, alpha: Float) {
+        fillPaint.color = fill
+        fillPaint.alpha = (((fill ushr 24) and 0xFF) * alpha).toInt()
+        tmp.set(0f, 0f, w, h)
+        canvas.drawRoundRect(tmp, radius, radius, fillPaint)
     }
 
     /** Draws the full source image (ignoring the crop) into `rect` of the element's local space; used by crop mode. */
@@ -280,22 +330,25 @@ class BoxPainter(private val images: ImageCache) {
         canvas.restore()
     }
 
-    private fun drawText(canvas: Canvas, item: BoxItem, p: TextPayload, w: Float, h: Float, alpha: Float, paper: Int) {
+    private fun drawText(canvas: Canvas, item: BoxItem, p: TextPayload, w: Float, h: Float, alpha: Float, ground: InkGround) {
         if (p.background != 0) {
-            fillPaint.color = p.background
-            fillPaint.alpha = (((p.background ushr 24) and 0xFF) * alpha).toInt()
-            tmp.set(0f, 0f, w, h)
-            canvas.drawRoundRect(tmp, p.cornerRadius, p.cornerRadius, fillPaint)
+            canvas.save()
+            canvas.concat(item.matrix)
+            drawFill(canvas, p.background, p.cornerRadius, w, h, alpha)
+            canvas.restore()
         }
         val layout = layoutFor(item, p, w)
-        // The text is seen on the fill of its box, or on the paper: plain runs are drawn with the
-        // paint of the layout, runs with a colour or a marker by the spans of item.contrast.
-        val under = InkContrast.under(p.background, paper)
+        parts.text(canvas, ground, p, item.bounds) { drawLayout(canvas, item, p, layout, alpha, it) }
+    }
+
+    /** Plain runs are drawn with the paint of the layout, runs with a colour or a marker by the spans of item.contrast. */
+    private fun drawLayout(canvas: Canvas, item: BoxItem, p: TextPayload, layout: StaticLayout, alpha: Float, under: Int) {
         item.contrast.paper = under
         layout.paint.color = InkContrast.shown(p.color, under)
-        canvas.save()
-        canvas.translate(p.padding, p.padding)
         layout.paint.alpha = (((p.color ushr 24) and 0xFF) * alpha).toInt()
+        canvas.save()
+        canvas.concat(item.matrix)
+        canvas.translate(p.padding, p.padding)
         layout.draw(canvas)
         canvas.restore()
     }

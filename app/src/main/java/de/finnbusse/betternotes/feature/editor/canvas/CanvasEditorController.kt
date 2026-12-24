@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
@@ -13,6 +15,7 @@ import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.PageReplaced
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -26,14 +29,17 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.editor.EditorEvent
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.ReplayRange
 import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.BoxPainter
 import de.finnbusse.betternotes.feature.editor.render.ImageCache
-import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import de.finnbusse.betternotes.feature.editor.render.InkGround
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import de.finnbusse.betternotes.feature.editor.render.TextFonts
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +50,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -74,6 +81,8 @@ data class CanvasColors(
     val pullContent: Int = 0xFF1C1B19.toInt(),
     val pullShadow: Int = 0x38000000,
     val onInk: Int = 0xFFFFFFFF.toInt(),
+    /** Outline of black paper on a dark backdrop, where no shadow shows its edge; 0 = none. */
+    val pageEdge: Int = 0,
 )
 
 /**
@@ -85,34 +94,50 @@ class CanvasEditorController internal constructor(
     internal val app: AppContainer,
     internal val docId: String,
     private val initialPageId: String?,
+    /** Where the pen is, shared with the other canvas of a split view. */
+    internal val stylus: StylusPresence = StylusPresence(),
 ) : EditorController(), TileSource {
     internal val context = app.context
     internal val density = context.resources.displayMetrics.density
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t ->
+            // A refused write (storage full, database busy or closing) must never take the app down
+            // with ink on the page: the strokes are in the engine and saved by the page store.
+            Log.e("CanvasEditorController", "background task failed", t)
+        },
+    )
     internal val viewport = Viewport(density)
     internal val animator = ViewportAnimator(viewport)
     internal val tiles = TileCache(this, SharedPages.TILE_BUDGET)
     internal val images = ImageCache(context, app.files, imageBudget())
     /** Shared with other controllers of the same document (see [SharedPages]). */
     internal val history: History = SharedPages.attach(this)
-    private val historyListener: () -> Unit = { updateHistoryFlags() }
+    private val historyListener: () -> Unit = {
+        pagesStale = true // a page that was kept open for undo may go
+        updateHistoryFlags()
+    }
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
     internal val pageText = PageText(this)
     internal val input = CanvasInput(this)
+    internal val requests = PageRequests(this)
     internal val renderer = CanvasRenderer(this)
     internal val renderLevel: Int get() = renderer.renderLevel
 
     internal val slots = ArrayList<PageSlot>()
     private val slotsById = HashMap<String, PageSlot>()
 
+    /** Tells background work what is open and in view, so it leaves that alone. */
+    private val presence = app.presence.open(docId)
+    private val pageIdAt: (Int) -> String = { slots[it].id }
+
     /** The engine page of [pageId] while this controller holds it (see [SharedPages.loadedPage]). */
     internal fun loadedEngine(pageId: String): EnginePage? = if (disposed) null else slotsById[pageId]?.takeUnless { it.closing }?.engine
     private val handleBySlot = ConcurrentHashMap<Int, Long>()
     private val flagsBySlot = ConcurrentHashMap<Int, Int>()
 
-    /** Render flags naming the paper of each page, so its tiles draw neutral ink readable on it. */
-    private val paperFlagsBySlot = ConcurrentHashMap<Int, Int>()
+    /** What the ink of each page is seen on (paper, PDF, images, notes): decides how neutral ink is shown. */
+    internal val grounds = PageGrounds(this)
     private val pdfBySlot = ConcurrentHashMap<Int, PageEntity>()
     private var nextSlot = 1
 
@@ -127,8 +152,30 @@ class CanvasEditorController internal constructor(
     internal val tools: ToolState get() = mutableToolState.value
 
     private var restored = false
+
+    /** True once the pages are laid out and the view shows the place the notebook was opened at. */
+    internal val isOpened: Boolean get() = restored
+
+    /** The page asked for ([scrollToPage]) before the view was restored: shown instead of the stored place. */
+    private var jump: Int? = null
+
+    /** Done once the pages are laid out: an answer from a picker may arrive while the notebook still opens. */
+    private val opened = CompletableDeferred<Unit>()
     private var disposed = false
     private var persistJob: Job? = null
+
+    /** When the view last changed (uptime ms), and whether that is still to be stored. */
+    private var viewChangedAt = 0L
+    private var viewUnsaved = false
+
+    /** The pages in view and the one in the middle when [ensurePages] last looked for pages to open and to close. */
+    private var ensuredFirst = -1
+    private var ensuredLast = -1
+    private var ensuredCentre = -1
+
+    /** The answer of [ensurePages] may be another one for the same pages in view. */
+    private var pagesStale = true
+
     private val dirty = FloatArray(4)
     private val visible = FloatArray(4)
     private val range = IntArray(2)
@@ -141,9 +188,10 @@ class CanvasEditorController internal constructor(
     init {
         TextFonts.install(context)
         history.listeners += historyListener
-        images.onLoaded = { host?.invalidatePages(); host?.invalidateOverlay() }
+        images.onLoaded = { asset -> grounds.onImageLoaded(asset); invalidate() }
         tiles.onTileReady = {
-            input.checkCommittedWet()
+            input.onTileReady()
+            selectionState.onTileReady()
             host?.invalidatePages()
         }
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false
@@ -158,7 +206,10 @@ class CanvasEditorController internal constructor(
             }
         }
         scope.launch {
-            app.settings.settings.collect { host?.applySettings(it) }
+            app.settings.settings.collect {
+                host?.applySettings(it)
+                grounds.onAdaptChanged()
+            }
         }
         scope.launch {
             app.library.observeDocument(docId).collect { doc ->
@@ -171,6 +222,9 @@ class CanvasEditorController internal constructor(
         }
         scope.launch {
             app.pages.observePages(docId).collect { onPagesChanged(it) }
+        }
+        scope.launch {
+            app.pageHistory.replaced.collect { if (it.docId == docId && SharedPages.holder(docId, it.pageId) === this@CanvasEditorController) onPageReplaced(it) }
         }
     }
 
@@ -187,15 +241,19 @@ class CanvasEditorController internal constructor(
 
     internal fun slot(pageId: String): PageSlot? = slotsById[pageId]
 
+    /** True when nothing is being rendered or prepared: the next frame shows the pages complete. */
+    internal val isRenderIdle: Boolean get() = tiles.isIdle && grounds.isIdle && selectionState.isIdle
+
     internal fun isDirty(d: FloatArray): Boolean = !d[0].isNaN()
 
     /**
      * Bookkeeping after an engine mutation of [ps]: invalidates tiles in [d], refreshes box
-     * elements, records [steps] undo steps and schedules the save.
+     * elements, records [steps] undo steps and schedules the save. [layer] is the only layer of
+     * tiles the mutation can have changed, null when it can be both.
      */
-    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true) {
-        if (isDirty(d)) tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-        refreshBoxes(ps, force = true)
+    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null) {
+        if (isDirty(d)) invalidateInk(ps, d, layer)
+        refreshBoxes(ps)
         if (steps > 0) {
             // page text records its steps itself (one undo step for all pages of an editing session)
             if (record) {
@@ -204,9 +262,15 @@ class CanvasEditorController internal constructor(
             ps.engine?.let { app.pageStore.markChanged(it) }
         }
         if (ps.index == viewport.centerPage()) updatePageTextFlag()
-        if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this))
+        if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this, layer))
         updateHistoryFlags()
         invalidate()
+    }
+
+    /** The ink in the area [d] of [ps] is out of date, in one [layer] of the tiles or (null) in both. */
+    private fun invalidateInk(ps: PageSlot, d: FloatArray, layer: Int?) {
+        if (layer == null) tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        else tiles.invalidateLayer(ps.slot, layer, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
     }
 
     /** Another controller changed a page this controller may show (same document in another window). */
@@ -214,11 +278,23 @@ class CanvasEditorController internal constructor(
         if (disposed) return
         val ps = slotsById[change.pageId] ?: return
         if (ps.engine == null) return
-        change.dirty?.let { d -> tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f) }
-        refreshBoxes(ps, force = true)
+        change.dirty?.let { d -> invalidateInk(ps, d, change.layer) }
+        refreshBoxes(ps)
         if (selectionState.slot === ps) selectionState.verify(ps)
         if (textEditor.editingSlot === ps && ps.boxes.none { it.id == textEditor.editingId }) textEditor.cancel()
         invalidate()
+    }
+
+    internal fun finishTyping(pageIds: Collection<String>) {
+        if (!disposed && textEditor.editingSlot?.id in pageIds) textEditor.finish()
+    }
+
+    /** The page went back to an earlier state: a change like any other, and one step for undo. */
+    private fun onPageReplaced(change: PageReplaced) {
+        val ps = slotsById[change.pageId]?.takeIf { it.engine != null } ?: return
+        if (textEditor.editingSlot === ps) textEditor.cancel()
+        if (selectionState.slot === ps) selectionState.reset()
+        applied(ps, change.dirty, 1)
     }
 
     internal fun updateHistoryFlags() {
@@ -228,25 +304,29 @@ class CanvasEditorController internal constructor(
 
     internal fun refreshBoxes(ps: PageSlot, force: Boolean = false) {
         val ep = ps.engine ?: return
-        val rev = engineCall { NativeEngine.pageRevision(ep.handle) } ?: return
+        val rev = engineCall { NativeEngine.pageBoxesRevision(ep.handle) } ?: return
         if (!force && rev == ps.boxesRevision) return
         ps.boxesRevision = rev
         val count = engineCall { NativeEngine.pageElementCount(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0
         if (count == 0) {
-            ps.boxes = emptyList()
-            ps.boxesJson = null
+            if (ps.boxesJson != null) {
+                ps.boxes = emptyList()
+                ps.boxesJson = null
+            }
+            grounds.update(ps)
             return
         }
         val json = engineCall { NativeEngine.elementsJson(ep.handle, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: return
-        // Most mutations (ink) leave the boxes alone: skip parsing, keep laid-out items.
+        // Selecting ink counts as a change as well: skip parsing, keep laid-out items.
         if (json == ps.boxesJson) return
         ps.boxesJson = json
         ps.boxes = BoxItem.update(ps.boxes, json)
+        grounds.update(ps)
     }
 
-    internal fun setSelectionFlag(ps: PageSlot, selected: Boolean) {
-        ps.hasSelection = selected
-        if (selected) flagsBySlot[ps.slot] = NativeEngine.RENDER_SKIP_SELECTED else flagsBySlot.remove(ps.slot)
+    /** The tiles of [ps] are drawn without the selected ink from now on, or (not [skipped]) with it. */
+    internal fun skipSelected(ps: PageSlot, skipped: Boolean) {
+        if (skipped) flagsBySlot[ps.slot] = NativeEngine.RENDER_SKIP_SELECTED else flagsBySlot.remove(ps.slot)
     }
 
     internal fun invalidate() {
@@ -270,6 +350,9 @@ class CanvasEditorController internal constructor(
     internal fun setDrawing(drawing: Boolean) {
         mutableIsDrawing.value = drawing
     }
+
+    override var drawnPageId: String? = null
+        internal set
 
     internal fun setOverrideTool(tool: Tool?) {
         overrideTool = tool
@@ -302,7 +385,9 @@ class CanvasEditorController internal constructor(
 
     override fun engineHandle(slot: Int): Long = handleBySlot[slot] ?: 0L
 
-    override fun renderFlags(slot: Int): Int = (flagsBySlot[slot] ?: 0) or (paperFlagsBySlot[slot] ?: 0)
+    override fun renderFlags(slot: Int): Int = flagsBySlot[slot] ?: 0
+
+    override fun ground(slot: Int): InkGround = grounds.of(slot)
 
     override fun renderPdf(slot: Int, region: RectF, dst: Bitmap): Boolean {
         val page = pdfBySlot[slot] ?: return false
@@ -318,6 +403,14 @@ class CanvasEditorController internal constructor(
 
     private fun onPagesChanged(list: List<PageEntity>) {
         mutablePages.value = list
+        // A save changes only the version of a page: the same pages lie at the same places.
+        if (slots.isNotEmpty() && slots.size == list.size && list.indices.all { slots[it].id == list[it].id && slots[it].entity.looksLike(list[it]) }) {
+            list.forEachIndexed { i, entity -> slots[i].entity = entity }
+            openWantedPages()
+            // a page that was still opening when the view had already moved on goes now
+            if (viewport.hasSize) ensurePages()
+            return
+        }
         val keep = HashSet<String>()
         for (entity in list) {
             keep += entity.id
@@ -326,15 +419,13 @@ class CanvasEditorController internal constructor(
                 val ps = PageSlot(entity, nextSlot)
                 nextSlot = if (nextSlot >= 0xFFFE) 1 else nextSlot + 1
                 slotsById[entity.id] = ps
-                paperFlagsBySlot[ps.slot] = InkContrast.renderFlags(InkContrast.paperOf(entity))
+                grounds.update(ps)
             } else if (existing.entity != entity) {
                 val old = existing.entity
                 existing.entity = entity
                 // before the tiles are invalidated: their re-render reads the new paper
-                paperFlagsBySlot[existing.slot] = InkContrast.renderFlags(InkContrast.paperOf(entity))
-                if (old.template != entity.template || old.paperColor != entity.paperColor || old.spacing != entity.spacing ||
-                    old.width != entity.width || old.height != entity.height || old.pdfAsset != entity.pdfAsset || old.pdfPageIndex != entity.pdfPageIndex
-                ) {
+                grounds.update(existing)
+                if (!old.looksLike(entity)) {
                     tiles.invalidate(existing.slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, includePdf = true)
                     existing.pdfPreview = null
                     existing.links = null
@@ -345,23 +436,34 @@ class CanvasEditorController internal constructor(
         val removed = slotsById.values.filter { it.id !in keep }
         for (ps in removed) {
             slotsById.remove(ps.id)
-            paperFlagsBySlot.remove(ps.slot)
             history.dropPage(ps.id)
             if (selectionState.slot === ps) selectionState.reset()
             if (textEditor.editingSlot === ps) textEditor.cancel()
+            requests.onPageGone(ps, failed = false)
             input.onPageGone(ps, failed = false)
             releasePage(ps)
+            grounds.remove(ps)
         }
         slots.clear()
         list.forEachIndexed { i, e -> slotsById[e.id]?.let { it.index = i; slots += it } }
         for (ps in slots) {
             if (ps.entity.pdfAsset != null) pdfBySlot[ps.slot] = ps.entity else pdfBySlot.remove(ps.slot)
-            if (ps.engine == null && !ps.loading && pageText.wants(ps.id)) acquirePage(ps)
         }
+        openWantedPages()
         updateHistoryFlags()
         relayout(keepAnchor = true)
         tryRestore()
     }
+
+    /** Page text may wait for a page far from what is in view; one that could not be opened is tried again. */
+    private fun openWantedPages() {
+        for (ps in slots) if (ps.engine == null && !ps.loading && pageText.wants(ps.id)) acquirePage(ps)
+    }
+
+    /** Same size, same paper: neither the layout nor anything drawn under the ink can tell the two apart. */
+    private fun PageEntity.looksLike(other: PageEntity): Boolean =
+        template == other.template && paperColor == other.paperColor && spacing == other.spacing && width == other.width &&
+            height == other.height && pdfAsset == other.pdfAsset && pdfPageIndex == other.pdfPageIndex
 
     private var anchorPageId: String? = null
     private var anchorX = 0f
@@ -387,6 +489,7 @@ class CanvasEditorController internal constructor(
             PageLayout.build(w, h, mutableDocument.value?.scrollMode ?: ScrollMode.VERTICAL)
         }
         vp.setLayout(layout)
+        pagesStale = true
         animator.snapPages = layout.mode == ScrollMode.HORIZONTAL && !layout.infinite
         if (hadLayout) {
             val anchor = anchorPageId?.let { slotsById[it] }
@@ -408,8 +511,10 @@ class CanvasEditorController internal constructor(
         val vp = viewport
         val l = vp.layout
         val target = FloatArray(3)
-        val initial = initialPageId?.let { id -> slots.firstOrNull { it.id == id } }
+        val initial = jump?.let { slots[it.coerceIn(0, slots.lastIndex)] } ?: initialPageId?.let { id -> slots.firstOrNull { it.id == id } }
         val state = doc.viewState?.let { runCatching { ElementJson.decodeFromString<ViewStateJson>(it) }.getOrNull() }
+        jump = null
+        animator.stop()
         when {
             initial != null -> {
                 vp.pageTarget(initial.index, target)
@@ -428,6 +533,8 @@ class CanvasEditorController internal constructor(
         vp.clampNow()
         restored = true
         onViewportChanged()
+        opened.complete(Unit)
+        requests.onOpened()
     }
 
     internal fun onSizeChanged(w: Int, h: Int) {
@@ -462,7 +569,7 @@ class CanvasEditorController internal constructor(
             // The padding often changes on every frame (a side panel sliding in): only move the
             // page now; opening pages, saving the view and a new tile level wait until it settles.
             paddingMoving = true
-            paddingSettlesAt = android.os.SystemClock.uptimeMillis() + PADDING_SETTLE_MS
+            paddingSettlesAt = SystemClock.uptimeMillis() + PADDING_SETTLE_MS
             selectionState.publish()
             textEditor.reposition()
             invalidate()
@@ -481,7 +588,7 @@ class CanvasEditorController internal constructor(
     private val paddingHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val paddingSettle: Runnable = object : Runnable {
         override fun run() {
-            val wait = paddingSettlesAt - android.os.SystemClock.uptimeMillis()
+            val wait = paddingSettlesAt - SystemClock.uptimeMillis()
             if (wait > 0 && !disposed) {
                 paddingHandler.postDelayed(this, wait)
                 return
@@ -512,28 +619,39 @@ class CanvasEditorController internal constructor(
         if (restored) schedulePersist()
     }
 
-    /** Acquires pages near the viewport and releases far ones. */
+    /** Acquires pages near the viewport and releases far ones. Looks for them only when that can have changed: a scroll comes here on every frame. */
     private fun ensurePages() {
         val vp = viewport
         if (slots.isEmpty()) return
         vp.visibleDocRect(visible)
         vp.layout.visibleRange(visible[0], visible[1], visible[2], visible[3], range)
+        val middle = vp.centerPage()
         var first = range[0]
         var last = range[1]
-        if (first > last) { first = vp.centerPage(); last = first }
+        if (first > last) { first = middle; last = first }
+        if (!pagesStale && first == ensuredFirst && last == ensuredLast && middle == ensuredCentre) return
+        pagesStale = false
+        ensuredFirst = first
+        ensuredLast = last
+        ensuredCentre = middle
+        if (first in slots.indices && last in slots.indices) presence.show(first, last, pageIdAt)
         val loadFrom = (first - LOAD_AHEAD).coerceAtLeast(0)
         val loadTo = (last + LOAD_AHEAD).coerceAtMost(slots.size - 1)
         // visible pages first, then outwards: the page the user looks at (and writes on) opens first
-        val centre = vp.centerPage().coerceIn(loadFrom, loadTo)
+        val centre = middle.coerceIn(loadFrom, loadTo)
         for (i in (loadFrom..loadTo).sortedBy { kotlin.math.abs(it - centre) + if (it in first..last) 0 else slots.size }) {
             val ps = slots[i]
             if (ps.engine == null && !ps.loading) acquirePage(ps)
         }
-        val pinned = history.pages()
+        val pinned by lazy(LazyThreadSafetyMode.NONE) { history.pages() }
         for (ps in slots) {
             if (ps.engine == null) continue
             if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
-            if (ps.id in pinned || selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps)) continue
+            if (ps.id in pinned) continue
+            if (selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps)) {
+                pagesStale = true // in use for the moment, and nobody says when that ends
+                continue
+            }
             releasePage(ps)
         }
     }
@@ -566,14 +684,21 @@ class CanvasEditorController internal constructor(
                 }
             }
             ps.loading = false
+            pagesStale = true // it may have failed, or come too late
             if (ep == null) {
-                if (!disposed) input.onPageGone(ps, failed = true)
+                if (!disposed) {
+                    requests.onPageGone(ps, failed = true)
+                    input.onPageGone(ps, failed = true)
+                }
                 return@launch
             }
             if (disposed || ps.closing || slotsById[ps.id] !== ps || ps.engine != null) {
                 // (ps.engine is set when the page was opened synchronously meanwhile, see loadNow)
                 app.pageStore.release(ep)
-                if (!disposed && ps.engine != null && slotsById[ps.id] === ps) pageText.onPageReady(ps)
+                if (!disposed && ps.engine != null && slotsById[ps.id] === ps) {
+                    pageText.onPageReady(ps)
+                    requests.onPageReady(ps)
+                }
                 return@launch
             }
             ps.engine = ep
@@ -583,6 +708,7 @@ class CanvasEditorController internal constructor(
             invalidate()
             input.onPageReady(ps)
             pageText.onPageReady(ps)
+            requests.onPageReady(ps)
             if (ps.index == viewport.centerPage()) updatePageTextFlag()
         }
     }
@@ -603,6 +729,7 @@ class CanvasEditorController internal constructor(
         } ?: return null
         ps.closing = false
         ps.engine = ep
+        pagesStale = true
         handleBySlot[ps.slot] = ep.handle
         replay?.let { r -> engineCall { NativeEngine.replaySet(ep.handle, r.startMs, r.endMs, r.cursorMs, dirty) } }
         refreshBoxes(ps, force = true)
@@ -611,6 +738,7 @@ class CanvasEditorController internal constructor(
     }
 
     private fun releasePage(ps: PageSlot) {
+        pagesStale = true
         ps.closing = true
         val ep = ps.engine
         ps.engine = null
@@ -620,6 +748,7 @@ class CanvasEditorController internal constructor(
         ps.pdfPreview = null
         handleBySlot.remove(ps.slot)
         flagsBySlot.remove(ps.slot)
+        grounds.release(ps)
         tiles.dropPage(ps.slot) {
             if (ep != null) {
                 engineCall { NativeEngine.replayClear(ep.handle, dirty) }
@@ -688,11 +817,18 @@ class CanvasEditorController internal constructor(
             host?.invalidateOverlay()
             again = true
         }
-        if (input.overlayAnimating() || flashes.isNotEmpty()) {
+        if (input.overlayAnimating()) {
+            // What fades ends by the time of the frame, drawn or not; the last frame is the one without it.
+            input.expire(nanos / 1_000_000)
             host?.invalidateOverlay()
-            again = true
+            if (input.overlayAnimating() && host?.isOnScreen == true) again = true
         }
         if (again) requestFrame() else lastFrameNanos = 0L
+    }
+
+    /** The canvas can be seen (again): what changes with time goes on. */
+    internal fun onShown() {
+        if (input.overlayAnimating()) requestFrame()
     }
 
     /** Gesture or animation ended: render at the final resolution. */
@@ -708,11 +844,21 @@ class CanvasEditorController internal constructor(
 
     // ------------------------------------------------------------------ view state
 
+    /** Stores the view once it has been left alone for a while: one job waits for that, however often the view changes. */
     private fun schedulePersist() {
-        persistJob?.cancel()
+        viewChangedAt = SystemClock.uptimeMillis()
+        viewUnsaved = true
+        if (persistJob?.isActive == true) return
         persistJob = scope.launch {
-            delay(800)
-            persistNow()
+            while (viewUnsaved) {
+                val wait = viewChangedAt + VIEW_QUIET_MS - SystemClock.uptimeMillis()
+                if (wait > 0) {
+                    delay(wait)
+                } else {
+                    viewUnsaved = false
+                    persistNow()
+                }
+            }
         }
     }
 
@@ -727,15 +873,24 @@ class CanvasEditorController internal constructor(
         return i to json
     }
 
+    /** The place this controller wrote last. */
+    private var persisted: Pair<Int, String>? = null
+
     private suspend fun persistNow() {
-        val (i, json) = currentViewState() ?: return
-        app.library.setViewState(docId, i, json)
+        val state = currentViewState() ?: return
+        // Not written again where it is already; another window may have left its own place meanwhile.
+        if (state == persisted && mutableDocument.value?.let { it.lastPageIndex to it.viewState } == state) return
+        app.library.setViewState(docId, state.first, state.second)
+        persisted = state
     }
 
     // ------------------------------------------------------------------ navigation API
 
     override fun scrollToPage(index: Int, animate: Boolean) {
         val vp = viewport
+        // Pages, document and view size arrive in any order; the place is restored with the last
+        // of them, and what was asked for meanwhile goes before the stored place.
+        if (!restored) jump = index
         if (vp.layout.count == 0 || !vp.hasSize) {
             mutableCurrentPage.value = index
             return
@@ -819,7 +974,7 @@ class CanvasEditorController internal constructor(
     override fun flashRegions(pageId: String, regions: List<RectF>) {
         val ps = slotsById[pageId] ?: return
         if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
-        flashes += Flash(pageId, regions.map { RectF(it) }, System.currentTimeMillis())
+        flashes += Flash(pageId, regions.map { RectF(it) }, SystemClock.uptimeMillis())
         requestFrame()
         invalidate()
     }
@@ -831,7 +986,7 @@ class CanvasEditorController internal constructor(
         mutableToolState.update(transform)
         val after = mutableToolState.value
         mutableEffectiveTool.value = overrideTool ?: after.active
-        if (before.active != after.active && textEditor.isEditing && after.active != Tool.TEXT) textEditor.finish()
+        if (before.active != after.active && after.active != Tool.TEXT) textEditor.finish()
         input.onToolsChanged()
         toolWrites++
         scope.launch {
@@ -846,16 +1001,21 @@ class CanvasEditorController internal constructor(
     // ------------------------------------------------------------------ history
 
     override fun undo() = step(undo = true)
+    override fun onPressTaken(timeMs: Long) = input.onPressTaken(timeMs)
+
     override fun redo() = step(undo = false)
 
     private fun step(undo: Boolean) {
+        // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
+        if (undo && input.takeBack()) return
         if (input.isBusy) input.cancelActive()
+        if (undo && requests.takeBack()) return
         // while page text is edited, undo/redo step through its typing
         if (pageText.stepInSession(undo)) return
         textEditor.finish()
         val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
         entry.group?.let { group ->
-            if (selectionState.slot != null) selectionState.reset()
+            selectionState.clear()
             pageText.step(group, undo)
             updateHistoryFlags()
             invalidate()
@@ -876,7 +1036,7 @@ class CanvasEditorController internal constructor(
             if (if (undo) history.canUndo else history.canRedo) step(undo)
             return
         }
-        if (selectionState.slot != null) selectionState.reset()
+        selectionState.clear()
         val union = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
         repeat(entry.steps) {
             val ok = engineCall { if (undo) NativeEngine.undo(ep.handle, dirty) else NativeEngine.redo(ep.handle, dirty) } ?: false
@@ -921,7 +1081,7 @@ class CanvasEditorController internal constructor(
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
         val ok = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
-        selectionState.reset()
+        selectionState.reset(deleted = ok)
         if (ok) applied(ps, dirty, 1)
     }
 
@@ -931,7 +1091,7 @@ class CanvasEditorController internal constructor(
         val n = engineCall { NativeEngine.selectionDuplicate(ep.handle, DUPLICATE_OFFSET, DUPLICATE_OFFSET, dirty) } ?: 0
         if (n > 0) {
             applied(ps, dirty, 1)
-            selectionState.refresh(ps)
+            selectionState.refresh(ps, new = true)
         }
     }
 
@@ -939,6 +1099,7 @@ class CanvasEditorController internal constructor(
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
         engineCall { NativeEngine.selectionCopy(ep.handle) }
+        ClipboardImages.set(docId, ps.boxes)
         mutableCanPaste.value = (engineCall { NativeEngine.clipboardCount() } ?: 0) > 0
     }
 
@@ -956,30 +1117,67 @@ class CanvasEditorController internal constructor(
         copySelection()
         val picture = runCatching { selectionBitmap(maxSizePx) }.getOrNull()
         if (disposed || ps.engine !== ep) return picture
-        val current = if (selectionState.slot === ps) engineCall { NativeEngine.selectionIds(ep.handle) } else null
-        if (current == null || !current.sortedArray().contentEquals(ids.sortedArray())) {
-            // The selection changed while the picture was made: select the cut elements again.
-            selectionState.clear()
-            val n = engineCall { NativeEngine.selectIds(ep.handle, ids, dirty) } ?: 0
-            if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
-            if (n == 0) return picture
-            selectionState.refresh(ps)
+        val same = selectionState.slot === ps && selectedIds(ep).contentEquals(ids.sortedArray())
+        // The selection changed while the picture was made: only what was cut goes, a new selection stays.
+        if (same) deleteSelection() else withSelected(ps, ep, ids, changes = true) {
+            if (engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } == true) applied(ps, dirty, 1)
         }
-        deleteSelection()
         return picture
     }
 
+    /** Ids selected on [ep], ascending. */
+    private fun selectedIds(ep: EnginePage): LongArray = (engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)).apply { sort() }
+
+    /**
+     * Runs [block] while exactly [ids] (those that still exist) are selected on [ps] and then puts
+     * back what was selected before, so an answer that took a while reaches the elements it was
+     * asked for and the user keeps a selection made meanwhile. [changes]: the block changes the
+     * page. False when none of [ids] is left.
+     */
+    private inline fun withSelected(ps: PageSlot, ep: EnginePage, ids: LongArray, changes: Boolean, block: () -> Unit): Boolean {
+        val before = selectedIds(ep)
+        val d = FloatArray(4)
+        val n = engineCall { NativeEngine.selectIds(ep.handle, ids, d) } ?: 0
+        if (isDirty(d)) tiles.invalidate(ps.slot, d[0], d[1], d[2], d[3])
+        if (n > 0) block()
+        // A change is announced to the other pane or window of this notebook, which then gives up a
+        // selection of its own on this page: nothing to put back.
+        if (before.isEmpty() || (changes && selectionState.slot !== ps)) {
+            engineCall { NativeEngine.selectionClear(ep.handle, d) }
+        } else {
+            engineCall { NativeEngine.selectIds(ep.handle, before, d) }
+        }
+        if (isDirty(d)) tiles.invalidate(ps.slot, d[0], d[1], d[2], d[3])
+        refreshBoxes(ps, force = true)
+        if (selectionState.slot === ps) selectionState.verify(ps)
+        SharedPages.publish(SharedPages.Change(ps.id, null, this))
+        invalidate()
+        return n > 0
+    }
+
     override fun paste(position: Offset?) {
-        val vp = viewport
-        val sx = position?.x ?: vp.focusX
-        val sy = position?.y ?: vp.focusY
-        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
-        val ep = ps.engine ?: return
-        selectionState.clear()
-        val n = engineCall { NativeEngine.clipboardPaste(ep.handle, toPageX(ps, sx), toPageY(ps, sy), System.currentTimeMillis(), dirty) } ?: 0
-        if (n > 0) {
-            applied(ps, dirty, 1)
-            selectionState.refresh(ps)
+        val images = ClipboardImages.toBring(docId)
+        if (images.isEmpty()) {
+            pasteNow(position)
+            return
+        }
+        // The files first: an image never lies on a page of this notebook without its file.
+        scope.launch {
+            val source = ClipboardImages.docId
+            val complete = withContext(Dispatchers.IO) { images.all { app.files.ensureAsset(docId, it, source) } }
+            if (complete) pasteNow(position) else message(R.string.canvas_image_import_failed)
+        }
+    }
+
+    private fun pasteNow(position: Offset?) {
+        if (disposed) return
+        requests.at(position) { ps, ep, x, y ->
+            selectionState.clear()
+            val n = engineCall { NativeEngine.clipboardPaste(ep.handle, x, y, System.currentTimeMillis(), dirty) } ?: 0
+            if (n > 0) {
+                applied(ps, dirty, 1)
+                selectionState.refresh(ps, new = true)
+            }
         }
     }
 
@@ -987,8 +1185,13 @@ class CanvasEditorController internal constructor(
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
         var steps = 0
-        if (engineCall { NativeEngine.selectionSetColor(ep.handle, argb, dirty) } == true) steps++
-        val d = FloatArray(4).also { dirty.copyInto(it) }
+        val d = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
+        val exact = selectionState.adaption == InkAdaption.EXACT
+        if (exact) {
+            // what is coloured among the exact black never was marked; now it matters for it too
+            if (engineCall { NativeEngine.selectionSetExact(ep.handle, true, dirty) } == true) { steps++; dirty.copyInto(d) }
+        }
+        if (engineCall { NativeEngine.selectionSetColor(ep.handle, argb, dirty) } == true) { steps++; unionInto(d, dirty) }
         // Recolouring only text boxes recolours their text completely; in a mixed selection the
         // boxes take the colour as their base colour and keep colours set on single characters.
         val textOnly = selectionState.kinds == NativeEngine.KIND_TEXT
@@ -996,11 +1199,12 @@ class CanvasEditorController internal constructor(
             val t = item.text ?: continue
             if (!item.element.sel) continue
             val spans = if (textOnly) t.spans.map { it.copy(color = null) } else t.spans
-            if (t.color == argb && spans == t.spans) continue
-            val payload = ElementJson.encodeToString(TextPayload.serializer(), t.copy(color = argb, spans = spans))
+            val changed = t.copy(color = argb, spans = spans, exactColor = t.exactColor || exact)
+            if (changed == t) continue
+            val payload = ElementJson.encodeToString(TextPayload.serializer(), changed)
             if (engineCall { NativeEngine.elementSetPayload(ep.handle, item.id, payload) } == true) {
                 steps++
-                if (d[0].isNaN()) item.bounds.copyInto(d) else unionInto(d, item.bounds)
+                unionInto(d, item.bounds)
             }
         }
         if (steps > 0) {
@@ -1008,6 +1212,29 @@ class CanvasEditorController internal constructor(
             selectionState.refresh(ps)
         }
     }
+
+    override fun setSelectionAdapts(adapts: Boolean) {
+        val ps = selectionState.slot ?: return
+        val ep = ps.engine ?: return
+        var steps = 0
+        val d = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
+        if (engineCall { NativeEngine.selectionSetExact(ep.handle, !adapts, dirty) } == true) { steps++; dirty.copyInto(d) }
+        for (item in ps.boxes) {
+            val t = item.text ?: continue
+            if (!item.element.sel || t.exactColor == !adapts) continue
+            val payload = ElementJson.encodeToString(TextPayload.serializer(), t.copy(exactColor = !adapts))
+            if (engineCall { NativeEngine.elementSetPayload(ep.handle, item.id, payload) } == true) {
+                steps++
+                unionInto(d, item.bounds)
+            }
+        }
+        if (steps > 0) {
+            applied(ps, d, steps)
+            selectionState.refresh(ps)
+        }
+    }
+
+    override fun groundColor(page: PageEntity): Int = slotsById[page.id]?.ground?.overall ?: super.groundColor(page)
 
     override fun scaleSelectionStrokeWidth(factor: Float) {
         val ps = selectionState.slot ?: return
@@ -1028,46 +1255,74 @@ class CanvasEditorController internal constructor(
     }
 
     override fun selectAllOnCurrentPage() {
-        val ps = slots.getOrNull(viewport.centerPage()) ?: return
-        val ep = ps.engine ?: return
-        selectionState.clear()
-        val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
-        if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
-        if (n > 0) selectionState.refresh(ps)
+        requests.at(null) { ps, ep, _, _ ->
+            selectionState.clear()
+            val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
+            if (n > 0) selectionState.refresh(ps, changed = false)
+        }
     }
 
     override suspend fun selectionBitmap(maxSizePx: Int): Bitmap? {
         val ps = selectionState.slot ?: return null
         val ep = ps.engine ?: return null
+        val ids = selectedIds(ep)
+        val asked = selectionState.revision
         val boxes = ps.boxes.filter { it.element.sel }
-        val paper = PageText.paperOf(ps)
-        return withContext(Dispatchers.Default) {
-            val b = FloatArray(4)
-            val kinds = engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0
-            if (kinds == 0) return@withContext null
-            val wPt = max(b[2] - b[0], 1f)
-            val hPt = max(b[3] - b[1], 1f)
-            val scale = min(maxSizePx / max(wPt, hPt), 4f)
-            val w = ceil(wPt * scale).toInt().coerceIn(1, maxSizePx)
-            val h = ceil(hPt * scale).toInt().coerceIn(1, maxSizePx)
-            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.scale(scale, scale)
-            canvas.translate(-b[0], -b[1])
-            val painter = BoxPainter(images)
-            // the picture shows the selection as it looks on its page
-            for (item in boxes) painter.draw(canvas, docId, item, scale, 1f, blocking = true, paper = paper)
-            val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
-            val drawn = engineCall { NativeEngine.renderSelectionOn(ep.handle, b[0], b[1], scale, w, h, buf, InkContrast.renderFlags(paper)) } ?: 0
-            if (drawn != 0) {
-                val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                EnginePixels.copy(buf, ink)
-                canvas.setMatrix(null)
-                canvas.drawBitmap(ink, 0f, 0f, null)
-                ink.recycle()
-            }
-            bitmap
+        val ground = ps.ground
+        val picture = withContext(Dispatchers.Default) { renderSelected(ep, boxes, ground, maxSizePx) }
+        if (disposed || ps.engine !== ep || selectionState.revision == asked) return picture
+        // The engine renders what is selected, and that changed before or while the picture was
+        // made: once more for exactly the elements it was asked for, before anything else runs.
+        picture?.recycle()
+        var again: Bitmap? = null
+        withSelected(ps, ep, ids, changes = false) {
+            refreshBoxes(ps, force = true)
+            again = renderSelected(ep, ps.boxes.filter { it.element.sel }, ground, maxSizePx)
         }
+        return again
+    }
+
+    /** Draws the current selection of [ep] with its [boxes] as it looks on its page; null when nothing is selected. */
+    private fun renderSelected(ep: EnginePage, boxes: List<BoxItem>, ground: InkGround, maxSizePx: Int): Bitmap? {
+        val b = FloatArray(4)
+        val kinds = engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0
+        if (kinds == 0) return null
+        val wPt = max(b[2] - b[0], 1f)
+        val hPt = max(b[3] - b[1], 1f)
+        val scale = min(maxSizePx / max(wPt, hPt), 4f)
+        val w = ceil(wPt * scale).toInt().coerceIn(1, maxSizePx)
+        val h = ceil(hPt * scale).toInt().coerceIn(1, maxSizePx)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(scale, scale)
+        canvas.translate(-b[0], -b[1])
+        val painter = BoxPainter(images)
+        for (item in boxes) painter.draw(canvas, docId, item, scale, 1f, blocking = true, placeholderColor = 0, ground = ground)
+        val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+        val drawn = engineCall { NativeEngine.renderSelectionOver(ep.handle, b[0], b[1], scale, w, h, buf, ground.flags, ground.native) } ?: 0
+        if (drawn != 0) {
+            val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            EnginePixels.copy(buf, ink)
+            canvas.setMatrix(null)
+            canvas.drawBitmap(ink, 0f, 0f, null)
+            ink.recycle()
+        }
+        return bitmap
+    }
+
+    override suspend fun convertSelectionToText(recognize: suspend (EnginePage) -> String?): Boolean {
+        val ps = selectionState.slot ?: return false
+        val ep = ps.engine ?: return false
+        val ids = selectedIds(ep)
+        val text = recognize(ep)
+        if (text.isNullOrBlank() || disposed || ps.engine !== ep) return false
+        if (selectionState.slot === ps && selectedIds(ep).contentEquals(ids)) {
+            replaceSelectionWithText(text)
+        } else {
+            // The selection changed meanwhile: the text takes the place of the ink it was read from.
+            withSelected(ps, ep, ids, changes = true) { replaceSelected(ps, ep, text) }
+        }
+        return true
     }
 
     override fun selectionPage(): EnginePage? = selectionState.slot?.engine
@@ -1075,14 +1330,24 @@ class CanvasEditorController internal constructor(
     override fun replaceSelectionWithText(text: String) {
         val ps = selectionState.slot ?: return
         val ep = ps.engine ?: return
+        val id = replaceSelected(ps, ep, text) { deleted -> selectionState.reset(deleted) }
+        if (id != 0L) selectById(ps, id)
+    }
+
+    /** Replaces what is selected on [ps] by a text box with [text]; returns the id of the box (0 = none). */
+    private inline fun replaceSelected(ps: PageSlot, ep: EnginePage, text: String, onDeleted: (deleted: Boolean) -> Unit = {}): Long {
         val b = FloatArray(4)
-        if ((engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0) == 0) return
+        if ((engineCall { NativeEngine.selectionBounds(ep.handle, b) } ?: 0) == 0) return 0L
+        // the text looks like the ink it was read from: its colour if it has one, and whether it adapts
+        val color = (engineCall { NativeEngine.selectionStrokeStyle(ep.handle, FloatArray(1)) } ?: 0).takeIf { it != 0 } ?: tools.pen.color
+        val adaption = engineCall { NativeEngine.selectionInk(ep.handle) } ?: 0
+        val exact = if (adaption == 0) !tools.adaptInk else adaption and NativeEngine.INK_ADAPTS == 0
         val deleted = engineCall { NativeEngine.selectionDelete(ep.handle, dirty) } ?: false
-        selectionState.reset()
+        onDeleted(deleted)
         val lines = max(1, text.lines().size)
         val fontSize = ((b[3] - b[1]) / lines / 1.35f).coerceIn(10f, 48f)
         val width = max(b[2] - b[0] + 12f, 120f)
-        val payload = TextPayload(text = text, fontSize = fontSize, color = tools.pen.color)
+        val payload = TextPayload(text = text, fontSize = fontSize, color = color, exactColor = exact)
         val layout = RichText.layout(RichText.toSpannable(payload), payload, width)
         val h = RichText.measuredHeight(layout, payload)
         val id = engineCall {
@@ -1094,14 +1359,13 @@ class CanvasEditorController internal constructor(
         val steps = (if (deleted) 1 else 0) + (if (id != 0L) 1 else 0)
         unionInto(dirty, floatArrayOf(b[0] - 8f, b[1] - 8f, b[0] + width + 8f, b[1] + h + 8f))
         applied(ps, dirty, steps)
-        if (id != 0L) selectById(ps, id)
+        return id
     }
 
     internal fun selectById(ps: PageSlot, id: Long) {
         val ep = ps.engine ?: return
         selectionState.clear()
         val n = engineCall { NativeEngine.selectIds(ep.handle, longArrayOf(id), dirty) } ?: 0
-        if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0], dirty[1], dirty[2], dirty[3])
         if (n > 0) selectionState.refresh(ps)
     }
 
@@ -1110,11 +1374,10 @@ class CanvasEditorController internal constructor(
     override fun insertImage(uri: Uri, position: Offset?) {
         scope.launch {
             val imported = withContext(Dispatchers.IO) { ImageImport.importUri(context, uri, app.files.assetsDir(docId)) }
-            if (imported == null) {
-                message(R.string.canvas_image_import_failed)
-                return@launch
-            }
-            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), at = position)
+            // The system may have closed the editor while the picker or the camera was open.
+            val placed = imported != null && withTimeoutOrNull(OPEN_TIMEOUT_MS) { opened.await() } != null &&
+                placePicture(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), position)
+            if (!placed) message(R.string.canvas_image_import_failed)
         }
     }
 
@@ -1123,7 +1386,7 @@ class CanvasEditorController internal constructor(
             val d = images.sticker(assetOrPath.removePrefix(ImagePayload.STICKER_PREFIX))
             val w = d?.intrinsicWidth?.takeIf { it > 0 }?.toFloat() ?: 1f
             val h = d?.intrinsicHeight?.takeIf { it > 0 }?.toFloat() ?: 1f
-            placeImage(ImagePayload(asset = assetOrPath), w, h, maxSide = STICKER_SIZE)
+            placeSticker(ImagePayload(asset = assetOrPath), w, h)
             return
         }
         scope.launch {
@@ -1132,17 +1395,27 @@ class CanvasEditorController internal constructor(
                 message(R.string.canvas_image_import_failed)
                 return@launch
             }
-            placeImage(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), maxSide = STICKER_SIZE)
+            placeSticker(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat())
         }
     }
 
-    /** Adds an image element of source size [w] x [h] centred on [at] (screen px) or in the viewport and selects it. */
-    private fun placeImage(payload: ImagePayload, w: Float, h: Float, maxSide: Float = 0f, at: Offset? = null) {
+    private fun placeSticker(payload: ImagePayload, w: Float, h: Float) = requests.at(null) { ps, ep, x, y ->
+        placeImage(ps, ep, payload, w, h, x, y, maxSide = STICKER_SIZE)
+    }
+
+    /** A picture that was picked or taken for this place is never dropped: its page is opened at once. */
+    private fun placePicture(payload: ImagePayload, w: Float, h: Float, at: Offset?): Boolean {
         val vp = viewport
         val sx = at?.x ?: vp.focusX
         val sy = at?.y ?: vp.focusY
-        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
-        val ep = ps.engine ?: return
+        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return false
+        val ep = loadNow(ps) ?: return false
+        return placeImage(ps, ep, payload, w, h, toPageX(ps, sx), toPageY(ps, sy))
+    }
+
+    /** Adds an image element of source size [w] x [h] centred on ([x], [y]) of [ps] and selects it; false when it could not be placed. */
+    private fun placeImage(ps: PageSlot, ep: EnginePage, payload: ImagePayload, w: Float, h: Float, x: Float, y: Float, maxSide: Float = 0f): Boolean {
+        val vp = viewport
         val viewW = (vp.width - vp.padLeft - vp.padRight) / vp.scale
         val viewH = (vp.height - vp.padTop - vp.padBottom) / vp.scale
         var limit = min(viewW, viewH) * 0.6f
@@ -1151,8 +1424,8 @@ class CanvasEditorController internal constructor(
         val f = limit / max(w, h)
         val bw = max(1f, w * f)
         val bh = max(1f, h * f)
-        var cx = toPageX(ps, sx)
-        var cy = toPageY(ps, sy)
+        var cx = x
+        var cy = y
         if (!ps.infinite) {
             cx = cx.coerceIn(bw / 2f, max(bw / 2f, ps.entity.width - bw / 2f))
             cy = cy.coerceIn(bh / 2f, max(bh / 2f, ps.entity.height - bh / 2f))
@@ -1164,19 +1437,20 @@ class CanvasEditorController internal constructor(
                 ElementJson.encodeToString(ImagePayload.serializer(), payload), System.currentTimeMillis(),
             )
         } ?: 0L
-        if (id == 0L) return
+        if (id == 0L) return false
         dirty[0] = cx - bw / 2f; dirty[1] = cy - bh / 2f; dirty[2] = cx + bw / 2f; dirty[3] = cy + bh / 2f
         applied(ps, dirty, 1)
         selectById(ps, id)
+        return true
     }
 
     override fun insertText(payload: TextPayload, position: Offset?) {
-        val vp = viewport
-        val sx = position?.x ?: vp.focusX
-        val sy = position?.y ?: vp.focusY
-        val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return
         selectionState.clear()
-        textEditor.createAt(ps, toPageX(ps, sx), toPageY(ps, sy), payload, centred = position == null)
+        textEditor.finish()
+        requests.at(position, text = true) { ps, ep, x, y ->
+            val text = if (tools.adaptInk) payload else payload.copy(exactColor = true)
+            textEditor.createAt(ps, ep, x, y, text, centred = position == null)
+        }
     }
 
     // ------------------------------------------------------------------ text editing API
@@ -1221,6 +1495,7 @@ class CanvasEditorController internal constructor(
     override fun setReplay(range: ReplayRange?) {
         if (range == replay) return
         replay = range
+        var seen = false
         for (ps in slots) {
             val ep = ps.engine ?: continue
             val changed = engineCall {
@@ -1230,9 +1505,11 @@ class CanvasEditorController internal constructor(
             if (changed) {
                 if (isDirty(dirty)) tiles.invalidate(ps.slot, dirty[0] - 1f, dirty[1] - 1f, dirty[2] + 1f, dirty[3] + 1f)
                 refreshBoxes(ps, force = true)
+                seen = seen || isPageVisible(ps)
             }
         }
-        invalidate()
+        // Many ticks a second, and most of them change no ink.
+        if (seen) invalidate()
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -1268,6 +1545,7 @@ class CanvasEditorController internal constructor(
     internal fun dispose() {
         if (disposed) return
         input.cancelActive()
+        input.classifier.release()
         input.flushPending { ps ->
             val ep = try {
                 app.pageStore.acquire(docId, ps.id)
@@ -1284,6 +1562,7 @@ class CanvasEditorController internal constructor(
         textEditor.finish()
         val viewState = currentViewState()
         disposed = true
+        presence.close()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         paddingHandler.removeCallbacks(paddingSettle)
         persistJob?.cancel()
@@ -1303,8 +1582,13 @@ class CanvasEditorController internal constructor(
     private fun imageBudget(): Int = (Runtime.getRuntime().maxMemory() / 10).coerceIn(16L shl 20, 96L shl 20).toInt()
 
     internal companion object {
+        /** How long an imported picture waits for the notebook to open. */
+        const val OPEN_TIMEOUT_MS = 10_000L
         const val LOAD_AHEAD = 2
         const val KEEP_AROUND = 5
+
+        /** The view is stored when it has not changed for this long. */
+        const val VIEW_QUIET_MS = 800L
 
         /** Quiet time after the last content padding change before the view counts as settled. */
         const val PADDING_SETTLE_MS = 96L

@@ -32,7 +32,7 @@
     <string name="audio_rename_title">Aufnahme umbenennen</string>
     <string name="audio_title_label">Titel</string>
     <string name="audio_delete_title">Aufnahme löschen?</string>
-    <string name="audio_delete_message">„%1$s“ wird von diesem Gerät gelöscht. Deine Handschrift bleibt unverändert.</string>
+    <string name="audio_delete_message">„%1$s“ liegt danach noch 30 Tage im Papierkorb. Deine Handschrift bleibt unverändert.</string>
     <string name="audio_share_chooser">Aufnahme teilen</string>
     <string name="audio_start_failed">Die Aufnahme konnte nicht gestartet werden.</string>
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,11 +76,11 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
+fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, modifier: Modifier = Modifier) {
     val app = LocalAppContainer.current
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -86,7 +88,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     val storage by vm.storage.collectAsStateWithLifecycle()
     val chrome = LocalShellChrome.current
     val context = LocalContext.current
-    var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    // Survives a turn of the tablet: a sheet may be in the middle of bringing notebooks back.
+    var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     var editingName by remember { mutableStateOf(false) }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupManager.MIME_TYPE)) { uri ->
@@ -98,11 +101,20 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     }
     val autoBackup by vm.autoBackup.collectAsStateWithLifecycle()
     val serverBackup by app.serverBackup.status.collectAsStateWithLifecycle()
+    val tabletCopy by app.tabletCopy.status.collectAsStateWithLifecycle()
+    val replaced by vm.replaced.collectAsStateWithLifecycle()
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.setAutoBackupFolder(uri)
     }
     val chooseFolder = { runCatching { folderPicker.launch(autoBackup.folderUri?.let(Uri::parse)) } }
     LaunchedEffect(Unit) { vm.refresh() }
+    // A backup picked with the library's import button: it is described and confirmed here.
+    LaunchedEffect(restoreFrom) {
+        if (restoreFrom != null) {
+            vm.inspectBackup(restoreFrom)
+            onRestoreHandled()
+        }
+    }
 
     Column(modifier.fillMaxSize()) {
         PaneHeader(title = stringResource(R.string.library_nav_settings))
@@ -112,7 +124,9 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = chrome.contentPadding)
                 .padding(bottom = 40.dp)
-                .widthIn(max = 720.dp),
+                .wrapContentWidth(Alignment.Start)
+                .widthIn(max = 720.dp)
+                .fillMaxWidth(),
         ) {
             Group(R.string.settings_appearance, first = true) {
                 Block(stringResource(R.string.settings_theme)) {
@@ -135,13 +149,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             }
 
             Group(R.string.settings_input) {
-                // Until a pen has been used fingers always draw; show that and keep the switch disabled.
-                SwitchRow(
-                    R.string.settings_finger,
-                    if (settings.stylusSeen) R.string.settings_finger_text else R.string.settings_finger_no_stylus,
-                    settings.fingerDrawing || !settings.stylusSeen,
-                    enabled = settings.stylusSeen,
-                ) { on -> vm.update { it.copy(fingerDrawing = on) } }
+                SwitchRow(R.string.settings_finger, R.string.settings_finger_text, settings.fingersDraw) { on -> vm.update { it.withFingersDrawing(on) } }
                 SwitchRow(R.string.settings_palm, R.string.settings_palm_text, settings.palmRejection) { on -> vm.update { it.copy(palmRejection = on) } }
                 Block(stringResource(R.string.settings_stylus_button)) {
                     ChoiceRow(
@@ -156,6 +164,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     )
                 }
                 PressureBlock(settings.pressureSensitivity) { value -> vm.update { it.copy(pressureSensitivity = value) } }
+                SwitchRow(R.string.settings_adapt_ink, R.string.settings_adapt_ink_text, settings.adaptInk) { on -> vm.update { it.copy(adaptInk = on) } }
                 SwitchRow(R.string.settings_prediction, R.string.settings_prediction_text, settings.motionPrediction) { on -> vm.update { it.copy(motionPrediction = on) } }
                 SwitchRow(R.string.settings_haptics, R.string.settings_haptics_text, settings.hapticFeedback) { on -> vm.update { it.copy(hapticFeedback = on) } }
                 SwitchRow(R.string.settings_keep_on, R.string.settings_keep_on_text, settings.keepScreenOn) { on -> vm.update { it.copy(keepScreenOn = on) } }
@@ -231,6 +240,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                             .onFailure { vm.holdOffAutoBackup(false) }
                     },
                 )
+                ReplacedLibraryRow(replaced) { sheet = SettingsSheet.REPLACED }
+                TabletCopyRow(tabletCopy) { sheet = SettingsSheet.TABLET_COPY }
                 BackupDestinationRows(
                     folder = autoBackup,
                     server = serverBackup,
@@ -245,8 +256,10 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 )
                 BnListRow(
                     headline = stringResource(R.string.settings_storage),
-                    supporting = storage?.let { stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it)) }
-                        ?: stringResource(R.string.settings_storage_measuring),
+                    supporting = storage?.let {
+                        val used = stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it))
+                        if (tabletCopy.bytes > 0) stringResource(R.string.copy_storage, used, Formatter.formatShortFileSize(context, tabletCopy.bytes)) else used
+                    } ?: stringResource(R.string.settings_storage_measuring),
                     icon = R.drawable.ms_inventory_2,
                 )
             }
@@ -271,12 +284,21 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
         SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
         SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
+        SettingsSheet.REPLACED -> ReplacedLibrarySheet(
+            replaced,
+            onRestore = {
+                sheet = null
+                vm.restoreReplaced(it)
+            },
+            onDelete = vm::deleteReplaced,
+        ) { sheet = null }
+        SettingsSheet.TABLET_COPY -> TabletCopySheet(onUseFolder = { sheet = SettingsSheet.FOLDER_BACKUP }) { sheet = null }
         SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
             state = autoBackup,
             onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
             onChooseFolder = { chooseFolder() },
         ) { sheet = null }
-        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet { sheet = null }
+        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
         SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
         null -> Unit
     }
@@ -357,7 +379,7 @@ private fun PressureBlock(value: Float, onChange: (Float) -> Unit) {
 }
 
 /**
- * Accent swatches with a small live preview of the resulting look. A line says what the accent
+ * Accent swatches; the whole app is their preview. A line says what the accent
  * colours and, while dynamic colour decides it, why the swatches cannot be chosen.
  */
 @Composable
@@ -389,14 +411,6 @@ internal fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (Acc
                     )
                 }
             }
-            // With wallpaper colours the running theme is the preview.
-            val preview = if (enabled) brandColorScheme(settings.accent, dark) else MaterialTheme.colorScheme
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.height(32.dp).background(preview.primary, CircleShape).padding(horizontal = 14.dp), Alignment.Center) {
-                    Text(stringResource(R.string.settings_accent_preview), style = MaterialTheme.typography.labelLarge, color = preview.onPrimary)
-                }
-                MaterialTheme(colorScheme = preview) { Switch(checked = true, onCheckedChange = null) }
-            }
         }
     }
 }
@@ -423,12 +437,16 @@ internal fun AutoBackupRows(state: AutoBackupState, onToggle: (Boolean) -> Unit,
         state.running -> stringResource(R.string.settings_auto_backup_running)
         state.lastError == AutoBackupError.FOLDER_UNAVAILABLE -> stringResource(R.string.settings_auto_backup_folder_gone)
         state.lastError == AutoBackupError.WRITE_FAILED -> stringResource(R.string.settings_auto_backup_failed, date(state.lastAttemptAt ?: 0L))
+        state.lastSuccessAt != null && state.incomplete.isNotEmpty() ->
+            stringResource(R.string.settings_auto_backup_incomplete, date(state.lastSuccessAt), titleList(state.incomplete))
         state.lastSuccessAt != null -> stringResource(R.string.settings_auto_backup_last, date(state.lastSuccessAt))
         else -> stringResource(R.string.settings_auto_backup_pending)
     }
     BnListRow(
         headline = stringResource(R.string.settings_auto_backup),
         supporting = status,
+        // Which notebooks a backup lacks must be readable in full.
+        supportingMaxLines = if (state.incomplete.isNotEmpty()) 4 else 2,
         icon = R.drawable.ms_history,
         onClick = { toggle(!state.enabled) },
         trailing = { Switch(checked = state.enabled, onCheckedChange = toggle) },

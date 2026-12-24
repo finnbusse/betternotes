@@ -7,7 +7,7 @@ use crate::geom::{closest_on_segment, vec2, Rect, Vec2};
 use crate::model::{quantum, Brush, Element, Sample, ShapeKind, WIDTH_RANGE};
 use crate::page::Page;
 use crate::render_tests::{fixture, parse_wire};
-use crate::session::{EdgeGuide, StrokeSession, STROKE_STRAIGHTEN};
+use crate::session::{EdgeGuide, StrokeSession, STROKE_EXACT, STROKE_STRAIGHTEN};
 use crate::storage;
 use crate::stroke::{build_contours, Contours};
 use crate::testutil::{draw, handwriting, line_samples, open_page, stored, Rng};
@@ -164,7 +164,8 @@ fn wet_ink_is_committed_ink_in_every_order_of_setting_changing_and_clearing() {
         let brush = FREEHAND[round % FREEHAND.len()];
         let width = rng.range(0.6, 9.0);
         let input = handwriting(vec2(30.0, 60.0), 14.0, 1, &mut rng).remove(0);
-        let mut pen = Pen::down("guide-orders", brush, width, 0);
+        let flags = if rng.unit() < 0.5 { STROKE_EXACT } else { 0 };
+        let mut pen = Pen::down("guide-orders", brush, width, flags);
         let (mut current, mut changed, mut touched) = (None, false, false);
         let mut fed = 0;
         while fed < input.len() {
@@ -182,6 +183,12 @@ fn wet_ink_is_committed_ink_in_every_order_of_setting_changing_and_clearing() {
             }
             let batch = ((rng.unit() * 9.0) as usize).min(input.len() - fed);
             let ahead = fed + batch;
+            if rng.unit() < 0.3 {
+                // Taken in without asking what it looks like.
+                pen.session.feed(&flatten(&input[fed..ahead]), batch).expect("feed");
+                fed = ahead;
+                continue;
+            }
             pen.add(&input[fed..ahead], &input[ahead..(ahead + 3).min(input.len())]);
             assert_eq!(pen.reset, changed, "round {round}: a changed guide, and nothing else, resets the wet ink");
             changed = false;
@@ -190,12 +197,13 @@ fn wet_ink_is_committed_ink_in_every_order_of_setting_changing_and_clearing() {
         let what = format!("round {round}, {brush:?}, {current:?}");
         let element = pen.up(&what);
         let stroke = element.as_stroke().expect("stroke");
+        assert_eq!(stroke.has_exact_color(), flags == STROKE_EXACT, "{what}");
         if let Some(edge) = current {
             assert!(stroke.samples.iter().all(|s| distance_to(&edge, s.pos()) <= LATTICE), "{what}: ink off the edge");
             assert_eq!(stroke.width, edge.width.unwrap_or(width), "{what}");
         } else if touched {
             // Released: exactly the stroke the hand would have drawn without any guide.
-            let mut free = Pen::down("guide-free", brush, width, 0);
+            let mut free = Pen::down("guide-free", brush, width, flags);
             free.add(&input, &[]);
             assert_eq!(free.up(&what).as_stroke().expect("stroke").data(), stroke.data(), "{what}");
             released += 1;

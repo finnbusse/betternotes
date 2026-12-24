@@ -2,9 +2,14 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Picture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.Spannable
@@ -18,8 +23,8 @@ import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.ViewGroup
 import android.view.KeyEvent
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -28,17 +33,21 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.render.FlowLineSpan
 import de.finnbusse.betternotes.feature.editor.render.FontStyleSpan
+import de.finnbusse.betternotes.feature.editor.render.GroundPainter
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkContrastSpan
-import de.finnbusse.betternotes.feature.editor.render.Pagination
 import de.finnbusse.betternotes.feature.editor.render.ListMarkerSpan
+import de.finnbusse.betternotes.feature.editor.render.Pagination
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import kotlin.math.ceil
 import kotlin.math.max
@@ -138,13 +147,22 @@ internal class TextEditor(private val c: CanvasEditorController) {
 
     /** Shows the edited text as the canvas shows text: readable on the paper, colours as stored. */
     private val contrast = InkContrastSpan()
+    private val parts = GroundPainter()
+    private val area = FloatArray(4)
+    private val inverse = FloatArray(6)
+    private val m9 = FloatArray(9)
+    private val toView = Matrix()
     private var imeBottom = 0
     private val d = FloatArray(4)
 
-    /** Adds a new text box at page point ([px], [py]) and starts editing it. */
-    fun createAt(ps: PageSlot, px: Float, py: Float, payload: TextPayload, centred: Boolean) {
+    /** What is typed goes into the log of the page while the box is open ([keepDraft]). */
+    private val main = Handler(Looper.getMainLooper())
+    private var draftDue = false
+    private val draftNow = Runnable { keepDraft() }
+
+    /** Adds a new text box at page point ([px], [py]) and starts editing it (see [PageRequests] for a page still loading). */
+    fun createAt(ps: PageSlot, ep: EnginePage, px: Float, py: Float, payload: TextPayload, centred: Boolean) {
         finish()
-        val ep = ps.engine ?: return
         val maxW = if (ps.infinite) DEFAULT_WIDTH else max(MIN_WIDTH, ps.entity.width - px - 12f)
         val w = if (centred) DEFAULT_WIDTH else minOf(DEFAULT_WIDTH, maxW)
         val layout = RichText.layout(RichText.toSpannable(payload), payload, w)
@@ -212,7 +230,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
         publish()
     }
 
-    /** Scrolls so the caret line of the edited text is visible (above the keyboard). */
+    /** What the text bar takes above the on-screen keyboard. */
+    private val textBarRoom: Float get() = ChromeDefaults.TextBarRoom.value * c.density
+
+    /** Scrolls so the caret line of the edited text is visible (above the keyboard and the text bar). */
     fun revealCaret() {
         val et = view ?: return
         val ps = editingSlot ?: return
@@ -225,7 +246,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         val vp = c.viewport
         val margin = 48f * c.density
         val minY = vp.padTop + margin
-        val maxY = vp.height - imeBottom - margin
+        val maxY = vp.height - imeBottom - if (imeBottom > 0) max(margin, textBarRoom) else margin
         val dy = when {
             bottom > maxY -> bottom - maxY + (maxY - minY) * 0.3f
             top < minY -> top - minY - (maxY - minY) * 0.3f
@@ -280,11 +301,14 @@ internal class TextEditor(private val c: CanvasEditorController) {
         this.isNew = isNew
         base = payload
         original = item.element.payload
+        // An empty new box is no box if the app ends now.
+        if (isNew) ps.engine?.let { c.app.pageStore.draft(it, id, "") }
         boxW = item.element.w
         boxH = item.element.h
         item.m.copyInto(m)
         pending = null
         val et = BoxEditText(host.context)
+        et.painter = { canvas, draw -> paint(et, canvas, draw) }
         et.background = null
         et.gravity = Gravity.TOP or Gravity.START
         et.includeFontPadding = false
@@ -314,10 +338,40 @@ internal class TextEditor(private val c: CanvasEditorController) {
         publish()
     }
 
-    /** What the edited text is seen on: the fill of its box or the paper of its page. */
-    private fun paperUnderText(): Int {
+    /** What the edited text is seen on ([GroundPainter.paperUnder]), as when it is not edited. */
+    private fun paperUnderText(et: EditText): Int {
         val ps = editingSlot ?: return InkContrast.AS_STORED
-        return InkContrast.under(base.background, PageText.paperOf(ps))
+        Affine.mapBounds(m, 0f, 0f, max(boxW, et.width.toFloat()), max(boxH, et.height.toFloat()), area)
+        return parts.paperUnder(ps.ground, base, area[0], area[1], area[2], area[3], anyColor = true)
+    }
+
+    /**
+     * Draws the edited text. Where it lies across a border of what is under it (the edge of an
+     * image) every part is drawn for its own ground, like `BoxPainter` does; [draw] draws all of it.
+     */
+    private fun paint(et: EditText, canvas: Canvas, draw: (Canvas) -> Unit) {
+        val ps = editingSlot
+        if (ps == null || paperUnderText(et) != GroundPainter.MIXED || !Affine.invert(m, inverse)) {
+            draw(canvas)
+            return
+        }
+        Affine.toMatrix(inverse, toView, m9)
+        val shown = contrast.paper
+        parts.text(canvas, ps.ground, base, area, toView, anyColor = true) { paper ->
+            contrast.paper = paper
+            // Recorded: straight on the screen the view would reuse the text as drawn for the last part.
+            val picture = Picture()
+            draw(picture.beginRecording(et.width, et.height))
+            picture.endRecording()
+            canvas.drawPicture(picture)
+        }
+        contrast.paper = shown
+    }
+
+    /** What lies under the text can be another thing now: the page changed, or the text grew. */
+    private fun checkGround(et: EditText) {
+        val paper = paperUnderText(et)
+        if (paper != GroundPainter.MIXED && paper != contrast.paper) applyBoxStyle(et) else et.invalidate()
     }
 
     private fun padPx(): Int = base.padding.roundToInt()
@@ -328,8 +382,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.setLineSpacing(0f, RichText.lineSpacing(base))
         // The stored colours stay in the text; [contrast] draws them readable on the paper.
         et.setTextColor(base.color)
-        val paper = paperUnderText()
-        if (paper != contrast.paper) {
+        val paper = paperUnderText(et)
+        if (paper != contrast.paper && paper != GroundPainter.MIXED) {
             contrast.paper = paper
             contrast.attach(et.text) // a span change: the text is drawn again
         }
@@ -376,7 +430,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
             }
             s?.let { RichText.renumber(it) }
             if (flow != null) c.pageText.onTextChanged()
-            view?.post { ensureVisible() }
+            draftSoon()
+            view?.post { ensureVisible(); view?.let { checkGround(it) } }
             publish()
         }
     }
@@ -396,8 +451,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.rotation = Math.toDegrees(Affine.rotation(m).toDouble()).toFloat()
         et.translationX = c.toScreenX(ps, m[4])
         et.translationY = c.toScreenY(ps, m[5])
-        // the page got a different paper while its text is being edited
-        if (contrast.paper != paperUnderText()) applyBoxStyle(et)
+        checkGround(et)
         publish()
     }
 
@@ -417,7 +471,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         val vp = c.viewport
         val heightPt = max(boxH, et.height.toFloat())
         val bottom = c.toScreenY(ps, m[5] + heightPt * Affine.scaleX(m))
-        val limit = vp.height - imeBottom - 16f * c.density
+        val limit = vp.height - imeBottom - textBarRoom
         if (imeBottom > 0 && bottom > limit) {
             val dy = bottom - limit
             val top = c.toScreenY(ps, m[5])
@@ -472,9 +526,17 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 background = base.background,
                 highlight = style.highlight,
                 pageText = base.flow != null,
+                adaption = when {
+                    !hasNeutralText(text) -> InkAdaption.NONE
+                    base.exactColor -> InkAdaption.EXACT
+                    else -> InkAdaption.AUTOMATIC
+                },
             ),
         )
     }
+
+    private fun hasNeutralText(text: Spanned): Boolean =
+        InkContrast.isNeutral(base.color) || text.getSpans(0, text.length, ForegroundColorSpan::class.java).any { InkContrast.isNeutral(it.foregroundColor) }
 
     /** Applies a formatting command to the selection, the typing style or the paragraph. */
     fun apply(format: TextFormat) {
@@ -537,18 +599,70 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 applyBoxStyle(et)
                 et.layoutParams = et.layoutParams.apply { width = widthPx() }
             }
+            is TextFormat.Adapt -> {
+                base = base.copy(exactColor = !format.adapts)
+                applyBoxStyle(et)
+            }
         }
-        if (base.flow != null && (format is TextFormat.Font || format is TextFormat.Color || format is TextFormat.Size)) {
-            // the story shares its font, base size and colour on all pages
+        if (base.flow != null && (format is TextFormat.Font || format is TextFormat.Color || format is TextFormat.Size || format is TextFormat.Adapt)) {
+            // the story shares its font, base size, colour and whether it adapts on all pages
             c.pageText.onBoxStyleChanged(base)
         }
+        draftSoon()
         et.invalidate()
         et.requestLayout()
         publish()
     }
 
+    /** At most one [keepDraft] every [DRAFT_MS], however fast somebody types. */
+    private fun draftSoon() {
+        if (draftDue) return
+        draftDue = true
+        main.postDelayed(draftNow, DRAFT_MS)
+    }
+
+    /**
+     * Keeps the text as it is now safe without committing it: nothing on the page changes and there
+     * is no undo step, but if the app ends before the box is left, the text is on the page when it
+     * is opened again (`PageStore.draft`).
+     */
+    fun keepDraft() {
+        main.removeCallbacks(draftNow)
+        draftDue = false
+        val et = view ?: return
+        val ep = editingSlot?.engine ?: return
+        val payload = RichText.toPayload(et.text, base)
+        when {
+            payload.flow != null -> c.app.pageStore.draft(ep, editingId, encode(payload))
+            payload.text.isBlank() -> c.app.pageStore.draft(ep, editingId, "")
+            else -> c.app.pageStore.draft(ep, editingId, encode(payload), et.layout?.let { boxHeight(it, payload) } ?: 0f)
+        }
+    }
+
+    /** The text is on the page now, or the box is gone. */
+    private fun dropDraft(page: EnginePage?, id: Long) {
+        main.removeCallbacks(draftNow)
+        draftDue = false
+        if (page != null) c.app.pageStore.draft(page, id, null)
+    }
+
+    private fun encode(payload: TextPayload) = ElementJson.encodeToString(TextPayload.serializer(), payload)
+
+    private fun boxHeight(layout: android.text.Layout, payload: TextPayload): Float =
+        max(RichText.measuredHeight(layout, payload), payload.fontSize * 1.2f + 2 * payload.padding)
+
     /** Commits the edit session (one undo group) and removes the overlay. */
     fun finish() {
+        c.requests.dropText()
+        val page = editingSlot?.engine
+        val id = editingId
+        if (view == null) return
+        commit()
+        // Only now: until the text is on the page, the draft has it.
+        dropDraft(page, id)
+    }
+
+    private fun commit() {
         val et = view ?: return
         val ps = editingSlot ?: return
         val ep = ps.engine
@@ -557,7 +671,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         if (payload.flow != null) {
             // page text: the frame keeps its box; emptiness and the undo step are the flow's business
             var n = 0
-            val json = ElementJson.encodeToString(TextPayload.serializer(), payload)
+            val json = encode(payload)
             if (ep != null && json != original && c.engineCall { NativeEngine.elementSetPayload(ep.handle, editingIdBefore, json) } == true) n++
             Affine.mapBounds(m, 0f, 0f, boxW, boxH, d)
             d[0] -= 2f; d[1] -= 2f; d[2] += 2f; d[3] += 2f
@@ -577,10 +691,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
                 steps++
             }
         } else {
-            val json = ElementJson.encodeToString(TextPayload.serializer(), payload)
+            val json = encode(payload)
             if (json != original && c.engineCall { NativeEngine.elementSetPayload(ep.handle, editingIdBefore, json) } == true) steps++
             val layout = RichText.layout(RichText.toSpannable(payload), payload, boxW)
-            val h = max(RichText.measuredHeight(layout, payload), payload.fontSize * 1.2f + 2 * payload.padding)
+            val h = boxHeight(layout, payload)
             if (kotlin.math.abs(h - boxH) > 0.5f && c.engineCall { NativeEngine.elementSetBox(ep.handle, editingIdBefore, boxW, h, null) } == true) {
                 steps++
                 Affine.mapBounds(m, 0f, 0f, boxW, max(h, boxH), d)
@@ -595,7 +709,10 @@ internal class TextEditor(private val c: CanvasEditorController) {
     /** Removes the overlay without committing (page removed). */
     fun cancel() {
         val flow = isFlow
+        val page = editingSlot?.engine
+        val id = editingId
         close()
+        dropDraft(page, id)
         if (flow) c.pageText.onEditorCancelled()
     }
 
@@ -617,6 +734,15 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private class BoxEditText(context: Context) : EditText(context) {
         /** Assigned after construction (the super constructor already reports selections). */
         var listener: ((Int, Int) -> Unit)? = null
+
+        /** Draws the text on the canvas by calling the function it is given (once or several times). */
+        var painter: ((Canvas, (Canvas) -> Unit) -> Unit)? = null
+        private val drawText: (Canvas) -> Unit = { super.onDraw(it) }
+
+        override fun onDraw(canvas: Canvas) {
+            val painter = painter
+            if (painter == null) super.onDraw(canvas) else painter(canvas, drawText)
+        }
 
         /** Gets key presses first (hardware keys and keys sent by the input method); true = consumed. */
         var keyHandler: ((Int) -> Boolean)? = null
@@ -646,6 +772,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
     }
 
     private companion object {
+        /** Typed text is in the log of the page after this time, and a moment later on the disk. */
+        const val DRAFT_MS = 700L
         const val DEFAULT_WIDTH = 260f
         const val MIN_WIDTH = 80f
         const val STICKY_RADIUS = 10f

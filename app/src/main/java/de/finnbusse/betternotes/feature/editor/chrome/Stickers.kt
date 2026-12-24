@@ -28,6 +28,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,9 +49,11 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.model.ImagePayload
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.Dispatchers
@@ -149,12 +154,9 @@ internal class UserStickers(private val files: DocumentFiles) {
     suspend fun save(bitmap: Bitmap): File? = withContext(Dispatchers.IO) {
         val file = File(files.stickersDir, "sticker_${System.currentTimeMillis()}.png")
         runCatching {
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            DurableFiles.write(file, bitmap, Bitmap.CompressFormat.PNG, 100)
             file
-        }.getOrElse {
-            file.delete()
-            null
-        }
+        }.getOrNull()
     }
 
     suspend fun delete(file: File) = withContext(Dispatchers.IO) { file.delete() }
@@ -197,11 +199,60 @@ internal fun StickerSheetContent(
     var editing by remember { mutableStateOf(false) }
     var own by remember { mutableStateOf<List<File>?>(null) }
     LaunchedEffect(store) { own = store.list() }
+    val snackbar = remember { SnackbarHostState() }
+    val deleted = stringResource(R.string.undo_sticker_deleted)
+    val undo = stringResource(R.string.action_undo)
+
+    /** Takes [file] out of the sheet; it is deleted only when the way back was not taken. */
+    fun delete(file: File) {
+        own = own.orEmpty() - file
+        if (own.isNullOrEmpty()) editing = false
+        snackbar.currentSnackbarData?.dismiss()
+        scope.launch {
+            var back = false
+            try {
+                back = snackbar.showSnackbar(deleted, actionLabel = undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
+            } finally {
+                // Also when the sheet was closed meanwhile.
+                if (!back) app.scope.launch { store.delete(file) }
+            }
+            if (back) own = (own.orEmpty() + file).sortedByDescending { it.lastModified() }
+        }
+    }
+
+    Box(modifier) {
+        StickerSheetBody(
+            category = category,
+            onCategory = { category = it },
+            editing = editing,
+            onEditing = { editing = it },
+            own = own,
+            store = store,
+            onInsert = onInsert,
+            onDelete = ::delete,
+            onEmoji = onEmoji,
+        )
+        BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp))
+    }
+}
+
+@Composable
+private fun StickerSheetBody(
+    category: Int,
+    onCategory: (Int) -> Unit,
+    editing: Boolean,
+    onEditing: (Boolean) -> Unit,
+    own: List<File>?,
+    store: UserStickers,
+    onInsert: (assetOrPath: String) -> Unit,
+    onDelete: (File) -> Unit,
+    onEmoji: ((String) -> Unit)?,
+) {
     val ownIndex = StickerCatalog.categories.size
-    Column(modifier) {
+    Column {
         SheetHeader(stringResource(R.string.editor_stickers_title)) {
             if (category == ownIndex && !own.isNullOrEmpty()) {
-                BnChip(stringResource(R.string.editor_stickers_edit), selected = editing, onClick = { editing = !editing })
+                BnChip(stringResource(R.string.editor_stickers_edit), selected = editing, onClick = { onEditing(!editing) })
             }
         }
         Row(
@@ -209,12 +260,12 @@ internal fun StickerSheetContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StickerCatalog.categories.forEachIndexed { index, item ->
-                BnChip(stringResource(item.title), selected = category == index, onClick = { category = index })
+                BnChip(stringResource(item.title), selected = category == index, onClick = { onCategory(index) })
             }
             if (onEmoji != null) {
-                BnChip(stringResource(R.string.editor_insert_emoji), selected = category == EmojiTab, onClick = { category = EmojiTab })
+                BnChip(stringResource(R.string.editor_insert_emoji), selected = category == EmojiTab, onClick = { onCategory(EmojiTab) })
             }
-            BnChip(stringResource(R.string.editor_stickers_own), selected = category == ownIndex, onClick = { category = ownIndex })
+            BnChip(stringResource(R.string.editor_stickers_own), selected = category == ownIndex, onClick = { onCategory(ownIndex) })
         }
         if (category == EmojiTab && onEmoji != null) {
             EmojiPicker(onEmoji, Modifier.padding(top = 8.dp, bottom = 16.dp))
@@ -228,10 +279,9 @@ internal fun StickerSheetContent(
                 }
             }
         } else {
-            val files = own
             when {
-                files == null -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
-                files.isEmpty() -> Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
+                own == null -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
+                own.isEmpty() -> Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
                     EmptyState(
                         icon = R.drawable.ms_add_reaction,
                         title = stringResource(R.string.editor_stickers_own_empty_title),
@@ -240,20 +290,10 @@ internal fun StickerSheetContent(
                     )
                 }
                 else -> StickerGrid {
-                    items(files, key = { it.name }) { file ->
+                    items(own, key = { it.name }) { file ->
                         val bitmap by produceState<Bitmap?>(null, file) { value = store.load(file) }
                         StickerTile(
-                            onClick = {
-                                if (editing) {
-                                    scope.launch {
-                                        store.delete(file)
-                                        own = store.list()
-                                        if (own.isNullOrEmpty()) editing = false
-                                    }
-                                } else {
-                                    onInsert(file.absolutePath)
-                                }
-                            },
+                            onClick = { if (editing) onDelete(file) else onInsert(file.absolutePath) },
                             badge = editing,
                         ) {
                             bitmap?.let { Image(remember(it) { it.asImageBitmap() }, null, Modifier.fillMaxSize()) }

@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,6 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,9 +128,38 @@ internal class ToolbarActions(
     val onInsertText: (sticky: Boolean) -> Unit,
     val onActiveToolBounds: (Rect) -> Unit,
     val onInsertBounds: (Rect) -> Unit,
+    /** Whether all quick settings of the active tool are in sight; its options then leave them out. */
+    val onFullStrip: (Boolean) -> Unit = {},
     /** Starts or continues page text on the current page; null where there are no pages (whiteboards). */
     val onPageText: (() -> Unit)? = null,
 )
+
+/**
+ * How the toolbar lays itself out in the space it has. This depends on the window alone, never on
+ * the active tool: the tools must not move under the pen when another one is chosen.
+ */
+@Immutable
+internal data class ToolbarLayout(
+    val buttonSize: Dp,
+    /** Length of the pill with the tools only. */
+    val tools: Dp,
+    /** Tools and quick settings share one pill, whatever tool is active. */
+    val single: Boolean,
+    /** Length the toolbar is placed by: the longest it gets with any tool. */
+    val length: Dp,
+)
+
+internal fun toolbarLayout(vertical: Boolean, maxWidth: Dp, maxHeight: Dp, state: ToolState): ToolbarLayout {
+    val buttonSize = if (!vertical && maxWidth < 420.dp) 40.dp else ChromeDefaults.ButtonSize
+    val tools = GripLength + ChromeDefaults.PillPadding + (buttonSize + 2.dp) * (ToolbarTools.size + 1) + HairlineLength
+    val longest = maxOf(state.penPalette.size + state.penWidths.size, state.highlighterPalette.size, ShapeKind.entries.size, 2 + LaserColors.size)
+    val available = if (vertical) maxHeight else maxWidth
+    val full = tools + HairlineLength + StripItemLength(vertical) * longest
+    val single = full <= available
+    // On a short side dock the pen keeps two quick settings, its colour and its width.
+    val length = if (single) full else if (vertical) tools + HairlineLength + StripItemLength(true) * 2 else tools
+    return ToolbarLayout(buttonSize, tools, single, minOf(length, available))
+}
 
 /**
  * The floating tool pill of the design specimen: tools as icon buttons (the active one filled on
@@ -147,13 +180,14 @@ internal fun ToolPill(
 ) {
     val vertical = anchor.isVertical
     val tool = toolState.active
-    val buttonSize = if (!vertical && maxWidth < 420.dp) 40.dp else ChromeDefaults.ButtonSize
+    val layout = toolbarLayout(vertical, maxWidth, maxHeight, toolState)
+    val buttonSize = layout.buttonSize
+    val single = layout.single
     val full = stripItems(toolState, compact = false, actions = actions)
     val compact = stripItems(toolState, compact = true, actions = actions)
-    val toolsLength = ChromeDefaults.PillPadding * 2 + GripLength + (buttonSize + 2.dp) * (ToolbarTools.size + 1) + HairlineLength
-    val fullLength = HairlineLength + StripItemLength(vertical) * full.size
     val available = if (vertical) maxHeight else maxWidth
-    val single = toolsLength + fullLength <= available
+    val fullStrip = !collapsed && (single || !vertical)
+    SideEffect { actions.onFullStrip(fullStrip) }
     // Horizontal: split into two pills when too narrow. Vertical: condense the quick settings.
     val inline = when {
         collapsed -> emptyList()
@@ -165,15 +199,20 @@ internal fun ToolPill(
     // Scrolling is only attached when the pill really is too long: a scroll container would
     // otherwise swallow the drags that move the toolbar.
     val inlineLength = if (inline.isEmpty()) 0.dp else HairlineLength + StripItemLength(vertical) * inline.size
-    val toolsOverflow = !collapsed && toolsLength + inlineLength > available
+    val toolsOverflow = !collapsed && layout.tools + inlineLength > available
     val stripOverflow = ChromeDefaults.PillPadding * 2 + StripItemLength(false) * detached.size > maxWidth - 24.dp
+
+    // The grip reaches the edge of the pill; without it the button keeps the padding of all pills.
+    val beforeGrip by animateDpAsState(if (collapsed) ChromeDefaults.PillPadding else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "grip")
 
     val toolsPill = @Composable {
         BnFloatingSurface {
+            val padding = ChromeDefaults.PillPadding
+            val first = beforeGrip.coerceAtLeast(0.dp)
             Axis(
                 vertical,
                 Modifier
-                    .padding(ChromeDefaults.PillPadding)
+                    .padding(start = if (vertical) padding else first, top = if (vertical) first else padding, end = padding, bottom = padding)
                     .then(
                         when {
                             !toolsOverflow -> Modifier
@@ -261,7 +300,10 @@ internal fun ToolPill(
     }
 }
 
-private val GripLength = 20.dp
+private val GripLength = 26.dp
+
+/** The last part of the grip before the pen, where a tap does nothing: beside the pen one misses easily. */
+private val GripClearance = 4.dp
 private val HairlineLength = 13.dp
 private val PaddingHorizontalGap = PaddingValues(horizontal = 1.dp)
 private val PaddingVerticalGap = PaddingValues(vertical = 1.dp)
@@ -292,9 +334,11 @@ private fun Collapsible(visible: Boolean, vertical: Boolean, content: @Composabl
 @Composable
 private fun Grip(vertical: Boolean, onClick: () -> Unit) {
     val label = stringResource(R.string.editor_toolbar_collapse)
+    val length = GripLength - GripClearance
     Box(
         Modifier
-            .size(if (vertical) 44.dp else GripLength, if (vertical) GripLength else 44.dp)
+            .padding(end = if (vertical) 0.dp else GripClearance, bottom = if (vertical) GripClearance else 0.dp)
+            .size(if (vertical) 44.dp else length, if (vertical) length else 44.dp)
             .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -309,7 +353,7 @@ private fun Grip(vertical: Boolean, onClick: () -> Unit) {
         Box(
             Modifier
                 .size(if (vertical) 18.dp else 4.dp, if (vertical) 4.dp else 18.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f), CircleShape),
         )
     }
 }

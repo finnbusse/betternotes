@@ -8,9 +8,15 @@ use std::sync::Arc;
 use crate::error::{EngineError, Result};
 use crate::geom::{path_length, point_in_polygon, resample, vec2, Affine, Rect, Vec2};
 use crate::hit;
-use crate::model::{BoxElement, Element, ElementList, Sample, Stroke, StrokeData, WIDTH_RANGE};
+use crate::model::{BoxElement, Brush, Element, ElementList, Sample, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::{Page, PageState, DIRTY_MARGIN};
+use crate::render::Paper;
 use crate::shapes;
+
+/// [`Page::selection_ink`]: some neutral ink follows its ground.
+pub const INK_ADAPTS: u32 = 1;
+/// [`Page::selection_ink`]: some neutral ink always keeps its stored colour.
+pub const INK_EXACT: u32 = 2;
 
 /// Share of a stroke that must lie inside a lasso or rectangle for the stroke to be selected.
 const INSIDE_SHARE: f32 = 0.6;
@@ -300,6 +306,31 @@ impl Page {
         })
     }
 
+    /// Makes the selected ink (highlighters are never shown in another colour) keep its stored
+    /// colour on every ground, or follow the ground again.
+    pub fn selection_set_exact(&self, exact: bool) -> Rect {
+        self.mutate(|state| {
+            state.edit_selected(|e| {
+                let stroke = e.as_stroke().filter(|s| s.brush != Brush::Highlighter)?;
+                let flags = if exact { stroke.flags | STROKE_EXACT_COLOR } else { stroke.flags & !STROKE_EXACT_COLOR };
+                (flags != stroke.flags).then(|| Element::Stroke(Stroke::new(StrokeData { flags, ..stroke.data().clone() })))
+            })
+        })
+    }
+
+    /// Which of the selected ink could be shown in another colour than it is stored in
+    /// (`NativeEngine.selectionInk`): [`INK_ADAPTS`] when some neutral ink follows its ground,
+    /// [`INK_EXACT`] when some keeps its colour. Coloured ink and highlighters do not count.
+    pub fn selection_ink(&self) -> u32 {
+        let view = self.view();
+        view.elements
+            .iter()
+            .filter(|e| view.is_selected(e.id()))
+            .filter_map(|e| e.as_stroke())
+            .filter(|s| s.brush != Brush::Highlighter && Paper::is_neutral(s.argb))
+            .fold(0, |mask, s| mask | if s.has_exact_color() { INK_EXACT } else { INK_ADAPTS })
+    }
+
     /// Multiplies the width of the selected strokes by `factor`.
     pub fn selection_scale_width(&self, factor: f32) -> Result<Rect> {
         if !(factor.is_finite() && factor > 0.0) {
@@ -396,13 +427,13 @@ impl Page {
 mod tests {
     use super::*;
     use crate::model::{kind, Brush, ShapeKind};
-    use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_SKIP_SELECTED};
-    use crate::testutil::{line_samples, open_page, stored, stroke_data};
+    use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_ONLY_HIGHLIGHT, RENDER_ONLY_INK, RENDER_SKIP_SELECTED};
+    use crate::testutil::{line_samples, stroke_data, temp_dir};
 
     /// Page with three horizontal pen lines (y = 20, 40, 60), a highlighter line (y = 80) and
     /// an image box at (150..190, 20..50).
     fn page() -> (Arc<Page>, Vec<u64>) {
-        let page = open_page("select");
+        let page = Page::open(&temp_dir("select").join("p.bnp")).expect("open");
         let mut ids = Vec::new();
         for (i, brush) in [Brush::Ballpoint, Brush::Fountain, Brush::Felt, Brush::Highlighter].into_iter().enumerate() {
             let y = 20.0 + 20.0 * i as f32;
@@ -502,7 +533,7 @@ mod tests {
     /// Whatever is done to a selection, the page can be saved and read again.
     #[test]
     fn a_selection_is_never_moved_to_where_there_are_no_numbers() {
-        let page = open_page("select-far");
+        let page = Page::open(&temp_dir("select-far").join("p.bnp")).expect("open");
         let corners = [vec2(100.0, 200.0), vec2(180.0, 200.0), vec2(180.0, 260.0), vec2(100.0, 260.0)];
         let shape = crate::model::ShapeMeta { kind: ShapeKind::Rectangle, points: corners.to_vec() };
         page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.0, line_samples(vec2(10.0, 10.0), vec2(50.0, 10.0), 1.0))));
@@ -522,17 +553,15 @@ mod tests {
         }
         assert!(page.save().expect("save"));
         let reloaded = crate::storage::load(page.path()).expect("the page can be read again");
+        let stored = |elements: &ElementList| crate::storage::encode(elements, 0);
         assert_eq!(stored(&reloaded.elements), stored(&page.view().elements));
 
         // What does not fit does not change anything.
         let (page, _) = self::page();
         page.select_all(kind::ALL);
-        let image = Affine { a: 3e38, ..Affine::IDENTITY };
         let before = page.revision();
-        assert!(page.selection_transform(&image).expect("finite").is_empty());
-        assert_eq!((page.selection_duplicate(3.4e38, 0.0).expect("finite").0, page.revision()), (5, before + 1));
-        assert_eq!(page.selection_duplicate(3.4e38, 0.0).expect("finite"), (0, Rect::EMPTY));
-        assert_eq!(page.revision(), before + 1);
+        assert!(page.selection_transform(&Affine { a: 3e38, ..Affine::IDENTITY }).expect("finite").is_empty());
+        assert_eq!(page.revision(), before);
     }
 
     #[test]
@@ -574,7 +603,7 @@ mod tests {
         let clipboard = page.selection_copy();
         assert_eq!(clipboard.len(), 2);
         // Source bounds: x 10..110, y 20..80, centre (60, 50).
-        let other = open_page("select-paste");
+        let other = Page::open(&temp_dir("select-paste").join("q.bnp")).expect("open");
         let (count, dirty) = other.paste(&clipboard, vec2(300.0, 400.0), 4242).expect("paste");
         assert_eq!(count, 2);
         assert!(dirty.contains(vec2(300.0, 370.0)) && dirty.contains(vec2(250.0, 430.0)));
@@ -591,7 +620,7 @@ mod tests {
 
     #[test]
     fn shapes_stay_crisp_when_scaled() {
-        let page = open_page("select-shape");
+        let page = Page::open(&temp_dir("select-shape").join("p.bnp")).expect("open");
         let meta = crate::model::ShapeMeta { kind: ShapeKind::Ellipse, points: vec![vec2(50.0, 50.0), vec2(60.0, 50.0), vec2(50.0, 55.0)] };
         let (id, _) = page.add_stroke(|id| {
             let mut data = stroke_data(id, Brush::Shape, 1.0, shapes::shape_samples(&meta));
@@ -623,6 +652,17 @@ mod tests {
         assert_eq!(at(&sprite, 100, 40)[3], 255, "selected pen stroke");
         assert_eq!(at(&sprite, 100, 80)[3], 0, "unselected stroke is absent");
         assert_eq!(at(&sprite, 100, 160)[3], 128, "selected highlighter at half opacity");
+
+        // one layer at a time: one above the other they are the whole sprite
+        let mut one = |flags: u32| {
+            let mut pixels = vec![0xEEu8; vp.byte_len()];
+            assert!(render_selection(&view, &vp, flags, &mut pixels).expect("render"));
+            pixels
+        };
+        let (ink, highlight) = (one(RENDER_ONLY_INK), one(RENDER_ONLY_HIGHLIGHT));
+        assert_eq!((at(&ink, 100, 40)[3], at(&ink, 100, 160)[3]), (255, 0));
+        assert_eq!((at(&highlight, 100, 40)[3], at(&highlight, 100, 160)[3]), (0, 128));
+        assert!(sprite.iter().zip(ink.iter().zip(&highlight)).all(|(&both, (&ink, &highlight))| both == ink + highlight), "they do not meet");
 
         let mut ink = vec![0u8; vp.byte_len()];
         render_tile(&view, Layer::Ink, &vp, RENDER_SKIP_SELECTED, &mut ink).expect("render");

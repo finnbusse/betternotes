@@ -7,6 +7,8 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -21,11 +23,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import de.finnbusse.betternotes.app.AppNavHost
 import de.finnbusse.betternotes.app.EditorRoute
+import de.finnbusse.betternotes.app.LibraryGate
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ThemeMode
@@ -42,7 +46,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = appContainer
-        container.autoBackup.watchAppBackground()
+        container.upkeep.watch()
+        container.presence.follow(ProcessLifecycleOwner.get())
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
@@ -64,23 +69,25 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalAppContainer provides container) {
                     Surface(Modifier.fillMaxSize(), color = BnTheme.backdrop) {
                         val navController = rememberNavController()
-                        val docId = pendingDocId
-                        LaunchedEffect(docId) {
-                            if (docId != null) {
-                                container.library.openTab(docId)
-                                navController.navigate(EditorRoute(docId)) {
-                                    popUpTo<EditorRoute> { inclusive = true }
-                                    launchSingleTop = true
+                        LibraryGate(container) {
+                            val docId = pendingDocId
+                            LaunchedEffect(docId) {
+                                if (docId != null) {
+                                    container.library.openTab(docId)
+                                    navController.navigate(EditorRoute(docId)) {
+                                        popUpTo<EditorRoute> { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                    pendingDocId = null
                                 }
-                                pendingDocId = null
                             }
+                            AppNavHost(
+                                navController = navController,
+                                importPdfUri = importPdfUri,
+                                onImportHandled = { importPdfUri = null },
+                                onOpenInNewWindow = ::openInNewWindow,
+                            )
                         }
-                        AppNavHost(
-                            navController = navController,
-                            importPdfUri = importPdfUri,
-                            onImportHandled = { importPdfUri = null },
-                            onOpenInNewWindow = ::openInNewWindow,
-                        )
                     }
                 }
             }
@@ -107,10 +114,29 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    // Background work keeps out of the way of whoever touches the screen (see UserPresence).
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        appContainer.presence.touched()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        appContainer.presence.touched()
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        appContainer.presence.touched()
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onStop() {
         super.onStop()
         val container = appContainer
-        container.scope.launch { container.pageStore.flushAll() }
+        container.scope.launch {
+            container.pageStore.flushAll()
+            container.librarySafety.describe()
+        }
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -120,6 +146,7 @@ class MainActivity : ComponentActivity() {
             // Consumed once: a recreated activity must not create a second document.
             intent.action = Intent.ACTION_MAIN
             lifecycleScope.launch {
+                appContainer.awaitLibrary()
                 pendingDocId = runCatching { QuickCreate.create(appContainer, type) }.getOrNull()
             }
             return

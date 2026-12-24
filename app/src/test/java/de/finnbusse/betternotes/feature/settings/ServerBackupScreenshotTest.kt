@@ -27,6 +27,7 @@ import de.finnbusse.betternotes.feature.settings.backup.RemoteArchive
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
+import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
 import de.finnbusse.betternotes.feature.settings.backup.ServerConfig
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
@@ -44,7 +45,7 @@ import org.robolectric.annotation.GraphicsMode
 class ServerBackupScreenshotTest {
     private val last = 1_796_029_200_000L
     private val folder = AutoBackupState(enabled = true, folderUri = "content://x/tree/primary%3ABackups", folderName = "Backups", lastSuccessAt = last)
-    private val iserv = ServerConfig(address = "https://webdav.gymnasium-musterstadt.de/", user = "finn.busse", folder = "Files/BetterNotes-Backup", passwordData = "x", enabled = true)
+    private val iserv = ServerConfig(address = "https://webdav.gymnasium-musterstadt.de/", user = "m.mustermann", folder = "Files/BetterNotes-Backup", passwordData = "x", enabled = true)
     private val ok = ServerBackupStatus(config = iserv, lastSuccessAt = last, documents = 24, bytes = 182_000_000)
 
     private val remote = RemoteBackup(
@@ -56,8 +57,15 @@ class ServerBackupScreenshotTest {
                 RemoteDocument("1", "Analysis II", modifiedAt = last, size = 12_400_000, archive = "1-a.zip", previous = "1-b.zip", previousSize = 12_100_000, previousModifiedAt = last - 86_400_000),
                 RemoteDocument("2", "Geschichte – Weimarer Republik", modifiedAt = last - 3 * 86_400_000L, size = 3_200_000, archive = "2-a.zip"),
                 RemoteDocument("3", "Physik Mechanik", modifiedAt = last - 9 * 86_400_000L, size = 48_000_000, archive = "3-a.zip"),
+                RemoteDocument("4", "Vokabeln Englisch Unit 4", modifiedAt = last - 12 * 86_400_000L, size = 1_100_000, archive = "4-a.zip", trashed = true),
+                RemoteDocument("5", "Chemie Protokolle", modifiedAt = last - 2 * 86_400_000L, size = 7_300_000, archive = "5-a.zip", deleted = true, deletedAt = last - 86_400_000L),
             ),
         ),
+    )
+
+    /** Two tablets wrote in it: the version of the other one is kept next to the usual two. */
+    private val conflicted = remote.index.documents.first().copy(
+        kept = listOf(RemoteVersion("1-c.zip", "c", 11_800_000, last - 5 * 86_400_000L, keptSince = last)),
     )
 
     private fun shot(name: String, dark: Boolean = false, content: @Composable () -> Unit) = screenshot(name, dark = dark) {
@@ -95,6 +103,22 @@ class ServerBackupScreenshotTest {
         BnListGroup { BackupDestinationRows(folder.copy(running = true), ok.copy(running = true, progress = 0.4f), {}, {}) }
         BnListGroup { BackupDestinationRows(folder, ok.copy(problem = ServerProblem.QUOTA), {}, {}) }
         BnListGroup { BackupDestinationRows(folder, ok.copy(passwordUnreadable = true), {}, {}) }
+        BnListGroup { BackupDestinationRows(folder.copy(incomplete = listOf("Analysis II")), ok.copy(damaged = listOf("Analysis II")), {}, {}) }
+        BnListGroup { BackupDestinationRows(folder, ok.copy(waiting = listOf("Analysis II", "Physik Mechanik", "Chemie")), {}, {}) }
+    }
+
+    /** What the server backup asks, the restore list with notebooks that are gone here, and the versions of one. */
+    @Composable
+    private fun Questions() {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Page("Backup to a server") { ServerOverview(ok.copy(missing = 12), {}, {}, {}, {}, {}) }
+                Page("Analysis II") { VersionList(conflicted) {} }
+            }
+            Column(Modifier.weight(1f)) {
+                Page("Restore from the server") { ServerRestoreContent(ServerRestoreState.Ready(remote), {}, {}, { _, _ -> }, {}, {}) }
+            }
+        }
     }
 
     @Composable
@@ -107,7 +131,7 @@ class ServerBackupScreenshotTest {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 Page("Server") {
                     ServerAccountForm(
-                        form = AccountForm(iserv = true, domain = "gymnasium-musterstadt.de", user = "finn.busse", password = "secret"),
+                        form = AccountForm(iserv = true, domain = "gymnasium-musterstadt.de", user = "m.mustermann", password = "secret"),
                         onFormChange = {},
                         explain = false,
                         passwordStored = true,
@@ -138,13 +162,37 @@ class ServerBackupScreenshotTest {
     fun serverPagesDark() = shot("settings_server_pages_dark", dark = true) { Pages() }
 
     @Test
+    fun serverQuestions() = shot("settings_server_questions") { Questions() }
+
+    @Test
+    fun serverQuestionsDark() = shot("settings_server_questions_dark", dark = true) { Questions() }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun serverIndexLostPhoneGerman() = shot("settings_de_server_index_lost_phone") {
+        Page("Backup auf einen Server") { ServerOverview(ok.copy(problem = ServerProblem.INDEX_LOST), {}, {}, {}, {}, {}) }
+    }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun serverMissingPhoneGerman() = shot("settings_de_server_missing_phone") {
+        Page("Backup auf einen Server") { ServerOverview(ok.copy(missing = 12), {}, {}, {}, {}, {}) }
+    }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun serverRestoreListPhoneGerman() = shot("settings_de_server_restore_phone") {
+        Page("Analysis II") { VersionList(conflicted) {} }
+        Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Ready(remote), {}, {}, { _, _ -> }, {}, {}) }
+    }
+
+    @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
     fun serverPagesPhoneGerman() = shot("settings_de_server_pages_phone") {
         Page("Backup auf einen Server") { ServerOverview(ok.copy(problem = ServerProblem.OTHER_DEVICE), {}, {}, {}, {}, {}) }
         Page("Server") {
-            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/finn/", user = "finn"), {}, explain = true, passwordStored = false, test = ConnectionTestState.Idle)
+            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/mustermann/", user = "mustermann"), {}, explain = true, passwordStored = false, test = ConnectionTestState.Idle)
         }
-        Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Restoring(0.35f, true), {}, {}, { _, _ -> }, {}, {}) }
     }
 
     @Test
@@ -152,7 +200,7 @@ class ServerBackupScreenshotTest {
     fun serverAccountAndRestorePhoneGerman() = shot("settings_de_server_account_phone") {
         // The server-type choice and the restore list must fit a phone in German.
         Page("Server") {
-            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/finn/", user = "finn"), {}, explain = false, passwordStored = false, test = ConnectionTestState.Idle)
+            ServerAccountForm(AccountForm(iserv = false, address = "https://cloud.example.org/remote.php/dav/files/mustermann/", user = "mustermann"), {}, explain = false, passwordStored = false, test = ConnectionTestState.Idle)
         }
         Page("Vom Server wiederherstellen") { ServerRestoreContent(ServerRestoreState.Ready(remote), {}, {}, { _, _ -> }, {}, {}) }
     }

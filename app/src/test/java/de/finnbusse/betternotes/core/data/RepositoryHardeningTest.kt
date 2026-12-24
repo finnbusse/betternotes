@@ -5,7 +5,9 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -67,6 +69,39 @@ class RepositoryHardeningTest {
         assertEquals(listOf(copyId), app.search.search("Fourier", docId = copyId).map { it.document.id })
         // The source keeps its own recording.
         assertEquals(listOf("r1"), app.db.recordingDao().getForDocument(doc.id).map { it.id })
+    }
+
+    @Test
+    fun aCopyIsAsWellIndexedAsTheOriginal() = runBlocking {
+        val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Heft")
+        val target = app.library.createDocument(DocumentType.NOTEBOOK, "Ziel")
+        app.db.searchDao().upsertIndexState(app.pages.getFirstPage(target.id)!!.let { PageIndexStateEntity(it.id, target.id, it.modifiedAt, "de-DE") })
+        val page = app.pages.getFirstPage(doc.id)!!
+        suspend fun due(docId: String) = app.db.searchDao().pagesNeedingIndex("de-DE", true, 10, docId).size
+        // Indexed as it is, before its last change, and by a clock that was ahead then.
+        for ((offset, expected) in listOf(0L to 0, -5L to 1, 86_400_000L to 1)) {
+            app.db.searchDao().upsertIndexState(PageIndexStateEntity(page.id, doc.id, page.modifiedAt + offset, "de-DE"))
+            assertEquals("original, $offset", expected, due(doc.id))
+            assertEquals("duplicate, $offset", expected, due(app.library.duplicateDocument(doc.id, "Kopie")!!))
+            val before = due(target.id)
+            app.pages.transferPages(doc.id, listOf(page.id), target.id, move = false)
+            assertEquals("copied page, $offset", expected, due(target.id) - before)
+        }
+    }
+
+    /** The words written right before a page is sent to another notebook are the newest in it. */
+    @Test
+    fun inkThatIsSavedByTheTransferItselfIsStillToBeIndexed() = runBlocking {
+        val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Heft")
+        val target = app.library.createDocument(DocumentType.NOTEBOOK, "Ziel")
+        val page = app.pages.getFirstPage(doc.id)!!
+        app.db.searchDao().upsertIndexState(PageIndexStateEntity(page.id, doc.id, page.modifiedAt, "de-DE"))
+        val copy = app.pageStore.withPage(doc.id, page.id) {
+            RealInk.scribble(it.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 200f)
+            app.pageStore.markChanged(it)
+            app.pages.transferPages(doc.id, listOf(page.id), target.id, move = false).pageIds.single()
+        }
+        assertTrue(copy in app.db.searchDao().pagesNeedingIndex("de-DE", true, 10, target.id).map { it.id })
     }
 
     @Test

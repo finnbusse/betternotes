@@ -5,9 +5,14 @@ import android.graphics.Path
 import android.graphics.RectF
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.engine.EnginePage
+import de.finnbusse.betternotes.feature.editor.render.BackdropSource
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkGeometry
+import de.finnbusse.betternotes.feature.editor.render.InkGround
+import de.finnbusse.betternotes.feature.editor.render.InkTone
 import de.finnbusse.betternotes.feature.pdf.PdfLink
+import kotlinx.coroutines.Job
 
 /** Editor-side state of one page of the open document. Main thread only unless noted. */
 class PageSlot(var entity: PageEntity, val slot: Int) {
@@ -27,7 +32,20 @@ class PageSlot(var entity: PageEntity, val slot: Int) {
 
     /** The `elementsJson` [boxes] were parsed from. */
     var boxesJson: String? = null
-    var hasSelection = false
+
+    /** What the ink and text of the page are seen on; kept by [PageGrounds]. */
+    var ground = InkGround(InkContrast.paperOf(entity), null, true)
+
+    /** Whether everything under the ink has been looked at since the page was opened. */
+    var groundKnown = false
+
+    /** Page areas in which the ground is about to change: ink tiles there keep their look until it has. */
+    var groundHeld: List<RectF> = emptyList()
+
+    /** The images that were missing when their ground was looked at. */
+    var groundMissing: Set<String> = emptySet()
+    var groundRequest: BackdropSource.Request? = null
+    var groundJob: Job? = null
 
     var links: List<PdfLink>? = null
     var linksLoading = false
@@ -131,8 +149,11 @@ class History {
  * are collected into immutable chunk paths (cached by the GPU renderer) so the per-frame cost
  * stays bounded for long strokes; only the newest chunk and the tail change.
  */
-class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pencil: Boolean = false) {
-    /** Colour the stroke would be committed with; a pencil's tone (alpha) follows the pressure. */
+class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pencil: Boolean = false, val exact: Boolean = false) {
+    /**
+     * Colour the stroke would be committed with; a pencil's tone (alpha) follows the pressure.
+     * It is shown readable on what lies under it ([InkTone]) unless the stroke is [exact].
+     */
     var argb: Int = argb
     val chunks = ArrayList<Path>()
     var current = Path().apply { fillType = Path.FillType.WINDING }
@@ -140,16 +161,23 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
     private var currentCount = 0
     val tail = Path().apply { fillType = Path.FillType.WINDING }
 
+    /** The tiles it becomes part of. */
+    val layer: Int get() = if (highlighter) TileGrid.LAYER_HIGHLIGHT else TileGrid.LAYER_INK
+
     /** Set when the stroke was committed: page area and revision whose tiles replace it. */
     var committed = false
     var commitRevision = 0L
     val dirty = FloatArray(4)
+
+    /** The zoom level of the tiles it was written on: all of it was in view there. */
+    var level = 0
 
     /** Applies a `strokeAdd` delta. */
     fun apply(delta: FloatArray) {
         if (delta.size < 3) return
         if (delta[0] == 1f) {
             chunks.clear()
+            chunkBounds.setEmpty()
             current = Path().apply { fillType = Path.FillType.WINDING }
             currentCount = 0
         }
@@ -162,6 +190,8 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
             currentCount++
             if (currentCount >= CHUNK) {
                 chunks += current
+                @Suppress("DEPRECATION") current.computeBounds(part, true)
+                chunkBounds.union(part)
                 current = Path().apply { fillType = Path.FillType.WINDING }
                 currentCount = 0
             }
@@ -172,12 +202,25 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
 
     val isEmpty: Boolean get() = chunks.isEmpty() && current.isEmpty && tail.isEmpty
 
+    private val chunkBounds = RectF()
+    private val part = RectF()
+
+    /** The page area of the stroke, into [out]. */
+    @Suppress("DEPRECATION")
+    fun bounds(out: RectF) {
+        out.set(chunkBounds)
+        current.computeBounds(part, true)
+        out.union(part)
+        tail.computeBounds(part, true)
+        out.union(part)
+    }
+
     private companion object {
         const val CHUNK = 48
     }
 }
 
-/** Fading laser pointer trail in document coordinates. */
+/** Fading laser pointer trail in document coordinates. Times are uptime ms, like those of events and frames. */
 class LaserTrail {
     private val cap = 256
     val xs = FloatArray(cap)
@@ -208,9 +251,7 @@ class LaserTrail {
             size--
         }
     }
-
-    fun clear() { size = 0; start = 0 }
 }
 
-/** A search hit highlight (page coordinates) that fades out. */
+/** A search hit highlight (page coordinates) that fades out from [startMs] (uptime) on. */
 class Flash(val pageId: String, val rects: List<RectF>, val startMs: Long)

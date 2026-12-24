@@ -56,7 +56,8 @@ internal class ImportTally {
  * - files are streamed into the cache one at a time; nothing is loaded into memory;
  * - free space is checked before the run and before and while copying each file;
  * - one failing file is reported and the run goes on;
- * - a cancelled or killed run leaves only complete documents (see [ImportLedger]);
+ * - a cancelled or killed run leaves only complete documents (see [ImportLedger]), and never
+ *   removes one that is complete;
  * - a document already imported from the same path with the same size is skipped.
  */
 internal class GoodNotesImporter(
@@ -74,10 +75,14 @@ internal class GoodNotesImporter(
         val pending = ledger.pending
         if (pending.isEmpty()) return
         withContext(NonCancellable) {
-            // Never touch a document the user has opened since (it could hold their notes, should
-            // the ledger have missed that its import finished).
-            val unfinished = pending.filter { id -> library.getDocument(id)?.let { it.lastOpenedAt == null } == true }
-            runCatching { if (unfinished.isNotEmpty()) library.deleteDocumentsPermanently(unfinished) }
+            for (id in pending) {
+                val doc = library.getDocument(id) ?: continue
+                // Never touch a document the user has opened since (it could hold their notes), nor
+                // one whose import finished without the ledger having noted it: only its entry is
+                // made up for. When that cannot be told, it stays.
+                val complete = doc.lastOpenedAt != null || runCatching { pdf.completeImport(id) }.getOrDefault(true)
+                if (complete) withContext(io) { runCatching { ledger.completePending(id) } } else runCatching { library.deleteDocumentsPermanently(listOf(id)) }
+            }
             withContext(io) {
                 runCatching { ledger.clearPending(pending) }
                 staging.listFiles()?.forEach { it.delete() }
@@ -85,7 +90,8 @@ internal class GoodNotesImporter(
         }
     }
 
-    suspend fun run(source: ImportSource, tally: ImportTally, onProgress: (ImportProgress) -> Unit) {
+    /** Imports [source] into the folder [target] (null = top level); its own folders are made in there. */
+    suspend fun run(source: ImportSource, tally: ImportTally, target: String? = null, onProgress: (ImportProgress) -> Unit) {
         recoverInterrupted()
         onProgress(ImportProgress.Scanning)
         val entries = withContext(io) { source.scan() }
@@ -100,7 +106,7 @@ internal class GoodNotesImporter(
                     // The same path twice in one archive: the first one counts.
                     entry.key in queue -> tally.skipped++
                     entry.size > SourceNames.MAX_ENTRY_BYTES -> tally.failed += FailedFile(entry.key, GoodNotesFailure.DAMAGED)
-                    alreadyImported(entry) -> tally.skipped++
+                    !source.always && alreadyImported(entry) -> tally.skipped++
                     else -> queue[entry.key] = entry
                 }
             }
@@ -112,7 +118,7 @@ internal class GoodNotesImporter(
             return
         }
 
-        val folders = Folders()
+        val folders = Folders(target?.takeIf { id -> library.getFolders().any { it.id == id } })
         val visited = HashSet<String>()
         var done = 0
         onProgress(ImportProgress.Importing(0, total, queue.values.first().name))
@@ -173,7 +179,7 @@ internal class GoodNotesImporter(
                 folderId = folderId,
                 onCreated = { id ->
                     created = id
-                    withContext(io) { ledger.addPending(id) }
+                    withContext(io) { ledger.addPending(id, ImportLedger.key(entry)) }
                 },
             )
         } catch (e: CancellationException) {
@@ -244,13 +250,13 @@ internal class GoodNotesImporter(
     }
 
     /** Library folders for export paths; folders made by this run that stay empty are removed again. */
-    private inner class Folders {
+    private inner class Folders(private val target: String?) {
         private var all: MutableList<FolderEntity>? = null
         private val cache = HashMap<List<String>, String>()
         private val created = ArrayList<String>()
 
         suspend fun idFor(path: List<String>): String? {
-            if (path.isEmpty()) return null
+            if (path.isEmpty()) return target
             cache[path]?.let { return it }
             val parent = idFor(path.dropLast(1))
             val folders = all ?: library.getFolders().toMutableList().also { all = it }

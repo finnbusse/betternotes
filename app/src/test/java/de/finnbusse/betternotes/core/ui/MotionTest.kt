@@ -1,0 +1,191 @@
+package de.finnbusse.betternotes.core.ui
+
+import android.graphics.Bitmap
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.testing.TestApp
+import de.finnbusse.betternotes.testing.testContainer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The movements of docs/DESIGN.md, "Motion", frame by frame. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "de-w640dp-h480dp-land-mdpi")
+class MotionTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun frame() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
+    private fun count(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes(false).size
+
+    /** Red is the first level and stands on the left, blue the second one, on the right. */
+    private class Seen(val red: Int, val blue: Int, val firstBlue: Int)
+
+    private fun seen(): Seen {
+        val bmp = compose.onNodeWithTag("steps").captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+        val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+        // on white: the more of a colour, the less of the others
+        fun red(c: Int) = (c shr 16 and 255) - (c and 255) > 8
+        fun blue(c: Int) = (c and 255) - (c shr 16 and 255) > 8
+        return Seen(px.count(::red), px.count(::blue), px.indices.filter { blue(px[it]) }.minOfOrNull { it % bmp.width } ?: -1)
+    }
+
+    @Test
+    fun theOldLevelIsGoneBeforeTheNewOneComesFromTheSide() {
+        var level by mutableStateOf(0)
+        var bodies = 0
+        val app = testContainer()
+        compose.setContent {
+            TestApp(app) {
+                Box(Modifier.size(400.dp, 200.dp).background(Color.White).testTag("steps")) {
+                    StepContent(level, Modifier.fillMaxSize(), depth = { it }) { l ->
+                        SideEffect { bodies++ }
+                        Box(Modifier.fillMaxSize()) { Box(Modifier.size(200.dp, 200.dp).background(if (l == 0) Color.Red else Color.Blue)) }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(seen().red > 0)
+        compose.mainClock.autoAdvance = false
+
+        fun change(to: Int): List<Seen> {
+            bodies = 0
+            compose.runOnUiThread { level = to }
+            val seen = List(40) { frame(); seen() }
+            assertTrue("each level once, not once per frame: $bodies", bodies <= 2)
+            return seen
+        }
+        val deeper = change(1)
+        assertTrue("never two on top of each other", deeper.none { it.red > 0 && it.blue > 0 })
+        assertTrue("the old one goes softly", deeper.first().red > 0)
+        val coming = deeper.first { it.blue > 0 }
+        assertTrue("from the right: ${coming.firstBlue}", coming.firstBlue > 0)
+        assertEquals("on its place", 0, deeper.last().firstBlue)
+
+        val back = change(0)
+        assertTrue("never two on top of each other", back.none { it.red > 0 && it.blue > 0 })
+        assertTrue("back to where it came from", back.filter { it.blue > 0 }.last().firstBlue > 0)
+        assertTrue(back.last().red > 0)
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun aSheetSlidesOutAfterItWasClosedAndIsInNobodysWay() {
+        var open by mutableStateOf<String?>(null)
+        var window: android.view.Window? = null
+        val app = testContainer()
+        compose.setContent {
+            TestApp(app) {
+                Box(Modifier.fillMaxSize())
+                SheetHost(open) { name ->
+                    if (name == "dialog") Text(name) else ModalBottomSheet(
+                        onDismissRequest = { open = null },
+                        sheetState = rememberLeavingSheetState(dismissible = name != "busy"),
+                    ) {
+                        LeavingSheetLetsTouchesThrough()
+                        window = (LocalView.current.parent as? DialogWindowProvider)?.window
+                        Text(name, Modifier.fillMaxWidth().height(200.dp))
+                    }
+                }
+            }
+        }
+        fun touchable() = window!!.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
+
+        open = "paper"
+        compose.waitForIdle()
+        assertNotNull(window)
+        assertTrue(touchable())
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { open = null }
+        repeat(3) { frame() }
+        assertEquals("still sliding out", 1, count("paper"))
+        assertFalse("touches go to what lies under it", touchable())
+        repeat(40) { frame() }
+        assertEquals(0, count("paper"))
+
+        // another one is opened while it leaves
+        compose.mainClock.autoAdvance = true
+        open = "paper"
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { open = null }
+        repeat(3) { frame() }
+        compose.runOnUiThread { open = "sticker" }
+        repeat(40) { frame() }
+        assertEquals(1, count("sticker"))
+        assertEquals(0, count("paper"))
+        assertTrue(touchable())
+
+        // one that cannot be swiped away leaves when its work is done, and what is no sheet goes at once
+        compose.mainClock.autoAdvance = true
+        for (name in listOf("busy", "dialog")) {
+            open = name
+            compose.waitForIdle()
+            assertEquals(1, count(name))
+            open = null
+            compose.waitForIdle()
+            assertEquals(0, count(name))
+        }
+    }
+
+    @Test
+    fun whatStaysInAListStaysThere() {
+        var order by mutableStateOf(listOf("a", "b", "c", "d"))
+        val app = testContainer()
+        compose.setContent {
+            TestApp(app) {
+                Column {
+                    LazyRow { items(order, key = { it }) { Text(it, moving(Modifier.size(60.dp))) } }
+                    LazyVerticalGrid(GridCells.Fixed(2)) { items(order, key = { it }) { Text(it + it, moving(Modifier.size(60.dp))) } }
+                }
+            }
+        }
+        order = listOf("d", "a", "c")
+        compose.waitForIdle()
+        assertEquals(listOf(1, 0, 1), listOf(count("dd"), count("bb"), count("d")))
+    }
+}

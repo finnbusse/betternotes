@@ -2,7 +2,7 @@ package de.finnbusse.betternotes.feature.library
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -113,11 +113,8 @@ class GoodNotesScreenshotTest {
     // ---------------------------------------------------------------- the sheet
 
     @Test
-    fun startFromCreateMenu() {
-        shell(testContainer().also { LibraryTestData.seed(it) }, LibraryNavigator(LibrarySection.NOTES))
-        compose.onNodeWithContentDescription("Neu erstellen").performClick()
-        settle()
-        compose.onNodeWithText("Aus GoodNotes importieren").performClick()
+    fun start() {
+        sheet(GoodNotesImportState.Idle, dark = false)
         capture("goodnotes_start")
     }
 

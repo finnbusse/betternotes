@@ -13,13 +13,15 @@ use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{vec2, DVec2, Rect, Vec2};
-use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, WIDTH_RANGE};
+use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::Page;
 use crate::shapes::{self, morph::Morph, ShapeDraft};
 use crate::stroke::{self, pencil, Outline, StrokeBuilder, StrokeStyle};
 
 /// `strokeBegin` flag: replace a nearly straight stroke by a straight one on `strokeEnd`.
 pub const STROKE_STRAIGHTEN: u32 = 1;
+/// `strokeBegin` flag: the stroke keeps its colour on every ground ([`STROKE_EXACT_COLOR`]).
+pub const STROKE_EXACT: u32 = 2;
 
 /// Shapes smaller than this (pt) are not committed (a tap with the shape tool).
 const MIN_SHAPE_SIZE: f32 = 0.5;
@@ -118,7 +120,7 @@ impl StrokeSession {
             width: width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1),
             // Stored with 8 bits; snapping now keeps wet and reloaded geometry identical.
             sensitivity: (if sensitivity.is_finite() { sensitivity.clamp(0.0, 1.0) } else { 1.0 } * 255.0).round() / 255.0,
-            flags: 0,
+            flags: if flags & STROKE_EXACT != 0 { STROKE_EXACT_COLOR } else { 0 },
         };
         Ok(StrokeSession {
             page,
@@ -180,24 +182,32 @@ impl StrokeSession {
         self.stroke_data(id, shapes::shape_samples(&shape), Some(shape))
     }
 
-    /// Feeds `n` samples (and `m` predicted ones) and returns the wet geometry delta
-    /// `[reset, frozenCount, tailCount, contour…]` documented at `NativeEngine.strokeAdd`.
-    pub fn add(&mut self, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
-        let mut samples = parse_samples(points, n, "points")?;
-        let mut predicted = parse_samples(predicted, m, "predicted")?;
-        if let Some(raw) = &mut self.raw {
-            raw.extend_from_slice(&samples);
-        }
-        if let Some(guide) = &self.guide {
-            for sample in samples.iter_mut().chain(&mut predicted) {
-                *sample = guide.project(sample);
+    /// Feeds `n` samples. The stroke is complete with them whether or not anybody asks what it
+    /// looks like: every decision about its ink is made sample by sample, here.
+    pub fn feed(&mut self, points: &[f32], n: usize) -> Result<()> {
+        for mut sample in parse_samples(points, n, "points")? {
+            if let Some(raw) = &mut self.raw {
+                raw.push(sample);
             }
-        }
-        for sample in samples {
+            if let Some(guide) = &self.guide {
+                sample = guide.project(&sample);
+            }
             self.builder.add(sample);
             if let Mode::Snapped(draft) = &mut self.mode {
                 draft.follow(sample.pos());
             }
+        }
+        Ok(())
+    }
+
+    /// Feeds `n` samples and returns the wet geometry delta since the last call, with a tip that
+    /// goes on along `m` predicted samples: `[reset, frozenCount, tailCount, contour…]`,
+    /// documented at `NativeEngine.strokeAdd`.
+    pub fn add(&mut self, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
+        let mut predicted = parse_samples(predicted, m, "predicted")?;
+        self.feed(points, n)?;
+        if let Some(guide) = &self.guide {
+            predicted.iter_mut().for_each(|sample| *sample = guide.project(sample));
         }
         let reset = if std::mem::take(&mut self.reset_pending) { 1.0 } else { 0.0 };
         let mut out = Vec::new();

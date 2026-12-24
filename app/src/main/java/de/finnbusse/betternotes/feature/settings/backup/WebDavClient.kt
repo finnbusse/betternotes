@@ -69,6 +69,7 @@ class WebDavException(val failure: WebDavFailure, val status: Int = 0) : IOExcep
 data class DavEntry(
     val name: String,
     val isCollection: Boolean,
+    /** Size of a file in bytes; -1 when the server does not tell. */
     val size: Long,
     val lastModified: Long?,
     val etag: String?,
@@ -170,6 +171,10 @@ class WebDavClient(
         execute("GET", url(path), null, emptyMap()) { response ->
             target.outputStream().use { out -> response.body.byteStream().copyTo(out) }
         }
+
+    /** Hands the content of [path] to [read] as a stream that need not be read to its end. */
+    fun <T> stream(path: List<String>, read: (InputStream) -> T): T =
+        execute("GET", url(path), null, emptyMap()) { response -> read(response.body.byteStream()) }
 
     /** Reads a small document; null when it does not exist. */
     fun getBytes(path: List<String>): ByteArray? = try {
@@ -287,7 +292,7 @@ class WebDavClient(
             val entries = ArrayList<DavEntry>()
             var href: String? = null
             var collection = false
-            var size = 0L
+            var size = -1L
             var modified: Long? = null
             var etag: String? = null
             var okStatus = true
@@ -297,7 +302,7 @@ class WebDavClient(
                 if (event == XmlPullParser.START_TAG && parser.namespace == "DAV:") {
                     when (parser.name) {
                         "response" -> {
-                            href = null; collection = false; size = 0L; modified = null; etag = null
+                            href = null; collection = false; size = -1L; modified = null; etag = null
                         }
                         "propstat" -> {
                             inPropstat = true; okStatus = true

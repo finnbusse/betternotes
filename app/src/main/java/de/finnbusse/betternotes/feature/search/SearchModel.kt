@@ -13,7 +13,9 @@ import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
+import de.finnbusse.betternotes.feature.handwriting.paced
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,8 +23,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,7 +113,7 @@ object SearchLogic {
 }
 
 /** State of the search section: debounced full text search, recent queries, model status. */
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class SearchViewModel(private val app: AppContainer) : ViewModel() {
     private val prefs = app.context.getSharedPreferences("search", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -134,14 +137,17 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
         // Re-run when documents change (renamed, trashed, restored) so results never go stale.
         app.library.observeDocuments().map { docs -> docs.size to (docs.firstOrNull()?.modifiedAt ?: 0L) },
     ) { query, _ -> query.trim() }
-        .mapLatest { query ->
-            if (query.isEmpty()) return@mapLatest SearchUiState()
-            val hits = app.search.search(query)
-            val pages = withContext(Dispatchers.IO) {
-                hits.map { it.pageId }.filter { it.isNotEmpty() }.distinct()
-                    .mapNotNull { id -> app.pages.getPage(id) }.associateBy { it.id }
+        .flatMapLatest { query ->
+            if (query.isEmpty()) return@flatMapLatest flowOf(SearchUiState())
+            // Again whenever the index caught up with pages that were not in it yet.
+            app.indexer.revision.paced(REFRESH_MS).map {
+                val hits = app.search.search(query)
+                val pages = withContext(Dispatchers.IO) {
+                    hits.map { it.pageId }.filter { it.isNotEmpty() }.distinct()
+                        .mapNotNull { id -> app.pages.getPage(id) }.associateBy { it.id }
+                }
+                SearchUiState(query, SearchLogic.group(hits, pages))
             }
-            SearchUiState(query, SearchLogic.group(hits, pages))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
@@ -165,6 +171,11 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
 
     fun refreshModel() = app.handwriting.refreshStatus()
 
+    /** While the search is open: pages that are not in the index yet are added at once, again with every query. */
+    suspend fun keepComplete() {
+        _query.collect { app.indexer.catchUp() }
+    }
+
     private fun loadRecents(): List<String> =
         runCatching { json.decodeFromString<List<String>>(prefs.getString(KEY_RECENTS, null) ?: "[]") }.getOrDefault(emptyList())
 
@@ -175,6 +186,9 @@ class SearchViewModel(private val app: AppContainer) : ViewModel() {
 
     companion object {
         private const val DEBOUNCE_MS = 160L
+
+        /** Results that keep coming in refresh the list this often at most. */
+        private const val REFRESH_MS = 250L
         private const val KEY_RECENTS = "recent_queries"
 
         fun factory(app: AppContainer): ViewModelProvider.Factory = viewModelFactory {

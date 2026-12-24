@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
+import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.NativePdfToolkit
@@ -263,6 +264,33 @@ class GoodNotesImportTest {
         assertEquals(opened.id, app.library.getDocument(opened.id)?.id)
         assertEquals(kept.id, app.library.getDocument(kept.id)?.id)
         assertTrue(ImportLedger(File(app.context.filesDir, GoodNotesImporter.LEDGER_FILE)).pending.isEmpty())
+    }
+
+    @Test
+    fun aCompleteNotebookIsNeverDeletedAsUnfinished() = runBlocking {
+        val export = zip("export.zip", "Mathe/Analysis.pdf" to fixture)
+        assertEquals(1, run(ZipSource { export.inputStream() }).imported)
+        val doc = documents().single()
+        val page = app.pages.getPages(doc.id).first()
+        app.search.clearPage(page.id)
+        // What a power cut leaves: the notebook, but the list from before its last line.
+        val file = File(app.context.filesDir, GoodNotesImporter.LEDGER_FILE)
+        file.writeText(file.readText().let { text ->
+            val key = Regex("\"(Mathe/Analysis.pdf[^\"]*)\"").find(text)!!.groupValues[1]
+            """{"pending":["${doc.id}"],"keys":{"${doc.id}":"$key"}}"""
+        })
+        importer().recoverInterrupted()
+        assertEquals(doc.id, documents().single().id)
+        assertEquals("Hello World Kerning Two Words", app.search.getPageText(page.id, SearchKind.PDF))
+        assertTrue(ImportLedger(file).pending.isEmpty())
+        // And it counts as imported.
+        assertEquals(ImportSummary(imported = 0, skipped = 1), run(ZipSource { export.inputStream() }))
+
+        // Without its PDF it is not complete.
+        app.files.assetFile(doc.id, page.pdfAsset!!).delete()
+        file.writeText("""{"pending":["${doc.id}"]}""")
+        importer().recoverInterrupted()
+        assertTrue(documents().isEmpty())
     }
 
     @Test

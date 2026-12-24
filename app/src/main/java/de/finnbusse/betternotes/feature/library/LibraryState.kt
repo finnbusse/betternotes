@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -19,8 +20,13 @@ class LibraryNavigator(
     section: LibrarySection = LibrarySection.HOME,
     folderId: String? = null,
     filter: DocumentFilter = DocumentFilter(),
+    place: LibrarySection = if (section.isPlace) section else LibrarySection.HOME,
 ) {
     var section by mutableStateOf(section)
+        private set
+
+    /** Start or notes: where the user is, or came from to search, trash or settings. */
+    var place by mutableStateOf(place)
         private set
     var folderId by mutableStateOf(folderId)
         private set
@@ -28,29 +34,34 @@ class LibraryNavigator(
 
     fun open(section: LibrarySection) {
         this.section = section
+        if (section.isPlace) place = section
     }
 
-    /** Shows [folderId] (null = top level) in the notes browser. */
-    fun openFolder(folderId: String?) {
+    /**
+     * Shows [folderId] (null = top level) in the notes browser. An earlier filter ends here:
+     * notebooks missing for no visible reason would look lost.
+     */
+    fun openFolder(folderId: String?, filter: DocumentFilter = DocumentFilter()) {
         this.folderId = folderId
-        section = LibrarySection.NOTES
+        this.filter = filter
+        open(LibrarySection.NOTES)
     }
 
     /** Shows everything carrying [tagId], across all folders. */
-    fun openTag(tagId: String) {
-        folderId = null
-        filter = DocumentFilter(tagIds = setOf(tagId))
-        section = LibrarySection.NOTES
-    }
+    fun openTag(tagId: String) = openFolder(null, DocumentFilter(tagIds = setOf(tagId)))
 
     /** One step back; false when already at the start (the system then handles back). */
     fun back(foldersById: Map<String, FolderEntity>): Boolean = when {
+        section == LibrarySection.NOTES && filter.isActive -> {
+            filter = DocumentFilter()
+            true
+        }
         section == LibrarySection.NOTES && folderId != null -> {
             folderId = foldersById[folderId]?.parentId
             true
         }
         section != LibrarySection.HOME -> {
-            section = LibrarySection.HOME
+            open(if (section.isPlace) LibrarySection.HOME else place)
             true
         }
         else -> false
@@ -60,19 +71,23 @@ class LibraryNavigator(
 
     companion object {
         val Saver: Saver<LibraryNavigator, Any> = listSaver(
-            save = { listOf(it.section.name, it.folderId, it.filter.type?.name, ArrayList(it.filter.tagIds)) },
+            save = { listOf(it.section.name, it.folderId, it.filter.type?.name, ArrayList(it.filter.tagIds), it.place.name) },
             restore = { saved ->
                 @Suppress("UNCHECKED_CAST")
                 LibraryNavigator(
-                    section = LibrarySection.valueOf(saved[0] as String),
+                    section = section(saved[0]),
                     folderId = saved[1] as String?,
                     filter = DocumentFilter(
                         type = (saved[2] as String?)?.let(DocumentType::valueOf),
                         tagIds = (saved[3] as List<String>).toSet(),
                     ),
+                    place = section(saved[4]).takeIf { it.isPlace } ?: LibrarySection.HOME,
                 )
             },
         )
+
+        /** What an older version saved may name a section that is gone. */
+        private fun section(name: Any?) = LibrarySection.entries.firstOrNull { it.name == name } ?: LibrarySection.HOME
     }
 }
 
@@ -92,6 +107,7 @@ sealed interface Overlay {
     data class Export(val doc: DocumentEntity) : Overlay
     data class DeleteFolder(val folder: FolderEntity) : Overlay
     data class DeleteForever(val ids: Set<String>) : Overlay
+    data class DeleteItems(val items: List<TrashItem>) : Overlay
     data object EmptyTrash : Overlay
 }
 
@@ -102,10 +118,12 @@ class LibraryActions(
     val nav: LibraryNavigator,
     val show: (Overlay) -> Unit,
     val openDocument: (DocumentEntity) -> Unit,
-    /** Opens the system file picker and imports the chosen PDF into the given folder. */
-    val importPdf: (folderId: String?) -> Unit,
-    /** Opens the "Import from GoodNotes" sheet. */
-    val importGoodNotes: () -> Unit = {},
-    /** Drag of documents onto folders; screens leave it unused in compact windows (no folder column there). */
+    /** Opens the system file picker and imports what is chosen, of any supported kind, into the given folder. */
+    val importFiles: (folderId: String?) -> Unit,
+    /** Shows how the import that runs in the background is doing. */
+    val showImport: () -> Unit = {},
+    /** Opens the sheet that brings notebooks back from a copy on this tablet. */
+    val bringBackNotebooks: () -> Unit = {},
+    /** Notebooks and folders being dragged into folders. */
     val drag: LibraryDragState? = null,
 )

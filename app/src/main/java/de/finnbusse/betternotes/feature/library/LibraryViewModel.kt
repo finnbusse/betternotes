@@ -7,8 +7,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.RetentionClock
+import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
+import de.finnbusse.betternotes.core.data.newId
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibraryLayout
@@ -16,30 +19,49 @@ import de.finnbusse.betternotes.core.model.LibrarySort
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.core.model.StartSort
+import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
+import de.finnbusse.betternotes.feature.library.importing.FileFormat
+import de.finnbusse.betternotes.feature.library.importing.ImagePdf
+import de.finnbusse.betternotes.feature.library.importing.PickedFile
+import de.finnbusse.betternotes.feature.library.importing.PickedFiles
+import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** Progress of a PDF import shown in the import sheet. */
+/** Progress of the import of one document, shown in the import sheet. */
 sealed interface PdfImportState {
     data object Idle : PdfImportState
     data class Running(val progress: Float) : PdfImportState
     data class Failed(val reason: ImportFailure) : PdfImportState
+
+    /** The file is of a kind BetterNotes cannot read; [goodNotes]: it only has to be exported differently. */
+    data class Unsupported(val goodNotes: Boolean) : PdfImportState
 }
 
 /** Progress of a document export shown in the export sheet. */
@@ -65,12 +87,13 @@ class LibraryViewModel(
     val data: StateFlow<LibraryData> = combine(
         library.observeFolders(),
         library.observeDocuments(),
-        library.observeTrash(),
+        // The clock looks at the time whenever the trash changes: what is shown is of today then.
+        library.observeTrash().distinctUntilChanged().onEach { app.trash.clock.observe() }.flowOn(Dispatchers.IO),
         library.observeTags(),
         library.observeDocumentTags(),
     ) { folders, documents, trash, tags, documentTags ->
         LibraryData(true, folders, documents, trash, tags, documentTags)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryData())
+    }.combine(app.trash.items) { library, deleted -> library.copy(deleted = deleted) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryData())
 
     private val eventChannel = Channel<LibraryEvent>(Channel.BUFFERED)
     val events: Flow<LibraryEvent> = eventChannel.receiveAsFlow()
@@ -87,7 +110,13 @@ class LibraryViewModel(
     init {
         viewModelScope.launch {
             val now = now()
-            val expired = LibraryLogic.expiredTrash(library.observeTrash().first(), now)
+            app.trash.refresh()
+            app.trash.expire(before = LibraryLogic.trashLimit(now), retentionMs = LibraryLogic.TRASH_RETENTION_MS)
+            // Not by the date alone: with a wrong one everything would look overdue.
+            val expired = LibraryLogic.expiredTrash(library.observeTrash().first(), now).filter { id ->
+                val trashedAt = library.getDocument(id)?.trashedAt
+                trashedAt != null && app.trash.clock.age(trashedAt) >= LibraryLogic.TRASH_RETENTION_MS
+            }
             // Re-checked in one transaction: still trashed, trashed before the limit, not open.
             if (expired.isNotEmpty()) library.deleteTrashedDocuments(expired, trashedBefore = LibraryLogic.trashLimit(now))
         }
@@ -132,33 +161,33 @@ class LibraryViewModel(
 
     fun renameDocument(id: String, title: String) = launch { library.renameDocument(id, title) }
 
-    fun setFavorite(ids: Collection<String>, favorite: Boolean) = launch {
-        ids.forEach { library.setFavorite(it, favorite) }
+    /** Pinned documents come first wherever they are shown. */
+    fun setPinned(ids: Collection<String>, pinned: Boolean) = launch {
+        ids.forEach { library.setFavorite(it, pinned) }
     }
 
     fun setCoverColor(ids: Collection<String>, coverColor: Int) = launch {
         ids.forEach { library.setCoverColor(it, coverColor) }
     }
 
-    fun moveDocuments(ids: Collection<String>, folderId: String?) = launch {
-        library.moveDocuments(ids.toList(), folderId)
-        val name = folderId?.let { library.getFolder(it)?.name }
-        eventChannel.send(LibraryEvent.Moved(ids.size, name))
-    }
-
     /**
-     * Moves the dragged documents into [folderId] (those already there stay) and reports it with
-     * an undo in the snackbar.
+     * Moves documents into [folderId], or out of all folders (those already there stay), and
+     * reports it with an undo in the snackbar.
      */
-    fun dropDocuments(ids: Collection<String>, folderId: String) = launch {
+    fun moveDocuments(ids: Collection<String>, folderId: String?) = launch {
         val moves = DragLogic.moves(ids, ids.mapNotNull { library.getDocument(it) }, folderId)
         if (moves.isEmpty()) return@launch
         library.moveDocuments(moves.keys.toList(), folderId)
-        val name = library.getFolder(folderId)?.name
+        val name = folderId?.let { library.getFolder(it)?.name }
         eventChannel.send(LibraryEvent.Moved(moves.size, name, undo = moves))
     }
 
-    /** Puts documents back into the folders they came from (undo of [dropDocuments]). */
+    /** What was dragged was let go over the folder [folderId], or over the top level (null). */
+    fun drop(payload: DragPayload, folderId: String?) {
+        if (payload.folder != null) moveFolder(payload.folder.id, folderId) else moveDocuments(payload.ids, folderId)
+    }
+
+    /** Puts documents back into the folders they came from (undo of [moveDocuments]). */
     fun undoMove(moves: Map<String, String?>) = launch {
         DragLogic.undo(moves).forEach { (folderId, ids) -> library.moveDocuments(ids, folderId) }
     }
@@ -189,20 +218,47 @@ class LibraryViewModel(
     fun deleteForever(ids: Collection<String>) = launch {
         if (ids.isEmpty()) return@launch
         val deleted = library.deleteTrashedDocuments(ids.toList())
-        if (deleted.isNotEmpty()) eventChannel.send(LibraryEvent.DeletedForever(deleted.size))
+        if (deleted.isNotEmpty()) eventChannel.send(LibraryEvent.DeletedForever(deleted.size, inCopy(deleted)))
     }
 
     fun emptyTrash() = launch {
-        val count = data.value.trash.size
+        val notebooks = data.value.trash.map { it.id }
+        val items = data.value.deleted.size
         library.emptyTrash()
-        if (count > 0) eventChannel.send(LibraryEvent.DeletedForever(count))
+        if (items > 0) eventChannel.send(LibraryEvent.TrashEmptied(inCopy(notebooks))) else if (notebooks.isNotEmpty()) eventChannel.send(LibraryEvent.DeletedForever(notebooks.size, inCopy(notebooks)))
     }
+
+    /** Whether the copy on the tablet has all of these notebooks, so that "deleted for good" is not the last word. */
+    suspend fun inCopy(notebooks: Collection<String>): Boolean = app.tabletCopy.holds(notebooks)
+
+    /** Puts deleted pages and recordings of one notebook back. */
+    fun restoreItems(items: List<TrashItem>) = launch {
+        val done = app.trash.restore(items)
+        val docId = items.firstOrNull()?.docId ?: return@launch
+        val title = library.getDocument(docId)?.title.orEmpty()
+        eventChannel.send(LibraryEvent.ItemsRestored(done.pageIds.size, done.recordingIds.size, title, failed = done.failed > 0))
+    }
+
+    fun deleteItems(items: List<TrashItem>) = launch {
+        app.trash.deleteForever(items)
+        eventChannel.send(LibraryEvent.ItemsDeleted(items.size))
+    }
+
+    /** How long something trashed at the date [stamp] lies there, in ms, as [RetentionClock] sees it. */
+    fun trashAge(stamp: Long, now: Long): Long = minOf(now - stamp, app.trash.clock.age(stamp)).coerceAtLeast(0)
 
     // ------------------------------------------------------------------ folders
 
     fun renameFolder(id: String, name: String) = launch { library.updateFolder(id, name = name) }
     fun setFolderColor(id: String, colorIndex: Int) = launch { library.updateFolder(id, colorIndex = colorIndex) }
-    fun moveFolder(id: String, parentId: String?) = launch { library.moveFolder(id, parentId) }
+
+    /** Moves a folder with all it holds. [announce] = false for the snackbar's own undo. */
+    fun moveFolder(id: String, parentId: String?, announce: Boolean = true) = launch {
+        val folder = library.getFolder(id) ?: return@launch
+        if (folder.parentId == parentId) return@launch
+        library.moveFolder(id, parentId)
+        if (announce) eventChannel.send(LibraryEvent.FolderMoved(id, folder.name, parentId?.let { library.getFolder(it)?.name }, folder.parentId))
+    }
 
     fun deleteFolder(folder: FolderEntity) = launch {
         val snapshot = data.value
@@ -242,30 +298,86 @@ class LibraryViewModel(
 
     fun setSort(sort: LibrarySort) = launch { app.settings.update { it.copy(librarySort = sort) } }
     fun setLayout(layout: LibraryLayout) = launch { app.settings.update { it.copy(libraryLayout = layout) } }
+    fun setStartSort(sort: StartSort) = launch { app.settings.update { it.copy(startSort = sort) } }
 
     // ------------------------------------------------------------------- import
 
-    /** Imports a PDF as a new document in [folderId]; [onImported] receives the new document's id. */
-    fun importPdf(uri: Uri, folderId: String?, onImported: (docId: String) -> Unit) {
-        if (_pdfImport.value is PdfImportState.Running) return
-        _pdfImport.value = PdfImportState.Running(0f)
+    /**
+     * Imports whatever was picked, judged by its content. One PDF, or pictures only, become a new
+     * document in [folderId] that [onImported] receives at once. An archive or a mix of files runs
+     * in the background ([onBackground]); a backup is handed to [onBackup], which asks first.
+     */
+    fun importFiles(
+        uris: List<Uri>,
+        folderId: String?,
+        onImported: (docId: String) -> Unit,
+        onBackground: () -> Unit,
+        onBackup: (Uri) -> Unit,
+    ) {
+        if (uris.isEmpty() || importJob?.isActive == true) return
         importJob = viewModelScope.launch {
-            val result = try {
-                app.pdfImporter.importAsDocument(uri, folderId) { progress ->
-                    _pdfImport.value = PdfImportState.Running(progress.coerceIn(0f, 1f))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ImportResult.Failed(ImportFailure.IO)
+            // A file in a cloud folder may have to be fetched first: say that something happens.
+            val waiting = launch {
+                delay(300)
+                _pdfImport.value = PdfImportState.Running(0f)
             }
-            when (result) {
-                is ImportResult.Success -> {
+            val files = try {
+                withContext(Dispatchers.IO) { uris.distinct().map { PickedFiles.look(app.context, it) } }
+            } finally {
+                waiting.cancelAndJoin()
+            }
+            val single = files.singleOrNull()
+            when {
+                single?.format == FileFormat.PDF -> importDocument(onImported) { progress ->
+                    app.pdfImporter.importAsDocument(single.uri, folderId, progress)
+                }
+                files.all { it.format == FileFormat.IMAGE } -> importDocument(onImported) { progress -> importPictures(files, folderId, progress) }
+                single?.format == FileFormat.UNREADABLE -> _pdfImport.value = PdfImportState.Failed(ImportFailure.IO)
+                single?.format == FileFormat.OTHER || single?.format == FileFormat.GOODNOTES ->
+                    _pdfImport.value = PdfImportState.Unsupported(goodNotes = single.format == FileFormat.GOODNOTES)
+                single?.format == FileFormat.BACKUP -> {
                     _pdfImport.value = PdfImportState.Idle
-                    onImported(result.docId)
+                    onBackup(single.uri)
                 }
-                is ImportResult.Failed -> _pdfImport.value = PdfImportState.Failed(result.reason)
+                else -> {
+                    _pdfImport.value = PdfImportState.Idle
+                    GoodNotesImport.of(app).importFiles(files, folderId)
+                    onBackground()
+                }
             }
+        }
+    }
+
+    private suspend fun importPictures(files: List<PickedFile>, folderId: String?, onProgress: (Float) -> Unit): ImportResult {
+        val work = File(app.context.cacheDir, "import-${newId()}")
+        try {
+            val pdf = File(work, "pictures.pdf")
+            val written = withContext(Dispatchers.IO) {
+                work.mkdirs()
+                ImagePdf.write(app.context, files.map { it.uri }, pdf, work) { onProgress(it * 0.6f) }
+            }
+            if (!written) return ImportResult.Failed(ImportFailure.IO)
+            return DefaultPdfImporter(app).importStagedFile(pdf, files.first().title, folderId) { onProgress(0.6f + it * 0.4f) }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
+        }
+    }
+
+    private suspend fun importDocument(onImported: (docId: String) -> Unit, import: suspend (onProgress: (Float) -> Unit) -> ImportResult) {
+        _pdfImport.value = PdfImportState.Running(0f)
+        val result = try {
+            import { progress -> _pdfImport.value = PdfImportState.Running(progress.coerceIn(0f, 1f)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ImportResult.Failed(ImportFailure.IO)
+        }
+        when (result) {
+            is ImportResult.Success -> {
+                _pdfImport.value = PdfImportState.Idle
+                onImported(result.docId)
+            }
+            is ImportResult.Failed -> _pdfImport.value = PdfImportState.Failed(result.reason)
         }
     }
 

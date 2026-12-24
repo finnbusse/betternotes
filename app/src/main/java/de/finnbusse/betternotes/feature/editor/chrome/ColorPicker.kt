@@ -1,13 +1,14 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
-import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -143,7 +145,7 @@ internal fun ColorPicker(
         onColorChange(hsvToArgb(next))
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SaturationValuePanel(hsv = hsv, onChange = ::update)
         HueSlider(hue = hsv.hue, onChange = { update(hsv.copy(hue = it)) })
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -158,10 +160,11 @@ internal fun ColorPicker(
             HexField(color = color, onColorChange = onColorChange, modifier = Modifier.weight(1f))
         }
         if (recentColors.isNotEmpty()) {
-            Column {
+            Column(Modifier.padding(top = 8.dp)) {
                 SectionLabel(stringResource(R.string.editor_color_recent))
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                val scroll = rememberScrollState()
+                Row(Modifier.fadingEdges(scroll).horizontalScroll(scroll)) {
                     recentColors.take(8).forEach { recent ->
                         ColorSwatch(
                             color = recent,
@@ -171,7 +174,7 @@ internal fun ColorPicker(
                                 onColorChange(recent)
                             },
                             label = stringResource(R.string.editor_color_value, colorToHex(recent)),
-                            width = 36.dp,
+                            width = 44.dp,
                         )
                     }
                 }
@@ -224,7 +227,7 @@ private fun HueSlider(hue: Float, onChange: (Float) -> Unit) {
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(44.dp)
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
                 val inset = 14.dp.toPx()

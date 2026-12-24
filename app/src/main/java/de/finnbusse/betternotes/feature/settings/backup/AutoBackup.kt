@@ -6,9 +6,6 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
 import de.finnbusse.betternotes.app.AppContainer
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -44,6 +40,10 @@ data class AutoBackupState(
     val lastError: AutoBackupError? = null,
     /** Library fingerprint at the last successful backup. */
     val lastFingerprint: String? = null,
+    /** Notebooks with pages the last backup could not read ([BackupContent.incomplete]). */
+    val incomplete: List<String> = emptyList(),
+    /** File name of the newest backup that lacks nothing; null when none is known. */
+    val lastComplete: String? = null,
     val running: Boolean = false,
 )
 
@@ -54,6 +54,9 @@ object AutoBackupRules {
 
     /** After a failure, try again at the earliest after an hour (going to the background is frequent). */
     const val RETRY_MS = 60L * 60 * 1000
+
+    /** A backup this old does not wait any longer until the user has left the app for long enough. */
+    const val LATEST_MS = 36L * 60 * 60 * 1000
 
     /** Automatic backups kept in the folder; older ones are deleted. */
     const val KEEP = 3
@@ -79,6 +82,9 @@ object AutoBackupRules {
         return true
     }
 
+    /** True when there is no backup in the folder yet, the last one is older than [LATEST_MS], or the clock went back. */
+    fun isLate(state: AutoBackupState, now: Long): Boolean = state.lastSuccessAt?.let { now - it !in 0 until LATEST_MS } ?: true
+
     /** `BetterNotes-Auto-2026-12-07-1530.zip`: sorts by name in time order. */
     fun fileName(now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         PREFIX + DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm").format(Instant.ofEpochMilli(now).atZone(zone)) + SUFFIX
@@ -89,21 +95,31 @@ object AutoBackupRules {
     /**
      * The automatic backups among [names] that are beyond the newest [keep], and every archive an
      * interrupted backup left half-written (those never count as backups). Files the user put
-     * there (manual backups, anything else) are never touched.
+     * there (manual backups, anything else) are never touched, nor are those in [needed].
      */
-    fun toDelete(names: List<String>, keep: Int = KEEP): List<String> {
+    fun toDelete(names: List<String>, keep: Int = KEEP, needed: Set<String> = emptySet()): List<String> {
         val ours = names.filter { it.startsWith(PREFIX) }
         val partial = ours.filter { it.endsWith(SUFFIX + PARTIAL, ignoreCase = true) }
         val complete = ours.filter { it.endsWith(SUFFIX, ignoreCase = true) }.sortedDescending()
-        return complete.drop(keep) + partial
+        return complete.drop(keep) - needed + partial
+    }
+
+    /**
+     * The newest backup that lacks nothing once [written] is among [names]: [written] itself when
+     * it is [whole], else the [known] one. Before the first incomplete backup every one was whole.
+     */
+    fun lastComplete(names: List<String>, written: String, whole: Boolean, known: String?): String? {
+        if (whole) return written
+        return known ?: names.filter { it.startsWith(PREFIX) && it.endsWith(SUFFIX, ignoreCase = true) && it != written }.maxOrNull()
     }
 }
 
 /**
- * Automatic backups into a folder the user chose: when the app goes to the background and
- * [AutoBackupRules.isDue], a backup is written with [BackupManager] off the main thread and older
- * automatic backups beyond the newest three are removed. Never blocks or crashes the app; the
- * outcome is shown in settings ([state]).
+ * Automatic backups into a folder the user chose: after the app was left
+ * ([de.finnbusse.betternotes.app.Upkeep]) and when [AutoBackupRules.isDue], a backup is written with
+ * [BackupManager] and older automatic backups beyond the newest three are removed. While pages of a notebook cannot be read,
+ * the last backup that still holds them all stays, however old it gets. Never blocks or crashes
+ * the app; the outcome is shown in settings ([state]).
  */
 class AutoBackup(
     private val app: AppContainer,
@@ -116,10 +132,12 @@ class AutoBackup(
     val state: StateFlow<AutoBackupState> get() = _state.asStateFlow()
 
     private val running = Mutex()
-    private var watching = false
 
     @Volatile
     private var heldOff = false
+
+    /** See [holdOff]. */
+    val isHeldOff: Boolean get() = heldOff
 
     /**
      * Holds automatic backups off (true) while the user picks a backup to restore: opening the
@@ -127,22 +145,6 @@ class AutoBackup(
      */
     fun holdOff(held: Boolean) {
         heldOff = held
-    }
-
-    /** Starts watching the app going to the background (idempotent; call from the main thread). */
-    fun watchAppBackground() {
-        if (watching) return
-        watching = true
-        ProcessLifecycleOwner.get().lifecycle.addObserver(
-            object : DefaultLifecycleObserver {
-                override fun onStop(owner: LifecycleOwner) {
-                    if (_state.value.enabled) app.scope.launch { runIfDue() }
-                    // The server backup is the second destination; it decides on its own, off
-                    // the main thread (creating it and reading its settings may wait for a sync).
-                    if (!heldOff) app.scope.launch(io) { app.serverBackup.onAppBackground() }
-                }
-            },
-        )
     }
 
     /** Switches automatic backups on or off; on requires a folder. */
@@ -173,27 +175,35 @@ class AutoBackup(
                 // A new folder holds none of our backups yet: the next background write one.
                 lastFingerprint = null,
                 lastSuccessAt = null,
+                incomplete = emptyList(),
+                lastComplete = null,
             )
         }
     }
 
-    /** Writes a backup when one is due. Returns true when one was written. */
-    suspend fun runIfDue(now: Long = System.currentTimeMillis()): Boolean {
+    /** Whether [runIfDue] would write a backup now (cheap). */
+    suspend fun isDue(now: Long = System.currentTimeMillis()): Boolean {
+        val current = _state.value
+        if (heldOff || !current.enabled || current.folderUri == null) return false
+        val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
+        return AutoBackupRules.isDue(current, now, fingerprint)
+    }
+
+    /**
+     * Writes a backup when one is due. Returns true when one was written. When [mayGoOn] says no
+     * (the user is back), it stops and begins anew the next time, unless the last backup is older
+     * than [AutoBackupRules.LATEST_MS]: on a tablet that is never left alone for long it would
+     * otherwise never come to its end.
+     */
+    suspend fun runIfDue(now: Long = System.currentTimeMillis(), mayGoOn: () -> Boolean = { true }): Boolean {
         if (heldOff || !running.tryLock()) return false
         try {
             val current = _state.value
             if (!current.enabled || current.folderUri == null) return false
-            // The whole backup holds the restore lock: a restore waits for it (or it skips while
-            // a restore runs), so the archive never mixes two libraries and pages are never
-            // saved and closed at the same time.
-            if (!app.restoreLock.tryLock()) return false
-            try {
-                val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
-                if (!AutoBackupRules.isDue(current, now, fingerprint)) return false
-                return backUp(Uri.parse(current.folderUri), now, fingerprint)
-            } finally {
-                app.restoreLock.unlock()
-            }
+            val late = AutoBackupRules.isLate(current, now)
+            return app.upkeep.inTurn { runInTurn(current, now) { late || mayGoOn() } }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "automatic backup failed: ${e.javaClass.simpleName}")
             return false
@@ -202,27 +212,60 @@ class AutoBackup(
         }
     }
 
-    private suspend fun backUp(tree: Uri, now: Long, fingerprint: String): Boolean {
-        _state.update { it.copy(running = true) }
-        val error = withContext(io) { write(tree, now) }
-        _state.update { it.copy(running = false) }
-        save {
-            if (error == null) {
-                it.copy(lastSuccessAt = now, lastAttemptAt = now, lastError = null, lastFingerprint = fingerprint)
-            } else {
-                it.copy(lastAttemptAt = now, lastError = error)
-            }
+    private suspend fun runInTurn(current: AutoBackupState, now: Long, mayGoOn: () -> Boolean): Boolean {
+        if (!mayGoOn()) return false
+        // The whole backup holds the restore lock: a restore waits for it (or it skips while
+        // a restore runs), so the archive never mixes two libraries and pages are never
+        // saved and closed at the same time.
+        if (!app.restoreLock.tryLock()) return false
+        try {
+            // A library left between two states by a restore must not push out good backups.
+            if (!BackupManager(app, io).settleRestore()) return false
+            // Neither must one whose lost database could not be rebuilt yet.
+            if (!app.librarySafety.isComplete) return false
+            val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
+            if (!AutoBackupRules.isDue(current, now, fingerprint)) return false
+            return backUp(Uri.parse(current.folderUri), now, fingerprint, mayGoOn)
+        } finally {
+            app.restoreLock.unlock()
         }
-        return error == null
     }
 
-    /** Writes the archive and prunes old ones; returns the failure or null. Runs on [io]. */
-    private suspend fun write(tree: Uri, now: Long): AutoBackupError? {
+    private suspend fun backUp(tree: Uri, now: Long, fingerprint: String, mayGoOn: () -> Boolean): Boolean {
+        _state.update { it.copy(running = true) }
+        val outcome = withContext(io) { write(tree, now, mayGoOn) }
+        _state.update { it.copy(running = false) }
+        save {
+            when (outcome) {
+                is Outcome.Written -> it.copy(
+                    lastSuccessAt = now,
+                    lastAttemptAt = now,
+                    lastError = null,
+                    lastFingerprint = fingerprint,
+                    incomplete = outcome.incomplete,
+                    lastComplete = outcome.lastComplete,
+                )
+                is Outcome.Failed -> it.copy(lastAttemptAt = now, lastError = outcome.error)
+                // Nothing went wrong, and nothing is there: due as before.
+                Outcome.Stopped -> it
+            }
+        }
+        return outcome is Outcome.Written
+    }
+
+    private sealed interface Outcome {
+        class Written(val incomplete: List<String>, val lastComplete: String?) : Outcome
+        class Failed(val error: AutoBackupError) : Outcome
+        data object Stopped : Outcome
+    }
+
+    /** Writes the archive and prunes old ones. Runs on [io]. */
+    private suspend fun write(tree: Uri, now: Long, mayGoOn: () -> Boolean): Outcome {
         val resolver = app.context.contentResolver
         val parent = try {
             DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         } catch (e: IllegalArgumentException) {
-            return AutoBackupError.FOLDER_UNAVAILABLE
+            return Outcome.Failed(AutoBackupError.FOLDER_UNAVAILABLE)
         }
         // Written under a temporary name and renamed once complete: a backup cut short (the
         // process frozen or killed in the background) never looks like a backup and never
@@ -231,22 +274,29 @@ class AutoBackup(
             DocumentsContract.createDocument(resolver, parent, PARTIAL_MIME_TYPE, AutoBackupRules.partialName(now))
         } catch (e: Exception) {
             null
-        } ?: return AutoBackupError.FOLDER_UNAVAILABLE
-        try {
+        } ?: return Outcome.Failed(AutoBackupError.FOLDER_UNAVAILABLE)
+        val name = AutoBackupRules.fileName(now)
+        val content = try {
             val output = resolver.openOutputStream(target, "w") ?: throw java.io.IOException("no stream")
-            output.use { BackupManager(app, io).exportTo(it) }
-            DocumentsContract.renameDocument(resolver, target, AutoBackupRules.fileName(now)) ?: throw java.io.IOException("not renamed")
+            val content = output.use { BackupManager(app, io).exportTo(it, mayGoOn) }
+            DocumentsContract.renameDocument(resolver, target, name) ?: throw java.io.IOException("not renamed")
+            content
         } catch (e: Exception) {
             runCatching { DocumentsContract.deleteDocument(resolver, target) }
-            return if (e is SecurityException) AutoBackupError.FOLDER_UNAVAILABLE else AutoBackupError.WRITE_FAILED
+            if (e is ExportStopped) return Outcome.Stopped
+            return Outcome.Failed(if (e is SecurityException) AutoBackupError.FOLDER_UNAVAILABLE else AutoBackupError.WRITE_FAILED)
         }
-        prune(tree)
-        return null
+        return Outcome.Written(content.incomplete, prune(tree, name, whole = content.incomplete.isEmpty()))
     }
 
-    /** Deletes automatic backups beyond the newest [AutoBackupRules.KEEP]; failures are ignored. */
-    private fun prune(tree: Uri) {
+    /**
+     * Deletes automatic backups beyond the newest [AutoBackupRules.KEEP]; failures are ignored.
+     * [written] is the one just made, [whole] whether it lacks nothing. Returns the name of the
+     * newest one that lacks nothing; that one stays.
+     */
+    private fun prune(tree: Uri, written: String, whole: Boolean): String? {
         val resolver = app.context.contentResolver
+        var lastComplete = if (whole) written else _state.value.lastComplete
         runCatching {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val found = mutableMapOf<String, String>()
@@ -259,11 +309,14 @@ class AutoBackup(
             )?.use { cursor ->
                 while (cursor.moveToNext()) found[cursor.getString(1) ?: continue] = cursor.getString(0) ?: continue
             }
-            AutoBackupRules.toDelete(found.keys.toList()).forEach { name ->
+            val names = found.keys.toList()
+            lastComplete = AutoBackupRules.lastComplete(names, written, whole, lastComplete)
+            AutoBackupRules.toDelete(names, needed = setOfNotNull(written, lastComplete)).forEach { name ->
                 val id = found[name] ?: return@forEach
                 runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
             }
         }
+        return lastComplete
     }
 
     private fun displayName(tree: Uri): String? = runCatching {
@@ -307,6 +360,8 @@ class AutoBackup(
         lastAttemptAt = prefs.getLong(KEY_ATTEMPT, -1).takeIf { it >= 0 },
         lastError = prefs.getString(KEY_ERROR, null)?.let { name -> AutoBackupError.entries.firstOrNull { it.name == name } },
         lastFingerprint = prefs.getString(KEY_FINGERPRINT, null),
+        incomplete = prefs.getStringSet(KEY_INCOMPLETE, null).orEmpty().sorted(),
+        lastComplete = prefs.getString(KEY_COMPLETE, null),
     )
 
     private fun save(transform: (AutoBackupState) -> AutoBackupState) {
@@ -320,6 +375,8 @@ class AutoBackup(
             .putLong(KEY_ATTEMPT, next.lastAttemptAt ?: -1)
             .putString(KEY_ERROR, next.lastError?.name)
             .putString(KEY_FINGERPRINT, next.lastFingerprint)
+            .putStringSet(KEY_INCOMPLETE, next.incomplete.toSet())
+            .putString(KEY_COMPLETE, next.lastComplete)
             .apply()
     }
 
@@ -336,5 +393,7 @@ class AutoBackup(
         const val KEY_ATTEMPT = "last_attempt"
         const val KEY_ERROR = "last_error"
         const val KEY_FINGERPRINT = "last_fingerprint"
+        const val KEY_INCOMPLETE = "last_incomplete"
+        const val KEY_COMPLETE = "last_complete"
     }
 }

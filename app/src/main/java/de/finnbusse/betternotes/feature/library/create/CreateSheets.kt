@@ -1,5 +1,8 @@
 package de.finnbusse.betternotes.feature.library.create
 
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
+import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
+import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,11 +64,10 @@ import de.finnbusse.betternotes.feature.library.PdfImportState
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
-import de.finnbusse.betternotes.feature.library.components.LibraryTextField
 import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
-import de.finnbusse.betternotes.feature.library.components.Swatch
+import de.finnbusse.betternotes.feature.library.components.SuggestedNameField
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
-import de.finnbusse.betternotes.feature.library.components.rememberSelectedText
+import de.finnbusse.betternotes.feature.library.components.rememberSuggestedName
 import de.finnbusse.betternotes.feature.library.sheets.FolderPickerSheet
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 
@@ -83,10 +84,9 @@ fun CreateFabMenu(
     onExpandedChange: (Boolean) -> Unit,
     onNotebook: () -> Unit,
     onWhiteboard: () -> Unit,
-    onImportPdf: () -> Unit,
+    onImport: () -> Unit,
     onFolder: () -> Unit,
     modifier: Modifier = Modifier,
-    onImportGoodNotes: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
@@ -134,9 +134,8 @@ fun CreateFabMenu(
                 contentColor = scheme.onSurface,
             )
         }
-        if (onImportGoodNotes != null) entry(R.string.library_goodnotes_entry, R.drawable.ms_move_to_inbox, onImportGoodNotes)
-        entry(R.string.library_new_folder, R.drawable.ms_create_new_folder, onFolder)
-        entry(R.string.library_import_pdf, R.drawable.ms_upload_file, onImportPdf)
+        entry(R.string.library_import, R.drawable.ms_upload_file, onImport)
+        entry(R.string.library_field_folder, R.drawable.ms_create_new_folder, onFolder)
         entry(R.string.type_whiteboard, R.drawable.ms_draw_abstract, onWhiteboard)
         entry(R.string.type_notebook, R.drawable.ms_book, onNotebook)
     }
@@ -144,7 +143,7 @@ fun CreateFabMenu(
 
 /** A row that shows where the new document goes and opens the folder picker. */
 @Composable
-private fun FolderField(data: LibraryData, folderId: String?, onPick: (String?) -> Unit) {
+private fun FolderField(data: LibraryData, actions: LibraryActions, folderId: String?, onPick: (String?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val name = data.foldersById[folderId]?.name ?: stringResource(R.string.library_folder_root)
     BnListGroup {
@@ -166,7 +165,11 @@ private fun FolderField(data: LibraryData, folderId: String?, onPick: (String?) 
                 picking = false
                 onPick(it)
             },
-            onCreateFolder = null,
+            onCreateFolder = { name ->
+                picking = false
+                actions.vm.createFolder(name, null, DEFAULT_COVER_COLOR) { onPick(it.id) }
+            },
+            createLabel = R.string.action_create,
         )
     }
 }
@@ -182,7 +185,7 @@ fun NewNotebookSheet(
 ) {
     val base = stringResource(R.string.type_notebook)
     val suggestion = remember(base) { LibraryLogic.nextTitle(base, data.documents.map { it.title } + data.trash.map { it.title }) }
-    var title by rememberSelectedText(suggestion)
+    var title by rememberSuggestedName(suggestion)
     var cover by remember { mutableIntStateOf(DEFAULT_COVER_COLOR) }
     var folderId by remember { mutableStateOf(initialFolderId) }
     var spec by remember { mutableStateOf(actions.vm.defaultSpec()) }
@@ -194,11 +197,11 @@ fun NewNotebookSheet(
     }
     LibrarySheet(stringResource(R.string.library_new_notebook), onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            LibraryTextField(title, { title = it }, placeholder = suggestion, onDone = { create() })
+            SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
             FieldLabel(stringResource(R.string.library_field_color))
             PaletteSwatches(cover, { cover = it })
             FieldLabel(stringResource(R.string.library_field_folder))
-            FolderField(data, folderId) { folderId = it }
+            FolderField(data, actions, folderId) { folderId = it }
             PaperPicker(
                 spec = spec,
                 onSpecChange = { spec = it },
@@ -227,7 +230,7 @@ fun NewWhiteboardSheet(
 ) {
     val base = stringResource(R.string.type_whiteboard)
     val suggestion = remember(base) { LibraryLogic.nextTitle(base, data.documents.map { it.title } + data.trash.map { it.title }) }
-    var title by rememberSelectedText(suggestion)
+    var title by rememberSuggestedName(suggestion)
     var template by remember { mutableStateOf(PaperTemplate.DOTTED) }
     var paper by remember { mutableIntStateOf(PaperColors.WHITE) }
     var folderId by remember { mutableStateOf(initialFolderId) }
@@ -240,8 +243,10 @@ fun NewWhiteboardSheet(
     }
     LibrarySheet(stringResource(R.string.library_new_whiteboard), onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            LibraryTextField(title, { title = it }, placeholder = suggestion, onDone = { create() })
-            FieldLabel(stringResource(R.string.library_field_background))
+            SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
+            FieldLabel(stringResource(R.string.library_field_folder))
+            FolderField(data, actions, folderId) { folderId = it }
+            FieldLabel(stringResource(R.string.editor_paper_template))
             ChoiceRow(
                 options = listOf(
                     PaperTemplate.BLANK to stringResource(R.string.template_blank),
@@ -253,20 +258,21 @@ fun NewWhiteboardSheet(
             )
             FieldLabel(stringResource(R.string.library_field_paper_color))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PaperColors.all.forEachIndexed { index, argb ->
-                    Swatch(
-                        color = Color(argb),
+                PaperColors.all.forEach { argb ->
+                    ColorSwatch(
+                        color = argb,
                         selected = paper == argb,
-                        label = stringResource(R.string.library_color_n, index + 1),
                         onClick = {
                             haptics.tick()
                             paper = argb
                         },
+                        label = stringResource(R.string.editor_color_value, colorToHex(argb)),
+                        dotSize = 30.dp,
+                        width = 48.dp,
+                        height = 48.dp,
                     )
                 }
             }
-            FieldLabel(stringResource(R.string.library_field_folder))
-            FolderField(data, folderId) { folderId = it }
         }
         Spacer(Modifier.height(20.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
@@ -275,7 +281,10 @@ fun NewWhiteboardSheet(
     }
 }
 
-/** Connected toggle buttons for a small set of exclusive options; the chosen one is ink. */
+/**
+ * Connected toggle buttons for a small set of exclusive options. The chosen one is the darker
+ * tone of its surface, as in the editor (`ConnectedChoice`): ink belongs to the main action.
+ */
 @Composable
 fun <T> ChoiceRow(
     options: List<Pair<T, String>>,
@@ -305,20 +314,24 @@ fun <T> ChoiceRow(
                 },
                 colors = ToggleButtonDefaults.colors(
                     containerColor = if (onCard) BnTheme.pane else BnTheme.card,
-                    contentColor = scheme.onSurface,
-                    checkedContainerColor = scheme.primary,
-                    checkedContentColor = scheme.onPrimary,
+                    contentColor = scheme.onSurfaceVariant,
+                    checkedContainerColor = ChromeDefaults.wellSelectedColor,
+                    checkedContentColor = scheme.onSurface,
                 ),
             ) {
-                Text(label, maxLines = 1)
+                Text(
+                    label,
+                    style = if (value == selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
             }
         }
     }
 }
 
 /**
- * Progress and failure of a PDF import. Visible only while an import runs or after it failed;
- * a successful import opens the new document directly.
+ * Progress and failure of the import of one document. Visible only while an import runs or after
+ * it failed; a successful import opens the new document directly.
  */
 @Composable
 fun PdfImportSheet(vm: LibraryViewModel, onPickAnother: () -> Unit) {
@@ -342,11 +355,15 @@ fun PdfImportSheet(vm: LibraryViewModel, onPickAnother: () -> Unit) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
-        is PdfImportState.Failed -> {
-            val (title, text) = when (current.reason) {
-                ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_title to R.string.library_import_locked_text
-                ImportFailure.UNREADABLE -> R.string.library_import_unreadable_title to R.string.library_import_unreadable_text
-                ImportFailure.IO -> R.string.library_import_io_title to R.string.library_import_io_text
+        is PdfImportState.Failed, is PdfImportState.Unsupported -> {
+            val (title, text) = when (current) {
+                is PdfImportState.Failed -> when (current.reason) {
+                    ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_title to R.string.library_import_locked_text
+                    ImportFailure.UNREADABLE -> R.string.library_import_unreadable_title to R.string.library_import_unreadable_text
+                    ImportFailure.IO -> R.string.library_import_io_title to R.string.library_import_io_text
+                }
+                is PdfImportState.Unsupported if current.goodNotes -> R.string.library_import_goodnotes_title to R.string.library_import_goodnotes_text
+                else -> R.string.library_import_unsupported_title to R.string.library_import_unsupported_text
             }
             LibrarySheet(stringResource(title), onDismiss = vm::dismissImport) {
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
