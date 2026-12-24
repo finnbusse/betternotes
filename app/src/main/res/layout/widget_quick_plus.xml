@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The quick access at its smallest: a new notebook. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_space"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:id="@android:id/background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_quick_round"
+        android:clipToOutline="true"
+        android:foreground="@drawable/widget_press_ink_disc"
+        tools:targetApi="31">
+
+        <ImageView
+            android:id="@+id/widget_action_shape"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_disc"
+            android:tint="@color/widget_ink" />
+
+        <ImageView
+            android:id="@+id/widget_action_icon"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ms_add"
+            android:tint="@color/widget_on_ink" />
+    </FrameLayout>
+</FrameLayout>

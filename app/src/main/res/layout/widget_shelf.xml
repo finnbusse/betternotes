@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Several notebooks as covers on a sheet of paper. Rows and covers are added by WidgetPainter. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_pane"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    tools:targetApi="31" />

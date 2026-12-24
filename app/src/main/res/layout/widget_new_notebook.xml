@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ink button for a new notebook with its label. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_new"
+    android:layout_width="wrap_content"
+    android:layout_height="48dp"
+    android:foreground="@drawable/widget_press_ink_pill">
+
+    <ImageView
+        android:id="@+id/widget_new_pill"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_pill"
+        android:tint="@color/widget_ink" />
+
+    <LinearLayout
+        android:id="@+id/widget_new_content"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="20dp">
+
+        <ImageView
+            android:id="@+id/widget_new_icon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ms_add"
+            android:tint="@color/widget_on_ink" />
+
+        <TextView
+            android:id="@+id/widget_new_label"
+            style="@style/WidgetTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="@string/widget_new_notebook"
+            android:textColor="@color/widget_on_ink" />
+    </LinearLayout>
+</FrameLayout>

@@ -50,6 +50,9 @@ class LibraryNavigator(
     /** Shows everything carrying [tagId], across all folders. */
     fun openTag(tagId: String) = openFolder(null, DocumentFilter(tagIds = setOf(tagId)))
 
+    /** Whether the search was opened from outside of the app: it starts anew, ready to type. */
+    var searchesAnew by mutableStateOf(false)
+
     /** One step back; false when already at the start (the system then handles back). */
     fun back(foldersById: Map<String, FolderEntity>): Boolean = when {
         section == LibrarySection.NOTES && filter.isActive -> {
@@ -89,6 +92,18 @@ class LibraryNavigator(
         /** What an older version saved may name a section that is gone. */
         private fun section(name: Any?) = LibrarySection.entries.firstOrNull { it.name == name } ?: LibrarySection.HOME
     }
+}
+
+/** What a widget or a launcher shortcut asks of the library. */
+sealed interface LibraryRequest {
+    /** The notebooks of [folderId] (null = all). */
+    data class Notes(val folderId: String? = null) : LibraryRequest
+
+    /** The system's file picker, for everything that can be imported. */
+    data object Import : LibraryRequest
+
+    /** The search, ready to type. */
+    data object Search : LibraryRequest
 }
 
 /** Sheets and dialogs the shell can show on top of any section. */

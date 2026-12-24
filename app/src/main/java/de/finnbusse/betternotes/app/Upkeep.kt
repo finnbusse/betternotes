@@ -41,8 +41,9 @@ import kotlin.math.abs
  * [UpkeepRules] decides what and when.
  *
  * - **At once**, in [onAppLeft]: what is only in memory goes to disk, then the descriptions. After
- *   that nothing can be lost any more. Short work follows directly: the copy of the database, once
- *   a day of use, and the age of the replaced libraries.
+ *   that nothing can be lost any more. Short work follows directly: the widgets, which the user may
+ *   be looking at now, the copy of the database, once a day of use, the age of the replaced
+ *   libraries, and a second look at the widgets.
  * - **Heavy work waits for the system** ([UpkeepQueue]) to say that the tablet charges, that there is
  *   a network, or that something cannot wait any longer; [carryOut] then does one [UpkeepJob] after
  *   the other. Each can be stopped at any moment and goes on from there the next time.
@@ -154,8 +155,10 @@ class Upkeep internal constructor(
             step("making room") { copy().giveWay() }
         }
         if (onScreen()) return
+        step("the widgets") { app.widgets.onAppLeft() }
         step("copying the database") { app.librarySafety.upkeep() }
         step("replaced libraries") { BackupManager(app, io).ageReplaced() }
+        step("the widgets once more") { app.widgets.lookAgain() }
     }
 
     /** The indexer has more to read than it can do beside the user: the rest is done on the charger. */

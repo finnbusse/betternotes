@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An empty shelf: one line that says how it fills, or for a new user the button for a first notebook. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_pane"
+    android:clipToOutline="true"
+    android:foreground="@drawable/widget_press_page"
+    tools:targetApi="31">
+
+    <TextView
+        android:id="@+id/widget_line"
+        style="@style/WidgetLine"
+        android:breakStrategy="balanced"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginHorizontal="20dp" />
+
+    <include
+        layout="@layout/widget_new_notebook"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="center" />
+</FrameLayout>

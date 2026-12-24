@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The coloured spine of a notebook along the round left edge of the widget. The view is as wide
+    as the spine and cuts off the rest, so only the left end of this rounded rectangle is seen.
+    Tinted with the cover colour.
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetRight="@dimen/widget_spine_reach">
+    <shape>
+        <solid android:color="#FFFFFF" />
+        <corners android:radius="@dimen/widget_radius" />
+    </shape>
+</inset>

@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -89,14 +91,24 @@ import de.finnbusse.betternotes.feature.library.components.HeaderButton
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
 import de.finnbusse.betternotes.feature.library.components.typeLabel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Suche: opened from the top right corner of the library. One field in place of the title, instant
  * results grouped by document. Each hit says where it was found
  * (text, handwriting, PDF), shows the passage with the match emphasised and opens its page.
+ *
+ * @param anew start a new search with the keyboard open; [onAnew] is told when that is done
  */
 @Composable
-fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchScreen(
+    onOpenDocument: (docId: String, pageId: String?, query: String?) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    anew: Boolean = false,
+    onAnew: () -> Unit = {},
+) {
     val app = LocalAppContainer.current
     val vm: SearchViewModel = viewModel(factory = SearchViewModel.factory(app))
     val chrome = LocalShellChrome.current
@@ -109,10 +121,20 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val window = LocalWindowInfo.current
 
     LaunchedEffect(Unit) {
         vm.refreshModel()
         if (vm.query.value.isEmpty()) runCatching { focus.requestFocus() }
+    }
+    LaunchedEffect(anew) {
+        if (!anew) return@LaunchedEffect
+        vm.setQuery("")
+        // At a cold start the system opens no keyboard before the window has the focus.
+        withTimeoutOrNull(2_000) { snapshotFlow { window.isWindowFocused }.first { it } }
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+        onAnew()
     }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(vm, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.keepComplete() } }

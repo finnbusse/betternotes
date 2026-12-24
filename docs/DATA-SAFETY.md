@@ -1444,8 +1444,9 @@ battery is the user's. `app/Upkeep.kt` is the one owner of this time.
    nothing can be lost by the end of the process. Nothing decides about this, and nothing puts it off.
 2. **Queued with the system** (WorkManager), before anything that takes a while: whatever is to be done
    later, see below.
-3. **Directly after it:** the copy of the database, once a day of use, and the age of the libraries
-   kept from before a restore.
+3. **Directly after it:** the widgets on the home screen, which only read what is saved and described
+   by now, the copy of the database, once a day of use, and the age of the libraries kept from before a
+   restore.
 
 The rest is a list of six jobs. `UpkeepRules.next(state, power, network, now)` is a pure function that says
 which one is done now, and `Upkeep.carryOut` does one after the other until it says none:

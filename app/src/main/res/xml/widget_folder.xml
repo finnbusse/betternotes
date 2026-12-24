@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notebooks of a folder: 4x2. Placed from the menu of the folder in the app, so launchers do not list it. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:configure="de.finnbusse.betternotes.feature.widget.WidgetChooserActivity"
+    android:description="@string/widget_folder_text"
+    android:initialLayout="@layout/widget_blank"
+    android:minHeight="110dp"
+    android:minResizeHeight="40dp"
+    android:minResizeWidth="110dp"
+    android:minWidth="250dp"
+    android:previewImage="@drawable/widget_picture_folder"
+    android:previewLayout="@layout/widget_sample_folder"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="2"
+    android:targetCellWidth="4"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|hide_from_picker"
+    tools:targetApi="31" />

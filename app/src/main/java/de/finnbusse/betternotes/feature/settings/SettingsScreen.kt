@@ -74,9 +74,11 @@ import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.widget.WidgetsSheet
+import de.finnbusse.betternotes.feature.widget.canPinWidgets
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -220,6 +222,14 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                     icon = R.drawable.ms_person,
                     onClick = { editingName = true },
                 )
+                if (canPinWidgets()) {
+                    BnListRow(
+                        headline = stringResource(R.string.settings_widgets),
+                        supporting = stringResource(R.string.settings_widgets_text),
+                        icon = R.drawable.ms_widgets,
+                        onClick = { sheet = SettingsSheet.WIDGETS },
+                    )
+                }
             }
 
             Group(R.string.settings_data) {
@@ -300,6 +310,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
         ) { sheet = null }
         SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
         SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
+        SettingsSheet.WIDGETS -> WidgetsSheet { sheet = null }
         null -> Unit
     }
     if (editingName) {

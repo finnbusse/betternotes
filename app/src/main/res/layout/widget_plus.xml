@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The round ink button. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_plus"
+    android:layout_width="48dp"
+    android:layout_height="48dp"
+    android:foreground="@drawable/widget_press_ink_disc">
+
+    <ImageView
+        android:id="@+id/widget_plus_disc"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:src="@drawable/widget_disc"
+        android:tint="@color/widget_ink" />
+
+    <ImageView
+        android:id="@+id/widget_plus_icon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_gravity="center"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ms_add"
+        android:tint="@color/widget_on_ink" />
+</FrameLayout>
