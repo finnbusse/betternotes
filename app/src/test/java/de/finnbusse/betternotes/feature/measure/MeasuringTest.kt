@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.BatteryManager
 import android.view.FrameMetrics
 import android.view.animation.AnimationUtils
@@ -167,12 +169,29 @@ class MeasuringTest {
         val told = FrameMetricsBuilder().setMetric(FrameMetrics.VSYNC_TIMESTAMP, withInk * 1_000_000).build()
         window.reportOnFrameMetricsAvailable(told)
         assertEquals(3, measurement.frames.total.count)
-        val result = measurement.Result()
-        assertTrue("redraws of the page", result[Count.DRAW_PAGES] > 0)
-        assertTrue("tiles", result[Count.TILE] > 0)
         app.measuring.stop()
         window.reportOnFrameMetricsAvailable(told)
         assertEquals(3, measurement.frames.total.count)
+    }
+
+    @Test
+    fun whatTheCanvasDrawsIsCountedUntilTheSwitchIsOff() {
+        val harness = CanvasHarness(app, newNotebook(app).id, compose.activity)
+        harness.stroke(trace(100f, 200f, 300f, 260f))
+        app.measuring.start(compose.activity)
+        val measurement = app.measuring.measurement!!
+        // Nothing draws the window of a test but the test.
+        val screen = Canvas(Bitmap.createBitmap(harness.view.width, harness.view.height, Bitmap.Config.ARGB_8888))
+        assertEquals(0, measurement.Result()[Count.DRAW_PAGES])
+        harness.view.draw(screen)
+        val once = measurement.Result()
+        assertEquals(1, once[Count.DRAW_PAGES])
+        assertEquals(1, once[Count.DRAW_OVERLAY])
+        assertEquals(harness.view.width.toLong() * harness.view.height, once[Count.OVERLAY_PIXELS])
+        waitUntil(message = "the tiles that were missing") { measurement.Result()[Count.TILE] > 0 }
+        app.measuring.stop()
+        harness.view.draw(screen)
+        assertEquals(1, measurement.Result()[Count.DRAW_PAGES])
     }
 
     @Test
