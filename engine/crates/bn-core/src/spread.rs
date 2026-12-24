@@ -34,9 +34,9 @@ use self::blocks::Block;
 use self::parts::Role;
 use crate::error::{EngineError, Result};
 use crate::geom::{Affine, Rect};
-use crate::model::{quantum, Element, ElementList};
+use crate::model::{quantum, ElementList};
 use crate::page::{Page, PageView, DIRTY_MARGIN};
-use crate::select::transformed;
+use crate::select::{stays_in_range, transformed};
 
 /// Free height between two blocks that is a gap, in writing heights.
 const MIN_GAP: f32 = 0.3;
@@ -197,22 +197,12 @@ fn line_ends(blocks: &[&Block]) -> (usize, Vec<f32>) {
     (lines, ends)
 }
 
-/// True when the element stays where a page file can hold it after moving down by `dy`.
-fn stays_in_range(element: &Element, dy: f32) -> bool {
-    match element {
-        Element::Stroke(stroke) => {
-            let area = stroke.bounds();
-            area.is_empty() || (area.t + dy >= -quantum::POS_RANGE && area.b + dy <= quantum::POS_RANGE)
-        }
-        Element::Box(b) => (b.matrix.ty + dy).is_finite(),
-    }
-}
-
 impl Page {
     /// Moves the elements `moved` down by `dy` (up when negative) and removes the elements
     /// `removed`, as one undo step (`NativeEngine.spreadApply`). Everything keeps its id, its
     /// place in the z-order and its creation time. Unknown ids are skipped, and an id in both
-    /// lists is removed. Returns the dirty area, `None` when nothing changed.
+    /// lists is removed. Returns the dirty area, `None` when nothing changed. A text box that is
+    /// removed while somebody types in it takes that text along: undo brings it back with it.
     ///
     /// `dy` is rounded to the grid that ink is stored on, so moving back by the same distance
     /// restores handwriting exactly, up to 65,536 pt from the origin. Shapes are drawn anew from
@@ -245,7 +235,7 @@ impl Page {
                 if removed.binary_search(&id).is_ok() {
                     touch(element.bounds());
                 } else if moved.binary_search(&id).is_ok() {
-                    if !stays_in_range(element, dy) {
+                    if !stays_in_range(element, &down) {
                         return Err(EngineError::arg("the distance moves an element out of range"));
                     }
                     let new = transformed(element, &down, id, None);
@@ -257,6 +247,7 @@ impl Page {
                 }
             }
             if dirty.is_some() {
+                state.close_text(|id| removed.binary_search(&id).is_ok());
                 state.commit(elements);
                 state.prune_selection();
             }

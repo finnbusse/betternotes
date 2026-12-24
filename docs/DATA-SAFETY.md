@@ -856,15 +856,21 @@ An open text box or page text goes into the log as a *draft* 0.7 seconds after a
 (`TextEditor.draftSoon`, `NativeEngine.pageDraft`). A draft changes nothing on the page and is no undo
 step; leaving the box puts the text on the page as before and the draft is gone. If the app ends
 while the box is open, the text is on the page when it is opened again. An empty box nobody typed
-into leaves nothing. *Tests:* `TypedTextSafetyTest`,
-`text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`.
+into leaves nothing. When an open box is moved to another page, cut or deleted with a selection, the
+text being typed goes along, and undo brings the box back with it. *Tests:* `TypedTextSafetyTest`,
+`text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
+`open_text_goes_along_when_its_box_moves_to_another_page`,
+`a_box_that_went_while_it_was_open_comes_back_for_good`.
 
 **Lines that move between pages.** Page text flows: typing on page 1 pushes lines to page 2. Two page
 files cannot change at one moment, so a page that gives lines away is written (log and file) as it
 was before until the page that got them has them on the disk (`PageStore.moveContent`,
 `Page::move_begin`). At every moment a line is on one of the two or on both, never on neither; after
 a crash in these milliseconds it may be there twice. A page that text has left is deleted only after
-that. *Tests:* `what_moves_between_pages_is_on_one_of_them_at_every_step`,
+that. **Undo and redo of a move are moves**: they run in a `moveContent` of their own, with the page
+that gets the content back in front. This holds for ink that goes to another page as well (making room,
+a selection dragged there). *Tests:* `what_moves_between_pages_is_on_one_of_them_at_every_step`,
+`what_is_cut_from_one_page_and_put_on_another_is_never_on_none` (`feature_log_tests.rs`, with undo and redo),
 `TypedTextSafetyTest.noWordIsMissingWhileLinesMoveBetweenPages` (the disk after every single write of
 typing, deleting, undo and redo across pages).
 

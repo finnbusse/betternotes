@@ -142,12 +142,13 @@ Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
   mutations build a new snapshot and swap it, the undo stack is a list of snapshots. Rendering
   clones the `Arc` and never blocks input.
-- **One page lock at a time**: `pageCopyElements` reads the source page from its snapshot and only
-  locks the target (`bn-core/src/transfer.rs`), so copies in both directions at once, next to
+- **One page lock at a time**: `pageCopyElements` takes a snapshot of the source page and only
+  then locks the target (`bn-core/src/transfer.rs`), so copies in both directions at once, next to
   tile renderers and savers, cannot block each other. Code for two pages must keep it that way.
   Elements are moved by copying them to the target and then removing them from the source, both
   inside `PageStore.moveContent`, which writes the target first: a crash at any moment can double
-  ink, never lose it (`bn-core/src/feature_log_tests.rs`).
+  ink, never lose it (`bn-core/src/feature_log_tests.rs`). Undo and redo of such a step are moves
+  as well, with the page that gets the elements back in front.
 - **Whatever changes a page is in its log**: every change is a `PageState::commit`, one undo step
   with one revision, and the log (`journal.rs`) writes the difference between two such states.
   A function that changes a page needs nothing of its own for that, only its case in

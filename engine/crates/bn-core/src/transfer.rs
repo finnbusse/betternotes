@@ -6,18 +6,23 @@
 //!
 //! # Two pages, one lock
 //!
-//! Nothing in the engine ever holds the locks of two pages. The source is read from its
-//! published [`PageView`], an immutable snapshot, and only the target is locked. Copies in both
-//! directions at the same time, next to tile renderers and savers, therefore cannot wait for
-//! each other, and there is no lock order anybody has to keep.
+//! Nothing in the engine ever holds the locks of two pages. The source is asked for an immutable
+//! snapshot of its elements, and only then the target is locked. Copies in both directions at the
+//! same time, next to tile renderers and savers, therefore cannot wait for each other, and there
+//! is no lock order anybody has to keep.
+//!
+//! # Open text
+//!
+//! What is being typed into a text box is not on the page yet ([`Page::set_draft`]). The copy has
+//! it all the same: whoever moves the box removes the original next.
 
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{Affine, Rect};
 use crate::model::Element;
-use crate::page::{Page, PageState, PageView, DIRTY_MARGIN};
-use crate::select::{stays_finite, transformed};
+use crate::page::{Page, PageState, DIRTY_MARGIN};
+use crate::select::{stays_in_range, transformed};
 
 impl PageState {
     /// Adds copies of `source`, mapped through `matrix`, on top of the page as one undo step.
@@ -43,21 +48,23 @@ impl PageState {
 }
 
 impl Page {
-    /// Copies the elements `ids` of the page seen in `source`, mapped through `matrix`, on top of
-    /// this page (`NativeEngine.pageCopyElements`). One undo step; both selections stay as they
-    /// are. Returns the new ids in z-order and the dirty area. Ids that `source` does not have
-    /// are skipped, and a read-only page takes nothing.
+    /// Copies the elements `ids` of the page `source`, which may be this one, mapped through
+    /// `matrix`, on top of this page (`NativeEngine.pageCopyElements`). One undo step; both
+    /// selections stay as they are. Returns the new ids in z-order and the dirty area. Ids that
+    /// `source` does not have are skipped, and a read-only page takes nothing.
     ///
     /// Fails, changing nothing, when `matrix` is not finite, collapses the plane or moves an
-    /// element out of the range of numbers.
-    pub fn copy_elements(&self, source: &PageView, ids: &[u64], matrix: &Affine) -> Result<(Vec<u64>, Rect)> {
+    /// element out of the range a page file can store.
+    pub fn copy_elements(&self, source: &Page, ids: &[u64], matrix: &Affine) -> Result<(Vec<u64>, Rect)> {
         if !matrix.is_finite() || matrix.invert().is_none() {
             return Err(EngineError::arg("the matrix of a copy must be finite and invertible"));
         }
         let mut wanted = ids.to_vec();
         wanted.sort_unstable();
-        let picked: Vec<Arc<Element>> = source.elements.iter().filter(|e| wanted.binary_search(&e.id()).is_ok()).cloned().collect();
-        if !picked.iter().all(|e| stays_finite(e, matrix)) {
+        let is_wanted = |id: u64| wanted.binary_search(&id).is_ok();
+        let elements = source.elements_with_open_text(is_wanted);
+        let picked: Vec<Arc<Element>> = elements.iter().filter(|e| is_wanted(e.id())).cloned().collect();
+        if !picked.iter().all(|e| stays_in_range(e, matrix)) {
             return Err(EngineError::arg("the matrix moves an element out of range"));
         }
         Ok(self.mutate(|state| state.append_copies(&picked, matrix, None)))
@@ -68,7 +75,7 @@ impl Page {
 mod tests {
     use super::*;
     use crate::geom::{vec2, Vec2};
-    use crate::model::{kind, BoxElement, Brush, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_CUT_END};
+    use crate::model::{kind, quantum, BoxElement, Brush, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_CUT_END};
     use crate::render::{Layer, Paper};
     use crate::render_tests::{fixture, viewport, Fixture};
     use crate::storage::{self, Health};
@@ -118,7 +125,7 @@ mod tests {
         target.select_ids(&[1]);
         let (before, revision) = (stored(&source.view().elements), source.revision());
 
-        let (copies, dirty) = target.copy_elements(&source.view(), &all, &Affine::IDENTITY).expect("copy");
+        let (copies, dirty) = target.copy_elements(&source, &all, &Affine::IDENTITY).expect("copy");
         assert_eq!(copies, (2..2 + all.len() as u64).collect::<Vec<_>>());
         assert_eq!(ids(&target)[1..], copies, "on top of what was there, in z-order");
         let (from, to) = (source.view(), target.view());
@@ -143,7 +150,7 @@ mod tests {
         let all = fill(&source);
         fill(&target);
         let before = stored(&target.view().elements);
-        let (copies, dirty) = target.copy_elements(&source.view(), &all, &SHIFT).expect("copy");
+        let (copies, dirty) = target.copy_elements(&source, &all, &SHIFT).expect("copy");
         let after = stored(&target.view().elements);
         assert_ne!(before, after);
         assert_eq!(target.undo(), Some(dirty), "undoing repaints what copying painted");
@@ -160,7 +167,7 @@ mod tests {
         let all = fill(&page);
         let originals = page.view();
         let picked = [all[7], all[0], all[4]];
-        let (copies, _) = page.copy_elements(&page.view(), &picked, &Affine::IDENTITY).expect("copy");
+        let (copies, _) = page.copy_elements(&page, &picked, &Affine::IDENTITY).expect("copy");
         let view = page.view();
         assert_eq!(view.elements.len(), all.len() + 3);
         for (index, original) in originals.elements.iter().enumerate() {
@@ -180,7 +187,7 @@ mod tests {
         let line = source.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 2.0, line_samples(vec2(10.0, 10.0), vec2(50.0, 10.0), 1.0)))).0;
         let image = source.add_box(kind::IMAGE, Affine::translation(5.0, 6.0), 40.0, 30.0, String::new(), 1).expect("box");
         let half = Affine { a: 0.5, b: 0.0, c: 0.0, d: 0.5, tx: 100.0, ty: 200.0 };
-        let (copies, dirty) = target.copy_elements(&source.view(), &[line, image], &half).expect("copy");
+        let (copies, dirty) = target.copy_elements(&source, &[line, image], &half).expect("copy");
         assert_eq!(copies.len(), 2);
         let view = target.view();
         let stroke = view.elements[0].as_stroke().expect("stroke");
@@ -192,12 +199,12 @@ mod tests {
     #[test]
     fn ids_may_be_unknown_repeated_and_in_any_order() {
         let (source, target) = (open_page("transfer-ids-source"), open_page("transfer-ids-target"));
-        assert_eq!(target.copy_elements(&source.view(), &[1, 2], &SHIFT).expect("empty page"), (vec![], Rect::EMPTY));
+        assert_eq!(target.copy_elements(&source, &[1, 2], &SHIFT).expect("empty page"), (vec![], Rect::EMPTY));
         let all = fill(&source);
-        assert_eq!(target.copy_elements(&source.view(), &[], &SHIFT).expect("no ids"), (vec![], Rect::EMPTY));
-        assert_eq!(target.copy_elements(&source.view(), &[0, 999, u64::MAX], &SHIFT).expect("unknown ids"), (vec![], Rect::EMPTY));
+        assert_eq!(target.copy_elements(&source, &[], &SHIFT).expect("no ids"), (vec![], Rect::EMPTY));
+        assert_eq!(target.copy_elements(&source, &[0, 999, u64::MAX], &SHIFT).expect("unknown ids"), (vec![], Rect::EMPTY));
         assert!(!target.can_undo() && target.revision() == 0, "nothing copied, no undo step");
-        let (copies, _) = target.copy_elements(&source.view(), &[all[3], 999, all[1], all[3]], &SHIFT).expect("copy");
+        let (copies, _) = target.copy_elements(&source, &[all[3], 999, all[1], all[3]], &SHIFT).expect("copy");
         assert_eq!(copies.len(), 2);
         let kinds: Vec<u32> = target.view().elements.iter().map(|e| e.kind_bit()).collect();
         assert_eq!(kinds, [kind::STROKE, kind::HIGHLIGHT], "z-order, not the order of the ids");
@@ -215,14 +222,45 @@ mod tests {
             Affine { a: 1e37, d: 1e-30, ..SHIFT },
             Affine { tx: f32::MAX, a: f32::MAX / 1e3, d: 1e-34, ..SHIFT },
         ] {
-            assert!(target.copy_elements(&source.view(), &all, &bad).is_err(), "{bad:?}");
+            assert!(target.copy_elements(&source, &all, &bad).is_err(), "{bad:?}");
         }
         assert!(!target.can_undo() && !target.is_dirty());
-        // Far away is allowed as long as it can be stored.
-        let far = Affine::translation(1e30, -1e30);
-        assert_eq!(target.copy_elements(&source.view(), &all, &far).expect("far away").0.len(), all.len());
+        // Far away is allowed as long as it can be stored as it is.
+        let far = Affine::translation(quantum::POS_RANGE - 1_000.0, 1_000.0 - quantum::POS_RANGE);
+        assert_eq!(target.copy_elements(&source, &all, &far).expect("far away").0.len(), all.len());
         assert!(target.save().expect("save"));
-        assert_eq!(storage::load(target.path()).expect("the file stays readable").elements.len(), all.len());
+        let reloaded = storage::load(target.path()).expect("the file stays readable");
+        for (original, copy) in source.view().elements.iter().zip(&reloaded.elements) {
+            let (from, to) = (original.bounds(), copy.bounds());
+            assert!((from.width() - to.width()).abs() < 2.0 && (from.height() - to.height()).abs() < 2.0, "{from:?} became {to:?}");
+        }
+    }
+
+    /// The end of the range of numbers a page file has for ink. A line that is moved beyond it
+    /// would become a dot there, and the caller removes the original.
+    #[test]
+    fn ink_is_copied_whole_or_not_at_all() {
+        let page = open_page("transfer-edge");
+        let line = line_samples(vec2(10.0, 10.0), vec2(110.0, 10.0), 4.0);
+        let (id, _) = page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.4, line)));
+        let edge = quantum::POS_RANGE - 110.0;
+        for (matrix, fits) in [
+            (Affine::translation(edge, 0.0), true),
+            (Affine::translation(edge + 1.0, 0.0), false),
+            (Affine::translation(-quantum::POS_RANGE - 10.0, 0.0), true),
+            (Affine::translation(5e6, 0.0), false),
+            (Affine::translation(0.0, -5e6), false),
+            (Affine { a: 1e5, ..SHIFT }, false),
+        ] {
+            let result = page.copy_elements(&page, &[id], &matrix);
+            assert_eq!(result.is_ok(), fits, "{matrix:?}");
+            let Ok((copies, _)) = result else { continue };
+            let copy = page.view().stroke(copies[0]).expect("copy").path_bounds();
+            assert!((copy.width() - 100.0).abs() < 1.0, "{matrix:?}: a line of 100 pt became {} pt", copy.width());
+            // What lies at the very end can still be copied on the spot and moved back.
+            assert_eq!(page.copy_elements(&page, &copies, &Affine::IDENTITY).expect("on the spot").0.len(), 1);
+            assert!(page.spread(&copies, 5.0, &[]).expect("down").is_some());
+        }
     }
 
     /// The corners of a shape are plain numbers, not samples: two copies in a row once made them
@@ -247,7 +285,7 @@ mod tests {
                 })
                 .collect();
             for _ in 0..3 {
-                if let Ok((copies, _)) = page.copy_elements(&page.view(), &newest, &matrix) {
+                if let Ok((copies, _)) = page.copy_elements(&page, &newest, &matrix) {
                     newest = copies;
                 }
             }
@@ -267,7 +305,7 @@ mod tests {
         let (near, _) = page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Fountain, 10.0, 20.0, 1.5)));
         // The second one would not even be infinite but no number at all.
         for matrix in [Affine { a: 1e10, ..SHIFT }, Affine { a: 1e10, c: -1e10, ..SHIFT }] {
-            assert!(page.copy_elements(&page.view(), &[near, far], &matrix).is_err(), "{matrix:?}");
+            assert!(page.copy_elements(&page, &[near, far], &matrix).is_err(), "{matrix:?}");
             assert_eq!(ids(&page), [far, near]);
         }
     }
@@ -280,9 +318,9 @@ mod tests {
         assert_eq!(damaged.health(), Health::Damaged);
         let good = open_page("transfer-good");
         let all = fill(&good);
-        assert_eq!(damaged.copy_elements(&good.view(), &all, &SHIFT).expect("ignored"), (vec![], Rect::EMPTY));
+        assert_eq!(damaged.copy_elements(&good, &all, &SHIFT).expect("ignored"), (vec![], Rect::EMPTY));
         assert_eq!((damaged.revision(), damaged.element_count(kind::ALL)), (0, 0));
-        assert_eq!(good.copy_elements(&damaged.view(), &all, &SHIFT).expect("nothing there"), (vec![], Rect::EMPTY));
+        assert_eq!(good.copy_elements(&damaged, &all, &SHIFT).expect("nothing there"), (vec![], Rect::EMPTY));
         assert_eq!(std::fs::read(&path).expect("read"), b"not a page");
     }
 
@@ -293,7 +331,7 @@ mod tests {
         let (black, _) = light.draw(Brush::Ballpoint, 0xFF1F_1F1F, 4.0, &line(20.0));
         let (pencil, _) = light.draw(Brush::Pencil, 0xFF2A_2A2A, 4.0, &line(40.0));
         let ids = [black, pencil];
-        let (copies, _) = dark.page.copy_elements(&light.page.view(), &ids, &Affine::IDENTITY).expect("copy");
+        let (copies, _) = dark.page.copy_elements(&light.page, &ids, &Affine::IDENTITY).expect("copy");
         assert_eq!(copies.len(), 2);
         let colours = |f: &Fixture| -> Vec<u32> { f.page.view().elements.iter().filter_map(|e| e.as_stroke()).map(|s| s.argb).collect() };
         assert_eq!(colours(&dark), colours(&light));
@@ -304,7 +342,7 @@ mod tests {
         let at = (40 * vp.width as usize + 100) * 4;
         assert_eq!(shown[at..at + 4], [0xF1, 0xEF, 0xEA, 0xFF], "black ink turns light on dark paper");
         // Copied back, it is the ink it was.
-        light.page.copy_elements(&dark.page.view(), &copies, &Affine::IDENTITY).expect("copy back");
+        light.page.copy_elements(&dark.page, &copies, &Affine::IDENTITY).expect("copy back");
         let view = light.page.view();
         assert_same_but_id(&view.elements[0], &view.elements[2]);
         assert_same_but_id(&view.elements[1], &view.elements[3]);
@@ -396,10 +434,10 @@ mod tests {
         let target = open_page("transfer-full-target");
         let mut shuffled = all.clone();
         shuffled.reverse();
-        let (copies, _) = target.copy_elements(&source.view(), &shuffled, &SHIFT).expect("copy");
+        let (copies, _) = target.copy_elements(&source, &shuffled, &SHIFT).expect("copy");
         assert_eq!(copies.len(), 20_000);
         let (from, to) = (source.view(), target.view());
-        let first = |view: &PageView, i: usize| -> Vec2 { view.elements[i].as_stroke().expect("stroke").samples[0].pos() };
+        let first = |view: &crate::page::PageView, i: usize| -> Vec2 { view.elements[i].as_stroke().expect("stroke").samples[0].pos() };
         assert!((0..20_000).step_by(997).all(|i| first(&to, i).distance(first(&from, i) + vec2(40.0, -20.0)) < 0.01));
         target.undo().expect("one step");
         assert_eq!(target.element_count(kind::ALL), 0);
@@ -412,7 +450,7 @@ mod tests {
         for count in [100, 1_000, 20_000] {
             let target = open_page("transfer-bench-target");
             let ms = crate::render_tests::time_ms(5, || {
-                std::hint::black_box(target.copy_elements(&source.view(), &all[..count], &SHIFT).expect("copy"));
+                std::hint::black_box(target.copy_elements(&source, &all[..count], &SHIFT).expect("copy"));
             });
             println!("pageCopyElements: {count} strokes of 40 samples in {ms:.2} ms");
         }

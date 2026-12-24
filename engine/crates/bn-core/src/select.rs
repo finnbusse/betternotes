@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::error::{EngineError, Result};
 use crate::geom::{point_in_polygon, resample, vec2, Affine, Rect, Vec2};
 use crate::hit;
-use crate::model::{BoxElement, Brush, Element, ElementList, Sample, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
+use crate::model::{quantum, BoxElement, Brush, Element, ElementList, Sample, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::{Page, PageState, DIRTY_MARGIN};
 use crate::render::Paper;
 use crate::shapes;
@@ -79,19 +79,35 @@ fn tight_bounds(element: &Element) -> Rect {
     }
 }
 
+fn corners(area: &Rect) -> [Vec2; 4] {
+    [vec2(area.l, area.t), vec2(area.r, area.t), vec2(area.r, area.b), vec2(area.l, area.b)]
+}
+
 /// True when `matrix` maps the element to where there are numbers. [`transformed`] would lose a
 /// part of any other: the points of a stroke, or the place of a box.
 pub(crate) fn stays_finite(element: &Element, matrix: &Affine) -> bool {
     match element {
         Element::Stroke(stroke) => {
             let b = stroke.bounds();
-            let corners = [vec2(b.l, b.t), vec2(b.r, b.t), vec2(b.r, b.b), vec2(b.l, b.b)];
             // The points of a shape an older version stretched can lie far outside of its bounds.
             let points = stroke.shape.iter().flat_map(|shape| &shape.points);
-            (b.is_empty() || corners.iter().all(|p| matrix.apply(*p).is_finite())) && points.into_iter().all(|p| matrix.apply(*p).is_finite())
+            (b.is_empty() || corners(&b).iter().all(|p| matrix.apply(*p).is_finite())) && points.into_iter().all(|p| matrix.apply(*p).is_finite())
         }
         Element::Box(b) => b.matrix.then(matrix).is_finite(),
     }
+}
+
+/// True when `matrix` leaves the element where a page file can store it. Ink that goes farther
+/// out ends up at that limit: a line becomes a dot. What an older version left out there may stay
+/// there, as far as there are numbers.
+pub(crate) fn stays_in_range(element: &Element, matrix: &Affine) -> bool {
+    let Element::Stroke(stroke) = element else { return stays_finite(element, matrix) };
+    let fits = |p: Vec2| p.x.abs() <= quantum::POS_RANGE && p.y.abs() <= quantum::POS_RANGE;
+    let keeps = |area: Rect| corners(&area).iter().all(|p| fits(matrix.apply(*p)));
+    // The bounds are at hand, but they have the width of the line, too.
+    let is_kept = stroke.bounds().is_empty() || keeps(stroke.bounds()) || keeps(stroke.path_bounds());
+    let mut points = stroke.shape.iter().flat_map(|shape| &shape.points);
+    is_kept && points.all(|p| fits(matrix.apply(*p)) || !fits(*p)) && stays_finite(element, matrix)
 }
 
 /// Applies `matrix` to an element, giving the result the id `id` and optionally a new time.
@@ -363,6 +379,8 @@ impl Page {
             if dirty.is_empty() {
                 return dirty;
             }
+            let selection = state.selection.clone();
+            state.close_text(|id| selection.binary_search(&id).is_ok());
             state.commit(kept);
             state.set_selection(Vec::new());
             dirty.inflate(DIRTY_MARGIN)
@@ -395,10 +413,12 @@ impl Page {
         })
     }
 
-    /// Copies the selection (in z-order) for a later [`Page::paste`].
+    /// Copies the selection (in z-order) for a later [`Page::paste`], text boxes with what is being
+    /// typed into them: when the selection is cut, that is on no page any more.
     pub fn selection_copy(&self) -> Clipboard {
         let view = self.view();
-        let elements: Vec<Arc<Element>> = view.elements.iter().filter(|e| view.is_selected(e.id())).cloned().collect();
+        let elements = self.elements_with_open_text(|id| view.is_selected(id));
+        let elements: Vec<Arc<Element>> = elements.iter().filter(|e| view.is_selected(e.id())).cloned().collect();
         let bounds = elements.iter().fold(Rect::EMPTY, |acc, e| {
             acc.union(&match e.as_ref() {
                 Element::Stroke(stroke) => stroke.path_bounds(),

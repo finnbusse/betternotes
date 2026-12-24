@@ -47,6 +47,11 @@ fn elements(page: &Page) -> Vec<u8> {
     stored(&page.view().elements)
 }
 
+/// The page as the user sees it: with the text that is being typed.
+fn seen(page: &Page) -> Vec<u8> {
+    stored(&settle_drafts(page.content_for_tests()).elements)
+}
+
 fn all_ids(page: &Page) -> Vec<u64> {
     page.view().elements.iter().map(|e| e.id()).collect()
 }
@@ -140,12 +145,12 @@ const CHANGES: [Change; 10] = [
     Change {
         name: "copies from another page",
         ink_alone: false,
-        run: |s| s.page.copy_elements(&s.other.view(), &all_ids(&s.other), &Affine::translation(3.0, 120.0)).expect("copy").1,
+        run: |s| s.page.copy_elements(&s.other, &all_ids(&s.other), &Affine::translation(3.0, 120.0)).expect("copy").1,
     },
     Change {
         name: "copies on the same page",
         ink_alone: false,
-        run: |s| s.page.copy_elements(&s.page.view(), &s.below(), &Affine::scale_rotate_about(vec2(40.0, 60.0), 0.5, 0.0)).expect("copy").1,
+        run: |s| s.page.copy_elements(&s.page, &s.below(), &Affine::scale_rotate_about(vec2(40.0, 60.0), 0.5, 0.0)).expect("copy").1,
     },
     Change { name: "a scratch", ink_alone: true, run: |s| s.page.scratch_out(s.scratch, TRUE_SIZE).1 },
     Change {
@@ -213,7 +218,7 @@ fn every_change_is_one_step_with_its_dirty_area() {
     for Change { name, ink_alone, run } in &CHANGES {
         let sheet = Sheet::new(&SimDisk::default());
         let page = &sheet.page;
-        let (before, old) = (elements(page), page.view());
+        let (before, had, old) = (elements(page), seen(page), page.view());
         let (revision, depth) = (page.revision(), page.undo_depth_for_tests());
         let shown: Vec<Vec<u8>> = tiles().iter().map(|(layer, flags, vp)| tile(page, *layer, vp, *flags)).collect();
 
@@ -239,9 +244,11 @@ fn every_change_is_one_step_with_its_dirty_area() {
         }
 
         assert!(page.undo().is_some());
-        assert_eq!(elements(page), before, "{name}: undone");
+        assert!(seen(page) == had, "{name}: undone, the user has what he had");
+        // The text of a box that went is no longer being typed.
+        assert!(elements(page) == before || page.content_for_tests().drafts.is_empty(), "{name}: undone");
         assert!(page.redo().is_some());
-        assert_eq!(elements(page), after, "{name}: done again");
+        assert!(elements(page) == after, "{name}: done again");
     }
 }
 
@@ -253,6 +260,8 @@ fn a_gesture_of_the_eraser_does_not_swallow_another_change() {
         for y in [330.0, 340.0] {
             add(page, Brush::Ballpoint, THEN, line_samples(vec2(20.0, y), vec2(90.0, y), 2.0));
         }
+        // What becomes of open text is another matter, see below.
+        page.set_draft(sheet.text, None, 0.0);
         let mut states = vec![elements(page)];
         let mut eraser = EraseSession::new(page.clone(), EraseMode::Stroke, 2.0, kind::ALL).expect("session");
         assert!(!eraser.move_to(&[50.0, 330.0], 1).expect("erase").is_empty());
@@ -262,7 +271,7 @@ fn a_gesture_of_the_eraser_does_not_swallow_another_change() {
         assert!(!eraser.move_to(&[50.0, 340.0], 1).expect("erase").is_empty());
         for state in states.iter().rev() {
             assert!(page.undo().is_some());
-            assert_eq!(elements(page), *state, "{name}");
+            assert!(elements(page) == *state, "{name}");
         }
     }
 }
@@ -389,17 +398,109 @@ fn any_order_of_changes_survives_a_crash() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Boxes in which somebody is typing
+// ---------------------------------------------------------------------------------------------
+
+/// What the text boxes of the page say.
+fn texts(page: &Page) -> Vec<String> {
+    page.view().elements.iter().filter_map(|e| Some(e.as_box()?.payload.clone())).collect()
+}
+
+/// A page with a text box that says "old" and in which `typed` is being typed.
+fn typing(disk: &SimDisk, typed: &str) -> (Arc<Page>, u64) {
+    let page = open(disk, "p");
+    let id = page.add_box(kind::TEXT, Affine::translation(10.0, 10.0), 80.0, 14.0, "old".into(), THEN).expect("box");
+    page.save().expect("save");
+    page.set_draft(id, Some(typed.into()), 31.0);
+    page.log_changes(true).expect("log");
+    (page, id)
+}
+
+/// Saves the pages, lets go of them and says what is there when they are opened again.
+fn texts_after_reopening(disk: &SimDisk, pages: &[(&str, &Page)]) -> Vec<String> {
+    for (_, page) in pages {
+        page.save().expect("save");
+        page.close_log();
+    }
+    pages.iter().flat_map(|(name, _)| texts(&open(disk, name))).collect()
+}
+
+#[test]
+fn open_text_goes_along_when_its_box_moves_to_another_page() {
+    // An emptied box is not gone before it is left: it moves with what it had.
+    for (typed, there) in [("old and an hour of typing", "old and an hour of typing"), ("", "old")] {
+        let disk = SimDisk::default();
+        let ((from, id), to) = (typing(&disk, typed), open(&disk, "other"));
+        [&from, &to].iter().for_each(|page| page.move_begin());
+        let (copies, _) = to.copy_elements(&from, &[id], &Affine::IDENTITY).expect("copy");
+        assert_eq!(copies.len(), 1);
+        assert_eq!(texts(&from), ["old"], "copying alone leaves the box as it is, and the text open");
+        from.spread(&[], 0.0, &[id]).expect("spread");
+        [&from, &to].iter().for_each(|page| page.move_end());
+        for page in [&to, &from] {
+            page.move_done();
+            page.log_changes(true).expect("log");
+        }
+        assert_eq!(texts_after_reopening(&disk, &[("p", &from), ("other", &to)]), [there]);
+        // Back again: the page that gets the box back gets the text with it.
+        assert!([&from, &to].iter().all(|page| page.undo().is_some()));
+        assert_eq!((texts(&from), texts(&to)), (vec![there.to_string()], vec![]));
+        assert_eq!(texts_after_reopening(&disk, &[("p", &from), ("other", &to)]), [there]);
+    }
+}
+
+#[test]
+fn open_text_is_cut_and_pasted_with_its_box() {
+    let disk = SimDisk::default();
+    let ((from, id), to) = (typing(&disk, "typed"), open(&disk, "other"));
+    from.select_ids(&[id]);
+    let clipboard = from.selection_copy();
+    assert_eq!(texts(&from), ["old"]);
+    from.selection_delete();
+    to.paste(&clipboard, vec2(50.0, 50.0), THEN + 1).expect("paste");
+    assert_eq!(texts_after_reopening(&disk, &[("p", &from), ("other", &to)]), ["typed"]);
+}
+
+#[test]
+fn a_box_that_went_while_it_was_open_comes_back_for_good() {
+    type Remove = fn(&Page, u64) -> Rect;
+    let ways: [(&str, Remove, bool); 3] = [
+        ("remove_element", |page, id| page.remove_element(id), false),
+        ("spread", |page, id| page.spread(&[], 0.0, &[id]).expect("spread").expect("something goes"), true),
+        ("selection_delete", |page, id| page.select_ids(&[id]).1.union(&page.selection_delete()), true),
+    ];
+    for (name, remove, keeps_text) in ways {
+        for typed in ["", "typed"] {
+            let disk = SimDisk::default();
+            let (page, id) = typing(&disk, typed);
+            let depth = page.undo_depth_for_tests();
+            assert!(!remove(&page, id).is_empty());
+            assert_eq!(page.undo_depth_for_tests(), depth + 1, "{name}: one step");
+            page.log_changes(true).expect("log");
+            assert!(texts(&open(&disk.after_kill(disk.steps()), "p")).is_empty(), "{name}: gone");
+            page.undo().expect("undo");
+            let shown = texts(&page);
+            assert_eq!(shown, [if keeps_text && !typed.is_empty() { "typed" } else { "old" }], "{name}, {typed:?}: shown again");
+            page.log_changes(true).expect("log");
+            assert_eq!(texts(&open(&disk.after_kill(disk.steps()), "p")), shown, "{name}, {typed:?}: after a crash");
+            assert_eq!(texts_after_reopening(&disk, &[("p", &page)]), shown, "{name}, {typed:?}: after opening the page again");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Two pages
 // ---------------------------------------------------------------------------------------------
 
-/// Ink and boxes are cut from one page and put on the other one, the gap is closed, and both can
-/// be undone, while every page may be logged and saved at any time. Everything has a time of its
-/// own. Whenever it ends, and by whatever, each of them is on one of the pages.
+/// Ink and boxes are cut from one page and put on the other one, the gap is closed, and that can
+/// be undone and done again, while every page may be logged and saved at any time. Everything has
+/// a time of its own. Whenever it ends, and by whatever, each of them is on one of the pages.
+/// Undo and redo are moves as well: the page that gets the content back is written first.
 #[test]
 fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
     const NAMES: [&str; 2] = ["p", "other"];
     let times = |page: &Page| -> Vec<i64> { page.view().elements.iter().map(|e| e.created_ms()).collect() };
-    let (mut ends, mut doubled) = (0, 0);
+    let (mut ends, mut doubled, mut back_and_forth) = (0, 0, [0, 0]);
     for seed in 0..80u64 {
         let mut rng = Rng(77 + seed);
         let disk = SimDisk::default();
@@ -424,7 +525,7 @@ fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
         let mut last_move = None;
         for _ in 0..50 {
             let k = index(&mut rng, 2);
-            match index(&mut rng, 12) {
+            match index(&mut rng, 14) {
                 0..=2 => {
                     let (from, to) = (&pages[k], &pages[1 - k]);
                     let view = from.view();
@@ -434,20 +535,22 @@ fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
                         continue;
                     }
                     pages.iter().for_each(|page| page.move_begin());
-                    let (copies, _) = to.copy_elements(&view, &going, &Affine::translation(0.0, 5.0)).expect("copy");
+                    let (copies, _) = to.copy_elements(from, &going, &Affine::translation(0.0, 5.0)).expect("copy");
                     assert_eq!(copies.len(), going.len());
                     assert!(from.spread(&staying, -2.0, &going).expect("spread").is_some());
                     pages.iter().for_each(|page| page.move_end());
                     order.extend([to.clone(), from.clone()]);
-                    last_move = Some(k);
+                    last_move = Some((k, false));
                 }
-                3 => {
-                    // Undone on both pages: this time the one that gave gets it back.
-                    let Some(from) = last_move.take() else { continue };
+                3 | 12 | 13 => {
+                    let Some((from, undone)) = last_move else { continue };
+                    let gives = if undone { from } else { 1 - from };
                     pages.iter().for_each(|page| page.move_begin());
-                    assert!(pages[1 - from].undo().is_some() && pages[from].undo().is_some());
+                    assert!(pages.iter().all(|page| if undone { page.redo() } else { page.undo() }.is_some()));
                     pages.iter().for_each(|page| page.move_end());
-                    order.extend([pages[from].clone(), pages[1 - from].clone()]);
+                    order.extend([pages[1 - gives].clone(), pages[gives].clone()]);
+                    last_move = Some((from, !undone));
+                    back_and_forth[usize::from(undone)] += 1;
                 }
                 4..=6 if !order.is_empty() => {
                     let next = order.remove(0);
@@ -491,6 +594,7 @@ fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
         found.sort_unstable();
         assert_eq!(found, (THEN + 1..=clock).collect::<Vec<i64>>(), "seed {seed}");
     }
-    println!("{ends} ends, {doubled} with something on both pages");
+    println!("{ends} ends, {doubled} with something on both pages, {back_and_forth:?} moves undone and done again");
+    assert!(back_and_forth.iter().all(|count| *count > 100), "{back_and_forth:?}");
     assert!(doubled > 0, "no end was between the two pages");
 }

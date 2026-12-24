@@ -14,7 +14,7 @@ use crate::disk::{Disk, RealDisk};
 use crate::error::{EngineError, Result};
 use crate::geom::{Affine, Rect, Vec2};
 use crate::hit;
-use crate::journal::{Content, Draft, FilePrint, PageLog};
+use crate::journal::{self, Content, Draft, FilePrint, PageLog};
 use crate::model::{kind, BoxElement, Element, ElementList, Stroke};
 use crate::storage::{self, Health, Recovery};
 
@@ -201,6 +201,24 @@ impl PageState {
     fn drop_draft(&mut self, id: u64) {
         if self.drafts.iter().any(|draft| draft.id == id) {
             self.drafts = Arc::new(self.drafts.iter().filter(|draft| draft.id != id).cloned().collect());
+        }
+    }
+
+    /// The elements, those boxes of which `wanted` says so with the text that is being typed into
+    /// them. A box that was just emptied keeps what it had: nobody has left it yet.
+    fn with_open_text(&self, wanted: impl Fn(u64) -> bool) -> ElementList {
+        let typed = |draft: &&Draft| wanted(draft.id) && !draft.payload.is_empty();
+        let drafts = self.drafts.iter().filter(typed).cloned().collect();
+        journal::settle_drafts(Content { drafts: Arc::new(drafts), ..self.content() }).elements
+    }
+
+    /// The boxes of which `going` says so are about to leave the page. The text being typed into
+    /// them counts as typed: undo brings the box back with it, and no draft is left behind that
+    /// would change the box when the page is opened again.
+    pub fn close_text(&mut self, going: impl Fn(u64) -> bool) {
+        if self.drafts.iter().any(|draft| going(draft.id)) {
+            self.elements = self.with_open_text(&going);
+            self.drafts = Arc::new(self.drafts.iter().filter(|draft| !going(draft.id)).cloned().collect());
         }
     }
 
@@ -573,6 +591,12 @@ impl Page {
                 }
             }
         }
+    }
+
+    /// The elements as they are to be copied: with the text that is being typed into the boxes of
+    /// which `wanted` says so.
+    pub(crate) fn elements_with_open_text(&self, wanted: impl Fn(u64) -> bool) -> ElementList {
+        lock(&self.state).with_open_text(wanted)
     }
 
     /// Content is about to move between this page and others. Every page has a file and a log of

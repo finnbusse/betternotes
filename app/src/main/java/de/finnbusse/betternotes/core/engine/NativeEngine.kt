@@ -372,7 +372,8 @@ object NativeEngine {
      * need (0: as it is). Nothing on the page changes, there is no undo step and [pageSave] does
      * not write it. With the next [pageLog] it is in the log, and if the app ends before the
      * element is left it is on the page when the page is opened again. `null` forgets it; so does
-     * [elementSetPayload] and [elementRemove] of the element.
+     * [elementSetPayload] and [elementRemove] of the element. When [spreadApply] or
+     * [selectionDelete] removes the element, undo brings it back with this text.
      */
     @JvmStatic external fun pageDraft(page: Long, id: Long, payload: String?, height: Float)
 
@@ -467,12 +468,21 @@ object NativeEngine {
      * never lose them. Only remove them when as many ids came back as were asked for: a read-only
      * [target] ([pageHealth]) takes nothing.
      *
+     * [undo] and [redo] of such a step move the elements as well: both pages, again inside one
+     * `PageStore.moveContent`, with the page that gets the elements back as the first (undo:
+     * [source], redo: [target]). Two calls without it leave a moment in which the elements are on
+     * neither page on the disk.
+     *
+     * A text element that is being typed into is copied with that text ([pageDraft]), and an
+     * emptied one as it was. Leave its editor before the copy all the same: what is typed after it
+     * would find no element.
+     *
      * @param ids the elements in any order; unknown and repeated ids are skipped
      * @param outDirty dirty area of [target]
      * @return the ids of the copies in z-order (bottom first); empty when nothing was copied, and
      *   then there is no undo step. Throws, changing nothing, when [matrix] is not finite, not
-     *   invertible or moves an element out of the range of numbers. Ink cannot be stored farther
-     *   out than 4,194,304 pt; what the matrix moves beyond ends up at that limit.
+     *   invertible or moves an element farther out than it can be stored, which is 4,194,304 pt
+     *   for ink.
      */
     @JvmStatic external fun pageCopyElements(source: Long, ids: LongArray, target: Long, matrix: FloatArray, outDirty: FloatArray): LongArray
 
@@ -1068,7 +1078,9 @@ object NativeEngine {
      * Moves the elements [moveIds] by [dy] pt (negative = up) and removes the elements
      * [removeIds], in one undo step. Ids, z-order, creation times and the selection stay. Unknown
      * ids are skipped; an id in both lists is removed. What is removed here to lie on another
-     * page moves there as described at [pageCopyElements].
+     * page moves there as described at [pageCopyElements], and so it does back again with [undo].
+     * A text element that is removed while it is typed into ([pageDraft]) comes back with that
+     * text; its editor has to be left before.
      *
      * [dy] is rounded to 1/256 pt, the grid of stored ink, so moving back by the same distance
      * restores handwriting exactly, up to 65,536 pt from the origin. Shapes are drawn anew from

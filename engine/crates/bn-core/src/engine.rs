@@ -176,7 +176,7 @@ impl Engine {
     /// Copies the elements `ids` of page `source` to page `target`, which may be the same one
     /// ([`Page::copy_elements`]). Returns the new ids in z-order and the dirty area of `target`.
     pub fn page_copy_elements(&self, source: u64, ids: &[u64], target: u64, matrix: &Affine) -> Result<(Vec<u64>, Rect)> {
-        let source = self.page(source)?.view();
+        let source = self.page(source)?;
         self.page(target)?.copy_elements(&source, ids, matrix)
     }
 
