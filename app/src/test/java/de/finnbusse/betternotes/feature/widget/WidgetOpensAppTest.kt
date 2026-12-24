@@ -6,6 +6,7 @@ import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -16,8 +17,10 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
@@ -78,7 +81,7 @@ class WidgetOpensAppTest {
     private fun ActivityScenario<MainActivity>.tapAgain(intent: Intent) =
         onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
 
-    /** The canvases on the screen from left to right. */
+    /** The canvases on the screen from left to right, from top to bottom. */
     private fun ActivityScenario<MainActivity>.canvases(): List<CanvasHostView> {
         val found = ArrayList<CanvasHostView>()
         fun find(v: View) {
@@ -86,7 +89,8 @@ class WidgetOpensAppTest {
             if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))
         }
         onActivity { find(it.window.decorView) }
-        return found.sortedBy { IntArray(2).also(it::getLocationInWindow)[0] }
+        fun place(v: View) = IntArray(2).also(v::getLocationInWindow)
+        return found.sortedWith(compareBy({ place(it)[1] }, { place(it)[0] }))
     }
 
     private fun ActivityScenario<MainActivity>.canvas(): CanvasHostView? = canvases().firstOrNull()
@@ -156,6 +160,7 @@ class WidgetOpensAppTest {
             settle()
             assertEquals(3, runBlocking { app.pages.getPages(physics) }.size)
             library.write(physics, page = 2, WidgetTestLibrary::freeFall)
+            settle(40) // longer than between the taps of a double tap
             activity.tapAgain(tap(MainActivity.ACTION_NEW_PAGE, physics))
             compose.waitFor("another page") { runBlocking { app.pages.getPages(physics) }.size == 4 }
             activity.waitForEditor(physics)
@@ -237,10 +242,15 @@ class WidgetOpensAppTest {
         }
     }
 
-    private fun ActivityScenario<MainActivity>.turnUpright() {
-        RuntimeEnvironment.setQualifiers("de-w800dp-h1280dp-port-mdpi")
-        onActivity { it.onConfigurationChanged(it.resources.configuration); it.window.decorView.requestLayout() }
+    /** Another app takes the half of the screen: there is room for only one of them. */
+    private fun ActivityScenario<MainActivity>.makeNarrow() {
+        turn("de-w640dp-h800dp-port-mdpi")
         compose.waitFor("one of them") { shown().size == 1 }
+    }
+
+    private fun ActivityScenario<MainActivity>.turn(qualifiers: String) {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        onActivity { it.onConfigurationChanged(it.resources.configuration); it.window.decorView.requestLayout() }
     }
 
     @Test
@@ -254,7 +264,27 @@ class WidgetOpensAppTest {
         }
         assertTrue("both stay as they are", canvases() == listOf(left, right))
         // Physics was asked for last, so it is what is left when there is room for only one.
-        turnUpright()
+        makeNarrow()
+        assertEquals(listOf(physics), shown())
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    @Config(qualifiers = LYING)
+    fun uprightAndTurnedAroundEachIsBroughtForwardToo() = sideBySide { physics, maths ->
+        val before = canvases()
+        turn("de-w800dp-h1280dp-port-mdpi")
+        compose.waitFor("one above the other") { canvases().let { it.size == 2 && it.all { c -> c.width == 800 } } }
+        assertEquals(listOf(physics, maths), shown())
+        compose.onNodeWithTag("split-divider").performCustomAccessibilityActionWithLabel("Hefte tauschen")
+        compose.waitFor("the other way round") { shown() == listOf(maths, physics) }
+        for (docId in listOf(physics, maths, physics)) {
+            tapAgain(tap(MainActivity.ACTION_OPEN, docId))
+            settle(30)
+            assertEquals("nothing is shown twice", listOf(maths, physics), shown())
+        }
+        assertEquals("both stay as they are", before.toSet(), canvases().toSet())
+        makeNarrow()
         assertEquals(listOf(physics), shown())
     }
 
@@ -279,7 +309,7 @@ class WidgetOpensAppTest {
     @Test
     @Config(qualifiers = LYING)
     fun whereOnlyOneOfTheTwoFitsTheNotebookOfTheWidgetIsIt() = sideBySide { physics, maths ->
-        turnUpright()
+        makeNarrow()
         assertEquals(listOf(maths), shown())
         tapAgain(tap(MainActivity.ACTION_OPEN, physics))
         compose.waitFor("the first") { shown() == listOf(physics) }

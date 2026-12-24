@@ -110,7 +110,8 @@ internal fun DocumentPill(
                 items(entries, key = { it.docId }) { tab ->
                     val active = tab.docId == activeDocId
                     TabChip(
-                        label = (if (active) title else tab.title).ifBlank { stringResource(R.string.editor_untitled) },
+                        // the title of a document that is only just being opened comes a moment after its tab
+                        label = title.takeIf { active && it.isNotBlank() }.orEmpty().ifEmpty { tab.title }.ifBlank { stringResource(R.string.editor_untitled) },
                         active = active,
                         closable = active && others,
                         maxWidth = maxTabWidth,

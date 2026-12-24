@@ -1,20 +1,20 @@
 package de.finnbusse.betternotes.app
 
 import android.net.Uri
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -44,9 +44,10 @@ data class EditorRoute(
 )
 
 /**
- * Opens what a widget, a shortcut or another window asked for. A notebook that is on screen
- * already stays as it is; one that is gone leads to the library. Of two side by side in [split]
- * the one that was asked for becomes the active one; a third takes the place of both.
+ * Opens what a widget, a shortcut or another window asked for; a notebook that is gone leads to the
+ * library. An editor that is open brings it to the front itself ([SplitViewState.wanted]): what is
+ * on screen already stays as it is, of two notebooks the one that was asked for becomes the active
+ * one, and a third takes the place of both.
  */
 suspend fun NavHostController.openFromOutside(app: AppContainer, route: EditorRoute, split: SplitViewState) {
     val document = app.library.getDocument(route.docId)
@@ -55,16 +56,10 @@ suspend fun NavHostController.openFromOutside(app: AppContainer, route: EditorRo
         return
     }
     app.library.openTab(route.docId)
-    val entry = currentBackStackEntry?.takeIf { it.destination.hasRoute<EditorRoute>() }
-    val open = entry?.toRoute<EditorRoute>()?.docId
-    if (open != null && split.isOpen) {
-        if (route.docId == open || route.docId == split.secondDocId) {
-            split.wanted = SplitViewState.Wanted(route.docId, route.pageId)
-            return
-        }
-        split.close()
+    if (currentBackStackEntry?.destination?.hasRoute<EditorRoute>() == true) {
+        split.wanted = SplitViewState.Wanted(route.docId, route.pageId)
+        return
     }
-    if (route.pageId == null && open == route.docId) return
     navigate(route) {
         popUpTo<EditorRoute> { inclusive = true }
         launchSingleTop = true
@@ -78,8 +73,8 @@ fun AppNavHost(
     importPdfUri: Uri?,
     onImportHandled: () -> Unit,
     modifier: Modifier = Modifier,
-    // The editor's split view outlives switching tabs (each tab is its own destination) and is
-    // saved with the instance state; it ends when the library is shown again.
+    // Whoever opens a notebook from outside has to know which two are on screen. Saved with the
+    // instance state; it ends when the library is shown again.
     split: SplitViewState = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() },
     request: LibraryRequest? = null,
     onRequestHandled: () -> Unit = {},
@@ -87,7 +82,7 @@ fun AppNavHost(
     val app = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val flights = remember { PageFlights() }
-    // How the editor is set up outlives switching tabs, too: the page panel and a folded toolbar.
+    // How the editor is set up: the page panel and a folded toolbar.
     val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState() }
 
     fun openEditor(docId: String, pageId: String?, query: String? = null) {
@@ -106,21 +101,17 @@ fun AppNavHost(
         layout.reset()
     }
 
-    fun NavBackStackEntry.isEditor() = destination.hasRoute<EditorRoute>()
-    fun AnimatedContentTransitionScope<NavBackStackEntry>.begin(pulled: Boolean = false) =
-        flights.begin(overEditor = initialState.isEditor() && targetState.isEditor(), pulled = pulled)
-
     NavHost(
         navController = navController,
         startDestination = LibraryRoute,
         modifier = modifier,
         // the screens themselves move ([Flying])
-        enterTransition = { begin(); EnterTransition.None },
-        exitTransition = { begin(); ExitTransition.None },
-        popEnterTransition = { begin(); EnterTransition.None },
-        popExitTransition = { begin(); ExitTransition.None },
-        predictivePopEnterTransition = { begin(pulled = true); EnterTransition.None },
-        predictivePopExitTransition = { begin(pulled = true); ExitTransition.None },
+        enterTransition = { flights.begin(); EnterTransition.None },
+        exitTransition = { flights.begin(); ExitTransition.None },
+        popEnterTransition = { flights.begin(); EnterTransition.None },
+        popExitTransition = { flights.begin(); ExitTransition.None },
+        predictivePopEnterTransition = { flights.begin(pulled = true); EnterTransition.None },
+        predictivePopExitTransition = { flights.begin(pulled = true); ExitTransition.None },
     ) {
         composable<LibraryRoute> {
             // A back gesture shows the library before it is decided whether one goes there.
@@ -146,14 +137,18 @@ fun AppNavHost(
         }
         composable<EditorRoute> { entry ->
             val route = entry.toRoute<EditorRoute>()
+            // Another tab is another notebook on the same screen: nothing but the paper changes, what
+            // the other half shows stays, and one step back leads to the library.
+            var docId by rememberSaveable { mutableStateOf(route.docId) }
             val current by navController.currentBackStackEntryAsState()
-            Flying(flights, route.docId, isGone = current != null && current?.id != entry.id) {
+            val onTop = split.secondDocId.takeIf { split.secondActive } ?: docId
+            Flying(flights, onTop, isGone = current != null && current?.id != entry.id) {
                 EditorScreen(
-                    docId = route.docId,
+                    docId = docId,
                     initialPageId = route.pageId,
                     markedWords = route.query,
                     onBack = { if (!navController.popBackStack()) navController.navigate(LibraryRoute) },
-                    onSwitchDocument = { openEditor(it, null) },
+                    onSwitchDocument = { docId = it },
                     split = split,
                     layout = layout,
                 )

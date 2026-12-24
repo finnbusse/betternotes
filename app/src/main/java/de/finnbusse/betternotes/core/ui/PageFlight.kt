@@ -94,10 +94,6 @@ class PageFlights {
     /** Where the page lay that opened last: of several pictures of a notebook it goes home into the nearest. */
     internal var openedAt = Offset.Zero
 
-    /** One notebook takes the place of another, without the library. */
-    internal var overEditor = false
-        private set
-
     /** The back gesture is under way: the finger is the clock. */
     internal var pulled = false
         private set
@@ -109,9 +105,8 @@ class PageFlights {
         tapped = find(docId, touched)
     }
 
-    /** Screens begin to change: from one editor to another one ([overEditor]), or [pulled] by a back gesture. */
-    fun begin(overEditor: Boolean, pulled: Boolean = false) {
-        this.overEditor = overEditor
+    /** Screens begin to change, perhaps [pulled] by a back gesture. */
+    fun begin(pulled: Boolean = false) {
         this.pulled = pulled
     }
 
@@ -144,9 +139,9 @@ val LocalPageFlights = staticCompositionLocalOf<PageFlights?> { null }
 /** Around the editor: where it shows the page a notebook opens with. */
 val LocalFlightPage = staticCompositionLocalOf<FlightPage?> { null }
 
-/** What a flight asks the canvas that shows the notebook [docId]. */
+/** What a flight asks the canvas that shows the notebook which flies. */
 @Stable
-class FlightPage internal constructor(val docId: String) {
+class FlightPage internal constructor() {
     /** The canvas in the editor. */
     var canvas: LayoutCoordinates? = null
 
@@ -182,15 +177,10 @@ private val Pulled = tween<Float>(300, easing = CubicBezierEasing(0.3f, 0f, 0.6f
 @Composable
 private fun AnimatedVisibilityScope.flightProgress(flights: PageFlights): State<Float> {
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    return transition.animateFloat({ flights.spec(spatial, effects) }, label = "flight") { if (it == EnterExitState.Visible) 1f else 0f }
+    return transition.animateFloat({ flights.spec(spatial) }, label = "flight") { if (it == EnterExitState.Visible) 1f else 0f }
 }
 
-private fun PageFlights.spec(normal: FiniteAnimationSpec<Float>, overEditor: FiniteAnimationSpec<Float>) = when {
-    pulled -> Pulled
-    this.overEditor -> overEditor
-    else -> normal
-}
+private fun PageFlights.spec(normal: FiniteAnimationSpec<Float>) = if (pulled) Pulled else normal
 
 /** The library: stands still under the pages that fly, and knows where its pictures are. */
 @Composable
@@ -206,7 +196,8 @@ fun AnimatedVisibilityScope.UnderFlights(flights: PageFlights, content: @Composa
 }
 
 /**
- * The editor of the notebook [docId]: grows out of the card it was opened with, and goes back into it.
+ * The editor: grows out of the card of the notebook it was opened with, and goes back into the card
+ * of the one it shows by then ([docId]).
  * [isGone] when it is not what one is at any more: a way that is turned back is played backwards, and
  * the change of screens itself knows nothing of it.
  */
@@ -216,15 +207,17 @@ fun AnimatedVisibilityScope.Flying(flights: PageFlights, docId: String, isGone: 
     val motion = MaterialTheme.motionScheme
     val progress = flightProgress(flights)
     val fadeIn = motion.defaultEffectsSpec<Float>()
-    val fadeOver = motion.fastEffectsSpec<Float>()
-    val fade = transition.animateFloat({ flights.spec(fadeIn, fadeOver) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
-    val flight = remember(flights, docId) { Flight(flights, docId) }
+    val fade = transition.animateFloat({ flights.spec(fadeIn) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
+    val flight = remember(flights) { Flight(flights, docId) }
     val leaving = isGone || transition.targetState != EnterExitState.Visible
     val here = !leaving && transition.currentState == EnterExitState.Visible
     // The small picture stays in the place of the page until that has its ink.
     val cover = animateFloatAsState(if (flight.page.isShown || here) 0f else 1f, motion.defaultEffectsSpec(), label = "cover")
     val backdrop = BnTheme.backdrop
-    SideEffect { flight.onState(here, leaving, progress.value) }
+    SideEffect {
+        if (!leaving) flight.docId = docId
+        flight.onState(here, leaving, progress.value)
+    }
     DisposableEffect(flight) { onDispose { flight.end() } }
     Box(
         Modifier
@@ -250,8 +243,17 @@ fun AnimatedVisibilityScope.Flying(flights: PageFlights, docId: String, isGone: 
 private const val AWAY = 8192f
 
 /** One editor on its way out of a card and into it. */
-internal class Flight(private val flights: PageFlights, private val docId: String) {
-    val page = FlightPage(docId)
+internal class Flight(private val flights: PageFlights, docId: String) {
+    /** The notebook that goes home. Another tab or half may have been chosen since this one opened. */
+    var docId = docId
+        set(value) {
+            if (value == field) return
+            field = value
+            // it is not the one that came out of the card
+            land()
+            page.isShown = true
+        }
+    val page = FlightPage()
 
     /** A finger or pen is on the editor. What it does there goes on where it is, whatever becomes of the editor meanwhile. */
     var isHeld by mutableStateOf(false)
@@ -299,10 +301,6 @@ internal class Flight(private val flights: PageFlights, private val docId: Strin
     private var plain = false
     private var late = false
 
-    /** It came over another editor, or goes away under one. */
-    private val replaces = flights.overEditor
-    private var isReplaced = false
-
     /** A touch wants the editor where it is. */
     private var landed by mutableStateOf(false)
 
@@ -314,7 +312,7 @@ internal class Flight(private val flights: PageFlights, private val docId: Strin
     private val shade = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val veil = Paint()
 
-    private var start = flights.take(docId).takeUnless { replaces }
+    private var start = flights.take(docId)
 
     init {
         // Once: the library puts what was opened in another place while the page still comes out of here.
@@ -351,7 +349,6 @@ internal class Flight(private val flights: PageFlights, private val docId: Strin
             page.isShown = true // whoever is in it has seen it: nothing stands in for it any more
             if (!isHere) end()
         } else if (leaving && !isLeaving) {
-            isReplaced = flights.overEditor
             if (isHere || landed) {
                 // sets out from where it lies, for a card that is still to be found
                 full = if (landed) progress.coerceAtLeast(MIN_WAY) else 1f
@@ -406,8 +403,6 @@ internal class Flight(private val flights: PageFlights, private val docId: Strin
     /** Draws the editor on its way; it lies [away] px from where it belongs. */
     fun ContentDrawScope.draw(leaving: Boolean, away: Float, progress: State<Float>, fade: State<Float>, cover: State<Float>, backdrop: Color) {
         if (landed && !leaving) return drawContent()
-        if (leaving && isReplaced) return drawAt(away)
-        if (replaces && !hasLeft) return faded(fade.value) { drawContent() }
         val p = progress.value
         if (leaving && !plain) findHome(p)
         home?.flight?.let { if (it !== this@Flight) isTaken = true }

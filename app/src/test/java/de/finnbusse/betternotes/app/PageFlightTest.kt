@@ -30,6 +30,7 @@ import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -212,6 +213,27 @@ class PageFlightTest : PageFlightTestBase(motion = 1f) {
         assertTrue("touched on the way", !differs(shot(), home, picture(NAME)))
     }
 
+    /** Another tab was chosen in the editor: the page that flies home is the one that was seen last. */
+    @Test
+    fun itGoesHomeIntoTheCardOfTheNotebookThatWasSeenLast() {
+        open()
+        tap(OTHER)
+        settle()
+        runBlocking { app.library.openTab(app.library.observeDocuments().first().first { it.title == NAME }.id) }
+        settleUntil("the tab") { shown(NAME) }
+        tap(NAME)
+        settle()
+        compose.mainClock.autoAdvance = false
+        back()
+        val way = List(40) { play(1); shot() }
+        settle()
+        val library = shot()
+        fun lastSeenAt(name: String) = picture(name).let { area -> way.indexOfLast { differs(it, library, area) } }
+        val (home, other) = lastSeenAt(NAME) to lastSeenAt(OTHER)
+        assertTrue("$home, $other", home > other + 2)
+        assertTrue("and is there", inkIn(library, picture(NAME)) > 20)
+    }
+
     @Test
     fun aBackGestureThatIsTakenBackLeavesTheEditorAsItWas() {
         open(written = false)
@@ -293,7 +315,7 @@ abstract class PageFlightTestBase(motion: Float) {
             app.library.createFolder("Analysis II", uni.id, colorIndex = 5)
             val blank = PageSpec(595f, 842f, PaperTemplate.BLANK, 0xFFFFFFFF.toInt())
             app.library.createDocument(DocumentType.NOTEBOOK, "Skript Experimentalphysik", uni.id, blank)
-            for (name in listOf("Rezepte", NAME, "Tagebuch")) {
+            for (name in listOf("Rezepte", NAME, OTHER)) {
                 val doc = app.library.createDocument(DocumentType.NOTEBOOK, name, spec = blank)
                 if (written && name == NAME) RealInk.fill(app, doc.id, app.pages.getFirstPage(doc.id)!!.id)
             }
@@ -389,5 +411,6 @@ abstract class PageFlightTestBase(motion: Float) {
 
     protected companion object {
         const val NAME = "Biologie"
+        const val OTHER = "Tagebuch"
     }
 }
