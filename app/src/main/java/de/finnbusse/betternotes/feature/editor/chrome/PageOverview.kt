@@ -15,8 +15,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -60,6 +58,7 @@ import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,7 +71,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,13 +79,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -96,8 +95,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.toOffset
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
@@ -120,6 +117,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.library.components.SelectionMark
@@ -131,7 +129,6 @@ import de.finnbusse.betternotes.feature.pdf.tableOfContents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -171,7 +168,10 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
         return app.pages.deletePages(docId, ids, leaveOne = app.pages.defaultSpec(docId, app.pages.getPages(docId).size))
     }
 
-    suspend fun move(from: Int, to: Int) = app.pages.movePage(docId, from, to)
+    suspend fun move(id: String, to: Int) {
+        val from = app.pages.getPages(docId).indexOfFirst { it.id == id }
+        if (from >= 0) app.pages.movePage(docId, from, to)
+    }
 
     suspend fun setBookmarked(ids: List<String>, bookmarked: Boolean) = ids.forEach { app.pages.setBookmarked(it, bookmarked, docId) }
 
@@ -612,8 +612,8 @@ private fun NotebookOverview(
                                     selection = if (page.id in current) current - page.id else current + page.id
                                 }
                             },
-                            onMove = { from, to -> change { actions.move(from, to) } },
-                            onHold = { page -> selection = setOf(page.id) },
+                            onMove = { id, to -> change { actions.move(id, to) } },
+                            onHold = { id -> selection = setOf(id) },
                         )
                     }
                 }
@@ -1018,88 +1018,6 @@ internal fun PaperPanel(
 
 // ------------------------------------------------------------------------------------------ grid
 
-/** Long-press drag-and-drop for the page grid: the lifted cell follows the finger, others make room. */
-@Stable
-private class GridReorderState(private val grid: LazyGridState, private val onSwap: (Int, Int) -> Unit) {
-    var draggingIndex by mutableStateOf<Int?>(null)
-        private set
-    private var dragged by mutableStateOf(Offset.Zero)
-    private var initialOffset by mutableStateOf(Offset.Zero)
-
-    private val draggingItem: LazyGridItemInfo?
-        get() = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == draggingIndex }
-
-    /** Translation of the lifted cell relative to the slot it currently occupies. */
-    val draggingOffset: Offset
-        get() = draggingItem?.let { initialOffset + dragged - it.offset.toOffset() } ?: Offset.Zero
-
-    /** Whether the lifted cell stayed where it was, but for a shaky finger. */
-    val still: Boolean get() = dragged.getDistance() < (draggingItem?.size?.width ?: 0) / 8f
-
-    fun start(position: Offset): Boolean {
-        val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.contains(position) } ?: return false
-        draggingIndex = item.index
-        initialOffset = item.offset.toOffset()
-        dragged = Offset.Zero
-        return true
-    }
-
-    /** The middle of the lifted cell in the grid; it stays under the finger while the grid scrolls. */
-    private var centre by mutableStateOf<Offset?>(null)
-
-    fun drag(amount: Offset) {
-        dragged += amount
-        makeRoom()
-    }
-
-    /** Gives the lifted cell the place it is held over. */
-    private fun makeRoom() {
-        val item = draggingItem ?: return
-        val size = item.size.toSize()
-        val centre = item.offset.toOffset() + draggingOffset + Offset(size.width / 2f, size.height / 2f)
-        this.centre = centre
-        val target = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index != item.index && it.contains(centre) } ?: return
-        // The grid holds on to its first cell when cells change places: when that is one of the two it would jump.
-        val first = grid.firstVisibleItemIndex
-        if (item.index == first || target.index == first) grid.requestScrollToItem(first, grid.firstVisibleItemScrollOffset)
-        onSwap(item.index, target.index)
-        draggingIndex = target.index
-    }
-
-    /** Scrolls while the lifted cell is held near the top or bottom, faster towards the edge; until it is let go. */
-    suspend fun scrollAtEdges(edge: Float, fastest: Float) {
-        snapshotFlow { draggingIndex != null && centre?.let { speedAt(it.y, edge, fastest) != 0f } == true }.collectLatest { near ->
-            while (near) {
-                withFrameNanos { }
-                val speed = centre?.let { speedAt(it.y, edge, fastest) } ?: 0f
-                if (speed == 0f || grid.scrollBy(speed) == 0f) break
-                makeRoom()
-            }
-        }
-    }
-
-    private fun speedAt(y: Float, edge: Float, fastest: Float): Float {
-        val top = grid.layoutInfo.viewportStartOffset + edge
-        val bottom = grid.layoutInfo.viewportEndOffset - edge
-        return when {
-            bottom <= top -> 0f
-            y < top -> -fastest * ((top - y) / edge).coerceAtMost(1f)
-            y > bottom -> fastest * ((y - bottom) / edge).coerceAtMost(1f)
-            else -> 0f
-        }
-    }
-
-    fun end() {
-        draggingIndex = null
-        centre = null
-        dragged = Offset.Zero
-        initialOffset = Offset.Zero
-    }
-
-    private fun LazyGridItemInfo.contains(point: Offset): Boolean =
-        point.x >= offset.x && point.x <= offset.x + size.width && point.y >= offset.y && point.y <= offset.y + size.height
-}
-
 @Composable
 private fun PageGrid(
     pages: List<PageEntity>,
@@ -1111,79 +1029,63 @@ private fun PageGrid(
     contentPadding: PaddingValues,
     compact: Boolean,
     onTap: (PageEntity) -> Unit,
-    onMove: (from: Int, to: Int) -> Unit,
+    onMove: (id: String, to: Int) -> Unit,
     /** A page was held and let go where it was. */
-    onHold: (PageEntity) -> Unit,
+    onHold: (id: String) -> Unit,
 ) {
     val haptics = rememberChromeHaptics()
     val gridState = rememberLazyGridState()
-    // Optimistic order while dragging; the database order replaces it when it arrives.
-    var order by remember(pages) { mutableStateOf(pages) }
-    var dragStart by remember { mutableStateOf<Int?>(null) }
-    val reorder = remember(gridState) {
-        GridReorderState(gridState) { from, to ->
-            order = order.moved(from, to)
-            haptics.tick()
-        }
-    }
+    val carry = remember(gridState) { PageCarry(gridState) }
+    val shown = remember(pages, carry.order) { pages.arranged(carry.order) }
+    val currentShown by rememberUpdatedState(shown)
+    SideEffect { carry.onArranged() }
+    LaunchedEffect(pages) { carry.onStored(pages.map { it.id }) }
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnHold by rememberUpdatedState(onHold)
     val enabled by rememberUpdatedState(reorderEnabled)
     LaunchedEffect(currentPageId) {
         // Keep the current page in view as the document scrolls; jumps are instant, also in long notebooks.
         val info = snapshotFlow { gridState.layoutInfo }.first { it.totalItemsCount > 0 }
-        if (reorder.draggingIndex != null) return@LaunchedEffect
-        val index = order.indexOfFirst { it.id == currentPageId }
+        if (carry.held != null) return@LaunchedEffect
+        val index = currentShown.indexOfFirst { it.id == currentPageId }
         // On the main thread whatever dispatcher the composition uses: scrolling lays out at once.
         currentItemScrollTarget(index, fullyVisibleItems(info))?.let { withContext(Dispatchers.Main.immediate) { gridState.scrollToItem(it) } }
     }
     val density = LocalDensity.current
-    LaunchedEffect(reorder, density) { with(density) { reorder.scrollAtEdges(edge = 64.dp.toPx(), fastest = 12.dp.toPx()) } }
+    val direction = LocalLayoutDirection.current
+    carry.corner = with(density) { Offset(contentPadding.calculateStartPadding(direction).toPx(), contentPadding.calculateTopPadding().toPx()) }
+    LaunchedEffect(carry, density) { with(density) { carry.scrollAtEdges(edge = 56.dp.toPx(), fastest = 900.dp.toPx()) } }
+    val scope = rememberCoroutineScope()
+    val motion = MaterialTheme.motionScheme
     LazyVerticalGrid(
         columns = columns,
         state = gridState,
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { position ->
-                        if (enabled && reorder.start(position)) {
-                            dragStart = reorder.draggingIndex
-                            haptics.longPress()
+            .then(
+                carry.onGrid(
+                    enabled = { enabled },
+                    ids = { currentShown.map { it.id } },
+                    onTaken = haptics::longPress,
+                    onSwap = haptics::tick,
+                    onLetGo = { velocity, kept ->
+                        // Decided now, not when the page has landed.
+                        val move = carry.letGo(velocity, scope, motion.fastSpatialSpec(), kept)
+                        if (move != null) {
+                            if (!move.still) haptics.snap()
+                            if (move.from != move.to) currentOnMove(move.id, move.to) else if (move.still) currentOnHold(move.id)
                         }
                     },
-                    onDrag = { change, amount ->
-                        if (reorder.draggingIndex != null) {
-                            change.consume()
-                            reorder.drag(amount)
-                        }
-                    },
-                    onDragEnd = {
-                        val from = dragStart
-                        val to = reorder.draggingIndex
-                        val still = reorder.still
-                        reorder.end()
-                        dragStart = null
-                        if (from != null && to != null && from != to) {
-                            currentOnMove(from, to)
-                        } else if (from != null && still) {
-                            order.getOrNull(from)?.let(currentOnHold)
-                        }
-                    },
-                    onDragCancel = {
-                        reorder.end()
-                        dragStart = null
-                        order = pages
-                    },
-                )
-            },
+                ),
+            ),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
-        itemsIndexed(order, key = { _, page -> page.id }) { index, page ->
-            val dragging = reorder.draggingIndex == index
-            val lift by animateFloatAsState(if (dragging) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
+        itemsIndexed(shown, key = { _, page -> page.id }) { index, page ->
+            val held = carry.held == page.id
+            val flies = carry.flies(page.id)
+            val lift = animateFloatAsState(if (held) 1f else 0f, motion.fastSpatialSpec(), label = "lift")
             PageCell(
                 page = page,
                 number = if (filtered) page.position + 1 else index + 1,
@@ -1191,21 +1093,22 @@ private fun PageGrid(
                 selected = selection?.contains(page.id),
                 onClick = { onTap(page) },
                 modifier = Modifier
-                    .zIndex(if (dragging) 1f else 0f)
-                    .then(if (dragging) Modifier else Modifier.animateItem())
+                    .zIndex(if (held) 2f else if (flies) 1f else 0f)
+                    .then(if (held) Modifier else moving())
+                    .then(if (held || flies) carry.onCard(page.id) else Modifier)
                     .graphicsLayer {
-                        val offset = if (dragging) reorder.draggingOffset else Offset.Zero
-                        translationX = offset.x
-                        translationY = offset.y
-                        scaleX = 1f + 0.05f * lift
-                        scaleY = 1f + 0.05f * lift
-                        shadowElevation = 12.dp.toPx() * lift
+                        scaleX = 1f + 0.05f * lift.value
+                        scaleY = 1f + 0.05f * lift.value
+                        shadowElevation = 12.dp.toPx() * lift.value.coerceAtLeast(0f)
                         shape = RoundedCornerShape(20.dp)
                     },
             )
         }
     }
 }
+
+/** Tag of a card in the grid, followed by the id of its page. */
+internal const val PAGE_CARD_TAG = "page:"
 
 @Composable
 private fun PageCell(
@@ -1220,6 +1123,7 @@ private fun PageCell(
     val aspect = if (page.isInfinite) 4f / 3f else (page.width / page.height).coerceIn(0.5f, 2f)
     Column(
         modifier
+            .testTag(PAGE_CARD_TAG + page.id)
             .clip(RoundedCornerShape(20.dp))
             .background(if (selected ?: current) BnTheme.cardSelected else BnTheme.card)
             .clickable(onClick = onClick)
