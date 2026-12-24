@@ -42,7 +42,7 @@
 //! - Nothing of a graph leaves the area, which is at most 10,000 pt wide and high, and at the
 //!   right and at the top it ends 9 pt before the tips of the axes.
 //! - Numbers give way to all graphs, drawn or avoided, and are left out where there is no room, as
-//!   long as two are left on each axis.
+//!   long as two are left on each axis. Names give way to the axes and to all writing as well.
 //!   So the axes can be drawn once with `avoid` for graphs that change from frame to frame: they
 //!   look as if the graphs were drawn with them. Names find their place in the same way,
 //!   also when the axes are ink already.

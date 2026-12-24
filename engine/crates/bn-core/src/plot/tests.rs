@@ -383,7 +383,7 @@ fn numbers_give_way_to_graphs() {
         (&["x^2-3"][..], &[('y', -3, Some(3))][..]),
         (&["0,5x+1"], &[('x', -3, Some(1)), ('x', -2, Some(2)), ('y', 1, Some(4))]),
         (&["x"], &[]),
-        (&["2"], &[('y', 2, None)]),
+        (&["2"], &[('y', 2, Some(10))]),
         (&["sin(x)"], &[('x', -3, Some(3))]),
         (&["0,1x^3-x"], &[('x', -3, Some(2)), ('x', 3, Some(5))]),
         (&["e^x"], &[('y', 1, Some(2))]),
@@ -725,7 +725,7 @@ fn numbers_are_read_at_each_of_their_places() {
                         let Some(text) = scale.label(k, decimal) else {
                             continue;
                         };
-                        let i = if shift < axes::PLACES { shift } else { (rng.unit() * 9.9) as usize };
+                        let i = if shift < axes::PLACES { shift } else { (rng.unit() * axes::PLACES as f32) as usize % axes::PLACES };
                         let at = if axis == 0 { layout.at_x(&text, k)[i] } else { layout.at_y(&text, k)[i] };
                         for line in digits::write(&text, at, layout.height) {
                             pen.line(Ink { argb: 0xFF00_0000, width: 0.7 }, &line);
@@ -771,15 +771,115 @@ fn numbers_side_by_side_are_told_apart() {
     assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some((Some(1.0), Some(1.0))));
 }
 
+/// The numbers at the x axis of a plot as boxes, by which of its strokes stand side by side, and
+/// the graphs of a plot. Numbers are black, graphs are not.
+fn numbers_and_graphs(page: &Page) -> (Vec<Rect>, Vec<StrokeData>) {
+    let (ink, graphs): (Vec<_>, Vec<_>) = data(page).into_iter().filter(|s| s.shape.is_none()).partition(|s| s.argb == 0xFF1F_1F1F);
+    let axis = 5.0 * CM;
+    let mut boxes: Vec<Rect> = Vec::new();
+    for stroke in ink {
+        let area = Rect::from_points(stroke.samples.iter().map(|p| p.pos()));
+        if (area.t - axis).abs().min((area.b - axis).abs()) > 13.0 {
+            continue;
+        }
+        match boxes.last_mut() {
+            Some(last) if area.l < last.r + 3.0 && area.r > last.l && (last.b - area.b).abs() < 5.0 => *last = last.union(&area),
+            _ => boxes.push(area),
+        }
+    }
+    (boxes, graphs)
+}
+
+/// How many of `boxes` a graph runs through.
+fn struck_through(boxes: &[Rect], graphs: &[StrokeData]) -> usize {
+    let inside = |area: &Rect, p: Vec2| p.x > area.l && p.x < area.r && p.y > area.t && p.y < area.b;
+    let runs = |area: &Rect, graph: &StrokeData| {
+        let points: Vec<Vec2> = graph.samples.iter().map(|p| p.pos()).collect();
+        points.windows(2).any(|w| (0..=20).any(|i| inside(area, w[0] + (w[1] - w[0]) * (i as f32 / 20.0))))
+    };
+    boxes.iter().filter(|area| graphs.iter().any(|graph| runs(area, graph))).count()
+}
+
+#[test]
+fn waves_strike_no_number_through() {
+    // In units of π every tick of the x axis is a zero of one of them.
+    for (extent, graphs, least) in [
+        (3.0, &["graph ff000001 1.4 solid sin(x)"][..], 6),
+        (3.0, &["graph ff000001 1.4 solid tan(x)"], 6),
+        (5.0, &["graph ff000001 1.4 solid sin(x)", "graph ff000002 1.4 solid cos(x)"], 5),
+        (5.0, &["graph ff000001 1.4 solid 2sin(x)", "derivative ff000001 1.4 dashed 2sin(x)"], 5),
+    ] {
+        let page = open_page("plot-waves");
+        let axes = sheet(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "pi 1", [extent, 4.0, extent, 4.0]) + "axes ff1f1f1f 0.7\n";
+        page.add_plot(&(axes + &graphs.join("\n")), 1).expect("plot");
+        let (numbers, lines) = numbers_and_graphs(&page);
+        // One of the boxes is the name of the axis.
+        assert!(numbers.len() > least, "{graphs:?}: {numbers:?}");
+        assert_eq!(struck_through(&numbers, &lines), 0, "{graphs:?}");
+        page.select_all(kind::ALL);
+        assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some((Some(std::f64::consts::PI), Some(1.0))));
+    }
+}
+
 #[test]
 fn an_axis_always_keeps_a_scale() {
     // This graph runs through every place of every number of the x axis.
     let page = open_page("plot-everywhere");
-    page.add_plot(&(sheet(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "10 1", [5.0, 4.0, 5.0, 4.0]) + AXES + "graph ff000001 1.4 solid sin(x)\n"), 1).expect("plot");
-    let numbers = data(&page).iter().filter(|s| s.shape.is_none() && s.argb != 0xFF00_0001).count();
-    assert!(numbers > 30, "{numbers}");
+    page.add_plot(&(sheet(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "10 1", [5.0, 4.0, 5.0, 4.0]) + "axes ff1f1f1f 0.7\n" + "graph ff000001 1.4 solid sin(x)\n"), 1).expect("plot");
+    let (numbers, _) = numbers_and_graphs(&page);
+    assert_eq!(numbers.len(), 3, "two numbers and the name of the axis: {numbers:?}");
     page.select_all(kind::ALL);
     assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some((Some(10.0), Some(1.0))));
+}
+
+#[test]
+fn names_keep_clear_of_axes_numbers_and_each_other() {
+    let name = 1.15 * axes::Layout::new(dvec2(f64::from(CM), f64::from(CM))).height as f32;
+    for terms in [
+        &["1/x", "1/x^2"][..],
+        &["1/x", "x"],
+        &["1/x", "e^-x", "x"],
+        &["e^-x", "x*e^-x"],
+        &["sin(x)", "cos(x)"],
+        &["sin(x)", "sin(2x)"],
+        &["2sin(3x)", "x"],
+        &["x^2", "sqrt(x)"],
+        &["ln(x)", "1/x"],
+        &["x^3-3x", "3x^2-3"],
+        &["e^-x^2", "0"],
+        &["sqrt(-x)", "x^2-3"],
+    ] {
+        for extent in [[5.0, 4.0, 5.0, 4.0], [3.0, 3.0, 3.0, 3.0]] {
+            let (origin, tick) = (vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM));
+            let mut plot = sheet(origin, tick, "1 1", extent) + "axes ff1f1f1f 0.7\n";
+            for (term, letter) in terms.iter().zip(["f", "g", "h"]) {
+                plot += &format!("graph ff000009 1.4 solid {term}\nname ff000001 {letter} {term}\n");
+            }
+            let page = open_page("plot-names-clear");
+            page.add_plot(&plot, 1).expect("plot");
+            let bounds = |s: &StrokeData| Rect::from_points(s.samples.iter().map(|p| p.pos()));
+            let all = data(&page);
+            let names: Vec<Rect> = all.iter().filter(|s| s.argb == 0xFF00_0001).map(bounds).collect();
+            assert!(!names.is_empty());
+            let tip = origin.x + extent[2] * CM + 14.0;
+            let axes = [
+                Rect { l: origin.x - extent[0] * CM, t: origin.y, r: tip, b: origin.y },
+                Rect { l: tip - 6.0, t: origin.y - 2.8, r: tip, b: origin.y + 2.8 },
+                Rect { l: origin.x, t: origin.y - extent[1] * CM - 14.0, r: origin.x, b: origin.y + extent[3] * CM },
+            ];
+            let numbers: Vec<Rect> = all.iter().filter(|s| s.argb == 0xFF1F_1F1F && s.shape.is_none()).map(bounds).collect();
+            let touch = |a: &Rect, b: &Rect, gap: f32| a.l < b.r + gap && a.r > b.l - gap && a.t < b.b + gap && a.b > b.t - gap;
+            for area in &names {
+                assert!(axes.iter().all(|axis| !touch(area, axis, 0.0)), "{terms:?} {extent:?}: {area:?} is on an axis");
+                assert!(numbers.iter().all(|number| !touch(area, number, 3.0)), "{terms:?} {extent:?}: {area:?} is beside a number");
+            }
+            // The strokes of one letter lie together, those of two do not.
+            let apart = |a: &Rect, b: &Rect| (a.l - b.l).abs().max((a.t - b.t).abs()) > name;
+            let letters = names.iter().enumerate().filter(|(i, a)| names[..*i].iter().all(|b| apart(a, b) || !touch(a, b, 0.0))).count();
+            assert!(letters >= terms.len().min(names.len()), "{terms:?} {extent:?}: {names:?}");
+            assert_eq!(struck_through(&names, &all.iter().filter(|s| s.argb == 0xFF00_0009).cloned().collect::<Vec<_>>()), 0, "{terms:?} {extent:?}");
+        }
+    }
 }
 
 #[test]
@@ -1127,6 +1227,34 @@ fn plots_to_look_at() {
     write_png("plot-scales-1.png", &vp, &picture(&page, &vp, CM / 2.0));
     let vp = viewport(Rect { l: 0.5 * CM, t: 24.0 * CM, r: 13.5 * CM, b: 48.0 * CM }, 2.2);
     write_png("plot-scales-2.png", &vp, &picture(&page, &vp, CM / 2.0));
+
+    // Numbers and names where graphs leave little room.
+    let page = open_page("plot-look-crowded");
+    for (i, (units, extent, graphs)) in [
+        ("pi 1", [3.0, 4.0, 3.0, 4.0], &["sin(x)"][..]),
+        ("pi 1", [3.0, 4.0, 3.0, 4.0], &["tan(x)"]),
+        ("pi 1", [5.0, 4.0, 5.0, 4.0], &["sin(x)", "cos(x)"]),
+        ("1 1", [5.0, 4.0, 5.0, 4.0], &["3sin(10x)"]),
+        ("1 1", [5.0, 4.0, 5.0, 4.0], &["1/x", "1/x^2"]),
+        ("1 1", [3.0, 3.0, 3.0, 3.0], &["sin(x)", "x", "sin(2x)"]),
+        ("1 1", [5.0, 4.0, 5.0, 4.0], &["x^2-3", "0,5x+1"]),
+        ("1 1", [5.0, 4.0, 5.0, 4.0], &["e^-x", "x*e^-x", "x"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let origin = vec2((6.0 + 13.0 * (i % 2) as f32) * CM, (5.0 + 10.0 * (i / 2) as f32) * CM);
+        let mut plot = sheet(origin, vec2(CM, CM), units, extent) + "axes ff1f1f1f 0.7\n";
+        for ((term, letter), colour) in graphs.iter().zip(["f", "g", "h"]).zip(["ff1f1f1f", "ff1b4fd8", "ffd9483b"]) {
+            plot += &format!("graph {colour} 1.4 solid {term}\n");
+            if graphs.len() > 1 {
+                plot += &format!("name {colour} {letter} {term}\n");
+            }
+        }
+        page.add_plot(&plot, 1).expect("plot");
+    }
+    let vp = viewport(Rect { l: 0.0, t: 0.0, r: 26.0 * CM, b: 40.0 * CM }, 2.0);
+    write_png("plot-crowded.png", &vp, &picture(&page, &vp, CM / 2.0));
 
     // The alphabet, small as on the page and large.
     let page = open_page("plot-look-digits");

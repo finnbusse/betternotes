@@ -1,15 +1,15 @@
 //! Draws a coordinate system: two arrows, ticks, numbers and the names of the axes.
 //!
 //! Arrows and ticks are the shapes of the shape tool, everything written is made of the strokes
-//! of [`super::digits`]. Every number has ten places: five along its axis on the usual side, five
-//! on the other one. It takes the first that no graph runs through, see [`super::places`]; without
-//! one it is left out, as long as a scale remains.
+//! of [`super::digits`]. Every number has fourteen places: five along its axis on the usual side,
+//! five on the other one, and two further away on each side. It takes the first that no graph runs
+//! through, see [`super::places`]; without one it is left out, as long as a scale remains.
 //! [`super::read`] relies on this form when a graph is added later.
 
 use std::f64::consts::PI;
 
 use super::digits;
-use super::places::Places;
+use super::places::{Places, WRITING_GAP};
 use super::spec::Frame;
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, DVec2};
@@ -17,7 +17,7 @@ use crate::geom::{dvec2, DVec2};
 /// Half the length of a tick in pt.
 pub(super) const TICK: f64 = 2.4;
 /// Length of the barbs of an arrow head in pt, and their angle to the axis in radians.
-const BARB: f64 = 7.0;
+pub(super) const BARB: f64 = 7.0;
 const BARB_ANGLE: f64 = 0.42;
 /// Space between an axis and its last tick on the side of the arrow, and on the other side.
 const HEAD_ROOM: f64 = 14.0;
@@ -33,8 +33,15 @@ const GAP: (f64, f64) = (2.2, 3.2);
 /// to the right on the x axis, down on the y axis.
 const SHIFTS_X: [f64; 5] = [0.0, -0.35, 0.35, -0.7, 0.7];
 const SHIFTS_Y: [f64; 5] = [0.0, 0.35, -0.35, 0.7, -0.7];
-/// Number of places of a number: all shifts on both sides of its axis.
-pub(super) const PLACES: usize = 2 * SHIFTS_X.len();
+/// The last places, for when the near ones on both sides of the axis are taken: a wave has a zero
+/// at every multiple of π.
+const FAR_SHIFTS: [f64; 2] = [-1.0, 1.0];
+/// Least space around a number at a far place, in pt: closer to its neighbour it would not be clear
+/// which tick it belongs to.
+const FAR_GAP: f64 = 5.0;
+/// Number of places of a number: all shifts on both sides of its axis, the near ones first.
+pub(super) const PLACES: usize = NEAR_PLACES + 2 * FAR_SHIFTS.len();
+const NEAR_PLACES: usize = 2 * SHIFTS_X.len();
 /// The stem of a 1 is at its right edge, so a 1 alone stands further left to look centred.
 const LONE_ONE: f64 = 0.09;
 /// An axis with fewer numbers has no scale that could be read off.
@@ -163,7 +170,7 @@ impl Layout {
         let lone = if digits == "1" { LONE_ONE } else { 0.0 };
         let x = k as f64 * self.tick.x - (digits::width(text) - 0.5 * digits::width(digits) + lone) * self.height;
         let (below, above) = (TICK + GAP.0 + self.height, -TICK - GAP.0);
-        std::array::from_fn(|i| dvec2(x + SHIFTS_X[i % SHIFTS_X.len()] * self.height, if i < SHIFTS_X.len() { below } else { above }))
+        places(&SHIFTS_X).map(|(usual, shift)| dvec2(x + shift * self.height, if usual { below } else { above }))
     }
 
     /// The places of the number `text` at the `k`-th tick of the y axis: right-aligned to the left
@@ -172,8 +179,17 @@ impl Layout {
     pub fn at_y(&self, text: &str, k: i64) -> [DVec2; PLACES] {
         let y = 0.5 * self.height - k as f64 * self.tick.y;
         let (left, right) = (-TICK - GAP.1 - digits::width(text) * self.height, TICK + GAP.1);
-        std::array::from_fn(|i| dvec2(if i < SHIFTS_Y.len() { left } else { right }, y + SHIFTS_Y[i % SHIFTS_Y.len()] * self.height))
+        places(&SHIFTS_Y).map(|(usual, shift)| dvec2(if usual { left } else { right }, y + shift * self.height))
     }
+}
+
+/// The places of a number in their order: whether it is on the usual side of its axis, and its shift
+/// along it. First come the `near` shifts on both sides, then the far ones.
+fn places(near: &[f64; 5]) -> [(bool, f64); PLACES] {
+    std::array::from_fn(|i| match i.checked_sub(NEAR_PLACES) {
+        None => (i < near.len(), near[i % near.len()]),
+        Some(far) => (far < FAR_SHIFTS.len(), FAR_SHIFTS[far % FAR_SHIFTS.len()]),
+    })
 }
 
 fn arrow(from: DVec2, tip: DVec2) -> [DVec2; 4] {
@@ -205,22 +221,32 @@ fn label_step(labels: &[(i64, String)], fit: impl Fn(i64, f64) -> bool) -> i64 {
 }
 
 /// Writes the numbers of an axis, each at the first free one of its places. A number without any is
-/// left out, unless fewer than [`MIN_NUMBERS`] would remain.
+/// left out; when fewer than [`MIN_NUMBERS`] remain, those come back that cover the least of the
+/// graphs.
 fn write_numbers<'a>(places: &mut Places, numbers: impl Iterator<Item = (&'a str, [DVec2; PLACES])>, height: f64) -> Vec<Vec<DVec2>> {
     let mut writing = Vec::new();
     let mut left_out = Vec::new();
     let mut written = 0;
     for (text, at) in numbers {
-        let lines = places.write_at_first(text, &at, height);
+        let (near, far) = at.split_at(NEAR_PLACES);
+        let mut lines = places.write_at_first(text, near, WRITING_GAP, height);
         if lines.is_empty() {
-            left_out.push((text, at[0]));
+            lines = places.write_at_first(text, far, FAR_GAP, height);
+        }
+        if lines.is_empty() {
+            left_out.push((text, at));
         } else {
             written += 1;
             writing.extend(lines);
         }
     }
-    if written < MIN_NUMBERS {
-        writing.extend(left_out.into_iter().flat_map(|(text, at)| places.write(text, at, height)));
+    for _ in written..MIN_NUMBERS {
+        let clearest = left_out.iter().enumerate().map(|(i, (text, at))| (i, places.clearest(text, at, height)));
+        let Some((i, (_, at))) = clearest.min_by(|(_, (a, _)), (_, (b, _))| a.total_cmp(b)) else {
+            break;
+        };
+        let (text, _) = left_out.remove(i);
+        writing.extend(places.write(text, at, height));
     }
     writing
 }

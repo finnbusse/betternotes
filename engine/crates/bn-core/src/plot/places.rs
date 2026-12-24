@@ -1,14 +1,20 @@
 //! Finds free places for what is written into a coordinate system: numbers give way to the graphs
-//! and to each other, and the name of a graph stands beside its right end.
+//! and to each other, and the name of a graph stands beside its right end, clear of the axes.
 
+use super::axes::BARB;
 use super::digits;
 use super::spec::Frame;
 use crate::geom::{dvec2, DVec2};
 
 /// Least space between a graph and what is written, in pt, beside half the width of its line.
 const GRAPH_GAP: f64 = 0.9;
-/// Least space between two things that are written, in pt.
-const WRITING_GAP: f64 = 1.5;
+/// Least space between two numbers, and between a name and anything else that is written, in pt:
+/// an `h` right beside a `3` would be read as one with it.
+pub(super) const WRITING_GAP: f64 = 1.5;
+const NAME_GAP: f64 = 4.0;
+/// Least space between a name and the line of an axis, in pt, and half the width of an arrow head.
+const AXIS_GAP: f64 = 1.0;
+const HALF_HEAD: f64 = 3.0;
 /// How far the name of a graph may reach beyond the tips of the axes at the right and at the top,
 /// in pt.
 const BEYOND: (f64, f64) = (14.0, 6.0);
@@ -46,12 +52,17 @@ impl Area {
 
     /// Whether the segment `a`-`b` runs through the box.
     fn is_crossed(&self, a: DVec2, b: DVec2) -> bool {
+        self.share_of(a, b) > 0.0
+    }
+
+    /// The share of the segment `a`-`b` that lies in the box.
+    fn share_of(&self, a: DVec2, b: DVec2) -> f64 {
         // The part of the segment between the left and the right edge, then between top and bottom.
         let (mut from, mut to) = (0.0f64, 1.0f64);
         for (start, step, low, high) in [(a.x, b.x - a.x, self.left, self.right), (a.y, b.y - a.y, self.top, self.bottom)] {
             if step == 0.0 {
                 if start <= low || start >= high {
-                    return false;
+                    return 0.0;
                 }
                 continue;
             }
@@ -59,7 +70,7 @@ impl Area {
             from = from.max(enters.min(leaves));
             to = to.min(enters.max(leaves));
         }
-        from < to
+        (to - from).max(0.0)
     }
 }
 
@@ -74,13 +85,28 @@ impl<'a> Places<'a> {
         Places { curves, taken: Vec::new() }
     }
 
-    fn is_free(&self, area: &Area) -> bool {
-        let apart = area.grown(WRITING_GAP);
+    /// Whether nothing that has been written is closer to `area` than `gap`.
+    fn is_apart(&self, area: &Area, gap: f64) -> bool {
+        let apart = area.grown(gap);
         self.taken.iter().all(|other| !apart.touches(other))
-            && self.curves.iter().all(|curve| {
-                let grown = area.grown(0.5 * curve.width + GRAPH_GAP);
-                curve.lines.iter().flat_map(|line| line.windows(2)).all(|w| !grown.is_crossed(w[0], w[1]))
-            })
+    }
+
+    /// The segments of all graphs with `area` as it is for them: grown by their width and the gap.
+    fn segments(&self, area: Area) -> impl Iterator<Item = (Area, DVec2, DVec2)> + '_ {
+        self.curves.iter().flat_map(move |curve| {
+            let grown = area.grown(0.5 * curve.width + GRAPH_GAP);
+            curve.lines.iter().flat_map(|line| line.windows(2)).map(move |w| (grown, w[0], w[1]))
+        })
+    }
+
+    /// Whether no graph runs through `area`.
+    fn is_clear(&self, area: &Area) -> bool {
+        self.segments(*area).all(|(grown, a, b)| !grown.is_crossed(a, b))
+    }
+
+    /// How much of the graphs lies in `area`, in pt.
+    fn covered(&self, area: &Area) -> f64 {
+        self.segments(*area).map(|(grown, a, b)| grown.share_of(a, b) * a.distance(b)).sum()
     }
 
     /// Writes `text` at the place `at`, free or not.
@@ -89,16 +115,32 @@ impl<'a> Places<'a> {
         digits::write(text, at, height)
     }
 
-    /// Writes `text` at the first free one of `places`, or not at all.
-    pub fn write_at_first(&mut self, text: &str, places: &[DVec2], height: f64) -> Vec<Vec<DVec2>> {
-        match places.iter().find(|at| self.is_free(&Area::of(text, **at, height))) {
+    /// Writes `text` at the first free one of `places` with `gap` to other writing, or not at all.
+    pub fn write_at_first(&mut self, text: &str, places: &[DVec2], gap: f64, height: f64) -> Vec<Vec<DVec2>> {
+        let is_free = |at: &&DVec2| {
+            let area = Area::of(text, **at, height);
+            self.is_apart(&area, gap) && self.is_clear(&area)
+        };
+        match places.iter().find(is_free) {
             Some(at) => self.write(text, *at, height),
             None => Vec::new(),
         }
     }
 
+    /// The one of `places` at which `text` covers the least of the graphs, and how much that is.
+    /// Places on other writing count as covered without end.
+    pub fn clearest(&self, text: &str, places: &[DVec2], height: f64) -> (f64, DVec2) {
+        let covered = |at: &DVec2| {
+            let area = Area::of(text, *at, height);
+            (if self.is_apart(&area, WRITING_GAP) { self.covered(&area) } else { f64::INFINITY }, *at)
+        };
+        places.iter().map(covered).min_by(|(a, _), (b, _)| a.total_cmp(b)).unwrap_or_default()
+    }
+
     /// Writes the name of the graph that consists of `lines` beside its right end, at the first
-    /// free one of seven places, or else at the first of all. A graph that shows nothing has none.
+    /// free one of eleven places. Without one it covers as little of the graphs as it can, but never
+    /// an axis, its arrow head or other writing, as long as there is a place clear of them. A graph
+    /// that shows nothing has no name.
     pub fn write_name(&mut self, letter: &str, lines: &[Vec<DVec2>], frame: &Frame, height: f64) -> Vec<Vec<DVec2>> {
         let Some(end) = lines.last().and_then(|line| line.last()) else {
             return Vec::new();
@@ -112,14 +154,30 @@ impl<'a> Places<'a> {
             (4.0, 1.6 * height),
             (-width - 6.0, -6.0),
             (-width - 6.0, height + 6.0),
+            (4.0, -4.5),
+            (4.0, height + 4.5),
+            (-width - 11.0, height + 3.0),
+            (-width - 11.0, -4.0),
         ]
         .map(|(x, y)| dvec2(end.x + x, end.y + y));
-        let fits = |at: &&DVec2| {
-            let mut area = Area::of(letter, **at, height);
-            area.bottom += DESCENT * height;
-            area.right < frame.right + BEYOND.0 && area.top > frame.top - BEYOND.1 && self.is_free(&area)
+        let axes = [
+            Area { left: frame.left, top: -AXIS_GAP, right: frame.right, bottom: AXIS_GAP },
+            Area { left: frame.right - BARB, top: -HALF_HEAD, right: frame.right, bottom: HALF_HEAD },
+            Area { left: -AXIS_GAP, top: frame.top, right: AXIS_GAP, bottom: frame.bottom },
+            Area { left: -HALF_HEAD, top: frame.top, right: HALF_HEAD, bottom: frame.top + BARB },
+        ];
+        let area = |at: &DVec2| {
+            let area = Area::of(letter, *at, height);
+            Area { bottom: area.bottom + DESCENT * height, ..area }
         };
-        let at = *places.iter().find(fits).unwrap_or(&places[0]);
+        let fits = |at: &DVec2| {
+            let area = area(at);
+            let inside = area.right < frame.right + BEYOND.0 && area.top > frame.top - BEYOND.1;
+            inside && !axes.iter().any(|axis| axis.touches(&area)) && self.is_apart(&area, NAME_GAP)
+        };
+        let clear: Vec<DVec2> = places.iter().copied().filter(fits).collect();
+        let least = || clear.iter().min_by(|a, b| self.covered(&area(a)).total_cmp(&self.covered(&area(b))));
+        let at = *clear.iter().find(|at| self.is_clear(&area(at))).or_else(least).unwrap_or(&places[0]);
         self.write(letter, at, height)
     }
 }
@@ -156,9 +214,9 @@ mod tests {
         let left = |lines: &[Vec<DVec2>]| lines.iter().flatten().map(|p| p.x).fold(f64::INFINITY, f64::min);
         // A 1 is .3 wide: 3 pt with 1.9 pt to the line.
         let at = |x: f64| dvec2(x, 10.0);
-        assert_eq!(left(&places.write_at_first("1", &[at(17.0), at(15.2), at(15.0), at(0.0)], 10.0)), 15.0);
+        assert_eq!(left(&places.write_at_first("1", &[at(17.0), at(15.2), at(15.0), at(0.0)], WRITING_GAP, 10.0)), 15.0);
         // 1.5 pt beside that.
-        assert_eq!(left(&places.write_at_first("1", &[at(10.6), at(10.4)], 10.0)), 10.4);
-        assert!(places.write_at_first("1", &[at(10.4), at(19.0)], 10.0).is_empty(), "no place, no number");
+        assert_eq!(left(&places.write_at_first("1", &[at(10.6), at(10.4)], WRITING_GAP, 10.0)), 10.4);
+        assert!(places.write_at_first("1", &[at(10.4), at(19.0)], WRITING_GAP, 10.0).is_empty(), "no place, no number");
     }
 }
