@@ -47,6 +47,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.robolectric.shadows.ShadowLooper
 
@@ -107,6 +108,8 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
 
     internal fun show(anchor: ToolbarAnchor = ToolbarAnchor.BOTTOM, tool: Tool = Tool.PEN, page: Int = 2, before: EditorChromeState.() -> Unit = {}) {
         fixture = EditorFixture()
+        // Settings outlive a test within a process.
+        runBlocking { fixture.container.settings.update { it.copy(hapticFeedback = true) } }
         controller = MovableController(fixture, tool, page)
         chrome.before()
         dock = ToolbarDockState(anchor)
