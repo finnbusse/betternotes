@@ -241,7 +241,7 @@ internal object PlotPlace {
  * again when it closes. Whoever moves or zooms the page in between has decided where it lies: from
  * then on it stays there. One is made each time the card opens. Main thread.
  */
-internal class PageGlide(private val c: CanvasEditorController, private val pageId: String) {
+internal class PageGlide(private val c: CanvasEditorController, private val pageId: String, private val isPhone: Boolean) {
     private var before: PageView? = null
     private var there: PageView? = now()
 
@@ -269,14 +269,27 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
      * The card has another height, [taken] is what lies on the canvas now (as in [PlotRoom]). When
      * it would cover a part of the axes of [session] that was clear before, the page makes way.
      */
-    fun makeWay(session: GraphSession, taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
-        val ps = c.slot(pageId) ?: return
+    fun makeWay(session: GraphSession, taken: List<Rect>, animate: Boolean) {
         val last = this.taken
         this.taken = taken
+        if (last == taken || last != null && !PlotPlace.isClear(roomWith(last) ?: return, session)) return
+        show(session, animate)
+    }
+
+    /** The axes of [session] end somewhere else now. On a phone, where they are as wide as the window, all of them is seen again. */
+    fun follow(session: GraphSession, animate: Boolean) {
+        if (isPhone) show(session, animate)
+    }
+
+    private fun show(session: GraphSession, animate: Boolean) {
+        PlotPlace.viewOf(roomWith(taken ?: return) ?: return, session)?.let { to(it, animate) }
+    }
+
+    private fun roomWith(taken: List<Rect>): PlotRoom? {
+        val ps = c.slot(pageId) ?: return null
         // on its way it counts as being there already
         val view = there.takeIf { c.animator.isRunning } ?: c.viewOf(ps)
-        if (last == taken || last != null && !PlotPlace.isClear(PlotPlace.roomOf(c, ps, view, last, isPhone), session)) return
-        PlotPlace.viewOf(PlotPlace.roomOf(c, ps, view, taken, isPhone), session)?.let { to(it, animate) }
+        return PlotPlace.roomOf(c, ps, view, taken, isPhone)
     }
 
     /** The page glides back to where it was in the beginning. */

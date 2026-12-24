@@ -6,9 +6,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * What lies on the canvas while a graph is being built: from it the page learns where the axes can be
@@ -38,7 +42,8 @@ internal fun rememberGraphCard(graphs: GraphBuilder?): GraphCardState? {
 
 /**
  * The [card] beside the canvas of [desk], to be laid into the box that holds the other chrome. The
- * page makes way for it when it comes and with every line, and goes back when it is gone.
+ * page makes way for it when it comes and with every line, on a phone also for an axis that was made
+ * longer, and goes back when it is gone.
  */
 @Composable
 internal fun BoxScope.GraphOnCanvas(desk: GraphDesk, card: GraphCardState?, room: GraphRoom) {
@@ -48,6 +53,13 @@ internal fun BoxScope.GraphOnCanvas(desk: GraphDesk, card: GraphCardState?, room
         // the canvas learns while it is laid out how much of it is free now
         withFrameNanos { }
         desk.cardIs(room.taken(lines), room.isPhone, animate = true)
+    }
+    LaunchedEffect(desk, card) {
+        val session = card?.session ?: return@LaunchedEffect
+        // under the finger that pulls an axis the page lies still
+        snapshotFlow { session.range.takeIf { session.held == null } }.filterNotNull().distinctUntilChanged().drop(1).collect {
+            desk.axesHaveChanged(animate = true)
+        }
     }
     DisposableEffect(desk, card) {
         onDispose { if (card != null) desk.closed(animate = true) }

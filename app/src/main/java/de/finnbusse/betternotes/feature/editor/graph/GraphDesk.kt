@@ -1,5 +1,8 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
@@ -15,13 +18,17 @@ import java.text.DecimalFormatSymbols
  * does not lie below the card. One per canvas; main thread.
  *
  * [GraphOnCanvas] says what happens to the card: [cardIs] when it has come and each time it has
- * grown, [closed] when it is gone. `taken` is what covers the canvas in px ([GraphRoom.taken]).
+ * grown, [axesHaveChanged] when a handle was let go, [closed] when it is gone. `taken` is what covers the canvas in px ([GraphRoom.taken]).
  */
 internal class GraphDesk(private val c: CanvasEditorController, val graphs: GraphBuilder) {
     private var glide: PageGlide? = null
 
     /** Where the page goes as soon as the card is there. */
     private var first: PageView? = null
+
+    /** What covers the canvas as long as the card is there, the card too; null without one. A pill keeps clear of it. */
+    var taken: List<Rect>? by mutableStateOf(null)
+        private set
 
     /**
      * New axes on the page in the middle of the view, where they cover the least. False when nothing
@@ -79,14 +86,21 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     fun cardIs(taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
         val session = graphs.session ?: return
         val pageId = graphs.pageId ?: return
-        val glide = glide ?: PageGlide(c, pageId).also { glide = it }
+        this.taken = taken
+        val glide = glide ?: PageGlide(c, pageId, isPhone).also { glide = it }
         first?.let { glide.to(it, animate) }
         first = null
-        glide.makeWay(session, taken, isPhone, animate)
+        glide.makeWay(session, taken, animate)
+    }
+
+    /** An axis has another end, and nobody holds it any more. */
+    fun axesHaveChanged(animate: Boolean) {
+        glide?.follow(graphs.session ?: return, animate)
     }
 
     /** The card is gone. The page glides back to where it was, unless somebody has moved it. */
     fun closed(animate: Boolean) {
+        taken = null
         glide?.back(animate)
         glide = null
         first = null

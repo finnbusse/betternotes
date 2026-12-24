@@ -20,6 +20,7 @@ import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.feature.editor.canvas.BackdropCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHarness
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
+import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.newNotebook
 import de.finnbusse.betternotes.feature.editor.canvas.viewOf
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
@@ -29,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -101,9 +103,11 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
     }
 
     /** All that belongs to the axes is above the card or beside it. */
-    private fun assertClear(room: GraphRoom, lines: Int) {
+    private fun assertClear(room: GraphRoom, lines: Int) = assertTrue("clear of $lines lines", isClear(room, lines))
+
+    private fun isClear(room: GraphRoom, lines: Int): Boolean {
         val c = h.controller
-        assertTrue("clear of $lines lines", PlotPlace.isClear(PlotPlace.roomOf(c, h.slot(), c.viewOf(h.slot()), room.taken(lines), room.isPhone), graphs.session!!))
+        return PlotPlace.isClear(PlotPlace.roomOf(c, h.slot(), c.viewOf(h.slot()), room.taken(lines), room.isPhone), graphs.session!!)
     }
 
     @Test
@@ -126,11 +130,45 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
         onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).assertDoesNotExist()
     }
 
+    /** A finger pulls the x axis so far to the right that not all of it is seen, and lets it go. */
+    private fun AndroidComposeUiTest<ComponentActivity>.pullTheAxisOutOfSight(room: GraphRoom) {
+        val c = h.controller
+        val guest = graphs.guest!!
+        val seen = c.viewOf(h.slot())
+        val at = guest.nodes[AxisEnd.RIGHT.ordinal]
+        assertTrue(guest.claim(at.x, at.y, PointerKind.FINGER))
+        guest.move(at.x + 3 * graphs.session!!.tickX * c.viewport.scale, at.y)
+        rest()
+        assertEquals("the page lies still under the finger", seen, c.viewOf(h.slot()))
+        assertFalse(isClear(room, 1))
+        guest.end(at.x, at.y, 0f, 0f, tap = false, cancelled = false)
+        rest()
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp-port-xhdpi")
+    fun onAPhoneALongerAxisIsSeen() = onScreen(compact = true) { _, room ->
+        pullTheAxisOutOfSight(room)
+        assertClear(room, 1)
+        val now = h.controller.viewOf(h.slot())
+        graphs.session!!.setRange(AxisEnd.RIGHT, 2)
+        rest()
+        assertEquals("what is seen anyway moves nothing", now, h.controller.viewOf(h.slot()))
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land-xhdpi")
+    fun onATabletALongerAxisMovesNothing() = onScreen(compact = false) { _, room ->
+        val seen = h.controller.viewOf(h.slot())
+        pullTheAxisOutOfSight(room)
+        assertEquals(seen, h.controller.viewOf(h.slot()))
+    }
+
     @Test
     @Config(qualifiers = "w1280dp-h720dp-land-xhdpi")
     fun onATabletItStandsBesideTheAxes() {
         var before: Any? = null
-        onScreen(compact = false) { _, room ->
+        onScreen(compact = false) { desk, room ->
             before = h.controller.viewOf(h.slot())
             assertSame("one line", room.taken(1).last(), card())
             assertClear(room, 1)
@@ -144,10 +182,12 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
             rest()
             assertEquals(6, session.lines.size)
             assertSame("it has grown to the pills and no further", room.taken(6).last(), card())
+            assertEquals("whatever is said beside a handle knows where the card is", room.taken(6), desk.taken)
             assertEquals("a gap to them", 72 * h.controller.density, card().top, 1.5f)
             graphs.cancel()
             rest()
             assertEquals("the page lies where it was", before, h.controller.viewOf(h.slot()))
+            assertNull(desk.taken)
         }
     }
 

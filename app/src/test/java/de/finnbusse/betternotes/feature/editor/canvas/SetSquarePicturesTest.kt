@@ -169,6 +169,7 @@ class SetSquarePicturesTest {
         d.turn(127f - d.square.pose[2], -57f, 12f, 57f, 12f)
         repeat(60) { d.frame() }
         shoot("schwarz", d, dark = true, fingers = d.fingers(-57f to 12f, 57f to 12f))
+        shoot("schwarz_hell", d, fingers = d.fingers(-57f to 12f, 57f to 12f))
     }
 
     @Test
