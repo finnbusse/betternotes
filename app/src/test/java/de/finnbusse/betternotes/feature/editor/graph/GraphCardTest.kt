@@ -1,9 +1,14 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,10 +20,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -32,6 +40,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -44,10 +53,16 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
@@ -58,6 +73,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -85,7 +101,7 @@ class GraphCardTest {
 
     private val place = GraphCardPlace.of(DpSize(1280.dp, 800.dp), compact = false, low = false, ToolbarAnchor.BOTTOM, top = 80.dp, dock = 64.dp)
 
-    private fun onCard(place: GraphCardPlace = this.place, block: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
+    private fun onCard(place: GraphCardPlace = this.place, fontScale: Float = 1f, block: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
         val container = testContainer()
         val haptics = object : HapticFeedback {
             override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
@@ -95,7 +111,10 @@ class GraphCardTest {
         runAndroidComposeUiTest<ComponentActivity> {
             setContent {
                 TestApp(container) {
-                    CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+                    CompositionLocalProvider(
+                        LocalHapticFeedback provides haptics,
+                        LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                    ) {
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { focus.requestFocus() }
                         Box(
@@ -230,7 +249,7 @@ class GraphCardTest {
         press("·")
         waitForIdle()
         val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-        onNodeWithText("Something is missing between − and ·").assert(polite)
+        onNodeWithText("Missing between − and ·").assert(polite)
         onNodeWithContentDescription("Tangent to f").assertDoesNotExist()
         press("⌫ 3")
         waitForIdle()
@@ -251,6 +270,110 @@ class GraphCardTest {
         waitForIdle()
         assertEquals(LineState.Valid, f.state)
         onNodeWithText("The curve lies outside").assertDoesNotExist()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.words(text: String): Pair<Rect, TextLayoutResult> {
+        val node = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+        val set = ArrayList<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(set)
+        return node.boundsInRoot to set.single()
+    }
+
+    @Test
+    fun aSentenceMakesRoomForItsAction() {
+        val narrow = GraphCardPlace.of(DpSize(320.dp, 700.dp), compact = true, low = false, ToolbarAnchor.BOTTOM, top = 72.dp, dock = 64.dp)
+        val resources = ApplicationProvider.getApplicationContext<Context>().resources
+        for (language in listOf("de", "en")) for ((place, fontScale) in listOf(place to 1f, place to 1.3f, narrow to 1f, narrow to 1.3f)) {
+            RuntimeEnvironment.setQualifiers("+$language")
+            val case = "$language ${place.width} $fontScale"
+            card = GraphCardState(testSession())
+            onCard(place, fontScale) {
+                for ((sentence, action, keys) in listOf(
+                    Triple(R.string.graph_outside, R.string.graph_fit, "x² + 9"),
+                    Triple(R.string.graph_units_unreadable, R.string.graph_units_set, "x²"),
+                )) {
+                    card = GraphCardState(if (action == R.string.graph_fit) testSession() else testSession(drawn = 1, unitY = null))
+                    session.press(keys)
+                    waitForIdle()
+                    val (text, set) = words(resources.getString(sentence))
+                    val (button, label) = words(resources.getString(action))
+                    assertTrue("$case: $text and $button", text.right <= button.left)
+                    assertFalse("$case: cut off", set.isLineEllipsized(0))
+                    assertEquals("$case: one line", text.top + set.firstBaseline, button.top + label.firstBaseline, 1f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aSentenceIsSetSmallerBeforeItIsCutOff() {
+        val narrow = GraphCardPlace.of(DpSize(320.dp, 700.dp), compact = true, low = false, ToolbarAnchor.BOTTOM, top = 72.dp, dock = 64.dp)
+        for ((place, fontScale) in listOf(place to 1.3f, narrow to 1f)) {
+            card = GraphCardState(testSession().press("x² − · 3"))
+            onCard(place, fontScale) { assertFalse("${place.width}", words("Missing between − and ·").second.isLineEllipsized(0)) }
+        }
+    }
+
+    @Test
+    fun whatIsSaidStaysWhileItGoes() = onCard {
+        press("x²")
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithContentDescription("Add g of x").performClick()
+        repeat(30) { frame ->
+            onNodeWithContentDescription("Add h of x").assertDoesNotExist()
+            if (frame == 0) onNodeWithContentDescription("Add g of x").assertExists()
+            mainClock.advanceTimeByFrame()
+        }
+        onNodeWithContentDescription("Add g of x").assertDoesNotExist()
+        assertEquals(2, session.lines.size)
+    }
+
+    @Test
+    fun theColourOfALineIsSeenOnEveryPaper() {
+        val container = testContainer()
+        for (dark in listOf(false, true)) runAndroidComposeUiTest<ComponentActivity> {
+            lateinit var scheme: ColorScheme
+            var ground = Color.Unspecified
+            setContent {
+                TestApp(container, dark) {
+                    scheme = MaterialTheme.colorScheme
+                    ground = BnTheme.floating
+                }
+            }
+            waitForIdle()
+            for (paper in PaperColors.all) testSession(paper).run {
+                for (stored in colors + pen) {
+                    val color = Color(shown(stored))
+                    val (ring, edge) = dotColors(color, ground, scheme)
+                    assertTrue("ring, dark $dark, paper ${paper.toHexString()}, ${stored.toHexString()}", contrast(ring, ground) >= 2f)
+                    assertTrue("dot, dark $dark, paper ${paper.toHexString()}", maxOf(contrast(color, ground), contrast(edge, ground)) >= 2f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aMarkOutOfSightLeavesNothingBehind() {
+        val long = keys("· 3 x + sin 2 x ) + cos 4 x ) + sin 6 x ) + cos 8 x )").fold(Formula.EMPTY) { formula, key -> formula.typed(key) }
+        fun picture(cursor: Int, marked: IntRange?): Bitmap {
+            var picture: Bitmap? = null
+            runAndroidComposeUiTest<ComponentActivity> {
+                setContent {
+                    TestApp(testContainer()) {
+                        FormulaLine(
+                            rememberFormulaType(), Lead.Function('f'), long.at(cursor), ',', 300.dp, Modifier.height(48.dp).testTag("line"),
+                            cursor = true, marked = marked, ground = BnTheme.backdrop,
+                        )
+                    }
+                }
+                waitForIdle()
+                picture = onNodeWithTag("line").captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+            }
+            return picture!!
+        }
+        assertTrue("the first sign is out of sight", picture(long.signs.size, 0..0).sameAs(picture(long.signs.size, null)))
+        assertFalse("the first sign is seen", picture(0, 0..0).sameAs(picture(0, null)))
     }
 
     @Test

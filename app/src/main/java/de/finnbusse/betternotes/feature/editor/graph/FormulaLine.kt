@@ -342,7 +342,7 @@ internal fun tangentEquation(slope: Double, intercept: Double): Pair<Formula, Bo
  * @param size and
  * @param least sizes of the type in sp
  * @param cursor shows the cursor of the formula
- * @param marked signs with a line below them: something is wrong there
+ * @param marked signs with a line below them: something is wrong there. As long as they are pushed out of sight there is no line
  * @param ground what the line lies on; signs that are cut off fade into it
  * @param onTap the gap of the formula that was tapped
  */
@@ -412,9 +412,12 @@ internal fun FormulaLine(
                 .drawBehind {
                     val start = FormulaBleed.toPx()
                     val baseline = this.size.height / 2 + em * BASELINE
-                    if (marked != null) {
-                        val from = start + line.x(marked.first)
-                        val to = start + line.x((marked.last + 1).coerceAtMost(formula?.signs?.size ?: 0))
+                    val from = if (marked == null) 0f else start + line.x(marked.first)
+                    val to = if (marked == null) 0f else start + line.x((marked.last + 1).coerceAtMost(formula?.signs?.size ?: 0))
+                    val fade = EdgeFade.toPx()
+                    val seenFrom = if (scroll.value > 0) scroll.value + fade else 0f
+                    val seenTo = if (scroll.value < scroll.maxValue) scroll.value + start + room - fade else Float.MAX_VALUE
+                    if (marked != null && from >= seenFrom && to <= seenTo) {
                         val over = em * MARK_OVER
                         val least = em * MARK_LEAST
                         val short = ((least - (to - from + 2 * over)) / 2).coerceAtLeast(0f)

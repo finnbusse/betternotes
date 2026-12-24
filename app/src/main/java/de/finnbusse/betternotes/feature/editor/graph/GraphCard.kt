@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +89,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.StepContent
@@ -400,10 +403,15 @@ private fun Line(card: GraphCardState, line: GraphLine, place: GraphCardPlace, t
     }
 }
 
-/** The colour of a line: a dot for a function, a dashed ring for what belongs to one. */
+/**
+ * The colour of a line: a dot for a function, a dashed ring for what belongs to one. A colour that is
+ * hard to see on the card, white ink of a black page for example, is held by a darker edge; a ring
+ * that has no edge is drawn in the colour of the text.
+ */
 @Composable
 private fun Dot(color: Color, dashed: Boolean, label: String, onClick: () -> Unit) {
-    val edge = MaterialTheme.colorScheme.outlineVariant
+    val scheme = MaterialTheme.colorScheme
+    val (ring, edge) = dotColors(color, BnTheme.floating, scheme)
     Box(
         Modifier
             .padding(start = DotTargetStart)
@@ -416,7 +424,7 @@ private fun Dot(color: Color, dashed: Boolean, label: String, onClick: () -> Uni
                 val dash = Stroke(1.8.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.4.dp.toPx(), 3.1.dp.toPx())))
                 onDrawBehind {
                     if (dashed) {
-                        drawCircle(color, 6.2.dp.toPx(), style = dash)
+                        drawCircle(ring, 6.2.dp.toPx(), style = dash)
                     } else {
                         drawCircle(color, radius)
                         drawCircle(edge, radius - line / 2, style = Stroke(line))
@@ -426,6 +434,10 @@ private fun Dot(color: Color, dashed: Boolean, label: String, onClick: () -> Uni
     )
 }
 
+/** What the ring of a line in [color] is drawn in, and the edge of its dot, on a card of colour [ground]. */
+internal fun dotColors(color: Color, ground: Color, scheme: ColorScheme): Pair<Color, Color> =
+    if (contrast(color, ground) >= SEEN_CONTRAST) color to scheme.outlineVariant else scheme.onSurfaceVariant to scheme.outline
+
 // -------------------------------------------------------------------------------------- the slot
 
 /** What stands between the lines and the keys: never more than one of these. */
@@ -433,10 +445,10 @@ private fun Dot(color: Color, dashed: Boolean, label: String, onClick: () -> Uni
 private sealed interface Slot {
     data object Nothing : Slot
 
-    /** What can be added; the last two belong to [function]. */
-    data class Chips(val function: GraphLine.Function) : Slot
+    /** What can be added: the function [next], and what belongs to [function]. */
+    data class Chips(val function: GraphLine.Function, val next: Char?, val derivative: Boolean) : Slot
     data class Sentence(@StringRes val text: Int, val words: List<String> = emptyList(), val action: Action? = null) : Slot
-    data class Equation(val tangent: GraphLine.Tangent) : Slot
+    data class Equation(val slope: Double, val intercept: Double) : Slot
     data class Colors(val line: GraphLine) : Slot
 
     enum class Action(@StringRes val label: Int) { FIT(R.string.graph_fit), UNITS(R.string.graph_units_set) }
@@ -450,12 +462,12 @@ private fun slot(card: GraphCardState): Slot {
     if (state is LineState.Mistake) return Slot.Sentence(state.sentence, state.words)
     if (session.unitX == null || session.unitY == null) return Slot.Sentence(R.string.graph_units_unreadable, action = Slot.Action.UNITS)
     if (state == LineState.NoTangent) return Slot.Sentence(R.string.graph_no_tangent)
-    if (line is GraphLine.Tangent) return if (line.isDrawn) Slot.Equation(line) else Slot.Nothing
+    if (line is GraphLine.Tangent) return if (line.isDrawn) Slot.Equation(line.slope, line.intercept) else Slot.Nothing
     return when (state) {
         LineState.Empty -> if (session.axesOnly && !session.adding) Slot.Sentence(R.string.graph_axes_only) else Slot.Nothing
         LineState.OutOfRange -> Slot.Sentence(R.string.graph_outside, action = if (session.canFit) Slot.Action.FIT else null)
         LineState.NoValues -> Slot.Sentence(R.string.graph_no_values)
-        else -> if (line.function.term != null) Slot.Chips(line.function) else Slot.Nothing
+        else -> line.function.let { if (it.term == null) Slot.Nothing else Slot.Chips(it, session.nextLetter, !session.hasDerivative(it)) }
     }
 }
 
@@ -467,7 +479,7 @@ private fun Slot(card: GraphCardState, place: GraphCardPlace, type: FormulaType)
         Modifier.fillMaxWidth().height(SlotHeight),
         contentKey = {
             when (it) {
-                // what changes in them changes where it stands
+                // what changes in them changes where it stands; what goes stays as it was
                 is Slot.Chips -> Slot.Chips::class
                 is Slot.Equation -> Slot.Equation::class
                 else -> it
@@ -476,45 +488,50 @@ private fun Slot(card: GraphCardState, place: GraphCardPlace, type: FormulaType)
     ) { slot ->
         when (slot) {
             Slot.Nothing -> Unit
-            is Slot.Chips -> Chips(card, slot.function)
-            is Slot.Sentence -> Sentence(card, slot)
-            is Slot.Equation -> Equation(card.session, slot.tangent, place, type)
+            is Slot.Chips -> Chips(card.session, slot)
+            is Slot.Sentence -> Sentence(card, slot, isTight(place))
+            is Slot.Equation -> Equation(slot, card.session.decimal, place, type)
             is Slot.Colors -> Colors(card, slot.line)
         }
     }
 }
 
 @Composable
-private fun Chips(card: GraphCardState, function: GraphLine.Function) {
-    val session = card.session
+private fun Chips(session: GraphSession, slot: Slot.Chips) {
+    val function = slot.function
     val name = function.letter.toString()
     Row(Modifier.padding(start = ContentStart, top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        session.nextLetter?.let { next ->
+        slot.next?.let { next ->
             Chip("$next(x)", stringResource(R.string.graph_spoken_add, next.toString()), plus = true) { session.addFunction() }
         }
-        if (!session.hasDerivative(function)) {
+        if (slot.derivative) {
             Chip("$name'(x)", stringResource(R.string.graph_spoken_add_derivative, name)) { session.addDerivative(function) }
         }
         Chip(stringResource(R.string.graph_tangent), stringResource(R.string.graph_spoken_add_tangent, name)) { session.addTangent(function) }
     }
 }
 
+/** Where there is little room the sentence begins further to the left, and is set smaller before anything of it is cut off. */
 @Composable
-private fun Sentence(card: GraphCardState, slot: Slot.Sentence) {
+private fun Sentence(card: GraphCardState, slot: Slot.Sentence, tight: Boolean) {
     val haptics = rememberChromeHaptics()
-    Box(Modifier.fillMaxWidth().height(SlotHeight)) {
+    val style = MaterialTheme.typography.bodyMedium
+    Row(Modifier.fillMaxWidth().height(SlotHeight).padding(start = if (tight) ContentStart else FormulaStart, end = ContentStart)) {
         @Suppress("SpreadOperator")
         Text(
             stringResource(slot.text, *slot.words.toTypedArray()),
             // what is wrong is said once, when the reader has finished; that all is well is not said
-            Modifier.padding(start = FormulaStart, top = 9.dp, end = ContentStart).semantics { if (slot.text != R.string.graph_axes_only) liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium,
+            Modifier.weight(1f).alignByBaseline().padding(top = 9.dp)
+                .semantics { if (slot.text != R.string.graph_axes_only) liveRegion = LiveRegionMode.Polite },
+            style = style,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            autoSize = if (tight) TextAutoSize.StepBased(LeastSentence, style.fontSize, 0.5.sp) else null,
         )
         slot.action?.let { action ->
-            QuietButton(stringResource(action.label), Modifier.align(Alignment.CenterEnd).padding(end = ContentStart), inside = 10.dp) {
+            // no higher than the line of the sentence, which stays where it is
+            QuietButton(stringResource(action.label), Modifier.alignByBaseline(), inside = 10.dp, height = ChipHeight) {
                 haptics.tick()
                 when (action) {
                     Slot.Action.FIT -> card.session.fit()
@@ -526,19 +543,15 @@ private fun Sentence(card: GraphCardState, slot: Slot.Sentence) {
 }
 
 @Composable
-private fun Equation(session: GraphSession, tangent: GraphLine.Tangent, place: GraphCardPlace, type: FormulaType) {
-    val slope = tangent.slope
-    val intercept = tangent.intercept
-    // it is still seen when there is no tangent any more, on its way out
-    if (slope.isNaN() || intercept.isNaN()) return
-    val (formula, exact) = remember(slope, intercept) { tangentEquation(slope, intercept) }
+private fun Equation(slot: Slot.Equation, decimal: Char, place: GraphCardPlace, type: FormulaType) {
+    val (formula, exact) = remember(slot) { tangentEquation(slot.slope, slot.intercept) }
     val resources = LocalContext.current.resources
-    val spoken = remember(formula, resources) { resources.getString(R.string.graph_spoken_function, "t", formula.spoken(resources, session.decimal)) }
+    val spoken = remember(formula, resources) { resources.getString(R.string.graph_spoken_function, "t", formula.spoken(resources, decimal)) }
     FormulaLine(
         type = type,
         lead = Lead.Tangent(exact),
         formula = formula,
-        decimal = session.decimal,
+        decimal = decimal,
         width = place.width - FormulaStart - FormulaEnd,
         modifier = Modifier.padding(start = FormulaStart - FormulaBleed).height(EquationHeight).semantics { contentDescription = spoken },
         size = 18,
@@ -647,8 +660,8 @@ private fun Actions(card: GraphCardState, place: GraphCardPlace, onInsert: () ->
     val session = card.session
     val haptics = rememberChromeHaptics()
     val motion = MaterialTheme.motionScheme
-    // a narrow card and large type need the room inside the buttons for the letters
-    val tight = place.width < RoomForLargeType || LocalDensity.current.fontScale > LARGE_TYPE
+    val tight = isTight(place)
+    val (offGround, offInk) = if (BnTheme.isDark) OffOnDark else OffOnLight
     Box(Modifier.fillMaxWidth().height(ActionsHeight)) {
         AnimatedVisibility(
             !card.units,
@@ -671,6 +684,7 @@ private fun Actions(card: GraphCardState, place: GraphCardPlace, onInsert: () ->
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.height(ButtonHeight),
                     enabled = on,
+                    colors = ButtonDefaults.buttonColors(disabledContainerColor = offGround, disabledContentColor = offInk),
                     contentPadding = PaddingValues(horizontal = if (tight) 13.dp else 20.dp),
                 ) { Text(stringResource(R.string.graph_insert), maxLines = 1, softWrap = false) }
             }
@@ -678,14 +692,18 @@ private fun Actions(card: GraphCardState, place: GraphCardPlace, onInsert: () ->
     }
 }
 
+/** A narrow card and large type need the room around the words for the letters. */
+@Composable
+private fun isTight(place: GraphCardPlace): Boolean = place.width < RoomForLargeType || LocalDensity.current.fontScale > LARGE_TYPE
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun QuietButton(label: String, modifier: Modifier = Modifier, inside: Dp, enabled: Boolean = true, onClick: () -> Unit) {
+private fun QuietButton(label: String, modifier: Modifier = Modifier, inside: Dp, height: Dp = ButtonHeight, enabled: Boolean = true, onClick: () -> Unit) {
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         TextButton(
             onClick = onClick,
             shapes = ButtonDefaults.shapes(),
-            modifier = modifier.height(ButtonHeight),
+            modifier = modifier.height(height),
             enabled = enabled,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
             contentPadding = PaddingValues(horizontal = inside),
@@ -757,6 +775,14 @@ private const val LARGE_TYPE = 1.15f
 private const val LARGEST_TYPE = 1.3f
 private val RoomForLargeType = 340.dp
 private const val OFF = 0.38f
+private val LeastSentence = 12.sp
+
+/** Colours of a line that stand out less than this from the card need help. */
+private const val SEEN_CONTRAST = 2f
+
+/** "Einfügen" while it is not possible: ground and word, on a light card and on a dark one. */
+private val OffOnLight = Color(0xFFE8E7E4) to Color(0xFFA8A6A2)
+private val OffOnDark = Color(0xFF444240) to Color(0xFF8B8883)
 
 private const val CHOICES = 6
 private const val LAST_UNIT = 60

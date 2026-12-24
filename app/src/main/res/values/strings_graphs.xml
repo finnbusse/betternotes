@@ -16,6 +16,7 @@
     <string name="graph_outside">The curve lies outside</string>
     <string name="graph_no_values">Has no values here</string>
     <string name="graph_discarded">Graph discarded</string>
+    <string name="graph_not_inserted">The graph couldn’t be inserted</string>
     <string name="graph_add_function">Add function</string>
     <string name="graph_units_unreadable">Unit can’t be read</string>
     <string name="graph_units_set">Set</string>
@@ -24,8 +25,8 @@
     <string name="graph_mistake_bracket">There is one bracket too many</string>
     <string name="graph_mistake_empty">Something is missing in the brackets</string>
     <string name="graph_mistake_exponent">Something is missing in the exponent</string>
-    <string name="graph_mistake_between">Something is missing between %1$s and %2$s</string>
-    <string name="graph_mistake_start">%1$s can’t stand at the beginning</string>
+    <string name="graph_mistake_between">Missing between %1$s and %2$s</string>
+    <string name="graph_mistake_start">“%1$s” can’t stand at the beginning</string>
     <string name="graph_mistake_sign">“%1$s” doesn’t fit here</string>
     <string name="graph_mistake_name">“%1$s” is not a function</string>
     <string name="graph_mistake_number">This number can’t be read</string>

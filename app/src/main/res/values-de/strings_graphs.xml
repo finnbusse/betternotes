@@ -16,6 +16,7 @@
     <string name="graph_outside">Die Kurve liegt außerhalb</string>
     <string name="graph_no_values">Hat hier keine Werte</string>
     <string name="graph_discarded">Graph verworfen</string>
+    <string name="graph_not_inserted">Der Graph konnte nicht eingefügt werden</string>
     <string name="graph_add_function">Funktion ergänzen</string>
     <string name="graph_units_unreadable">Einheit nicht lesbar</string>
     <string name="graph_units_set">Festlegen</string>
@@ -25,7 +26,7 @@
     <string name="graph_mistake_empty">In der Klammer fehlt etwas</string>
     <string name="graph_mistake_exponent">Im Exponenten fehlt etwas</string>
     <string name="graph_mistake_between">Zwischen %1$s und %2$s fehlt etwas</string>
-    <string name="graph_mistake_start">%1$s kann nicht am Anfang stehen</string>
+    <string name="graph_mistake_start">„%1$s“ kann nicht am Anfang stehen</string>
     <string name="graph_mistake_sign">„%1$s“ passt hier nicht</string>
     <string name="graph_mistake_name">„%1$s“ ist keine Funktion</string>
     <string name="graph_mistake_number">Die Zahl ist nicht lesbar</string>

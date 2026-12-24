@@ -459,11 +459,7 @@ internal class GraphSession(
     /** The colours a function can have here, as they are stored: those of the pen that stand out from the paper. */
     val colors: List<Int> = palette.distinct().filter { standsOut(it) }
 
-    private fun standsOut(argb: Int): Boolean {
-        val ink = Color(shown(argb)).luminance()
-        val ground = Color(paper).luminance()
-        return (max(ink, ground) + 0.05f) / (min(ink, ground) + 0.05f) >= MIN_CONTRAST
-    }
+    private fun standsOut(argb: Int): Boolean = contrast(Color(shown(argb)), Color(paper)) >= MIN_CONTRAST
 
     private fun nextColor(): Int {
         val used = lines.filterIsInstance<GraphLine.Function>().map { shown(it.argb) }
@@ -710,6 +706,13 @@ internal class GraphSession(
         fun decimals(value: Double, most: Int): String =
             BigDecimal(value).setScale(most, RoundingMode.HALF_EVEN).let { if (it.signum() == 0) BigDecimal.ZERO else it.stripTrailingZeros() }.toPlainString()
     }
+}
+
+/** How well two colours are told apart, from 1 to 21, as WCAG measures it. */
+internal fun contrast(a: Color, b: Color): Float {
+    val one = a.luminance()
+    val other = b.luminance()
+    return (max(one, other) + 0.05f) / (min(one, other) + 0.05f)
 }
 
 /**
