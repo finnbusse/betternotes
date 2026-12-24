@@ -131,6 +131,30 @@ Rules:
 - Selection shows a contextual pill right above/below the selection bounds.
 - When the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
 
+## Widgets
+
+- A widget is a piece of paper on the home screen, not a box with a header. No app name, no logo, no
+  headline, nothing that explains the obvious. The user's own page carries it.
+- The surfaces are those of the app (`res/values/colors_widget.xml`, light and `-night`: the launcher
+  decides). Ink, or the accent chosen in the app, for the one main action; never a coloured
+  container.
+- Corners are concentric: the outer radius is the system's (`widget_radius`), what lies inside has
+  the outer radius minus its distance to the edge. A cover on a shelf is never rounder than a
+  quarter of its width.
+- One notebook: its last page fills the widget, with the spine in the colour of the notebook and a
+  paper label (title, page, "+" for a fresh page). Too small for a label, the page stands alone
+  or the words do; whiteboards are shown whole and have no "+".
+- Shelves: covers in the shape of a page, the name beneath, or beside when there is height for only
+  one line of them. As many as fit without getting small, never stretched.
+- Quick access: the tool pill of the editor. The new notebook is filled with ink; what does not fit
+  goes in the order whiteboard, search, import.
+- Every size gets a layout made for it. If something would be cut, floating in emptiness or below
+  48dp, it is left out instead.
+- Only what stays true: the page, not "2 hours ago".
+- The press feedback has the shape of what is pressed. TalkBack hears the notebook and the page, and
+  "New page in …" on the "+".
+- An empty widget says in one line how it fills, and does it on a tap.
+
 ## Review checklist (run it on your screenshots before calling a screen done)
 
 - Put your screenshot next to the specimen. Same calm? Same weights? Same amount of colour
