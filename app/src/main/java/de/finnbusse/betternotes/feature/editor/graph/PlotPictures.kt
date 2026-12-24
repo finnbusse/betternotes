@@ -14,13 +14,21 @@ import kotlin.math.max
 // nobody knows beforehand how long a term takes; the paths go back to the main thread, which only
 // draws them (PlotPainter).
 
-/** One stroke of the axes as an outline, with its corners `x0, y0, x1, y1 …` to tell it from others. */
-internal class AxisStroke(val argb: Int, val path: Path, private val corners: FloatArray) {
+/** Which curve a name belongs to: that of [function] with this [generation] (see [TermGlide.generation]). */
+internal data class NameOf(val function: GraphLine.Function, val generation: Int)
+
+/**
+ * One stroke of the axes, or of the name of a graph, as an outline, with its corners
+ * `x0, y0, x1, y1 …` to tell it from others.
+ *
+ * @property name null for the axes and their numbers
+ */
+internal class AxisStroke(val argb: Int, val name: NameOf?, val path: Path, private val corners: FloatArray) {
     /** True when [other], moved by ([dx], [dy]), looks like this one. */
     fun looksLike(other: AxisStroke, dx: Float, dy: Float): Boolean {
         val a = corners
         val b = other.corners
-        if (argb != other.argb || a.size != b.size) return false
+        if (argb != other.argb || name != other.name || a.size != b.size) return false
         for (i in a.indices) if (abs(a[i] - b[i] - (if (i and 1 == 0) dx else dy)) > SAME_PT) return false
         return true
     }
@@ -83,6 +91,8 @@ internal class PlotFrame(
     /** The axes stay as they were drawn last, with all their numbers. */
     val keepsAxes: Boolean,
     val curves: List<CurveFrame>,
+    /** The curves the [PlotSheet.names] belong to, in their order. */
+    val names: List<NameOf>,
     val fades: Boolean,
     val movedX: Float,
     val movedY: Float,
@@ -126,6 +136,7 @@ internal class PlotDrawer(
 
     // Only touched by the one Runnable that works.
     private var axesText = ""
+    private var names = emptyList<NameOf>()
     private var axes: AxesPicture? = null
     private var curveTexts = HashMap<GraphLine, String>()
     private var curves = HashMap<GraphLine, CurvePicture>()
@@ -162,17 +173,19 @@ internal class PlotDrawer(
     }
 
     private fun picture(frame: PlotFrame): PlotPicture {
-        val text = if (frame.keepsAxes && axes != null) axesText else frame.sheet.axesText(frame.numbersOf)
         val before = axes
-        val seen = if (before != null && text == axesText) {
+        val keeps = frame.keepsAxes && before != null
+        val text = if (keeps) axesText else frame.sheet.axesText(frame.numbersOf)
+        val seen = if (before != null && text == axesText && (keeps || frame.names == names)) {
             before
         } else {
             val s = frame.sheet
             // without axes, when they are ink already, and also when the engine refuses them, the graph has its place all the same
-            AxesPicture(outlines(text)?.let(::strokes) ?: before?.strokes.orEmpty(), s.originX, s.originY, s.area, frame.movedX, frame.movedY)
+            AxesPicture(outlines(text)?.let { strokes(it, frame.names) } ?: before?.strokes.orEmpty(), s.originX, s.originY, s.area, frame.movedX, frame.movedY)
         }
         axes = seen
         axesText = text
+        if (!keeps) names = frame.names
         val texts = HashMap<GraphLine, String>()
         val pictures = HashMap<GraphLine, CurvePicture>()
         val shown = ArrayList<CurvePicture>(frame.curves.size)
@@ -241,7 +254,8 @@ private inline fun readOutlines(bytes: ByteArray, stroke: (argb: Int) -> Unit, c
     }
 }
 
-private fun strokes(bytes: ByteArray): List<AxisStroke> {
+/** The strokes of a [PlotSheet.axesText] with these [names]. */
+private fun strokes(bytes: ByteArray, names: List<NameOf>): List<AxisStroke> {
     val out = ArrayList<AxisStroke>()
     var corners = FloatArray(256)
     var n = 0
@@ -261,10 +275,12 @@ private fun strokes(bytes: ByteArray): List<AxisStroke> {
             corners[n++] = x
             corners[n++] = y
         },
-        end = { out += AxisStroke(colour, path, corners.copyOf(n)) },
+        end = { out += AxisStroke(colour or OPAQUE, names.getOrNull(PlotSheet.nameOf(colour)), path, corners.copyOf(n)) },
     )
     return out
 }
+
+private const val OPAQUE = 0xFF shl 24
 
 /** All pieces of a curve as one path: they have one colour and do not lie on each other. */
 private fun path(bytes: ByteArray): Path {

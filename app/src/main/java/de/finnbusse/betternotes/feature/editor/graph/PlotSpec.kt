@@ -42,9 +42,9 @@ internal data class PlotCurve(
     val isPale: Boolean = false,
 )
 
-/** A name to be written at the end of the graph of [term]. */
+/** The name of [function], to be written at the end of the graph of [term]. */
 @Immutable
-internal data class CurveName(val letter: Char, val argb: Int, val term: String)
+internal data class CurveName(val function: GraphLine.Function, val argb: Int, val term: String)
 
 /** The ends of both axes on the page, arrows included, in pt. */
 @Immutable
@@ -91,7 +91,7 @@ internal data class PlotSheet(
 ) {
     /**
      * The axes with their numbers and the names of the graphs. Both keep away from all graphs, which
-     * are not drawn.
+     * are not drawn. The colours say which strokes belong to which name ([nameOf]).
      *
      * @param numbersOf the area for which the numbers were placed: while an axis is pulled they stay
      *   where they are, whatever the graphs do in the part that is new
@@ -101,7 +101,7 @@ internal data class PlotSheet(
         for (c in curves) if (c.exists) avoid(c)
         if (numbersOf != null && numbersOf != area) line("within", numbersOf.left, numbersOf.top, numbersOf.right, numbersOf.bottom)
         if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth(penWidth)).append('\n')
-        for (n in names) name(n)
+        names.forEachIndexed { i, n -> name(n, (n.argb and RGB) or (OPAQUE - 1 - i shl 24)) }
     }
 
     /**
@@ -118,7 +118,7 @@ internal data class PlotSheet(
         frame()
         if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth(penWidth)).append('\n')
         for (c in curves) if (c.exists) curve(c, c.term, c.place)
-        for (n in names) name(n)
+        for (n in names) name(n, n.argb)
     }
 
     private fun StringBuilder.frame() {
@@ -142,8 +142,8 @@ internal data class PlotSheet(
         append(c.term).append('\n')
     }
 
-    private fun StringBuilder.name(n: CurveName) {
-        append("name ").colour(n.argb).append(' ').append(n.letter).append(' ').append(n.term).append('\n')
+    private fun StringBuilder.name(n: CurveName, argb: Int) {
+        append("name ").colour(argb).append(' ').append(n.function.letter).append(' ').append(n.term).append('\n')
     }
 
     private fun StringBuilder.line(word: String, vararg numbers: Float) {
@@ -158,6 +158,16 @@ internal data class PlotSheet(
         /** Axes, ticks and digits are drawn with half the width of the pen, within these limits. */
         private const val THINNEST_PT = 0.6f
         private const val THICKEST_PT = 1f
+
+        /**
+         * Ink is opaque. That leaves the byte that would say so free to tell the strokes of the names
+         * from each other, and from the axes, in what the engine makes of [axesText].
+         */
+        private const val OPAQUE = 0xFF
+        private const val RGB = 0xFFFFFF
+
+        /** Which of the [names] a stroke of colour [argb] belongs to; -1 for the axes. */
+        fun nameOf(argb: Int): Int = OPAQUE - 1 - (argb ushr 24)
 
         fun axesWidth(penWidth: Float): Float = (penWidth / 2).coerceIn(THINNEST_PT, THICKEST_PT)
 
@@ -182,7 +192,7 @@ internal data class PlotSheet(
                 when (line) {
                     is GraphLine.Function -> {
                         curves += PlotCurve(line, CurveKind.FUNCTION, line.argb, term, isPale = pale)
-                        if (named) names += CurveName(line.letter, line.argb, term)
+                        if (named) names += CurveName(line, line.argb, term)
                     }
                     is GraphLine.Derivative -> curves += PlotCurve(line, CurveKind.DERIVATIVE, function.argb, term, isPale = pale)
                     is GraphLine.Tangent -> {

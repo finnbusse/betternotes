@@ -60,10 +60,11 @@ class PlotSpecTest {
             s.inkText(),
         )
         assertEquals(
-            frame + "avoid 1.4 x^(2)-3\navoid-derivative 1.4 x^(2)-3\navoid-tangent 1.4 1; x^(2)-3\navoid 1.4 0,5x+1\naxes ff1f1f1f 0.7\n" + names,
+            frame + "avoid 1.4 x^(2)-3\navoid-derivative 1.4 x^(2)-3\navoid-tangent 1.4 1; x^(2)-3\navoid 1.4 0,5x+1\naxes ff1f1f1f 0.7\n" + "name fe1f1f1f f x^(2)-3\nname fd1b4fd8 g 0,5x+1\n",
             s.axesText(),
         )
         assertEquals(frame + "tangent ff1f1f1f 1.4 dashed 0.5; (1-0.250)*(x)+0.250*(x^(2)-3)\n", s.curveText(s.curves[2], PlotTerms.mixed("x", "x^(2)-3", 250), "0.5"))
+        assertEquals("their strokes are told apart", listOf(-1, 0, 1), listOf(0xFF1F1F1F, 0xFE1F1F1F, 0xFD1B4FD8).map { PlotSheet.nameOf(it.toInt()) })
         val before = s.area.copy(right = 300f)
         assertTrue(s.axesText(before).contains("\nwithin ${before.left} ${before.top} 300.0 ${before.bottom}\n"))
         assertFalse("nothing is new", s.axesText(s.area).contains("within"))
@@ -84,7 +85,7 @@ class PlotSpecTest {
         val added = PlotSheet.of(testSession(drawn = 1).press("x"), PlotArea(1f, 2f, 303.5f, 404f))!!
         assertNull(added.axes)
         assertEquals(PlotArea(1f, 2f, 303.5f, 404f), added.area)
-        assertEquals(listOf('g'), added.names.map { it.letter })
+        assertEquals(listOf('g'), added.names.map { it.function.letter })
         assertNull("nobody knows what a tick is", PlotSheet.of(testSession(drawn = 1, unitX = null).press("x")))
     }
 

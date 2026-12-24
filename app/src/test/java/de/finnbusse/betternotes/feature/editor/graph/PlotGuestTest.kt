@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.graph
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
@@ -317,6 +318,43 @@ class PlotGuestTest {
         g.sync()
         assertEquals(listOf("x^(2)+2+x"), engine.curves().map { it.substringAfter("solid ") })
         assertTrue(page.frames(guests) <= 1)
+    }
+
+    @Test
+    fun aNameIsThereAsMuchAsItsCurve() {
+        val session = testSession().press("x").apply { addFunction() }.press("x + 1")
+        val second = session.lines.last() as GraphLine.Function
+        val glide = PlotGlide { "ln" !in it }
+        val painter = PlotPainter()
+        val drawer = PlotDrawer(AtOnce, AtOnce) { painter.show(it, glide = painter.axes != null) }
+        val bmp = Bitmap.createBitmap(1200, 1400, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp).apply { scale(2.5f, 2.5f) }
+        val pixels = IntArray(bmp.width * bmp.height)
+        fun blue(): Int {
+            bmp.eraseColor(PaperColors.WHITE)
+            glide.frame()?.let(drawer::draw)
+            painter.draw(canvas, page.ground, glide.curves, 1f, exact = false)
+            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            return pixels.count { (it and 0xFF) - (it shr 16 and 0xFF) > 40 }
+        }
+        fun alpha() = glide.curves.first { it.curve.line === second }.alpha
+        glide.show(PlotSheet.of(session)!!, glide = false)
+        assertTrue(blue() > 1_000)
+        session.press("⌫ ⌫ ⌫ ln x")
+        glide.show(PlotSheet.of(session)!!, glide = true)
+        var empty = 0
+        repeat(80) {
+            val seen = blue()
+            if (alpha() <= 0.05f) {
+                empty++
+                assertEquals("the name alone after ${it * 8} ms", 0, seen)
+            }
+            glide.step(0.008f)
+            painter.step(0.008f)
+        }
+        assertTrue("$empty", empty in 1..3)
+        assertTrue(blue() > 1_000)
+        assertTrue(painter.isResting)
     }
 
     @Test

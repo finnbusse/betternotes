@@ -210,17 +210,7 @@ internal class PlotGuest(
 
     /** Lets the engine draw what is to be seen now. */
     private fun ask() {
-        val sheet = sheet ?: return
-        val curves = glide.curves.map { m ->
-            val f = m.function
-            CurveFrame(m.curve, f.generation, if (f.isLeaving) null else f.term, m.place?.place, m.place?.x0 ?: Double.NaN)
-        }
-        drawer.draw(
-            PlotFrame(
-                sheet, if (held is Held.End) numbersOf else null, keepsAxes = held is Held.Point, curves,
-                fades = held == null, painter.movedX, painter.movedY,
-            ),
-        )
+        glide.frame(if (held is Held.End) numbersOf else null, keepsAxes = held is Held.Point, fades = held == null, painter.movedX, painter.movedY)?.let(drawer::draw)
     }
 
     /** A picture has come from the engine. */

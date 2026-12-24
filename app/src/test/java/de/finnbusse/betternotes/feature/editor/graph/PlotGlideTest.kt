@@ -97,6 +97,19 @@ class PlotGlideTest {
     }
 
     @Test
+    fun betweenTwoCurvesTheAxesAreNotEmpty() {
+        val g = shown("x")
+        g.aim("sqrt(x)", glide = true)
+        var empty = 0
+        repeat(120) {
+            g.step(0.008f)
+            if (g.alpha <= 0.05f) empty++
+        }
+        assertEquals("sqrt(x)" to 1f, g.term!!.text to g.alpha)
+        assertTrue("$empty frames of 8 ms without a curve", empty <= 2)
+    }
+
+    @Test
     fun anEmptiedLineLosesItsCurveAndGetsANewOne() {
         val g = shown("x")
         g.aim(null, glide = true)

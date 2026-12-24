@@ -168,7 +168,7 @@ internal class PlotPainter {
         tone(ground, moving, exact)
         // As a whole: where two strokes lie on each other nothing may be darker while it comes.
         if (alpha < 1f) canvas.saveLayerAlpha(around(bounds), alphaOf(alpha))
-        for (i in inks.indices) drawMarks(canvas, inks[i])
+        for (i in inks.indices) drawMarks(canvas, inks[i], moving)
         for (i in moving.indices) {
             val m = moving[i]
             val a = m.alpha
@@ -181,19 +181,31 @@ internal class PlotPainter {
         if (alpha < 1f) canvas.restore()
     }
 
-    private fun drawMarks(canvas: Canvas, ink: Ink) {
+    private fun drawMarks(canvas: Canvas, ink: Ink, moving: List<MovingCurve>) {
         val split = ink.tone.isSplit
         if (split) canvas.saveLayer(around(ink.bounds), null)
         for (i in marks.indices) {
             val m = marks[i]
             if (m.stroke.argb != ink.argb) continue
-            paint.color = PageGuide.faded(ink.tone.argb or OPAQUE, m.fade.value)
+            val name = m.stroke.name
+            val alpha = if (name == null) m.fade.value else m.fade.value * seenOf(name, moving)
+            if (alpha <= 0f) continue
+            paint.color = PageGuide.faded(ink.tone.argb or OPAQUE, alpha)
             drawAt(canvas, m.stroke.path, movedX - m.movedX, movedY - m.movedY)
         }
         if (split) {
             ink.tone.recolor(canvas)
             canvas.restore()
         }
+    }
+
+    /** A name is there as much as its curve is. */
+    private fun seenOf(name: NameOf, moving: List<MovingCurve>): Float {
+        for (i in moving.indices) {
+            val m = moving[i]
+            if (m.curve.line === name.function) return if (m.function.generation == name.generation) m.alpha else 0f
+        }
+        return 0f
     }
 
     private fun drawCurve(canvas: Canvas, c: Curve, alpha: Float) {

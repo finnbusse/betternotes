@@ -19,6 +19,9 @@ internal class Fade(start: Float) {
     private val spring = CanvasSprings.fastEffects().apply { snapTo(start) }
 
     val value: Float get() = spring.value.coerceIn(0f, 1f)
+
+    /** So little of it is left that nobody misses the rest. */
+    val isUnseen: Boolean get() = spring.target == 0f && spring.value < UNSEEN
     val target: Float get() = spring.target
     val isResting: Boolean get() = spring.value == spring.target && spring.velocity == 0f
 
@@ -35,6 +38,9 @@ internal class Fade(start: Float) {
         /** Half a step of a colour channel. */
         const val REST = 0.002f
         const val REST_SPEED = 0.05f
+
+        /** The last bit of a spring takes as long as all the rest of it. */
+        const val UNSEEN = 0.05f
     }
 }
 
@@ -80,6 +86,9 @@ internal class TermGlide(val function: GraphLine.Function, private val isEverywh
     var generation = 0
         private set
 
+    /** The [generation] of the curve of [goal], also while the old one is still going. */
+    val nextGeneration: Int get() = if (isLeaving && goal != null) generation + 1 else generation
+
     /** What is to be drawn now; null when nothing was typed yet. */
     val term: MixedTerm? get() = to?.let { MixedTerm(from, it, if (way.value == 1f) PlotTerms.PARTS else (way.value * PlotTerms.PARTS).roundToInt()) }
 
@@ -95,7 +104,7 @@ internal class TermGlide(val function: GraphLine.Function, private val isEverywh
         when {
             !glide -> finish()
             term == null -> fade.to(0f, glide = true)
-            to == null || fade.value == 0f -> appear(term)
+            to == null || fade.isUnseen -> appear(term)
             // it comes back to what is still there
             term == to && !isOld -> fade.to(1f, glide = true)
             // the old one goes, and the new one waits for that
@@ -139,6 +148,7 @@ internal class TermGlide(val function: GraphLine.Function, private val isEverywh
         to = term
         isOld = false
         way.snapTo(1f)
+        fade.to(0f, glide = false)
         fade.to(1f, glide = true)
     }
 
@@ -161,7 +171,7 @@ internal class TermGlide(val function: GraphLine.Function, private val isEverywh
         if (way.value != 1f) way.step(dt, REST, REST_SPEED)
         fade.step(dt)
         val next = goal
-        if (next != null && isLeaving && fade.value == 0f) appear(next)
+        if (next != null && fade.isUnseen) appear(next)
         return !isResting
     }
 
@@ -300,6 +310,24 @@ internal class PlotGlide(private val isEverywhere: (String) -> Boolean) {
         isResting = !moves
         if (isResting) clean()
         return moves
+    }
+
+    /**
+     * What the engine has to draw for this moment.
+     *
+     * @param numbersOf see [PlotSheet.axesText]
+     * @param keepsAxes see [PlotFrame.keepsAxes]
+     * @param movedX and
+     * @param movedY how far the graph has been moved by hand since the first picture, in pt
+     */
+    fun frame(numbersOf: PlotArea? = null, keepsAxes: Boolean = false, fades: Boolean = true, movedX: Float = 0f, movedY: Float = 0f): PlotFrame? {
+        val sheet = sheet ?: return null
+        val now = curves.map { m ->
+            val f = m.function
+            CurveFrame(m.curve, f.generation, if (f.isLeaving) null else f.term, m.place?.place, m.place?.x0 ?: Double.NaN)
+        }
+        val names = sheet.names.map { n -> NameOf(n.function, functions.first { it.function === n.function }.nextGeneration) }
+        return PlotFrame(sheet, numbersOf, keepsAxes, now, names, fades, movedX, movedY)
     }
 
     private fun clean() {
