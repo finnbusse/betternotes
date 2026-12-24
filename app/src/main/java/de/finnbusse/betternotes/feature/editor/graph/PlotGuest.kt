@@ -74,6 +74,9 @@ internal interface PlotCanvas {
     /** Adds the plot [spec] to the page as one undo step; null when nothing was added. */
     fun insert(spec: String): InsertedInk?
 
+    /** Takes the page to where [ink] is seen, when nothing of it is in view. */
+    fun goTo(ink: InsertedInk)
+
     /** The pages show [ink] themselves everywhere in view. */
     fun isShown(ink: InsertedInk): Boolean
 

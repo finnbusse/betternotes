@@ -37,6 +37,7 @@ internal class TestPlotCanvas(
     val ticks = ArrayList<Tick>()
     var excluded = emptyList<Rect>()
     var inserted: String? = null
+    var wentTo: InsertedInk? = null
     var refuses = false
     var shows = false
 
@@ -60,6 +61,10 @@ internal class TestPlotCanvas(
         if (refuses) return null
         inserted = spec
         return InsertedInk(0f, 0f, 100f, 100f, 7L)
+    }
+
+    override fun goTo(ink: InsertedInk) {
+        wentTo = ink
     }
 
     override fun isShown(ink: InsertedInk) = shows

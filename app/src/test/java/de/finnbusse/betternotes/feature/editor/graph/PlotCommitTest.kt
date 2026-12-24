@@ -11,6 +11,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -28,8 +29,9 @@ class PlotCommitTest {
     private val guests = PageGuests({ false }, { page.redraws++ })
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private var discarded = 0
+    private var refused = 0
     private val engine = CountingOutlines()
-    private val builder = GraphBuilder(scope, guests, pill, { discarded++ }) { session, canvas, grid, drawn, exact ->
+    private val builder = GraphBuilder(scope, guests, pill, { discarded++ }, { refused++ }) { session, canvas, grid, drawn, exact ->
         PlotGuest(session, canvas, pill, grid, drawn, exact, AtOnce, AtOnce, engine)
     }
 
@@ -65,6 +67,7 @@ class PlotCommitTest {
         assertTrue(builder.insert())
         assertEquals(PlotSheet.of(session)!!.inkText(), page.inserted)
         assertNull("the card goes", builder.session)
+        assertNotNull("the page comes back when somebody has leafed on", page.wentTo)
         page.shows = true
         page.frames(guests)
         assertTrue("and so does the preview", guests.isEmpty)
@@ -79,7 +82,9 @@ class PlotCommitTest {
         assertFalse("unfinished", builder.insert())
         session.press("3")
         page.refuses = true
+        assertEquals("that has its place in the card", 0, refused)
         assertFalse("the page refuses", builder.insert())
+        assertEquals("and that is said", 1, refused)
         assertSame(session, builder.session)
         assertEquals(session, builder.guest!!.session)
     }
@@ -112,10 +117,12 @@ class PlotCommitTest {
         start("x² − 3 x")
         guests.onPageGone("other")
         assertFalse(guests.isEmpty)
+        assertEquals(true to false, builder.holds("page") to builder.holds("other"))
         guests.onPageGone("page")
         assertTrue(guests.isEmpty)
         assertNull(builder.session)
         assertFalse(builder.canBringBack)
+        assertFalse(builder.holds("page"))
         page.frames(guests)
         assertFalse(page.frameAsked)
     }

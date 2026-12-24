@@ -20,10 +20,12 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.BackdropCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHarness
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
 import de.finnbusse.betternotes.feature.editor.canvas.newNotebook
+import de.finnbusse.betternotes.feature.editor.canvas.viewOf
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillHost
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
@@ -33,6 +35,7 @@ import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -195,7 +198,7 @@ internal class PlotPageTest : BackdropCanvas() {
         for ((paper, name) in listOf(PaperColors.WHITE to "plot_10_done", PaperColors.INK to "plot_10_done_dark")) {
             open(paper)
             write("notes_head")
-            val builder = GraphBuilder(scope, guests, pill, {}) { s, c, g, drawn, exact -> PlotGuest(s, c, pill, g, drawn, exact, AtOnce, AtOnce) }
+            val builder = GraphBuilder(scope, guests, pill, {}, {}) { s, c, g, drawn, exact -> PlotGuest(s, c, pill, g, drawn, exact, AtOnce, AtOnce) }
             val session = session(paper)
             builder.start(session, page, PlotGrid(grid.x0, grid.dx, grid.y0, grid.dy))
             session.two()
@@ -245,8 +248,9 @@ internal class PlotPageTest : BackdropCanvas() {
             scale(page.scale, page.scale)
         }
         val painter = PlotPainter()
-        PlotDrawer(AtOnce, AtOnce) { painter.show(it, glide = false) }.draw(frame(session))
-        painter.draw(canvas, page.ground, moving(session), 1f, exact = false)
+        val glide = PlotGlide { true }.also { it.show(PlotSheet.of(session)!!, glide = false) }
+        PlotDrawer(AtOnce, AtOnce) { painter.show(it, glide = false) }.draw(glide.frame()!!)
+        painter.draw(canvas, page.ground, glide.curves, 1f, exact = false)
     }
 
     /** The design shows one function here. */
@@ -261,13 +265,6 @@ internal class PlotPageTest : BackdropCanvas() {
     }
 
     private fun blank(paper: Int): Bitmap = Bitmap.createBitmap(h.view.width, h.view.height, Bitmap.Config.ARGB_8888).also { it.eraseColor(paper) }
-
-    private fun moving(session: GraphSession): List<MovingCurve> = PlotGlide { true }.also { it.show(PlotSheet.of(session)!!, glide = false) }.curves
-
-    private fun frame(session: GraphSession): PlotFrame {
-        val sheet = PlotSheet.of(session)!!
-        return PlotFrame(sheet, null, false, moving(session).map { CurveFrame(it.curve, it.function.generation, it.function.term, it.place?.place, it.place?.x0 ?: Double.NaN) }, false, 0f, 0f)
-    }
 
     // ---------------------------------------------------------------------- the film
 
@@ -380,5 +377,82 @@ internal class PlotPageTest : BackdropCanvas() {
         glide.back(animate = false)
         assertEquals(moved, page.screenX(0f), 0f)
         assertNull(h.controller.slot("no such page"))
+    }
+
+    /** With every line the card grows upwards by 48 dp. */
+    @Test
+    @Config(qualifiers = "de-w412dp-h915dp-port-xhdpi")
+    fun onAPhoneTheAxesMakeWayForTheCard() {
+        open(PaperColors.WHITE, scale = 412f / 595f, phone = true)
+        write("notes_head")
+        val c = h.controller
+        val d = c.density
+        fun taken(top: Float) = listOf(Rect(8 * d, 8 * d, 404 * d, 64 * d), Rect(336 * d, 72 * d, 404 * d, 114 * d), Rect(8 * d, top * d, 404 * d, 907 * d))
+        fun padding(top: Float) = c.setContentPadding(0f, 118 * d, 0f, (915 - top) * d)
+        padding(541f)
+        val before = c.viewOf(h.slot())
+        val glide = PageGlide(c, h.slot().id)
+        val session = session().press("x² − 3")
+        val g = guest(session)
+        fun grow(top: Float) {
+            padding(top)
+            glide.makeWay(session, taken(top), isPhone = true, animate = false)
+            g.onViewSettled()
+        }
+        for (top in listOf(541f, 493f, 445f)) {
+            if (top == 493f) { session.addFunction(); session.press("0 , 5 x + 1") }
+            if (top == 445f) session.addTangent(session.lines.first() as GraphLine.Function)
+            g.sync()
+            grow(top)
+            settle()
+            val (left, right, bottom, up) = g.nodes
+            assertTrue("$top: ${bottom.y / d}", bottom.y <= (top - 12) * d + 1 && up.y >= (114 + 12) * d - 1)
+            assertTrue("$top: ${left.x / d}..${right.x / d}", left.x >= 32 * d - 1 && right.x <= 380 * d + 1)
+            shot("plot_phone_card_${top.toInt()}")
+        }
+        val there = c.viewOf(h.slot())
+        grow(493f)
+        assertEquals("with more room it stays", there, c.viewOf(h.slot()))
+        glide.back(animate = false)
+        assertEquals(before.left, c.viewOf(h.slot()).left, 0.5f)
+        assertEquals(before.top, c.viewOf(h.slot()).top, 0.5f)
+
+        // moved by hand it stays where it is
+        val another = PageGlide(c, h.slot().id)
+        lay(page.scale, page.screenX(0f) - 60f, page.screenY(0f))
+        val moved = c.viewOf(h.slot())
+        another.makeWay(session, taken(445f), isPhone = true, animate = false)
+        another.back(animate = false)
+        assertEquals(moved, c.viewOf(h.slot()))
+    }
+
+    // --------------------------------------------------------------------- leafing on
+
+    @Test
+    fun insertedFromAnotherPageItIsSeen() {
+        open(PaperColors.WHITE)
+        repeat(14) { runBlocking { app.pages.addPage(docId) } }
+        val c = h.controller
+        waitUntil(message = "the pages") { c.slots.size == 15 }
+        for (to in listOf(1, 4, 10)) {
+            c.scrollToPage(0, animate = false)
+            waitUntil(message = "the first page") { h.slot().engine != null }
+            c.history.dropPage(h.slot().id)
+            var refused = 0
+            val builder = GraphBuilder(scope, guests, pill, {}, { refused++ })
+            builder.start(session().press("x² − 3 x"), page, PlotGrid.PLAIN)
+            val before = NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_ALL)
+            c.scrollToPage(to, animate = false)
+            h.idle()
+            settle()
+            assertFalse(c.isPageVisible(h.slot()))
+            assertEquals("too far away to stay open without being held", to >= 10, h.slot().engine == null)
+            assertTrue("from page ${to + 1}", builder.insert())
+            assertEquals(0, refused)
+            waitUntil(message = "the page comes back") { h.idle(); c.isPageVisible(h.slot()) }
+            assertTrue(NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_ALL) > before + 20)
+            waitUntil(message = "the glide ends") { h.idle(); !c.animator.isRunning }
+            settle()
+        }
     }
 }

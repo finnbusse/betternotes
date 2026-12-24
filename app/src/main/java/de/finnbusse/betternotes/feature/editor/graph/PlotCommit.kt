@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
@@ -13,7 +14,9 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
+import de.finnbusse.betternotes.feature.editor.canvas.takeTo
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import kotlin.math.ceil
@@ -36,12 +39,14 @@ import kotlinx.coroutines.launch
  * @param pill the one that says measures on it
  * @param onDiscarded something was typed that is worth keeping: "Graph verworfen" is to be said,
  *   with a "Rückgängig" that calls [bringBack]
+ * @param onRefused the page did not take the graph; that is to be said, the card stays
  */
 internal class GraphBuilder(
     private val scope: CoroutineScope,
     private val guests: PageGuests,
     private val pill: MeasurePillState,
     private val onDiscarded: () -> Unit,
+    private val onRefused: () -> Unit,
     private val makeGuest: (GraphSession, PlotCanvas, PlotGrid, PlotArea?, Boolean) -> PlotGuest =
         { session, canvas, grid, drawn, exact -> PlotGuest(session, canvas, pill, grid, drawn, exact) },
 ) {
@@ -94,9 +99,9 @@ internal class GraphBuilder(
     }
 
     /**
-     * "Einfügen": the graph becomes ink in one undo step and lies exactly where its preview was.
-     * Nothing is selected afterwards. False when it cannot be inserted now, and then nothing has
-     * changed. Whoever calls it gives the hand its Confirm.
+     * "Einfügen": the graph becomes ink in one undo step and lies exactly where its preview was. When
+     * somebody has leafed on in the meantime the page comes back to it. Nothing is selected
+     * afterwards. False when it cannot be inserted now, and then nothing has changed. Whoever calls it gives the hand its Confirm.
      */
     fun insert(): Boolean {
         val b = build ?: return false
@@ -104,12 +109,20 @@ internal class GraphBuilder(
         if (!b.session.canInsert) return false
         val spec = PlotSheet.of(b.session, b.drawn, b.exact)?.inkText() ?: return false
         g.sync()
-        val ink = b.canvas.insert(spec) ?: return false
+        val ink = b.canvas.insert(spec)
+        if (ink == null) {
+            onRefused()
+            return false
+        }
         close()
         discarded = null
         g.land(ink)
+        b.canvas.goTo(ink)
         return true
     }
+
+    /** The page [pageId] is needed: a graph is being built on it. It stays open however far somebody leafs on. */
+    fun holds(pageId: String): Boolean = build?.canvas?.pageId == pageId
 
     /**
      * "Abbrechen", Back, another page, reading: the graph goes. If more than some signs were typed
@@ -238,7 +251,7 @@ internal class ControllerPlotCanvas(
 
     override fun insert(spec: String): InsertedInk? {
         val ps = slot ?: return null
-        val page = ps.engine ?: return null
+        val page = c.loadNow(ps) ?: return null
         c.selectionState.clear()
         // The engine refuses what it cannot draw; the card has checked every term before.
         val added = try {
@@ -255,6 +268,15 @@ internal class ControllerPlotCanvas(
         val ink = InsertedInk(dirty[0], dirty[1], dirty[2], dirty[3], revision)
         c.applied(ps, dirty, 1, layer = NativeEngine.LAYER_INK)
         return ink
+    }
+
+    override fun goTo(ink: InsertedInk) {
+        val ps = slot ?: return
+        if (inView(ps, ink)) return
+        val vp = c.viewport
+        val left = vp.focusX - (ink.left + ink.right) / 2 * scale
+        val top = vp.focusY - (ink.top + ink.bottom) / 2 * scale
+        c.takeTo(ps, PageView(scale, left, top), animate = ValueAnimator.areAnimatorsEnabled())
     }
 
     override fun isShown(ink: InsertedInk): Boolean {
