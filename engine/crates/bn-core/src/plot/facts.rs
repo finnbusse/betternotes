@@ -12,10 +12,9 @@ const TAIL: f64 = 0.05;
 /// Slope and intercept of the tangent to `term` at `x`. `None` where there is none, and for a term
 /// that cannot be read.
 pub fn tangent(term: &str, x: f64) -> Option<[f64; 2]> {
-    let term = Term::parse(term).ok()?;
-    let (height, slope) = (term.evaluator().at(x), term.derivative().evaluator().at(x));
+    let (height, slope) = Term::parse(term).ok()?.height_and_slope(x)?;
     let line = [slope, height - slope * x];
-    (x.is_finite() && height.is_finite() && line.iter().all(|v| v.is_finite())).then_some(line)
+    line.iter().all(|v| v.is_finite()).then_some(line)
 }
 
 /// The smallest and the largest value of `term` between `from` and `to`, and the values that 5 %
@@ -77,6 +76,34 @@ mod tests {
         assert_near(tangent("0,5x+1", -7.5), [0.5, 1.0]);
         assert_near(tangent("e^(x)", 1.0), [std::f64::consts::E, 0.0]);
         for (term, x) in [("abs(x)", 0.0), ("sqrt(x)", 0.0), ("ln(x)", -1.0), ("1/x", 0.0), ("x^(2)", f64::NAN), ("x^(2)", f64::INFINITY), ("x+", 1.0), ("", 1.0)] {
+            assert_eq!(tangent(term, x), None, "{term} at {x}");
+        }
+    }
+
+    #[test]
+    fn a_corner_that_is_none_has_a_tangent() {
+        for (term, x, line) in [
+            ("x*abs(x)", 0.0, [0.0, 0.0]),
+            ("abs(x)^(3)", 0.0, [0.0, 0.0]),
+            ("sqrt(x^(4))", 0.0, [0.0, 0.0]),
+            ("sin(x)abs(x)+3", 0.0, [0.0, 3.0]),
+            ("x+(x-2)*abs(x-2)", 2.0, [1.0, 0.0]),
+        ] {
+            let got = tangent(term, x).unwrap_or_else(|| panic!("{term} at {x}"));
+            assert!(got.iter().zip(line).all(|(a, b)| (a - b).abs() < 1e-8), "{term} at {x}: {got:?}");
+        }
+        for (term, x) in [
+            ("abs(x)", 0.0),
+            ("abs(sin(x))", 0.0),
+            ("0,001abs(x)", 0.0),
+            ("sqrt(x^(2))", 0.0),
+            ("cbrt(x)", 0.0),
+            ("sqrt(abs(x))", 0.0),
+            ("sqrt(x)", 0.0),
+            ("sqrt(x)*x", 0.0),
+            ("x/abs(x)", 0.0),
+            ("arcsin(x)", 1.0),
+        ] {
             assert_eq!(tangent(term, x), None, "{term} at {x}");
         }
     }

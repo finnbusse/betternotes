@@ -8,6 +8,12 @@
 
 use std::f64::consts::E;
 
+/// How far beside a place its slope is taken when the derivative has no value there, compared to
+/// the size of x, how much both sides may differ, and how far the function may be from the line.
+const BESIDE: f64 = 1e-5;
+const SAME_SLOPE: f64 = 1e-6;
+const OFF_LINE: f64 = 1e-3;
+
 /// Index of an operation in its program.
 pub(super) type Ref = usize;
 
@@ -321,12 +327,35 @@ impl Term {
         Term { program, value: derivatives[self.value], domain }
     }
 
-    /// The straight line that touches this function at `x`; `None` where it has no tangent.
-    pub fn tangent(&self, x: f64) -> Option<Term> {
-        let (height, slope) = (self.evaluator().at(x), self.derivative().evaluator().at(x));
-        if !(x.is_finite() && height.is_finite() && slope.is_finite()) {
+    /// Height and slope of this function at `x`; `None` where it has no value or no tangent.
+    pub(super) fn height_and_slope(&self, x: f64) -> Option<(f64, f64)> {
+        let derivative = self.derivative();
+        let (mut f, mut df) = (self.evaluator(), derivative.evaluator());
+        let height = f.at(x);
+        if !(x.is_finite() && height.is_finite()) {
             return None;
         }
+        let slope = df.at(x);
+        if slope.is_finite() {
+            return Some((height, slope));
+        }
+        // `x·|x|` is flat at 0, although `x/|x|` in its derivative has no value there. The slope is
+        // where both sides lead, if they agree and the function follows it.
+        let mut side = |step: f64| {
+            let (near, far) = (df.at(x + 0.5 * step), df.at(x + step));
+            let slope = 2.0 * near - far;
+            let follows = (f.at(x + step) - height - slope * step).abs() <= OFF_LINE * step.abs() * (1.0 + slope.abs());
+            follows.then_some(slope)
+        };
+        let step = BESIDE * x.abs().max(1.0);
+        let (left, right) = (side(-step)?, side(step)?);
+        let agree = (left - right).abs() <= SAME_SLOPE * (1.0 + left.abs().max(right.abs()));
+        agree.then_some((height, 0.5 * (left + right)))
+    }
+
+    /// The straight line that touches this function at `x`; `None` where it has no tangent.
+    pub fn tangent(&self, x: f64) -> Option<Term> {
+        let (height, slope) = self.height_and_slope(x)?;
         let mut program = Program::default();
         let (at, height, slope) = (program.constant(x), program.constant(height), program.constant(slope));
         let run = program.x();
