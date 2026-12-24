@@ -492,7 +492,7 @@ internal class MakeRoom(
      * it before the frame is laid out.
      */
     fun reposition() {
-        if (isVertical) following?.stay()
+        following?.stay()
         val slot = on
         if (slot == null) {
             hush()
@@ -903,6 +903,7 @@ internal class MakeRoom(
         }
 
         fun go() {
+            stay()
             way.target = 0f
             val edge = c.toScreenY(source, source.entity.height)
             if (edge < 0f) {
@@ -924,6 +925,7 @@ internal class MakeRoom(
          * behind the new one, and the others would jump: it is [source] that stays.
          */
         fun stay() {
+            if (!isVertical) return
             if (c.slots.size != count) {
                 count = c.slots.size
                 moveView(top - c.toScreenY(source, 0f))

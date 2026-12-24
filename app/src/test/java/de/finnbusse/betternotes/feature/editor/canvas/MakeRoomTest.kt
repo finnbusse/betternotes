@@ -536,21 +536,31 @@ internal class MakeRoomTest {
         assertEquals(here, h.sy(0f), 0.5f)
         assertEquals(there, seen(), 0.5f)
 
-        // he scrolls on while the lines are written: what he sees stays
-        open(line(19) - 1.5f)
-        pull(3 * STEP, parts = 12)
-        letGo()
-        c.viewport.ty -= 700f
-        c.onViewportChanged()
-        room.reposition()
-        val now = seen()
-        waitUntil(message = "the page is in the document") { c.slots.size == 5 }
-        room.reposition()
-        assertEquals(now, seen(), 0.5f)
-        waitUntil(message = "written") { steps.size == 2 && room.isIdle }
-        settle()
-        assertEquals(now, seen(), 0.5f)
-        assertFalse(room.pagesMove)
+        // he scrolls on while the lines are written: what he sees stays, whether the canvas has
+        // already said that there is a new page when they are written or not
+        for (saysSo in listOf(true, false)) {
+            view(SMALL, 520f)
+            open(line(19) - 1.5f)
+            pull(3 * STEP, parts = 12)
+            letGo()
+            c.viewport.ty -= 700f
+            c.onViewportChanged()
+            room.reposition()
+            val now = seen()
+            if (saysSo) {
+                waitUntil(message = "the page is in the document") { c.slots.size == 5 }
+                room.reposition()
+                assertEquals(now, seen(), 0.5f)
+            }
+            waitUntil(message = "written") { steps.size == 2 && room.isIdle }
+            settle()
+            assertEquals(now, seen(), 0.5f)
+            assertFalse(room.pagesMove)
+            done = null
+            room.step(steps.removeAt(1), undo = true) { done = it }
+            waitUntil(message = "undone") { done == RoomResult.DONE && c.slots.size == 4 && room.isIdle }
+            settle()
+        }
     }
 
     /** The pen lands while the pages glide to their places: none of them moves under it. */
