@@ -192,8 +192,35 @@ fn justified_and_spaced_text_keeps_its_words() {
         "BT /F2 10 Tf 3 Tc 100 600 Td (abcde fgh) Tj 0 Tc 0 -30 Td [(a) -300 (b) -300 (c) -300 (d) -300 (e) -1100 (f) -300 (g) -300 (h) -300 (i)] TJ ET",
     );
     assert_eq!(words(&rows), [vec![100.0, 137.0, 148.0, 169.0], vec![100.0, 137.0, 148.0, 177.0]]);
-    // A formula has equal gaps too, but not so many.
-    assert_eq!(shape(&rows_of("rows-formula", "BT /F2 10 Tf 100 600 Td (a + b + c = d) Tj ET")), [(100.0, 7)]);
+    // Letters with blanks between them, two between the words; the second font has a character map.
+    let rows = rows_of("rows-spaced-heading", "BT /F2 10 Tf 100 600 Td (E I N L E I T U N G  A B C) Tj ET");
+    assert_eq!(words(&rows), [vec![100.0, 195.0, 205.0, 230.0]]);
+    let letters = [5, 9, 14, 12, 5, 9, 20, 21, 14].map(|code| format!("{code:04x}")).join("0020");
+    assert_eq!(shape(&rows_of("rows-spaced-map", &format!("BT /F3 10 Tf 100 600 Td <{letters}> Tj ET"))), [(100.0, 1)]);
+}
+
+/// The gaps of a term are as equal as those between spaced letters.
+#[test]
+fn terms_and_equations_keep_their_words() {
+    for (text, words) in [
+        ("a + b + c = d", 7),
+        ("a + b + c + d = e", 9),
+        ("3 * x + 5 = 2 * x - 7", 11),
+        ("6 C + 6 H > 2 A + 3 B + 4 D", 14),
+        ("1 2 3 4 5 6 7 8 9", 9),
+        ("1 , 1 , 2 , 3 , 5 , 8", 11),
+        ("( a + b ) * ( a - b ) = ?", 13),
+    ] {
+        for font in ["F1", "F2"] {
+            let rows = rows_of("rows-terms", &format!("BT /{font} 12 Tf 100 600 Td ({}) Tj ET", text.replace('(', "\\(").replace(')', "\\)")));
+            assert_eq!(shape(&rows), [(100.0, words)], "{text} in {font}");
+        }
+    }
+    // As TeX sets it, without a blank.
+    let sign = |sign: &str, gap: i32| format!("{gap} ({sign}) {gap} ");
+    let [times, plus, equal] = [sign("*", -222), sign("+", -222), sign("=", -278)];
+    let term = format!("BT /F2 10 Tf 100 600 Td [(3) {times} (x) {plus} (5) {equal} (2) {times} (x) {plus} (7)] TJ ET");
+    assert_eq!(shape(&rows_of("rows-terms-tex", &term)), [(100.0, 11)]);
 }
 
 #[test]
@@ -212,6 +239,22 @@ fn small_print_belongs_to_the_line_it_is_at() {
             row(100.0, 204.5, 160.0, 214.2, &[100.0, 130.0, 135.0, 160.0]),
         ],
     );
+    // As a browser sets it: small print at 83 %, and so much of it that it makes the mean size of
+    // the line smaller.
+    let mut x = 57.0;
+    let mut part = |text: &str| {
+        let (text, size, y) = match text.split_at(1) {
+            ("_", low) => (low, 9.17, 597.8),
+            ("^", high) => (high, 9.17, 603.8),
+            _ => (text, 11.0, 600.0),
+        };
+        x += text.len() as f64 * 0.5 * size;
+        format!("/F2 {size} Tf 1 0 0 1 {} {y} Tm ({text}) Tj ", x - text.len() as f64 * 0.5 * size)
+    };
+    let formula: String = "6 CO|_2| + 6 H|_2|O + C|_6|H|_12|O|_6| und x|^2| + 3x|^n+1| = 5|^2| und a|_1| - a|_2".split('|').map(&mut part).collect();
+    let rows = rows_of("rows-browser", &format!("BT {formula} ET"));
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!((rows[0].t, rows[0].b, rows[0].w.len() / 2), (191.75, 202.42, 17), "{rows:#?}");
     // Letters of two sizes on one baseline: one line, as high as the large ones.
     let rows = rows_of("rows-sizes", "BT /F2 10 Tf 100 600 Td (klein) Tj /F2 16 Tf 30 0 Td (gross) Tj ET");
     assert_rows(&rows, &[row(100.0, 188.0, 170.0, 203.52, &[100.0, 125.0, 130.0, 170.0])]);

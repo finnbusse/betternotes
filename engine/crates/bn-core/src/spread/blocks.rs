@@ -5,13 +5,16 @@
 //! belongs to:
 //!
 //! - **drawings**: tall strokes and straight lines that touch each other, with everything inside
-//!   them; a closed shape holds the text it goes around, a bracket the lines next to it
+//!   them; a closed shape holds the text it goes around, a bracket the lines next to it. Small ones
+//!   are straight strokes that touch and are larger than a letter together
 //! - **plots**: the strokes that one `plotCommit` added are one drawing
 //! - **marks** (dots, accents, commas): the line they are in, else the one that was being written
 //! - **straight strokes**: a fraction bar holds what stands above and below it, an underline
 //!   belongs to the line above it, a minus to its own line
 //! - **exponents, indices, limits, labels**: small groups go with the letter or the drawing they
 //!   are at, or with the word they stand right below, as in "lim"
+//! - **order of writing**: what the pen did without going back to the left, such as an exponent
+//!   high above its letter, and what was written between two letters of a line
 //! - **highlighters**: the line they mark
 //! - ink on an image or a text box goes with it
 //!
@@ -49,7 +52,7 @@ pub(super) struct Block {
 }
 
 /// The page while its parts are being gathered. The steps are in [`super::drawings`],
-/// [`super::lines`] and [`super::signs`]; they refer to parts by index.
+/// [`super::lines`], [`super::signs`] and [`super::order`]; they refer to parts by index.
 pub(super) struct Layout<'a> {
     pub parts: &'a [Part<'a>],
     /// Height of the writing.
@@ -78,8 +81,10 @@ pub(super) fn blocks(view: &PageView, parts: &[Part], unit: f32, x: f32) -> Vec<
     layout.settle_lines();
     let shelf = Shelf::new(layout.lines.iter().enumerate().map(|(i, line)| (i, line.bounds)));
     layout.attach_marks(&shelf);
+    layout.attach_links(&shelf);
     layout.attach_rules(&shelf);
     layout.attach_small_words(&shelf);
+    layout.attach_by_order();
     layout.attach_to_drawings(&shelf);
     layout.attach_figures(&shelf);
     layout.attach_markers(&shelf);

@@ -8,7 +8,7 @@
 //! 2. `columns`: what stands in another column stays and is left out from here on.
 //! 3. `blocks`: the rest is gathered into blocks that move together: a line with its dots,
 //!    exponents and highlighter, a formula with its fractions, a drawing with its labels, a
-//!    frame with the text in it.
+//!    frame with the text in it. What the place leaves open, the order of writing tells.
 //! 4. The heights the blocks take up leave free strips. The one closest to the point is the gap,
 //!    and every block goes to the side its middle is on.
 //!
@@ -23,6 +23,7 @@ mod columns;
 mod drawings;
 mod index;
 mod lines;
+mod order;
 mod parts;
 mod signs;
 #[cfg(test)]

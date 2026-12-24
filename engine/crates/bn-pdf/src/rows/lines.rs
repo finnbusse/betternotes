@@ -39,7 +39,7 @@ const GUTTER_REACH: usize = 12;
 /// How many of them have to have text on either side of it, and how many aligned text.
 const GUTTER_LINES: usize = 4;
 const ALIGNED_LINES: usize = 3;
-/// Single letters with equal gaps are spaced letters from this number on, not a formula.
+/// Single letters with equal gaps are spaced letters from this number on.
 const SPACED_LETTERS: usize = 8;
 /// Words whose slopes differ by more than about 0.7 degrees are never in one line.
 const SAME_SLOPE: f64 = 0.012;
@@ -140,6 +140,11 @@ impl Line {
         self.words.sort_by(|a, b| a.l.total_cmp(&b.l));
     }
 
+    /// Font size of most of the line. Small print makes the mean size smaller.
+    fn main_size(&self) -> f64 {
+        weighted_median(self.words.iter().map(|w| (w.size, w.r - w.l))).unwrap_or(self.size)
+    }
+
     /// The gaps between the words from a width of `min` on.
     fn gaps(&self, min: f64) -> Vec<Gap> {
         let mut r = f64::INFINITY;
@@ -156,8 +161,10 @@ impl Line {
     /// The gap up to which two words are parts of the same one.
     fn joining_gap(&self) -> f64 {
         let touching = TOUCHING * self.size;
-        let single = self.words.iter().filter(|word| word.letters == 1).count();
-        if single < SPACED_LETTERS || 5 * single < 4 * self.words.len() {
+        let single = self.words.iter().filter(|word| word.letters == 1);
+        // The gaps of a term are as equal, but it has digits and signs.
+        let letters = single.clone().filter(|word| word.is_letter).count();
+        if single.count() < SPACED_LETTERS || 5 * letters < 4 * self.words.len() {
             return touching;
         }
         // Letters set one by one with a gap after each.
@@ -169,7 +176,7 @@ impl Line {
 
     fn row(&self, slope: f64) -> Option<TextRow> {
         let weights = || self.words.iter().map(|w| w.r - w.l);
-        let size = weighted_median(self.words.iter().map(|w| w.size).zip(weights()))?;
+        let size = self.main_size();
         let level = weighted_median(self.words.iter().map(|w| w.level(slope)).zip(weights()))?;
         let y = level + slope * (self.l + self.r) * 0.5;
         let is_main = |w: &&Word| w.size >= SMALL * size && (w.level(slope) - level).abs() <= 0.1 * size;
@@ -312,20 +319,22 @@ impl Gutter {
 /// Gives exponents, indices and the like to the line they are at.
 fn attach_small_print(lines: &mut Vec<Line>) {
     lines.sort_by(|a, b| a.level.total_cmp(&b.level));
-    let largest = lines.iter().fold(0.0, |size: f64, line| size.max(line.size));
+    let sizes: Vec<f64> = lines.iter().map(Line::main_size).collect();
+    let largest = sizes.iter().copied().fold(0.0, f64::max);
     for small in 0..lines.len() {
-        let Line { level, size, l, r, .. } = lines[small];
-        let is_host = |host: &Line| {
+        let size = sizes[small];
+        let Line { level, l, r, .. } = lines[small];
+        let is_host = |host: &Line, main: f64| {
             let offset = level - host.level;
-            size <= SMALL * host.size
-                && host.size <= MAX_RATIO * size
-                && (-RAISED * host.size..=LOWERED * host.size).contains(&offset)
-                && l <= host.r + NEXT_TO * host.size
-                && r >= host.l - NEXT_TO * host.size
+            size <= SMALL * main
+                && main <= MAX_RATIO * size
+                && (-RAISED * main..=LOWERED * main).contains(&offset)
+                && l <= host.r + NEXT_TO * main
+                && r >= host.l - NEXT_TO * main
         };
         let above = (0..small).rev().take_while(|i| level - lines[*i].level <= LOWERED * largest);
         let below = (small + 1..lines.len()).take_while(|i| lines[*i].level - level <= RAISED * largest);
-        let hosts = above.chain(below).filter(|i| !lines[*i].words.is_empty() && is_host(&lines[*i]));
+        let hosts = above.chain(below).filter(|i| !lines[*i].words.is_empty() && is_host(&lines[*i], sizes[*i]));
         let host = hosts.min_by(|a, b| (level - lines[*a].level).abs().total_cmp(&(level - lines[*b].level).abs()));
         if let Some(host) = host {
             let words = std::mem::take(&mut lines[small].words);

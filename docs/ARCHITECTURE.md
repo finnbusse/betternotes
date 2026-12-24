@@ -198,9 +198,11 @@ Rules of single features:
   touched with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
   keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at an
-  outline; the letters of the words next to it are none). Steep runs as far apart as those of
-  "www" count only when they are much taller than the letters below. Dots go with their letters.
-  The tests play over 80 kinds of counter examples at random sizes, speeds, sample rates and
+  outline or at the lines around a field; the letters of the words next to it are none). Steep
+  runs as far apart as those of "www" count only when they are much taller than the letters
+  below. Dots go with their letters. The price: a word that fills a cell of a table stays when
+  the scratch ends before the lines on both sides, because shading the cell looks the same.
+  The tests play over 90 kinds of counter examples at random sizes, speeds, sample rates and
   zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
   changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
   case that made the change necessary to `scratch/corpus.rs`.
@@ -208,7 +210,9 @@ Rules of single features:
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
 - **Making room**: `spreadPlan` first settles what belongs together (lines with their dots,
   exponents and highlighter, fractions, drawings with their labels, frames with their text), all
-  measured in heights of the writing, and only then looks for a gap between these blocks. In
+  measured in heights of the writing, and only then looks for a gap between these blocks. Where
+  the place leaves it open, the order of writing decides (`spread/order.rs`): a pen that goes up
+  or down right next to its last stroke is within a formula, a new line begins at the left. In
   doubt things stay together: a gap a line too far away can be corrected by hand, a torn formula
   cannot. Beside a wide gap only the pressed column moves, unless the writing order shows a list
   that grew row by row (vocabulary). `spreadApply` moves strokes by whole steps of the storage
@@ -231,7 +235,7 @@ can be changed independently:
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
 | `strokeMorph`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`), `scratch.rs` |
-| `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, columns) |
+| `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
 | `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
 | `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` (catching: `snapping.rs`) |
 | `plotCheck`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |

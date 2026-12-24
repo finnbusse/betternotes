@@ -1,6 +1,4 @@
-//! What the rows need to know about a font: widths, height, and which codes are blank.
-
-use std::collections::BTreeSet;
+//! What the rows need to know about a font: widths, height, and which codes are blanks and letters.
 
 use lopdf::{Dictionary, Document, Object};
 
@@ -27,8 +25,9 @@ pub(super) struct Font {
     /// Height of the letters above and below the baseline in em.
     pub up: f64,
     pub down: f64,
-    /// The codes of its blanks in ascending order.
-    blanks: Vec<u32>,
+    characters: Characters,
+    /// The code of the blank unless the font has another character there.
+    usual_blank: u32,
 }
 
 impl Font {
@@ -51,13 +50,19 @@ impl Font {
             up,
             down,
             // The blank is glyph 3 in most TrueType fonts.
-            blanks: blanks(doc, font, if widths.two_byte { 3 } else { ' ' as u32 }, widths.two_byte),
+            usual_blank: if widths.two_byte { 3 } else { ' ' as u32 },
+            characters: Characters::new(doc, font, widths.two_byte),
             widths,
         }
     }
 
     pub fn is_blank(&self, code: u32) -> bool {
-        self.blanks.binary_search(&code).is_ok()
+        self.characters.of(code).map_or(code == self.usual_blank, |character| BLANKS.contains(&character))
+    }
+
+    /// True when the code is known to stand for a letter, not for a digit or a sign.
+    pub fn is_letter(&self, code: u32) -> bool {
+        self.characters.of(code).and_then(char::from_u32).is_some_and(char::is_alphabetic)
     }
 }
 
@@ -88,100 +93,119 @@ fn letter_heights(doc: &Document, descriptor: &Dictionary) -> (f64, f64) {
     (up, given(b"Descent", 0.15..=0.3).unwrap_or(DOWN))
 }
 
-/// The codes of a font that are blanks, in ascending order. `usual` is one of them unless the
-/// font says otherwise.
-fn blanks(doc: &Document, font: &Dictionary, usual: u32, two_byte: bool) -> Vec<u32> {
-    if let Some(Object::Stream(stream)) = doc::get(doc, font, b"ToUnicode") {
-        let map = stream.decompressed_content_with_limit(MAX_BYTES).unwrap_or_else(|_| stream.content.clone());
-        return blanks_of_map(&map, usual);
-    }
-    let mut blanks = BTreeSet::from([usual]);
-    let encoding = if two_byte { None } else { font.get_font_encoding_with_limit(doc, MAX_BYTES).ok() };
-    let Some(encoding) = encoding else { return vec![usual] };
-    for code in 0..=255u8 {
-        let text = Document::decode_text(&encoding, &[code]).unwrap_or_default();
-        if let Some(character) = text.chars().next() {
-            set_characters(&mut blanks, code as u32, code as u32, character as u32);
+/// What the codes of a font stand for, as far as the font says it.
+#[derive(Default)]
+struct Characters {
+    /// In the order of their first codes; of two with the same one, the later one counts.
+    ranges: Vec<Range>,
+}
+
+/// The codes from `first` to `last` stand for `character` and those that follow it.
+struct Range {
+    first: u32,
+    last: u32,
+    character: u32,
+}
+
+/// Ranges lie one behind the other. Only so many are looked at where a font has them nested.
+const NESTED: usize = 8;
+
+impl Characters {
+    fn new(doc: &Document, font: &Dictionary, two_byte: bool) -> Characters {
+        if let Some(Object::Stream(stream)) = doc::get(doc, font, b"ToUnicode") {
+            return Characters::of_map(&stream.decompressed_content_with_limit(MAX_BYTES).unwrap_or_else(|_| stream.content.clone()));
         }
+        let encoding = if two_byte { None } else { font.get_font_encoding_with_limit(doc, MAX_BYTES).ok() };
+        let Some(encoding) = encoding else { return Characters::default() };
+        let character = |code: u8| Document::decode_text(&encoding, &[code]).unwrap_or_default().chars().next();
+        let range = |code: u8| Some(Range { first: code.into(), last: code.into(), character: character(code)?.into() });
+        Characters { ranges: (0..=255).filter_map(range).collect() }
     }
-    blanks.into_iter().collect()
-}
 
-/// The codes `first..=last` stand for the characters from `character` on.
-fn set_characters(blanks: &mut BTreeSet<u32>, first: u32, last: u32, character: u32) {
-    // Every code found so far is looked at only when it changes: a map can have a million entries.
-    while let Some(known) = blanks.range(first..).next().copied().filter(|code| *code <= last) {
-        blanks.remove(&known);
-    }
-    let blank_characters = BLANKS.iter().filter_map(|blank| blank.checked_sub(character));
-    blanks.extend(blank_characters.filter_map(|offset| first.checked_add(offset)).filter(|code| *code <= last));
-}
-
-/// Finds the blanks in the `bfchar` and `bfrange` sections of a `/ToUnicode` map:
-/// `<code> <character>` and `<first> <last> <character>` or `<first> <last> [<character> …]`.
-fn blanks_of_map(map: &[u8], usual: u32) -> Vec<u32> {
-    let mut blanks = BTreeSet::from([usual]);
-    // Codes before the character in the current section, and those of the current entry.
-    let mut needed = 0;
-    let mut codes: Vec<u32> = Vec::new();
-    let mut in_array = false;
-    let mut at = 0;
-    while let Some(byte) = map.get(at) {
-        let rest = &map[at..];
-        let is_string = *byte == b'<' && rest.get(1) != Some(&b'<');
-        at += if rest.starts_with(b"<<") { 2 } else { 1 };
-        match byte {
-            b'b' if rest.starts_with(b"beginbfchar") => (needed, codes) = (1, Vec::new()),
-            b'b' if rest.starts_with(b"beginbfrange") => (needed, codes) = (2, Vec::new()),
-            b'e' if rest.starts_with(b"endbf") => needed = 0,
-            b'[' => in_array = true,
-            b']' => {
-                in_array = false;
-                codes.clear();
-            }
-            b'<' if is_string && needed > 0 => {
-                let digits = rest[1..].iter().take_while(|b| **b != b'>');
-                let (mut value, mut count) = (0u32, 0);
-                for digit in digits.filter_map(|b| (*b as char).to_digit(16)) {
-                    value = value << 4 | digit;
-                    count += 1;
-                }
-                if codes.len() < needed {
-                    codes.push(value);
-                    continue;
-                }
-                // Several characters (a ligature) are no blank.
-                let character = if count <= 4 { value } else { u32::MAX };
-                let (first, last) = (codes[0], codes[needed - 1]);
-                if in_array {
-                    set_characters(&mut blanks, first, first, character);
-                    codes[0] = first.saturating_add(1);
-                } else {
-                    set_characters(&mut blanks, first, last, character);
+    /// Reads the `bfchar` and `bfrange` sections of a `/ToUnicode` map: `<code> <character>` and
+    /// `<first> <last> <character>` or `<first> <last> [<character> …]`.
+    fn of_map(map: &[u8]) -> Characters {
+        let mut ranges = Vec::new();
+        // Codes before the character in the current section, and those of the current entry.
+        let mut needed = 0;
+        let mut codes: Vec<u32> = Vec::new();
+        let mut in_array = false;
+        let mut at = 0;
+        while let Some(byte) = map.get(at) {
+            let rest = &map[at..];
+            let is_string = *byte == b'<' && rest.get(1) != Some(&b'<');
+            at += if rest.starts_with(b"<<") { 2 } else { 1 };
+            match byte {
+                b'b' if rest.starts_with(b"beginbfchar") => (needed, codes) = (1, Vec::new()),
+                b'b' if rest.starts_with(b"beginbfrange") => (needed, codes) = (2, Vec::new()),
+                b'e' if rest.starts_with(b"endbf") => needed = 0,
+                b'[' => in_array = true,
+                b']' => {
+                    in_array = false;
                     codes.clear();
                 }
+                b'<' if is_string && needed > 0 => {
+                    let digits = rest[1..].iter().take_while(|b| **b != b'>');
+                    let (mut value, mut count) = (0u32, 0);
+                    for digit in digits.filter_map(|b| (*b as char).to_digit(16)) {
+                        value = value << 4 | digit;
+                        count += 1;
+                    }
+                    if codes.len() < needed {
+                        codes.push(value);
+                        continue;
+                    }
+                    // Several characters (a ligature) are neither a blank nor a single letter.
+                    let character = if count <= 4 { value } else { u32::MAX };
+                    let (first, last) = (codes[0], codes[needed - 1]);
+                    if in_array {
+                        ranges.push(Range { first, last: first, character });
+                        codes[0] = first.saturating_add(1);
+                    } else {
+                        ranges.push(Range { first, last, character });
+                        codes.clear();
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
+        ranges.sort_by_key(|range| range.first);
+        Characters { ranges }
     }
-    blanks.into_iter().collect()
+
+    fn of(&self, code: u32) -> Option<u32> {
+        let begun = self.ranges.partition_point(|range| range.first <= code);
+        let range = self.ranges[..begun].iter().rev().take(NESTED).find(|range| range.last >= code)?;
+        range.character.checked_add(code - range.first)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The codes up to `last` that stand for blanks in this map.
+    fn blanks(map: &[u8], last: u32) -> Vec<u32> {
+        let characters = Characters::of_map(map);
+        (0..=last).filter(|code| characters.of(*code).is_some_and(|c| BLANKS.contains(&c))).collect()
+    }
+
     #[test]
-    fn blanks_are_found_in_character_maps() {
+    fn characters_are_found_in_character_maps() {
         let map = b"/CIDInit /ProcSet findresource begin << /Registry (Adobe) >> def\n\
             1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
             3 beginbfchar <0001> <0041> <0007><0020> <0009> <00200041> endbfchar\n\
             3 beginbfrange <0010> <0012> <001f> <0030> <0032> [<0041> <00A0> <0042>]\n\
             <0040> <0041> <0061> endbfrange";
-        assert_eq!(blanks_of_map(map, 3), [3, 0x07, 0x11, 0x31]);
-        // The usual blank is a letter in this font.
-        assert_eq!(blanks_of_map(b"1 beginbfrange <00> <1f> <0041> endbfrange", 3), Vec::<u32>::new());
-        assert_eq!(blanks_of_map(b"beginbfrange <00> <ffffffff> <0000> endbfrange", 3).len(), BLANKS.len());
+        assert_eq!(blanks(map, 0xFFFF), [0x07, 0x11, 0x31]);
+        let characters = Characters::of_map(map);
+        let found = [0x01, 0x03, 0x12, 0x30, 0x32, 0x33, 0x40, 0x41, 0x42].map(|code| characters.of(code).and_then(char::from_u32));
+        assert_eq!(found, [Some('A'), None, Some('!'), Some('A'), Some('B'), None, Some('a'), Some('b'), None]);
+        assert_eq!(blanks(b"beginbfrange <00> <ffffffff> <0000> endbfrange", 0xFFFF).len(), BLANKS.len());
+        // The later one of two entries counts, and one inside of a range.
+        let twice = b"beginbfrange <00> <3f> <0041> <10> <10> <0020> endbfrange beginbfchar <00> <0020> endbfchar";
+        assert_eq!(blanks(twice, 0xFF), [0x00, 0x10]);
+        assert_eq!(Characters::of_map(twice).of(0x11), Some(0x52));
     }
 
     /// Every code its own entry, all of them blanks: a small file once took minutes.
@@ -193,15 +217,14 @@ mod tests {
             map += &format!("<{code:x}><{code:x}><20>");
         }
         let start = std::time::Instant::now();
-        let blanks = blanks_of_map(map.as_bytes(), 3);
-        assert_eq!(blanks.len(), count as usize);
+        assert_eq!(blanks(map.as_bytes(), 2 * count).len(), count as usize);
         assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     }
 
     #[test]
     fn damaged_character_maps_do_no_harm() {
         for map in [&b""[..], b"<", b"beginbfchar <", b"beginbfchar <zz", b"beginbfrange <ff> <00> <20> ] [ <20> <ffffffffffffffffffff>"] {
-            assert_eq!(blanks_of_map(map, 32).first(), Some(&32), "{map:?}");
+            assert_eq!(blanks(map, 0xFFFF), Vec::<u32>::new(), "{map:?}");
         }
     }
 }

@@ -7,8 +7,11 @@
 //! - It has the shape of a scratch (`analyse`). That rules out writing, without a look at the
 //!   page. Only steep runs as far apart as those of "www" are judged by the letters below.
 //! - It runs over writing (`ScratchArea::scratched_out`). That rules out drawing: hatching
-//!   and shading have the very shape of a scratch, so the ink below decides alone. Lines,
-//!   other hatchings and a contour the pen turned at are signs of a drawing.
+//!   and shading have the very shape of a scratch, so the ink around it decides alone. Lines,
+//!   other hatchings and lines or a contour the pen turned at are signs of a drawing.
+//!
+//! The price: a word that fills a cell of a table or the space between brackets stays when the
+//! scratch ends before the lines on both sides. So would the label in a cell that is shaded.
 //!
 //! The dots of the letters that go lie outside of the scribble. They go too (`marks`).
 //!
@@ -30,24 +33,26 @@ use crate::page::{Page, DIRTY_MARGIN};
 use zigzag::Zigzag;
 
 /// Longest duration of a scratch, ms.
-const MAX_DURATION: f32 = 2_500.0;
-/// Slowest mean speed of a scratch, mm/s.
+const MAX_DURATION: f32 = 4_000.0;
+/// Slowest mean speed of a scratch, mm/s. When its runs are short, no hand is that fast: so many
+/// runs a second are enough. A hand that hatches with care makes fewer.
 const MIN_SPEED: f32 = 80.0;
+const MIN_RATE: f32 = 10.0;
 /// Fewest samples per run. With less, nobody saw where the pen turned, at a contour or beside
 /// it. A hand turns about fifteen times a second, so even 60 samples a second are enough.
 const MIN_SAMPLES: usize = 3;
 /// Way of the pen relative to the larger side of the scribble.
 const MIN_LENGTH: f32 = 3.5;
 /// Least share of the way made along the axis. Loops and curls have less.
-const MIN_ALIGNMENT: f32 = 0.85;
+const MIN_ALIGNMENT: f32 = 0.75;
 /// Largest distance between neighbouring runs relative to their length ([`Zigzag::spacing`]).
 const MAX_SPACING: f32 = 0.2;
 /// The same for steep runs, the direction of the strokes of "m", "u" and "w". Up to
 /// [`MAX_SPACING`] they pass if they are as evenly spaced as this ([`Zigzag::evenness`]), which
 /// arches are not, ...
 const MAX_SPACING_STEEP: f32 = 0.11;
-const MIN_EVENNESS: f32 = 0.66;
-/// ... so many times as long as the letters below are high, because nobody writes that large over
+const MIN_EVENNESS: f32 = 0.7;
+/// ... so many times as high as the letters below, because nobody writes that large over
 /// older writing, and there is no long line below them: waves and springs are drawn over axes.
 const TALLER_THAN_LETTERS: f32 = 1.5;
 
@@ -162,7 +167,7 @@ fn analyse(samples: &[Sample], glass_mm_per_pt: f32) -> Option<ScratchArea> {
     let must_be_tall = steep && zigzag.spacing > MAX_SPACING_STEEP;
     let is_scratch = samples.len() >= MIN_SAMPLES * zigzag.runs.len()
         && zigzag.length >= MIN_LENGTH * zigzag.width.max(zigzag.height)
-        && zigzag.length >= MIN_SPEED * mm * duration / 1000.0
+        && zigzag.length >= (MIN_SPEED * mm).min(MIN_RATE * zigzag.mean_run) * duration / 1000.0
         && zigzag.alignment >= MIN_ALIGNMENT
         && zigzag.spacing <= MAX_SPACING
         && (!must_be_tall || zigzag.evenness >= MIN_EVENNESS);
@@ -183,11 +188,16 @@ impl ScratchArea {
     /// Empty when there is no writing below or when the scribble is part of a drawing.
     fn scratched_out(&self, elements: &ElementList, scratch: &Stroke) -> Vec<u64> {
         let reach = scratch.half_width();
-        let around = self.zigzag.bounds().inflate(reach.max(contour::look_around(&self.zigzag, self.mm)));
+        let (close, far) = contour::look_around(&self.zigzag, self.mm);
+        let [close, far] = [close, far].map(|around| self.zigzag.bounds().inflate(reach.max(around)));
+        let is_near = |stroke: &Stroke| {
+            let bounds = stroke.bounds();
+            bounds.intersects(&close) || (bounds.intersects(&far) && contour::may_be_line(&bounds, self.mm))
+        };
         let near: Vec<&Stroke> = elements
             .iter()
             .filter_map(|e| e.as_stroke())
-            .filter(|s| s.kind_bit() == kind::STROKE && s.id != scratch.id && s.bounds().intersects(&around))
+            .filter(|s| s.kind_bit() == kind::STROKE && s.id != scratch.id && is_near(s))
             .take(MAX_NEAR + 1)
             .collect();
         if near.len() > MAX_NEAR {
@@ -218,7 +228,14 @@ impl ScratchArea {
     /// True when the runs cross writing, and there is writing over enough of their width.
     fn covers_writing(&self, below: &[(&Stroke, Trace)], reach: f32) -> bool {
         let mut ink = Vec::new();
-        below.iter().for_each(|(_, trace)| trace.straight_pieces(self.mm, &mut ink));
+        let mut letters = Vec::new();
+        for (_, trace) in below {
+            let pieces = trace.straight_pieces(self.mm);
+            if !self.is_earlier_try(&pieces) {
+                letters.extend(pieces.iter().filter(|line| !self.is_long(line)));
+            }
+            ink.extend(pieces);
+        }
         self.remove_line_work(&mut ink);
 
         let runs = &self.zigzag.runs;
@@ -226,8 +243,13 @@ impl ScratchArea {
         if crossed < MIN_CROSSED.max((CROSSED_SHARE * runs.len() as f32).ceil() as usize) {
             return false;
         }
-        if self.must_be_tall && self.zigzag.mean_run < TALLER_THAN_LETTERS * marks::height_of_letters(&ink, self.zigzag.axis) {
-            return false;
+        if self.must_be_tall {
+            // Measured across the word, not along runs that lean.
+            let up = self.zigzag.row().perp();
+            let height = self.zigzag.mean_run * self.zigzag.axis.dot(up).abs();
+            if height < TALLER_THAN_LETTERS * marks::height_of_letters(&letters, up) {
+                return false;
+            }
         }
 
         let (from, to) = self.zigzag.core();
@@ -251,7 +273,6 @@ impl ScratchArea {
     /// that is one stroke.
     fn remove_line_work(&self, ink: &mut Vec<Line>) {
         ink.retain(|line| !self.runs_along(line));
-        let is_long = |line: &Line| line.length() >= LONG_LINE * self.mm;
         let goes_through = |line: &Line| {
             // Made longer at both ends, it leaves the area on both sides.
             let more = (line.b - line.a) * (0.5 / HATCHING_REACH - 0.5);
@@ -259,11 +280,11 @@ impl ScratchArea {
             middle && !start && !end
         };
         let total: f32 = ink.iter().map(Line::length).sum();
-        let hatching: Vec<f32> = ink.iter().filter(|line| is_long(line) || goes_through(line)).map(Line::length).collect();
+        let hatching: Vec<f32> = ink.iter().filter(|line| self.is_long(line) || goes_through(line)).map(Line::length).collect();
         if hatching.len() >= HATCHING_LINES && hatching.iter().sum::<f32>() >= HATCHING_SHARE * total {
             ink.clear();
         }
-        ink.retain(|line| !is_long(line));
+        ink.retain(|line| !self.is_long(line));
         if ink.first().is_some_and(|first| ink.iter().all(|line| line.is_parallel_to(first))) {
             ink.clear();
         }
@@ -272,10 +293,10 @@ impl ScratchArea {
     /// True when a long line of a drawing goes through the scribble or past the ends of its runs.
     fn meets_long_line(&self, near: &[&Stroke]) -> bool {
         let reach = contour::GUIDED_REACH * self.mm;
-        let mut lines = Vec::new();
-        near.iter().for_each(|stroke| Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm, &mut lines));
-        let is_long = |line: &&Line| line.length() >= LONG_LINE * self.mm;
-        lines.iter().filter(is_long).any(|line| self.zigzag.runs.iter().any(|run| run.meets(line.a, line.b, reach)))
+        near.iter()
+            .flat_map(|stroke| Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm))
+            .filter(|line| self.is_long(line))
+            .any(|line| self.zigzag.runs.iter().any(|run| run.meets(line.a, line.b, reach)))
     }
 
     /// True when the pen turned at ink that was there already, on both sides, as it does when a
@@ -286,17 +307,25 @@ impl ScratchArea {
     }
 
     /// False for ink the pen cannot have turned at: what lies below the scribble, and an earlier
-    /// try, a stroke that goes back and forth in the direction of this one and turned at about
-    /// the same places.
+    /// try.
     fn may_guide(&self, stroke: &Stroke) -> bool {
-        let mut lines = Vec::new();
-        Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm, &mut lines);
+        let lines = Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm);
         let total: f32 = lines.iter().map(Line::length).sum();
-        let along: Vec<f32> = lines.iter().filter(|line| self.runs_along(line)).map(Line::length).collect();
         let is_crossed = |line: &&Line| self.zigzag.runs.iter().any(|run| run.crosses(line.a, line.b, MIN_CROSSING_SIN));
         let crossed: f32 = lines.iter().filter(is_crossed).map(Line::length).sum();
-        let is_earlier_try = along.len() > 1 && along.iter().sum::<f32>() >= ALONG_SHARE * total;
-        !is_earlier_try && !(total > 0.0 && crossed >= CROSSED_LENGTH * total)
+        !self.is_earlier_try(&lines) && !(total > 0.0 && crossed >= CROSSED_LENGTH * total)
+    }
+
+    /// True for the pieces of a stroke that goes back and forth in the direction of the scribble,
+    /// and so turned at about the same places.
+    fn is_earlier_try(&self, pieces: &[Line]) -> bool {
+        let along: Vec<f32> = pieces.iter().filter(|line| self.runs_along(line)).map(Line::length).collect();
+        along.len() > 1 && along.iter().sum::<f32>() >= ALONG_SHARE * pieces.iter().map(Line::length).sum::<f32>()
+    }
+
+    /// True for a line that no letter has.
+    fn is_long(&self, line: &Line) -> bool {
+        line.length() >= LONG_LINE * self.mm
     }
 
     /// True for a line in the direction of the runs that is too long for a part of a letter.
@@ -320,8 +349,9 @@ impl Trace {
         Trace(points)
     }
 
-    /// Adds the straight pieces of the stroke to `lines`. A curve becomes many short ones.
-    fn straight_pieces(&self, mm: f32, lines: &mut Vec<Line>) {
+    /// The straight pieces of the stroke. A curve becomes many short ones.
+    fn straight_pieces(&self, mm: f32) -> Vec<Line> {
+        let mut lines = Vec::new();
         let mut open = vec![(0, self.0.len().saturating_sub(1))];
         while let Some((from, to)) = open.pop() {
             let (a, b) = (self.0[from], self.0[to]);
@@ -333,6 +363,7 @@ impl Trace {
                 _ => {}
             }
         }
+        lines
     }
 }
 

@@ -147,7 +147,7 @@ fn play_corpus(rounds: usize, seed: u64) -> Table {
         for scene in drawings(rng) {
             // Fast enough for a scratch whenever a hand can be: the ink has to decide.
             let way: f32 = scene.stroke.windows(2).map(|w| w[0].distance(w[1])).sum();
-            let speed = (way / rng.range(0.4, 2.4)).clamp(90.0, 800.0);
+            let speed = (way / rng.range(0.4, 1e-3 * MAX_DURATION - 0.1)).clamp(90.0, 800.0);
             let hand = Hand { speed, rate: pick(&[60.0, 120.0, 240.0], rng), jitter: pick(&[0.0, 0.03, 0.08, 0.15], rng) };
             play(&mut table, DRAWINGS, &scene, hand, glass, rng);
         }
@@ -189,14 +189,8 @@ fn check(table: &Table) {
             assert_eq!(t.shape, 0, "{name} has the shape of a scratch");
         }
         if *group == SCRATCHES {
-            // At the speed of a hand, short runs hardly get past MIN_SPEED and dense ones take
-            // longer than MAX_DURATION. Words have to be found.
-            let least = match *name {
-                "letter, loose" | "letter, slanted" | "letter, tight" => 20,
-                "word, up and down" => 60,
-                "word, dense steep runs" => 1,
-                _ => 75,
-            };
+            // Dense runs over a long word take longer than MAX_DURATION.
+            let least = if *name == "word, dense steep runs" { 40 } else { 80 };
             assert!(t.erased * 100 >= t.drawn * least, "{name}: {} of {} scratches found", t.erased, t.drawn);
         }
     }
@@ -262,11 +256,13 @@ fn the_limits_of_a_scratch() {
     // Four turns.
     assert_eq!(erased(Scribble { runs: 5, ..base }, hand, LATER, pen, 0), 4);
     assert_eq!(erased(Scribble { runs: 4, ..base }, hand, LATER, pen, 0), 0);
-    // 2.5 s, and not slower than 80 mm/s.
+    // Not slower than 80 mm/s, and 4 s.
     let way = 7.0 * (base.w + 0.5);
-    assert_eq!(erased(base, Hand { speed: way / 1.9, ..hand }, LATER, pen, 0), 0, "{} mm/s", way / 1.9);
-    assert_eq!(erased(Scribble { runs: 14, ..base }, Hand { speed: 2.0 * way / 2.3, ..hand }, LATER, pen, 0), 4);
-    assert_eq!(erased(Scribble { runs: 14, ..base }, Hand { speed: 2.0 * way / 2.7, ..hand }, LATER, pen, 0), 0);
+    assert_eq!(erased(base, Hand { speed: 74.0, ..hand }, LATER, pen, 0), 0);
+    assert_eq!(erased(base, Hand { speed: 88.0, ..hand }, LATER, pen, 0), 4);
+    let long = Scribble { runs: 28, h: 5.0, ..base };
+    assert_eq!(erased(long, Hand { speed: 4.0 * way / 3.8, ..hand }, LATER, pen, 0), 4);
+    assert_eq!(erased(long, Hand { speed: 4.0 * way / 4.2, ..hand }, LATER, pen, 0), 0);
     // Three samples for every run, or nobody knows where the pen turned: a ring shaded at 800 mm/s
     // and 60 samples a second once passed for a scratch.
     let quick = Hand { speed: way / 0.3, ..hand };
@@ -443,6 +439,53 @@ fn a_frame_of_four_lines_is_one_outline() {
         scene
     });
     assert_eq!(erased, 0);
+}
+
+/// The lines of a table, of a graph or of a diagram cross each other. The hand stops at them, or a
+/// little before.
+#[test]
+fn shading_a_field_between_lines_leaves_the_label_in_it() {
+    for short in [0.0, 0.5, 1.0, 1.5, 2.0] {
+        let mut rng = Rng(5);
+        let mut table = Table::new();
+        for _ in 0..200 {
+            for scene in shaded_fields(&mut rng, short) {
+                let speed = rng.range(110.0, 350.0).min(15.0 * mean_run(&scene.stroke));
+                let hand = Hand { speed, rate: 240.0, jitter: rng.range(0.0, 0.05) };
+                play(&mut table, "", &scene, hand, rng.range(0.25, 0.5), &mut rng);
+            }
+        }
+        for ((_, name), t) in &table {
+            println!("{name}, {short} mm before the lines: {} of {} erased, {} have the shape", t.erased, t.drawn, t.shape);
+            assert_eq!(t.erased, 0, "{name}, {short} mm before the lines, {} drawn", t.drawn);
+        }
+    }
+}
+
+/// Not everything with lines on both sides is a field.
+#[test]
+fn lines_and_words_around_do_not_hide_a_scratch() {
+    for i in 0..5 {
+        let mut name = "";
+        let (erased, beside) = play_scene(200, 71, |rng| {
+            let scene = scratches_between_others(rng).swap_remove(i);
+            name = scene.name;
+            scene
+        });
+        println!("{name}: {erased} of 200 found");
+        assert!(erased >= 150 && beside <= 2, "{name}: {erased} of 200 found, {beside} strokes beside");
+    }
+}
+
+/// Up and down with runs that lean like handwriting. Upright ones 1.2 mm apart are not among them:
+/// they are as wide apart as those of a narrow "www".
+#[test]
+fn runs_may_lean() {
+    for (lean, gap) in [(0.0, 0.6), (0.0, 0.9), (10.0, 0.9), (20.0, 0.6), (20.0, 1.2), (30.0, 0.9), (30.0, 1.2), (45.0, 0.6), (45.0, 1.2)] {
+        let (erased, _) = play_scene(200, 9, |rng| leaning(rng, lean, gap));
+        println!("leaning by {lean} degrees, {gap} mm apart: {erased} of 200 found");
+        assert!(erased >= 160, "leaning by {lean} degrees, {gap} mm apart: {erased} of 200 found");
+    }
 }
 
 /// The turns of a scratch that goes past the word lie on the letters of its neighbours. They are

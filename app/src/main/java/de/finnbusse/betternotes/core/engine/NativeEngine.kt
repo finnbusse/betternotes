@@ -1017,14 +1017,15 @@ object NativeEngine {
      *
      * A scratch is drawn freehand with [BRUSH_FOUNTAIN], [BRUSH_BALLPOINT] or [BRUSH_FELT]; for
      * other strokes the answer is 0. It goes back and forth at least five times in runs of 4 mm
-     * or more that lie close together, takes at most 2.5 s and is faster than 80 mm/s on
-     * average, and it crosses writing over most of its width. Over a single letter that takes a
-     * quick hand and runs well beyond the letter; words are found far more often. Up and down it
-     * has to be clearly taller than the small letters, with runs closer than a fifth of their
-     * length, because "www" looks the same. Out go the strokes that began 600 ms or more before
-     * the scratch and lie in the scratched area with half of their length, and the dots above
-     * them. Hatching, shading and filling a contour are meant to stay ink, as is everything in
-     * doubt.
+     * or more that lie close together, takes at most 4 s, is faster than 80 mm/s on average or
+     * makes at least ten runs a second, and it crosses writing over most of its width. Up and
+     * down it has to be clearly taller than the letters, with runs closer than a fifth of their
+     * length, because "www" looks the same; the runs may lean. Out go the strokes that began
+     * 600 ms or more before the scratch and lie in the scratched area with half of their length,
+     * and the dots above them. Hatching, shading a field between lines and filling a contour are
+     * meant to stay ink, as is everything in doubt: a word that fills its cell in a table stays
+     * when the scratch ends before the lines on both sides. Outlines that are only printed on a
+     * PDF are not seen.
      * Highlighters, images and text are never removed; erased strokes leave the selection.
      *
      * @param glassMmPerPt millimetres on the screen per pt of the page at the zoom the stroke was

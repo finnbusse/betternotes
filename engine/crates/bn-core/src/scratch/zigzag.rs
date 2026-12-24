@@ -14,8 +14,10 @@ const STEP: f32 = 0.4;
 const HOOK: f32 = 1.0;
 /// A run is at least this long (mm) ...
 const MIN_RUN: f32 = 4.0;
-/// ... and at least this share of the width of the zigzag.
+/// ... and at least this share of the length the runs usually have, the median.
 const MIN_RUN_SHARE: f32 = 0.35;
+/// So many times the pen may turn back for a shorter way than that before it goes on with a run.
+const MAX_FALTERS: usize = 2;
 /// Fewest runs: four turns.
 const MIN_RUNS: usize = 5;
 /// The pen turns back by at least 135 degrees, as the cosine between two runs.
@@ -91,26 +93,32 @@ impl Zigzag {
         let (axis, alignment) = direction(&path)?;
         let mut turns = turning_points(&path, axis, HOOK * mm);
 
+        let run = |ends: &[usize]| path[ends[1]] - path[ends[0]];
+        let length = |ends: &[usize]| run(ends).dot(axis).abs();
+        let mut lengths: Vec<f32> = turns.windows(2).map(length).collect();
+        lengths.sort_unstable_by(f32::total_cmp);
+        let falter = MIN_RUN_SHARE * lengths.get(lengths.len() / 2)?;
+        let shortest = falter.max(MIN_RUN * mm);
         // The first and the last run are often cut short. They then belong to the scratch but
         // say nothing about it.
-        let run = |ends: &[usize]| path[ends[1]] - path[ends[0]];
-        let too_short = |ends: &[usize], width: f32| run(ends).dot(axis).abs() < (MIN_RUN_SHARE * width).max(MIN_RUN * mm);
-        let (width, _) = extent(&path, axis);
-        if turns.len() > MIN_RUNS + 1 && too_short(&turns[..2], width) {
+        if turns.len() > MIN_RUNS + 1 && length(&turns[..2]) < shortest {
             turns.remove(0);
         }
-        if turns.len() > MIN_RUNS + 1 && too_short(&turns[turns.len() - 2..], width) {
+        if turns.len() > MIN_RUNS + 1 && length(&turns[turns.len() - 2..]) < shortest {
             turns.pop();
         }
-        if turns.len() <= MIN_RUNS {
+        for _ in 0..MAX_FALTERS {
+            let found = turns.windows(2).position(|ends| length(ends) < falter);
+            if let Some(i) = found.filter(|i| *i > 0 && i + 2 < turns.len()) {
+                turns.drain(i..i + 2);
+            }
+        }
+        if turns.len() <= MIN_RUNS || turns.windows(2).any(|ends| length(ends) < shortest) {
             return None;
         }
 
         let path_of_runs = &path[turns[0]..=turns[turns.len() - 1]];
         let (width, height) = extent(path_of_runs, axis);
-        if turns.windows(2).any(|ends| too_short(ends, width)) {
-            return None;
-        }
         let turns_back = |(a, b): (Vec2, Vec2)| a.dot(b) <= MAX_TURN_COS * a.length() * b.length();
         if !turns.windows(3).all(|t| turns_back((run(&t[..2]), run(&t[1..])))) {
             return None;
@@ -147,6 +155,19 @@ impl Zigzag {
         (from, to)
     }
 
+    /// The direction in which the ends of the runs lie next to each other: across the axis, unless
+    /// the runs lean. Where the scribble does not get on, it is across the axis as well.
+    pub fn row(&self) -> Vec2 {
+        let middle = |runs: &[Run]| runs.iter().fold(Vec2::ZERO, |sum, run| sum + run.points[PIECES / 2]) * (1.0 / runs.len() as f32);
+        let half = self.runs.len() / 2;
+        let way = middle(&self.runs[self.runs.len() - half..]) - middle(&self.runs[..half]);
+        if 2.0 * way.dot(self.axis.perp()).abs() >= 0.5 * self.height {
+            way.normalized()
+        } else {
+            self.axis.perp()
+        }
+    }
+
     /// Box around all runs.
     pub fn bounds(&self) -> Rect {
         self.runs.iter().fold(Rect::EMPTY, |all, run| all.union(&run.bounds))
@@ -171,6 +192,11 @@ impl Run {
         }
         let end = (END * points[0].distance(points[PIECES])).max(min_end);
         Run { bounds: Rect::from_points(points), points, end }
+    }
+
+    /// The points of the run in the direction of the axis.
+    pub fn points(&self) -> &[Vec2] {
+        &self.points
     }
 
     /// True when the run goes across the segment `a`-`b`, away from its own ends and at an

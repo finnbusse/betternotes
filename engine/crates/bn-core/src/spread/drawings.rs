@@ -4,13 +4,24 @@
 use std::collections::HashMap;
 
 use super::blocks::Layout;
-use super::index::Shelf;
+use super::index::{Groups, Shelf};
 use super::lines::SHORT_WORD;
-use super::parts::{plots, Role};
-use crate::geom::{closest_on_segment, dist_sq_segment_segment, point_in_polygon, Rect, Vec2};
+use super::parts::{plots, Role, TALL};
+use crate::geom::{closest_on_segment, dist_sq_segment_segment, point_in_polygon, vec2, Rect, Vec2};
 
 /// Strokes of a drawing touch when they are this close.
 const TOUCH: f32 = 0.5;
+/// The lines of a small drawing are drawn soon after each other: at most so many strokes lie between
+/// two that touch.
+const DRAWN_WITHIN: usize = 16;
+/// A small drawing is larger than a letter: at least this long and this wide, in writing heights.
+const SMALL_LENGTH: f32 = 2.2;
+const SMALL_WIDTH: f32 = 1.2;
+/// A line with so many marks across it, at least this long, is a number line however flat it is.
+const TICKS: usize = 3;
+const NUMBER_LINE: f32 = 5.0;
+/// A letter this close to several drawings stands between them, as the names in a tree diagram do.
+const BETWEEN: f32 = 0.6;
 /// Pages with more tall straight lines than this are hatched: every line counts as drawn.
 const MAX_POLES: usize = 400;
 
@@ -71,6 +82,7 @@ impl Layout<'_> {
         } else {
             self.join_straight_lines(&poles, &figures, &mut pieces);
         }
+        self.join_small_lines(&mut pieces);
         for plot in plots(self.parts) {
             let first = plot.start;
             for i in plot.filter(|i| self.parts[*i].role != Role::None) {
@@ -80,6 +92,9 @@ impl Layout<'_> {
         }
         for (i, _) in &pieces {
             self.settled[*i] = true;
+        }
+        for line in &mut self.lines {
+            line.letters.retain(|i| !self.settled[*i]);
         }
         self.drawings = self.merge_pieces(pieces);
     }
@@ -142,12 +157,85 @@ impl Layout<'_> {
         for (pole, touched) in poles.iter().zip(touched) {
             let Some((_, lowest)) = touched else { continue };
             let mut area = self.area(*pole);
-            // Below its head, the line in the middle of a T separates two columns. The axis of a
-            // plot does not, even if it only goes down.
-            if !self.parts[*pole].is_arrow() && lowest <= area.t + (3.0 * self.unit).max(0.15 * area.height()) {
+            if self.is_separator(*pole, lowest) {
                 area.b = lowest;
             }
             pieces.push((*pole, area));
+        }
+    }
+
+    /// Whether there are letters right to the left and right to the right of `area`, at its height.
+    fn has_beside(&self, letters: &Shelf, area: &Rect) -> [bool; 2] {
+        let reach = 1.2 * self.unit;
+        let is_level = |i: &usize| {
+            let letter = self.area(*i);
+            let shared = letter.b.min(area.b) - letter.t.max(area.t);
+            !area.contains(letter.center()) && 2.0 * shared >= letter.height().min(area.height())
+        };
+        [(area.l - reach, area.l), (area.r, area.r + reach)].map(|(l, r)| {
+            let side = Rect { l, r, ..*area };
+            letters.touching(side).filter(is_level).any(|i| side.contains(vec2(self.area(i).center().x, area.center().y)))
+        })
+    }
+
+    /// Below its head, the line in the middle of a T separates two columns. The axis of a plot does
+    /// not, even if it only goes down. `lowest` is where the lowest line touches the pole.
+    fn is_separator(&self, pole: usize, lowest: f32) -> bool {
+        let area = self.area(pole);
+        !self.parts[pole].is_arrow() && lowest <= area.t + (3.0 * self.unit).max(0.15 * area.height())
+    }
+
+    /// Straight strokes of any size are a drawing when they touch and are larger than a letter
+    /// together: a circuit, a structural formula, the edges of a tree, a number line.
+    fn join_small_lines(&mut self, pieces: &mut Vec<(usize, Rect)>) {
+        let is_line = |i: &usize| {
+            let part = &self.parts[*i];
+            matches!(part.role, Role::Letter | Role::Rule | Role::Pole)
+                && !self.settled[*i]
+                && !part.is_paper()
+                && part.straight.is_some_and(|(a, b)| a.distance(b) >= 0.5 * self.unit)
+                && !(part.role == Role::Rule && self.is_underline(&part.area))
+        };
+        let lines: Vec<(usize, usize)> = self.written.iter().copied().enumerate().filter(|(_, i)| is_line(i)).collect();
+        // Each two that touch, and how far down each line is touched.
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        let mut lowest = vec![f32::NEG_INFINITY; lines.len()];
+        for (b, (at, other)) in lines.iter().enumerate() {
+            for a in (0..b).rev().take_while(|a| lines[*a].0 + DRAWN_WITHIN >= *at) {
+                let ends = [lines[a].1, *other].map(|i| self.parts[i].straight.unwrap_or_default());
+                if let Some(at) = meeting(ends[0], ends[1], 0.3 * self.unit) {
+                    pairs.push((a, b));
+                    lowest[a] = lowest[a].max(at.y);
+                    lowest[b] = lowest[b].max(at.y);
+                }
+            }
+        }
+        let mut touching = Groups::new(lines.len());
+        let is_open = |a: &usize| self.parts[lines[*a].1].role == Role::Pole && self.is_separator(lines[*a].1, lowest[*a]);
+        for (a, b) in pairs.into_iter().filter(|(a, b)| !is_open(a) && !is_open(b)) {
+            touching.join(a, b);
+        }
+        let mut found: HashMap<usize, (Rect, usize)> = HashMap::new();
+        for (a, (_, i)) in lines.iter().enumerate() {
+            let known = found.entry(touching.root(a)).or_insert((Rect::EMPTY, 0));
+            *known = (known.0.union(&self.area(*i)), known.1 + 1);
+        }
+        let letters = Shelf::new(self.with_role(Role::Letter).into_iter().map(|i| (i, self.area(i))));
+        let is_drawing = |(area, count): (Rect, usize)| {
+            let (long, wide) = (area.width().max(area.height()), area.width().min(area.height()));
+            count > 1
+                && long >= SMALL_LENGTH * self.unit
+                && (wide >= SMALL_WIDTH * self.unit || (count > TICKS && long >= NUMBER_LINE * self.unit))
+                // A sign such as "is not in" has letters on both sides.
+                && !(long <= TALL * self.unit && self.has_beside(&letters, &area) == [true, true])
+        };
+        found.retain(|_, known| is_drawing(*known));
+        for (a, (_, i)) in lines.iter().enumerate() {
+            let root = touching.root(a);
+            if found.contains_key(&root) {
+                self.groups.join(lines[root].1, *i);
+                pieces.push((*i, self.area(*i)));
+            }
         }
     }
 
@@ -238,6 +326,36 @@ impl Layout<'_> {
         self.drawings = drawings;
     }
 
+    /// Strokes that link the line above to the line below, as the bonds of a structural formula do:
+    /// a row of nothing but upright strokes, each right between two letters and with none beside it.
+    pub fn attach_links(&mut self, shelf: &Shelf) {
+        let reach = BETWEEN * self.unit;
+        let letters = Shelf::new(self.lines.iter().flat_map(|line| &line.letters).map(|i| (*i, self.area(*i))));
+        for index in 0..self.lines.len() {
+            let mut linked: Vec<usize> = Vec::new();
+            let is_link = |i: &usize| {
+                let area = self.area(*i);
+                if self.has_beside(&letters, &area) != [false, false] {
+                    return None;
+                }
+                let next_to = |from: f32, to: f32| {
+                    let end = Rect { l: area.l - 0.3 * self.unit, t: from, r: area.r + 0.3 * self.unit, b: to };
+                    shelf.touching(end).filter(|other| *other != index).flat_map(|other| &self.lines[other].letters).copied().find(|i| {
+                        let letter = self.area(*i);
+                        letter.intersects(&end) && (letter.center().y < area.t || letter.center().y > area.b)
+                    })
+                };
+                self.parts[*i].straight.and(next_to(area.t - reach, area.t).zip(next_to(area.b, area.b + reach)))
+            };
+            let is_row = self.lines[index].letters.iter().all(|i| is_link(i).map(|(above, below)| linked.extend([above, below])).is_some());
+            if is_row {
+                for i in linked {
+                    self.groups.join(self.lines[index].letters[0], i);
+                }
+            }
+        }
+    }
+
     /// A bracket keeps the lines next to it together, and labels go with the closest drawing.
     pub fn attach_to_drawings(&mut self, shelf: &Shelf) {
         for drawing in self.drawings.iter().filter(|d| d.is_bracket(self.unit)) {
@@ -270,8 +388,10 @@ impl Layout<'_> {
                 !drawing.is_bracket(self.unit) || (drawing.area.t..=drawing.area.b).contains(&bounds.center().y)
             };
             let near = drawings.touching(bounds.inflate(1.25 * self.unit)).filter(is_beside);
-            let closest = near.min_by(|a, b| distance(a).total_cmp(&distance(b)));
-            if let Some(drawing) = closest {
+            let mut near: Vec<usize> = near.collect();
+            near.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+            let count = near.iter().filter(|i| distance(i) <= BETWEEN * self.unit).count().max(1);
+            for drawing in near.into_iter().take(count) {
                 self.groups.join(self.drawings[drawing].part, self.lines[index].letters[0]);
             }
         }
