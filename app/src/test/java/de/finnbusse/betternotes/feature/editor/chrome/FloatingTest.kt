@@ -314,7 +314,16 @@ class FloatingTest : EditorMotionBase() {
         assertTrue("composed in $busy of 60 frames", busy <= 10)
     }
 
-    /** Its buttons are uncovered as it grows; the page number below it goes down with its edge. */
+    private val halfPill: Float get() = with(compose.density) { 22.dp.toPx() }
+
+    /** Where the page number begins. */
+    private fun pageNumber(): Float = placeOf(string(R.string.editor_page_of, 3, 24)).center.y - halfPill
+
+    /** How far down the buttons of the player are seen. */
+    private fun playerButtons(): Float =
+        compose.onAllNodesWithContentDescription(string(R.string.audio_pause)).fetchSemanticsNodes(false).maxOfOrNull { it.boundsInRoot.bottom } ?: 0f
+
+    /** Its buttons are uncovered as it grows; the page number below it goes ahead of its edge, and back with it. */
     @Test
     @Config(qualifiers = Devices.PHONE)
     fun thePageNumberIsNotRunOverByTheBar() {
@@ -325,20 +334,30 @@ class FloatingTest : EditorMotionBase() {
         settle()
         audio(recording())
         settle()
-        val half = with(compose.density) { 22.dp.toPx() }
-        fun pill() = placeOf(string(R.string.editor_page_of, 3, 24)).center.y - half
-        val home = pill()
+        val home = pageNumber()
         audio(playing())
         repeat(40) {
             frame()
-            val seen = compose.onAllNodesWithContentDescription(string(R.string.audio_pause)).fetchSemanticsNodes(false).maxOfOrNull { it.boundsInRoot.bottom } ?: 0f
-            assertTrue("after ${it + 1} frames: buttons seen down to $seen, page number from ${pill()}", pill() >= seen + half / 4)
+            assertTrue("after ${it + 1} frames: buttons seen down to ${playerButtons()}, page number from ${pageNumber()}", pageNumber() >= playerButtons() + halfPill / 4)
         }
         audio(recording())
         val back = (1..40).map {
             frame()
-            pill()
+            pageNumber()
         }
         assertTrue("it swings into the bar: $back", back.all { it >= home - 0.5f })
+    }
+
+    /** The bar comes where the page number was: that has left its buttons while they are still faint. */
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun thePageNumberMakesWayQuickly() {
+        show()
+        audio(playing())
+        val over = (1..40).filter {
+            frame()
+            pageNumber() < playerButtons()
+        }
+        assertTrue("over its buttons after $over frames", over.isEmpty() || over.last() <= 5)
     }
 }

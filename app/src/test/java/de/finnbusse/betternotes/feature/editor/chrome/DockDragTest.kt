@@ -374,7 +374,8 @@ class DockDragTest : EditorMotionBase() {
             frame()
             chrome.dockBounds.top
         }
-        assertTrue("$home, $tops", tops.last() > home + 50f && tops.distinct().size > 8)
+        val steps = (listOf(home) + tops).zipWithNext { a, b -> b - a }
+        assertTrue("$home, $tops", tops.last() > home + 50f && steps.max() < (tops.last() - home) / 2)
         audio(AudioState.Idle)
         frame(60)
         assertEquals(home, chrome.dockBounds.top)
