@@ -47,6 +47,12 @@ interface MeterSink {
 
     /** A job of `Upkeep` begins or ends. */
     fun job(name: String, begins: Boolean) = Unit
+
+    /**
+     * The frame that is being drawn shows new ink under the pen: up to where it was at [sampledAt],
+     * and a guess of its way until [shownUntil] (the same without a guess), ms of `uptimeMillis`.
+     */
+    fun ink(sampledAt: Long, shownUntil: Long) = Unit
 }
 
 /**

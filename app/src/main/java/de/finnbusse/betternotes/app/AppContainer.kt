@@ -28,6 +28,7 @@ import de.finnbusse.betternotes.feature.editor.render.CanvasPageRasterizer
 import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
 import de.finnbusse.betternotes.feature.handwriting.ContentIndexer
 import de.finnbusse.betternotes.feature.handwriting.HandwritingRecognizer
+import de.finnbusse.betternotes.feature.measure.Measuring
 import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.DocumentExporter
@@ -201,6 +202,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
 
     /** Owns everything heavy the app does by itself: one thing after the other. */
     val upkeep: Upkeep by lazy { Upkeep(this) }
+
+    /** What the hidden page behind the version switches on (Settings › About). */
+    val measuring: Measuring by lazy { Measuring(this) }
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }

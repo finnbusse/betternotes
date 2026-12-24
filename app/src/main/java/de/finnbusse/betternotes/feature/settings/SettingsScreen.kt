@@ -7,6 +7,9 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -71,6 +75,7 @@ import de.finnbusse.betternotes.feature.library.components.Swatch
 import de.finnbusse.betternotes.feature.library.components.TextInputDialog
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
+import de.finnbusse.betternotes.feature.measure.MeasuringSheet
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -78,7 +83,7 @@ import de.finnbusse.betternotes.feature.widget.WidgetsSheet
 import de.finnbusse.betternotes.feature.widget.canPinWidgets
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS, MEASURING }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -279,6 +284,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                     headline = stringResource(R.string.app_name),
                     supporting = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
                     icon = R.drawable.ms_info,
+                    modifier = Modifier.onSevenTaps { sheet = SettingsSheet.MEASURING },
                 )
                 BnListRow(
                     headline = stringResource(R.string.settings_licenses),
@@ -311,6 +317,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
         SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
         SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
         SettingsSheet.WIDGETS -> WidgetsSheet { sheet = null }
+        SettingsSheet.MEASURING -> MeasuringSheet { sheet = null }
         null -> Unit
     }
     if (editingName) {
@@ -333,6 +340,22 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
 // ---------------------------------------------------------------------------------------------
 // Building blocks
 // ---------------------------------------------------------------------------------------------
+
+/** Seven taps, none more than a second after the last one. Nothing shows that they do something. */
+private fun Modifier.onSevenTaps(act: () -> Unit): Modifier = pointerInput(Unit) {
+    var taps = 0
+    var last = 0L
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+        taps = if (down.uptimeMillis - last <= 1_000) taps + 1 else 1
+        last = up.uptimeMillis
+        if (taps == 7) {
+            taps = 0
+            act()
+        }
+    }
+}
 
 @Composable
 private fun Group(title: Int, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {

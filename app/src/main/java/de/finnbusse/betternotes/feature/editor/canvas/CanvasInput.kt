@@ -10,6 +10,7 @@ import android.view.animation.AnimationUtils
 import androidx.compose.ui.geometry.Offset
 import androidx.input.motionprediction.MotionEventPredictor
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.EraserMode
 import de.finnbusse.betternotes.core.model.LaserMode
@@ -651,7 +652,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      */
     fun updateWetInk() {
         val w = wet ?: return
-        if (wetBehind) fetchWetInk(w, predict(w.slot))
+        if (!wetBehind) return
+        val ahead = predict(w.slot)
+        fetchWetInk(w, ahead)
+        Meter.sink?.ink(downTime + lastDt.toLong(), downTime + (if (ahead > 0) pred[ahead * 5 - 1] else lastDt).toLong())
     }
 
     /** Fetches the ink of [w] from the engine, with a tip along the first [m] samples of [pred]. */
