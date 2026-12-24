@@ -27,6 +27,8 @@ abstract class TabletCopyTestBase : ServerBackupTestBase() {
         copy = copyOf(app)
     }
 
+    override suspend fun readyArchives() = if (::copy.isInitialized) copy.archives() else emptyMap()
+
     /** The copy as after an app start. */
     internal fun copyOf(app: AppContainer, folder: FakeSharedFolder = storage, checkBytes: Long = TabletCopy.CHECK_BYTES) =
         TabletCopy(app, folder, clock = { System.currentTimeMillis() + clockOffset }, checkBytes = checkBytes)

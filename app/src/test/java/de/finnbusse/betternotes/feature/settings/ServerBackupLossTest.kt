@@ -119,7 +119,7 @@ class ServerBackupLossTest : ServerBackupTestBase() {
         val book = importBook { during += sync() }
         assertEquals(listOf<SyncOutcome>(SyncOutcome.Done, SyncOutcome.Done), during)
         assertEquals(20, hits("Mitochondrium"))
-        assertTrue("the next time the app leaves the screen there is something to do", backup.libraryChanged())
+        assertTrue("the next time the app leaves the screen there is something to do", libraryChanged())
 
         server.log.clear()
         assertEquals(SyncOutcome.Done, sync())
@@ -452,7 +452,7 @@ class ServerBackupLossTest : ServerBackupTestBase() {
         assertEquals(ServerProblem.QUOTA, backup.status.value.problem)
         assertArrayEquals(pageFile(small).readBytes(), inArchive(entry(small).archive, pageEntry(small)))
         assertEquals("still the version before", before, entry(large).archive)
-        assertTrue(backup.libraryChanged())
+        assertTrue(libraryChanged())
         server.quota = null
         assertEquals(SyncOutcome.Done, sync())
         assertNull(backup.status.value.problem)

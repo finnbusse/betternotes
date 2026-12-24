@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Die versteckte Messseite: sieben Mal auf die Version in den Einstellungen tippen. -->
+<resources>
+    <string name="measure_title">Messung</string>
+    <string name="measure_switch">Messen</string>
+    <string name="measure_switch_text">Schreib wie immer und komm dann hierher zurück. Endet von selbst nach zwei Stunden oder mit der App.</string>
+    <string name="measure_share">Als Text teilen</string>
+    <string name="measure_lasted">Gemessen: %1$s</string>
+    <string name="measure_shares">50\u00A0/ 95\u00A0/ 99\u00A0% waren schneller</string>
+    <string name="measure_estimate">50\u00A0/ 95\u00A0/ 99\u00A0%, geschätzt: ohne die Zeit in Stift und Bildschirm</string>
+
+    <string name="measure_writing">Beim Schreiben</string>
+    <string name="measure_frames">Bilder</string>
+    <string name="measure_late">Verspätete Bilder</string>
+    <string name="measure_frame_time">Zeit pro Bild</string>
+    <string name="measure_graphics">Grafikprozessor</string>
+    <string name="measure_behind">Vom Stift bis zum Bildschirm</string>
+    <string name="measure_behind_predicted">Dasselbe mit Vorhersage</string>
+
+    <string name="measure_processor">Prozessor</string>
+    <string name="measure_part_main">Hauptthread</string>
+    <string name="measure_part_drawing">Zeichnen</string>
+    <string name="measure_part_tiles">Kacheln der Seiten</string>
+    <string name="measure_part_images">Fotos und Bilder</string>
+    <string name="measure_part_selection">Auswahl</string>
+    <string name="measure_part_pdf">PDF</string>
+    <string name="measure_part_rest">Alles andere</string>
+    <string name="measure_of_it_saving">Davon Speichern</string>
+    <string name="measure_of_it_reading">Davon Lesen für die Suche</string>
+    <string name="measure_of_it_archives">Davon Kopien bauen</string>
+
+    <string name="measure_battery">Akku</string>
+    <string name="measure_per_hour">Pro Stunde</string>
+    <string name="measure_battery_whole">Das ganze Tablet samt Bildschirm</string>
+    <string name="measure_battery_short">Nach einer Viertelstunde ohne Ladekabel</string>
+    <string name="measure_battery_unknown">Dieses Tablet verrät es nicht</string>
+
+    <string name="measure_background">Im Hintergrund</string>
+    <string name="measure_saves">Seiten gespeichert</string>
+    <string name="measure_page_bytes">Dafür geschrieben</string>
+    <string name="measure_forced">In den Speicher gezwungen</string>
+    <string name="measure_commits">Änderungen der Datenbank</string>
+    <string name="measure_lines_read">Handschriftzeilen gelesen</string>
+    <string name="measure_requests">Anfragen an den Server</string>
+    <string name="measure_sent">An den Server gesendet</string>
+    <string name="measure_job_database">Prüfung der Datenbank</string>
+    <string name="measure_job_copy">Kopie auf dem Tablet</string>
+    <string name="measure_job_server">Backup auf den Server</string>
+    <string name="measure_job_folder">Backup in den Ordner</string>
+    <string name="measure_job_index">Handschrift für die Suche</string>
+    <string name="measure_job_check">Prüfung aller Dateien</string>
+    <string name="measure_end">App beendet</string>
+    <string name="measure_end_memory">zu wenig Speicher</string>
+    <string name="measure_end_crash">Absturz</string>
+    <string name="measure_end_silent">reagierte nicht</string>
+    <string name="measure_end_user">von Hand</string>
+    <string name="measure_end_resources">zu viel Arbeit</string>
+    <string name="measure_end_other">vom System</string>
+</resources>

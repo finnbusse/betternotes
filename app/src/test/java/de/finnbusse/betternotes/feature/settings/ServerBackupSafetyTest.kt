@@ -244,7 +244,7 @@ class ServerBackupSafetyTest : ServerBackupTestBase() {
         assertEquals(listOf("Analysis"), backup.status.value.waiting)
         assertArrayEquals(pageFile(other).readBytes(), inArchive(entry(other).archive, pageEntry(other)))
         // The next background sync is not skipped as "nothing changed".
-        assertTrue(backup.libraryChanged())
+        assertTrue(libraryChanged())
 
         file.deleteRecursively()
         assertTrue(aside.renameTo(file))

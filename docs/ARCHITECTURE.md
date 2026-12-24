@@ -38,6 +38,18 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
 - Tests with Compose use the rules of `androidx.compose.ui.test.(junit4.)v2` (coroutines of the
   composition stay on the main thread, as in the app) and wait with `compose.waitFor`.
   **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
+- What the app may cost is a test: `SchoolDayTest` (`app/src/test/.../day/`) plays half a lesson of
+  writing, a word with each tool, ten idle minutes in every state (a recording among them) and a whole
+  school day with the whole app, and compares counts with budgets (saves, bytes, forced writes,
+  files the app writes itself, commits, copies of the database, draws, compositions, pixels, tiles,
+  lines read, wake-ups, archives, requests), never times. When one is over, the table with all of them
+  is printed; a few have to be reached (`atLeast`), so that a day on which nothing happened is not a
+  cheap one.
+  A change that needs more changes the number there and says why beside it; the first line, ink on the
+  disk within 200 ms, is the condition for all others and is not changed. The time of these tests is
+  virtual (`VirtualTimeRunner`, `VirtualDay`): clocks, handlers, `delay`, frames and what the system
+  starts go by one clock that only `VirtualDay.advance` moves, and background threads work one after
+  the other (`Turns`), so the counts are the same every time, however busy the machine is.
 - Toolchain: AGP 9.5 (built-in Kotlin 2.4), Gradle 9.9, compileSdk 37.2, minSdk 26, targetSdk 36,
   Compose BOM 2026.11.01 (Compose 1.13, Material 3 **1.5.0**), Room 2.8, Rust 1.97, NDK r29.
 - When unsure about a library API, read the library's sources jar instead of guessing.
@@ -61,6 +73,7 @@ Kotlin root: `app/src/main/java/de/finnbusse/betternotes/`.
 | `feature/audio` | recording service, playback, audio UI | audio agent |
 | `feature/handwriting` | ML Kit recognition, content indexer | handwriting agent |
 | `feature/widget` | widgets on the home screen, choosing and placing them | library agent |
+| `feature/measure` | the hidden measuring page (section 6, `Meter`) | library agent |
 | `engine/crates/bn-core`, `engine/crates/bn-jni` | ink engine | engine agent |
 
 "Frozen" files are contracts: do not change them unless something is impossible otherwise; if you
@@ -254,19 +267,21 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the samples and their order alone (`StrokeInputE2ETest`, `engine_tests.rs`).
 - **A frame of ink redraws the surroundings of the pen, not the window** (`canvas/InkSurface.kt`).
   A frame costs what changed in it, and for Android all of Compose is one view: a small view inside
-  of it has the whole window drawn again. Wet ink and the hover cursor are therefore on a view of
+  of it has the whole window drawn again. Wet ink and what else follows the pen (the lasso, the
+  laser, the hover cursor: `CanvasInput.drawInk`) are therefore on a view of
   their own (`InkView`) beside the Compose view and above it, in the same window, because the
   highlighter mixes with the page. That view is never laid out again, only moved and scaled by
   powers of two; another size would redraw the window as well.
 - `InkStage.place` alone decides, for every frame, whether the ink is on that view or in the
   overlay: the overlay takes it as soon as its area touches chrome or the edge of the canvas, while
-  the overlay shows something above it (lasso, laser, selection, text, page pull) and while the
+  the overlay shows something above it (a search hit, a selection, text, the page pull) and while the
   screen comes or goes. Ink so lies under the translucent pills as ever. **Everything drawn above
   the canvases in the editor's window has to register** with `Modifier.coversCanvas`
   (`BnFloatingSurface` does); `ChromeCoversTest` finds what does not. `InkSurfaceE2ETest` and
   `InkUnderChromeE2ETest` count the pixels of a frame and compare both ways frame by frame.
-- The overlay (lasso, laser, flashes, selection, and ink where the above says so) is drawn when
-  something on it changed, and only then. The frame loop runs while something changes with time and
+- The overlay (flashes, selection, and ink with the lasso and the laser where the above says so) is
+  drawn when something on it changed, and only then; a finished stroke changes the page and not the
+  overlay. The frame loop (`CanvasInput.animate`) runs while something changes with time and
   the canvas can be seen; every age is counted in uptime against the time of the frame, so what
   fades ends even if the window went away meanwhile, and nothing runs on during a recording with
   the display off (`OverlayFramesE2ETest`). The dashes of the lasso (`canvas/LassoLine.kt`) march
@@ -320,7 +335,7 @@ Additions in 1.1 (all additive, with defaults): `PdfPageSource.outline` (cached 
 `tableOfContents` in `feature/pdf/PdfOutline.kt` maps them onto page positions),
 `printPdf` / `PdfPrintAdapter` (`feature/pdf/PdfPrinting.kt`), `AudioController.errors` (a
 recording ended by a recorder failure), `AppContainer.autoBackup` (`AutoBackup`: daily backups
-into a user-chosen folder when the app goes to the background, newest three kept), the editor's
+into a user-chosen folder, a job of `Upkeep`, newest three kept), the editor's
 bridge to the Android clipboard (`feature/editor/chrome/SystemClipboard.kt`, rule `pasteSource`)
 and launcher shortcuts (`res/xml/shortcuts.xml`, handled in `MainActivity` via `QuickCreate`).
 
@@ -336,7 +351,19 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   between pages). Features do not call them: `PageStore.markChanged` writes the log (`PageLogs`),
   `PageStore.draft` is for an open text editor, and whoever takes content from one page and puts it
   on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
-  page). `PageStore.settleLogs` looks after the logs an earlier process left; `flushAll` does it too.
+  page). `pageSaveErased` (ABI 11) belongs to a save: `PageStore` calls it before `pageSave`, so that
+  what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the
+  logs an earlier process left; `flushAll` does it too.
+- `NativeEngine.diskCounters` (ABI 12): the bytes, forced writes and names that page files and page
+  logs have cost since the process started. For measuring only.
+- `Meter` (`core/Meter.kt`): where the app says what it does (`Count`) and how long that kept a thread
+  busy. There is one `sink`, and nobody looks unless it is set; then it costs one read of a field.
+  `SchoolDayTest` sets it, and `AppContainer.measuring` (`feature/measure`) while the hidden measuring
+  page is switched on: seven taps on the version in Settings, "About". It counts frames, the way from
+  the pen to the ink, processor time, battery and `Upkeep`'s jobs in memory only, ends by itself after
+  two hours or with the process, and leaves no trace in the app. What it shares holds numbers only, no
+  names, titles or ids. Whoever adds something that costs power adds a `Count` for it and a line to a
+  budget.
 - `LeftoverRecordings` (`feature/audio`) completes recordings that ended with the process, once
   after the start. New recordings are ADTS files (`AdtsAudio`, `.aac`).
 - A new file a page or a row refers to is written with `DurableFiles.write` / `copy`, never in place.
@@ -347,7 +374,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   are retried for as long as the process lives.
 - `AppContainer.integrity` (`IntegrityEvents`: `events`, `pending`, `acknowledge`) carries
   `IntegrityEvent`s with ready sentences (`strings_safety.xml`); `AppContainer.libraryCheck`
-  (`LibraryCheck.report`) holds the result of the start-up check of database against files.
+  (`LibraryCheck.report`) holds the result of the check of database against files.
+  `AppContainer.libraryVerifier` (`LibraryVerifier`) runs it once the app is on the screen, and after it
+  has read every file. What it and the copies have read is in `AppContainer.libraryRecords`; whoever reads
+  files of the library completely goes through `LibraryScan` with it, so that nothing is read twice.
 - `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)`: deletes from the trash only
   what is still in the trash and not open.
 - `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`,
@@ -365,9 +395,15 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   puts files of a new document or page in place before its row adds the id to `DocumentFiles.busy`
   first; whoever replaces the whole library calls `onLibraryReplaced()`; whoever takes a file without
   a row for lost asks the trash first (`TrashIndex`).
-- `AppContainer.upkeep` (`Upkeep`): the one owner of the work after the app was left. `watch()` from
-  `MainActivity`; new work gets a step in `onAppLeft`, or a worker that runs `inTurn { … }` and stops
-  when `undisturbed()` says so. The turn is taken before `restoreLock`, never while holding it.
+- `AppContainer.upkeep` (`Upkeep`): the one owner of everything heavy the app does by itself. `watch()`
+  from `MainActivity`. `UpkeepRules` (pure: `next(state, power, network, now)`, `waits(…)`) decides what
+  is done and what the system is asked to wait for, `Upkeep.carryOut` does one job after the other,
+  `UpkeepWorker` is how the system starts it (`UpkeepQueue` is that system, in tests `SystemRig`). There
+  is no other worker and no timer. New heavy work is a new `UpkeepJob`: a function that does one bounded
+  piece of work, stops when `undisturbed()` says so, goes on where it was the next time, and says in
+  `UpkeepState` when it is due. Whoever compresses, hashes or verifies runs `inTurn { … }` and asks
+  `letThePenGoFirst` before every piece. The turn is taken before `restoreLock`, never while holding it.
+  Only what is short and cannot wait gets a step in `onAppLeft`.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
   answer is no. Whoever cleans up after a transaction that failed asks `failedCommitIsGone(db)` first. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
@@ -545,8 +581,8 @@ Other additions in 1.2 (all additive, with defaults):
     `MainActivity` reports input, `CanvasEditorController` the open notebook and its visible pages.
   - *Backlog.* More than 10 pages waiting from earlier (an import, a new language, a new model) are
     done 10 at a time, a minute apart, while the user is idle and the battery charges or is at least
-    half full. `IndexBacklogWorker` does the rest on the charger; it is queued only when the app
-    leaves the screen with a backlog. Typed text of those pages is indexed right away.
+    half full. The rest is a job of `Upkeep` on the charger (`ContentIndexer.workOff`), noted only when
+    the app leaves the screen with a backlog. Typed text of those pages is indexed right away.
   - *Only what changed.* `LineMemory` keeps the recognised text of every line of a page in a small
     file in `cacheDir/handwriting`, found again by a key from the ink itself that survives moving
     the line, but not moving a stroke within it. One more line costs one line. A missing or damaged
@@ -572,22 +608,24 @@ Other additions in 1.2 (all additive, with defaults):
   - `LessonSimulationTest` counts what a lesson costs, `IndexerMomentsTest` covers the moments.
 - `AudioController.watch()`: level, clock and position of `AudioController.state` are kept up to
   date only while somebody shows them (the audio bar, the replayed ink). Who needs neither uses
-  `state.withoutTicks()`.
+  `state.withoutTicks()`. The spring of the level meter is worked out at these ticks (`LevelSpring`):
+  an animation of a value that is read ten times a second would wake the app for every frame.
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
-  `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
+  `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
-  `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read.
+  `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read. An archive
+  the copy on this tablet has already (`TabletCopy.archives()`) is sent as it is.
   `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups. What the indexer
   makes from the pages does not make a notebook a changed one; the text of a PDF does, because only
   the import reads it.
-- Copy on this tablet (`feature/settings/backup/`: `TabletCopy`, `TabletCopyWorker`,
-  `TabletCopyReader`, `SharedFolder`): `AppContainer.tabletCopy`; on by default, in
-  `Documents/BetterNotes` (`MediaStoreFolder`; Android 8 and 9 `DocumentsFolder` with permission).
-  Same archives as the server backup: `LibraryArchives` builds them, `ArchiveRestore` brings them
-  back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn, sparing)` is one bounded piece of
-  work without a timer of its own; `TabletCopyWorker` is the only caller, and `Upkeep` tells it when
-  the app comes and goes. `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still
-  be brought back from it.
+- Copy on this tablet (`feature/settings/backup/`: `TabletCopy`, `TabletCopyReader`, `SharedFolder`):
+  `AppContainer.tabletCopy`; on by default, in `Documents/BetterNotes` (`MediaStoreFolder`; Android 8
+  and 9 `DocumentsFolder` with permission). Same archives as the server backup: `LibraryArchives` builds
+  them, `ArchiveRestore` brings them back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn,
+  sparing, guest)` is one bounded piece of work without a timer of its own; `Upkeep` is the only caller and
+  tells it when the app comes and goes, `TabletCopy.dueAt` when a run is worth it.
+  `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still be brought back from
+  it.
 - `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
   `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 17.
 - Widgets on the home screen (`feature/widget`, `AppContainer.widgets`): one notebook, the shelves
@@ -609,7 +647,8 @@ Other additions in 1.2 (all additive, with defaults):
     left at in a step of its own. Both stop when the user is back. Else only when the launcher asks
     (`onUpdate`, a new size, restored), after choosing, and when the language changes. No service,
     no worker, no alarm, `updatePeriodMillis` is 0.
-    Without widgets it costs one `getAppWidgetIds` per kind in the life of the process.
+    Without widgets it costs one `getAppWidgetIds` per kind in the life of the process, and nobody
+    waits for the second look either (`WidgetUpdatesTest.theSecondLookIsOnlyForThoseWhoHaveSomethingToLookAt`).
   - *Signature.* Everything that can be seen of a widget goes into one string: content with page
     versions, sizes, accent, language, font size. Nothing is drawn or sent while it stays the same.
     A page that could not be drawn is marked in it: the good picture stays once, then the page is

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,10 +14,12 @@ import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.testing.followTheApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,17 +82,11 @@ class WidgetUpdatesTest {
         }
     }
 
-    /** What a start-up provider does on a device: from now on the app knows whether it is in front. */
-    private fun followTheApp() {
-        val companion = ProcessLifecycleOwner.Companion
-        companion.javaClass.declaredMethods.single { it.name.startsWith("init") }.apply { isAccessible = true }.invoke(companion, context)
-    }
-
     private fun window() = ActivityScenario.launch(MainActivity::class.java)
 
     @Test
     fun leavingTheAppBringsThemUpToDate() {
-        followTheApp()
+        followTheApp(context)
         val physics = library.add("Physik", 5)
         val id = placed(physics)
         val before = launcher.sent(id)
@@ -110,7 +105,7 @@ class WidgetUpdatesTest {
     /** Two windows side by side: closing one of them does not show the home screen. */
     @Test
     fun nothingIsSentWhileAnotherWindowIsInFront() {
-        followTheApp()
+        followTheApp(context)
         val physics = library.add("Physik", 5)
         val id = placed(physics)
         val before = launcher.sent(id)
@@ -140,6 +135,26 @@ class WidgetUpdatesTest {
         app.presence.hidden()
         runBlocking { app.widgets.onAppLeft() }
         assertNotSame(before, launcher.sent(id))
+    }
+
+    /** Thirty times a day the tablet is covered: without a widget that wakes nothing a second time. */
+    @Test
+    fun theSecondLookIsOnlyForThoseWhoHaveSomethingToLookAt() {
+        val physics = library.add("Physik", 5)
+        runBlocking { app.widgets.lookAgain() }
+        assertTrue("the launcher's list has been looked at", "\"gallery\":{" in file.readText())
+        fun waited(): Long {
+            var ms = 0L
+            runTest {
+                app.widgets.onAppLeft()
+                app.widgets.lookAgain()
+                ms = testScheduler.currentTime
+            }
+            return ms
+        }
+        assertEquals(0L, waited())
+        placed(physics)
+        assertEquals(1_000L, waited())
     }
 
     @Test

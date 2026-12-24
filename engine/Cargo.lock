@@ -91,6 +91,7 @@ version = "1.0.0"
 dependencies = [
  "crc32fast",
  "im",
+ "libc",
  "lz4_flex",
  "png",
  "tiny-skia",

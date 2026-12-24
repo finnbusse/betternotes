@@ -67,6 +67,9 @@ class DeletionNotes internal constructor(docsRoot: File) {
         return if (write(named)) named.library else null
     }
 
+    /** What [library] says, without giving a name: empty when there is none yet. Whoever only looks at the library asks this. */
+    val libraryName: String get() = read().library
+
     /** The user deletes [documents] and [pages] (page id to document id) for good. Returns false when that could not be noted. */
     fun deleting(documents: Collection<String> = emptyList(), pages: Map<String, String> = emptyMap()): Boolean = change { content, number ->
         content.copy(

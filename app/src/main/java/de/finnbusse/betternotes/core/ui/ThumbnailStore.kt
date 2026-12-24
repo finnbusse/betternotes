@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.LruCache
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.feature.editor.render.BoardFrame
@@ -82,6 +84,7 @@ class ThumbnailStore(
                 withContext(renderSlots) {
                     val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx, drawn)
                     val cached = if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                    if (cached == null) Meter.sink?.add(Count.THUMBNAIL)
                     val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx, RenderOptions(allowReadOnly = true, board = frame)) }.getOrNull()?.also { if (look == rasterizer.look) write(it, file, page, look) }
                     if (bitmap != null && look == rasterizer.look) {
                         memory.put(key, bitmap)

@@ -11,10 +11,13 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.LaserMode
+import de.finnbusse.betternotes.core.model.LassoMode
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PenConfig
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
@@ -26,6 +29,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
 import kotlin.math.sin
 
 /**
@@ -83,6 +88,23 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         }
         assertTrue("${pixels / n} px a frame, the window has $window", pixels / n < window / 8)
         h.pen(MotionEvent.ACTION_UP, way.last())
+    }
+
+    /** The pages take a finished stroke from the surface of the pen. The overlay showed nothing of it before and does not after. */
+    @Test
+    fun aFinishedStrokeLeavesTheOverlayAlone() {
+        open()
+        val way = word(200f, 300f)
+        write(way)
+        frames.skip()
+        lift(way.last())
+        var pages = 0
+        frames.rest(h) {
+            assertFalse("the overlay is left alone", frames.overlayDrawn)
+            if (frames.pagesDrawn) pages++
+        }
+        assertTrue("the pages have the stroke", pages > 0 && h.count() == 1)
+        assertFalse("nothing is wet any more", h.controller.input.inkArea(Rect()))
     }
 
     private enum class Ink { FOUNTAIN, BALLPOINT, FELT, PENCIL, TRANSLUCENT, HIGHLIGHTER }
@@ -174,6 +196,58 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
             }
             h.controller.input.hoverExit()
             assertEquals("$tool has left nothing behind", 0, differentPixels(before, frames.next(), 0))
+        }
+    }
+
+    /**
+     * The laser and the lasso follow the pen like ink and change in every frame, the laser for a
+     * moment after it as well. A frame of them costs their surroundings, and looks as it did in the
+     * overlay.
+     */
+    @Test
+    fun theLaserAndTheLassoCostTheirSurroundingsAndLookAsTheyDoInTheOverlay() {
+        open(PaperColors.INK)
+        image("sheet.png", Backdrops.worksheet(), 200f, 120f, 330f, 230f)
+        val before = rest()
+        // from now on the screen gives the beat
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME_MS))
+        val kinds = LaserMode.entries.associate { mode -> "laser, $mode" to { t: ToolState -> t.copy(active = Tool.LASER, laserMode = mode) } } +
+            LassoMode.entries.associate { mode -> "lasso, $mode" to { t: ToolState -> t.copy(active = Tool.LASSO, lassoMode = mode) } }
+        for ((what, kind) in kinds) {
+            tools(kind)
+            // the settings have it, and will not say so in the middle of a stroke
+            waitUntil(message = "the settings") { h.app.settings.toolState.value == h.controller.toolState.value }
+            rest()
+            /** The next frame: nothing but the surface is drawn for it. */
+            fun next(): Bitmap {
+                h.advance(FRAME_MS)
+                val shown = frames.next()
+                assertTrue("$what: something is drawn", frames.inkViewDrawn)
+                assertFalse("$what: the pages are left alone", frames.pagesDrawn)
+                assertFalse("$what: and so is the overlay", frames.overlayDrawn)
+                assertTrue("$what: ${frames.damaged} px, the window has $window", frames.damaged < window / 8)
+                return shown
+            }
+            val way = word(230f, 200f)
+            h.pen(MotionEvent.ACTION_DOWN, way.first())
+            // where the pen comes down, the surface comes from where it was the last time
+            h.pen(MotionEvent.ACTION_MOVE, way[1])
+            h.advance(FRAME_MS)
+            frames.skip()
+            for ((i, p) in way.drop(2).withIndex()) {
+                h.pen(MotionEvent.ACTION_MOVE, p)
+                val shown = next()
+                if (i % 10 == 9) assertAsInTheOverlay("$what under the pen", shown) else shown.recycle()
+            }
+            val shown = next()
+            assertTrue("$what is seen", differentPixels(before, shown, 8) > 100)
+            lift(way.last())
+            var n = 0
+            while (h.controller.input.overlayAnimating()) next().let { if (n++ % 20 == 0) assertAsInTheOverlay("$what fades", it) else it.recycle() }
+            assertEquals("$what goes on after the pen", kind(ToolState()).active == Tool.LASER, n > 50)
+            assertFalse("$what has gone", h.controller.input.inkArea(area))
+            assertEquals("$what has left nothing behind", 0, differentPixels(before, rest(), 0))
         }
     }
 
@@ -535,6 +609,8 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
     }
 
     private companion object {
+        const val FRAME_MS = 8L
+
         /** Steps of 255 by which a pixel on a smoothed edge may differ; half a pixel of ink is 127. */
         const val EDGE = 40
 

@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.handwriting
 
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import kotlin.coroutines.cancellation.CancellationException
@@ -249,6 +251,7 @@ class HandwritingRecognizer internal constructor(
                         break
                     }
                     text = try {
+                        Meter.sink?.add(Count.LINE)
                         backend.recognize(tag, line, preContext)?.trim()?.replace(WHITESPACE, " ").orEmpty()
                     } catch (e: CancellationException) {
                         throw e

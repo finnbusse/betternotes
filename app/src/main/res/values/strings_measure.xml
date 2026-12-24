@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The hidden measuring page: seven taps on the version in the settings. -->
+<resources>
+    <string name="measure_title">Measuring</string>
+    <string name="measure_switch">Measure</string>
+    <string name="measure_switch_text">Write as usual and come back here. It ends by itself after two hours or with the app.</string>
+    <string name="measure_share">Share as text</string>
+    <string name="measure_lasted">Measured for %1$s</string>
+    <string name="measure_shares">50\u00A0/ 95\u00A0/ 99\u00A0% were faster</string>
+    <string name="measure_estimate">50\u00A0/ 95\u00A0/ 99\u00A0%, an estimate: without the time in pen and display</string>
+
+    <string name="measure_writing">While writing</string>
+    <string name="measure_frames">Frames</string>
+    <string name="measure_late">Late frames</string>
+    <string name="measure_frame_time">Time per frame</string>
+    <string name="measure_graphics">Graphics processor</string>
+    <string name="measure_behind">From pen to screen</string>
+    <string name="measure_behind_predicted">The same with prediction</string>
+
+    <string name="measure_processor">Processor</string>
+    <string name="measure_part_main">Main thread</string>
+    <string name="measure_part_drawing">Drawing</string>
+    <string name="measure_part_tiles">Page tiles</string>
+    <string name="measure_part_images">Images</string>
+    <string name="measure_part_selection">Selection</string>
+    <string name="measure_part_pdf">PDF</string>
+    <string name="measure_part_rest">Everything else</string>
+    <string name="measure_of_it_saving">Of it, saving</string>
+    <string name="measure_of_it_reading">Of it, reading for the search</string>
+    <string name="measure_of_it_archives">Of it, building copies</string>
+
+    <string name="measure_battery">Battery</string>
+    <string name="measure_per_hour">Per hour</string>
+    <string name="measure_battery_whole">The whole tablet, display included</string>
+    <string name="measure_battery_short">After a quarter of an hour without the charger</string>
+    <string name="measure_battery_unknown">This tablet does not tell</string>
+
+    <string name="measure_background">In the background</string>
+    <string name="measure_saves">Pages saved</string>
+    <string name="measure_page_bytes">Written for that</string>
+    <string name="measure_forced">Forced to the storage</string>
+    <string name="measure_commits">Changes of the database</string>
+    <string name="measure_lines_read">Lines of handwriting read</string>
+    <string name="measure_requests">Requests to the server</string>
+    <string name="measure_sent">Sent to the server</string>
+    <string name="measure_job_database">Check of the database</string>
+    <string name="measure_job_copy">Copy on the tablet</string>
+    <string name="measure_job_server">Backup to the server</string>
+    <string name="measure_job_folder">Backup to the folder</string>
+    <string name="measure_job_index">Handwriting for the search</string>
+    <string name="measure_job_check">Check of all files</string>
+    <string name="measure_end">App ended</string>
+    <string name="measure_end_memory">too little memory</string>
+    <string name="measure_end_crash">crash</string>
+    <string name="measure_end_silent">did not respond</string>
+    <string name="measure_end_user">by hand</string>
+    <string name="measure_end_resources">too much work</string>
+    <string name="measure_end_other">by the system</string>
+</resources>

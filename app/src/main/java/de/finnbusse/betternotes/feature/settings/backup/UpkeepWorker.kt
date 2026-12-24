@@ -2,44 +2,113 @@ package de.finnbusse.betternotes.feature.settings.backup
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import de.finnbusse.betternotes.app.Network
+import de.finnbusse.betternotes.app.UpkeepWork
 import de.finnbusse.betternotes.appContainer
+import java.util.concurrent.TimeUnit
+
+/** What the system is asked to start [de.finnbusse.betternotes.app.Upkeep] with, and when. */
+internal interface UpkeepQueue {
+    data class Request(
+        /** Not before this time. */
+        val at: Long,
+        val network: Network = Network.NONE,
+        /** Only while the storage is not low. */
+        val room: Boolean = false,
+        /** The user wants it now: it waits for nothing but the network. */
+        val asked: Boolean = false,
+        /** After the work of the same name that asks for this has come to its end. */
+        val follows: Boolean = false,
+    )
+
+    /** [fixed]: it runs, waits for its next attempt, or the user asked for it. Nothing takes its place. */
+    data class Queued(val at: Long, val network: Network, val fixed: Boolean)
+
+    /** What is queued as [work]; null when nothing is. */
+    fun queued(work: UpkeepWork): Queued?
+
+    /** Queues [work] in place of what is queued as it. */
+    fun enqueue(work: UpkeepWork, request: Request, now: Long)
+    fun cancel(work: UpkeepWork)
+}
 
 /**
- * The backup into a folder, after the app was left ([de.finnbusse.betternotes.app.Upkeep]): as work
- * of the system it goes on where the app itself would be frozen. It is due once a day at most, so
- * it waits for nothing but its turn.
+ * The work of the app as work of the system, which goes on where the app itself would be frozen. A
+ * thin shell: what is done, and in which order, is up to [de.finnbusse.betternotes.app.Upkeep].
  */
-class UpkeepWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+open class UpkeepWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    /** What is not in the input, for work that an earlier version queued (`EarlierWorkers.kt`). */
+    protected open val work: UpkeepWork get() = UpkeepWork.FOLDER
+    protected open val network: Network get() = Network.NONE
+
     override suspend fun doWork(): Result {
-        val app = applicationContext.appContainer
-        try {
-            // First, unless it is done for today: it is short, and what everything can be told from.
-            app.librarySafety.upkeep()
-            app.autoBackup.runIfDue(mayGoOn = app.upkeep::undisturbed)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "upkeep failed: ${e.javaClass.simpleName}")
-        }
-        // The settings say what is the matter; the next time the app is left it is tried again.
-        return Result.success()
+        val work = UpkeepWork.entries.firstOrNull { it.id == inputData.getString(WORK) } ?: work
+        val network = Network.entries.firstOrNull { it.name == inputData.getString(NETWORK) } ?: network
+        val done = applicationContext.appContainer.upkeep.carryOut(work, network, asked = ASKED in tags, attempt = runAttemptCount)
+        return if (done) Result.success() else Result.retry()
     }
 
-    companion object {
-        private const val TAG = "UpkeepWorker"
+    internal companion object {
+        const val WORK = "work"
+        const val NETWORK = "network"
 
-        /** Unique work name: at most one run is queued. */
-        const val WORK_NAME = "folder-backup"
+        /** Marks what the user asked for. */
+        const val ASKED = "asked"
+    }
+}
 
-        fun schedule(context: Context) {
-            runCatching {
-                WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<UpkeepWorker>().build())
-            }.onFailure { Log.w(TAG, "could not schedule: ${it.javaClass.simpleName}") }
-        }
+/** [UpkeepQueue] with the WorkManager of the system. */
+internal class SystemQueue(private val context: Context) : UpkeepQueue {
+    override fun queued(work: UpkeepWork): UpkeepQueue.Queued? = runCatching {
+        val info = WorkManager.getInstance(context).getWorkInfosForUniqueWork(work.id).get().lastOrNull { !it.state.isFinished } ?: return null
+        UpkeepQueue.Queued(
+            at = info.nextScheduleTimeMillis,
+            network = when (info.constraints.requiredNetworkType) {
+                NetworkType.NOT_REQUIRED -> Network.NONE
+                NetworkType.UNMETERED -> Network.UNMETERED
+                else -> Network.METERED
+            },
+            fixed = info.state != WorkInfo.State.ENQUEUED || info.runAttemptCount > 0 || UpkeepWorker.ASKED in info.tags,
+        )
+    }.getOrNull()
+
+    override fun enqueue(work: UpkeepWork, request: UpkeepQueue.Request, now: Long) = attempt {
+        val constraints = Constraints.Builder()
+            .setRequiresCharging(work == UpkeepWork.CHARGING)
+            // Not "device idle": a tablet that is used every evening on its charger never is.
+            .setRequiresBatteryNotLow(work == UpkeepWork.DUE)
+            .setRequiresStorageNotLow(request.room)
+            .setRequiredNetworkType(
+                when (request.network) {
+                    Network.NONE -> NetworkType.NOT_REQUIRED
+                    Network.METERED -> NetworkType.CONNECTED
+                    Network.UNMETERED -> NetworkType.UNMETERED
+                },
+            )
+            .build()
+        val next = OneTimeWorkRequestBuilder<UpkeepWorker>()
+            .setInputData(workDataOf(UpkeepWorker.WORK to work.id, UpkeepWorker.NETWORK to request.network.name))
+            .setConstraints(constraints)
+            .setInitialDelay((request.at - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(if (work == UpkeepWork.SERVER) BackoffPolicy.EXPONENTIAL else BackoffPolicy.LINEAR, 1, TimeUnit.MINUTES)
+            .apply { if (request.asked) addTag(UpkeepWorker.ASKED) }
+            .build()
+        enqueueUniqueWork(work.id, if (request.follows) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, next)
+    }
+
+    override fun cancel(work: UpkeepWork) = attempt { cancelUniqueWork(work.id) }
+
+    private fun attempt(what: WorkManager.() -> Unit) {
+        runCatching { WorkManager.getInstance(context).what() }.onFailure { Log.w("UpkeepWorker", "could not queue: ${it.javaClass.simpleName}") }
     }
 }

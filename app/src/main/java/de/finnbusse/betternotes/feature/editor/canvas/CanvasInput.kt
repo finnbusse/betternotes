@@ -10,6 +10,7 @@ import android.view.animation.AnimationUtils
 import androidx.compose.ui.geometry.Offset
 import androidx.input.motionprediction.MotionEventPredictor
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.EraserMode
 import de.finnbusse.betternotes.core.model.LaserMode
@@ -582,7 +583,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val ps = opSlot ?: return
                 for (h in 0 until e.historySize) lasso.add(c.toPageX(ps, e.getHistoricalX(idx, h)), c.toPageY(ps, e.getHistoricalY(idx, h)))
                 lasso.add(c.toPageX(ps, x), c.toPageY(ps, y))
-                c.host?.invalidateOverlay()
+                c.host?.ink?.onInkChanged()
             }
             Op.LASER -> {
                 val vp = c.viewport
@@ -671,7 +672,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      */
     fun updateWetInk() {
         val w = wet ?: return
-        if (wetBehind) fetchWetInk(w, predict(w.slot))
+        if (!wetBehind) return
+        val ahead = predict(w.slot)
+        fetchWetInk(w, ahead)
+        Meter.sink?.ink(downTime + lastDt.toLong(), downTime + (if (ahead > 0) pred[ahead * 5 - 1] else lastDt).toLong())
     }
 
     /** Fetches the ink of [w] from the engine, with a tip along the first [m] samples of [pred]. */
@@ -753,7 +757,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             Op.LASER -> {
                 c.laser.down = false
                 c.laser.upTime = SystemClock.uptimeMillis()
-                c.host?.invalidateOverlay()
+                c.host?.ink?.onInkChanged()
                 c.requestFrame()
             }
             Op.TEXT -> if (ps != null && !handleTap(x, y)) textTap(ps, x, y)
@@ -1193,31 +1197,39 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     // ------------------------------------------------------------------ overlay drawing
 
-    /** True while the overlay changes with time and not only with input. */
+    /** True while something above the page changes with time and not only with input. */
     fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty()
 
-    /** Lets go of what has faded out at [now] (uptime ms). */
-    fun expire(now: Long) {
+    /** The next frame shows what changes with time as it is at [now] (uptime ms), and no more of what has faded out by then. */
+    fun animate(now: Long) {
         c.laser.expire(now, LASER_FADE_MS)
-        if (c.flashes.isEmpty()) return
+        if (c.flashes.isEmpty()) {
+            c.host?.ink?.onInkChanged()
+            return
+        }
         // what a move brings into the window lights up when the eye has arrived
         if (!c.animator.isSeenMoving) for (f in c.flashes) if (f.startMs == 0L) f.startMs = now
         c.flashes.removeAll { it.startMs != 0L && now - it.startMs > if (it.quiet) PULSE_MS else FLASH_MS }
+        c.host?.invalidateOverlay()
     }
 
-    /** The overlay, with the wet ink and the cursor ([ink]) unless they are drawn elsewhere ([InkStage]). */
+    /** The overlay, with all that [drawInk] draws ([ink]) unless that is drawn elsewhere ([InkStage]). */
     fun drawOverlay(canvas: Canvas, ink: Boolean) {
-        if (ink) drawWetStrokes(canvas)
-        if (op == Op.LASSO) opSlot?.let { lasso.draw(canvas, it) }
+        if (ink) {
+            drawWetStrokes(canvas)
+            drawLasso(canvas)
+        }
         drawFlashes(canvas)
-        drawLaser(canvas)
-        if (ink) drawCursor(canvas)
+        if (ink) {
+            drawLaser(canvas)
+            drawCursor(canvas)
+        }
     }
 
     /** The overlay shows something that lies above wet ink. */
-    val drawsAboveInk: Boolean get() = op == Op.LASSO || overlayAnimating() || c.laser.down || pull.isDrawnAbove
+    val drawsAboveInk: Boolean get() = c.flashes.isNotEmpty() || pull.isDrawnAbove
 
-    /** The part of the canvas view (px) that [drawInk] and [drawCursor] paint on now, into [out]; false when there is nothing to draw. */
+    /** The part of the canvas view (px) that [drawInk] paints on now, into [out]; false when there is nothing to draw. */
     fun inkArea(out: Rect): Boolean {
         updateWetInk()
         inkPx.setEmpty()
@@ -1225,6 +1237,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         for (i in waiting.indices) wetInk.cover(waiting[i], inkPx)
         pending?.let { wetInk.cover(it, inkPx) }
         wet?.let { wetInk.cover(it, inkPx) }
+        if (op == Op.LASSO) opSlot?.let { lasso.cover(it, inkPx) }
+        coverLaser(inkPx)
         if (cursorShown) {
             val r = cursorRadius() + c.density
             inkPx.union(hoverX - r, hoverY - r, hoverX + r, hoverY + r)
@@ -1233,10 +1247,17 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         return !out.isEmpty
     }
 
-    /** Draws the ink that is not in the tiles yet. */
+    /** Draws the ink that is not in the tiles yet, and what follows the pen without being ink: the lasso, the laser, the cursor. */
     fun drawInk(canvas: Canvas) {
         drawWetHighlighters(canvas)
         drawWetStrokes(canvas)
+        drawLasso(canvas)
+        drawLaser(canvas)
+        drawCursor(canvas)
+    }
+
+    private fun drawLasso(canvas: Canvas) {
+        if (op == Op.LASSO) opSlot?.let { lasso.draw(canvas, it) }
     }
 
     /** The part of [drawInk] that lies under the ink of the page, and is drawn before anything above the page. */
@@ -1300,7 +1321,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     /** Draws where a hovering pen would write or erase. */
-    fun drawCursor(canvas: Canvas) {
+    private fun drawCursor(canvas: Canvas) {
         if (!cursorShown) return
         val dp = c.density
         val r = cursorRadius()
@@ -1337,6 +1358,28 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         return tone.argb
     }
 
+    /** Adds what [drawLaser] paints on (px) to [area]. */
+    private fun coverLaser(area: RectF) {
+        val laser = c.laser
+        if (laser.size == 0 && !laser.down) return
+        val vp = c.viewport
+        if (c.tools.laserMode == LaserMode.DOT) {
+            val x = vp.screenX(laser.lastX)
+            val y = vp.screenY(laser.lastY)
+            val r = LASER_DOT_DP * c.density
+            area.union(x - r, y - r, x + r, y + r)
+            return
+        }
+        if (laser.size < 2) return
+        val r = LASER_GLOW_DP / 2 * c.density
+        for (k in 0 until laser.size) {
+            val i = laser.at(k)
+            val x = vp.screenX(laser.xs[i])
+            val y = vp.screenY(laser.ys[i])
+            area.union(x - r, y - r, x + r, y + r)
+        }
+    }
+
     private fun drawLaser(canvas: Canvas) {
         val laser = c.laser
         if (laser.size == 0 && !laser.down) return
@@ -1352,14 +1395,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             val y = vp.screenY(laser.lastY)
             cursorFill.color = color
             cursorFill.alpha = (70 * a).toInt()
-            canvas.drawCircle(x, y, 14f * dp, cursorFill)
+            canvas.drawCircle(x, y, LASER_DOT_DP * dp, cursorFill)
             cursorFill.alpha = (255 * a).toInt()
             canvas.drawCircle(x, y, 5f * dp, cursorFill)
             return
         }
         if (laser.size < 2) return
         laserGlow.color = color
-        laserGlow.strokeWidth = 12f * dp
+        laserGlow.strokeWidth = LASER_GLOW_DP * dp
         laserCore.color = color
         laserCore.strokeWidth = 3.5f * dp
         for (k in 1 until laser.size) {
@@ -1419,6 +1462,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
         /** Fingers lifted within this time let go of the page together. */
         private const val LIFT_TOGETHER_MS = 100L
+
+        /** The soft light around the laser: the radius of the dot, the width of the trail. */
+        private const val LASER_DOT_DP = 14f
+        private const val LASER_GLOW_DP = 12f
 
         /** Shorter ways of a hovering pen are not seen. */
         const val HOVER_STEP_PX = 0.5f

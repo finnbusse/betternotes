@@ -259,10 +259,10 @@ class TabletCopySafetyTest : TabletCopyTestBase() {
 
         // Other apps fill the tablet.
         storage.used = storage.total - TabletCopy.reserveOf(storage.total) - storage.size + 10
-        runBlocking { copy.onAppBackground() }
+        runBlocking { copy.giveWay() }
         assertEquals("one is enough", 3, archivesOf(a).size + archivesOf(b).size)
         storage.used = storage.total - FakeSharedFolder.GB
-        runBlocking { copy.onAppBackground() }
+        runBlocking { copy.giveWay() }
         assertEquals(CopyProblem.SPACE, copy.status.value.problem)
         assertEquals(listOf(currentA), archivesOf(a))
         assertEquals(listOf(currentB), archivesOf(b))

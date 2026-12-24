@@ -1,7 +1,9 @@
 package de.finnbusse.betternotes.feature.audio
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,7 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -205,6 +208,38 @@ private fun RecordingDot(paused: Boolean, elapsedMs: Long) {
 }
 
 /**
+ * The level as a spring that is drawn to what the microphone hears. It is worked out when a tick
+ * arrives and at no other time: an animation would wake the app for every frame of the display as
+ * long as somebody speaks, and the meter takes a bar from it ten times a second.
+ */
+internal class LevelSpring(spec: FiniteAnimationSpec<Float>, private var target: Float, private var tick: Long) {
+    private val spring = spec.vectorize(Float.VectorConverter)
+    private var speed = 0f
+
+    /** Where the spring is at the latest tick. */
+    var level = target
+        private set
+
+    /** Lets the spring move until [tick] (ms of the recording), and draws it to [target] from there on. */
+    fun follow(target: Float, tick: Long) {
+        if (tick < this.tick) {
+            // The recording goes on after a pause, in a new file: the spring has come to rest.
+            level = this.target
+            speed = 0f
+        } else {
+            val time = (tick - this.tick) * 1_000_000
+            val from = AnimationVector1D(level)
+            val to = AnimationVector1D(this.target)
+            val with = AnimationVector1D(speed)
+            level = spring.getValueFromNanos(time, from, to, with).value
+            speed = spring.getVelocityFromNanos(time, from, to, with).value
+        }
+        this.target = target
+        this.tick = tick
+    }
+}
+
+/**
  * Scrolling level meter: one rounded bar per 100 ms, newest on the right, the amplitude is
  * smoothed with a spring so the bars breathe instead of jitter.
  */
@@ -216,12 +251,10 @@ private fun LevelMeter(
     seed: List<Float>?,
     modifier: Modifier = Modifier,
 ) {
-    val smooth by animateFloatAsState(
-        amplitude,
-        // Follows the voice calmly; no overshoot right above the writing area.
-        MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "level",
-    )
+    // Follows the voice calmly; no overshoot right above the writing area.
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spring = remember(spec) { LevelSpring(spec, amplitude, tick) }
+    SideEffect { spring.follow(amplitude, tick) }
     val history = remember {
         mutableStateListOf<Float>().apply {
             val start = seed ?: emptyList()
@@ -231,7 +264,7 @@ private fun LevelMeter(
     LaunchedEffect(tick / 100) {
         if (active) {
             history.removeAt(0)
-            history.add(smooth)
+            history.add(spring.level)
         }
     }
     val color = MaterialTheme.colorScheme.onSurface

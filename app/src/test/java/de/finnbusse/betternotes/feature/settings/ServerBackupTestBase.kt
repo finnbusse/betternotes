@@ -10,6 +10,7 @@ import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.settings.backup.ReadyArchive
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
@@ -70,9 +71,15 @@ abstract class ServerBackupTestBase {
 
         /** The server backup as after an app start. */
         fun reopenBackup() {
-            backup = ServerBackup(app, FakeCipher(), server.client, clock = { System.currentTimeMillis() + clockOffset })
+            backup = ServerBackup(app, FakeCipher(), server.client, clock = { System.currentTimeMillis() + clockOffset }, ready = { readyArchives() })
         }
     }
+
+    /** What the copy on the tablet has; there is none unless a test makes one. */
+    internal open suspend fun readyArchives(): Map<String, ReadyArchive> = emptyMap()
+
+    /** Whether the next time the app is left there is something for the server. */
+    protected fun libraryChanged(): Boolean = backup.need(app.autoBackup.fingerprint())!!.changed
 
     /** The tablet in the user's hands. */
     protected lateinit var device: Device

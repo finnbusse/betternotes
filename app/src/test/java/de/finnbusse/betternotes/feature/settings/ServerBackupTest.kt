@@ -129,7 +129,7 @@ class ServerBackupTest : ServerBackupTestBase() {
         assertTrue(server.files.containsKey("$root/docs/${before.archive}"))
         assertEquals(listOf(before.title), backup.status.value.damaged)
         // Nothing more can be done about it: the next background sync has nothing to do.
-        assertFalse(backup.libraryChanged())
+        assertFalse(libraryChanged())
     }
 
     @Test
@@ -232,27 +232,26 @@ class ServerBackupTest : ServerBackupTestBase() {
     }
 
     @Test
-    fun goingToTheBackgroundQueuesASyncOnlyWhenTheLibraryChanged() {
-        runCatching { androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().setExecutor { it.run() }.build()) }
-        val work = androidx.work.WorkManager.getInstance(context)
-        fun queued() = work.getWorkInfosForUniqueWork(de.finnbusse.betternotes.feature.settings.backup.ServerBackupWorker.WORK_NAME).get()
-            .count { !it.state.isFinished }
+    fun thereIsSomethingForTheServerOnlyWhenTheLibraryChanged() {
         seed()
+        assertTrue("never backed up", libraryChanged())
         sync()
-        work.cancelAllWork().result.get()
-        work.pruneWork().result.get()
-        runBlocking { backup.onAppBackground() }
-        assertEquals("nothing changed since the sync", 0, queued())
+        assertFalse("nothing changed since the sync", libraryChanged())
 
         runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Neu") }
         backup.setEnabled(false)
-        runBlocking { backup.onAppBackground() }
-        assertEquals("switched off", 0, queued())
+        assertNull("switched off", backup.need(app.autoBackup.fingerprint()))
 
         backup.setEnabled(true)
-        runBlocking { backup.onAppBackground() }
-        assertEquals(1, queued())
-        work.cancelAllWork().result.get()
+        assertTrue(libraryChanged())
+        sync()
+        assertFalse(libraryChanged())
+        // Another folder or server knows nothing of what the one before has.
+        backup.saveAccount(server.url, "anna", "Woanders", server.password)
+        backup.need(app.autoBackup.fingerprint())!!.let {
+            assertTrue(it.changed)
+            assertNull(it.lastSuccessAt)
+        }
     }
 
     @Test

@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.core.engine
 
 import android.util.Log
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.EarlierStates
 import de.finnbusse.betternotes.core.data.IntegrityEvent
@@ -156,6 +158,8 @@ class PageStore(
     private val earlier: EarlierStates? = null,
     /** A page could not be saved: whatever is not needed gives way, when storage is what is missing. Blocking. */
     private val makeRoom: () -> Unit = {},
+    /** Monotonic milliseconds. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     /** The engine calls the store makes; an interface so tests can run without the native library. */
     interface Engine {
@@ -163,6 +167,10 @@ class PageStore(
         fun close(handle: Long)
         fun save(handle: Long): Boolean
         fun isDirty(handle: Long): Boolean
+
+        /** `NativeEngine.pageSaveErased` and `pageRevision`. */
+        fun saveErased(handle: Long, until: Long): Boolean = false
+        fun revision(handle: Long): Long = 0
 
         /** One of `NativeEngine.HEALTH_*`. */
         fun health(handle: Long): Int = NativeEngine.HEALTH_OK
@@ -184,6 +192,8 @@ class PageStore(
         override fun close(handle: Long) = NativeEngine.pageClose(handle)
         override fun save(handle: Long): Boolean = NativeEngine.pageSave(handle)
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
+        override fun saveErased(handle: Long, until: Long): Boolean = NativeEngine.pageSaveErased(handle, until)
+        override fun revision(handle: Long): Long = NativeEngine.pageRevision(handle)
         override fun health(handle: Long): Int = NativeEngine.pageHealth(handle)
         override fun resetDamaged(handle: Long): Boolean = NativeEngine.pageResetDamaged(handle)
         override fun log(handle: Long, sync: Boolean) = NativeEngine.pageLog(handle, sync)
@@ -440,7 +450,7 @@ class PageStore(
         synchronized(lock) {
             val entry = entries[page.pageId] ?: return
             if (entry.page !== page || page.discarded) return
-            val now = System.nanoTime() / 1_000_000
+            val now = clock()
             val since = unsavedSince.getOrPut(page.pageId) { now }
             // While saving fails, every further change waits its normal time again; the upper
             // bound would otherwise turn each stroke into an immediate attempt that fails.
@@ -701,9 +711,16 @@ class PageStore(
         val written = try {
             page.saving.withLock {
                 if (page.closed) return true
-                val replaced = earlier?.before(page.docId, page.pageId)
-                engine.save(page.handle).also { written ->
+                var replaced = earlier?.before(page.docId, page.pageId)
+                // Written and erased since the last save: an earlier state can only be what was in the file.
+                val until = engine.revision(page.handle)
+                while (earlier != null && runCatching { engine.saveErased(page.handle, until) }.getOrDefault(false)) {
+                    earlier.after(page.docId, page.pageId, replaced)
+                    replaced = earlier.before(page.docId, page.pageId)
+                }
+                Meter.spend(Count.SAVE) { engine.save(page.handle) }.also { written ->
                     if (written) {
+                        Meter.sink?.add(Count.SAVE)
                         // The ink first; what it replaced is kept when it is safe.
                         earlier?.after(page.docId, page.pageId, replaced)
                         // Whoever waits for this save (leaving the app, a backup) finds the rows as new as the file.
@@ -762,9 +779,10 @@ class PageStore(
         /**
          * A change is in the page file at the latest this long after it was made, also while
          * further changes keep coming. Until then only the log of the page has it
-         * (`docs/DATA-SAFETY.md`, "What a killed process loses"); this bounds how large that gets.
+         * (`docs/DATA-SAFETY.md`, "What a killed process loses"), and what is erased again before
+         * then nobody but the undo: that is why it is not longer.
          */
-        const val SAVE_MAX_WAIT_MS = 5000L
+        const val SAVE_MAX_WAIT_MS = 5_000L
 
         /** Below this much free space a failed save is reported as "storage full". */
         private const val STORAGE_FULL_BYTES = 2L * 1024 * 1024

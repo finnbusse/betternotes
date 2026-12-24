@@ -91,12 +91,14 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
     /**
      * After [onAppLeft]. The editor notes the page it was left at in a step of its own that may end
      * later than the saving, hence this second look: it reads a few rows and draws only if they say
-     * something else by now. The pictures in the launcher's list are not urgent at all.
+     * something else by now. The pictures in the launcher's list are not urgent at all. Where there is
+     * nothing to look at, nobody waits either: that would wake the tablet once more at every cover.
      */
     suspend fun lookAgain() {
+        if (placed().isEmpty() && !isGalleryDue()) return
         delay(SECOND_LOOK_MS)
         onAppLeft()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && !app.presence.inFront) updateGallery()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && !app.presence.inFront && isGalleryDue()) updateGallery()
     }
 
     /** What the launcher asks for: these widgets are [ids] of [kind], and they have to be drawn. */
@@ -159,18 +161,26 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
         null
     }
 
+    private fun galleryBy() = "${BuildConfig.VERSION_CODE} ${context.resources.configuration.locales[0]}"
+
+    /** Once a day at most, and when the app or its language is another one. */
+    private fun isGalleryDue(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM || manager == null) return false
+        val last = store.gallery ?: return true
+        return last.by != galleryBy() || clock() - last.at !in 0 until GALLERY_EVERY_MS
+    }
+
     /**
      * From Android 15 on the launcher's own list of widgets shows them with the user's notebooks
-     * instead of samples. Looked at once a day at most, and sent only when a picture changed. A
-     * kind that has no notebook to show has its sample.
+     * instead of samples. Sent only when a picture changed. A kind that has no notebook to show has
+     * its sample.
      */
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private suspend fun updateGallery() {
         val manager = manager ?: return
         val before = store.gallery
         val now = clock()
-        val by = "${BuildConfig.VERSION_CODE} ${context.resources.configuration.locales[0]}"
-        if (before != null && before.by == by && now - before.at in 0 until GALLERY_EVERY_MS) return
+        val by = galleryBy()
         val examples = examples()
         mutex.withLock {
             val settings = settings()

@@ -62,7 +62,9 @@ names its own.
 | The copy on this tablet (section 17) | shared storage, `Documents/BetterNotes/<date>-<id>/` | `TabletCopy` | two versions of a notebook, for a moment one more under a second name; a tenth of the storage, at most 2 GB, stays free | |
 | Backups in a folder the user chose | `BetterNotes-Auto-….zip` | `AutoBackup` | the last 3 | |
 | The copy on a server (section 13) | WebDAV folder | `ServerBackup` | two versions of a notebook, others 30 days | |
-| What the app knows about these copies | `no_backup/tablet_copy.json`, `tablet_copy_files.json`, `server_backup_state.json`, `server_backup_files.json` | `TabletCopy`, `ServerBackup` | one file each | read from the copy again |
+| What the app knows about these copies | `no_backup/tablet_copy.json`, `server_backup_state.json` | `TabletCopy`, `ServerBackup` | one file each | read from the copy again |
+| Which files of the library were read and whole | `no_backup/library_files.json` | `LibraryRecords` | one file; takes over `tablet_copy_files.json` and `server_backup_files.json` of 1.2.1 | every file is read again |
+| When every file was read the last time | `no_backup/upkeep.json` | `Upkeep` | one file | every file is read again |
 | **Can be made again** | | | | |
 | Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | | go first when storage runs low | nothing |
 
@@ -97,21 +99,38 @@ length, packed length, CRC-32 of the packed body) followed by an LZ4 block.
 
 1. The new content is written to a temporary file next to the page file and synced. Storage
    full: the save fails here and nothing else has happened.
-2. The current page file is read and verified. Intact: it is copied to `<page>.bnp.prev`
-   (best effort). Not verifiable: it is renamed to `<page>.bnp.damaged-<time>`, and if that
-   fails the save fails. Written by a newer format version: the save fails; such a file is
-   never replaced.
-3. The temporary file is renamed over the page file and the directory is synced.
+2. The current page file is read and verified. Not verifiable: it is renamed to
+   `<page>.bnp.damaged-<time>`, and if that fails the save fails. Written by a newer format version:
+   the save fails; such a file is never replaced.
+3. The temporary file and the page file change places in one step (`renameat2` with
+   `RENAME_EXCHANGE`), the replaced file, which has the temporary name now, is renamed to
+   `<page>.bnp.prev`, and the directory is synced.
 
-At every instant the page file is either the complete old or the complete new file.
+At every instant the page file is either the complete old or the complete new file, and there is a
+previous generation. If the save ends between the two renames of step 3 the replaced file still has
+the temporary name; `open` finds it there through the page log when the page file is damaged.
+
+The previous generation is the very file that was replaced: it is not written a second time. A hard
+link would do the same, but Android forbids those to apps, and moving the page file away first would
+leave a moment without one. The C library has `renameat2` from Android 11 on. It is looked up once
+(`disk.rs`); the system call is never made without it, because an older Android ends an app that
+tries. There, and whenever the exchange reports an error, step 3 is what it was: the current file is
+copied to `<page>.bnp.prev` (best effort), the temporary file is renamed over the page file, and the
+directory is synced. An error is not taken for a proof that nothing was done; what the temporary
+name stands for decides.
+
+The previous generation is the state before the *last save*, so it protects against a damaged file,
+not against a mistake the user made minutes ago; that is what undo and backups are for.
+
 *Tests:* `a_save_interrupted_at_any_point_leaves_a_complete_page_file`,
 `every_save_keeps_the_file_it_replaces`, `a_save_never_overwrites_a_file_it_cannot_verify`,
-`a_failed_save_loses_nothing_and_can_be_repeated`.
-
-The previous generation is a copy, not a hard link (Android forbids hard links to apps) and not
-a rename (the page file must never be absent). It is the state before the *last save*, so it
-protects against a damaged file, not against a mistake the user made minutes ago; that is what
-undo and backups are for.
+`a_failed_save_loses_nothing_and_can_be_repeated`,
+`the_replaced_file_becomes_the_previous_generation_without_being_written_again`,
+`two_files_change_places_or_nothing_happens`; on the simulated disk of section 14, with an exchange
+that works, is missing, fails, or is done and reports an error, and with a previous generation that
+cannot get its name: `at_every_cut_of_a_save_the_page_and_a_previous_generation_are_whole` (every
+choice of the names a power cut may leave between two operations),
+`a_page_file_that_is_damaged_after_a_cut_in_a_save_costs_nothing_the_log_has`.
 
 ### Opening (`storage::open`) and what the user sees
 
@@ -154,7 +173,15 @@ undo and backups are for.
 
 - `PageStore.SAVE_DEBOUNCE_MS` (1.2 s) after the last change of a page, and at the latest
   `PageStore.SAVE_MAX_WAIT_MS` (5 s) after a change was made, even while the user keeps writing
-  without a pause. *Test:* `PageStoreTest.changesThatKeepComingDoNotPutTheSaveOffForEver`.
+  without a pause and whatever the log of the page has (section 14). *Tests:*
+  `PageStoreTest.changesThatKeepComingDoNotPutTheSaveOffForEver`,
+  `PageRhythmTest.noStrokeWaitsMoreThanFiveSecondsForThePageFile`.
+- Why not less often, since the log has it: the page file is the second copy of the ink. With 30 s
+  between two of them a lesson had 48 saves instead of 214, and one damaged byte in the log cost half
+  a minute of writing instead of five seconds, and so did a mistake with the eraser right before the
+  process ended, because the log knows what is on the page and not what was on it. *Tests:*
+  `PageRhythmTest.aDamagedLogCostsNoMoreThanTheLastFiveSeconds`,
+  `…whatWasErasedRightBeforeTheAppWasKilledIsAnEarlierState`.
 - At once (`PageStore.flushAll`) when: the app is left (`Upkeep.onAppLeft`, section 18), an activity
   stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
   edited), the system reports low memory
@@ -177,6 +204,14 @@ Exactly this, and nothing older (section 14 says how):
   on slow flash);
 - the text typed in the last second into a text box or page text that is still open;
 - of a running recording the last frame, for a power cut the last second.
+
+And what is not on the page any more: ink that was written *and* erased in the last 5 seconds was in the
+undo of the editor only, which ends with the process. The page itself is complete.
+
+*Test:* `SchoolDayTest`: over a whole school day nothing the app waits for or does by itself puts off the
+forced write of a stroke; its limit is 200 ms after the pen has left the paper, in the virtual time of
+the test (how long the storage itself takes only a device can tell). A process that is killed in the
+middle of a lesson, 200 ms after its last stroke, has lost none.
 
 While a page log cannot be written (storage full) it is what it was before there were logs: the
 changes of the last 5 seconds plus the time one save takes, and the text since the box was opened.
@@ -360,14 +395,25 @@ there. *Tests:* `BackupIntegrityTest.foldersThatAppearDuringTheRollBackDoNotStan
 ### Library check at start-up (`LibraryCheck`, `AppContainer.libraryCheck`)
 
 Once per process, in the background, after restore recovery and after lost pages were looked for
-(section 15): every page file gets a header and size test; files changed in the last 14 days (300 at
-most) are read and verified completely.
+(section 15), and as soon as the app is on the screen: a process the system started for a backup has
+nobody to tell. Every page file gets a header and size test. Files changed in the last 14 days (300 at
+most) are read and verified completely, unless that was done since they were written, since the tablet
+was switched on *and* within the last 18 hours: a power cut hits the last writes, what was read before
+it may have come out of the memory, and the storage may lose a page at any time later. Whoever reads a
+file for a copy or a backup notes the result for everybody (`LibraryRecords`), so a file is read once a day
+and not at every start; one that is known to be damaged is looked at each time.
+The same check runs after every file was read in the background (section 18, "Reading every file"), and
+tells only what it has not told since the start.
 It also looks for PDF files and recordings the database refers to and that are gone, for folders
 and page files without rows, and for pages without any file although the search index still holds
 what was typed or written on them (`missingPages`). **The check reports and never repairs or deletes**
 (`IntegrityReport`, `IntegrityEvent.LibraryCheck`, `IntegrityEvent.StorageLow` below 50 MB).
 *Tests:* `DataSafetyTest.theLibraryCheckReportsWhatIsWrongAndChangesNothing`,
-`…aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently`, `…aHealthyLibraryPassesTheCheckSilently`.
+`…aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently`, `…aHealthyLibraryPassesTheCheckSilently`,
+`LibraryVerifierTest.afterTheTabletWasSwitchedOnWhatWasReadBeforeDoesNotCount`,
+`…whatTheFlashHasLostSinceItWasReadIsFoundAtTheFirstStartOfTheNextDay`,
+`…whatTheFlashHasLostIsFoundAndToldOnce`, `ProcessStartTest.theLibraryIsCheckedOnceTheAppIsOnTheScreen`,
+`UpkeepBudgetTest.startingTheAppReadsEveryPageOnceAndNotTenTimes`.
 
 ## 5. Other files
 
@@ -446,13 +492,13 @@ what was typed or written on them (`missingPages`). **The check reports and neve
   the app data those versions wrote and compares every document, page, element count, text,
   tag, folder, trash entry, tab, recording, search result, setting and file with what the old
   version saw; pages are rendered, written on, saved and read back.
-- **What 1.2 adds on disk:** `.prev`, `.damaged-<time>`, `.tmp-` and `.log` files next to page
-  files, `docs/<doc>/notebook.json`, `docs/.deleted.json`, for moments `docs/.copy-<doc>/` and
-  `docs/.going-<doc>/`, `library.json`, `files/trash/`,
-  `files/earlier/`, `files/replaced/`, `no_backup/db-safety/`, `no_backup/tablet_copy*.json` and, in
-  the shared storage, `Documents/BetterNotes/`. Page files themselves are byte-compatible, also those in
-  the two folders; of all this only `files/trash/` is in a backup archive. New recordings are `.aac`
-  files; 1.0 and 1.1 play whatever file the row names.
+- **What 1.2 adds on disk:** `.prev`, `.damaged-<time>`, `.tmp-` and `.log` files next to page files,
+  `docs/<doc>/notebook.json`, `docs/.deleted.json`, for moments `docs/.copy-<doc>/` and
+  `docs/.going-<doc>/`, `library.json`, `files/trash/`, `files/earlier/`, `files/replaced/`,
+  `no_backup/db-safety/`, `no_backup/tablet_copy.json`, `library_files.json` and `upkeep.json` there
+  and, in the shared storage, `Documents/BetterNotes/`. Page files themselves are byte-compatible, also
+  those in the two folders; of all this only `files/trash/` is in a backup archive. New recordings are
+  `.aac` files; 1.0 and 1.1 play whatever file the row names.
 - **1.0 or 1.1 on data written by 1.2** (a backup of 1.2 restored into an old version, or an
   old APK installed over kept data): they read 1.2's page files normally and ignore the extra
   files. Verified in their sources: a page file they cannot read (unknown brush, higher format
@@ -569,8 +615,9 @@ Plain statements of what is not guaranteed today.
   automatically. Nothing is lost, but the user is told to update.
 - **An I/O error while reading** a page file makes opening fail (the editor shows that the page
   could not be opened); it is not treated as damage because it may pass.
-- **The previous generation is best effort on full storage:** if the copy fails, the save still
-  goes on and `.prev` stays one generation older.
+- **The previous generation is best effort before Android 11**, where it is a copy: if that fails
+  (full storage), the save still goes on and `.prev` stays one generation older. The log goes on
+  naming the generation that is there.
 - **Set-aside files are never cleaned up.** `.damaged-<time>` files, of pages and of logs, stay until
   their page or document is deleted. They are counted by the library check; there is no screen to
   inspect or remove them.
@@ -610,9 +657,9 @@ Plain statements of what is not guaranteed today.
   copy; no note depends on them.
 - **Deleted for ever is for ever.** "Delete for ever", "empty trash" and the end of the 30 days
   delete the files. Only a backup helps then.
-- **What earlier states do not hold.** A state is what a save replaced: ink of the last seconds
-  before a page is cleared was never in a file on its own and is only in the undo of the editor. A
-  page that is rewritten for hours has a state every 20 minutes, not every change. With less than
+- **What earlier states do not hold.** A state is what a save replaced. What was written and erased
+  before a save is put into a file for that, but not a word or less of it (section 16): that is only
+  in the undo of the editor. A page that is rewritten for hours has a state every 20 minutes, not every change. With less than
   50 MB free no new state is kept, and the oldest ones go first when storage gets low. Images of a
   state are those in its notebook: after a restore of an older backup a state may show a gap where
   an image was added since.
@@ -742,7 +789,27 @@ the index it found is a set of pure functions (`ServerMerge`).
   that is missing or damaged costs a full restore only that version: the one before it takes its
   place, and the dialog at the end names notebooks that came back older or not at all. When one of
   those is in the library that would be replaced, nothing is replaced: this may be its last copy.
-- **Reading.** `LibraryScan` remembers hash and check of every file by size and time for a day.
+- **When.** After the app was left, when the library changed (`UpkeepRules`, section 18): at once, also
+  with a low battery, because a tablet that is about to be switched off or carried out of the network
+  has nothing by then that is nowhere else. It waits for the network the user allows and for nothing
+  more. On battery there is a pause after a backup, a minute for every two megabytes it sent, but at
+  least five (who looks at something else for a moment) and at most an hour (a notebook with recordings
+  is sent as a whole). A server that refuses, for want of room or with a wrong password, is asked again
+  an hour later, or at once when the user changes something about it or puts the tablet on the charger;
+  one that does not answer is asked again after a minute, two, four and so on. "Back up now" waits
+  for a network and nothing else. *Tests:* `UpkeepSafetyTest.everyLessonIsOnTheServerTenMinutesAfterIt`,
+  `…theServerGetsTheLastLessonWithALowBattery`,
+  `UpkeepRulesTest.theMoreTheServerGotTheLongerItRestsButNeverLongerThanAnHour`,
+  `UpkeepBudgetTest.aServerThatIsFullIsAskedOnceAnHour`, `…aHeavyNotebookIsNotSentWithEveryLine`,
+  `UpkeepWorkTest.theChargerEndsTheWaitForTheServer`, `…aDayWithoutANetworkIsMadeUpForInOneGo`,
+  `…backUpNowWaitsForNothing`, `…aServerThatIsDownIsAskedAgainWithoutAnHourBetween`.
+- **The same archives as in the copy on this tablet** (section 17). An archive is named after what is in
+  it; the server gets the one that is there, and only what is not there is made. On its way it is
+  compared with the checksum the copy noted when it read it back: one that is damaged, cut off or cannot
+  be read never gets its name on the server, is made anew from the library, and the copy looks at its
+  own again. *Tests:* `SharedArchivesTest`.
+- **Reading.** `LibraryScan` remembers hash and check of every file by size and time for a day, for the
+  server backup, the copy on this tablet and the library check together (`LibraryRecords`).
   An unchanged notebook is not read at all; after one stroke a sync reads the page that changed
   and, for the archive, the files of that notebook. Once a day every file is read and verified
   again, because failing flash changes neither size nor time. Whatever goes into an archive is
@@ -782,7 +849,22 @@ needs: a page without a log, or with one that is of no use, opens as it always d
   replaced, a synced record in the log names the new one as well. So the old file, the new file and
   the previous generation (after damage) all lead to the newest state, and the log is **never applied
   to any other file**: not to one an older version of the app wrote, not to one from a backup.
-- **A log is deleted only when the page file has everything**, is synced and so is its folder. A log
+- **It is enough on its own.** The page file is up to 5 seconds older than the page (section 3), and
+  older while it cannot be saved; the log is all there is of that time. That is checked on five kinds of
+  pages (a new one, one that was saved once, one with a previous generation, one that opened with the
+  log of an ended process, a large one whose log starts again at its limit): after a kill and after a
+  power cut at every operation and between every two bytes, everything promised is there
+  (`what_the_page_file_does_not_have_comes_back_from_the_log_at_every_byte`: 17,135 kills and
+  60,009 power cuts in every run, 161,929 and 575,268 with `BN_TEST_LOG_SEEDS=60`). What remains
+  is a flash that loses or damages what it had confirmed: that costs the 5 seconds the page file does
+  not have.
+- **It notices when it was taken away.** A page that is deleted and brought back while a second window
+  has it open goes on with a new log, which has all of the page when its file is gone as well.
+  *Test:* `a_log_that_was_taken_away_is_started_again`.
+- **A log is deleted or replaced only when the page file has everything**, is synced and so is its
+  folder: the names in it may come from a process that was killed before they were on the disk. For
+  the same reason the folder is synced before a page gets its first log
+  (`a_log_never_names_a_page_file_that_a_power_cut_takes_back`). A log
   that holds something the page does not have and that cannot be applied is renamed to
   `<page>.bnp.log.damaged-<time>` and reported (`IntegrityEvent.PageChangesKept`, "Letzte Änderungen
   aufbewahrt").
@@ -802,9 +884,11 @@ needs: a page without a log, or with one that is of no use, opens as it always d
 *Tests:* a simulated disk that knows what was synced: every step of random work (strokes, erasing,
 undo, saves, restarts of the log, drafts, full storage) is a power cut and an end of the process
 once, and everything confirmed must be there
-(`whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_every_step`, 69,378
-crashes, in 56,332 of them the log was needed); a real process that writes and is killed with
-`SIGKILL` 300 times (`a_killed_process_leaves_every_finished_stroke`);
+(`whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_every_step`, 69,828
+crashes, in 55,534 of them the log was needed; 1,069,512 with 900 seeds instead of 60); a real process that writes and is killed with
+`SIGKILL` 300 times, every third time without ever saving the page file
+(`a_killed_process_leaves_every_finished_stroke`);
+`PageRhythmTest.whatOnlyTheLogHasIsBackWhenTheAppWasKilled`;
 `a_log_is_never_applied_to_a_page_file_it_does_not_name`,
 `damage_to_a_log_never_harms_the_page_and_never_deletes_anything`,
 `a_damaged_page_file_loses_nothing_while_the_log_is_there`,
@@ -812,8 +896,8 @@ crashes, in 56,332 of them the log was needed); a real process that writes and i
 `PageLogTest.theStoreWorksAsBeforeWhenNoLogCanBeWritten`.
 
 **Why a log and not simply more saves.** Measured on the build machine (`what_saving_costs`; a
-tablet's flash is slower, the relations stay). A save writes the page twice, because the file it
-replaces is kept as the previous generation:
+tablet's flash is slower, the relations stay). A save writes the whole page; these times are from when
+it wrote it twice, because the previous generation was a copy, as it still is before Android 11:
 
 | Page | File | Encoding | One save (median / worst) | One stroke in the log |
 | --- | --- | --- | --- | --- |
@@ -821,8 +905,17 @@ replaces is kept as the previous generation:
 | 300 strokes | 91 KB | 0.9 ms | 4.0 / 10.1 ms | same |
 | 5,000 strokes | 1.4 MB | 12.4 ms | 11.8 / 13.0 ms | same |
 
-A lesson of some 2,200 strokes on pages of 600 strokes would write about 780 MB if every pen-up
-saved the page, against 36 MB for the saves as they are plus 0.9 MB of log.
+What a lesson of 45 minutes costs, counted on the simulated disk for the same 2,165 strokes on two
+pages (`a_lesson_costs_few_bytes_and_one_forced_write_for_each_stroke`):
+
+| Previous generation | Saves | Page files | Their syncs | Log | Its appends, each synced |
+| --- | --- | --- | --- | --- | --- |
+| copied (before Android 11) | 214 | 83.1 MB | 426 | 0.91 MB | 2,379 |
+| exchanged | 214 | 41.9 MB | 214 | 0.91 MB | 2,379 |
+
+The log gets one append and one sync for every finished stroke, and one for every save: the line that
+names the new page file has to be on the disk before that file takes its place. A save also syncs
+the folder once.
 
 **Whoever touches page files** treats the log like this:
 
@@ -1120,6 +1213,18 @@ menu of a page: "Frühere Stände", only when there are some.
   fail. Cost on the build machine, for a page with 1,200 strokes: 0.07 ms per save (median) next
   to 4.7 ms for the save itself; 1 ms when a state is kept, 14 ms at worst. Nothing runs between
   saves.
+- **What was never in a file.** The page file may be 5 seconds behind while somebody writes
+  without a pause (section 3). When ink goes from the page that no page file has had, and it is more
+  than about a word, the next save first writes the page as it was before (`pageSaveErased`) and then
+  as it is, so the state is there to be kept. The log has to have the page as it is before that, and
+  leads to it from the first file, so the app may end between the two; without a log only the page as
+  it is gets written. The page before the first of it went is not forgotten, however often something is
+  taken back and repeated until then. *Tests:*
+  `what_is_erased_before_it_was_saved_is_the_previous_generation`,
+  `the_page_as_it_is_now_is_on_the_disk_before_an_erased_one_is_written`,
+  `the_page_before_everything_went_is_not_forgotten_for_what_goes_later`,
+  `PageRhythmTest.whatIsClearedRightAfterItWasWrittenIsAnEarlierState`,
+  `…whatWasErasedIsNotForgottenForUndoAndRedo`.
 - **The fullest state comes first.** When a page is emptied bit by bit, what counts is the page as it was
   before the first bit went: it is kept as a draft until much is gone, survives a pause, and is kept
   before the state that the save at hand replaces. *Tests:*
@@ -1168,7 +1273,7 @@ dialog that says in plain words what will be gone.
 | --- | --- | --- |
 | Delete pages (panel, overview) | asks; "Rückgängig" | trash, 30 days |
 | Erase, delete or cut a selection, clear by erasing | undo of the editor | earlier states |
-| Undo, then write on (redo is gone) | | earlier states, if a save lay in between and much is gone |
+| Undo, then write on (redo is gone) | | earlier states, if much is gone |
 | Remove page text | undo of the editor | earlier states; pages it gives back also in the trash |
 | Paper of a page or of all pages, also its size | "Rückgängig"; ink outside a smaller page stays in the file | choose the old paper again |
 | Go back to an earlier state | "Rückgängig", undo of the editor | the state before is an earlier state |
@@ -1220,16 +1325,23 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
 - **What the clean-up may delete:** archives that an index of this very installation named or that
   this installation noted before writing them, and nothing else. A folder the app cannot see
   completely any more is left as it is, and a new one begins.
-- **When.** After the app has left the screen (`TabletCopyWorker`, section 18), never while it is on
-  the screen or records: a run ends as soon as the user is back. It starts at once when the last complete copy
-  is a day old, on the charger 3 minutes after a change, on battery at the earliest an hour after the
-  last one (four after one that wrote more than 100 MB, on the charger one), and not with a low
-  battery. Reading handwriting for the search is not a change.
+- **When.** After the app has left the screen (`UpkeepRules`, section 18), never while it is on the
+  screen or records: a run ends as soon as the user is back. It starts at once when the last complete
+  copy is a day old, on the charger 3 minutes after a change, on battery at the earliest an hour after
+  the last one (four after one that wrote more than 100 MB, on the charger one), and not with a low
+  battery. When a backup to the server is due and the copy would be within a quarter of an hour, the copy
+  goes first, so that its archives serve both; not after one that wrote more than 100 MB. No charger is
+  needed for any of it: a tablet that never sees one has its copy on every day it is used
+  (`UpkeepWorkTest.aTabletThatNeverSeesAChargerHasItsCopyOnEveryDayItIsUsed`). Reading handwriting for
+  the search is not a change. While one notebook has no room no copy is complete; then the pause counts
+  from the last run that wrote the others (`UpkeepBudgetTest.aTabletWithoutRoomForOneNotebook…`).
 - **Runs that are cut short.** The unit is the archive of a notebook, and one that is cut short is
   written from its start the next time. So the pause counts from a cut run as well when it had written
   more than 8 MB for nothing; otherwise every short look at something else would cost hundreds of
   megabytes. After two such runs in a row one also waits for the charger. When a copy has not come to
-  its end for three days of use, the user is told once.
+  its end for three days of use, the user is told once. A run that began with a backup to the server and
+  was stopped because the network was gone does not count: the copy needs none and is made in its own
+  time (`UpkeepSafetyTest.theCopyOnTheTabletDoesNotWaitForTheNetworkThatIsGone`).
 - **What a notebook with recordings costs.** Its archive holds the sound, so after any change it is
   written completely, once in the app's cache and once in the copy, and read back. The pauses above
   limit that: above 100 MB at most every four hours on battery and every hour on the charger.
@@ -1255,6 +1367,7 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
 *Tests:* `TabletCopyTest`, `TabletCopySafetyTest` (killed at every change to the storage, full at
 every write, foreign and orphaned files, a folder that is gone, an archive that cannot be read),
 `TabletCopyUpkeepTest` (when it runs, what it reads, what a cut run costs, when it speaks up),
+`SharedArchivesTest` (what the server gets of it),
 `TabletCopyViewModelTest` (the ways back),
 `MediaStoreFolderTest` (against a content provider that behaves like the system's).
 
@@ -1336,8 +1449,8 @@ misses; show the library, or keep it closed when that did not work. Then, in the
 background and one after the other (`settleLeftovers`, `afterStart`): what is left of copies and
 deletions of notebooks that were cut short goes; what the logs have goes into the
 page files, interrupted deletions are finished (`TrashStore.settle`), recordings nobody stopped are
-completed, lost pages are looked for, the descriptions begin to follow the database, and the library
-check looks at the result. Each step relies on
+completed, lost pages are looked for, the descriptions begin to follow the database, and, once the app is
+on the screen, the library check looks at the result. Each step relies on
 the one before: a log is on its page before anybody compares files, and what belongs into the trash is
 there before anybody looks for lost pages.
 
@@ -1347,19 +1460,56 @@ After the app was left there is a lot to do and little time: the system may stop
 battery is the user's. `app/Upkeep.kt` is the one owner of this time.
 
 1. **At once:** pages that are only in memory are saved, the library is described. From here on
-   nothing can be lost by the end of the process.
-2. **Queued with the system** (WorkManager): the backup into a folder when it is due, the copy on the
-   tablet, the backup to a server.
-3. **Directly after it:** the copy of the database, once a day of use, and the age of the libraries
-   kept from before a restore.
+   nothing can be lost by the end of the process. Nothing decides about this, and nothing puts it off.
+2. **Queued with the system** (WorkManager), before anything that takes a while: whatever is to be done
+   later, see below.
+3. **Directly after it:** the widgets on the home screen, which only read what is saved and described
+   by now, the copy of the database, once a day of use, and the age of the libraries kept from before a
+   restore.
 
-The heavy work takes turns (`Upkeep.inTurn`): the copy of the database, the copy on the tablet, the
-backup into a folder and the making of archives for a server never run at the same time, whoever
-started them. Uploading is outside of it, since a slow net must not hold up the rest. The copy on the
-tablet and the backup into a folder stop when the app is on the screen again and are queued anew when
-it is left; a backup into a folder that is more than a day and a half old goes on, or a tablet that is
-never left alone for long would never have one. Neither of the two starts while a lesson is recorded.
-A backup to a server that is under way when the user comes back is finished. *Tests:* `UpkeepTest`.
+The rest is a list of six jobs. `UpkeepRules.next(state, power, network, now)` is a pure function that says
+which one is done now, and `Upkeep.carryOut` does one after the other until it says none:
+
+| | Job | On the charger | On battery, at the latest |
+| --- | --- | --- | --- |
+| 1 | check and copy of the database | the day it is used | the same |
+| 2 | copy on this tablet, with the weekly check of its archives | 3 minutes after a change | a day after the last (normally an hour) |
+| 3 | backup to a server | at once | five minutes after the last, an hour after a large one |
+| 4 | backup into a folder | 18 hours after the last | a day after the last |
+| 5 | handwriting from earlier that nobody has read yet | at once | not; a search reads what it needs |
+| 6 | reading every file | 18 hours after the last time | a week after the last time |
+
+The system starts it four ways, each queued once: `upkeep-due` when something can wait no longer and the
+battery is not low, `upkeep-charging` on the charger, `server-backup` when there is a network, and
+`folder-backup` when the last backup into the folder is a day old. The last two do not wait for a better
+battery: what they do takes the library off a tablet that may be switched off next. There is no
+timer: when nothing changed, nothing is queued. "On the charger" does not mean "and not in use", because a
+tablet that is read on every evening would never have its turn. Work an earlier version queued is
+still understood (`EarlierWorkers.kt`).
+
+- **One at a time** (`Upkeep.inTurn`): the copy of the database, the copy on the tablet, the backup into
+  a folder, the making of archives for a server, the handwriting from earlier and the reading of every
+  file never run at the same time, whoever started them. Uploading is outside of it, since a slow net
+  must not hold up the rest.
+- **The user comes first.** Everything but the backup to a server stops when the app is on the screen
+  again and is queued anew when it is left; a backup into a folder goes on when the last one is more than
+  a day and a half old, or a tablet that is never left alone for long would never have one. Nothing but
+  these two starts while the app is open or a lesson is recorded. What does go on while the app is open
+  packs, hashes and verifies nothing until the pen has rested for two seconds (`Upkeep.letThePenGoFirst`, asked
+  before every 64 KB); it lets go of the library meanwhile, so that what is being written is described
+  as ever.
+- **Stopped at any moment**, by the user, the system or the end of the process, a job goes on from there: a
+  notebook that is in the copy, on the server or read stays so. The next process first brings a restore
+  that was cut short to its end (section 4), then looks at the library and goes on.
+- **Reading every file** (`LibraryVerifier`): one notebook after the other, only what nobody has read
+  for 8 hours (on battery a week), so that the copies of the next day read nothing but what changed. The
+  library check follows and tells what was found.
+
+*Tests:* `UpkeepRulesTest` (what, when and in which order), `UpkeepWorkTest` (days of a tablet; stopped
+at every single step), `UpkeepSafetyTest` (no saving makes a copy older than it says here; a clock that was
+wrong once), `SchoolDayTest.a_day` (the whole app from half past seven to half past seven: in
+the morning the server and the copy have everything), `PenFirstTest`, `UpkeepQueueTest`,
+`UpkeepBudgetTest`, `LibraryVerifierTest`, `UpkeepTest`.
 
 ### When storage runs low
 
