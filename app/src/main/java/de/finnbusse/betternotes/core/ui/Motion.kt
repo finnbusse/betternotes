@@ -71,7 +71,8 @@ fun <S> StepContent(
     val motion = MaterialTheme.motionScheme
     val spatial = if (sized) motion.fastSpatialSpec<Float>() else motion.defaultSpatialSpec()
     val effects = if (sized) motion.fastEffectsSpec<Float>() else motion.defaultEffectsSpec()
-    val resize = motion.fastSpatialSpec<IntSize>()
+    // As fast as a spatial spring, but without its swing: in less room than it needs the content is cut.
+    val resize = motion.slowEffectsSpec<IntSize>()
     val steps = updateTransition(state, label = "step")
     val layers = remember(sized) { Layers { if (sized) SizeTransform { _, _ -> resize } else null } }
     layers.raise(contentKey(state))

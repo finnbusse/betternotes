@@ -134,4 +134,21 @@ class InkDiscTest : EditorMotionBase() {
         assertEquals("the green comes when the blue is gone and stays", seen.lastIndexOf(seen.last { it.first }) + 1, seen.indexOfFirst { it.second })
         assertTrue(seen.last().second)
     }
+
+    @Test
+    fun theQuickSettingsAlwaysHaveTheRoomTheyNeed() {
+        show()
+        button(R.string.editor_tool_highlighter).performClick()
+        settle()
+        val home = placeOf(R.string.editor_insert).left
+        button(R.string.editor_tool_pen).performClick()
+        settle()
+        button(R.string.editor_tool_highlighter).performClick()
+        val way = (1..60).map {
+            frame()
+            placeOf(R.string.editor_insert).left
+        }
+        assertTrue("the last colour is cut: $way", way.all { it >= home - 1f })
+        assertEquals(home, way.last(), 0.5f)
+    }
 }
