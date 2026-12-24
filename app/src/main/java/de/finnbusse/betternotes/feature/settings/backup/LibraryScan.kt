@@ -47,6 +47,9 @@ internal class LibraryScan(
     /** The files of one archive; [damaged] names those whose content is lost on this device. */
     class Content(val items: List<Item>, val damaged: List<String>) {
         val files: List<Pair<String, File>> get() = items.map { it.name to it.file }
+
+        /** About what the archive takes: ink, scans and sound get hardly smaller in it. */
+        val bytes: Long get() = items.sumOf { it.file.length() }
     }
 
     /**

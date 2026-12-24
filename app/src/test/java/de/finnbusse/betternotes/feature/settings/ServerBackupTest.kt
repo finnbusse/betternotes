@@ -250,7 +250,7 @@ class ServerBackupTest : ServerBackupTestBase() {
         backup.saveAccount(server.url, "anna", "Woanders", server.password)
         backup.need(app.autoBackup.fingerprint())!!.let {
             assertTrue(it.changed)
-            assertNull(it.lastSuccessAt)
+            assertNull(it.endedAt)
         }
     }
 
