@@ -498,6 +498,61 @@ internal class MakeRoomTest {
         assertFalse(room.pagesMove)
     }
 
+    /** The pen lands while the pages glide to their places: none of them moves under it. */
+    @Test
+    fun underThePenNoPageMoves() {
+        runBlocking { app.pages.addPage(docId, 1) }
+        waitUntil(message = "a page behind it") { c.slots.size == 2 && c.slots[1].engine != null }
+        val behind = c.slots[1]
+        val size = 842f + c.viewport.layout.gap
+        view(0.7f, 320f)
+        open(line(19) - 1.5f)
+        pull(3 * STEP, parts = 12)
+        letGo()
+        /** The page that is seen at a height of the screen. */
+        fun at(y: Float) = c.slotAt(c.viewport.docX(h.sx(100f)), room.inLayout(c.viewport.docY(y)))
+        fun seen(y: Float) = c.toScreenY(behind, y) + room.shiftOf(behind) * c.viewport.scale
+        waitUntil(message = "the page is in the document") { c.slots.size == 3 }
+        if (room.hides(c.slots[1])) {
+            assertSame("what is seen there is the old page", behind, at(seen(100f)))
+            assertSame(h.slot(), at(h.sy(800f)))
+        }
+        // it is written on before the new page is safe
+        val y = seen(100f)
+        room.hold(true)
+        waitUntil(message = "written") { room.isIdle }
+        repeat(20) { frame() }
+        assertEquals("it waits", y, seen(100f), 0.01f)
+        assertSame(behind, at(y))
+        room.hold(false)
+        repeat(3) { frame() }
+        assertTrue("then it goes", seen(100f) > y + 2f)
+        assertTrue(seen(100f) < y + 0.9f * size * 0.7f)
+        assertSame(behind, at(seen(100f)))
+        assertSame("the new page is where it was", c.slots[1], at(c.toScreenY(c.slots[1], 20f)))
+        // the next stroke finds it at its place
+        room.hold(true)
+        assertEquals(y + size * 0.7f, seen(100f), 0.5f)
+        val there = seen(100f)
+        repeat(60) { frame(8) }
+        assertEquals(there, seen(100f), 0f)
+        assertFalse(room.pagesMove)
+        room.hold(false)
+        settle()
+
+        var done: RoomResult? = null
+        room.step(steps.single(), undo = true) { done = it }
+        waitUntil(message = "undone") { done == RoomResult.DONE && room.isIdle && c.slots.size == 2 }
+        repeat(2) { frame() }
+        assertTrue("it glides back", room.shiftOf(behind) > 0f)
+        room.hold(true)
+        assertEquals(y, seen(100f), 0.5f)
+        assertSame(behind, at(seen(100f)))
+        repeat(40) { frame(8) }
+        assertEquals(y, seen(100f), 0.5f)
+        room.hold(false)
+    }
+
     @Test
     fun whenTheLinesAreInViewNothingIsSaid() {
         runBlocking { app.pages.addPage(docId, 1) }

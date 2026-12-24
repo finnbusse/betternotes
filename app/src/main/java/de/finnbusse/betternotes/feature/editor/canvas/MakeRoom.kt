@@ -58,7 +58,8 @@ internal interface RoomHost {
  * - [lifts]: the boxes of the page that are selected are drawn here, not with the page
  * - [drawInk]: the lifted lines, on the overlay above the pages and below wet ink
  * - [checkLeaving] after the pages were drawn, and [onTileReady] with every tile
- * - [shiftOf], [hides] and [pagesMove]: a new page opens its place, and what follows moves down
+ * - [shiftOf], [inLayout], [hides] and [pagesMove]: a new page opens its place, and what follows
+ *   moves down; [hold] says when the pen is on a page
  * - [reposition] whenever the view has moved, before the frame is laid out: line and grip are one
  *
  * The line goes when something else begins: the guest hears of taps and strokes, [close] is for
@@ -606,7 +607,7 @@ internal class MakeRoom(
         }
         if (come != null) again = true
         val f = following
-        if (f != null) {
+        if (f != null && !isHeldStill) {
             if (f.way.goOn(dt, REST_PX * px / f.size, REST_SPEED_PX * px / f.size)) again = true else if (f.isFree) following = null
             c.host?.invalidatePages()
         }
@@ -886,14 +887,45 @@ internal class MakeRoom(
             else -> -size * way.value
         }
 
+        /** Where the layout has what is seen at the height [y] of the document. */
+        fun inLayout(y: Float): Float {
+            val behind = c.slots.getOrNull(source.index + if (come == null) 1 else 2) ?: return y
+            val shift = shiftOf(behind)
+            return if (y >= c.viewport.layout.top(behind.index) + shift) y - shift else y
+        }
+
         fun free() {
             isFree = true
+            guests.add(this@MakeRoom)
+            c.invalidate()
+            if (!isHeldStill) go()
+        }
+
+        fun go() {
             way.target = 0f
             val edge = c.toScreenY(source, source.entity.height)
             if (edge < 0f || edge > c.viewport.height || !ValueAnimator.areAnimatorsEnabled()) way.snapTo(0f)
-            guests.add(this@MakeRoom)
+            c.requestFrame()
+        }
+    }
+
+    private var isHeldStill = false
+
+    /**
+     * Something is written or dragged on a page from now on, or not any more. Under the pen no page
+     * moves: one that glides is at its place at once, one that is about to go waits. Call it before
+     * the page under the pen is looked up.
+     */
+    fun hold(on: Boolean) {
+        isHeldStill = on
+        val f = following ?: return
+        if (!f.isFree) return
+        if (on && f.way.target == 0f) {
+            following = null
             c.invalidate()
             c.requestFrame()
+        } else if (!on) {
+            f.go()
         }
     }
 
@@ -906,6 +938,12 @@ internal class MakeRoom(
     fun shiftOf(ps: PageSlot): Float {
         val f = following ?: return 0f
         return if (isVertical) f.shiftOf(ps) else 0f
+    }
+
+    /** Where the layout has what is seen at the height [docY] of the document: whoever looks for the page there asks for it. */
+    fun inLayout(docY: Float): Float {
+        val f = following ?: return docY
+        return if (isVertical) f.inLayout(docY) else docY
     }
 
     /** [ps] was put into the document, but nobody is to see it yet. */
