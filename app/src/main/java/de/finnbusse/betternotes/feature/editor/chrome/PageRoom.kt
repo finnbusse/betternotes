@@ -30,7 +30,8 @@ internal const val PEN_HAS_RESTED_MS = 500L
  * The room the chrome leaves for the page: [live] as long as nobody writes. The pen owns the page.
  * From the moment one is at work ([isDrawing], asked whenever the canvas is laid out) the page
  * keeps the room it has, whatever opens or lands beside it; once the pen has rested it glides the
- * rest of the way, in one go. Only read while laying out: nothing of this composes.
+ * rest of the way, in one go. Only read while laying out: nothing of this composes. And a pen that
+ * comes down or goes up lays nothing out: that happens at every stroke.
  */
 @Stable
 internal class PageRoom(private val live: State<PaddingValues>, private val isDrawing: () -> Boolean) : PaddingValues {
@@ -38,10 +39,13 @@ internal class PageRoom(private val live: State<PaddingValues>, private val isDr
     private val given = Array<Dp?>(4) { null }
     private var direction = LayoutDirection.Ltr
 
-    /** The room the pen has kept, and how much of the way from there is left once it has rested. */
-    private class Kept(val edges: Array<Dp?>, val left: Animatable<Float, *>?)
+    /** The pen is at work or has not rested yet: the page keeps what it was [given]. */
+    private var isHeld = false
 
-    private var kept by mutableStateOf<Kept?>(null)
+    /** The room the pen has kept, and how much of the way from there is left. */
+    private class Glide(val from: Array<Dp?>, val left: Animatable<Float, *>)
+
+    private var glide by mutableStateOf<Glide?>(null)
 
     private fun now(edge: Int): Dp = live.value.run {
         when (edge) {
@@ -53,11 +57,13 @@ internal class PageRoom(private val live: State<PaddingValues>, private val isDr
     }
 
     private fun give(edge: Int): Dp {
-        val kept = kept
+        // Both are read in any case: the canvas has to hear of the next change.
+        val end = now(edge)
+        val glide = glide
         val before = given[edge]
-        if (before != null && (isDrawing() || kept != null && kept.left == null)) return before
-        val from = kept?.edges?.get(edge)
-        val room = if (from == null) now(edge) else lerp(now(edge), from, kept.left!!.value).coerceAtLeast(0.dp)
+        if (before != null && (isHeld || isDrawing())) return before
+        val from = glide?.from?.get(edge)
+        val room = if (from == null) end else lerp(end, from, glide.left.value).coerceAtLeast(0.dp)
         given[edge] = room
         return room
     }
@@ -79,15 +85,16 @@ internal class PageRoom(private val live: State<PaddingValues>, private val isDr
     /** Lets the page stand still while [drawing] and brings it to where it belongs by [spring] afterwards. */
     suspend fun follow(drawing: Flow<Boolean>, spring: AnimationSpec<Float>) = drawing.collectLatest { on ->
         if (on) {
-            kept = Kept(given.copyOf(), left = null)
-        } else if (kept != null) {
+            isHeld = true
+        } else if (isHeld || glide != null) {
             delay(PEN_HAS_RESTED_MS)
+            isHeld = false
             if (given.indices.any { given[it] != null && given[it] != now(it) }) {
                 val left = Animatable(1f)
-                kept = Kept(given.copyOf(), left)
+                glide = Glide(given.copyOf(), left)
                 left.animateTo(0f, spring)
             }
-            kept = null
+            glide = null
         }
     }
 }

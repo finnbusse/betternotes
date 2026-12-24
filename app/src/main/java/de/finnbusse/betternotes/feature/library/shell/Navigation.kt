@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -59,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.FolderNode
@@ -128,7 +128,7 @@ internal fun NavColumn(
             androidx.compose.animation.AnimatedVisibility(
                 visible = expanded,
                 modifier = Modifier.align(Alignment.CenterStart).then(
-                    if (edge == null) Modifier else Modifier.uncovered(NavExpandedWidth - ToggleSize) { edge.px - ToggleSize.roundToPx() },
+                    if (edge == null) Modifier else Modifier.uncovered(edge, before = ToggleSize),
                 ),
                 enter = fadeIn(fast),
                 exit = fadeOut(fast),
@@ -392,7 +392,7 @@ private fun NavItem(
 private fun Modifier.endingAt(edge: NavEdge?): Modifier = if (edge == null) {
     fillMaxWidth()
 } else {
-    layout { measurable, constraints ->
+    layoutBy("endingAt", edge) { measurable, constraints ->
         val placeable = measurable.measure(constraints.copy(minWidth = edge.px, maxWidth = edge.px))
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
@@ -402,7 +402,7 @@ private fun Modifier.endingAt(edge: NavEdge?): Modifier = if (edge == null) {
 private fun Modifier.wholeWidth(edge: NavEdge?): Modifier = if (edge == null) {
     this
 } else {
-    layout { measurable, constraints ->
+    layoutBy("wholeWidth") { measurable, constraints ->
         val width = NavExpandedWidth.roundToPx()
         val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
         layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }

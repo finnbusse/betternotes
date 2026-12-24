@@ -200,8 +200,8 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
     }
 
     /**
-     * The laser and the lasso follow the pen like ink and change in every frame, the laser for a
-     * moment after it as well. A frame of them costs their surroundings, and looks as it did in the
+     * The laser and the lasso follow the pen like ink and change with it, the laser for a moment
+     * after it as well. A frame of them costs their surroundings, and looks as it did in the
      * overlay.
      */
     @Test
@@ -240,12 +240,16 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
                 val shown = next()
                 if (i % 10 == 9) assertAsInTheOverlay("$what under the pen", shown) else shown.recycle()
             }
-            val shown = next()
+            // the light of the laser goes on fading under a pen that rests, the line of the lasso lies still
+            val fades = kind(ToolState()).active == Tool.LASER
+            h.advance(FRAME_MS)
+            val shown = frames.next()
+            assertEquals("$what: drawn while the pen rests", fades, frames.inkViewDrawn)
             assertTrue("$what is seen", differentPixels(before, shown, 8) > 100)
             lift(way.last())
             var n = 0
             while (h.controller.input.overlayAnimating()) next().let { if (n++ % 20 == 0) assertAsInTheOverlay("$what fades", it) else it.recycle() }
-            assertEquals("$what goes on after the pen", kind(ToolState()).active == Tool.LASER, n > 50)
+            assertEquals("$what goes on after the pen", fades, n > 50)
             assertFalse("$what has gone", h.controller.input.inkArea(area))
             assertEquals("$what has left nothing behind", 0, differentPixels(before, rest(), 0))
         }

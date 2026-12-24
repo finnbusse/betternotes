@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -62,7 +61,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -77,7 +75,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
@@ -91,6 +88,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
 import de.finnbusse.betternotes.core.ui.heldSheet
+import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -147,34 +145,45 @@ val CardGap: Dp = 12.dp
 val LocalShellChrome = staticCompositionLocalOf { ShellChrome() }
 
 /** Lays the content of the pane out once, for where the pane's end comes to rest. */
-fun Modifier.laidOutAhead(chrome: ShellChrome): Modifier = widened { -chrome.paneAhead() }
+fun Modifier.laidOutAhead(chrome: ShellChrome): Modifier = widened(Reach.CONTENT, chrome)
 
 /**
  * Something as wide as the pane, up to where the pane ends right now, but no wider than [max]: what
  * stands at its end stays there, and what stands in the middle does not leave it.
  */
-fun Modifier.toPaneEnd(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(max) { chrome.paneAhead() }
+fun Modifier.toPaneEnd(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(Reach.PANE_END, chrome, max)
 
 /**
  * A text as wide as it is with the navigation column open, but no wider than [max]: when the column
  * opens or closes, its lines stay as they are and nothing under it has to move.
  */
-fun Modifier.withLinesThatStay(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(max) { -chrome.spare() }
+fun Modifier.withLinesThatStay(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(Reach.LINES, chrome, max)
 
 /** Something that stands at the end of the pane by itself and stays there. */
-fun Modifier.atPaneEnd(chrome: ShellChrome): Modifier = offset { IntOffset(chrome.paneAhead(), 0) }
+fun Modifier.atPaneEnd(chrome: ShellChrome): Modifier = layoutBy("atPaneEnd", chrome) { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.placeRelativeWithLayer(chrome.paneAhead(), 0) }
+}
 
 /**
  * A list cuts off what reaches beyond its side. This one goes on by [ShellChrome.overhang] there,
  * beyond the end of the pane, so that its rows can reach [toPaneEnd]; its content padding has to
  * take that back.
  */
-fun Modifier.overhanging(chrome: ShellChrome): Modifier = widened { chrome.overhang.roundToPx() }
+fun Modifier.overhanging(chrome: ShellChrome): Modifier = widened(Reach.OVERHANG, chrome)
 
-/** Wider than its place by some px; the place stays what it is. */
-private fun Modifier.widened(max: Dp = Dp.Infinity, by: Density.() -> Int): Modifier = layout { measurable, constraints ->
+/** How many px something is wider than its place. */
+private enum class Reach(val by: Density.(ShellChrome) -> Int) {
+    CONTENT({ -it.paneAhead() }),
+    PANE_END({ it.paneAhead() }),
+    LINES({ -it.spare() }),
+    OVERHANG({ it.overhang.roundToPx() }),
+}
+
+/** Wider than its place by [reach]; the place stays what it is. */
+private fun Modifier.widened(reach: Reach, chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = layoutBy(reach, chrome, max) { measurable, constraints ->
     val most = if (max == Dp.Infinity) Int.MAX_VALUE else max.roundToPx()
-    val width = (constraints.maxWidth + by()).coerceIn(0, most)
+    val width = (constraints.maxWidth + reach.by(this, chrome)).coerceIn(0, most)
     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
     layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
 }

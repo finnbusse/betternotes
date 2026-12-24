@@ -205,7 +205,8 @@ class CanvasEditorController internal constructor(
             app.settings.toolState.collect {
                 // While this controller's own changes are being written, the stored value lags
                 // behind the local one: applying it would switch back to an older tool for a moment.
-                if (toolWrites > 0) return@collect
+                // And once they are written it says what has been true for a while, maybe while the pen writes.
+                if (toolWrites > 0 || it == mutableToolState.value) return@collect
                 mutableToolState.value = it
                 mutableEffectiveTool.value = overrideTool ?: it.active
                 input.onToolsChanged()

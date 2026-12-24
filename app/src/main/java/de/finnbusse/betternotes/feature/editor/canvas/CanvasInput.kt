@@ -814,7 +814,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private fun finishLasso(ps: PageSlot, x: Float, y: Float, tap: Boolean) {
         if (ps.engine == null) queueLasso(ps, lasso.points, lasso.n, x, y, tap) else select(ps, lasso.points, lasso.n, x, y, tap)
         lasso.clear()
-        c.host?.invalidateOverlay()
+        c.host?.ink?.onInkChanged()
     }
 
     /** Selects with the lasso polygon [poly] (page pt, [count] points) ending at screen ([x], [y]). */

@@ -11,12 +11,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.core.ui.layoutBy
 
 internal val NavExpandedWidth = 232.dp
 internal val NavCollapsedWidth = 54.dp
@@ -53,7 +53,7 @@ internal fun rememberNavEdge(open: Boolean): NavEdge {
 /** The navigation [column], uncovered as far as the [edge], and the [pane] that takes the rest of the width. */
 @Composable
 internal fun ColumnAndPane(edge: NavEdge, column: @Composable () -> Unit, pane: @Composable () -> Unit, modifier: Modifier = Modifier) {
-    Layout(contents = listOf({ Box(Modifier.uncovered(NavExpandedWidth) { edge.px }) { column() } }, pane), modifier = modifier) { (columns, panes), constraints ->
+    Layout(contents = listOf({ Box(Modifier.uncovered(edge)) { column() } }, pane), modifier = modifier) { (columns, panes), constraints ->
         val columnPlaceable = columns.single().measure(Constraints.fixedHeight(constraints.maxHeight))
         val start = edge.px + PaneGap.roundToPx()
         val panePlaceable = panes.single().measure(Constraints.fixed((constraints.maxWidth - start).coerceAtLeast(0), constraints.maxHeight))
@@ -64,9 +64,12 @@ internal fun ColumnAndPane(edge: NavEdge, column: @Composable () -> Unit, pane: 
     }
 }
 
-/** Takes the width up to [end], in px, and shows as much of what is in it; that is laid out for [whole], once. */
-internal fun Modifier.uncovered(whole: Dp, end: Density.() -> Int): Modifier = clipToBounds().layout { measurable, constraints ->
-    val width = whole.roundToPx()
+/**
+ * Takes the width up to the [edge], [before] of it taken by something else, and shows as much of what
+ * is in it; that is laid out for the open column, once.
+ */
+internal fun Modifier.uncovered(edge: NavEdge, before: Dp = 0.dp): Modifier = clipToBounds().layoutBy("uncovered", edge, before) { measurable, constraints ->
+    val width = (NavExpandedWidth - before).roundToPx()
     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(end().coerceAtLeast(0), placeable.height) { placeable.placeRelative(0, 0) }
+    layout((edge.px - before.roundToPx()).coerceAtLeast(0), placeable.height) { placeable.placeRelative(0, 0) }
 }
