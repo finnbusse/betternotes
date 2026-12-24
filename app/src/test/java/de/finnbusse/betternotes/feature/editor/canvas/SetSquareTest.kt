@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.chrome.MeasureSign
@@ -30,8 +31,11 @@ import java.lang.management.ManagementFactory
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
+import java.util.Random
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -580,6 +584,71 @@ class SetSquareTest {
             d.guests.move(x - 700f, y)
             d.guests.end(x - 700f, y, 0f, 0f, tap = false, cancelled = false)
             assertFalse("out of view it goes", d.squares.isOn)
+        }
+    }
+
+    @Test
+    fun whatThePenFindsStays() {
+        // turned a little with two fingers that stay on it, then the pen comes
+        for (by in listOf(1f, 2f, 2.8f, 4f)) desk().use { d ->
+            d.lay(1280f, 800f)
+            d.turn(35f, -57f, 12f, 57f, 12f)
+            d.glass(-57f, 12f).let { (x, y) -> d.letGo(x, y) }
+            d.settle()
+            d.turn(by, -57f, 12f, 57f, 12f)
+            val said = d.pill.text
+            val (x, y) = d.glass(-57f, 12f)
+            d.guests.end(x, y, 0f, 0f, tap = false, cancelled = true)
+            d.guests.onStrokeStarting(d.ps)
+            assertEquals("turned by $by", said, "${d.square.pose[2].toInt()}°")
+            assertEquals(35f + by.roundToInt(), d.square.pose[2], 0f)
+        }
+        // pushed a little with one finger, which holds it on
+        for (mm in listOf(0.5f, 1f, 3f)) SetSquareDesk.tablet(folder.root, 0.8f, template = PaperTemplate.BLANK).use { d ->
+            d.lay(1280f, 800f)
+            val x = d.square.pose[0]
+            val (gx, gy) = d.glass(0f, 20f)
+            d.guests.claim(gx, gy, PointerKind.FINGER)
+            val way = mm * SetSquareShape.PT_PER_MM * d.scale
+            for (i in 1..20) {
+                d.guests.move(gx + way * i / 20, gy)
+                d.frame()
+            }
+            repeat(40) { d.frame() }
+            d.guests.end(gx + way, gy, 0f, 0f, tap = false, cancelled = true)
+            d.guests.onStrokeStarting(d.ps)
+            assertEquals(mm, (d.square.pose[0] - x) / SetSquareShape.PT_PER_MM, 0.01f)
+        }
+    }
+
+    @Test
+    fun besideItsSlantingEdgesThePaperIsFree() {
+        val r = Random(3)
+        for (scale in listOf(1f, 3f)) for (turn in listOf(0f, 45f, 17f, 90f, 200f)) desk(scale).use { d ->
+            d.lay(1280f, 800f)
+            if (turn != 0f) {
+                d.turn(turn, -57f, 12f, 57f, 12f)
+                d.glass(-57f, 12f).let { (x, y) -> d.letGo(x, y) }
+            }
+            d.settle()
+            val look = SetSquareLook().also(d.square::look)
+            val box = RectF().also { SetSquarePainter.bounds(look, d.density, it) }
+            val picture = Bitmap.createBitmap(d.width, d.height, Bitmap.Config.ARGB_8888)
+            Canvas(picture).let { c -> SetSquarePainter(d.density).run { prepare(look.printK, PaperColors.WHITE); drawShadow(c, look); draw(c, look) } }
+            val pixels = IntArray(d.width * d.height).also { picture.getPixels(it, 0, d.width, 0, 0, d.width, d.height) }
+            var free = 0
+            repeat(300) {
+                val x = box.left + r.nextFloat() * box.width()
+                val y = box.top + r.nextFloat() * box.height()
+                val w = 4 + r.nextFloat() * 60
+                val h = 4 + r.nextFloat() * 60
+                if (d.guests.covers(x, y, x + w, y + h)) return@repeat
+                free++
+                for (py in max(0, y.toInt())..min(d.height - 1, (y + h).toInt())) for (px in max(0, x.toInt())..min(d.width - 1, (x + w).toInt())) {
+                    if (pixels[py * d.width + px] ushr 24 > 2) throw AssertionError("turned by $turn: something of it is at $px, $py")
+                }
+            }
+            assertTrue("turned by $turn at $scale: only $free of 300 places in its box are free", free > 90)
         }
     }
 

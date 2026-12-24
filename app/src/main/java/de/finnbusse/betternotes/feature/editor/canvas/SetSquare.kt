@@ -294,8 +294,7 @@ internal class SetSquare(
         if (gone) return false
         see()
         look(look)
-        SetSquarePainter.bounds(look, density, bounds)
-        return bounds.left < right && bounds.right > left && bounds.top < bottom && bounds.bottom > top
+        return SetSquarePainter.touches(look, density, left, top, right, bottom)
     }
 
     override fun step(dt: Float): Boolean {

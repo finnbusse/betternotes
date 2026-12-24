@@ -664,6 +664,8 @@ internal class SetSquarePainter(private val density: Float) {
         /** By how much a corner of 45 degrees is wider than what is taken off its sides. */
         private const val WIDE = 1f + SQRT2
 
+        private const val LONG = 2
+
         // The three edges (left, right, long): where their outer side looks, in degrees clockwise from the right, and as a vector.
         private val NORMAL = floatArrayOf(225f, 315f, 90f)
         private val NORMAL_X = floatArrayOf(-SQRT2 / 2, SQRT2 / 2, 0f)
@@ -694,6 +696,34 @@ internal class SetSquarePainter(private val density: Float) {
             fun part(shift: Int): Int =
                 (((ink shr shift and 0xFF) * tint + (paper shr shift and 0xFF) * wash * (1f - tint)) / a + 0.5f).toInt().coerceIn(0, 255) shl shift
             return ((a * alpha * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24) or part(16) or part(8) or part(0)
+        }
+
+        /**
+         * The set square or its shadow reaches into the area from ([left], [top]) to ([right],
+         * [bottom]) (px of the canvas). Beside its slanting edges is free paper, half of [bounds].
+         */
+        fun touches(look: SetSquareLook, density: Float, left: Float, top: Float, right: Float, bottom: Float): Boolean {
+            val size = look.k * density * max(1f, look.size)
+            val room = REACH_DP * density
+            // to the middle of the area, and half of its size
+            val x = (left + right) / 2 - look.x
+            val y = (top + bottom) / 2 - look.y
+            val w = (right - left) / 2
+            val h = (bottom - top) / 2
+            val a = Math.toRadians(look.turn.toDouble())
+            val c = cos(a).toFloat()
+            val s = sin(a).toFloat()
+            // apart when all of it lies beyond one of the edges
+            for (i in NORMAL_X.indices) {
+                val nx = c * NORMAL_X[i] - s * NORMAL_Y[i]
+                val ny = s * NORMAL_X[i] + c * NORMAL_Y[i]
+                val edge = if (i == LONG) 0f else SetSquareShape.HALF_LEG_MM * size
+                if (nx * x + ny * y - abs(nx) * w - abs(ny) * h > edge + room) return false
+            }
+            // or beside it, above it or below it
+            val r = SetSquareShape.HALF_MM * size
+            return x - w < max(abs(c), s) * r + room && x + w > min(-abs(c), s) * r - room &&
+                y - h < max(abs(s), -c) * r + room && y + h > min(-abs(s), -c) * r - room
         }
 
         /** The area (px of the canvas) in which the set square and its shadow lie. */
