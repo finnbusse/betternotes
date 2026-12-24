@@ -325,13 +325,20 @@ class FloatingTest : EditorMotionBase() {
         settle()
         audio(recording())
         settle()
-        audio(playing())
         val half = with(compose.density) { 22.dp.toPx() }
+        fun pill() = placeOf(string(R.string.editor_page_of, 3, 24)).center.y - half
+        val home = pill()
+        audio(playing())
         repeat(40) {
             frame()
             val seen = compose.onAllNodesWithContentDescription(string(R.string.audio_pause)).fetchSemanticsNodes(false).maxOfOrNull { it.boundsInRoot.bottom } ?: 0f
-            val pill = placeOf(string(R.string.editor_page_of, 3, 24)).center.y - half
-            assertTrue("after ${it + 1} frames: buttons seen down to $seen, page number from $pill", pill >= seen + half / 4)
+            assertTrue("after ${it + 1} frames: buttons seen down to $seen, page number from ${pill()}", pill() >= seen + half / 4)
         }
+        audio(recording())
+        val back = (1..40).map {
+            frame()
+            pill()
+        }
+        assertTrue("it swings into the bar: $back", back.all { it >= home - 0.5f })
     }
 }
