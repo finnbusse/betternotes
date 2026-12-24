@@ -158,7 +158,7 @@ pub fn catch(pose: &Pose, p: Vec2, glass_mm_per_pt: f32, stroke_width: f32) -> O
     let width = f64::from(stroke_width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1));
     let middle = line.middle + line.outward * (0.5 * width);
     let along = line.dir * line.half;
-    let guide = EdgeGuide { a: (middle - along).rounded(), b: (middle + along).rounded(), width: None };
+    let guide = EdgeGuide { a: (middle - along).rounded(), b: (middle + along).rounded(), width: None, start: None };
     (guide.a.is_finite() && guide.b.is_finite()).then_some((edge, guide))
 }
 

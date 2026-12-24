@@ -45,17 +45,20 @@ pub struct EdgeGuide {
     pub b: Vec2,
     /// Nominal width of the guided stroke in pt; `None` keeps the width it was started with.
     pub width: Option<f32>,
+    /// Where the stroke begins: its first sample is taken to be here. `None` leaves it where the
+    /// pen came down.
+    pub start: Option<Vec2>,
 }
 
 impl EdgeGuide {
     /// Decodes `[ax, ay, bx, by, width]` (`NativeEngine.strokeSetGuide`); a width of 0 or less
     /// keeps the width of the stroke.
     pub fn from_array([ax, ay, bx, by, width]: [f32; 5]) -> EdgeGuide {
-        EdgeGuide { a: vec2(ax, ay), b: vec2(bx, by), width: if width <= 0.0 { None } else { Some(width) } }
+        EdgeGuide { a: vec2(ax, ay), b: vec2(bx, by), width: if width <= 0.0 { None } else { Some(width) }, start: None }
     }
 
     fn check(&self) -> Result<()> {
-        if !(self.a.is_finite() && self.b.is_finite()) {
+        if !(self.a.is_finite() && self.b.is_finite() && self.start.is_none_or(|start| start.is_finite())) {
             return Err(EngineError::arg("non-finite guide"));
         }
         if let Some(width) = self.width.filter(|w| !(w.is_finite() && *w > 0.0)) {
@@ -68,8 +71,18 @@ impl EdgeGuide {
     /// Pressure, tilt and time stay.
     #[inline]
     fn project(&self, sample: &Sample) -> Sample {
+        self.project_from(sample.pos(), sample)
+    }
+
+    /// The first sample of the stroke, moved like the others or to where the stroke begins.
+    fn project_first(&self, sample: &Sample) -> Sample {
+        self.project_from(self.start.unwrap_or(sample.pos()), sample)
+    }
+
+    #[inline]
+    fn project_from(&self, from: Vec2, sample: &Sample) -> Sample {
         // In f64 no finite guide overflows, and the only error left is that of the lattice.
-        let p = DVec2::from(sample.pos()).nearest_on_segment(self.a.into(), self.b.into()).rounded();
+        let p = DVec2::from(from).nearest_on_segment(self.a.into(), self.b.into()).rounded();
         Sample::quantized(p.x, p.y, sample.pressure, sample.tilt, sample.dt_ms).unwrap_or(*sample)
     }
 }
@@ -186,11 +199,13 @@ impl StrokeSession {
     /// looks like: every decision about its ink is made sample by sample, here.
     pub fn feed(&mut self, points: &[f32], n: usize) -> Result<()> {
         for mut sample in parse_samples(points, n, "points")? {
+            // A guide is never set without the input being kept.
+            let is_first = self.raw.as_ref().is_some_and(Vec::is_empty);
             if let Some(raw) = &mut self.raw {
                 raw.push(sample);
             }
             if let Some(guide) = &self.guide {
-                sample = guide.project(&sample);
+                sample = if is_first { guide.project_first(&sample) } else { guide.project(&sample) };
             }
             self.builder.add(sample);
             if let Mode::Snapped(draft) = &mut self.mode {
@@ -247,8 +262,8 @@ impl StrokeSession {
         let raw = self.raw.get_or_insert_with(|| self.builder.samples());
         let width = guide.and_then(|g| g.width).map_or(self.style.width, |w| w.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1));
         let mut builder = StrokeBuilder::new(StrokeStyle { width, ..self.style });
-        for sample in raw.iter() {
-            builder.add(guide.map_or(*sample, |g| g.project(sample)));
+        for (i, sample) in raw.iter().enumerate() {
+            builder.add(guide.map_or(*sample, |g| if i == 0 { g.project_first(sample) } else { g.project(sample) }));
         }
         self.guide = guide;
         self.builder = builder;

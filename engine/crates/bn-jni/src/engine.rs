@@ -203,9 +203,19 @@ native!(fn strokeSetShape(_env, stroke: jlong, shape: jint) -> () = (); {
     engine().stroke_set_shape(stroke as u64, shape).map_err(fail)
 });
 
+/// Reads a guide: `[ax, ay, bx, by, width]`, with where the stroke begins behind it or without.
+fn read_guide(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>) -> JniResult<EdgeGuide> {
+    let mut guide = EdgeGuide::from_array(read_array(env, array, "guide")?);
+    if env.get_array_length(array).map_err(jni_fail)? >= 7 {
+        let [.., x, y] = read_array::<7>(env, array, "guide")?;
+        guide.start = Some(vec2(x, y));
+    }
+    Ok(guide)
+}
+
 native!(fn strokeSetGuide(env, stroke: jlong, guide: JFloatArray<'l>) -> () = (); {
     // `guide` is optional: null releases the stroke.
-    let guide = if guide.is_null() { None } else { Some(EdgeGuide::from_array(read_array(env, &guide, "guide")?)) };
+    let guide = if guide.is_null() { None } else { Some(read_guide(env, &guide)?) };
     engine().stroke_set_guide(stroke as u64, guide).map_err(fail)
 });
 

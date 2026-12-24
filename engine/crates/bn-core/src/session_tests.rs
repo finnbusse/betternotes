@@ -17,7 +17,7 @@ const FREEHAND: [Brush; 5] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Br
 const LATTICE: f32 = 1.0 / quantum::POS;
 
 fn guide(a: Vec2, b: Vec2) -> EdgeGuide {
-    EdgeGuide { a, b, width: None }
+    EdgeGuide { a, b, width: None, start: None }
 }
 
 fn flatten(samples: &[Sample]) -> Vec<f32> {
@@ -149,11 +149,39 @@ fn predicted_samples_follow_the_guide_and_are_never_stored() {
     assert!(samples_of(&element).iter().all(|s| s.x <= 80.0));
 }
 
+#[test]
+fn a_guided_stroke_begins_where_the_guide_says() {
+    // A highlighter that came down in the first letter of a word, 4 pt behind its beginning.
+    let line = EdgeGuide { width: Some(11.0), start: Some(vec2(50.0, 0.0)), ..guide(vec2(50.0, 80.0), vec2(300.0, 80.0)) };
+    let input = line_samples(vec2(54.0, 83.0), vec2(160.0, 78.0), 1.5);
+    let mut pen = Pen::down("guide-start", Brush::Highlighter, 14.0, 0);
+    pen.add(&input[..6], &[]);
+    pen.guide(Some(line));
+    pen.add(&input[6..], &[]);
+    let late = pen.up("start");
+    let samples = samples_of(&late);
+    assert_eq!((samples[0].pos(), samples[0].dt_ms), (vec2(50.0, 80.0), input[0].dt_ms));
+    assert!(samples[1..].iter().all(|s| s.x > 54.0 && s.y == 80.0), "only the first one is moved along the line");
+
+    // The same when the guide is there before the pen is, and whatever the pen begins with.
+    let mut pen = Pen::down("guide-start", Brush::Highlighter, 14.0, 0);
+    pen.guide(Some(line));
+    pen.session.feed(&[f32::NAN; 5], 1).expect("feed");
+    pen.add(&input, &[]);
+    assert_eq!(pen.up("early").as_stroke().expect("stroke").data(), late.as_stroke().expect("stroke").data());
+
+    // It ends at the ends of the guide like everything else.
+    let mut pen = Pen::down("guide-start", Brush::Highlighter, 14.0, 0);
+    pen.add(&input, &[]);
+    pen.guide(Some(EdgeGuide { start: Some(vec2(-900.0, 5.0)), ..line }));
+    assert_eq!(samples_of(&pen.up("clamped"))[0].pos(), vec2(50.0, 80.0));
+}
+
 /// A guide somewhere on the part of the page the test strokes are drawn on.
 fn random_guide(rng: &mut Rng) -> EdgeGuide {
     let mut point = || vec2(rng.range(0.0, 260.0), rng.range(0.0, 120.0));
-    let (a, b) = (point(), point());
-    EdgeGuide { a, b, width: (rng.unit() < 0.4).then(|| rng.range(0.5, 14.0)) }
+    let (a, b, start) = (point(), point(), point());
+    EdgeGuide { a, b, width: (rng.unit() < 0.4).then(|| rng.range(0.5, 14.0)), start: (rng.unit() < 0.4).then_some(start) }
 }
 
 #[test]
@@ -307,6 +335,7 @@ fn odd_guides_neither_panic_nor_lose_the_stroke() {
         EdgeGuide { width: Some(f32::INFINITY), ..guide(p, vec2(0.0, 0.0)) },
         EdgeGuide { width: Some(-1.0), ..guide(p, vec2(0.0, 0.0)) },
         EdgeGuide::from_array([0.0, 0.0, 1.0, 1.0, f32::NAN]),
+        EdgeGuide { start: Some(vec2(f32::NAN, 0.0)), ..guide(p, vec2(0.0, 0.0)) },
     ] {
         assert!(pen.session.set_guide(Some(bad)).is_err(), "{bad:?}");
     }
