@@ -133,10 +133,10 @@ object AutoBackupRules {
 
 /**
  * Automatic backups into a folder the user chose: when [AutoBackupRules.dueAt] says so
- * ([de.finnbusse.betternotes.app.Upkeep]), a backup is written with
- * [BackupManager] and older automatic backups beyond the newest three are removed. While pages of a notebook cannot be read,
- * the last backup that still holds them all stays, however old it gets. Never blocks or crashes
- * the app; the outcome is shown in settings ([state]).
+ * ([de.finnbusse.betternotes.app.Upkeep]), a backup is written with [BackupManager] and older automatic
+ * backups beyond the newest three are removed. While pages of a notebook cannot be read, the last
+ * backup that still holds them all stays, however old it gets. Never blocks or crashes the app; the
+ * outcome is shown in settings ([state]).
  */
 class AutoBackup(
     private val app: AppContainer,
@@ -203,10 +203,10 @@ class AutoBackup(
         _state.value.takeIf { it.enabled && it.folderUri != null }?.let { UpkeepState.Folder(it, changed = library != null && library != it.lastFingerprint) }
 
     /**
-     * Writes a backup when one is due, [interval] after the last one. Returns true when one was written. When [mayGoOn] says no
-     * (the user is back), it stops and begins anew the next time, unless the last backup is older
-     * than [AutoBackupRules.LATEST_MS]: on a tablet that is never left alone for long it would
-     * otherwise never come to its end.
+     * Writes a backup when one is due, [interval] after the last one. Returns true when one was
+     * written. When [mayGoOn] says no (the user is back), it stops and begins anew the next time,
+     * unless the last backup is older than [AutoBackupRules.LATEST_MS]: on a tablet that is never left
+     * alone for long it would otherwise never come to its end.
      */
     suspend fun runIfDue(now: Long = System.currentTimeMillis(), interval: Long = AutoBackupRules.INTERVAL_MS, mayGoOn: () -> Boolean = { true }): Boolean {
         if (heldOff || !running.tryLock()) return false

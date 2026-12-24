@@ -472,8 +472,8 @@ class ServerBackup internal constructor(
 
     /**
      * Uploads what the server does not have yet, one archive at a time: as the copy on this tablet has
-     * it already ([ready]), otherwise built, uploaded and deleted locally. When the server is full, [makeRoom] is asked once; what still does not fit waits,
-     * and smaller archives are tried.
+     * it already ([ready]), otherwise built, uploaded and deleted locally. When the server is full,
+     * [makeRoom] is asked once; what still does not fit waits, and smaller archives are tried.
      */
     private suspend fun uploadChanges(
         client: WebDavClient,
