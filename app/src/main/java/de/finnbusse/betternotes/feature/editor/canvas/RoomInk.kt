@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.annotation.VisibleForTesting
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
@@ -24,6 +25,7 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,7 +36,7 @@ internal val DEFAULT_EFFECTS = CanvasSprings.defaultEffects().stiffness
 
 /**
  * Blocks of a page on a page of their own that is only in memory: there each of them can be measured
- * and drawn without the others. Not for the main thread, and for one thread at a time ([RoomInk.WORKER]).
+ * and drawn without the others. Not for the main thread, and for one thread at a time ([RoomInk.worker]).
  */
 internal class RoomCopy private constructor(private val page: Long) {
     /** The blocks with what they cover, from top to bottom. */
@@ -291,10 +293,11 @@ internal class RoomInk private constructor(private val c: CanvasEditorController
         val ground = slot.ground
         val now = tileScale()
         val region = RectF().also(::nearView)
-        c.scope.launch {
+        // never at once, however fast the worker is: whoever lifts them has to have them before [onReady]
+        c.scope.launch(Dispatchers.Main) {
             var all: RoomPictures? = null
             var near: RoomPictures? = null
-            val made = withContext(WORKER) {
+            val made = withContext(worker) {
                 try {
                     RoomCopy.of(page.handle, from, lines, c.context.cacheDir).also {
                         all = it.render(min(now, it.fullScale), null, ground)
@@ -366,7 +369,7 @@ internal class RoomInk private constructor(private val c: CanvasEditorController
         atWork = true
         val gen = ++generation
         c.scope.launch {
-            val (a, b) = withContext(WORKER) {
+            val (a, b) = withContext(worker) {
                 try {
                     Pair(if (newWhole) copy.render(full, null, ground) else null, region?.let { copy.render(now, it, ground) })
                 } catch (e: IllegalStateException) {
@@ -500,7 +503,7 @@ internal class RoomInk private constructor(private val c: CanvasEditorController
     }
 
     private fun close(copy: RoomCopy) {
-        c.app.scope.launch(WORKER) { copy.close() }
+        c.app.scope.launch(worker) { copy.close() }
     }
 
     // ------------------------------------------------------------------ drawing
@@ -651,7 +654,8 @@ internal class RoomInk private constructor(private val c: CanvasEditorController
 
     companion object {
         /** Copies pages and draws pictures of them, one after the other. */
-        val WORKER = Dispatchers.Default.limitedParallelism(1)
+        @VisibleForTesting
+        var worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
         /** Opacity of lines that would go to a new page. */
         const val PALE = 0.3f

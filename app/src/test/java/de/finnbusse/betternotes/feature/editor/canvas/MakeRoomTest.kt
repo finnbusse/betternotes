@@ -13,7 +13,10 @@ import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
 import de.finnbusse.betternotes.testing.testContainer
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -604,6 +607,23 @@ internal class MakeRoomTest {
     }
 
     // ---------------------------------------------------------------- it goes
+
+    /** The main thread may be so late that the pictures are there before it has asked for them to the end. */
+    @Test
+    fun itCanBePulledHoweverFastItsPicturesAre() {
+        val worker = RoomInk.worker
+        RoomInk.worker = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        }
+        try {
+            view(1.2f, 480f)
+            open(line(19) - 1.5f)
+            pull(3 * STEP)
+            assertEquals("+3 Zeilen", pill.text)
+        } finally {
+            RoomInk.worker = worker
+        }
+    }
 
     @Test
     fun itGoesWithWhateverElseBegins() {

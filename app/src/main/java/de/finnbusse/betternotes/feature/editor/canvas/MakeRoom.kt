@@ -208,7 +208,7 @@ internal class MakeRoom(
         if (busy || c.readOnly || page.readOnly || c.pageText.holds(slot) || c.pageText.frameOn(slot) != null) return
         val ask = asked
         looking = c.scope.launch {
-            val found = withContext(RoomInk.WORKER) {
+            val found = withContext(RoomInk.worker) {
                 c.engineCall {
                     val revision = NativeEngine.pageRevision(page.handle)
                     val out = FloatArray(NativeEngine.SPREAD_HEADER + NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_ALL))
