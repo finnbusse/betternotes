@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -55,6 +54,7 @@ import androidx.compose.ui.util.lerp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -102,7 +102,7 @@ private const val SIDE_ZONE = 0.14f
 /**
  * Top-left corner of a toolbar of [size] resting at [anchor] inside [container]. Along its edge it
  * is centred as if it were [length] long, whatever tool makes it shorter just now: so its first
- * button stays where it is. [centred] (0..1) moves it to the middle by its own size (collapsed).
+ * button stays where it is.
  */
 internal fun restingOffset(
     anchor: ToolbarAnchor,
@@ -113,14 +113,11 @@ internal fun restingOffset(
     bottomReserved: Int,
     rtl: Boolean = false,
     length: Int = 0,
-    centred: Float = 1f,
 ): IntOffset {
-    val middleX = (container.width - size.width) / 2
     val edge = (container.width - maxOf(length, size.width)) / 2
-    val centredX = lerp(if (rtl) container.width - edge - size.width else edge, middleX, centred)
-    val bandTop = topReserved
-    val band = container.height - bottomReserved - bandTop
-    val centredY = (bandTop + lerp((band - maxOf(length, size.height)) / 2, (band - size.height) / 2, centred)).coerceAtLeast(margin)
+    val centredX = if (rtl) container.width - edge - size.width else edge
+    val band = container.height - bottomReserved - topReserved
+    val centredY = (topReserved + (band - maxOf(length, size.height)) / 2).coerceAtLeast(margin)
     val leftX = margin
     val rightX = container.width - size.width - margin
     return when (anchor) {
@@ -312,12 +309,28 @@ internal fun rememberDockRoom(anchor: ToolbarAnchor, along: Dp): DockRoom {
 /** How long a toolbar is at an edge: what it is placed by there (see [restingOffset]), and with the tool of the moment. */
 internal class DockLength(val placed: Dp, val seen: Dp)
 
+/** What a toolbar in a [ToolbarDock] knows of its place. */
+internal class Docked(
+    /** The edge to lay itself out for. */
+    val anchor: ToolbarAnchor,
+    val maxWidth: Dp,
+    val maxHeight: Dp,
+    /** It has to be one button, and is that once [folding] says so. */
+    val collapsed: Boolean,
+    val folding: Folding,
+    /** The length it is placed by now that it is so long. Only read while laying out. */
+    val placed: (Int) -> Int,
+)
+
 /**
  * Places [content] at the edge given by [state] and lets the user drag it: the finger holds the
  * point it took, wherever it goes and however small the toolbar becomes; a quiet capsule shows
  * where it would land, every other edge ticks, and let go it flies there with the speed it has.
+ * On the finger it is one button: the page stays in sight, and it need not turn at the sides.
  * Not [inUse] (it is going) it is taken away from the finger that has it.
- * [content] receives the edge to lay itself out for and the space it may use.
+ *
+ * @param topReserved the room above it, which says how long it can be; [top] is that room just now,
+ * read while laying out
  */
 @Composable
 internal fun ToolbarDock(
@@ -327,12 +340,13 @@ internal fun ToolbarDock(
     topReserved: Dp,
     bottomReserved: Dp,
     modifier: Modifier = Modifier,
+    top: () -> Dp = { topReserved },
     collapsed: Boolean = false,
     inUse: Boolean = true,
     length: (anchor: ToolbarAnchor, maxWidth: Dp, maxHeight: Dp) -> DockLength = { _, _, _ -> DockLength(0.dp, ChromeDefaults.PillHeight) },
     onBounds: (Rect) -> Unit = {},
     onTaken: () -> Unit = {},
-    content: @Composable (anchor: ToolbarAnchor, maxWidth: Dp, maxHeight: Dp) -> Unit,
+    content: @Composable (Docked) -> Unit,
 ) {
     // The toolbar is placed by its distance from the left, whatever the direction of reading.
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -345,19 +359,32 @@ internal fun ToolbarDock(
         val marginPx = with(density) { margin.roundToPx() }
         // Its own speed never takes it over its neighbours.
         val swing = with(density) { ChromeDefaults.Gap.toPx() }
-        val topPx = with(density) { topReserved.roundToPx() }
         val bottomPx = with(density) { bottomReserved.roundToPx() }
 
         val availableWidth = maxWidth - margin * 2
         val fullHeight = maxHeight
         fun roomHeight(anchor: ToolbarAnchor) = if (anchor.isVertical) fullHeight - topReserved - bottomReserved else fullHeight
         fun lengthAt(anchor: ToolbarAnchor) = length(anchor, availableWidth, roomHeight(anchor))
-        // Let go it unfolds where it lands: then there is one way for it, not one to the middle and one back.
-        val centred = animateFloatAsState(if (collapsed) 1f else 0f, motion.fastSpatialSpec(), label = "collapsed")
 
-        fun rest(anchor: ToolbarAnchor, size: IntSize, centred: Float): IntOffset =
-            restingOffset(anchor, container, size, marginPx, topPx, bottomPx, rtl, with(density) { lengthAt(anchor).placed.roundToPx() }, centred)
-        val currentRest by rememberUpdatedState { edge: ToolbarAnchor, size: IntSize -> rest(edge, size, centred.value) }
+        // It turns as one button: what is let go at a side before it has folded does that first.
+        val folding = remember { Folding(collapsed) }
+        val laid = remember { arrayOf(state.anchor) }
+        if (folding.isFolded || laid[0].isVertical == state.anchor.isVertical) laid[0] = state.anchor
+        val anchor = laid[0]
+        val turns = anchor != state.anchor
+        val folds = collapsed || turns || state.isDragging
+        folding.Follow(folds)
+        // Folded by a tap it goes to the middle of its edge and comes back from there. Let go it
+        // unfolds where it lands: then there is one way for it, not one to the middle and one back.
+        val landed = remember { booleanArrayOf(false) }
+        if (collapsed) landed[0] = false
+        fun placed(edge: ToolbarAnchor, collapsed: Float): Int =
+            with(density) { lerp(lengthAt(edge).placed.toPx(), ChromeDefaults.PillHeight.toPx(), collapsed).roundToInt() }
+        fun placedNow(edge: ToolbarAnchor): Int = placed(edge, if (landed[0]) 0f else 1f - folding.open)
+
+        fun rest(edge: ToolbarAnchor, size: IntSize, placed: Int): IntOffset =
+            restingOffset(edge, container, size, marginPx, with(density) { top().roundToPx() }, bottomPx, rtl, placed)
+        val currentRest by rememberUpdatedState { edge: ToolbarAnchor, size: IntSize -> rest(edge, size, placedNow(edge)) }
         val currentContainer by rememberUpdatedState(container)
         val currentRtl by rememberUpdatedState(rtl)
         val currentOnAnchorChange by rememberUpdatedState(onAnchorChange)
@@ -370,13 +397,11 @@ internal fun ToolbarDock(
                 val across = ChromeDefaults.PillHeight.roundToPx()
                 val size = if (edge.isVertical) IntSize(across, seen) else IntSize(seen, across)
                 val place = measurable.measure(Constraints.fixed(size.width, size.height))
-                layout(size.width, size.height) { place.placeWithLayer(rest(edge, size, if (collapsed) 1f else 0f)) }
+                layout(size.width, size.height) { place.placeWithLayer(rest(edge, size, placed(edge, if (collapsed) 1f else 0f))) }
             }
             AnimatedVisibility(state.dragAnchor == edge, landing, enter = fadeIn(motion.fastEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec())) { LandingPlace() }
         }
 
-        // It turns when it is let go: folded, on the finger, it is one button.
-        val anchor = state.anchor
         val toolbar = Modifier
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .pointerInput(state, inUse) {
@@ -385,6 +410,7 @@ internal fun ToolbarDock(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val taken = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
                     state.take(down.position, taken.position, currentContainer, currentRtl, scope, motion.fastSpatialSpec())
+                    landed[0] = true
                     currentOnTaken()
                     val tracker = VelocityTracker()
                     tracker.addPosition(taken.uptimeMillis, state.fingerAt)
@@ -412,7 +438,10 @@ internal fun ToolbarDock(
                     }
                 }
             }
-        Layout({ Box(toolbar) { content(anchor, availableWidth, roomHeight(anchor)) } }) { measurables, constraints ->
+        val docked = Docked(anchor, availableWidth, roomHeight(anchor), folds, folding) { length ->
+            if (turns || state.isDragging) length else maxOf(length, placedNow(anchor))
+        }
+        Layout({ Box(toolbar) { content(docked) } }) { measurables, constraints ->
             val hanging = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 val tools = state.tools
@@ -420,7 +449,7 @@ internal fun ToolbarDock(
                     container.width - marginPx - tools.width,
                     container.height - (if (state.anchor.isVertical) bottomPx else marginPx) - tools.height,
                 )
-                hanging.placeWithLayer(state.place(rest(state.anchor, tools.size, centred.value), farthest, swing))
+                hanging.placeWithLayer(state.place(currentRest(state.anchor, tools.size), farthest, swing))
             }
         }
     }

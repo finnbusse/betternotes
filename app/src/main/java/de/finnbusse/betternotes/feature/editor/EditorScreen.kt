@@ -977,7 +977,7 @@ internal fun EditorScaffold(
             FloatingVisibility(
                 chrome.findOpen && chromeShown,
                 // Below the audio bar when one is shown, so the two never overlap.
-                Modifier.align(Alignment.TopEnd).padding(top = topReserved, start = margin, end = margin).padding(dockRoom.beside),
+                Modifier.align(Alignment.TopEnd).padding(top = topRow, start = margin, end = margin).below(pillRoom).padding(dockRoom.beside),
                 origin = Alignment.TopEnd,
             ) {
                 FindPanel(
@@ -1066,10 +1066,13 @@ internal fun EditorScaffold(
                 val toolbarActions = ToolbarActions(
                     onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
                     onInsert = chrome::toggleInsert,
-                    onToggleCollapsed = {
-                        chrome.popover = null
-                        chrome.toolbarCollapsed = !chrome.toolbarCollapsed
-                        haptics.toggle(!chrome.toolbarCollapsed)
+                    onCollapse = { collapse ->
+                        // A second finger on the toolbar that the first one holds folds nothing.
+                        if (collapse != chrome.toolbarCollapsed && !dockState.isDragging) {
+                            chrome.popover = null
+                            chrome.toolbarCollapsed = collapse
+                            haptics.toggle(!collapse)
+                        }
                     },
                     onUpdate = controller::updateTools,
                     onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
@@ -1084,6 +1087,7 @@ internal fun EditorScaffold(
                     onAnchorChange = { edge -> scope.launch { app.settings.update { it.copy(toolbarAnchor = edge) } } },
                     margin = margin,
                     topReserved = topReserved,
+                    top = { topRow + pillRoom.value },
                     // Counts at the sides only, and there the page indicator is at the bottom.
                     bottomReserved = margin + ChromeDefaults.PillHeight,
                     modifier = Modifier.graphicsLayer { alpha = toolbarAlpha() },
@@ -1092,17 +1096,8 @@ internal fun EditorScaffold(
                     inUse = toolbarShown,
                     onBounds = { if (toolbarShown) chrome.dockBounds = it },
                     onTaken = { chrome.popover = null },
-                ) { edge, maxWidth, maxHeight ->
-                    ToolPill(
-                        anchor = edge,
-                        maxWidth = maxWidth,
-                        maxHeight = maxHeight,
-                        toolState = tools,
-                        // On the finger it is one button: the page stays in sight, and it need not turn at the sides.
-                        collapsed = chrome.toolbarCollapsed || dockState.isDragging,
-                        actions = toolbarActions,
-                        onTools = { dockState.tools = it },
-                    )
+                ) { docked ->
+                    ToolPill(docked, tools, toolbarActions, onTools = { dockState.tools = it })
                 }
             }
 

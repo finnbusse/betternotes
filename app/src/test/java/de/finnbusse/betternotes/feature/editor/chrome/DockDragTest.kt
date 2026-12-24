@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.testing.Devices
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -170,12 +171,12 @@ class DockDragTest : EditorMotionBase() {
         val at = placeOf(if (shown(folded)) folded else pen).center
         take(at)
         assertTrue(dock.isDragging)
-        repeat(20) {
+        val away = (1..20).map {
             assertTrue("$finger beside ${chrome.dockBounds}", chrome.dockBounds.inflate(1f).contains(finger))
-            val now = placeOf(folded).center
-            assertTrue("from $at to $now", (now - at).getDistance() < 48f)
             frame()
+            (placeOf(folded).center - finger).getDistance()
         }
+        assertTrue("the button comes to the finger: $away", away.max() < 60f && away.last() < 28f && away.zipWithNext().all { (a, b) -> b < a + 12f })
         moveTo(Offset(640f, 700f), steps = 20)
         letGo()
         frame(90)
@@ -267,5 +268,114 @@ class DockDragTest : EditorMotionBase() {
         button(folded).performClick()
         val again = composedIn(60)
         assertTrue("composed in $again of 60 frames", again <= 16)
+    }
+
+    /** Thrown to a side it has not folded yet when it is let go. */
+    @Test
+    fun thrownToASideItFoldsBeforeItTurns() {
+        show()
+        for (steps in listOf(5, 9, 14)) {
+            take()
+            moveTo(Offset(1250f, 400f), steps)
+            letGo()
+            var folded = false
+            val sizes = (1..90).map {
+                frame()
+                val (width, height) = chrome.dockBounds.run { width to height }
+                assertTrue("after $steps frames neither lying nor standing: $width x $height", width < 58f || height < 58f)
+                if (height > 58f) assertTrue("it stands up as one button", folded)
+                if (width < 58f && height < 66f) folded = true
+                height
+            }
+            assertEquals(ToolbarAnchor.END, dock.anchor)
+            assertTrue("it unfolds: $sizes", sizes.last() > 500f && sizes.filter { it > 58f }.distinct().size > 6)
+            // Whoever has it in his hand meanwhile does not fold it for good.
+            assertFalse(chrome.toolbarCollapsed)
+            take()
+            moveTo(Offset(640f, 700f), 30)
+            letGo()
+            frame(90)
+        }
+    }
+
+    /** What is seen of the tools while they fold and unfold is whole, and beside what is next to it. */
+    @Test
+    fun noToolIsCutOrLiesOverAnother() {
+        show()
+        val tools = listOf(R.string.editor_tool_highlighter, R.string.editor_tool_eraser, R.string.editor_tool_lasso, R.string.editor_tool_shape, R.string.editor_tool_text, R.string.editor_tool_laser)
+        val size = placeOf(R.string.editor_tool_eraser).width
+        val seen = mutableSetOf<Float>()
+        fun look() {
+            if (tools.any { !shown(it) }) return
+            val places = tools.map { placeOf(it) }
+            // Folded to nothing.
+            if (places.any { it.isEmpty }) return
+            for ((a, b) in places.zipWithNext()) assertTrue("$a over $b", a.right <= b.left + 1f)
+            val pill = chrome.dockBounds
+            for (place in places) assertTrue("$place out of $pill", place.left >= pill.left - 1f && place.right <= pill.right + 1f)
+            seen += places[1].width
+        }
+        button(grip).performClick()
+        repeat(20) { frame(); look() }
+        button(folded).performClick()
+        repeat(40) { frame(); look() }
+        assertTrue("they grow: $seen", seen.size > 6)
+        assertEquals(size, placeOf(R.string.editor_tool_eraser).width, 0.1f)
+    }
+
+    /** Folded by a tap and back it has its middle where it had it all the time. */
+    private fun staysInTheMiddle() {
+        show()
+        val middle = chrome.dockBounds.center.x
+        for (label in listOf(grip, folded)) {
+            button(label).performClick()
+            repeat(40) {
+                frame()
+                assertEquals("frame $it", middle, chrome.dockBounds.center.x, 3f)
+                assertTrue("$it: ${chrome.dockBounds}", chrome.dockBounds.left >= 0f && chrome.dockBounds.right <= middle * 2)
+            }
+        }
+    }
+
+    @Test
+    fun aTapFoldsItToItsMiddle() = staysInTheMiddle()
+
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun onAPhoneTheQuickSettingsStayInTheMiddleOfTheWindowToo() = staysInTheMiddle()
+
+    @Test
+    fun aSecondFingerOnTheHeldToolbarDoesNotFoldItForGood() {
+        show()
+        take()
+        moveTo(Offset(700f, 400f), steps = 20)
+        val at = placeOf(folded).center
+        compose.onRoot().performTouchInput {
+            down(1, at + Offset(6f, 6f))
+            up(1)
+        }
+        frame(2)
+        assertTrue(dock.isDragging)
+        assertFalse(chrome.toolbarCollapsed)
+        moveTo(Offset(640f, 700f))
+        letGo()
+        frame(90)
+        assertTrue(shown(R.string.editor_insert))
+    }
+
+    /** A recording that begins pushes the toolbar at the top down softly, like everything there. */
+    @Test
+    fun atTheTopItGlidesOutOfTheWayOfTheRecording() {
+        show(anchor = ToolbarAnchor.TOP)
+        val home = chrome.dockBounds.top
+        audio(recording())
+        val tops = (1..60).map {
+            frame()
+            chrome.dockBounds.top
+        }
+        assertTrue("$home, $tops", tops.last() > home + 50f && tops.distinct().size > 8)
+        audio(AudioState.Idle)
+        frame(60)
+        assertEquals(home, chrome.dockBounds.top)
     }
 }

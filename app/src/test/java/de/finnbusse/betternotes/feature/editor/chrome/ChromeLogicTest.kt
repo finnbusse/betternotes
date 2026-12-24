@@ -114,16 +114,16 @@ class ChromeLogicTest {
     fun toolsStayWhereTheyAreWhateverToolIsActive() {
         val pen = IntSize(740, 56)
         val lasso = IntSize(500, 56)
-        val left = restingOffset(ToolbarAnchor.BOTTOM, window, pen, 16, 80, 16, length = 740, centred = 0f).x
+        val left = restingOffset(ToolbarAnchor.BOTTOM, window, pen, 16, 80, 16, length = 740).x
         assertEquals(270, left)
-        assertEquals(left, restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, length = 740, centred = 0f).x)
+        assertEquals(left, restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, length = 740).x)
         // Right to left the first tool is at the other end, and that end stays.
-        val right = restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, rtl = true, length = 740, centred = 0f).x + lasso.width
+        val right = restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, rtl = true, length = 740).x + lasso.width
         assertEquals(270 + 740, right)
         // Collapsed there is one button, in the middle.
         val button = IntSize(56, 56)
-        assertEquals((1280 - 56) / 2, restingOffset(ToolbarAnchor.BOTTOM, window, button, 16, 80, 16, length = 740, centred = 1f).x)
-        val column = restingOffset(ToolbarAnchor.START, window, IntSize(56, 500), 16, 80, 16, length = 600, centred = 0f)
+        assertEquals((1280 - 56) / 2, restingOffset(ToolbarAnchor.BOTTOM, window, button, 16, 80, 16, length = 56).x)
+        val column = restingOffset(ToolbarAnchor.START, window, IntSize(56, 500), 16, 80, 16, length = 600)
         assertEquals(80 + (800 - 16 - 80 - 600) / 2, column.y)
     }
 

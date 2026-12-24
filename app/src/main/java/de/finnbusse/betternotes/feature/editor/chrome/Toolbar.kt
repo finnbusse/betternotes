@@ -2,17 +2,7 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,8 +23,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,14 +37,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.EraserMode
@@ -129,7 +116,8 @@ internal val LaserColors = listOf(0xFFFF3B30.toInt(), 0xFF34C759.toInt(), 0xFF0A
 internal class ToolbarActions(
     val onToolTap: (Tool) -> Unit,
     val onInsert: () -> Unit,
-    val onToggleCollapsed: () -> Unit,
+    /** Folds the toolbar to its active tool, or unfolds it. */
+    val onCollapse: (Boolean) -> Unit,
     val onUpdate: ((ToolState) -> ToolState) -> Unit,
     /** Open the active tool's options, optionally straight at the colour picker for a palette index. */
     val onOpenOptions: (editColor: Int?) -> Unit,
@@ -190,23 +178,24 @@ internal fun toolbarLength(vertical: Boolean, maxWidth: Dp, maxHeight: Dp, state
 /**
  * The floating tool pill of the design specimen: tools as icon buttons (the active one filled on
  * an ink circle), a hairline, the quick settings of the active tool (colour swatches, width
- * dots, mode toggles) and the insert button. Lays itself out horizontally or vertically for
- * [anchor], moves the quick settings into a second pill when one row is too narrow, and shrinks
- * to the active tool alone when [collapsed]. [onTools] hears where in all this the pill with the
- * tools is, whenever it is measured.
+ * dots, mode toggles) and the insert button. Lays itself out horizontally or vertically for the
+ * edge it is [docked] at, moves the quick settings into a second pill when one row is too narrow,
+ * and folds to the active tool alone. [onTools] hears where in all this the pill with the tools
+ * is, whenever it is measured.
  */
 @Composable
 internal fun ToolPill(
-    anchor: ToolbarAnchor,
-    maxWidth: Dp,
-    maxHeight: Dp,
+    docked: Docked,
     toolState: ToolState,
-    collapsed: Boolean,
     actions: ToolbarActions,
     modifier: Modifier = Modifier,
     onTools: (IntRect) -> Unit = {},
 ) {
-    val vertical = anchor.isVertical
+    val vertical = docked.anchor.isVertical
+    val maxWidth = docked.maxWidth
+    val maxHeight = docked.maxHeight
+    val collapsed = docked.collapsed
+    val folding = docked.folding
     val tool = toolState.active
     val layout = toolbarLayout(vertical, maxWidth, maxHeight, toolState)
     val buttonSize = layout.buttonSize
@@ -215,20 +204,22 @@ internal fun ToolPill(
     val fullStrip = !collapsed && (single || !vertical)
     SideEffect { actions.onFullStrip(fullStrip) }
     // Horizontal: split into two pills when too narrow. Vertical: condense the quick settings.
-    val inlineOpen = inlineItems(layout, vertical, toolState, actions)
-    val inline = if (collapsed) emptyList() else inlineOpen
+    val inline = inlineItems(layout, vertical, toolState, actions)
     val detached = if (!collapsed && !single && !vertical) stripItems(toolState, compact = false, actions = actions) else emptyList()
     // Scrolling is only attached when the pill really is too long: a scroll container would
     // otherwise swallow the drags that move the toolbar.
-    val toolsOverflow = toolPillLength(layout, vertical, inlineOpen.size) > available
+    val toolsOverflow = toolPillLength(layout, vertical, inline.size) > available
     val stripOverflow = ChromeDefaults.PillPadding * 2 + StripItemLength(false) * detached.size > maxWidth - 24.dp
 
-    // The grip reaches the edge of the pill; without it the button keeps the padding of all pills.
-    val beforeGrip = animateDpAsState(if (collapsed) ChromeDefaults.PillPadding else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "grip")
+    // Everything but the active tool; composed for as long as any of it is there.
+    val unfolded = !collapsed || !folding.isFolded
+    val open = remember(folding) { { folding.open } }
+    val inlineFolding = rememberFolding(inline.isEmpty())
+    val inlineThere = remember(folding, inlineFolding) { { minOf(folding.open, inlineFolding.open) } }
 
     val disc = rememberInkDisc(tool)
     val haptics = rememberChromeHaptics()
-    val pillPadding = remember(vertical, beforeGrip) { GripPadding(vertical, beforeGrip) }
+    val pillPadding = remember(vertical, open) { GripPadding(vertical, open) }
     val toolsPill = @Composable {
         BnFloatingSurface {
             Axis(
@@ -244,44 +235,46 @@ internal fun ToolPill(
                     )
                     .inkDisc(disc),
             ) {
-                Collapsible(!collapsed, vertical) {
-                    Grip(vertical, actions.onToggleCollapsed)
-                }
+                if (unfolded) Foldable(collapsed, open) { Grip(vertical) { actions.onCollapse(true) } }
                 ToolbarTools.forEach { item ->
                     val active = item == tool
-                    Collapsible(active || !collapsed, vertical) {
-                        ToolButton(
-                            tool = item,
-                            disc = disc,
-                            icon = toolIcon(item, toolState.penStyle, filled = false),
-                            selectedIcon = toolIcon(item, toolState.penStyle, filled = true),
-                            label = if (collapsed) stringResource(R.string.editor_toolbar_expand) else stringResource(toolLabel(item)),
-                            onClick = {
-                                if (collapsed) {
-                                    actions.onToggleCollapsed()
-                                } else {
-                                    if (!active) {
-                                        haptics.tick()
-                                        disc.onTapped(item)
+                    if (active || unfolded) key(item) {
+                        Foldable(collapsed && !active, if (active) Whole else open) {
+                            ToolButton(
+                                tool = item,
+                                disc = disc,
+                                icon = toolIcon(item, toolState.penStyle, filled = false),
+                                selectedIcon = toolIcon(item, toolState.penStyle, filled = true),
+                                label = if (collapsed) stringResource(R.string.editor_toolbar_expand) else stringResource(toolLabel(item)),
+                                onClick = {
+                                    if (collapsed) {
+                                        actions.onCollapse(false)
+                                    } else {
+                                        if (!active) {
+                                            haptics.tick()
+                                            disc.onTapped(item)
+                                        }
+                                        actions.onToolTap(item)
                                     }
-                                    actions.onToolTap(item)
-                                }
-                            },
-                            modifier = Modifier
-                                .padding(if (vertical) PaddingVerticalGap else PaddingHorizontalGap)
-                                .then(if (active) Modifier.onGloballyPositioned { actions.onActiveToolBounds(it.boundsInRoot()) } else Modifier),
-                            size = buttonSize,
-                        )
+                                },
+                                modifier = Modifier
+                                    .padding(if (vertical) PaddingVerticalGap else PaddingHorizontalGap)
+                                    .then(if (active) Modifier.onGloballyPositioned { actions.onActiveToolBounds(it.boundsInRoot()) } else Modifier),
+                                size = buttonSize,
+                            )
+                        }
                     }
                 }
                 val strip = rememberLastNonNull(QuickSettings(tool, inline).takeIf { inline.isNotEmpty() })
-                Collapsible(inline.isNotEmpty(), vertical) {
-                    Axis(vertical) {
-                        Hairline(vertical)
-                        strip?.let { QuickStrip(it, vertical) }
+                if (unfolded && strip != null && !(inline.isEmpty() && inlineFolding.isFolded)) {
+                    Foldable(collapsed || inline.isEmpty(), inlineThere) {
+                        Axis(vertical) {
+                            Hairline(vertical)
+                            QuickStrip(strip, vertical)
+                        }
                     }
                 }
-                Collapsible(!collapsed, vertical) {
+                if (unfolded) Foldable(collapsed, open) {
                     Axis(vertical) {
                         Hairline(vertical)
                         BnIconButton(
@@ -296,30 +289,28 @@ internal fun ToolPill(
             }
         }
     }
+    val below = docked.anchor == ToolbarAnchor.TOP
     val detachedStrip = rememberLastNonNull(QuickSettings(tool, detached).takeIf { detached.isNotEmpty() })
     val stripPill = @Composable {
-        AnimatedVisibility(
-            visible = detached.isNotEmpty(),
-            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+        FloatingVisibility(
+            detached.isNotEmpty(),
+            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            origin = if (below) Alignment.TopCenter else Alignment.BottomCenter,
         ) {
-            // Padding keeps the pill's shadow from being clipped by the size animation.
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                BnFloatingSurface {
-                    Row(
-                        Modifier
-                            .padding(ChromeDefaults.PillPadding)
-                            .then(
-                                if (stripOverflow) {
-                                    Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2 - 24.dp).horizontalScroll(rememberScrollState())
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        detachedStrip?.let { QuickStrip(it, vertical = false) }
-                    }
+            BnFloatingSurface {
+                Row(
+                    Modifier
+                        .padding(ChromeDefaults.PillPadding)
+                        .then(
+                            if (stripOverflow) {
+                                Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2 - 24.dp).horizontalScroll(rememberScrollState())
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    detachedStrip?.let { QuickStrip(it, vertical = false) }
                 }
             }
         }
@@ -335,26 +326,30 @@ internal fun ToolPill(
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val tools = measurables[0].measure(loose)
         val strip = measurables.getOrNull(1)?.measure(loose)
-        val width = maxOf(tools.width, strip?.width ?: 0)
-        fun centred(length: Int) = Alignment.CenterHorizontally.align(length, width, layoutDirection)
-        val left = centred(tools.width)
+        // The pill with the tools may be shorter than the toolbar; the strip has its middle where that of the toolbar is.
+        val half = docked.placed(tools.width) / 2
+        val middle = if (layoutDirection == LayoutDirection.Rtl) tools.width - half else half
+        val stripLeft = if (strip == null) 0 else middle - strip.width / 2
+        val left = maxOf(0, -stripLeft)
         val stripHeight = strip?.height ?: 0
-        val below = anchor == ToolbarAnchor.TOP
         val top = if (below) 0 else stripHeight
         onTools(IntRect(IntOffset(left, top), IntSize(tools.width, tools.height)))
-        layout(width, tools.height + stripHeight) {
+        layout(maxOf(left + tools.width, left + stripLeft + (strip?.width ?: 0)), tools.height + stripHeight) {
             // Placed last is on top: the shadow of the upper one falls behind the lower one.
             if (below) tools.place(left, top)
-            strip?.let { it.place(centred(it.width), if (below) tools.height else 0) }
+            strip?.place(left + stripLeft, if (below) tools.height else 0)
             if (!below) tools.place(left, top)
         }
     }
 }
 
-/** Around the tools: [first] before the grip, where the pill begins. Read while laying out, so that folding composes nothing. */
-private class GripPadding(private val vertical: Boolean, private val first: State<Dp>) : PaddingValues {
-    private val begin: Dp get() = first.value.coerceAtLeast(0.dp)
+/** The active tool: it is there whatever the toolbar does. */
+private val Whole: () -> Float = { 1f }
+
+/** Around the tools. The grip reaches the edge of the pill; the less there is of it, the more the button has the padding of all pills. */
+private class GripPadding(private val vertical: Boolean, private val open: () -> Float) : PaddingValues {
     private val padding = ChromeDefaults.PillPadding
+    private val begin: Dp get() = padding * (1f - open()).coerceIn(0f, 1f)
 
     override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = if (!vertical && layoutDirection == LayoutDirection.Ltr) begin else padding
     override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = if (!vertical && layoutDirection == LayoutDirection.Rtl) begin else padding
@@ -372,38 +367,6 @@ private val PaddingVerticalGap = PaddingValues(vertical = 1.dp)
 
 @Suppress("FunctionName")
 private fun StripItemLength(vertical: Boolean): Dp = if (vertical) 44.dp else 40.dp
-
-/** One after another along the toolbar; everything in it stays itself when the toolbar turns. */
-@Composable
-private fun Axis(vertical: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Layout(content, modifier) { measurables, constraints ->
-        var room = if (vertical) constraints.maxHeight else constraints.maxWidth
-        val items = measurables.map { measurable ->
-            val item = measurable.measure(if (vertical) Constraints(maxWidth = constraints.maxWidth, maxHeight = room) else Constraints(maxWidth = room, maxHeight = constraints.maxHeight))
-            if (room != Constraints.Infinity) room = (room - if (vertical) item.height else item.width).coerceAtLeast(0)
-            item
-        }
-        val width = constraints.constrainWidth(if (vertical) items.maxOfOrNull { it.width } ?: 0 else items.sumOf { it.width })
-        val height = constraints.constrainHeight(if (vertical) items.sumOf { it.height } else items.maxOfOrNull { it.height } ?: 0)
-        layout(width, height) {
-            var at = 0
-            items.forEach { item ->
-                if (vertical) item.placeRelative((width - item.width) / 2, at) else item.placeRelative(at, (height - item.height) / 2)
-                at += if (vertical) item.height else item.width
-            }
-        }
-    }
-}
-
-/** Shows or hides a toolbar item along the toolbar's axis with the expressive spatial spring. */
-@Composable
-private fun Collapsible(visible: Boolean, vertical: Boolean, content: @Composable () -> Unit) {
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val enter: EnterTransition = fadeIn(effects) + if (vertical) expandVertically(spatial) else expandHorizontally(spatial)
-    val exit: ExitTransition = fadeOut(effects) + if (vertical) shrinkVertically(spatial) else shrinkHorizontally(spatial)
-    AnimatedVisibility(visible = visible, enter = enter, exit = exit) { content() }
-}
 
 /** Small grip: tells that the pill can be dragged; a tap collapses it. */
 @Composable
