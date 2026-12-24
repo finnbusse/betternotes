@@ -33,8 +33,9 @@ pub(super) struct Word {
     /// Height of the letters above and below the baseline.
     pub up: f64,
     pub down: f64,
-    /// Number of glyphs.
+    /// Number of glyphs, and whether the first one is a letter: no digit, sign or unknown character.
     pub letters: usize,
+    pub is_letter: bool,
 }
 
 /// Collects the words of a page.
@@ -111,7 +112,7 @@ impl<'a> Sink<'a> for Words {
             let (l, y) = to_page.apply(at * state.h_scale, 0.0);
             let r = l + font.widths.width(code) / 1000.0 * dx;
             if l.is_finite() && y.is_finite() && r.is_finite() {
-                self.add(Word { l, r, y, slope, size, up: font.up * size, down: font.down * size, letters: 1 }, gap);
+                self.add(Word { l, r, y, slope, size, up: font.up * size, down: font.down * size, letters: 1, is_letter: font.is_letter(code) }, gap);
             }
         })
     }
