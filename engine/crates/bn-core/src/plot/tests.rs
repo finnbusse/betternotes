@@ -28,9 +28,21 @@ fn frame(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
     )
 }
 
-/// The coordinate system the app proposes: 12 by 8 cm, one unit per cm.
+/// 12 by 8 cm, one unit per cm.
 fn usual() -> String {
     frame(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "1 1", [6.0, 4.0, 6.0, 4.0])
+}
+
+/// Axes with `extent` ticks to the left, up, right and down as the app draws them: 14 pt from the
+/// last tick to the tip, 5 pt behind the first one.
+fn sheet(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
+    let [l, t, r, b] = extent;
+    frame(origin, tick, units, [l + 5.0 / tick.x, t + 14.0 / tick.y, r + 14.0 / tick.x, b + 5.0 / tick.y])
+}
+
+/// The coordinate system the app proposes: from -5 to 5 and from -4 to 4, one unit per cm.
+fn proposed() -> String {
+    sheet(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "1 1", [5.0, 4.0, 5.0, 4.0])
 }
 
 fn data(page: &Page) -> Vec<StrokeData> {
@@ -72,6 +84,13 @@ fn a_plot_is_described_line_by_line() {
         (usual() + "graph ff000000 1 solid ax²+bx+c", "Name at 0"),
         (usual() + "tangent ff000000 1 solid x²", "no place"),
         (usual() + "tangent ff000000 1 solid ; x²", "Empty at 0"),
+        (usual() + "avoid x²", "no number"),
+        (usual() + "avoid 1", "Empty at 0"),
+        (usual() + "avoid-tangent 1 x²", "no place"),
+        (usual() + "name ff000000 k x²", "no name"),
+        (usual() + "name ff000000 fg x²", "no name"),
+        (usual() + "name f x²", "no colour"),
+        (usual() + "name ff000000 f", "Empty at 0"),
         (usual() + "decimal ;", "no decimal sign"),
         (usual() + "decimal . .", "too much"),
         (changed("origin", "origin 100"), "missing"),
@@ -168,13 +187,13 @@ fn numbers_make_room_for_each_other() {
             }
             right = right.max(bounds.r);
         }
-        groups - 1
+        groups
     };
     assert_eq!(numbers(28.34, "1 1"), 10);
     assert_eq!(numbers(14.17, "1 1"), 20);
-    assert_eq!(numbers(14.17, "1000 1"), 9, "every second one, and the last one would touch the x");
+    assert_eq!(numbers(14.17, "1000 1"), 10, "every second one");
     assert_eq!(numbers(5.0, "0.01 1"), 11, "every fifth one");
-    assert_eq!(numbers(28.34, "pi 1"), 9, "10π would touch the x");
+    assert_eq!(numbers(28.34, "pi 1"), 10);
     assert_eq!(numbers(28.34, "1.5707963 1"), 5, "π/2 has a tick, but no number");
 }
 
@@ -193,7 +212,8 @@ fn graphs_lie_where_the_axes_say() {
         assert!((f64::from(s.y) - y).abs() < 0.05, "{s:?} instead of {y}");
     }
     let (first, last) = (strokes[0].samples[0].pos(), strokes[0].samples[strokes[0].samples.len() - 1].pos());
-    assert!((first.x - (100.0 - 2.0 * 28.34)).abs() < 0.01 && (last.x - (100.0 + 8.0 * 28.34)).abs() < 0.01, "{first:?} {last:?}");
+    let (left, right) = (100.0 - 2.0 * 28.34, 100.0 + 8.0 * 28.34);
+    assert!((first.x - left).abs() < 0.01 && (last.x - (right - 9.0)).abs() < 0.01, "{first:?} {last:?}, 9 pt before the arrow");
 }
 
 #[test]
@@ -272,18 +292,19 @@ fn dashes_are_strokes_of_their_own() {
 }
 
 #[test]
-fn a_plot_is_one_undo_step_and_the_selection() {
+fn a_plot_is_one_undo_step_and_selects_nothing() {
     let page = open_page("plot-commit");
     page.add_plot(&(usual() + "graph ff000000 1 solid x"), 1).expect("plot");
+    page.select_all(kind::ALL);
     let before = page.view();
-    let plot = usual() + AXES + PARABOLA;
+    let plot = proposed() + AXES + PARABOLA + "graph ff2563eb 1.4 solid x\nname ff1f1f1f f 0,5x^2 - 3x + 1\nname ff2563eb g x\n";
     let shown = preview(&plot).expect("preview");
     let (n, dirty) = page.add_plot(&plot, 42).expect("plot");
-    assert_eq!(page.selection_ids().len(), n);
-    assert_eq!(page.selection_bounds().0, kind::STROKE);
+    assert!(page.selection_ids().is_empty(), "the next stroke is a stroke");
+    assert!(dirty.contains(before.elements[0].bounds().center()), "what was selected is drawn anew");
     let added = data(&page).split_off(before.elements.len());
     assert_eq!(added.len(), n);
-    assert!(added.iter().all(|s| s.created_ms == 42 && page.selection_ids().contains(&s.id)));
+    assert!(added.iter().all(|s| s.created_ms == 42));
     for s in &added {
         assert!(s.samples.iter().all(|p| dirty.contains(p.pos())));
     }
@@ -348,6 +369,111 @@ fn a_full_page_takes_a_plot() {
     assert_eq!((axes.unit_x, axes.unit_y), (Some(1.0), Some(1.0)));
 }
 
+/// The strokes of `text` written at `at` on the proposed axes, as they are stored.
+fn written(text: &str, at: DVec2, height: f64) -> Vec<Vec<Vec2>> {
+    let origin = dvec2(f64::from(7.0 * CM), f64::from(5.0 * CM));
+    digits::write(text, at, height).iter().map(|line| line.iter().map(|p| (origin + *p).rounded()).collect()).collect()
+}
+
+#[test]
+fn numbers_give_way_to_graphs() {
+    let layout = axes::Layout::new(dvec2(f64::from(CM), f64::from(CM)));
+    // The numbers that are not at the first of their places: axis, tick, place; none for no number.
+    for (graphs, moved) in [
+        (&["x^2-3"][..], &[('y', -3, Some(3))][..]),
+        (&["0,5x+1"], &[('x', -3, Some(1)), ('x', -2, Some(2)), ('y', 1, Some(4))]),
+        (&["x"], &[]),
+        (&["2"], &[('y', 2, None)]),
+        (&["sin(x)"], &[('x', -3, Some(3))]),
+        (&["0,1x^3-x"], &[('x', -3, Some(2)), ('x', 3, Some(5))]),
+        (&["e^x"], &[('y', 1, Some(2))]),
+        (&["2x-4"], &[('x', 2, Some(2))]),
+        (&["3cos(2x)"], &[('x', -4, Some(3)), ('x', -2, Some(2)), ('x', 4, Some(4)), ('y', 2, Some(1)), ('y', 3, Some(2))]),
+        (&["x^2-3", "0,5x+1"], &[('x', -3, Some(1)), ('x', -2, Some(2)), ('y', -3, Some(3)), ('y', 1, Some(4))]),
+    ] {
+        let page = open_page("plot-places");
+        let lines: String = graphs.iter().map(|term| format!("graph ff1b4fd8 1.4 solid {term}\n")).collect();
+        page.add_plot(&(proposed() + "axes ff1f1f1f 0.7\n" + &lines), 1).expect("plot");
+        let ink: Vec<Vec<Vec2>> =
+            data(&page).iter().filter(|s| s.shape.is_none() && s.argb == 0xFF1F_1F1F).map(|s| s.samples.iter().map(|p| p.pos()).collect()).collect();
+        let name = 1.15 * layout.height;
+        let tip = f64::from(5.0 * CM + 14.0);
+        let mut expected = written("x", dvec2(tip + 3.4, 0.33 * name), name);
+        expected.extend(written("y", dvec2(-0.26 * name, -f64::from(4.0 * CM + 14.0) - 3.4 - 0.3 * name), name));
+        for (axis, last) in [('x', 5), ('y', 4)] {
+            for k in (-last..=last).filter(|k| *k != 0) {
+                let place = moved.iter().find(|(a, at, _)| (*a, *at) == (axis, k)).map_or(Some(0), |(_, _, place)| *place);
+                let Some(place) = place else {
+                    continue;
+                };
+                let text = k.to_string();
+                let places = if axis == 'x' { layout.at_x(&text, k) } else { layout.at_y(&text, k) };
+                expected.extend(written(&text, places[place], layout.height));
+            }
+        }
+        // Coordinates went through a page and back.
+        let same = |a: &Vec<Vec2>, b: &Vec<Vec2>| a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.distance(*q) < 0.02);
+        for line in &expected {
+            assert!(ink.iter().any(|other| same(line, other)), "{graphs:?}: {:?} is missing", line[0]);
+        }
+        assert_eq!(ink.len(), expected.len(), "{graphs:?}");
+    }
+}
+
+#[test]
+fn axes_with_avoided_graphs_look_as_if_these_were_drawn() {
+    let drawn = "graph ff1b4fd8 1.4 solid x^2-3\nderivative ff1b4fd8 1.4 dashed x^2-3\ntangent ff1b4fd8 2 dashed 1; x^2-3\n";
+    let avoided = "avoid 1.4 x^2-3\navoid-derivative 1.4 x^2-3\navoid-tangent 2 1; x^2-3\n";
+    let names = "name ff1b4fd8 f x^2-3\nname ff1b4fd8 g x\n";
+    let writing = |plot: &str| {
+        let strokes = strokes(&Spec::parse(&(proposed() + AXES + plot + names)).expect("plot")).expect("strokes");
+        let graph = |s: &StrokeData| s.argb == 0xFF1B_4FD8 && s.width != NAME_WIDTH;
+        strokes.into_iter().filter(|s| !graph(s)).collect::<Vec<StrokeData>>()
+    };
+    let with = writing(drawn);
+    assert_eq!(with, writing(avoided));
+    assert_ne!(with, writing(""));
+    assert_eq!(strokes(&Spec::parse(&(usual() + avoided)).expect("plot")).expect("strokes"), [], "nothing of them is drawn");
+}
+
+#[test]
+fn names_stand_beside_the_ends_of_their_graphs() {
+    let name = 1.15 * axes::Layout::new(dvec2(f64::from(CM), f64::from(CM))).height;
+    let places = |plot: &str, letters: &str| -> Vec<Vec2> {
+        let page = open_page("plot-names");
+        page.add_plot(&(proposed() + plot), 1).expect("plot");
+        let all = data(&page);
+        let of = |letter: char| {
+            let own = written(&letter.to_string(), dvec2(0.0, 0.0), name);
+            // The first stroke of the letter in this colour.
+            let index = letters.find(letter).expect("letter");
+            let stroke = all.iter().filter(|s| s.width == NAME_WIDTH && s.argb == 0xFF00_0001 + index as u32).find(|s| s.samples.len() == own[0].len());
+            let at = stroke.unwrap_or_else(|| panic!("{letter} of {plot}")).samples[0].pos();
+            at - own[0][0]
+        };
+        letters.chars().map(of).collect()
+    };
+    let near = |got: Vec2, x: f64, y: f64| assert!(got.distance(vec2(x as f32, y as f32)) < 0.03, "{got:?} instead of {x} {y}");
+    let cm = f64::from(CM);
+    let (right, top) = (5.0 * cm + 5.0, 4.0 * cm + 5.0); // 9 pt before the tips
+    // Right of the end of a line that leaves at the right, and of one that leaves at the top.
+    let both = places("axes ff1f1f1f 0.7\ngraph ff000001 1.4 solid x^2-3\ngraph ff000002 1.4 solid 0,5x+1\nname ff000001 f x^2-3\nname ff000002 g 0,5x+1\n", "fg");
+    near(both[0], (top / cm + 3.0).sqrt() * cm + 4.0, -top + 0.9 * name);
+    near(both[1], right + 4.0, -(0.5 * right / cm + 1.0) * cm + 0.9 * name);
+    // The same with the axes on the page already.
+    let later = places("graph ff000001 1.4 solid x^2-3\ngraph ff000002 1.4 solid 0,5x+1\nname ff000001 f x^2-3\nname ff000002 g 0,5x+1\n", "fg");
+    assert_eq!(later, both);
+    // Another graph runs through the first place: left of the end.
+    let crossed = places("graph ff000009 1.4 solid x+1\ngraph ff000001 1.4 solid x^2-3\nname ff000001 f x^2-3\n", "f");
+    near(crossed[0], (top / cm + 3.0).sqrt() * cm - 0.4 * name - 4.0, -top + 0.9 * name);
+    // Two graphs with the same end: the second name goes elsewhere.
+    let twice = places("graph ff000001 1.4 solid 2\ngraph ff000002 1.4 solid 2\nname ff000001 f 2\nname ff000002 g 2\n", "fg");
+    assert!(twice[0].distance(twice[1]) > 5.0, "{twice:?}");
+    // Nothing to be seen, nothing to be named.
+    let page = open_page("plot-names-none");
+    assert_eq!(page.add_plot(&(proposed() + "name ff000001 f x^2+99\n"), 1).expect("plot").0, 0);
+}
+
 /// Checks what is read from the selection.
 #[track_caller]
 fn assert_axes(page: &Page, origin: Vec2, tick: Vec2, units: (Option<f64>, Option<f64>), area: Rect) {
@@ -364,6 +490,7 @@ fn assert_axes(page: &Page, origin: Vec2, tick: Vec2, units: (Option<f64>, Optio
 fn usual_axes(name: &str) -> Arc<Page> {
     let page = open_page(name);
     page.add_plot(&(usual() + AXES + PARABOLA), 1).expect("plot");
+    page.select_all(kind::ALL);
     page
 }
 
@@ -387,6 +514,7 @@ fn axes_are_read_back_on_every_scale() {
                 let page = open_page("plot-read");
                 let plot = frame(origin, tick, text, [5.0, 6.0, 7.0, 4.5]) + &format!("decimal {decimal}\n") + AXES + "graph ff000000 1 solid sin(x)";
                 page.add_plot(&plot, 1).expect("plot");
+                page.select_all(kind::ALL);
                 let axes = read_axes(&page.view()).unwrap_or_else(|| panic!("{plot}"));
                 let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-6 * b);
                 assert!(near(axes.unit_x, x) && near(axes.unit_y, y), "{plot} {axes:?}");
@@ -500,7 +628,7 @@ fn changed_numbers_are_not_read() {
     page.selection_delete();
     assert_eq!(after(&page), Some((x, y)));
     // The 0 of the 10, the 1 of the 10, the minus of -10.
-    for (area, name) in [([7.96, 5.0, 8.5, 6.0], "0 of 10"), ([7.6, 5.0, 7.96, 6.0], "1 of 10"), ([5.4, 5.0, 5.79, 6.0], "minus of -10")] {
+    for (area, name) in [([7.96, 5.0, 8.5, 6.0], "0 of 10"), ([7.6, 5.0, 7.96, 6.0], "1 of 10"), ([5.4, 5.0, 5.82, 6.0], "minus of -10")] {
         let page = ten("plot-digit-gone");
         assert_eq!(select_writing(&page, area), 1, "{name}");
         page.selection_delete();
@@ -533,6 +661,242 @@ fn changed_numbers_are_not_read() {
     eraser.move_to(&[8.1 * CM, 5.4 * CM, 8.3 * CM, 5.4 * CM], 2).expect("erase");
     assert!(eraser.end());
     assert_eq!(after(&page), Some((None, y)));
+}
+
+#[test]
+fn numbers_are_read_at_each_of_their_places() {
+    let origin = dvec2(f64::from(7.0 * CM), f64::from(5.0 * CM));
+    let mut rng = Rng(99);
+    for tick in [28.34f64, 14.17, 7.7, 56.68] {
+        for (unit, decimal) in [("1 1", ','), ("0.5 20", ','), ("10 2.5", '.'), ("pi 1", ',')] {
+            let extent = (100.0 / tick).floor();
+            let place = |tick: f64| vec2(tick as f32, tick as f32);
+            let plot = sheet(origin.rounded(), place(tick), unit, [extent as f32; 4]) + &format!("decimal {decimal}\n") + AXES;
+            let spec = Spec::parse(&plot).expect("plot");
+            let layout = axes::Layout::new(spec.frame.tick);
+            let scales = [spec.frame.unit.x, spec.frame.unit.y].map(|unit| axes::Scale::new(unit).expect("scale"));
+            for shift in 0..axes::PLACES + 3 {
+                let page = open_page("plot-each-place");
+                // The arrows and ticks, and some numbers of each axis at the place in question, later any.
+                let shapes: Vec<StrokeData> = strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect();
+                let mut pen = Pen { origin: spec.frame.origin, strokes: shapes };
+                let k = extent as i64;
+                for (axis, scale) in scales.into_iter().enumerate() {
+                    for k in [-k, -k / 2, k].into_iter().filter(|k| *k != 0) {
+                        let Some(text) = scale.label(k, decimal) else {
+                            continue;
+                        };
+                        let i = if shift < axes::PLACES { shift } else { (rng.unit() * 9.9) as usize };
+                        let at = if axis == 0 { layout.at_x(&text, k)[i] } else { layout.at_y(&text, k)[i] };
+                        for line in digits::write(&text, at, layout.height) {
+                            pen.line(Ink { argb: 0xFF00_0000, width: 0.7 }, &line);
+                        }
+                    }
+                }
+                for data in pen.strokes {
+                    page.add_stroke(|id| Stroke::new(StrokeData { id, ..data }));
+                }
+                page.select_all(kind::ALL);
+                // Moved, stretched, recoloured.
+                page.selection_transform(&Affine::from_array([1.3, 0.0, 0.0, 0.8, 11.0, -7.0])).expect("transform");
+                page.selection_set_color(0xFFD9_483B);
+                let axes = read_axes(&page.view()).expect("axes");
+                let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-6);
+                assert!(near(axes.unit_x, spec.frame.unit.x) && near(axes.unit_y, spec.frame.unit.y), "tick {tick}, units {unit}, place {shift}: {axes:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn numbers_side_by_side_are_told_apart() {
+    // Two numbers as close as two digits of one: each one is at a place of its own.
+    let page = open_page("plot-side-by-side");
+    let tick = vec2(12.5, 12.5);
+    let spec = Spec::parse(&(sheet(vec2(300.0, 300.0), tick, "1 1", [12.0, 12.0, 12.0, 12.0]) + AXES)).expect("plot");
+    let layout = axes::Layout::new(spec.frame.tick);
+    let mut pen = Pen { origin: spec.frame.origin, strokes: strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect() };
+    let mut write = |text: &str, at: DVec2| digits::write(text, at, layout.height).iter().for_each(|line| pen.line(Ink { argb: 0xFF00_0000, width: 0.7 }, line));
+    write("-2", layout.at_y("-2", -2)[0]);
+    write("3", layout.at_y("3", 3)[0]);
+    write("5", layout.at_x("5", 5)[1]);
+    write("10", layout.at_x("10", 10)[2]);
+    let at = layout.at_x("11", 11)[3];
+    let beside = layout.at_x("10", 10)[2].x + (digits::width("10") + 0.24) * layout.height;
+    write("11", dvec2(beside, at.y));
+    assert!((beside - at.x).abs() < 0.1 * layout.height, "the place is that close: {beside} {}", at.x);
+    for data in pen.strokes {
+        page.add_stroke(|id| Stroke::new(StrokeData { id, ..data }));
+    }
+    page.select_all(kind::ALL);
+    assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some((Some(1.0), Some(1.0))));
+}
+
+#[test]
+fn an_axis_always_keeps_a_scale() {
+    // This graph runs through every place of every number of the x axis.
+    let page = open_page("plot-everywhere");
+    page.add_plot(&(sheet(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "10 1", [5.0, 4.0, 5.0, 4.0]) + AXES + "graph ff000001 1.4 solid sin(x)\n"), 1).expect("plot");
+    let numbers = data(&page).iter().filter(|s| s.shape.is_none() && s.argb != 0xFF00_0001).count();
+    assert!(numbers > 30, "{numbers}");
+    page.select_all(kind::ALL);
+    assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some((Some(10.0), Some(1.0))));
+}
+
+#[test]
+fn axes_with_larger_digits_are_read() {
+    // Digits of .27 ticks, a 1 in the middle, the names beside the arrows, ticks closer to the ends.
+    let page = open_page("plot-larger-digits");
+    let origin = dvec2(f64::from(7.0 * CM), f64::from(5.0 * CM));
+    let tick = dvec2(f64::from(CM), f64::from(CM));
+    let layout = axes::Layout::with_digits(tick, 0.27);
+    assert!(layout.height > axes::Layout::new(tick).height + 0.4);
+    let shapes = strokes(&Spec::parse(&(usual() + AXES)).expect("plot")).expect("strokes").into_iter().filter(|s| s.shape.is_some());
+    let mut pen = Pen { origin, strokes: shapes.collect() };
+    let ink = Ink { argb: 0xFF1F_1F1F, width: 0.9 };
+    let mut write = |text: &str, at: DVec2, height: f64| digits::write(text, at, height).iter().for_each(|line| pen.line(ink, line));
+    for k in (-5..=5i64).filter(|k| *k != 0) {
+        let text = k.to_string();
+        let mut at = layout.at_x(&text, k)[0];
+        at.x += if k.abs() == 1 { 0.09 * layout.height } else { 0.0 };
+        write(&text, at, layout.height);
+        if k.abs() < 4 {
+            write(&text, layout.at_y(&text, k)[0], layout.height);
+        }
+    }
+    write("x", dvec2(6.0 * tick.x - 4.0, 12.2), 1.15 * layout.height);
+    write("y", dvec2(-11.0, -4.0 * tick.y + 6.6), 1.15 * layout.height);
+    for data in pen.strokes {
+        page.add_stroke(|id| Stroke::new(StrokeData { id, ..data }));
+    }
+    page.select_all(kind::ALL);
+    assert_axes(&page, origin.rounded(), vec2(CM, CM), (Some(1.0), Some(1.0)), USUAL_AREA);
+    page.selection_transform(&Affine::from_array([0.7, 0.0, 0.0, 1.4, 5.0, 5.0])).expect("transform");
+    assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some((Some(1.0), Some(1.0))));
+}
+
+#[test]
+fn the_functions_in_axes_are_counted() {
+    for (graphs, functions) in [
+        ("", 0),
+        ("graph ff000000 1.4 solid x^2-3\n", 1),
+        ("graph ff000000 1.4 solid 1/x\nderivative ff000000 1.4 dashed 1/x\ntangent ff000000 1.4 dashed 1; 1/x\n", 1),
+        ("graph ff000000 1.4 solid x^2-3\ngraph ff000000 1.4 solid x\nname ff000000 f x^2-3\nname ff000000 g x\n", 2),
+        ("graph ff000000 1.4 solid x\ngraph ff000000 1.4 solid x-9\ngraph ff000000 1.4 solid 2\nname ff000000 f x\nname ff000000 h 2\n", 3),
+    ] {
+        let page = open_page("plot-count");
+        page.add_plot(&(proposed() + AXES + graphs), 1).expect("plot");
+        page.select_all(kind::ALL);
+        assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.functions)), Some((Some(1.0), functions)), "{graphs}");
+        page.selection_transform(&Affine::from_array([1.8, 0.0, 0.0, 1.8, 5.0, 5.0])).expect("transform");
+        assert_eq!(read_axes(&page.view()).map(|a| a.functions), Some(functions), "{graphs}");
+    }
+}
+
+/// Draws `rounds` random coordinate systems, reads them back, stretched and rubbed out in part, and
+/// returns how many there were, how many scales could not be read although all numbers are there,
+/// and how many were read wrongly after digits had been rubbed out.
+fn read_random_axes(seed: u64, rounds: usize) -> [usize; 3] {
+    const TERMS: [&str; 14] =
+        ["x^2-3", "0,5x+1", "sin(x)", "tan(x)", "1/x", "e^x", "2", "0", "ln(x)", "x^3-2x", "3cos(5x)", "sqrt(9-x^2)", "abs(x)-1", "sin(1/x)"];
+    const UNITS: [f64; 14] = [1.0, 0.5, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 0.25, 0.1, 0.0125, 1000.0, std::f64::consts::PI, std::f64::consts::FRAC_PI_2];
+    let mut rng = Rng(seed);
+    let page = open_page("plot-random");
+    let mut result = [0; 3];
+    for _ in 0..rounds {
+        let mut pick = |n: usize| (rng.unit() * n as f32) as usize % n;
+        let mut tick = || [28.34f32, 14.17, 28.34, 5.0 + pick(700) as f32 / 10.0][pick(4)];
+        let tick = vec2(tick(), tick());
+        let unit = [UNITS[pick(14)], UNITS[pick(14)]];
+        let extent = [pick(12), 1 + pick(12), 1 + pick(12), pick(12)].map(|n| n as f32);
+        let decimal = [',', '.'][pick(2)];
+        let origin = vec2(100.0 + pick(5_000) as f32 / 16.0, 100.0 + pick(5_000) as f32 / 16.0);
+        let units = unit.map(|u| if u == std::f64::consts::PI { "pi".to_owned() } else { u.to_string() }).join(" ");
+        let mut plot = sheet(origin, tick, &units, extent) + &format!("axes ff000000 {}\ndecimal {decimal}\n", [0.6, 0.7, 1.0][pick(3)]);
+        for letter in ["f", "g", "h"].into_iter().take(pick(4)) {
+            let term = TERMS[pick(14)];
+            plot += &format!("graph ff000000 1.4 solid {term}\nname ff000000 {letter} {term}\n");
+            match pick(4) {
+                0 => plot += &format!("derivative ff000000 1.4 dashed {term}\n"),
+                1 => plot += &format!("tangent ff000000 1.4 dashed 1; {term}\n"),
+                _ => {}
+            }
+        }
+        page.select_all(kind::ALL);
+        page.selection_delete();
+        page.add_plot(&plot, 1).unwrap_or_else(|e| panic!("{e}: {plot}"));
+        page.select_all(kind::ALL);
+        // How many numbers each axis has with room for all of them.
+        let layout = axes::Layout::new(dvec2(f64::from(tick.x), f64::from(tick.y)));
+        let has_scale = |axis: usize| {
+            let (before, after, tick) = [(extent[0], extent[2], tick.x), (extent[3], extent[1], tick.y)][axis];
+            let scale = axes::Scale::new(unit[axis]).expect("scale");
+            let labels: Vec<(i64, f64)> =
+                (-(before as i64)..=after as i64).filter(|k| *k != 0).filter_map(|k| Some((k, digits::width(&scale.label(k, decimal)?)))).collect();
+            let shown = |step: i64| labels.iter().filter(move |(k, _)| k % step == 0);
+            let fits = |step: &i64| {
+                let widest = shown(*step).map(|(_, width)| *width).fold(0.0, f64::max);
+                (if axis == 0 { widest + 0.8 } else { 1.4 }) * layout.height <= *step as f64 * f64::from(tick)
+            };
+            [1, 2, 5, 10, 20].iter().find(|step| fits(step)).is_some_and(|step| shown(*step).count() >= 2)
+        };
+        let is_true = |read: Option<f64>, axis: usize| read.is_none_or(|read| (read - unit[axis]).abs() < 1e-9 * unit[axis]);
+        let mut check = |what: &str| {
+            let axes = read_axes(&page.view()).unwrap_or_else(|| panic!("no axes, {what}: {plot}"));
+            for (axis, read) in [axes.unit_x, axes.unit_y].into_iter().enumerate() {
+                assert!(is_true(read, axis), "{read:?} on axis {axis}, {what}: {plot}");
+                if read.is_none() && has_scale(axis) {
+                    println!("no scale on axis {axis}, {what}: {plot}");
+                    result[1] += 1;
+                }
+            }
+        };
+        check("as drawn");
+        let mut size = || 0.4 + pick(300) as f32 / 100.0;
+        page.selection_transform(&Affine::from_array([size(), 0.0, 0.0, size(), 3.3, 1.7])).expect("transform");
+        check("stretched");
+        // Some digits are rubbed out: the scale is right or unknown.
+        let writing: Vec<u64> = data(&page).iter().filter(|s| s.shape.is_none() && s.samples.len() < 80).map(|s| s.id).collect();
+        let gone: Vec<u64> = (0..1 + pick(4)).filter_map(|_| writing.get(pick(writing.len().max(1))).copied()).collect();
+        page.select_ids(&gone);
+        page.selection_delete();
+        page.select_all(kind::ALL);
+        let axes = read_axes(&page.view()).expect("axes");
+        for (axis, read) in [axes.unit_x, axes.unit_y].into_iter().enumerate() {
+            if !is_true(read, axis) {
+                println!("{read:?} on axis {axis} without some digits: {plot}");
+                result[2] += 1;
+            }
+        }
+        result[0] += 1;
+    }
+    result
+}
+
+#[test]
+fn random_axes_are_read_or_asked_about() {
+    let [drawn, unread, wrong] = read_random_axes(2_026, 400);
+    assert!(unread * 100 <= drawn && wrong * 100 <= drawn, "of {drawn} {unread} were not read, {wrong} read wrongly after digits were rubbed out");
+}
+
+#[test]
+#[ignore = "some minutes: cargo test -p bn-core --release -- --ignored --nocapture many_random"]
+fn many_random_axes_and_descriptions() {
+    let start = std::time::Instant::now();
+    let (mut sum, mut described) = ([0; 3], [0; 2]);
+    for seed in 1.. {
+        for (all, new) in described.iter_mut().zip(random_descriptions(seed * 6_007, 20_000)) {
+            *all += new;
+        }
+        for (all, new) in sum.iter_mut().zip(read_random_axes(seed * 7_919, 2_000)) {
+            *all += new;
+        }
+        if start.elapsed().as_secs() > 180 {
+            break;
+        }
+    }
+    println!("{described:?} descriptions drawn, refused; {sum:?} axes drawn, not read, read wrongly after digits were rubbed out");
+    assert!(sum[1] * 100 <= sum[0] && sum[2] * 100 <= sum[0]);
 }
 
 #[test]
@@ -585,15 +949,15 @@ fn what_is_no_coordinate_system_is_not_taken_for_one() {
     assert!(read_axes(&page.view()).is_none());
 }
 
-#[test]
-fn any_description_is_drawn_or_refused() {
+/// Draws random descriptions; how many were drawn and how many refused.
+fn random_descriptions(seed: u64, rounds: usize) -> [usize; 2] {
     let words = [
         "origin", "ticks", "units", "area", "axes", "graph", "derivative", "tangent", "decimal", "solid", "dashed", "ff000000", "1", "0", "-3", "1e5", "28.34", "1e-9",
-        "NaN", "inf", "pi", ";", ",", ".", "x", "1/x", "tan(x)", "x^x", "ä", "\n", "\n", "\u{0}",
+        "NaN", "inf", "pi", ";", ",", ".", "x", "1/x", "tan(x)", "x^x", "ä", "\n", "\n", "\u{0}", "avoid", "avoid-derivative", "avoid-tangent", "name", "f", "g", "h",
     ];
-    let mut rng = Rng(77);
+    let mut rng = Rng(seed);
     let (mut good, mut bad) = (0, 0);
-    for i in 0..4_000 {
+    for i in 0..rounds {
         let mut plot = String::new();
         // Every second one has a chance.
         if i % 2 == 0 {
@@ -608,7 +972,7 @@ fn any_description_is_drawn_or_refused() {
             plot += " ";
         }
         if i % 4 == 0 {
-            plot += "axes ff000000 1\ngraph ff000000 1 dashed 1/x + tan(x)\n";
+            plot += "axes ff000000 1\ngraph ff000000 1 dashed 1/x + tan(x)\navoid 1 x\nname ff000000 g x\n";
             plot = if i % 8 == 0 { plot.replace("axes ff000000 1\n", "") } else { plot };
         }
         match preview(&plot) {
@@ -619,6 +983,12 @@ fn any_description_is_drawn_or_refused() {
             Err(_) => bad += 1,
         }
     }
+    [good, bad]
+}
+
+#[test]
+fn any_description_is_drawn_or_refused() {
+    let [good, bad] = random_descriptions(77, 4_000);
     assert!(good > 100 && bad > 1_000, "{good} drawn, {bad} refused");
 }
 
@@ -674,19 +1044,28 @@ fn picture(page: &Page, vp: &Viewport, square: f32) -> Vec<u8> {
 fn plots_to_look_at() {
     let page = open_page("plot-look");
     let area = |l: f32, t: f32, r: f32, b: f32| format!("area {} {} {} {}\n", l * CM, t * CM, r * CM, b * CM);
-    let mut sheet = String::new();
-    sheet += &format!("origin {} {}\nticks {CM} {CM}\nunits 1 1\n", 7.0 * CM, 5.0 * CM);
-    sheet += &area(1.0, 1.0, 13.0, 9.0);
-    sheet += "axes ff1f1f1f 0.9\n";
-    sheet += "graph ff1f1f1f 1.4 solid 0,5x^2-3x+1\n";
-    sheet += "graph ff2563eb 1.4 solid 2sin(x)\n";
-    sheet += "graph ffd9483b 1.4 solid 1/(x+3)\n";
-    sheet += "tangent ff1f1f1f 1.0 dashed 2; 0,5x^2-3x+1\n";
-    page.add_plot(&sheet, 1).expect("plot");
-    let vp = viewport(Rect { l: 0.5 * CM, t: 0.5 * CM, r: 13.5 * CM, b: 9.5 * CM }, 3.0);
+    let graphs = "graph ff1f1f1f 1.4 solid x^2-3\ngraph ff1b4fd8 1.4 solid 0,5x+1\nname ff1f1f1f f x^2-3\nname ff1b4fd8 g 0,5x+1\n";
+    page.add_plot(&(proposed() + "axes ff1f1f1f 0.7\n" + graphs + "tangent ff1f1f1f 1.4 dashed 1; x^2-3\n"), 1).expect("plot");
+    let vp = viewport(Rect { l: 0.5 * CM, t: 0.0, r: 13.5 * CM, b: 9.5 * CM }, 3.0);
     write_png("plot-sheet.png", &vp, &picture(&page, &vp, CM / 2.0));
-    let vp = viewport(Rect { l: 5.8 * CM, t: 2.8 * CM, r: 10.2 * CM, b: 6.2 * CM }, 9.0);
-    write_png("plot-detail.png", &vp, &picture(&page, &vp, CM / 2.0));
+    // The measures of the axes, large.
+    let page = open_page("plot-look-measures");
+    let origin = vec2(66.6667, 88.3333);
+    let small = sheet(origin, vec2(CM, CM), "1 1", [1.0, 2.0, 2.0, 1.0]);
+    page.add_plot(&(small + "axes ff1f1f1f 0.7\ngraph ff1f1f1f 1.4 solid 0,45(x-0,3)^2+0,35\n"), 1).expect("plot");
+    let vp = viewport(Rect { l: 0.0, t: 0.0, r: 1280.0 / 6.0, b: 800.0 / 6.0 }, 12.0);
+    let mut grid = vec![255u8; (vp.width * vp.height * 3) as usize];
+    let mut tile = vec![0u8; vp.byte_len()];
+    for k in -8..=9 {
+        let (x, y) = (origin.x + k as f32 * 0.5 * CM, origin.y + k as f32 * 0.5 * CM);
+        for line in [[vec2(x, 0.0), vec2(x, 140.0)], [vec2(0.0, y), vec2(220.0, y)]] {
+            fill_contours(&polyline_contours(&line, 0.27, CapStyle::Round), 0x2400_0000, &vp, &mut tile).expect("fill");
+            blend(&mut grid, &tile);
+        }
+    }
+    render_tile(&page.view(), Layer::Ink, &vp, 0, &mut tile).expect("render");
+    blend(&mut grid, &tile);
+    write_png("plot-measures.png", &vp, &grid);
 
     let page = open_page("plot-look-scales");
     let mut y = 0.0;
@@ -719,7 +1098,8 @@ fn plots_to_look_at() {
         ("-10 -2,5 0.75 -2π xy", 110.0, 30.0, 7.1, 0.9),
         ("0123456789", 14.0, 80.0, 28.0, 3.0),
         ("-,.πxy", 14.0, 124.0, 28.0, 3.0),
-        ("36198", 150.0, 124.0, 28.0, 3.0),
+        ("fgh", 150.0, 124.0, 28.0, 3.0),
+        ("361", 230.0, 124.0, 28.0, 3.0),
     ] {
         for line in digits::write(text, dvec2(x, y), height) {
             pen.line(ink(width), &line);

@@ -1253,7 +1253,10 @@ object NativeEngine {
 
     /**
      * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
-     * as [plotCommit] would add them. About a millisecond for usual functions. The number of
+     * as [plotCommit] would add them: axes, ticks, numbers, names of the axes, graphs, names of the
+     * graphs. Numbers give way to the graphs, so while a graph changes from frame to frame draw the
+     * axes once, with a line `avoid` for the graph as it will be, and every frame the graph alone,
+     * without the line `axes`. About a millisecond for usual functions. The number of
      * evaluations per graph has a fixed limit, so even the wildest one comes to an end, but with a
      * term of the greatest length that can take some tenths of a second: call it off the main
      * thread.
@@ -1267,9 +1270,10 @@ object NativeEngine {
     @JvmStatic external fun plotPreview(spec: String): ByteArray
 
     /**
-     * Adds what [plotPreview] shows as ordinary strokes in one undo step. They become the
-     * selection. Returns the number of elements added, 0 on a read-only page and when there is
-     * nothing to draw; then nothing changes, the selection included.
+     * Adds what [plotPreview] shows as ordinary strokes in one undo step. Nothing is selected
+     * afterwards, so that the next stroke writes beside the graph. Returns the number of elements
+     * added, 0 on a read-only page and when there is nothing to draw; then nothing changes, the
+     * selection included.
      */
     @JvmStatic external fun plotCommit(page: Long, spec: String, timeMs: Long, outDirty: FloatArray): Int
 

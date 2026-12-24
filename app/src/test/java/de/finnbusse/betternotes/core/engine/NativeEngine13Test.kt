@@ -249,15 +249,27 @@ class NativeEngine13Test {
         val added = NativeEngine.plotCommit(page, spec, 5_000, dirty)
         assertTrue("two axes, their ticks and numbers, a graph", added > 20)
         assertEquals("as many strokes as were shown", added, preview.int)
-        assertEquals(added, NativeEngine.selectionIds(page).size)
         assertTrue(dirty[0] < 1f && dirty[2] > 339f)
-
         val axes = FloatArray(11)
+        assertEquals("nothing is selected", 0, NativeEngine.selectionIds(page).size)
+        assertFalse(NativeEngine.plotReadAxes(page, axes))
+        assertEquals(added, NativeEngine.selectAll(page, NativeEngine.KIND_ALL, dirty))
         assertTrue(NativeEngine.plotReadAxes(page, axes))
         assertArrayEquals(floatArrayOf(170.04f, 226.72f, 28.34f, 28.34f, 1f, 0.5f, 0f, 113.36f, 340.08f, 340.08f, 1f), axes, 0.05f)
         assertTrue(NativeEngine.selectionClear(page, dirty))
-        assertFalse("nothing selected", NativeEngine.plotReadAxes(page, axes))
+        assertFalse(NativeEngine.plotReadAxes(page, axes))
         assertTrue(axes.all { it.isNaN() })
+    }
+
+    @Test
+    fun axesAreDrawnOnceForAGraphThatChanges() {
+        val frame = "origin 170.04 226.72\nticks 28.34 28.34\nunits 1 1\narea 23.34 99.36 325.74 345.08\n"
+        fun strokes(plot: String) = ByteBuffer.wrap(NativeEngine.plotPreview(frame + plot)).order(ByteOrder.LITTLE_ENDIAN).int
+        val named = "name ff1f1f1f f x^(2)-3\n"
+        val whole = strokes("axes ff1f1f1f 0.7\ngraph ff1f1f1f 1.4 solid x^(2)-3\n$named")
+        val axes = strokes("axes ff1f1f1f 0.7\navoid 1.4 x^(2)-3\n$named")
+        assertEquals("all but the graph", whole - 1, axes)
+        assertEquals(1, strokes("graph ff1f1f1f 1.4 solid (1-0.250)*(x)+0.250*(x^(2)-3)\n"))
     }
 
     @Test

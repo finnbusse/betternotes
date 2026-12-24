@@ -1,11 +1,15 @@
 //! Draws a coordinate system: two arrows, ticks, numbers and the names of the axes.
 //!
 //! Arrows and ticks are the shapes of the shape tool, everything written is made of the strokes
-//! of [`super::digits`]. [`super::read`] relies on this form when a graph is added later.
+//! of [`super::digits`]. Every number has ten places: five along its axis on the usual side, five
+//! on the other one. It takes the first that no graph runs through, see [`super::places`]; without
+//! one it is left out, as long as a scale remains.
+//! [`super::read`] relies on this form when a graph is added later.
 
 use std::f64::consts::PI;
 
 use super::digits;
+use super::places::Places;
 use super::spec::Frame;
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, DVec2};
@@ -16,18 +20,32 @@ pub(super) const TICK: f64 = 2.4;
 const BARB: f64 = 7.0;
 const BARB_ANGLE: f64 = 0.42;
 /// Space between an axis and its last tick on the side of the arrow, and on the other side.
-const HEAD_ROOM: f64 = BARB + 3.0;
-const TAIL_ROOM: f64 = 2.0;
+const HEAD_ROOM: f64 = 14.0;
+const TAIL_ROOM: f64 = 5.0;
+/// How far a tick may reach into that space in pt: the ends of the axes arrive rounded.
+const ROOM_SLACK: f64 = 0.01;
 /// Height of the digits as a share of the smaller tick distance, and its limits in pt.
-const DIGIT_SHARE: f64 = 0.27;
+const DIGIT_SHARE: f64 = 0.25;
 const DIGIT_HEIGHT: (f64, f64) = (5.5, 7.6);
 /// Space between the ticks and their numbers in pt, under the x axis and beside the y axis.
 const GAP: (f64, f64) = (2.2, 3.2);
+/// The places of a number along its axis in digit heights, in the order in which they are tried:
+/// to the right on the x axis, down on the y axis.
+const SHIFTS_X: [f64; 5] = [0.0, -0.35, 0.35, -0.7, 0.7];
+const SHIFTS_Y: [f64; 5] = [0.0, 0.35, -0.35, 0.7, -0.7];
+/// Number of places of a number: all shifts on both sides of its axis.
+pub(super) const PLACES: usize = 2 * SHIFTS_X.len();
+/// The stem of a 1 is at its right edge, so a 1 alone stands further left to look centred.
+const LONE_ONE: f64 = 0.09;
+/// An axis with fewer numbers has no scale that could be read off.
+const MIN_NUMBERS: usize = 2;
 /// Least space between two numbers side by side and one above the other, in digit heights.
 const SPACE_BESIDE: f64 = 0.8;
 const SPACE_ABOVE: f64 = 0.4;
-/// Names of the axes are this much larger than the numbers.
-const NAME_SCALE: f64 = 1.15;
+/// Names are this much larger than the numbers. Those of the axes stand this far beyond the tips,
+/// in pt.
+pub(super) const NAME_SCALE: f64 = 1.15;
+const NAME_GAP: f64 = 3.4;
 /// Numbers have at most this many decimals ...
 const DECIMALS: u32 = 4;
 const DECIMAL_PARTS: i64 = 10i64.pow(DECIMALS);
@@ -121,7 +139,7 @@ pub(super) struct Drawing {
 /// Where the numbers of a coordinate system stand, relative to the origin.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Layout {
-    tick: DVec2,
+    pub tick: DVec2,
     /// Height of a digit in pt.
     pub height: f64,
 }
@@ -129,30 +147,32 @@ pub(super) struct Layout {
 impl Layout {
     /// The layout for a distance of two ticks.
     pub fn new(tick: DVec2) -> Layout {
-        Layout { tick, height: (DIGIT_SHARE * tick.x.min(tick.y)).clamp(DIGIT_HEIGHT.0, DIGIT_HEIGHT.1) }
+        Layout::with_digits(tick, DIGIT_SHARE)
     }
 
-    /// Start of the baseline of the number `text` at the `k`-th tick of the x axis. Its digits
-    /// are centred under the tick, a minus sign hangs over to the left.
-    pub fn below(&self, text: &str, k: i64) -> DVec2 {
-        let digits = digits::width(text.trim_start_matches('-'));
-        dvec2(k as f64 * self.tick.x - (digits::width(text) - 0.5 * digits) * self.height, self.baseline())
+    /// The layout with digits as high as `share` of the smaller tick distance.
+    pub fn with_digits(tick: DVec2, share: f64) -> Layout {
+        Layout { tick, height: (share * tick.x.min(tick.y)).clamp(DIGIT_HEIGHT.0, DIGIT_HEIGHT.1) }
     }
 
-    /// Start of the baseline of the number `text` at the `k`-th tick of the y axis: right-aligned,
-    /// its digits as far above the tick as below.
-    pub fn beside(&self, text: &str, k: i64) -> DVec2 {
-        dvec2(self.margin() - digits::width(text) * self.height, 0.5 * self.height - k as f64 * self.tick.y)
+    /// The places of the number `text` at the `k`-th tick of the x axis, as starts of its baseline.
+    /// Its digits are centred under the tick, a minus sign hangs over to the left; then they are
+    /// moved sideways, then they stand above the axis.
+    pub fn at_x(&self, text: &str, k: i64) -> [DVec2; PLACES] {
+        let digits = text.trim_start_matches('-');
+        let lone = if digits == "1" { LONE_ONE } else { 0.0 };
+        let x = k as f64 * self.tick.x - (digits::width(text) - 0.5 * digits::width(digits) + lone) * self.height;
+        let (below, above) = (TICK + GAP.0 + self.height, -TICK - GAP.0);
+        std::array::from_fn(|i| dvec2(x + SHIFTS_X[i % SHIFTS_X.len()] * self.height, if i < SHIFTS_X.len() { below } else { above }))
     }
 
-    /// Baseline of everything under the x axis.
-    fn baseline(&self) -> f64 {
-        TICK + GAP.0 + self.height
-    }
-
-    /// Right margin of everything beside the y axis.
-    fn margin(&self) -> f64 {
-        -TICK - GAP.1
+    /// The places of the number `text` at the `k`-th tick of the y axis: right-aligned to the left
+    /// of the axis with its digits as far above the tick as below, then moved up and down, then to
+    /// the right of the axis.
+    pub fn at_y(&self, text: &str, k: i64) -> [DVec2; PLACES] {
+        let y = 0.5 * self.height - k as f64 * self.tick.y;
+        let (left, right) = (-TICK - GAP.1 - digits::width(text) * self.height, TICK + GAP.1);
+        std::array::from_fn(|i| dvec2(if i < SHIFTS_Y.len() { left } else { right }, y + SHIFTS_Y[i % SHIFTS_Y.len()] * self.height))
     }
 }
 
@@ -167,8 +187,8 @@ fn arrow(from: DVec2, tip: DVec2) -> [DVec2; 4] {
 /// The ticks between `from` and `to` (distances from the origin in the direction of the arrow)
 /// that are neither the origin nor under the arrow head.
 fn tick_numbers(from: f64, to: f64, tick: f64) -> impl Iterator<Item = i64> {
-    let first = ((from + TAIL_ROOM) / tick).ceil() as i64;
-    let last = ((to - HEAD_ROOM) / tick).floor() as i64;
+    let first = ((from + TAIL_ROOM - ROOM_SLACK) / tick).ceil() as i64;
+    let last = ((to - HEAD_ROOM + ROOM_SLACK) / tick).floor() as i64;
     (first..=last).filter(|k| *k != 0)
 }
 
@@ -184,19 +204,43 @@ fn label_step(labels: &[(i64, String)], fit: impl Fn(i64, f64) -> bool) -> i64 {
     steps.clone().find(|step| fit(*step, widest(*step))).or(steps.last()).unwrap_or(1)
 }
 
-/// Draws the axes of `frame`. Fails when a unit cannot be written as a short number, because a
-/// scale that nobody can read off must not be drawn.
-pub(super) fn draw(frame: &Frame, decimal: char) -> Result<Drawing> {
+/// Writes the numbers of an axis, each at the first free one of its places. A number without any is
+/// left out, unless fewer than [`MIN_NUMBERS`] would remain.
+fn write_numbers<'a>(places: &mut Places, numbers: impl Iterator<Item = (&'a str, [DVec2; PLACES])>, height: f64) -> Vec<Vec<DVec2>> {
+    let mut writing = Vec::new();
+    let mut left_out = Vec::new();
+    let mut written = 0;
+    for (text, at) in numbers {
+        let lines = places.write_at_first(text, &at, height);
+        if lines.is_empty() {
+            left_out.push((text, at[0]));
+        } else {
+            written += 1;
+            writing.extend(lines);
+        }
+    }
+    if written < MIN_NUMBERS {
+        writing.extend(left_out.into_iter().flat_map(|(text, at)| places.write(text, at, height)));
+    }
+    writing
+}
+
+/// Draws the axes of `frame`, with their numbers at free `places`. Fails when a unit cannot be
+/// written as a short number, because a scale that nobody can read off must not be drawn.
+pub(super) fn draw(frame: &Frame, decimal: char, places: &mut Places) -> Result<Drawing> {
     let scale = |unit: f64| Scale::new(unit).ok_or_else(|| EngineError::arg(format!("{unit} per tick cannot be written as a short number")));
     let (across, up) = (scale(frame.unit.x)?, scale(frame.unit.y)?);
     let layout = Layout::new(frame.tick);
     let height = layout.height;
-    let name = NAME_SCALE * height;
     let mut drawing = Drawing::default();
-
-    // The x axis. Its name stands under the arrow, where the next number would be.
     drawing.arrows.push(arrow(dvec2(frame.left, 0.0), dvec2(frame.right, 0.0)));
-    let name_x = frame.right - digits::width("x") * name;
+    drawing.arrows.push(arrow(dvec2(0.0, frame.bottom), dvec2(0.0, frame.top)));
+
+    // The names stand on the lines of their axes: x behind its arrow, y above it.
+    let name = NAME_SCALE * height;
+    drawing.writing.extend(places.write("x", dvec2(frame.right + NAME_GAP, 0.33 * name), name));
+    drawing.writing.extend(places.write("y", dvec2(-0.5 * digits::width("y") * name, frame.top - NAME_GAP - 0.3 * name), name));
+
     let mut labels = Vec::new();
     for k in tick_numbers(frame.left, frame.right, frame.tick.x) {
         let x = k as f64 * frame.tick.x;
@@ -204,17 +248,9 @@ pub(super) fn draw(frame: &Frame, decimal: char) -> Result<Drawing> {
         labels.extend(across.label(k, decimal).map(|text| (k, text)));
     }
     let step = label_step(&labels, |step, widest| (widest + SPACE_BESIDE) * height <= step as f64 * frame.tick.x);
-    for (k, text) in labels.iter().filter(|(k, _)| k % step == 0) {
-        let at = layout.below(text, *k);
-        if at.x + (digits::width(text) + SPACE_BESIDE) * height <= name_x {
-            drawing.writing.extend(digits::write(text, at, height));
-        }
-    }
-    drawing.writing.extend(digits::write("x", dvec2(name_x, layout.baseline()), name));
+    let numbers = labels.iter().filter(|(k, _)| k % step == 0).map(|(k, text)| (text.as_str(), layout.at_x(text, *k)));
+    drawing.writing.extend(write_numbers(places, numbers, height));
 
-    // The y axis. Its name stands beside the arrow.
-    drawing.arrows.push(arrow(dvec2(0.0, frame.bottom), dvec2(0.0, frame.top)));
-    let name_y = frame.top + 0.75 * name;
     let mut labels = Vec::new();
     for k in tick_numbers(-frame.bottom, -frame.top, frame.tick.y) {
         let y = -k as f64 * frame.tick.y;
@@ -222,12 +258,7 @@ pub(super) fn draw(frame: &Frame, decimal: char) -> Result<Drawing> {
         labels.extend(up.label(k, decimal).map(|text| (k, text)));
     }
     let step = label_step(&labels, |step, _| (1.0 + SPACE_ABOVE) * height <= step as f64 * frame.tick.y);
-    for (k, text) in labels.iter().filter(|(k, _)| k % step == 0) {
-        let at = layout.beside(text, *k);
-        if at.y - height >= name_y + SPACE_ABOVE * height {
-            drawing.writing.extend(digits::write(text, at, height));
-        }
-    }
-    drawing.writing.extend(digits::write("y", dvec2(layout.margin() - digits::width("y") * name, name_y), name));
+    let numbers = labels.iter().filter(|(k, _)| k % step == 0).map(|(k, text)| (text.as_str(), layout.at_y(text, *k)));
+    drawing.writing.extend(write_numbers(places, numbers, height));
     Ok(drawing)
 }

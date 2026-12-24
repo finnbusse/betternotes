@@ -4,12 +4,13 @@
 //! The axes are two arrows that cross, the ticks are lines across them. Their size tells how far
 //! the system has been stretched since [`super::axes`] drew it; with that undone, the numbers
 //! are compared stroke by stroke with the alphabet of [`super::digits`], and each one must stand
-//! exactly where it belongs. A unit counts as read when at least two numbers of its axis agree
-//! on it and none contradicts, so half a number (`1` left of `10`) never passes for another one.
+//! exactly at one of the places it can have. A unit counts as read when at least two numbers of
+//! its axis agree on it and none contradicts, so half a number (`1` left of `10`) never passes
+//! for another one.
 
 use std::collections::HashMap;
 
-use super::axes::{Layout, Scale, TICK};
+use super::axes::{Layout, Scale, NAME_SCALE, TICK};
 use super::digits;
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_EXACT_COLOR, STROKE_POLYLINE};
@@ -23,6 +24,12 @@ const TICK_SLACK: f64 = 0.05;
 const PLACE_SLACK: f64 = 0.02;
 /// How far a point of a digit may be from its place, in digit heights.
 const DIGIT_SLACK: f64 = 0.05;
+/// Heights of digits that are read, as shares of the smaller tick distance.
+const DIGIT_SHARES: [f64; 2] = [0.25, 0.27];
+/// Nothing that is written at an axis has more characters side by side.
+const MAX_SYMBOLS: usize = 48;
+/// The letters that name graphs, in their order.
+const NAMES: [&str; 3] = ["f", "g", "h"];
 /// More pairs of crossing arrows are no coordinate system.
 const MAX_CROSSINGS: usize = 256;
 
@@ -39,7 +46,7 @@ pub struct Axes {
     pub unit_y: Option<f64>,
     /// Extent of the axes.
     pub area: Rect,
-    /// How many functions are drawn in them.
+    /// How many functions are drawn in them, as far as graphs and their names tell.
     pub functions: usize,
 }
 
@@ -161,17 +168,17 @@ impl Alphabet {
     }
 }
 
-/// A number written on the page and the start of its baseline.
-struct Number {
+/// Characters written side by side, and where the baseline of each one starts.
+struct Writing {
     text: String,
-    at: DVec2,
+    at: Vec<DVec2>,
 }
 
-/// Reads the numbers among `lines`, which keep the order in which they were written.
-fn numbers(lines: &[Vec<DVec2>], height: f64) -> Vec<Number> {
+/// Reads what is written among `lines`, which keep the order in which they were written.
+fn writings(lines: &[Vec<DVec2>], height: f64) -> Vec<Writing> {
     let alphabet = Alphabet::new();
-    let mut numbers: Vec<Number> = Vec::new();
-    // Where the next character of the last number would start.
+    let mut writings: Vec<Writing> = Vec::new();
+    // Where the next character of the last one would start.
     let mut next: Option<DVec2> = None;
     let mut i = 0;
     while i < lines.len() {
@@ -180,34 +187,140 @@ fn numbers(lines: &[Vec<DVec2>], height: f64) -> Vec<Number> {
             i += 1;
             continue;
         };
-        match numbers.last_mut() {
-            Some(number) if next.is_some_and(|next| next.distance(at) <= 2.0 * DIGIT_SLACK * height) => number.text.push(glyph.symbol),
-            _ => numbers.push(Number { text: glyph.symbol.to_string(), at }),
+        match writings.last_mut() {
+            Some(writing) if next.is_some_and(|next| next.distance(at) <= 2.0 * DIGIT_SLACK * height) => {
+                writing.text.push(glyph.symbol);
+                writing.at.push(at);
+            }
+            _ => writings.push(Writing { text: glyph.symbol.to_string(), at: vec![at] }),
         }
         next = Some(dvec2(at.x + digits::advance(glyph) * height, at.y));
         i += strokes;
     }
-    numbers
+    writings
+}
+
+/// A part of what is written that can be a number of an axis.
+struct Number {
+    /// Index of the character behind it.
+    end: usize,
+    text: String,
+    /// The ticks it can belong to, counted from the origin.
+    ticks: Vec<i64>,
+}
+
+/// The numbers something written at an axis can consist of, by the index of their first
+/// character. Usually there is one, but two numbers can stand as close as two digits of one.
+struct Reading(Vec<Vec<Number>>);
+
+impl Reading {
+    /// Reads `symbols`, whose baselines start at `at`, at the x axis (`axis` 0) or the y axis (1).
+    fn new(symbols: &[char], at: &[DVec2], layout: &Layout, axis: usize) -> Reading {
+        let slack = 2.0 * DIGIT_SLACK * layout.height;
+        let number = |start: usize, end: usize| {
+            let text: String = symbols[start..end].iter().collect();
+            let (places, step) = match axis {
+                0 => (layout.at_x(&text, 0), dvec2(layout.tick.x, 0.0)),
+                _ => (layout.at_y(&text, 0), dvec2(0.0, -layout.tick.y)),
+            };
+            let tick = |place: &DVec2| {
+                let k = if axis == 0 { (at[start].x - place.x) / step.x } else { (at[start].y - place.y) / step.y }.round();
+                (at[start].distance(*place + step * k) <= slack).then_some(k as i64)
+            };
+            let ticks: Vec<i64> = places.iter().filter_map(tick).collect();
+            (!ticks.is_empty()).then_some(Number { end, text, ticks })
+        };
+        Reading((0..symbols.len()).map(|start| (start + 1..=symbols.len()).filter_map(|end| number(start, end)).collect()).collect())
+    }
+
+    /// The ticks of numbers that make up all that is written, when `tick` finds one for each.
+    fn ticks(&self, tick: impl Fn(&Number) -> Option<i64>) -> Option<Vec<i64>> {
+        // Back to front: the ticks from each character on.
+        let mut from: Vec<Option<Vec<i64>>> = vec![None; self.0.len()];
+        from.push(Some(Vec::new()));
+        for (start, numbers) in self.0.iter().enumerate().rev() {
+            from[start] = numbers.iter().find_map(|number| {
+                let mut ticks = from[number.end].clone()?;
+                ticks.push(tick(number)?);
+                Some(ticks)
+            });
+        }
+        from.swap_remove(0)
+    }
+
+    fn is_possible(&self) -> bool {
+        self.ticks(|number| number.ticks.first().copied()).is_some()
+    }
 }
 
 /// The numbers of one axis.
 #[derive(Default)]
 struct Labels {
-    /// Each number with the tick it stands at, counted from the origin.
-    numbers: Vec<(String, i64)>,
+    readings: Vec<Reading>,
     /// There is a number, or a part of one, that stands at no tick.
     misplaced: bool,
 }
 
 impl Labels {
-    /// The unit all numbers agree on, `None` when they do not or when there are fewer than two.
-    fn unit(&self) -> Option<f64> {
-        let (text, k) = self.numbers.first()?;
-        let scale = Scale::from_label(text, *k)?;
-        let decimal = if self.numbers.iter().any(|(text, _)| text.contains('.')) { '.' } else { ',' };
-        let agree = self.numbers.iter().all(|(text, k)| scale.label(*k, decimal).as_ref() == Some(text));
-        (!self.misplaced && agree && self.numbers.iter().any(|(_, other)| other != k)).then(|| scale.unit())
+    /// The scale all numbers agree on, `None` when they do not or when there are fewer than two.
+    fn scale(&self) -> Option<Scale> {
+        if self.misplaced {
+            return None;
+        }
+        let point = self.readings.iter().flat_map(|reading| &reading.0).flatten().any(|number| number.text.contains('.'));
+        let decimal = if point { '.' } else { ',' };
+        let mut found = None;
+        for number in self.readings.first()?.0.iter().flatten() {
+            for scale in number.ticks.iter().filter_map(|k| Scale::from_label(&number.text, *k)) {
+                if self.agrees(scale, decimal) && found.replace(scale).is_some_and(|other| other != scale) {
+                    return None;
+                }
+            }
+        }
+        found
     }
+
+    /// Whether everything can be read as numbers of `scale`, at two ticks or more.
+    fn agrees(&self, scale: Scale, decimal: char) -> bool {
+        let tick = |number: &Number| number.ticks.iter().copied().find(|k| scale.label(*k, decimal).as_ref() == Some(&number.text));
+        let ticks: Option<Vec<Vec<i64>>> = self.readings.iter().map(|reading| reading.ticks(tick)).collect();
+        ticks.is_some_and(|ticks| {
+            let mut ticks = ticks.iter().flatten();
+            ticks.next().is_some_and(|first| ticks.any(|k| k != first))
+        })
+    }
+}
+
+/// Assigns the numbers among `lines` to the ticks of both axes, x first.
+fn labels(lines: &[Vec<DVec2>], layout: &Layout) -> [Labels; 2] {
+    let slack = 2.0 * DIGIT_SLACK * layout.height;
+    let mut labels = <[Labels; 2]>::default();
+    for Writing { text, at } in writings(lines, layout.height) {
+        let symbols: Vec<char> = text.chars().collect();
+        // Neither a name nor its short lines, which look like signs, are numbers.
+        let is_digit = |c: &char| c.is_ascii_digit() || *c == 'π';
+        if !(symbols.iter().any(is_digit) && symbols.iter().all(|c| is_digit(c) || "-,.".contains(*c))) {
+            continue;
+        }
+        // Whatever has that many characters is not from here, and is misplaced where it stands.
+        let at_axis = |axis: usize| Some(axis).filter(|_| symbols.len() <= MAX_SYMBOLS).map(|axis| Reading::new(&symbols, &at, layout, axis)).filter(Reading::is_possible);
+        match (at_axis(0), at_axis(1)) {
+            (Some(x), None) => labels[0].readings.push(x),
+            (None, Some(y)) => labels[1].readings.push(y),
+            // It could belong to either axis, so it says nothing about one of them.
+            (Some(_), Some(_)) => {}
+            (None, None) => {
+                let off_row = |place: &DVec2| (at[0].y - place.y).abs();
+                let off_tick = |place: &DVec2| {
+                    let off = at[0].y - place.y;
+                    (off - (off / layout.tick.y).round() * layout.tick.y).abs()
+                };
+                labels[0].misplaced |= layout.at_x(&text, 0).iter().any(|place| off_row(place) <= slack);
+                labels[1].misplaced |= layout.at_y(&text, 0).iter().any(|place| off_tick(place) <= slack);
+            }
+        }
+    }
+    labels
 }
 
 /// Finds the coordinate system in the selection of a page. `None` when there is none, or more
@@ -244,43 +357,30 @@ pub fn read_axes(view: &PageView) -> Option<Axes> {
     // The writing as it was before the system was stretched, relative to the origin. A tick of
     // one axis lies in the direction of the other.
     let stretch = dvec2(ticks_y.stretch, ticks_x.stretch);
-    let layout = Layout::new(dvec2(ticks_x.distance / stretch.x, ticks_y.distance / stretch.y));
+    let tick = dvec2(ticks_x.distance / stretch.x, ticks_y.distance / stretch.y);
     // Whether the ink keeps its colour on every ground says nothing about what it is.
-    let writing = strokes.iter().filter(|s| s.shape.is_none() && s.flags & !STROKE_EXACT_COLOR == STROKE_POLYLINE);
-    let lines: Vec<Vec<DVec2>> = writing
+    let polylines = || strokes.iter().filter(|s| s.shape.is_none() && s.flags & !STROKE_EXACT_COLOR == STROKE_POLYLINE);
+    let lines: Vec<Vec<DVec2>> = polylines()
         .filter(|s| s.samples.len() <= digits::MAX_POINTS)
         .map(|s| s.samples.iter().map(|p| dvec2((f64::from(p.x) - y.at) / stretch.x, (f64::from(p.y) - x.at) / stretch.y)).collect())
         .collect();
-    let slack = 2.0 * DIGIT_SLACK * layout.height;
-    let nearest = |distance: f64, stretch: f64, ticks: &Ticks| (distance * stretch / ticks.distance).round() as i64;
-    let (mut below, mut beside) = (Labels::default(), Labels::default());
-    for Number { text, at } in numbers(&lines, layout.height) {
-        // A number in the row of an axis must stand at one of its ticks.
-        let k_x = nearest(at.x - layout.below(&text, 0).x, stretch.x, &ticks_x);
-        let k_y = nearest(layout.beside(&text, 0).y - at.y, stretch.y, &ticks_y);
-        let (place_x, place_y) = (layout.below(&text, k_x), layout.beside(&text, k_y));
-        if at.distance(place_x) <= slack {
-            below.numbers.push((text, k_x));
-        } else if at.distance(place_y) <= slack {
-            beside.numbers.push((text, k_y));
-        } else {
-            below.misplaced |= (at.y - place_x.y).abs() <= slack;
-            beside.misplaced |= (at.y - place_y.y).abs() <= slack;
-        }
-    }
-    // Longer than anything that is written or a dash.
-    let is_graph = |s: &&StrokeData| {
+    // Of the two heights the digits can have, the one with which more of them are digits.
+    let digits_in = |labels: &[Labels; 2]| labels.iter().flat_map(|axis| &axis.readings).map(|reading| reading.0.len()).sum::<usize>();
+    let [small, large] = DIGIT_SHARES.map(|share| Layout::with_digits(tick, share)).map(|layout| (layout, labels(&lines, &layout)));
+    let (layout, [across_labels, up_labels]) = if digits_in(&large.1) > digits_in(&small.1) { large } else { small };
+    let names = writings(&lines, NAME_SCALE * layout.height);
+    let named = names.iter().filter_map(|name| NAMES.iter().position(|letter| *letter == name.text)).max().map_or(0, |last| last + 1);
+    // A graph is longer than anything that is written.
+    let has_graph = polylines().any(|s| {
         let bounds = Rect::from_points(s.samples.iter().map(|p| p.pos()));
         f64::from(bounds.r - bounds.l) >= ticks_x.distance || f64::from(bounds.b - bounds.t) >= ticks_y.distance
-    };
-    let polylines = strokes.iter().copied().filter(|s| s.shape.is_none() && s.flags & !STROKE_EXACT_COLOR == STROKE_POLYLINE);
-    let functions = usize::from(polylines.filter(is_graph).count() > 0);
+    });
     Some(Axes {
         origin: vec2(y.at as f32, x.at as f32),
         tick: vec2(ticks_x.distance as f32, ticks_y.distance as f32),
-        unit_x: below.unit(),
-        unit_y: beside.unit(),
+        unit_x: across_labels.scale().map(Scale::unit),
+        unit_y: up_labels.scale().map(Scale::unit),
         area: Rect { l: x.from as f32, t: y.to as f32, r: x.to as f32, b: y.from as f32 },
-        functions,
+        functions: named.max(usize::from(has_graph)),
     })
 }

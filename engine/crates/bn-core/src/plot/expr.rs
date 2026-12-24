@@ -91,7 +91,7 @@ fn power(base: f64, exponent: f64) -> f64 {
 }
 
 /// Operations in the order of their evaluation. Operations on constants are carried out at once.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Program {
     ops: Vec<Op>,
 }
@@ -298,7 +298,7 @@ impl Program {
 }
 
 /// A function of x.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Term {
     program: Program,
     value: Ref,
