@@ -2,8 +2,6 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.os.SystemClock
-import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -34,6 +32,7 @@ import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
 import de.finnbusse.betternotes.testing.RealInk
+import de.finnbusse.betternotes.testing.WindowHand
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -53,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-w1280dp-h800dp-land-xhdpi")
 internal class WiredEditorE2ETest : SplitViewTestBase() {
-    private var downTime = 0L
+    private val hand = WindowHand { compose.activity }
 
     private fun open(second: Boolean = false): CanvasEditorController {
         setUp()
@@ -62,39 +61,13 @@ internal class WiredEditorE2ETest : SplitViewTestBase() {
         return left().controller
     }
 
-    /** Pointers at places of the canvas [view]; the last one is the one that goes down or up. */
-    private fun send(view: CanvasHostView, action: Int, tool: Int, vararg at: Pair<Float, Float>) {
-        val now = SystemClock.uptimeMillis()
-        if (action == MotionEvent.ACTION_DOWN) downTime = now
-        val loc = IntArray(2).also(view::getLocationInWindow)
-        val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = tool } }
-        val coords = Array(at.size) { i ->
-            MotionEvent.PointerCoords().apply { x = at[i].first + loc[0]; y = at[i].second + loc[1]; pressure = 0.6f; size = 0.05f; touchMajor = 20f; touchMinor = 20f }
-        }
-        val source = if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
-        val e = MotionEvent.obtain(downTime, now, action, at.size, props, coords, 0, 0, 1f, 1f, 0, 0, source, 0)
-        compose.activity.window.decorView.dispatchTouchEvent(e)
-        e.recycle()
-        SystemClock.setCurrentTimeMillis(now + 8)
-    }
-
-    private fun pen(view: CanvasHostView, x0: Float, y0: Float, x1: Float, y1: Float, steps: Int = 30) {
-        val tool = MotionEvent.TOOL_TYPE_STYLUS
-        send(view, MotionEvent.ACTION_DOWN, tool, x0 to y0)
-        for (i in 1..steps) send(view, MotionEvent.ACTION_MOVE, tool, x0 + (x1 - x0) * i / steps to y0 + (y1 - y0) * i / steps)
-        send(view, MotionEvent.ACTION_UP, tool, x1 to y1)
-        // a hand counts as one again only some time after the pen
-        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 3_000)
+    private fun pen(view: CanvasHostView, x0: Float, y0: Float, x1: Float, y1: Float) {
+        hand.pen(view, x0, y0, x1, y1)
         compose.waitForIdle()
     }
 
-    private fun finger(view: CanvasHostView, x0: Float, y0: Float, x1: Float, y1: Float, steps: Int = 20, lift: Boolean = true) {
-        val tool = MotionEvent.TOOL_TYPE_FINGER
-        send(view, MotionEvent.ACTION_DOWN, tool, x0 to y0)
-        for (i in 1..steps) send(view, MotionEvent.ACTION_MOVE, tool, x0 + (x1 - x0) * i / steps to y0 + (y1 - y0) * i / steps)
-        // it rests before it lets go
-        repeat(20) { send(view, MotionEvent.ACTION_MOVE, tool, x1 to y1) }
-        if (lift) send(view, MotionEvent.ACTION_UP, tool, x1 to y1)
+    private fun finger(view: CanvasHostView, x0: Float, y0: Float, x1: Float, y1: Float, lift: Boolean = true) {
+        hand.finger(view, x0, y0, x1, y1, lift = lift)
         compose.waitForIdle()
     }
 
@@ -276,7 +249,7 @@ internal class WiredEditorE2ETest : SplitViewTestBase() {
         open()
         pull(3 * STEP)
         capture("room_over")
-        send(left(), MotionEvent.ACTION_UP, MotionEvent.TOOL_TYPE_FINGER, c.makeRoom.grip.x to c.makeRoom.grip.y)
+        hand.send(left(), MotionEvent.ACTION_UP, MotionEvent.TOOL_TYPE_FINGER, c.makeRoom.grip.x to c.makeRoom.grip.y)
         waitUntil(message = "the new page") { c.slots.size == 4 }
         rest()
         awaitNode(hasText("2 Zeilen auf Seite 2"))
