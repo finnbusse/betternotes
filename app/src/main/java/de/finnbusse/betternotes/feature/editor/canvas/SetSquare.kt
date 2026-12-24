@@ -68,8 +68,8 @@ internal interface SetSquareCanvas {
     /** Asks for [PageGuests.step] with the next frame. */
     fun requestFrame()
 
-    /** Plays one of [HapticFeedbackConstants], unless they are switched off. */
-    fun feel(constant: Int)
+    /** The hand feels [tick], unless that is switched off. */
+    fun feel(tick: Tick)
 
     /** The pen is down, hovers or has just left: what touches now is the hand that holds it. */
     val isPenNear: Boolean
@@ -99,8 +99,8 @@ internal class SetSquare(
         density, sight,
         engine = { raw, pivotX, pivotY, settle, shown -> snap(raw, pivotX, pivotY, settle, shown) },
         told = object : SetSquareState.Told {
-            override fun caught() = canvas.feel(Tick.SNAP.constant())
-            override fun wouldGo() = canvas.feel(threshold())
+            override fun caught() = canvas.feel(Tick.SNAP)
+            override fun wouldGo() = canvas.feel(Tick.THRESHOLD)
         },
     )
 
@@ -397,7 +397,7 @@ internal class SetSquare(
         val turned = state.fingers == 2
         when {
             tap && onCross -> {
-                canvas.feel(toggleOff())
+                canvas.feel(Tick.OFF)
                 leave()
                 return
             }
@@ -639,13 +639,6 @@ internal class SetSquare(
         private const val CROSS_TARGET_DP = 48f
         private const val SQRT2 = 1.4142135f
         private const val FAR = 1e7f
-
-        /** Letting go now would do something: the same as in the rest of the editor. */
-        fun threshold(sdk: Int = Build.VERSION.SDK_INT): Int =
-            if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK
-
-        fun toggleOff(sdk: Int = Build.VERSION.SDK_INT): Int =
-            if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
     }
 }
 
@@ -775,8 +768,8 @@ internal class SetSquareOnController(private val c: CanvasEditorController) : Se
 
     override fun requestFrame() = c.requestFrame()
 
-    override fun feel(constant: Int) {
-        if (c.settings.hapticFeedback) c.host?.performHapticFeedback(constant)
+    override fun feel(tick: Tick) {
+        if (c.settings.hapticFeedback) c.host?.performHapticFeedback(tick.constant())
     }
 
     override val isPenNear: Boolean get() = c.stylus.isNear(SystemClock.uptimeMillis())

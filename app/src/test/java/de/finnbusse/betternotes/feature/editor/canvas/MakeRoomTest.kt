@@ -3,7 +3,6 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.view.HapticFeedbackConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -51,7 +50,7 @@ internal class MakeRoomTest {
     private val steps = ArrayList<RoomStep>()
     private val said = ArrayList<String>()
     private var showIt: (() -> Unit)? = null
-    private val felt = ArrayList<RoomTick>()
+    private val felt = ArrayList<Tick>()
     private val room = MakeRoom(
         c, guests, pill,
         object : RoomHost {
@@ -64,7 +63,7 @@ internal class MakeRoomTest {
                 showIt = show
             }
 
-            override fun feel(tick: RoomTick) {
+            override fun feel(tick: Tick) {
                 felt += tick
             }
         },
@@ -263,7 +262,7 @@ internal class MakeRoomTest {
         assertEquals(2f, shown(1.95f), 0.01f)
         assertEquals("+2 Zeilen", pill.text)
         assertNull(pill.more)
-        assertEquals(listOf(RoomTick.ARRIVES, RoomTick.ARRIVES), felt)
+        assertEquals(listOf(Tick.SNAP, Tick.SNAP), felt)
         assertEquals("the page is the same", revision, revision())
         assertFalse(c.history.canUndo)
         // everything below hangs on the finger, everything above stays
@@ -293,7 +292,7 @@ internal class MakeRoomTest {
         assertTrue(c.history.canUndo)
         assertEquals("the data first", was + 2 * STEP, top(7, 9), 0.05f)
         assertEquals(above, top(4, 6), 0.001f)
-        assertEquals(RoomTick.KEPT, felt.last())
+        assertEquals(Tick.SOFT, felt.last())
         assertEquals("+2 Zeilen", room.grip.value)
         settle()
         assertEquals("the line stays and can be pulled again", y + 2 * STEP, lineAt, 0.02f)
@@ -335,7 +334,7 @@ internal class MakeRoomTest {
         settle()
         assertEquals(revision, revision())
         assertFalse(c.history.canUndo)
-        assertFalse(RoomTick.KEPT in felt)
+        assertFalse(Tick.SOFT in felt)
         assertFalse(pill.isShown)
         assertNull(room.grip.value)
     }
@@ -379,7 +378,7 @@ internal class MakeRoomTest {
         val y = lineAt
         pull(-9 * STEP, parts = 40)
         assertTrue("somewhere up to the text", lineAt <= y)
-        assertEquals(1, felt.count { it == RoomTick.MEETS })
+        assertEquals(1, felt.count { it == Tick.REJECT })
         val shown = lineAt
         letGo(-2000f)
         settle()
@@ -402,12 +401,12 @@ internal class MakeRoomTest {
         overflow()
         assertEquals("+3 Zeilen", pill.text)
         assertEquals("2 auf neue Seite", pill.more)
-        assertEquals(1, felt.count { it == RoomTick.LEAVES_PAGE })
+        assertEquals(1, felt.count { it == Tick.THRESHOLD })
         assertEquals("nothing is written before it is let go", 1, c.pages.value.size)
         letGo()
         waitUntil(message = "the new page") { room.isIdle && steps.size == 1 }
         settle()
-        assertEquals(RoomTick.KEPT, felt.last())
+        assertEquals(Tick.SOFT, felt.last())
         assertEquals("+3 Zeilen · 2 auf neue Seite", room.grip.value)
         assertEquals(2, c.pages.value.size)
         assertEquals("one step, and it is not one of the engine alone", steps.single().source, h.slot().id)
@@ -508,7 +507,7 @@ internal class MakeRoomTest {
         assertEquals(1, c.pages.value.size)
         assertTrue(steps.isEmpty())
         assertFalse(pill.isShown)
-        assertFalse(RoomTick.KEPT in felt)
+        assertFalse(Tick.SOFT in felt)
         assertTrue("the line is still there", room.grip.isShown)
         disk.full = { false }
         pull(3 * STEP, parts = 12)
@@ -715,15 +714,6 @@ internal class MakeRoomTest {
         assertFalse(room.grip.isShown)
         screen()
         assertFalse(room.isSeen)
-    }
-
-    @Test
-    fun everyTickIsOneTheHandKnows() {
-        assertEquals(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE, RoomTick.LEAVES_PAGE.constant(34))
-        assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, RoomTick.LEAVES_PAGE.constant(33))
-        for (sdk in 28..36) assertEquals(Tick.SNAP.constant(sdk), RoomTick.ARRIVES.constant(sdk))
-        assertEquals(Tick.REJECT.constant(34), RoomTick.MEETS.constant(34))
-        assertEquals(Tick.SOFT.constant(34), RoomTick.KEPT.constant(34))
     }
 
     // ---------------------------------------------------------------- pictures

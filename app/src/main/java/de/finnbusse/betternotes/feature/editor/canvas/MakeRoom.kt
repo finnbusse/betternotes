@@ -2,8 +2,6 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.animation.ValueAnimator
 import android.graphics.Canvas
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -41,17 +39,8 @@ internal interface RoomHost {
     /** Says [text] for a moment, with a way to [show] what it is about if there is one. */
     fun tell(text: String, show: (() -> Unit)?)
 
-    /** The hand feels [tick], see [constant]. */
-    fun feel(tick: RoomTick)
-}
-
-/** The [HapticFeedbackConstants] to play for it on a device with API level [sdk]. */
-internal fun RoomTick.constant(sdk: Int = Build.VERSION.SDK_INT): Int = when (this) {
-    RoomTick.ARRIVES -> Tick.SNAP.constant(sdk)
-    RoomTick.LEAVES_PAGE ->
-        if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK
-    RoomTick.MEETS -> Tick.REJECT.constant(sdk)
-    RoomTick.KEPT -> Tick.SOFT.constant(sdk)
+    /** The hand feels [tick], unless that is switched off. */
+    fun feel(tick: Tick)
 }
 
 /**
@@ -396,7 +385,7 @@ internal class MakeRoom(
                     placed(dy)
                     offer(p.movedBy(dy))
                     grip.value = said
-                    host.feel(RoomTick.KEPT)
+                    host.feel(Tick.SOFT)
                     pill.letGo(c::requestFrame)
                 } else {
                     rest.target = 0f
@@ -768,7 +757,7 @@ internal class MakeRoom(
                 written = step
                 left(m)
                 host.record(step)
-                host.feel(RoomTick.KEPT)
+                host.feel(Tick.SOFT)
             }
             move = null
             val step = written
@@ -857,18 +846,9 @@ internal class MakeRoom(
     private fun glideTo(pageId: String, y: Float) {
         val slot = c.slot(pageId) ?: return
         val vp = c.viewport
-        val s = vp.scale
-        val fx = vp.focusX
-        val fy = vp.padTop + SHOWN_BELOW * dp
         // the same part of the width as now, also where the pages lie side by side
         val now = c.slots.getOrNull(vp.centerPage()) ?: slot
-        val x = vp.docX(fx) - c.pageLeft(now) + c.pageLeft(slot)
-        vp.txRange(s, range)
-        val tx = (fx - x * s).coerceIn(range[0], range[1])
-        vp.tyRange(s, range)
-        val ty = (fy - (c.pageTop(slot) + y) * s).coerceIn(range[0], range[1])
-        c.animator.animateTo(s, (fx - tx) / s, (fy - ty) / s, fx, fy)
-        c.requestFrame()
+        c.takeTo(slot, PageView(vp.scale, c.toScreenX(now, 0f), vp.padTop + SHOWN_BELOW * dp - y * vp.scale), animate = ValueAnimator.areAnimatorsEnabled())
     }
 
     // ------------------------------------------------------------------ the pages behind it

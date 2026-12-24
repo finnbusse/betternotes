@@ -455,8 +455,14 @@ internal enum class Tick {
     /** Something falls into its place: an angle, a line, a unit. */
     SNAP,
 
+    /** Let go now it would do something else than before. */
+    THRESHOLD,
+
     /** It does not go on here. */
     REJECT,
+
+    /** Something is switched off. */
+    OFF,
 
     /** Something larger begins. */
     STRONG;
@@ -465,6 +471,9 @@ internal enum class Tick {
     fun constant(sdk: Int = Build.VERSION.SDK_INT): Int = when (this) {
         SOFT -> HapticFeedbackConstants.CLOCK_TICK
         SNAP -> if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CONTEXT_CLICK
+        THRESHOLD ->
+            if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK
+        OFF -> if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
         REJECT -> if (sdk >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
         STRONG -> HapticFeedbackConstants.LONG_PRESS
     }

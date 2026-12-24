@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.view.HapticFeedbackConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperTemplate
@@ -123,7 +122,7 @@ class SetSquareTest {
         // 20 dp beside its middle still counts
         assertTrue(d.guests.claim(x + 40f, y - 40f, PointerKind.FINGER))
         d.guests.end(x + 40f, y - 40f, 0f, 0f, tap = true, cancelled = false)
-        assertEquals(listOf(SetSquare.toggleOff()), d.felt)
+        assertEquals(listOf(Tick.OFF), d.felt)
         assertFalse(d.squares.isOn)
         d.settle()
         assertTrue(d.guests.isEmpty)
@@ -177,16 +176,12 @@ class SetSquareTest {
             d.guests.move(x + 10f * i, y)
             d.frame()
         }
-        assertEquals(1, d.felt.count { it == SetSquare.threshold() })
+        assertEquals(1, d.felt.count { it == Tick.THRESHOLD })
         d.guests.end(x + 1100f, y, 1000f, 0f, tap = false, cancelled = false)
         assertFalse(d.squares.isOn)
         d.settle()
         assertTrue(d.guests.isEmpty)
-        assertEquals("no other haptic for going", 1, d.felt.count { it == SetSquare.threshold() || it == SetSquare.toggleOff() })
-        assertEquals(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE, SetSquare.threshold(34))
-        assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, SetSquare.threshold(33))
-        assertEquals(HapticFeedbackConstants.TOGGLE_OFF, SetSquare.toggleOff(34))
-        assertEquals(HapticFeedbackConstants.CLOCK_TICK, SetSquare.toggleOff(33))
+        assertEquals("no other haptic for going", 1, d.felt.count { it == Tick.THRESHOLD || it == Tick.OFF })
     }
 
     // ---------------------------------------------------------------- the pill and TalkBack
@@ -291,7 +286,7 @@ class SetSquareTest {
                 assertTrue(d.assists.isGuided)
                 assertTrue(d.pill.isShown)
             }
-            assertEquals("the pen meets the edge", listOf(Tick.SOFT.constant()), d.felt)
+            assertEquals("the pen meets the edge", listOf(Tick.SOFT), d.felt)
             assertEquals("3,3 cm", said)
             val points = strokePoints(d.page, id)
             assertTrue("${points.size}", points.size >= 2)

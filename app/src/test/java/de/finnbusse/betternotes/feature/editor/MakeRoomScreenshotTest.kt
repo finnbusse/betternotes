@@ -34,7 +34,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.RoomHost
 import de.finnbusse.betternotes.feature.editor.canvas.RoomStep
-import de.finnbusse.betternotes.feature.editor.canvas.RoomTick
+import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.chrome.MakeRoomGrip
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillHost
@@ -102,7 +102,7 @@ class MakeRoomScreenshotTest {
                     steps++
                 }
                 override fun tell(text: String, show: (() -> Unit)?) = Unit
-                override fun feel(tick: RoomTick) = Unit
+                override fun feel(tick: Tick) = Unit
             },
         )
         compose.setContent {

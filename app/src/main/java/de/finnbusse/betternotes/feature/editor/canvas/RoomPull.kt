@@ -265,29 +265,18 @@ internal class RoomPull(val paper: RoomPaper, val plan: RoomPlan) {
     }
 }
 
-/** What the hand feels while it pulls. One movement is one tick. */
-internal enum class RoomTick {
-    /** The lines have arrived on a printed line. */
-    ARRIVES,
-
-    /** Let go now, the first of them would go to a new page. */
-    LEAVES_PAGE,
-
-    /** It cannot be closed any further. */
-    MEETS,
-
-    /** They were let go, and room was made or closed. */
-    KEPT,
-}
-
-/** Says what the hand feels during one pull of [pull]. */
+/**
+ * Says what the hand feels during one pull of [pull], one tick for one movement: the lines have
+ * arrived on a printed line ([Tick.SNAP]), let go now the first of them would go to a new page
+ * ([Tick.THRESHOLD]), it cannot be closed any further ([Tick.REJECT]).
+ */
 internal class RoomFeel(private val pull: RoomPull) {
     private var line = 0
     private var leaves = false
     private var meets = false
 
     /** The finger has pulled by [to] now. */
-    fun moved(to: Float): RoomTick? {
+    fun moved(to: Float): Tick? {
         val step = pull.paper.step
         // the finger goes on, the lines do not
         val touches = to < pull.up - (if (step == 0f) 1f else step * RoomPull.REST)
@@ -300,9 +289,9 @@ internal class RoomFeel(private val pull: RoomPull) {
         val arrived = on != RoomPull.BETWEEN && on != line
         if (arrived) line = on
         return when {
-            met -> RoomTick.MEETS
-            left -> RoomTick.LEAVES_PAGE
-            arrived -> RoomTick.ARRIVES
+            met -> Tick.REJECT
+            left -> Tick.THRESHOLD
+            arrived -> Tick.SNAP
             else -> null
         }
     }

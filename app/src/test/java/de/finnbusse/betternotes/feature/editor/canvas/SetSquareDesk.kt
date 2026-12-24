@@ -57,7 +57,7 @@ internal class SetSquareDesk(
 
     var pagesDrawn = 0
     var overlaysDrawn = 0
-    val felt = ArrayList<Int>()
+    val felt = ArrayList<Tick>()
     var penNear = false
     private var frameAsked = false
     var there = true
@@ -88,8 +88,8 @@ internal class SetSquareDesk(
         frameAsked = true
     }
 
-    override fun feel(constant: Int) {
-        felt += constant
+    override fun feel(tick: Tick) {
+        felt += tick
     }
 
     override val isPenNear: Boolean get() = penNear
