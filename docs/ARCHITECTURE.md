@@ -264,19 +264,21 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the samples and their order alone (`StrokeInputE2ETest`, `engine_tests.rs`).
 - **A frame of ink redraws the surroundings of the pen, not the window** (`canvas/InkSurface.kt`).
   A frame costs what changed in it, and for Android all of Compose is one view: a small view inside
-  of it has the whole window drawn again. Wet ink and the hover cursor are therefore on a view of
+  of it has the whole window drawn again. Wet ink and what else follows the pen (the lasso, the
+  laser, the hover cursor: `CanvasInput.drawInk`) are therefore on a view of
   their own (`InkView`) beside the Compose view and above it, in the same window, because the
   highlighter mixes with the page. That view is never laid out again, only moved and scaled by
   powers of two; another size would redraw the window as well.
 - `InkStage.place` alone decides, for every frame, whether the ink is on that view or in the
   overlay: the overlay takes it as soon as its area touches chrome or the edge of the canvas, while
-  the overlay shows something above it (lasso, laser, selection, text, page pull) and while the
+  the overlay shows something above it (a search hit, a selection, text, the page pull) and while the
   screen comes or goes. Ink so lies under the translucent pills as ever. **Everything drawn above
   the canvases in the editor's window has to register** with `Modifier.coversCanvas`
   (`BnFloatingSurface` does); `ChromeCoversTest` finds what does not. `InkSurfaceE2ETest` and
   `InkUnderChromeE2ETest` count the pixels of a frame and compare both ways frame by frame.
-- The overlay (lasso, laser, flashes, selection, and ink where the above says so) is drawn when
-  something on it changed, and only then; a finished stroke changes the page and not the overlay. The frame loop runs while something changes with time and
+- The overlay (flashes, selection, and ink with the lasso and the laser where the above says so) is
+  drawn when something on it changed, and only then; a finished stroke changes the page and not the
+  overlay. The frame loop (`CanvasInput.animate`) runs while something changes with time and
   the canvas can be seen; every age is counted in uptime against the time of the frame, so what
   fades ends even if the window went away meanwhile, and nothing runs on during a recording with
   the display off (`OverlayFramesE2ETest`). The dashes of the lasso (`canvas/LassoLine.kt`) march

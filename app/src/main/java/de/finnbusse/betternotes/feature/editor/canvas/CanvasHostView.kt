@@ -43,14 +43,14 @@ internal class LayerView(context: Context, private val what: Count, private val 
 
 /**
  * Hosts the drawing surface: a pages layer (paper, tiles, boxes) and a light overlay layer
- * (selection, lasso, and wet ink where it cannot be on a surface of its own, see [InkStage]), plus
+ * (selection, and wet ink, lasso and laser where they cannot be on a surface of their own, see [InkStage]), plus
  * the text editing overlay when active. Translates MotionEvents into [GestureClassifier] calls.
  */
 @SuppressLint("ViewConstructor")
 internal class CanvasHostView(context: Context, internal val controller: CanvasEditorController) : FrameLayout(context), ComponentCallbacks2 {
     private val pagesView = LayerView(context, Count.DRAW_PAGES) { controller.renderer.drawPages(it) }
 
-    /** Where wet ink is drawn: in the overlay, or on a surface beside Compose that costs less. */
+    /** Where wet ink, the lasso and the laser are drawn: in the overlay, or on a surface beside Compose that costs less. */
     val ink = InkStage(this, controller)
     private val overlayView = LayerView(context, Count.DRAW_OVERLAY) { controller.renderer.drawOverlay(it, ink = ink.place()) }
     private var velocity: VelocityTracker? = null

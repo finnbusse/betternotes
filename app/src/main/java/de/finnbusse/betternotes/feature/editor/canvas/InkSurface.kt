@@ -16,8 +16,9 @@ import de.finnbusse.betternotes.core.Count
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 
 /**
- * A place above the page for ink that is not in the tiles yet. It is drawn on its own: a frame in
- * which only the pen has moved costs the surroundings of the pen, not the window.
+ * A place above the page for ink that is not in the tiles yet and for what else follows the pen. It
+ * is drawn on its own: a frame in which only the pen has moved costs the surroundings of the pen,
+ * not the window.
  */
 internal interface InkSurface {
     /**
@@ -121,8 +122,9 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
 
 /**
  * Decides for every frame where the ink that is not in the tiles yet is drawn, together with the
- * cursor of a hovering pen: on a surface of its own ([InkView]) while nothing lies between it and
- * the eye, or in the overlay of the canvas, below the chrome and what the overlay shows.
+ * lasso, the laser and the cursor of a hovering pen ([CanvasInput.drawInk]): on a surface of its own
+ * ([InkView]) while nothing lies between it and the eye, or in the overlay of the canvas, below the
+ * chrome and what the overlay shows.
  *
  * [place] is the one place that decides. It runs before a frame in which only the ink has changed,
  * and again whenever the overlay is drawn; the surface is drawn after the overlay in the same
@@ -137,7 +139,6 @@ internal class InkStage(private val host: CanvasHostView, private val c: CanvasE
         // tiles may have taken over some of the ink while this frame is drawn: it is gone from here as well
         changed = false
         c.input.drawInk(canvas)
-        c.input.drawCursor(canvas)
     }
     private val surface: InkSurface = view
 
@@ -189,7 +190,7 @@ internal class InkStage(private val host: CanvasHostView, private val c: CanvasE
         view.detach()
     }
 
-    /** The ink or the cursor has changed, and nothing else: the next frame shows it. */
+    /** The ink or what else [CanvasInput.drawInk] draws has changed, and nothing else: the next frame shows it. */
     fun onInkChanged() {
         if (at == At.OVERLAY || covers == null || !view.isReady) {
             host.invalidateOverlay()

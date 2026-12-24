@@ -396,7 +396,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** Overlay: lasso, laser, flashes and the selection; wet ink and the cursor ([ink]) unless they have a surface of their own. */
+    /** Overlay: flashes and the selection; wet ink, the lasso, the laser and the cursor ([ink]) unless they have a surface of their own. */
     fun drawOverlay(canvas: Canvas, ink: Boolean = true) {
         // may draw a part of the page once more: before everything that lies above the page
         if (ink) c.input.drawWetHighlighters(canvas)

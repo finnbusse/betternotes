@@ -820,8 +820,7 @@ class CanvasEditorController internal constructor(
         }
         if (input.overlayAnimating()) {
             // What fades ends by the time of the frame, drawn or not; the last frame is the one without it.
-            input.expire(nanos / 1_000_000)
-            host?.invalidateOverlay()
+            input.animate(nanos / 1_000_000)
             if (input.overlayAnimating() && host?.isOnScreen == true) again = true
         }
         if (again) requestFrame() else lastFrameNanos = 0L
