@@ -396,7 +396,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   overlay, and they get frames only while something of them moves. What leads the pen is a
   `StrokeAssist`; without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
   one `PageGuests` and one `StrokeAssists` for each canvas. What they have to say goes into the one
-  `MeasurePill` of that canvas.
+  `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
+  the card of the graph and the room it takes, their keys) is in `PageTools.kt`; `EditorScreen` only
+  asks it.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
   already and the pages below are drawn where they are seen. Whoever needs to know what is under a
   point asks `CanvasEditorController.slotAt` and `pageTop`, never the layout.
