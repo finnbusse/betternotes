@@ -156,6 +156,8 @@ class WidgetOpensAppTest {
             settle()
             assertEquals(3, runBlocking { app.pages.getPages(physics) }.size)
             library.write(physics, page = 2, WidgetTestLibrary::freeFall)
+            // More than a second after the last one, so it is no double tap.
+            settle(40)
             activity.tapAgain(tap(MainActivity.ACTION_NEW_PAGE, physics))
             compose.waitFor("another page") { runBlocking { app.pages.getPages(physics) }.size == 4 }
             activity.waitForEditor(physics)
