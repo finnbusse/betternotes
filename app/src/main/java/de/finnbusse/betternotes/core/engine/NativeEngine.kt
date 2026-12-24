@@ -1066,9 +1066,9 @@ object NativeEngine {
 
     /**
      * Moves the elements [moveIds] by [dy] pt (negative = up) and removes the elements
-     * [removeIds], which were copied to another page before ([pageCopyElements]), in one undo
-     * step. Ids, z-order, creation times and the selection stay. Unknown ids are skipped; an id
-     * in both lists is removed.
+     * [removeIds], in one undo step. Ids, z-order, creation times and the selection stay. Unknown
+     * ids are skipped; an id in both lists is removed. What is removed here to lie on another
+     * page moves there as described at [pageCopyElements].
      *
      * [dy] is rounded to 1/256 pt, the grid of stored ink, so moving back by the same distance
      * restores handwriting exactly, up to 65,536 pt from the origin. Shapes are drawn anew from
