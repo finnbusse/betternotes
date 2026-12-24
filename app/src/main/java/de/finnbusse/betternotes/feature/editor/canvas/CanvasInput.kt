@@ -137,9 +137,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private val holdCheck = Runnable { checkHold() }
 
-    /** Time of the last press that closed a menu, see [onPressTaken]. */
-    private var takenPress = -1L
-
     /** The stroke in progress began by closing something: if it ends as a tap, it leaves no ink. */
     private var closing = false
 
@@ -170,7 +167,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      * selection, a text being edited) does nothing else; a stroke begun with it still counts.
      */
     fun onPressTaken(timeMs: Long) {
-        takenPress = timeMs
+        classifier.takenPress = timeMs
     }
 
     fun setStylusButton(pressed: Boolean) {
@@ -241,7 +238,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         opTool = tool
         startX = x
         startY = y
-        closing = downTime == takenPress || c.selectionState.slot != null || c.textEditor.isEditing
+        closing = downTime == classifier.takenPress || c.selectionState.slot != null || c.textEditor.isEditing
         c.textEditor.finish()
         val vp = c.viewport
         val docX = vp.docX(x)
