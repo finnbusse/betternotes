@@ -353,6 +353,9 @@ internal suspend fun EditorController.markWords(search: SearchRepository, docId:
 /** The screen has opened by then, so nobody misses where the words are. */
 private const val HIT_MARK_DELAY_MS = 350L
 
+/** The two places of the page indicator: whether it is the upper one. */
+private val TopAndBottom = booleanArrayOf(true, false)
+
 /** One pane of the split view: its document and controller. */
 internal class SplitPane(val docId: String, val controller: EditorController)
 
@@ -871,7 +874,7 @@ internal fun EditorScaffold(
         // The room a toolbar at the top or bottom takes with any tool, also while it is collapsed:
         // neither the page nor what keeps clear of the toolbar moves when a tool is chosen.
         val sideInsets = insets.calculateStartPadding(layoutDirection) + insets.calculateEndPadding(layoutDirection)
-        fun toolbarAlong(width: Dp) = toolbarLayout(vertical = false, maxWidth = width - sideInsets - pagePanel.space - margin * 2, maxHeight = maxHeight, toolState)
+        fun toolbarAlong(width: Dp) = toolbarLayout(vertical = false, maxWidth = width - sideInsets - pagePanel.targetSpace - margin * 2, maxHeight = maxHeight, toolState)
         val twoRows by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
             derivedStateOf { !anchor.isVertical && !toolbarAlong(windowWidth).single }
         }
@@ -906,10 +909,10 @@ internal fun EditorScaffold(
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
-            // Derived: the chrome recomposes when the answer flips, not on every frame of the slide.
+            // Derived: the chrome recomposes when the answer flips, not whenever something it rests on changes.
             val indicatorOnTop by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
                 derivedStateOf {
-                    anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - pagePanel.space - toolbarAlong(windowWidth).length) / 2 < 112.dp
+                    anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - pagePanel.targetSpace - toolbarAlong(windowWidth).length) / 2 < 112.dp
                 }
             }
             val fade = fadeIn(effects) + scaleIn(spatial, initialScale = 0.94f)
@@ -993,15 +996,14 @@ internal fun EditorScaffold(
             if (splitPanes != null) {
                 splitPanes.forEachIndexed { index, pane ->
                     val second = index == 1
-                    val alignment = when {
-                        indicatorOnTop && second -> Alignment.TopEnd
-                        indicatorOnTop -> Alignment.TopStart
-                        second -> Alignment.BottomEnd
-                        else -> Alignment.BottomStart
-                    }
-                    AnimatedVisibility(
-                        chromeShown && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen && second),
-                        if (indicatorOnTop) Modifier.align(alignment).padding(top = topReserved, start = margin, end = margin) else Modifier.align(alignment).padding(margin),
+                    // It has two places and is never on its way between them: it goes at one and comes at the other.
+                    for (onTop in TopAndBottom) AnimatedVisibility(
+                        chromeShown && onTop == indicatorOnTop && !(textEditing && imeVisible) && !(onTop && chrome.findOpen && second),
+                        if (onTop) {
+                            Modifier.align(if (second) Alignment.TopEnd else Alignment.TopStart).padding(top = topReserved, start = margin, end = margin)
+                        } else {
+                            Modifier.align(if (second) Alignment.BottomEnd else Alignment.BottomStart).padding(margin)
+                        },
                         enter = fade,
                         exit = fadeAway,
                     ) {
@@ -1020,9 +1022,9 @@ internal fun EditorScaffold(
                     }
                 }
             }
-            AnimatedVisibility(
-                splitPanes == null && chromeShown && pageCount > 0 && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
-                if (indicatorOnTop) Modifier.align(Alignment.TopEnd).padding(top = topReserved, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
+            for (onTop in TopAndBottom) AnimatedVisibility(
+                splitPanes == null && chromeShown && onTop == indicatorOnTop && pageCount > 0 && !(textEditing && imeVisible) && !(onTop && chrome.findOpen),
+                if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topReserved, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 enter = fade,
                 exit = fadeAway,
             ) {

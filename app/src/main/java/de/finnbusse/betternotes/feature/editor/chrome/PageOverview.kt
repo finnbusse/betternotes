@@ -224,8 +224,8 @@ internal sealed interface OverviewLayout {
     /** The bottom sheet of narrow windows. */
     data object Sheet : OverviewLayout
 
-    /** The side panel of wide windows: a narrow strip of thumbnails, or a grid when [expanded]. */
-    data class Panel(val expanded: Boolean, val onToggleExpanded: () -> Unit) : OverviewLayout
+    /** The side panel of wide windows: a narrow strip of thumbnails, or a grid when [expanded]; [place] says how wide it is. */
+    data class Panel(val expanded: Boolean, val place: PagePanelLayout? = null, val onToggleExpanded: () -> Unit) : OverviewLayout
 }
 
 /** One action on the selected pages. */
@@ -362,7 +362,10 @@ private fun NotebookOverview(
     fun change(block: suspend CoroutineScope.() -> Unit) = app.scope.launch(Dispatchers.Main.immediate, block = block)
     val haptics = rememberChromeHaptics()
     val resources = LocalContext.current.resources
+    val density = LocalDensity.current
     val panel = layout as? OverviewLayout.Panel
+    /** What takes the whole panel instead of the pages. */
+    val inPanel = Modifier.atTargetWidth(panel?.place, atLeast = true)
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -507,6 +510,7 @@ private fun NotebookOverview(
                             onToggleExpanded = panel.onToggleExpanded,
                         )
                         PanelTools(
+                            modifier = Modifier.atTargetWidth(panel.place),
                             selecting = selection != null,
                             onToggleSelect = { selection = if (selection == null) emptySet() else null },
                             bookmarksOnly = bookmarksOnly,
@@ -591,11 +595,12 @@ private fun NotebookOverview(
                                 panel.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
                                 else -> GridCells.Adaptive(PagePanelDefaults.NarrowCell)
                             },
-                            contentPadding = if (panel != null) {
-                                PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
-                            } else {
-                                PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp)
+                            contentPadding = when {
+                                panel == null -> PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp)
+                                panel.place == null -> PanelGridPadding
+                                else -> remember(panel.place, density) { PanelListPadding(PanelGridPadding, panel.place, density) }
                             },
+                            modifier = Modifier.atTargetWidth(panel?.place, atLeast = true),
                             compact = panel != null,
                             onTap = { page ->
                                 val current = selection
@@ -629,6 +634,7 @@ private fun NotebookOverview(
                 currentIndex = currentIndex,
                 onBack = { mode = OverviewMode.Grid },
                 onJump = onJump,
+                modifier = inPanel,
             )
             OverviewMode.NewPagePaper -> {
                 val base = pages.getOrNull(currentIndex) ?: pages.lastOrNull()
@@ -645,6 +651,7 @@ private fun NotebookOverview(
                             onJump(page.position)
                         }
                     },
+                    modifier = inPanel,
                 )
             }
             is OverviewMode.EarlierStates -> {
@@ -680,6 +687,7 @@ private fun NotebookOverview(
                             mode = OverviewMode.Grid
                         }
                     },
+                    modifier = inPanel,
                 )
             }
         }
@@ -749,6 +757,7 @@ private fun PanelHeader(title: String, selecting: Boolean, expanded: Boolean, on
  */
 @Composable
 private fun PanelTools(
+    modifier: Modifier,
     selecting: Boolean,
     onToggleSelect: () -> Unit,
     bookmarksOnly: Boolean,
@@ -760,7 +769,7 @@ private fun PanelTools(
     selectionActions: List<SelectionAction>,
     actionsEnabled: Boolean,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
         val slots = (maxWidth / ChromeDefaults.ButtonSize).toInt().coerceAtLeast(2)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!selecting) AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
@@ -854,7 +863,7 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
  * page marked; a tap jumps to the section's page.
  */
 @Composable
-private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit) {
+private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit, modifier: Modifier) {
     val current = currentTocEntry(entries, currentIndex)
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) {
@@ -863,7 +872,7 @@ private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: ()
         val shown = info.visibleItemsInfo.any { it.index == current && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
         if (current > 0 && !shown) listState.scrollToItem((current - 2).coerceAtLeast(0))
     }
-    Column {
+    Column(modifier) {
         SheetHeader(stringResource(R.string.editor_contents), onBack = onBack)
         Spacer(Modifier.height(8.dp))
         LazyColumn(
@@ -1009,6 +1018,9 @@ internal fun PaperPanel(
 
 // ------------------------------------------------------------------------------------------ grid
 
+/** Around the pages in the side panel. */
+private val PanelGridPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
+
 @Composable
 private fun PageGrid(
     pages: List<PageEntity>,
@@ -1018,6 +1030,7 @@ private fun PageGrid(
     filtered: Boolean,
     columns: GridCells,
     contentPadding: PaddingValues,
+    modifier: Modifier,
     compact: Boolean,
     onTap: (PageEntity) -> Unit,
     onMove: (id: String, to: Int) -> Unit,
@@ -1051,7 +1064,7 @@ private fun PageGrid(
     LazyVerticalGrid(
         columns = columns,
         state = gridState,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(
                 carry.onGrid(

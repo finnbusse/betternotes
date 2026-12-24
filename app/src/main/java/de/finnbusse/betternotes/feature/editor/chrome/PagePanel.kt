@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -33,10 +32,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,16 +93,24 @@ internal fun swipeCloses(offsetPx: Float, widthPx: Float, velocity: Float): Bool
 /**
  * Where the page panel is: how far it has slid in ([reveal], 0..1), its [width], and the room it
  * takes from the end of the window ([space], animated with it), which the canvas and the floating
- * chrome leave free.
+ * chrome leave free. What only has to know where all this ends asks for [targetWidth] and [targetSpace].
  */
 @Stable
 internal class PagePanelLayout(
+    private val openState: State<Boolean>,
+    private val targetState: State<Dp>,
     private val revealState: State<Float>,
     private val widthState: State<Dp>,
     private val needsRoomState: MutableState<Boolean>,
 ) {
     val reveal: Float get() = revealState.value
     val width: Dp get() = widthState.value
+
+    /** The width it has or is on its way to. */
+    val targetWidth: Dp get() = targetState.value
+
+    /** The room it takes once it has arrived. */
+    val targetSpace: Dp get() = if (openState.value) targetWidth + ChromeDefaults.Margin else 0.dp
 
     /** The current view of the panel needs the wide panel (paper chooser, contents). */
     var needsRoom: Boolean
@@ -146,12 +156,43 @@ internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelL
     val needsRoom = remember { mutableStateOf(false) }
     val settings by LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle()
     val reveal = animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanel")
-    val width = animateDpAsState(
-        pagePanelWidth(settings.pagePanelExpanded || needsRoom.value, windowWidth),
-        MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "pagePanelWidth",
-    )
-    return remember(reveal, width) { PagePanelLayout(reveal, width, needsRoom) }
+    val target = rememberUpdatedState(pagePanelWidth(settings.pagePanelExpanded || needsRoom.value, windowWidth))
+    val width = animateDpAsState(target.value, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanelWidth")
+    val shown = rememberUpdatedState(open)
+    return remember(reveal, width) { PagePanelLayout(shown, target, reveal, width, needsRoom) }
+}
+
+/** As wide as the panel is just now, asked while laying out: its way to another width composes nothing. */
+private fun Modifier.panelWidth(layout: PagePanelLayout): Modifier = layout { measurable, constraints ->
+    val width = constraints.constrainWidth(layout.width.roundToPx())
+    val panel = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(panel.width, panel.height) { panel.place(0, 0) }
+}
+
+/**
+ * For what is in the panel: it has the width the [panel] is on its way to and stays at its start
+ * edge, so everything in it takes its place once and the edge that moves uncovers it. [atLeast]:
+ * while the panel is still wider, so is this.
+ */
+internal fun Modifier.atTargetWidth(panel: PagePanelLayout?, atLeast: Boolean = false): Modifier = if (panel == null) this else layout { measurable, constraints ->
+    val target = panel.targetWidth.roundToPx()
+    val width = if (atLeast) maxOf(target, panel.width.roundToPx()) else target
+    val content = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.constrainWidth(width), content.height) { content.placeRelative(0, 0) }
+}
+
+/**
+ * [base] in a list that is [atTargetWidth] at least: what the [panel] is still too wide is no room
+ * for the columns, but pages on their way to a new place are seen there.
+ */
+internal class PanelListPadding(private val base: PaddingValues, private val panel: PagePanelLayout, private val density: Density) : PaddingValues by base {
+    private val excess: Dp get() = with(density) { (panel.width.roundToPx() - panel.targetWidth.roundToPx()).coerceAtLeast(0).toDp() }
+
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateLeftPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Rtl) excess else 0.dp
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateRightPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Ltr) excess else 0.dp
 }
 
 /**
@@ -236,7 +277,6 @@ internal fun PageOverviewPanel(
             drag.animateTo(0f)
         }
     }
-    val widthPx = with(density) { layout.width.toPx() }
     // Reopened later, the panel starts in its grid view again: drop a wish for room left over.
     DisposableEffect(layout) { onDispose { layout.needsRoom = false } }
     Box(
@@ -248,7 +288,7 @@ internal fun PageOverviewPanel(
         BnFloatingSurface(
             modifier = Modifier
                 .padding(ChromeDefaults.Margin)
-                .width(layout.width)
+                .panelWidth(layout)
                 .fillMaxHeight()
                 .graphicsLayer {
                     val hidden = (1f - layout.reveal) * (layout.width + ChromeDefaults.Margin * 2).toPx()
@@ -261,7 +301,7 @@ internal fun PageOverviewPanel(
                     orientation = Orientation.Horizontal,
                     enabled = open && !closing,
                     onDragStopped = { velocity ->
-                        if (swipeCloses(drag.value, widthPx, velocity * direction)) {
+                        if (swipeCloses(drag.value, with(density) { layout.width.toPx() }, velocity * direction)) {
                             closing = true
                             onClose()
                         } else {
@@ -277,7 +317,7 @@ internal fun PageOverviewPanel(
                 currentIndex = currentIndex,
                 onJump = onJump,
                 onExport = onExport,
-                layout = OverviewLayout.Panel(settings.pagePanelExpanded) {
+                layout = OverviewLayout.Panel(settings.pagePanelExpanded, layout) {
                     scope.launch { app.settings.update { it.copy(pagePanelExpanded = !it.pagePanelExpanded) } }
                 },
                 onTransferred = onTransferred,
