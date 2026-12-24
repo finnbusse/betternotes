@@ -42,6 +42,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
+import de.finnbusse.betternotes.feature.library.components.asLongAsOpen
 
 /** MIME types document providers use for zip archives. */
 private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream")
@@ -69,7 +70,8 @@ internal fun GoodNotesImportSheet(import: GoodNotesImport, onDismiss: () -> Unit
         if (uri != null) import.importFolder(uri)
     }
     GoodNotesImportSheetLayout(
-        state = state,
+        // Closing it acknowledges a summary; it still says so while it slides out.
+        state = asLongAsOpen(state),
         onPickZip = { runCatching { zipPicker.launch(ZIP_TYPES) } },
         onPickFolder = { runCatching { folderPicker.launch(null) } },
         onCancel = import::cancel,

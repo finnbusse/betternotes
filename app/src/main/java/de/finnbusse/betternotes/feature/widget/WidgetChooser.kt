@@ -24,7 +24,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -50,6 +49,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
@@ -87,9 +87,9 @@ internal fun WidgetChooser(
 ) {
     val app = LocalAppContainer.current
     val data by remember(app) { libraryOnceReady(app) }.collectAsState(LibraryData())
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var chosen by remember { mutableStateOf(false) }
+    val sheet = rememberLeavingSheetState { if (!chosen) onDismiss() }
     // The sheet goes while the widget is drawn; a second tap on the way chooses nothing.
     val choose = { source: WidgetSource ->
         if (!chosen) {

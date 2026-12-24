@@ -75,10 +75,9 @@ class LibraryLogicTest {
     }
 
     @Test
-    fun flattenHonoursExpandedSet() {
+    fun flattenGoesIntoEveryFolder() {
         val tree = LibraryLogic.buildFolderTree(folders, docs)
         assertEquals(listOf("home", "uni", "bio", "math"), LibraryLogic.flatten(tree).map { it.folder.id })
-        assertEquals(listOf("home", "uni"), LibraryLogic.flatten(tree, emptySet()).map { it.folder.id })
         assertEquals("math", LibraryLogic.findNode(tree, "math")?.folder?.id)
         assertNull(LibraryLogic.findNode(tree, "nope"))
     }

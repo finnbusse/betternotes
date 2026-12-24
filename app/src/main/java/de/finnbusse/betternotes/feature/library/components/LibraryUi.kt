@@ -5,6 +5,8 @@ import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -39,12 +42,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +60,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -68,18 +74,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
+import de.finnbusse.betternotes.core.ui.LocalSheetLeave
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
+import de.finnbusse.betternotes.core.ui.heldSheet
+import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
@@ -107,6 +119,15 @@ data class ShellChrome(
     val widthClass: WidthClass = WidthClass.EXPANDED,
     /** Opens the navigation drawer; non-null only on compact windows. */
     val openDrawer: (() -> Unit)? = null,
+    /**
+     * How many px the pane reaches beyond what is laid out in it; negative when it cuts that off.
+     * Not 0 only while the navigation column opens or closes: read it while measuring or placing.
+     */
+    val paneAhead: () -> Int = { 0 },
+    /** The most that [paneAhead] can be. */
+    val overhang: Dp = 0.dp,
+    /** How many px more there are for what is laid out in the pane than with the navigation column open. */
+    val spare: () -> Int = { 0 },
 ) {
     val compact: Boolean get() = widthClass == WidthClass.COMPACT
 
@@ -124,6 +145,39 @@ data class ShellChrome(
 val CardGap: Dp = 12.dp
 
 val LocalShellChrome = staticCompositionLocalOf { ShellChrome() }
+
+/** Lays the content of the pane out once, for where the pane's end comes to rest. */
+fun Modifier.laidOutAhead(chrome: ShellChrome): Modifier = widened { -chrome.paneAhead() }
+
+/**
+ * Something as wide as the pane, up to where the pane ends right now, but no wider than [max]: what
+ * stands at its end stays there, and what stands in the middle does not leave it.
+ */
+fun Modifier.toPaneEnd(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(max) { chrome.paneAhead() }
+
+/**
+ * A text as wide as it is with the navigation column open, but no wider than [max]: when the column
+ * opens or closes, its lines stay as they are and nothing under it has to move.
+ */
+fun Modifier.withLinesThatStay(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(max) { -chrome.spare() }
+
+/** Something that stands at the end of the pane by itself and stays there. */
+fun Modifier.atPaneEnd(chrome: ShellChrome): Modifier = offset { IntOffset(chrome.paneAhead(), 0) }
+
+/**
+ * A list cuts off what reaches beyond its side. This one goes on by [ShellChrome.overhang] there,
+ * beyond the end of the pane, so that its rows can reach [toPaneEnd]; its content padding has to
+ * take that back.
+ */
+fun Modifier.overhanging(chrome: ShellChrome): Modifier = widened { chrome.overhang.roundToPx() }
+
+/** Wider than its place by some px; the place stays what it is. */
+private fun Modifier.widened(max: Dp = Dp.Infinity, by: Density.() -> Int): Modifier = layout { measurable, constraints ->
+    val most = if (max == Dp.Infinity) Int.MAX_VALUE else max.roundToPx()
+    val width = (constraints.maxWidth + by()).coerceIn(0, most)
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
+}
 
 // ---------------------------------------------------------------------------------------------
 // Words
@@ -227,21 +281,18 @@ fun PaneHeader(
         modifier = modifier,
         navigation = navigation,
         actions = actions,
-        title = if (title != null) {
-            {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
-            null
-        },
+        title = if (title != null) ({ PaneTitle(title) }) else null,
     )
 }
+
+@Composable
+fun PaneTitle(title: String) = Text(
+    title,
+    style = MaterialTheme.typography.headlineSmallEmphasized,
+    color = MaterialTheme.colorScheme.onSurface,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+)
 
 /** [PaneHeader] with free title content (the notes browser puts its breadcrumb there). */
 @Composable
@@ -255,7 +306,7 @@ fun PaneHeaderRow(
     val openDrawer = chrome.openDrawer
     Row(
         modifier
-            .fillMaxWidth()
+            .toPaneEnd(chrome)
             .padding(top = chrome.topPadding)
             .padding(horizontal = chrome.contentPadding)
             .heightIn(min = 48.dp),
@@ -378,7 +429,8 @@ fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, 
             .clickable(enabled = enabled, onClickLabel = label, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Box(Modifier.size(36.dp).border(2.dp, scheme.primary, CircleShape))
+        // Comes out from behind the colour.
+        Box(Modifier.size(36.dp).chosen(rememberChosen(selected)).border(2.dp, scheme.primary, CircleShape))
         Box(
             Modifier
                 .size(24.dp)
@@ -386,6 +438,28 @@ fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, 
                 .border(1.dp, scheme.outlineVariant, CircleShape),
         )
     }
+}
+
+/** How far the mark of something [rememberChosen] is there: a ring around a colour, a tick in its disc. */
+@Stable
+class Chosen internal constructor(internal val size: State<Float>, internal val ink: State<Float>) {
+    /** It hides what is under it. */
+    internal val covers: Boolean get() = ink.value == 1f
+}
+
+@Composable
+fun rememberChosen(chosen: Boolean): Chosen {
+    val motion = MaterialTheme.motionScheme
+    val size = animateFloatAsState(if (chosen) 1f else 0.4f, motion.fastSpatialSpec(), label = "chosen size")
+    val ink = animateFloatAsState(if (chosen) 1f else 0f, motion.fastEffectsSpec(), label = "chosen ink")
+    return remember(size, ink) { Chosen(size, ink) }
+}
+
+/** The mark springs in where the choice falls, and fades where it was. */
+fun Modifier.chosen(chosen: Chosen): Modifier = graphicsLayer {
+    scaleX = chosen.size.value
+    scaleY = chosen.size.value
+    alpha = chosen.ink.value
 }
 
 /** A 10dp mark in a user-chosen colour (tags, covers). */
@@ -474,7 +548,8 @@ fun LibraryMenuLabel(text: String) = SectionLabel(text, Modifier.padding(start =
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Bottom sheet in the app's look: pane-coloured, large radius, serif headline, IME aware.
+ * Bottom sheet in the app's look: pane-coloured, large radius, serif headline, IME aware. In a
+ * [SheetHost] it slides out by itself when it is closed.
  * With [toTheEdge] the content reaches the lower edge of the screen: a list that scrolls there
  * keeps [LibrarySheetPadding] and the navigation bar free at its own end.
  */
@@ -484,13 +559,15 @@ fun LibrarySheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
-    state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { dismissible }),
+    state: SheetState = rememberLeavingSheetState(dismissible, onLeave = onDismiss),
     toTheEdge: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val leave = LocalSheetLeave.current
     ModalBottomSheet(
-        onDismissRequest = { if (dismissible) onDismiss() },
-        modifier = modifier,
+        // Material says so once the sheet is gone; in a host it was closed when it started to go.
+        onDismissRequest = { if (dismissible && leave?.leaving != true) onDismiss() },
+        modifier = modifier.heldSheet(),
         sheetState = state,
         sheetGesturesEnabled = dismissible,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -498,10 +575,12 @@ fun LibrarySheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets(0) },
     ) {
+        LeavingSheetLetsTouchesThrough()
         Column(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(if (toTheEdge) WindowInsets.ime else WindowInsets.navigationBars.union(WindowInsets.ime))
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
                 .padding(horizontal = LibrarySheetPadding)
                 .padding(bottom = if (toTheEdge) 0.dp else 24.dp),
         ) {
@@ -510,6 +589,15 @@ fun LibrarySheet(
             content()
         }
     }
+}
+
+/** [value] for as long as the sheet is open; one that is on its way out goes on showing what it showed last. */
+@Composable
+fun <T> asLongAsOpen(value: T): T {
+    val last = remember { arrayOf<Any?>(value) }
+    if (LocalSheetLeave.current?.leaving != true) last[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T
 }
 
 /** Horizontal padding of [LibrarySheet] content. */

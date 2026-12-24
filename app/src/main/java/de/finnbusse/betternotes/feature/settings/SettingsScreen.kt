@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +56,7 @@ import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.ThemeMode
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
 import de.finnbusse.betternotes.core.ui.components.BnListRow
@@ -69,16 +68,21 @@ import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.Swatch
 import de.finnbusse.betternotes.feature.library.components.TextInputDialog
+import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.widget.WidgetChooser
+import de.finnbusse.betternotes.feature.widget.WidgetKind
 import de.finnbusse.betternotes.feature.widget.WidgetsSheet
+import de.finnbusse.betternotes.feature.widget.rememberWidgetPlacing
 import de.finnbusse.betternotes.feature.widget.canPinWidgets
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS, WIDGET_NOTEBOOK, WIDGET_FOLDER }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -92,6 +96,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
     val context = LocalContext.current
     // Survives a turn of the tablet: a sheet may be in the middle of bringing notebooks back.
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
+    val placeWidget = rememberWidgetPlacing()
     var editingName by remember { mutableStateOf(false) }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupManager.MIME_TYPE)) { uri ->
@@ -123,12 +128,10 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
         Column(
             Modifier
                 .fillMaxSize()
+                .overhanging(chrome)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = chrome.contentPadding)
-                .padding(bottom = 40.dp)
-                .wrapContentWidth(Alignment.Start)
-                .widthIn(max = 720.dp)
-                .fillMaxWidth(),
+                .padding(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 40.dp)
+                .toPaneEnd(chrome, max = 720.dp),
         ) {
             Group(R.string.settings_appearance, first = true) {
                 Block(stringResource(R.string.settings_theme)) {
@@ -290,28 +293,43 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
         }
     }
 
-    when (sheet) {
-        SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
-        SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
-        SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
-        SettingsSheet.REPLACED -> ReplacedLibrarySheet(
-            replaced,
-            onRestore = {
-                sheet = null
-                vm.restoreReplaced(it)
-            },
-            onDelete = vm::deleteReplaced,
-        ) { sheet = null }
-        SettingsSheet.TABLET_COPY -> TabletCopySheet(onUseFolder = { sheet = SettingsSheet.FOLDER_BACKUP }) { sheet = null }
-        SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
-            state = autoBackup,
-            onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
-            onChooseFolder = { chooseFolder() },
-        ) { sheet = null }
-        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
-        SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
-        SettingsSheet.WIDGETS -> WidgetsSheet { sheet = null }
-        null -> Unit
+    SheetHost(sheet, which = { it }) { shown ->
+        when (shown) {
+            SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
+            SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
+            SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
+            SettingsSheet.REPLACED -> ReplacedLibrarySheet(
+                replaced,
+                onRestore = {
+                    sheet = null
+                    vm.restoreReplaced(it)
+                },
+                onDelete = vm::deleteReplaced,
+            ) { sheet = null }
+            SettingsSheet.TABLET_COPY -> TabletCopySheet(onUseFolder = { sheet = SettingsSheet.FOLDER_BACKUP }) { sheet = null }
+            SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
+                state = autoBackup,
+                onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
+                onChooseFolder = { chooseFolder() },
+            ) { sheet = null }
+            SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
+            SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
+            SettingsSheet.WIDGETS -> WidgetsSheet(
+                // Which notebook or folder is a question; everything else is there at once.
+                onPick = { kind, source ->
+                    when (kind) {
+                        WidgetKind.NOTEBOOK -> sheet = SettingsSheet.WIDGET_NOTEBOOK
+                        WidgetKind.FOLDER -> sheet = SettingsSheet.WIDGET_FOLDER
+                        else -> placeWidget(kind, source)
+                    }
+                },
+            ) { sheet = null }
+            SettingsSheet.WIDGET_NOTEBOOK, SettingsSheet.WIDGET_FOLDER -> {
+                val kind = if (shown == SettingsSheet.WIDGET_FOLDER) WidgetKind.FOLDER else WidgetKind.NOTEBOOK
+                val back = { sheet = SettingsSheet.WIDGETS }
+                WidgetChooser(kind, null, onChoose = { placeWidget(kind, it) }, onDismiss = back, foldersOnly = kind == WidgetKind.FOLDER, onGone = back)
+            }
+        }
     }
     if (editingName) {
         TextInputDialog(

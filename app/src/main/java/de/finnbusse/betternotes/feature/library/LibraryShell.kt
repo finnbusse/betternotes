@@ -4,22 +4,14 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -27,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarDuration
@@ -36,6 +27,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -64,6 +57,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.ui.SheetHost
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnPane
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
@@ -73,6 +68,7 @@ import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.ShellChrome
+import de.finnbusse.betternotes.feature.library.components.laidOutAhead
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.PdfImportSheet
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
@@ -81,16 +77,20 @@ import de.finnbusse.betternotes.feature.library.home.HomeScreen
 import de.finnbusse.betternotes.feature.library.importing.PickedFiles
 import de.finnbusse.betternotes.feature.library.notes.NotesScreen
 import de.finnbusse.betternotes.feature.library.sheets.LibraryOverlays
+import de.finnbusse.betternotes.feature.library.shell.ColumnAndPane
 import de.finnbusse.betternotes.feature.library.shell.CompactNavBar
 import de.finnbusse.betternotes.feature.library.shell.NavCollapsedWidth
 import de.finnbusse.betternotes.feature.library.shell.NavColumn
+import de.finnbusse.betternotes.feature.library.shell.NavEdge
 import de.finnbusse.betternotes.feature.library.shell.NavExpandedWidth
+import de.finnbusse.betternotes.feature.library.shell.rememberNavEdge
 import de.finnbusse.betternotes.feature.library.trash.TrashScreen
 import de.finnbusse.betternotes.feature.search.SearchScreen
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
 import de.finnbusse.betternotes.feature.settings.TabletCopySheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -185,8 +185,11 @@ internal fun LibraryShell(
     var copiesOpen by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val drag = remember(vm) {
-        LibraryDragState(onDrop = vm::drop, onEnterTarget = haptics::tick)
+        LibraryDragState(onDrop = vm::drop, onEnterTarget = haptics::tick, onLanded = haptics::confirm)
     }
+
+    LaunchedEffect(drag, data) { drag.heard(data) }
+    DisposableEffect(drag, nav.section, nav.folderId) { onDispose(drag::leaveList) }
 
     val actions = remember(vm, nav) {
         LibraryActions(
@@ -220,6 +223,8 @@ internal fun LibraryShell(
 
     LaunchedEffect(vm) {
         vm.events.collect { event ->
+            // What flies into a folder is above everything: the message would come up under it.
+            snapshotFlow { drag.carried?.landing }.first { it == null }
             snackbar.currentSnackbarData?.dismiss()
             launch {
                 val undoable = event is LibraryEvent.Trashed || (event is LibraryEvent.Moved && event.undo != null) || event is LibraryEvent.FolderMoved
@@ -231,8 +236,14 @@ internal fun LibraryShell(
                     duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
                 )
                 if (result == SnackbarResult.ActionPerformed) {
-                    if (event is LibraryEvent.Trashed) vm.restore(event.ids, announce = false)
-                    if (event is LibraryEvent.Moved) event.undo?.let(vm::undoMove)
+                    if (event is LibraryEvent.Trashed) {
+                        actions.touch(event.ids)
+                        vm.restore(event.ids, announce = false)
+                    }
+                    if (event is LibraryEvent.Moved && event.undo != null) {
+                        actions.touch(event.undo.keys)
+                        vm.undoMove(event.undo)
+                    }
                     if (event is LibraryEvent.FolderMoved) vm.moveFolder(event.id, event.from, announce = false)
                     if (inCopy) copiesOpen = true
                 }
@@ -268,23 +279,22 @@ internal fun LibraryShell(
             else -> WidthClass.EXPANDED
         }
         val drawer = rememberDrawerState(DrawerValue.Closed)
-        val chrome = remember(widthClass, drawer) {
-            ShellChrome(widthClass, if (widthClass == WidthClass.COMPACT) ({ scope.launch { drawer.open() } }) else null)
+        // The column is open by default where there is room; the user's choice wins.
+        var railChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+        val expanded = railChoice ?: (widthClass == WidthClass.EXPANDED)
+        val edge = rememberNavEdge(expanded)
+        val chrome = remember(widthClass, drawer, edge) {
+            if (widthClass == WidthClass.COMPACT) {
+                ShellChrome(widthClass, openDrawer = { scope.launch { drawer.open() } })
+            } else {
+                ShellChrome(widthClass, paneAhead = { edge.ahead }, overhang = NavExpandedWidth - NavCollapsedWidth, spare = { edge.spare })
+            }
         }
         val places = rememberSaveableStateHolder()
         val pane: @Composable (Modifier) -> Unit = { paneModifier ->
-            val fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-            val fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
             BnPane(paneModifier) {
-                Box(Modifier.fillMaxSize()) {
-                    AnimatedContent(
-                        targetState = nav.section,
-                        transitionSpec = {
-                            (fadeIn(fadeInSpec) + slideInVertically(slideSpec) { it / 32 }) togetherWith fadeOut(fadeOutSpec)
-                        },
-                        label = "section",
-                    ) { section ->
+                Box(Modifier.laidOutAhead(chrome).fillMaxSize()) {
+                    StepContent(nav.section) { section ->
                         // Coming back, a place looks as it was left.
                         places.SaveableStateProvider(section.name) {
                             when (section) {
@@ -293,6 +303,7 @@ internal fun LibraryShell(
                                 LibrarySection.SEARCH -> SearchScreen(
                                     onOpenHit,
                                     onBack = { nav.back(data.foldersById) },
+                                    open = nav.section == LibrarySection.SEARCH,
                                     anew = nav.searchesAnew,
                                     onAnew = { nav.searchesAnew = false },
                                 )
@@ -303,16 +314,23 @@ internal fun LibraryShell(
                     }
                     // In narrow panes a message would cover the + button of the notes: it sits above it there.
                     val aboveButton = nav.section == LibrarySection.NOTES && widthClass != WidthClass.EXPANDED
-                    BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (aboveButton) 92.dp else 12.dp))
+                    BnSnackbarHost(
+                        snackbar,
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset { IntOffset(chrome.paneAhead() / 2, 0) }
+                            .padding(bottom = if (aboveButton) 92.dp else 12.dp),
+                    )
                 }
             }
         }
-        val navColumn: @Composable (Modifier, Boolean, (() -> Unit)?, () -> Unit) -> Unit = { navModifier, expanded, onToggle, onNavigated ->
+        val navColumn: @Composable (Modifier, NavEdge?, () -> Unit) -> Unit = { navModifier, navEdge, onNavigated ->
             NavColumn(
                 data = data,
                 nav = nav,
-                expanded = expanded,
-                onToggle = onToggle,
+                expanded = navEdge == null || expanded,
+                edge = navEdge,
+                onToggle = { railChoice = !expanded },
                 onNewFolder = { overlay = Overlay.NewFolder(null) },
                 onManageTags = { overlay = Overlay.ManageTags },
                 // In the drawer nothing can be dragged to it.
@@ -334,7 +352,7 @@ internal fun LibraryShell(
                             drawerContainerColor = BnTheme.backdrop,
                             drawerTonalElevation = 0.dp,
                         ) {
-                            navColumn(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), true, null) { scope.launch { drawer.close() } }
+                            navColumn(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), null) { scope.launch { drawer.close() } }
                         }
                     },
                 ) {
@@ -349,27 +367,18 @@ internal fun LibraryShell(
                     }
                 }
             } else {
-                // The column is open by default where there is room; the user's choice wins.
-                var railChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-                val expanded = railChoice ?: (widthClass == WidthClass.EXPANDED)
-                val navWidth by animateDpAsState(
-                    if (expanded) NavExpandedWidth else NavCollapsedWidth,
-                    MaterialTheme.motionScheme.defaultSpatialSpec(),
-                    label = "nav width",
+                ColumnAndPane(
+                    edge,
+                    column = { navColumn(Modifier.padding(top = 4.dp), edge) {} },
+                    pane = { pane(Modifier) },
+                    modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
                 )
-                Row(
-                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    navColumn(Modifier.width(navWidth.coerceAtLeast(NavCollapsedWidth)).padding(top = 4.dp), expanded, { railChoice = !expanded }) {}
-                    pane(Modifier.weight(1f).fillMaxHeight())
-                }
             }
 
             DragLabel(drag)
             PdfImportSheet(vm, onPickAnother = { actions.importFiles(importFolder) })
-            if (importOpen) GoodNotesImportSheet(onDismiss = { importOpen = false })
-            if (copiesOpen) TabletCopySheet(offer = true, onDismiss = { copiesOpen = false })
+            SheetHost(Unit.takeIf { importOpen }) { GoodNotesImportSheet(onDismiss = { importOpen = false }) }
+            SheetHost(Unit.takeIf { copiesOpen }) { TabletCopySheet(offer = true, onDismiss = { copiesOpen = false }) }
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }
     }

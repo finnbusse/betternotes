@@ -128,6 +128,45 @@ class LibraryDragTest {
     }
 
     @Test
+    fun whatWasLetGoIsDoneAndOnlyItsPictureIsStillOnItsWay() {
+        var drops = 0
+        var landed = 0
+        val ended = ArrayList<String>()
+        val state = LibraryDragState(onDrop = { _, _ -> drops++ }, onLanded = { landed++ })
+        state.register(target("math", Rect(100f, 100f, 200f, 150f)))
+        assertTrue(state.start(DragLogic.payload("a", false, emptySet(), docs), Offset(150f, 120f)) { ended += "a" })
+        assertFalse("one thing at a time", state.start(DragLogic.payload("d", false, emptySet(), docs), Offset(150f, 120f)))
+        state.end(Offset(0f, 900f))
+        assertEquals(1, drops)
+        assertNull("the finger holds nothing", state.payload)
+        val first = state.carried!!
+        assertTrue("the folder stays open for it", state.isOver("math"))
+        assertTrue(state.isAway("a"))
+        assertEquals(emptyList<String>(), ended)
+
+        // The next one is taken before the first is there.
+        assertTrue(state.start(DragLogic.payload("d", false, emptySet(), docs), Offset(0f, 0f)) { ended += "d" })
+        assertEquals(listOf("a"), ended)
+        state.finish(first)
+        assertEquals("what is over does not end what is held", setOf("d"), state.payload?.ids)
+        state.end()
+        val second = state.carried!!
+        assertFalse(state.isOver("math"))
+        state.arrive(second)
+        assertFalse("its card is itself again", state.isAway("d"))
+        state.finish(second)
+        assertNull(state.carried)
+        assertEquals(listOf("a", "d"), ended)
+        assertEquals("only a folder takes something", 0, landed)
+
+        state.start(DragLogic.payload("a", false, emptySet(), docs), Offset(150f, 120f))
+        state.end()
+        repeat(2) { state.arrive(state.carried!!) }
+        assertEquals(1, landed)
+        assertFalse("and closes over it", state.isOver("math"))
+    }
+
+    @Test
     fun droppingMovesWithUndo() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val app = testContainer()

@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -40,18 +42,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.StartSort
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.DayPart
 import de.finnbusse.betternotes.feature.library.DocumentFilter
@@ -72,9 +80,13 @@ import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
+import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
+import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
+import de.finnbusse.betternotes.feature.library.components.withLinesThatStay
 import de.finnbusse.betternotes.feature.library.dragScroll
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportRow
 import de.finnbusse.betternotes.feature.library.sheets.rememberDocumentActionHandler
@@ -86,11 +98,16 @@ import java.time.Instant
  */
 @Composable
 fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = Modifier) {
-    val chrome = LocalShellChrome.current
     if (!data.loaded) {
         DelayedLoading(modifier.fillMaxSize())
         return
     }
+    StepContent(data, modifier.fillMaxSize(), contentKey = { it.isEmpty }) { Start(it, actions) }
+}
+
+@Composable
+private fun Start(data: LibraryData, actions: LibraryActions) {
+    val chrome = LocalShellChrome.current
     val settings by actions.vm.settings.collectAsStateWithLifecycle()
     val name = settings.displayName.trim()
     // Lasts as long as Start is shown: coming back, everything is there again.
@@ -100,7 +117,7 @@ fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = 
             StartOptions(expanded, dismiss, type, { type = it }, settings.startSort, actions.vm::setStartSort)
         }
     }
-    Column(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         if (data.isEmpty) {
             if (chrome.openDrawer != null) PaneHeader(title = null) else Spacer(Modifier.height(28.dp))
             FirstRun(name, actions, Modifier.weight(1f).fillMaxWidth())
@@ -120,8 +137,8 @@ fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = 
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = grid,
-                    modifier = Modifier.fillMaxSize().dragScroll(actions.drag, grid),
-                    contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, bottom = 32.dp),
+                    modifier = Modifier.fillMaxSize().overhanging(chrome).dragScroll(actions.drag, grid),
+                    contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 32.dp),
                     horizontalArrangement = Arrangement.spacedBy(CardGap),
                 ) {
                     item(key = "greeting", span = { GridItemSpan(maxLineSpan) }, contentType = "greeting") {
@@ -131,19 +148,23 @@ fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = 
                                 Text(greeting(name), style = BnTheme.type.heroSerif, color = MaterialTheme.colorScheme.onSurface)
                             } else {
                                 Row(Modifier.padding(top = chrome.topPadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    val style = BnTheme.type.heroSerif
                                     Text(
                                         greeting(name),
-                                        style = BnTheme.type.heroSerif,
+                                        style = style,
+                                        autoSize = OnOneLine(style.fontSize),
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f).padding(top = 4.dp),
+                                        modifier = Modifier.weight(1f).withLinesThatStay(chrome).padding(top = 4.dp),
                                     )
-                                    options()
+                                    Box(Modifier.atPaneEnd(chrome)) { options() }
                                 }
                             }
-                            Spacer(Modifier.height(20.dp))
-                            QuickCreate(actions)
-                            Spacer(Modifier.height(20.dp))
-                            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 20.dp))
+                            Column(Modifier.toPaneEnd(chrome)) {
+                                Spacer(Modifier.height(20.dp))
+                                QuickCreate(actions)
+                                Spacer(Modifier.height(20.dp))
+                                GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 20.dp))
+                            }
                         }
                     }
                     if (shelves.next.isNotEmpty() || type != null) {
@@ -154,7 +175,7 @@ fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = 
                     documentCards(shelves.next, data, actions)
                     if (shelves.folders.isNotEmpty() || shelves.loose.isNotEmpty()) {
                         item(key = "notes", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                            Column(Modifier.padding(top = 8.dp)) {
+                            Column(Modifier.zIndex(-1f).toPaneEnd(chrome).padding(top = 8.dp)) {
                                 BnSectionHeader(
                                     stringResource(R.string.library_nav_notes),
                                     action = { QuietLink(R.string.library_home_all) { actions.nav.openFolder(null) } },
@@ -178,7 +199,7 @@ private fun LazyGridScope.documentCards(documents: List<DocumentEntity>, data: L
             doc = doc,
             tags = data.tagsOf(doc.id),
             onClick = { actions.openDocument(doc) },
-            modifier = Modifier.animateItem().padding(bottom = CardGap),
+            modifier = moving(actions.above(doc.id)).padding(bottom = CardGap),
             menu = { expanded, dismiss -> DocumentMenu(doc, expanded, dismiss, { onAction(it, doc) }, selectable = false) },
             drag = actions.drag,
             dragPayload = { DragLogic.payload(doc.id, false, emptySet(), data.documents) },
@@ -211,6 +232,14 @@ private fun greeting(name: String): String {
             name,
         )
     }
+}
+
+/** At [size], or down to three quarters of it where that takes one line. What is still longer gets more lines, at [size]. */
+private data class OnOneLine(val size: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        (0..10).firstNotNullOfOrNull { step ->
+            (size * (1f - step * 0.025f)).takeIf { performLayout(constraints, text, it).lineCount == 1 }
+        } ?: size
 }
 
 /** The one filled button of Start plus its two quiet siblings. */
@@ -284,7 +313,8 @@ private fun StartOptions(
 @Composable
 private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: StartSort, empty: Boolean, actions: LibraryActions) {
     val clear = stringResource(R.string.library_filter_reset)
-    Column {
+    // Cards on their way to another row pass over the words.
+    Column(Modifier.zIndex(-1f).toPaneEnd(LocalShellChrome.current)) {
         BnSectionHeader(
             stringResource(
                 when (sort) {
@@ -330,7 +360,8 @@ private fun QuietLink(label: Int, onClick: () -> Unit) {
 @Composable
 private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Box(modifier.padding(horizontal = LocalShellChrome.current.contentPadding), contentAlignment = Alignment.Center) {
+    val chrome = LocalShellChrome.current
+    Box(Modifier.toPaneEnd(chrome).then(modifier).padding(horizontal = chrome.contentPadding), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).padding(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BnIcon(R.drawable.ms_stylus_note, null, Modifier.size(36.dp), scheme.onSurface)
             Spacer(Modifier.height(20.dp))

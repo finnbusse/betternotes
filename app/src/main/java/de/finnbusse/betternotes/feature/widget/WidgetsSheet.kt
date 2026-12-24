@@ -30,7 +30,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,24 +56,25 @@ internal fun canPinWidgets(): Boolean {
     return remember(widgets) { widgets.canPin() }
 }
 
-/** The widgets there are, drawn with the user's own notebooks; a tap brings one to the home screen. */
+/** Brings a widget to the home screen. One after the other: while the launcher is asked for one, there is no second. */
 @Composable
-internal fun WidgetsSheet(onDismiss: () -> Unit) {
+internal fun rememberWidgetPlacing(): (WidgetKind, WidgetSource?) -> Unit {
     val widgets = LocalAppContainer.current.widgets
     val scope = rememberCoroutineScope()
-    var asked by rememberSaveable { mutableStateOf<WidgetKind?>(null) }
     var placing by remember { mutableStateOf(false) }
-    fun place(kind: WidgetKind, source: WidgetSource?) {
-        if (placing) return
-        placing = true
-        scope.launch { widgets.pin(kind, source) }.invokeOnCompletion { placing = false }
-    }
-    when (val kind = asked) {
-        null -> LibrarySheet(stringResource(R.string.widget_add), onDismiss, toTheEdge = true) {
-            // Which notebook or folder is a question; everything else is there at once.
-            Gallery { if (it == WidgetKind.NOTEBOOK || it == WidgetKind.FOLDER) asked = it else place(it, it.source) }
+    return { kind, source ->
+        if (!placing) {
+            placing = true
+            scope.launch { widgets.pin(kind, source) }.invokeOnCompletion { placing = false }
         }
-        else -> WidgetChooser(kind, null, onChoose = { place(kind, it) }, onDismiss = { asked = null }, foldersOnly = kind == WidgetKind.FOLDER, onGone = { asked = null })
+    }
+}
+
+/** The widgets there are, drawn with the user's own notebooks; [onPick] is told which one was tapped. */
+@Composable
+internal fun WidgetsSheet(onPick: (WidgetKind, WidgetSource?) -> Unit, onDismiss: () -> Unit) {
+    LibrarySheet(stringResource(R.string.widget_add), onDismiss, toTheEdge = true) {
+        Gallery { onPick(it, it.source) }
     }
 }
 

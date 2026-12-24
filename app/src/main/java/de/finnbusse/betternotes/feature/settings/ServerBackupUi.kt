@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
@@ -58,6 +59,7 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
+import de.finnbusse.betternotes.feature.library.components.asLongAsOpen
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
@@ -202,7 +204,8 @@ internal fun ServerBackupSheet(
     onDismiss: () -> Unit,
     vm: ServerBackupViewModel = viewModel(factory = ServerBackupViewModel.factory(LocalAppContainer.current)),
 ) {
-    val status by vm.status.collectAsStateWithLifecycle()
+    // Signed out it is closed, and leaves as it was.
+    val status = asLongAsOpen(vm.status.collectAsStateWithLifecycle().value)
     val test by vm.test.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
     val needsAccount = !status.config.configured
@@ -303,12 +306,14 @@ internal fun ServerBackupSheet(
             )
         }
         is ServerRestoreState.Restored -> RestoredDialog(current.gaps)
-        is ServerRestoreState.PickVersion -> VersionSheet(
+        else -> Unit
+    }
+    SheetHost(restore as? ServerRestoreState.PickVersion) { current ->
+        VersionSheet(
             document = current.document,
             onDismiss = { vm.backToList(current.remote) },
             onPick = { version -> vm.restoreCopy(current.remote, current.document, version) },
         )
-        else -> Unit
     }
 }
 
