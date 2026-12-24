@@ -231,7 +231,8 @@ internal class InkStage(private val host: CanvasHostView, private val c: CanvasE
         if (covers == null || c.host !== host) return false
         // a screen that comes or goes is faded and scaled as a whole
         if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) return false
-        if (c.input.drawsAboveInk || c.selectionState.isSeen || c.textEditor.isEditing) return false
+        if (c.input.drawsAboveInk || c.selectionState.isSeen || c.makeRoom.isSeen || c.textEditor.isEditing) return false
+        if (c.guests.covers(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat())) return false
         if (area.left < 0 || area.top < 0 || area.right > host.width || area.bottom > host.height) return false
         return !isCovered(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat())
     }

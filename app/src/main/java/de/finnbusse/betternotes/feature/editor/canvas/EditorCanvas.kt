@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ime
@@ -30,6 +31,10 @@ import de.finnbusse.betternotes.core.ui.LocalFlightPage
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.EditorController
+import de.finnbusse.betternotes.feature.editor.chrome.MakeRoomGrip
+import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillHost
+import de.finnbusse.betternotes.feature.editor.chrome.SetSquareNode
+import de.finnbusse.betternotes.feature.editor.graph.PlotHandles
 
 /**
  * Creates the controller of the document [docId] and keeps it alive across recompositions and
@@ -100,34 +105,41 @@ fun EditorCanvas(
         onDispose { canvas.flight = null }
     }
     key(canvas) {
-        AndroidView(
-            factory = { ctx -> CanvasHostView(ctx, canvas) },
-            // The padding is read while laying out, not while composing: a padding that changes on
-            // every frame (the page panel sliding in) moves the page without recomposing anything.
-            modifier = modifier.then(CancelledInputElement(canvas)).onGloballyPositioned {
-                flight?.canvas = it
-                canvas.host?.ink?.onSurroundingsChanged()
-            }.layout { measurable, constraints ->
-                val p = contentPadding
-                val bottom = p.calculateBottomPadding().toPx()
-                canvas.setContentPadding(
-                    p.calculateLeftPadding(layoutDirection).toPx(),
-                    p.calculateTopPadding().toPx(),
-                    p.calculateRightPadding(layoutDirection).toPx(),
-                    bottom,
-                    keyboard = (ime.getBottom(this) - bars.getBottom(this)).toFloat().coerceIn(0f, bottom),
-                )
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            },
-            update = {
-                it.ink.covers = covers
-                if (canvas.colors != colors) {
-                    canvas.colors = colors
-                    canvas.invalidate()
-                }
-            },
-        )
+        Box(modifier) {
+            AndroidView(
+                factory = { ctx -> CanvasHostView(ctx, canvas) },
+                // The padding is read while laying out, not while composing: a padding that changes on
+                // every frame (the page panel sliding in) moves the page without recomposing anything.
+                modifier = Modifier.fillMaxSize().then(CancelledInputElement(canvas)).onGloballyPositioned {
+                    flight?.canvas = it
+                    canvas.host?.ink?.onSurroundingsChanged()
+                }.layout { measurable, constraints ->
+                    val p = contentPadding
+                    val bottom = p.calculateBottomPadding().toPx()
+                    canvas.setContentPadding(
+                        p.calculateLeftPadding(layoutDirection).toPx(),
+                        p.calculateTopPadding().toPx(),
+                        p.calculateRightPadding(layoutDirection).toPx(),
+                        bottom,
+                        keyboard = (ime.getBottom(this) - bars.getBottom(this)).toFloat().coerceIn(0f, bottom),
+                    )
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                },
+                update = {
+                    it.ink.covers = covers
+                    if (canvas.colors != colors) {
+                        canvas.colors = colors
+                        canvas.invalidate()
+                    }
+                },
+            )
+            // what lies on the page, for TalkBack and the keyboard, and the pill: beside the canvas, which is drawn as before
+            MakeRoomGrip(canvas.makeRoom.grip)
+            if (!canvas.readOnly) SetSquareNode(canvas.setSquare)
+            canvas.graphs.guest?.let { PlotHandles(it) }
+            MeasurePillHost(canvas.pill, canvas::pillObstacles)
+        }
     }
 }
 

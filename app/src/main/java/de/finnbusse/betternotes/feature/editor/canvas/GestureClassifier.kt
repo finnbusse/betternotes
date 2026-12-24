@@ -22,9 +22,21 @@ interface GestureListener {
     fun onTouch(): Boolean = false
 
     /** A pointer went down on something interactive (selection, handles); true routes the gesture to the claim callbacks. */
-    fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean
+    fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean
     fun onClaimMove(x: Float, y: Float)
-    fun onClaimEnd(x: Float, y: Float, cancelled: Boolean)
+
+    /** [tap] is true when the pointer barely moved and was lifted quickly. */
+    fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean)
+
+    /** What was claimed stays held however long the finger rests on it; otherwise that opens the menu. */
+    val keepsClaim: Boolean get() = false
+
+    /** A second finger went down at ([x1], [y1]) while the first one, at ([x0], [y0]), holds what it claimed. */
+    fun onClaimPair(x0: Float, y0: Float, x1: Float, y1: Float): ClaimPair = ClaimPair.IGNORED
+    fun onClaimPairMove(x0: Float, y0: Float, x1: Float, y1: Float) = Unit
+
+    /** One of the two was lifted; the other one, at ([x], [y]), goes on with [onClaimMove]. */
+    fun onClaimPairEnd(x: Float, y: Float) = Unit
 
     fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long)
     fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long)
@@ -54,6 +66,18 @@ interface GestureListener {
     fun onMultiFingerTap(fingers: Int)
 }
 
+/** What a second finger is for something the first one holds. */
+enum class ClaimPair {
+    /** Both of them hold it. */
+    HELD,
+
+    /** The first one lets go of it, and both move the page. */
+    PAGE,
+
+    /** It does nothing. */
+    IGNORED,
+}
+
 /**
  * Pure gesture/palm-rejection state machine. The view translates `MotionEvent`s into
  * [down]/[move]/[endMove]/[up]/[cancel] calls; the classifier decides who handles the pointer:
@@ -63,7 +87,7 @@ interface GestureListener {
  * of one editor: while the pen is at another one, fingers here are the hand that holds it.
  */
 class GestureClassifier(private val listener: GestureListener, private val presence: StylusPresence = StylusPresence()) {
-    enum class State { IDLE, CLAIMED, STYLUS_DRAW, STYLUS_PAN, FINGER_PENDING, FINGER_DRAW, PAN, MULTI, IGNORE }
+    enum class State { IDLE, CLAIMED, CLAIMED_PAIR, STYLUS_DRAW, STYLUS_PAN, FINGER_PENDING, FINGER_DRAW, PAN, MULTI, IGNORE }
 
     var touchSlop = 12f
     var palmMajorPx = 160f
@@ -102,6 +126,11 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private val py = FloatArray(maxIds)
 
     private var primaryId = -1
+
+    /** The second finger of [State.CLAIMED_PAIR], and where it touched. */
+    private var secondId = -1
+    private var secondX = 0f
+    private var secondY = 0f
     private var claimByStylus = false
     private var downX = 0f
     private var downY = 0f
@@ -179,6 +208,9 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         listener.onCommit()
     }
 
+    /** Something on the page is held, by one pointer or by two. */
+    val isClaimed: Boolean get() = state == State.CLAIMED || state == State.CLAIMED_PAIR
+
     val isStylusActive: Boolean get() = state == State.STYLUS_DRAW || state == State.STYLUS_PAN || (state == State.CLAIMED && claimByStylus)
 
     fun down(id: Int, kind: PointerKind, x: Float, y: Float, touchMajor: Float, timeMs: Long) {
@@ -210,7 +242,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             claimByStylus = true
             commit()
             state = when {
-                listener.onClaim(x, y, true) -> State.CLAIMED
+                listener.onClaim(x, y, kind) -> State.CLAIMED
                 stylusPans -> { listener.onPanBegin(); State.STYLUS_PAN }
                 else -> { listener.onDrawBegin(id, kind, x, y, timeMs); State.STYLUS_DRAW }
             }
@@ -235,7 +267,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                     return
                 }
                 state = when {
-                    listener.onClaim(x, y, false) -> State.CLAIMED
+                    listener.onClaim(x, y, kind) -> State.CLAIMED
                     fingerDraws && !stylusPans -> { listener.onDrawBegin(id, kind, x, y, timeMs); State.FINGER_DRAW }
                     else -> State.FINGER_PENDING
                 }
@@ -258,6 +290,22 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             State.MULTI -> {
                 maxFingers = maxOf(maxFingers, fingerCount())
                 startBaseline()
+            }
+            State.CLAIMED -> when (listener.onClaimPair(px[primaryId], py[primaryId], x, y)) {
+                ClaimPair.HELD -> {
+                    secondId = id
+                    secondX = x
+                    secondY = y
+                    maxFingers = 2
+                    state = State.CLAIMED_PAIR
+                }
+                ClaimPair.PAGE -> {
+                    listener.onClaimEnd(px[primaryId], py[primaryId], cancelled = true, tap = false)
+                    listener.onPanBegin()
+                    moved = false
+                    enterMulti()
+                }
+                ClaimPair.IGNORED -> ignored[id] = true
             }
             else -> ignored[id] = true
         }
@@ -327,6 +375,10 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                 commit()
             }
         }
+        if (id == secondId && state == State.CLAIMED_PAIR && !moved && hypot(x - secondX, y - secondY) > touchSlop) {
+            moved = true
+            commit()
+        }
         when (state) {
             State.CLAIMED -> if (id == primaryId) listener.onClaimMove(x, y)
             State.STYLUS_DRAW, State.FINGER_DRAW -> if (id == primaryId) listener.onDrawMove(id, x, y, timeMs)
@@ -341,6 +393,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
 
     /** Finishes a move event (pinch computation). */
     fun endMove(timeMs: Long) {
+        if (state == State.CLAIMED_PAIR) listener.onClaimPairMove(px[primaryId], py[primaryId], px[secondId], py[secondId])
         if (state != State.MULTI) return
         var cx = 0f
         var cy = 0f
@@ -392,8 +445,24 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         val quick = timeMs - gestureStart < tapTimeoutMs
         when (state) {
             State.CLAIMED -> if (id == primaryId) {
-                if (!longPressFired) { commit(); listener.onClaimEnd(x, y, false) }
+                if (!longPressFired) {
+                    commit()
+                    // two fingers that only touched it mean what they mean everywhere
+                    val both = maxFingers == 2 && !moved && timeMs - gestureStart < multiTapMs
+                    listener.onClaimEnd(x, y, cancelled = both, tap = !both && !moved && quick)
+                    if (both) listener.onMultiFingerTap(2)
+                }
                 state = State.IGNORE
+            }
+            State.CLAIMED_PAIR -> if (id == primaryId || id == secondId) {
+                if (id == primaryId) {
+                    primaryId = secondId
+                    downX = secondX
+                    downY = secondY
+                }
+                secondId = -1
+                state = State.CLAIMED
+                listener.onClaimPairEnd(px[primaryId], py[primaryId])
             }
             State.STYLUS_DRAW, State.FINGER_DRAW -> if (id == primaryId) {
                 commit()
@@ -450,7 +519,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         if (id !in 0 until maxIds || !active[id]) return
         active[id] = false
         if (kinds[id] == PointerKind.STYLUS || kinds[id] == PointerKind.ERASER) presence.penUp(this, timeMs)
-        if (!ignored[id] && id == primaryId) {
+        if (!ignored[id] && (id == primaryId || id == secondId && state == State.CLAIMED_PAIR)) {
             abortCurrent(hasWritten(timeMs))
             state = State.IGNORE
         }
@@ -495,9 +564,9 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                 listener.onLongPress(px[primaryId], py[primaryId], false)
                 state = State.IGNORE
             }
-            State.CLAIMED -> if (!claimByStylus) {
+            State.CLAIMED -> if (!claimByStylus && !listener.keepsClaim) {
                 longPressFired = true
-                listener.onClaimEnd(px[primaryId], py[primaryId], true)
+                listener.onClaimEnd(px[primaryId], py[primaryId], cancelled = true, tap = false)
                 commit()
                 listener.onLongPress(px[primaryId], py[primaryId], true)
                 state = State.IGNORE
@@ -516,7 +585,8 @@ class GestureClassifier(private val listener: GestureListener, private val prese
 
     private fun abortCurrent(written: Boolean = false) {
         when (state) {
-            State.CLAIMED -> listener.onClaimEnd(px.getOrElse(primaryId) { 0f }, py.getOrElse(primaryId) { 0f }, true)
+            State.CLAIMED, State.CLAIMED_PAIR ->
+                listener.onClaimEnd(px.getOrElse(primaryId) { 0f }, py.getOrElse(primaryId) { 0f }, cancelled = true, tap = false)
             State.STYLUS_DRAW, State.FINGER_DRAW -> listener.onDrawCancel(written)
             State.STYLUS_PAN, State.PAN, State.MULTI -> listener.onPanEnd(false)
             else -> Unit

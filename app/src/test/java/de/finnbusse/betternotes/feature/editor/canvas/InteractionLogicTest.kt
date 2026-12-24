@@ -16,9 +16,14 @@ class InteractionLogicTest {
         var claim = false
         override fun onCommit() { commits++ }
         var lastScale = 1f
-        override fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean { if (claim) log += "claim"; return claim }
+        var second = ClaimPair.IGNORED
+        override var keepsClaim = false
+        override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean { if (claim) log += "claim"; return claim }
         override fun onClaimMove(x: Float, y: Float) { log += "claimMove" }
-        override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean) { log += "claimEnd($cancelled)" }
+        override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean) { log += if (tap) "claimTap" else "claimEnd($cancelled)" }
+        override fun onClaimPair(x0: Float, y0: Float, x1: Float, y1: Float) = second.also { log += "pair" }
+        override fun onClaimPairMove(x0: Float, y0: Float, x1: Float, y1: Float) { log += "pairMove(${x0.toInt()}, ${x1.toInt()})" }
+        override fun onClaimPairEnd(x: Float, y: Float) { log += "pairEnd(${x.toInt()})" }
         override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) { log += "draw:$kind" }
         override fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long) { log += "drawMove" }
         override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) { log += "drawEnd(tap=$tap)" }
@@ -160,15 +165,66 @@ class InteractionLogicTest {
         assertEquals(GestureClassifier.State.IDLE, other.state)
     }
 
+    @Test
+    fun twoFingersHoldWhatOneClaimed() {
+        val r = Recorder().apply { claim = true; keepsClaim = true; second = ClaimPair.HELD }
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 1f, 0)
+        g.down(1, PointerKind.FINGER, 90f, 10f, 1f, 20)
+        g.move(0, 40f, 10f, 40); g.move(1, 120f, 10f, 40); g.endMove(40)
+        // the first one leaves: the second goes on with it
+        g.up(0, 40f, 10f, 60)
+        g.move(1, 150f, 10f, 80); g.endMove(80)
+        g.up(1, 150f, 10f, 400)
+        assertEquals(listOf("claim", "pair", "pairMove(40, 120)", "pairEnd(120)", "claimMove", "claimEnd(false)"), r.log)
+        assertEquals(1, r.commits)
+        assertEquals(GestureClassifier.State.IDLE, g.state)
+    }
+
+    @Test
+    fun whatTwoFingersOnlyTouchTheyDoNotHold() {
+        val r = Recorder().apply { claim = true; keepsClaim = true; second = ClaimPair.HELD }
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 1f, 0)
+        g.down(1, PointerKind.FINGER, 90f, 10f, 1f, 20)
+        g.up(0, 10f, 10f, 80)
+        g.up(1, 90f, 10f, 90)
+        assertEquals("the tap that takes back", listOf("claim", "pair", "pairEnd(90)", "claimEnd(true)", "tap2"), r.log)
+    }
+
+    @Test
+    fun aSecondFingerZoomsThePageWhereTheClaimLetsIt() {
+        val r = Recorder().apply { claim = true; keepsClaim = true; second = ClaimPair.PAGE }
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 100f, 100f, 1f, 0)
+        g.down(1, PointerKind.FINGER, 200f, 100f, 1f, 20)
+        g.move(0, 75f, 100f, 40); g.move(1, 225f, 100f, 40); g.endMove(40)
+        g.move(0, 0f, 100f, 56); g.move(1, 300f, 100f, 56); g.endMove(56)
+        assertEquals(listOf("claim", "pair", "claimEnd(true)", "panBegin", "pan"), r.log)
+        assertEquals(2f, r.lastScale, 0.01f)
+    }
+
+    /** A line that is held for long is held, and no menu opens above it. */
+    @Test
+    fun whatIsHeldOpensNoMenu() {
+        val r = Recorder().apply { claim = true; keepsClaim = true }
+        val g = classifier(r)
+        g.down(0, PointerKind.FINGER, 10f, 10f, 1f, 0)
+        g.tick(800)
+        g.move(0, 60f, 10f, 900); g.endMove(900)
+        g.up(0, 60f, 10f, 950)
+        assertEquals(listOf("claim", "claimMove", "claimEnd(false)"), r.log)
+    }
+
     /** Input runs hundreds of times a second: classifying it and sharing where the pen is allocates nothing. */
     @Test
     fun classifyingInputAllocatesNothing() {
         val quiet = object : GestureListener {
             var n = 0L
             override fun onCommit() { n++ }
-            override fun onClaim(x: Float, y: Float, stylus: Boolean) = false
+            override fun onClaim(x: Float, y: Float, kind: PointerKind) = false
             override fun onClaimMove(x: Float, y: Float) { n++ }
-            override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean) { n++ }
+            override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean) { n++ }
             override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) { n++ }
             override fun onDrawMove(pointerId: Int, x: Float, y: Float, timeMs: Long) { n++ }
             override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) { n++ }

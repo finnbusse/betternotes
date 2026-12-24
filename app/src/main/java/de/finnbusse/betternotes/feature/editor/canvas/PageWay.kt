@@ -33,9 +33,3 @@ internal fun CanvasEditorController.takeTo(ps: PageSlot, view: PageView, animate
     }
     return PageView(s, tx + pageLeft(ps) * s, ty + pageTop(ps) * s)
 }
-
-/** Takes doc point ([docX], [docY]) to screen ([fx], [fy]) with [scale]. */
-internal fun CanvasEditorController.glideTo(scale: Float, docX: Float, docY: Float, fx: Float = viewport.focusX, fy: Float = viewport.focusY) {
-    animator.animateTo(scale, docX, docY, fx, fy)
-    requestFrame()
-}

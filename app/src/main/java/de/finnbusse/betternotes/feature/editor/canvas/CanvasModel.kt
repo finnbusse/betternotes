@@ -87,8 +87,8 @@ enum class CanvasHaptic {
  * of engine undo steps one user action created on a page (text edits and crops group several).
  */
 class History {
-    /** One undo step: [steps] engine steps on [pageId], or a page-text [group] spanning pages. */
-    class Entry internal constructor(val pageId: String, val steps: Int, internal val group: FlowGroup?) {
+    /** One undo step: [steps] engine steps on [pageId], a page-text [group] spanning pages, or lines that went to a new page ([room]). */
+    class Entry internal constructor(val pageId: String, val steps: Int, internal val group: FlowGroup?, internal val room: RoomStep? = null) {
         constructor(pageId: String, steps: Int) : this(pageId, steps, null)
     }
 
@@ -129,10 +129,33 @@ class History {
         }
     }
 
+    /** Pushes the step that took lines to a new page. */
+    internal fun pushRoom(step: RoomStep) {
+        undo += Entry(step.source, 0, null, step)
+        if (undo.size > MAX) undo.removeAt(0)
+        redo.clear()
+        changed()
+    }
+
+    /** [entry] could not be done again just now: it waits for the next try, unless something new came after it. */
+    internal fun notRedone(entry: Entry) {
+        val isLatest = undo.lastOrNull() === entry
+        undo.remove(entry)
+        if (isLatest) redo += entry
+        changed()
+    }
+
+    /** [entry] cannot be done any more. */
+    internal fun remove(entry: Entry) {
+        undo.remove(entry)
+        redo.remove(entry)
+        changed()
+    }
+
     /** Adds steps to the latest entry of [pageId] (grouping), or pushes a new one. */
     fun extendLast(pageId: String, steps: Int) {
         val last = undo.lastOrNull()
-        if (last != null && last.pageId == pageId && last.group == null) {
+        if (last != null && last.pageId == pageId && last.group == null && last.room == null) {
             undo[undo.size - 1] = Entry(pageId, last.steps + steps)
             redo.clear()
             changed()
@@ -148,6 +171,7 @@ class History {
         val out = HashSet<String>()
         for (e in undo + redo) {
             val g = e.group
+            e.room?.let { out += it.pages }
             if (g == null) out += e.pageId else g.parts.forEach { if (!it.detached) out += it.pageId }
         }
         return out
@@ -159,6 +183,7 @@ class History {
      */
     fun dropPage(pageId: String) {
         var changed = false
+        for (e in undo + redo) e.room?.onPageGone(pageId)
         for (e in undo + redo) e.group?.parts?.forEach { if (it.pageId == pageId && !it.detached) { it.detached = true; changed = true } }
         if (undo.removeAll { it.group == null && it.pageId == pageId } or redo.removeAll { it.group == null && it.pageId == pageId }) changed = true
         if (changed) changed()

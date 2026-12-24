@@ -936,6 +936,7 @@ internal class MakeRoom(
 
         private fun moveView(dy: Float) {
             c.viewport.ty += dy
+            c.animator.onPlaced(0f, -dy / c.viewport.scale)
             c.onViewportChanged()
         }
     }

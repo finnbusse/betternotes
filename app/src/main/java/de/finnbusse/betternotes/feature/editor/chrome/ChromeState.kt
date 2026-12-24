@@ -80,6 +80,25 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     /** The stylus hint is shown at most once per editor session. */
     var stylusHintShown = false
 
+    /**
+     * The tool that comes back when the shapes tool was only chosen for what stands above its shapes;
+     * null once a shape was drawn.
+     */
+    private var beforeShapes: Tool? = null
+
+    /** The pen is on the page: what is chosen now is meant. */
+    fun onStroke() {
+        popover = null
+        beforeShapes = null
+    }
+
+    /** Something was laid on the page from the options of the shapes tool: they close, and the hand has its pen again. */
+    fun onPageTool(select: (Tool) -> Unit) {
+        popover = null
+        beforeShapes?.let(select)
+        beforeShapes = null
+    }
+
     /** Bounds in root coordinates, reported by the toolbar. */
     var activeToolBounds by mutableStateOf(Rect.Zero)
     var insertBounds by mutableStateOf(Rect.Zero)
@@ -127,6 +146,7 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     fun onToolTapped(tool: Tool, active: Tool, select: (Tool) -> Unit) {
         if (tool != active) {
             popover = null
+            beforeShapes = if (tool != Tool.SHAPE) null else if (active == Tool.HIGHLIGHTER) active else Tool.PEN
             select(tool)
         } else if (tool.hasOptions(fullStrip)) {
             popover = if (popover is ChromePopover.ToolOptions) null else ChromePopover.ToolOptions(tool)
@@ -183,11 +203,11 @@ class EditorLayoutState(pagePanelOpen: Boolean = false, toolbarCollapsed: Boolea
 
 /**
  * Tools with settings in a popover (text formatting appears while editing instead). What the
- * lasso and the laser pointer have to offer is already there while [fullStrip].
+ * laser pointer has to offer is already there while [fullStrip].
  */
 internal fun Tool.hasOptions(fullStrip: Boolean): Boolean = when (this) {
-    Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SHAPE -> true
-    Tool.LASSO, Tool.LASER -> !fullStrip
+    Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SHAPE, Tool.LASSO -> true
+    Tool.LASER -> !fullStrip
     Tool.TEXT, Tool.PAN -> false
 }
 

@@ -50,6 +50,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.editor.chrome.rows.MakeRoomRow
 import de.finnbusse.betternotes.feature.handwriting.MlKitStarter
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,7 @@ internal fun CanvasContextMenu(
     onText: () -> Unit,
     onSticky: () -> Unit,
     onImage: () -> Unit,
+    onRoom: (() -> Unit)? = null,
 ) {
     PopoverMenu(width = 232.dp) {
         BnListGroup {
@@ -137,6 +139,7 @@ internal fun CanvasContextMenu(
             MenuRow(stringResource(R.string.editor_insert_text), icon = R.drawable.ms_text_fields, onClick = onText)
             MenuRow(stringResource(R.string.editor_insert_sticky), icon = R.drawable.ms_sticky_note_2, onClick = onSticky)
             MenuRow(stringResource(R.string.editor_insert_photo), icon = R.drawable.ms_image, onClick = onImage)
+            if (onRoom != null) MakeRoomRow(onRoom)
         }
     }
 }

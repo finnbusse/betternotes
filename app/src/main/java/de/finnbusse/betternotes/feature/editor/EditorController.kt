@@ -110,8 +110,11 @@ sealed interface EditorEvent {
     /** A hyperlink was tapped. */
     data class OpenUri(val uri: String) : EditorEvent
 
-    /** Show a transient message (snackbar). */
-    data class Message(val text: String) : EditorEvent
+    /** Show a transient message (snackbar), with a way to [show] what it is about if there is one. */
+    data class Message(val text: String, val show: (() -> Unit)? = null) : EditorEvent
+
+    /** A graph was thrown away in which something had been typed: it can still be brought back. */
+    data object GraphDiscarded : EditorEvent
 
     /** Long press with a finger on the canvas: offer paste / insert at [position] (px, canvas relative). */
     data class ContextMenu(val position: Offset, val onSelection: Boolean) : EditorEvent

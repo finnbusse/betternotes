@@ -150,7 +150,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     val isBusy: Boolean get() = op != Op.NONE
 
     /** Something on the page is being written, pointed at or dragged: the page stands still under it. */
-    val needsStillPage: Boolean get() = isBusy || classifier.state == GestureClassifier.State.CLAIMED
+    val needsStillPage: Boolean get() = isBusy || classifier.isClaimed
 
     /** "Pull for a new page" at the end of the document. */
     internal val pull = PagePull(c)
@@ -185,8 +185,18 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     // ------------------------------------------------------------------ claims (selection handles)
 
-    override fun onClaim(x: Float, y: Float, stylus: Boolean): Boolean {
+    /** A guest of the page is held, and not the selection. */
+    override var keepsClaim = false
+        private set
+
+    override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean {
         if (c.readOnly) return false
+        val stylus = kind != PointerKind.FINGER
+        keepsClaim = c.guests.claim(x, y, if (stylus && c.toolFor(kind, stylusButton) == Tool.ERASER) PointerKind.ERASER else kind)
+        if (keepsClaim) {
+            c.holdStill()
+            return true
+        }
         val sel = c.selectionState
         if (sel.slot == null) return false
         val tool = if (stylus) c.toolFor(PointerKind.STYLUS, stylusButton) else c.tools.active
@@ -204,6 +214,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onClaimMove(x: Float, y: Float) {
+        if (keepsClaim) {
+            c.guests.move(x, y)
+            return
+        }
         if (!claimMoved) {
             val way = hypot(x - claimX, y - claimY)
             if (way <= claimSlop) return
@@ -215,7 +229,25 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.selectionState.drag(x, y)
     }
 
-    override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean) {
+    override fun onClaimPair(x0: Float, y0: Float, x1: Float, y1: Float): ClaimPair = when {
+        !keepsClaim -> ClaimPair.IGNORED
+        c.guests.pairBegin(x0, y0, x1, y1) -> ClaimPair.HELD
+        c.guests.letsPinch -> ClaimPair.PAGE
+        else -> ClaimPair.IGNORED
+    }
+
+    override fun onClaimPairMove(x0: Float, y0: Float, x1: Float, y1: Float) = c.guests.pairMove(x0, y0, x1, y1)
+
+    override fun onClaimPairEnd(x: Float, y: Float) = c.guests.pairEnd(x, y)
+
+    override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean) {
+        if (keepsClaim) {
+            keepsClaim = false
+            val v = if (cancelled) null else velocityProvider?.invoke(classifier.liftedId)
+            c.guests.end(x, y, v?.get(0) ?: 0f, v?.get(1) ?: 0f, tap, cancelled)
+            c.letGo()
+            return
+        }
         val sel = c.selectionState
         val cropping = sel.cropping
         sel.endDrag(cancelled || !claimMoved)
@@ -248,6 +280,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val docX = vp.docX(x)
         val docY = vp.docY(y)
         val ps = c.slotAt(docX, docY)
+        if (c.guests.onStrokeStarting(ps)) closing = true
         if (tool == Tool.LASER) {
             op = Op.LASER
             c.laser.down = true
@@ -413,7 +446,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             val slop = classifier.touchSlop / 2 / c.viewport.scale
             if ((1 until p.n).any { hypot(s[it * 5] - s[0], s[it * 5 + 1] - s[1]) > slop }) {
                 shapeSet = true
-                c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
+                if (!c.assists.isGuided) c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
             }
         }
         var i = 1
@@ -424,6 +457,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             val last = (k - 1) * 5
             lastPx = pts[last]; lastPy = pts[last + 1]; lastPressure = pts[last + 2]; lastTilt = pts[last + 3]; lastDt = pts[last + 4]
             feedStroke(k)
+            c.assists.moved(pts, k)
             i += k
         }
     }
@@ -446,8 +480,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 select(ps, poly, p.n, c.toScreenX(ps, p.endX), c.toScreenY(ps, p.endY), p.tap)
             }
             else -> {
+                c.assists.stroke.replayed = true
                 resume(p)
                 if (op == Op.STROKE) endStroke()
+                c.assists.stroke.replayed = false
             }
         }
         op = savedOp
@@ -507,7 +543,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         stroke = c.engineCall { NativeEngine.strokeBegin(page, brush, color, width, pressure, flags, System.currentTimeMillis()) } ?: 0L
         if (stroke == 0L) { op = Op.TAP; return }
         op = Op.STROKE
-        wet = WetStroke(ps, color, tool == Tool.HIGHLIGHTER, brush == NativeEngine.BRUSH_PENCIL, exact)
+        val w = WetStroke(ps, color, tool == Tool.HIGHLIGHTER, brush == NativeEngine.BRUSH_PENCIL, exact)
+        wet = w
         aheadPointer = -1
         wetAhead = false
         shapeFixed = if (tool == Tool.SHAPE) shapeConst(t.shapeKind) else 0
@@ -524,7 +561,11 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         lastTilt = tilt0
         lastDt = dt0
         pts[0] = px; pts[1] = py; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = dt0
+        // a guide that is set now holds from the first point
+        c.assists.stroke.begin(ps, stroke, tool, t.penStyle, kind, w, width, downTime, glassMmPerPt(c.viewport.scale, c.density), pts, 1)
+        c.assists.begin()
         feedStroke(1)
+        c.assists.moved(pts, 1)
     }
 
     private fun shapeConst(kind: ShapeKind): Int = when (kind) {
@@ -554,7 +595,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             Op.STROKE -> {
                 val ps = opSlot ?: return
                 aheadPointer = pointerId
-                feedStroke(collect(e, idx, ps))
+                val n = collect(e, idx, ps)
+                feedStroke(n)
+                c.assists.moved(pts, n)
                 if (holdEnabled) {
                     for (h in 0 until e.historySize) hold.add(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h), e.getHistoricalEventTime(h))
                     hold.add(x, y, e.eventTime)
@@ -563,8 +606,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 }
                 if (shapeFixed != 0 && !shapeSet && hypot(x - startX, y - startY) > classifier.touchSlop / 2) {
                     shapeSet = true
-                    c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
-                    repeatLast()
+                    if (!c.assists.isGuided) {
+                        c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
+                        repeatLast()
+                    }
                 }
             }
             Op.ERASE -> {
@@ -721,6 +766,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun snapHold() {
+        if (c.assists.hold(1)) return
         val shape = c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) } ?: NativeEngine.SHAPE_NONE
         if (shape != NativeEngine.SHAPE_NONE) {
             c.haptic(CanvasHaptic.TICK)
@@ -783,7 +829,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val w = wet ?: return
         val ps = w.slot
         val ep = ps.engine
-        if (autoShape) {
+        if (autoShape && !c.assists.isGuided) {
             c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) }
             repeatLast()
         }
@@ -799,13 +845,19 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             w.level = c.renderLevel
             committed += w
             c.applied(ps, d, 1, layer = w.layer)
+            c.assists.ended(id)
             checkCommittedWet()
+        } else {
+            c.assists.cancelled()
         }
         c.host?.ink?.onInkChanged()
     }
 
     private fun cancelStroke() {
-        if (stroke != 0L) c.engineCall { NativeEngine.strokeCancel(stroke) }
+        if (stroke != 0L) {
+            c.engineCall { NativeEngine.strokeCancel(stroke) }
+            c.assists.cancelled()
+        }
         stroke = 0L
         wet = null
         c.host?.ink?.onInkChanged()
@@ -1011,6 +1063,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.textEditor.finish()
             return
         }
+        if (c.guests.onTapBeside(x, y)) return
         if (handleTap(x, y)) return
         if (c.readOnly) return
         val vp = c.viewport

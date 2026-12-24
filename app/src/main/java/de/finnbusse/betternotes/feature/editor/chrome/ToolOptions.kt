@@ -51,6 +51,10 @@ import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.editor.chrome.rows.AxesRow
+import de.finnbusse.betternotes.feature.editor.chrome.rows.MakeRoomRow
+import de.finnbusse.betternotes.feature.editor.chrome.rows.SetSquareRow
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 
 /**
@@ -60,6 +64,10 @@ import de.finnbusse.betternotes.feature.editor.render.InkContrast
  * @param initialEditColor palette index to open the colour picker for right away, or null
  * @param paperColor paper of the current page, so previews show ink on the real background
  * @param stripShown the toolbar right beside shows all quick settings: they are left out here
+ * @param setSquare whether it lies on the page
+ * @param onSetSquare lays it there or takes it away; null where there is no page
+ * @param onAxes begins a graph; null where nothing can be written
+ * @param onRoom "Platz schaffen"; null where nothing lies below
  */
 @Composable
 internal fun ToolOptions(
@@ -70,6 +78,10 @@ internal fun ToolOptions(
     initialEditColor: Int? = null,
     paperColor: Int = PaperColors.WHITE,
     stripShown: Boolean = false,
+    setSquare: Boolean = false,
+    onSetSquare: ((Boolean) -> Unit)? = null,
+    onAxes: (() -> Unit)? = null,
+    onRoom: (() -> Unit)? = null,
 ) {
     var editing by remember(tool, initialEditColor) { mutableStateOf(initialEditColor) }
     BackHandler(enabled = editing != null) { editing = null }
@@ -90,8 +102,17 @@ internal fun ToolOptions(
                     Tool.PEN -> PenOptions(state, onUpdate, paperColor, stripShown, onEdit = { editing = it })
                     Tool.HIGHLIGHTER -> HighlighterOptions(state, onUpdate, paperColor, stripShown, onEdit = { editing = it })
                     Tool.ERASER -> EraserOptions(state, onUpdate, stripShown)
-                    Tool.LASSO -> LassoOptions(state, onUpdate)
-                    Tool.SHAPE -> ShapeOptions(state, onUpdate, stripShown, onEdit = { editing = it })
+                    Tool.LASSO -> LassoOptions(state, onUpdate, stripShown, onRoom)
+                    Tool.SHAPE -> {
+                        if (!stripShown) ShapeGrid(state, onUpdate)
+                        // one group: the gap between the two is that of a list
+                        if (onSetSquare != null || onAxes != null) Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            if (onSetSquare != null) SetSquareRow(setSquare, onSetSquare)
+                            if (onAxes != null) AxesRow(onAxes)
+                        }
+                        PenWidthSection(state, onUpdate)
+                        PenPaletteSection(state, onUpdate, onEdit = { editing = it })
+                    }
                     Tool.LASER -> LaserOptions(state, onUpdate)
                     Tool.TEXT, Tool.PAN -> Unit
                 }
@@ -372,8 +393,8 @@ private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState)
 // ----------------------------------------------------------------------------------------- lasso
 
 @Composable
-private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
-    ConnectedChoice(
+private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, stripShown: Boolean, onRoom: (() -> Unit)?) {
+    if (!stripShown) ConnectedChoice(
         choices = listOf(
             Choice(LassoMode.FREEFORM, stringResource(R.string.editor_lasso_freeform), R.drawable.ms_lasso_select),
             Choice(LassoMode.RECTANGLE, stringResource(R.string.editor_lasso_rectangle), R.drawable.ms_select),
@@ -387,14 +408,15 @@ private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (onRoom != null) BnListGroup { MakeRoomRow(onRoom) }
 }
 
 // ----------------------------------------------------------------------------------------- shape
 
 @Composable
-private fun ShapeOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, stripShown: Boolean, onEdit: (Int) -> Unit) {
+private fun ShapeGrid(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
     val haptics = rememberChromeHaptics()
-    if (!stripShown) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ShapeKind.entries.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { kind ->
@@ -430,8 +452,6 @@ private fun ShapeOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
             }
         }
     }
-    PenWidthSection(state, onUpdate)
-    PenPaletteSection(state, onUpdate, onEdit)
 }
 
 // ----------------------------------------------------------------------------------------- laser

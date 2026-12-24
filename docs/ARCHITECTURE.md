@@ -391,6 +391,15 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   canvas dims later ink via `NativeEngine.replaySet` and emits `EditorEvent.ReplaySeek` on taps.
 - `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails and
   export using the same code paths as the canvas.
+- **What lies on a page** and is no ink (set square, the axes of a graph, the line of making room) is a
+  `PageGuest`. `CanvasInput` asks the guests before the selection, the renderer draws them into the
+  overlay, and they get frames only while something of them moves. What leads the pen is a
+  `StrokeAssist`; without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
+  one `PageGuests` and one `StrokeAssists` for each canvas. What they have to say goes into the one
+  `MeasurePill` of that canvas.
+- **Pages can glide on their own**: while making room adds a page, the layout has its new places
+  already and the pages below are drawn where they are seen. Whoever needs to know what is under a
+  point asks `CanvasEditorController.slotAt` and `pageTop`, never the layout.
 
 ## 6. Cross-feature contracts
 

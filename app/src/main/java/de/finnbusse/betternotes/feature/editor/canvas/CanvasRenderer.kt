@@ -59,13 +59,16 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
         vp.visibleDocRect(visible)
         vp.layout.visibleRange(visible[0], visible[1], visible[2], visible[3], pages)
-        for (i in pages[0]..pages[1]) {
+        val more = if (c.makeRoom.pagesMove) 1 else 0
+        for (i in pages[0] - more..pages[1] + more) {
             val ps = c.slots.getOrNull(i) ?: continue
+            if (c.makeRoom.hides(ps)) continue
             drawPage(canvas, ps)
         }
         c.input.checkCommittedWet()
         c.input.requestTilesOutOfView()
         c.selectionState.checkLeaving()
+        c.makeRoom.checkLeaving()
         c.flight?.let { if (!it.isShown && isComplete()) c.host?.post { it.isShown = true } }
     }
 
@@ -118,6 +121,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
     /** Draws the paper and everything on it, as far as the page area [visL], [visT], [visR], [visB] shows it. */
     private fun drawContent(canvas: Canvas, ps: PageSlot, visL: Float, visT: Float, visR: Float, visB: Float) {
         drawGround(canvas, ps, visL, visT, visR, visB)
+        c.guests.drawUnderInk(canvas, ps)
         // 4. highlighter, 5. ink
         if (ps.engine != null) {
             setPageToScreen(ps)
@@ -169,7 +173,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             val editing = c.textEditor.editingId
             for (item in ps.boxes) {
                 // boxes selected here are drawn by the selection overlay (a selection made in another window is not)
-                if ((item.element.sel && c.selectionState.slot === ps) || item.id == editing) continue
+                if ((item.element.sel && (c.selectionState.slot === ps || c.makeRoom.lifts(ps))) || item.id == editing) continue
                 val b = item.bounds
                 if (b[2] < visL || b[0] > visR || b[3] < visT || b[1] > visB) continue
                 // text waits for what lies under it like ink does, except on a fill of its own
@@ -423,8 +427,10 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         // may draw a part of the page once more: before everything that lies above the page
         if (ink) c.input.drawWetHighlighters(canvas)
         c.selectionState.drawLeaving(canvas)
+        c.makeRoom.drawInk(canvas)
         c.input.drawOverlay(canvas, ink)
         c.selectionState.draw(canvas)
+        c.guests.draw(canvas)
         c.input.pull.draw(canvas)
     }
 

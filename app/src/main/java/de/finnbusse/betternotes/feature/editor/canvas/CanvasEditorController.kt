@@ -34,6 +34,10 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.ReplayRange
 import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
+import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
+import de.finnbusse.betternotes.feature.editor.graph.GraphBuilder
+import de.finnbusse.betternotes.feature.editor.graph.GraphDesk
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.BoxPainter
 import de.finnbusse.betternotes.feature.editor.render.ImageCache
@@ -125,6 +129,22 @@ class CanvasEditorController internal constructor(
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
     internal val pageText = PageText(this)
+
+    /** What lies on the pages and can be touched, and the one pill that says its measures. */
+    internal val guests = PageGuests({ readOnly }) { host?.invalidateOverlay() }
+    internal val pill = MeasurePillState()
+    internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
+    internal val assists = StrokeAssists(setSquare.assist)
+    internal val graphs = GraphBuilder(scope, guests, pill, { emit(EditorEvent.GraphDiscarded) }, { message(R.string.graph_not_inserted) })
+    internal val graphDesk = GraphDesk(this, graphs)
+    internal val makeRoom = MakeRoom(
+        this, guests, pill,
+        object : RoomHost {
+            override fun record(step: RoomStep) = history.pushRoom(step)
+            override fun tell(text: String, show: (() -> Unit)?) = emit(EditorEvent.Message(text, show))
+            override fun feel(tick: Tick) = this@CanvasEditorController.feel(tick)
+        },
+    )
     internal val input = CanvasInput(this)
     internal val requests = PageRequests(this)
     internal val renderer = CanvasRenderer(this)
@@ -198,6 +218,7 @@ class CanvasEditorController internal constructor(
         tiles.onTileReady = {
             input.onTileReady()
             selectionState.onTileReady()
+            makeRoom.onTileReady()
             host?.invalidatePages()
         }
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false
@@ -354,6 +375,7 @@ class CanvasEditorController internal constructor(
     }
 
     internal fun setDrawing(drawing: Boolean) {
+        pill.still = drawing
         mutableIsDrawing.value = drawing
     }
 
@@ -369,11 +391,17 @@ class CanvasEditorController internal constructor(
     override var readOnly: Boolean = false
         set(value) {
             if (field == value) return
+            if (value) {
+                // while they are still guests that are drawn
+                graphs.cancel()
+                makeRoom.close(atOnce = true)
+            }
             field = value
             if (value) {
                 textEditor.finish()
                 if (selectionState.slot != null) selectionState.clear()
             }
+            guests.onReadOnlyChanged()
         }
 
     internal fun toolFor(kind: PointerKind, stylusButton: Boolean): Tool = when {
@@ -447,6 +475,7 @@ class CanvasEditorController internal constructor(
             if (textEditor.editingSlot === ps) textEditor.cancel()
             requests.onPageGone(ps, failed = false)
             input.onPageGone(ps, failed = false)
+            guests.onPageGone(ps.id)
             releasePage(ps)
             grounds.remove(ps)
         }
@@ -590,6 +619,7 @@ class CanvasEditorController internal constructor(
             paddingSettlesAt = SystemClock.uptimeMillis() + PADDING_SETTLE_MS
             selectionState.publish()
             textEditor.reposition()
+            makeRoom.reposition()
             invalidate()
             if (!paddingSettlePosted) {
                 paddingSettlePosted = true
@@ -633,6 +663,7 @@ class CanvasEditorController internal constructor(
         ensurePages()
         selectionState.publish()
         textEditor.reposition()
+        makeRoom.reposition()
         invalidate()
         if (restored) schedulePersist()
     }
@@ -666,7 +697,7 @@ class CanvasEditorController internal constructor(
             if (ps.engine == null) continue
             if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
             if (ps.id in pinned) continue
-            if (selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps)) {
+            if (selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps) || graphs.holds(ps.id)) {
                 pagesStale = true // in use for the moment, and nobody says when that ends
                 continue
             }
@@ -784,12 +815,20 @@ class CanvasEditorController internal constructor(
 
     /** Slot whose page contains the doc point, or null. */
     internal fun slotAt(docX: Float, docY: Float): PageSlot? {
-        val i = viewport.layout.pageAt(docX, docY)
+        val i = viewport.layout.pageAt(docX, makeRoom.inLayout(docY))
         return if (i >= 0) slots.getOrNull(i) else null
     }
 
     internal fun pageLeft(ps: PageSlot): Float = viewport.layout.left(ps.index)
-    internal fun pageTop(ps: PageSlot): Float = viewport.layout.top(ps.index)
+    internal fun pageTop(ps: PageSlot): Float = viewport.layout.top(ps.index) + makeRoom.shiftOf(ps)
+
+    /** What floats above the canvas (px): the padding ends a gap beyond it. The card of a graph lies beside it as well. */
+    internal fun pillObstacles(): List<Rect> {
+        graphDesk.taken?.let { return it }
+        val gap = ChromeDefaults.Gap.value * density
+        val w = viewport.width.toFloat()
+        return listOf(Rect(0f, 0f, w, viewport.padTop - gap), Rect(0f, viewport.height - viewport.padBottom + gap, w, viewport.height.toFloat()))
+    }
 
     /** Screen px → page-local pt. */
     internal fun toPageX(ps: PageSlot, sx: Float): Float = viewport.docX(sx) - pageLeft(ps)
@@ -857,6 +896,7 @@ class CanvasEditorController internal constructor(
             again = animator.isRunning
             if (!again) onViewportSettled()
         }
+        if (guests.step(dt)) again = true
         if (input.pull.step(dt)) again = true
         if (input.overlayAnimating()) {
             // What fades ends by the time of the frame, drawn or not; the last frame is the one without it.
@@ -882,6 +922,7 @@ class CanvasEditorController internal constructor(
             onViewportChanged()
         }
         selectionState.onViewportSettled()
+        guests.onViewSettled()
         host?.invalidatePages()
     }
 
@@ -914,6 +955,7 @@ class CanvasEditorController internal constructor(
 
     /** Something is written or dragged on the page from now on: the page stands still, whatever moved it. */
     internal fun holdStill() {
+        makeRoom.hold(true)
         handler.removeCallbacks(goHome)
         input.pull.land()
         if (flashes.isNotEmpty()) {
@@ -929,6 +971,7 @@ class CanvasEditorController internal constructor(
 
     /** It is done: a page that was stopped beyond its end or between two goes home when the pen stays away for a while. */
     internal fun letGo() {
+        makeRoom.hold(false)
         if (!stopped && !viewport.isOutOfBounds()) return
         handler.removeCallbacks(goHome)
         handler.postDelayed(goHome, REST_AFTER_PEN_MS)
@@ -1128,6 +1171,7 @@ class CanvasEditorController internal constructor(
         val after = mutableToolState.value
         mutableEffectiveTool.value = overrideTool ?: after.active
         if (before.active != after.active && after.active != Tool.TEXT) textEditor.finish()
+        if (before.active != after.active) makeRoom.close(atOnce = true)
         input.onToolsChanged()
         toolWrites++
         scope.launch {
@@ -1147,6 +1191,7 @@ class CanvasEditorController internal constructor(
     override fun redo() = step(undo = false)
 
     private fun step(undo: Boolean) {
+        if (makeRoom.defer { step(undo) }) return
         // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
         if (undo && input.takeBack()) return
         if (input.isBusy) input.cancelActive()
@@ -1155,6 +1200,19 @@ class CanvasEditorController internal constructor(
         if (pageText.stepInSession(undo)) return
         textEditor.finish()
         val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
+        entry.room?.let { room ->
+            selectionState.clear()
+            makeRoom.step(room, undo) { result ->
+                when {
+                    result == RoomResult.DONE -> Unit
+                    undo -> history.dropPage(room.source)
+                    result == RoomResult.NOT_WRITTEN -> history.notRedone(entry)
+                    else -> history.remove(entry)
+                }
+                updateHistoryFlags()
+            }
+            return
+        }
         entry.group?.let { group ->
             selectionState.clear()
             pageText.step(group, undo)
@@ -1711,6 +1769,8 @@ class CanvasEditorController internal constructor(
         }
         textEditor.finish()
         val viewState = currentViewState()
+        graphs.dispose()
+        makeRoom.dispose()
         disposed = true
         presence.close()
         Choreographer.getInstance().removeFrameCallback(frameCallback)

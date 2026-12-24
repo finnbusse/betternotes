@@ -211,6 +211,10 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - The page panel opens as a strip and grows to a grid on demand.
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
+- What lies on the paper (glass, handles, dashed lines) follows the paper, what floats above it (pill,
+  card, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
+  and the pill on it is dark.
+- One measure is said at a time, in the measure pill, and never below the hand.
 
 ## Widgets
 
