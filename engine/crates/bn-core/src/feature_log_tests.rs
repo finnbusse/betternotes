@@ -557,8 +557,12 @@ fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
                     next.move_done();
                     next.log_changes(true).expect("log");
                 }
-                7 => pages[k].log_changes(false).expect("log"),
-                8 => pages[k].log_changes(true).expect("log"),
+                7 => {
+                    pages[k].log_changes(false).expect("log");
+                }
+                8 => {
+                    pages[k].log_changes(true).expect("log");
+                }
                 9 => {
                     pages[k].save().expect("save");
                 }
@@ -568,7 +572,9 @@ fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
                 }
             }
             if order.is_empty() {
-                pages.iter().for_each(|page| page.log_changes(true).expect("log"));
+                for page in &pages {
+                    page.log_changes(true).expect("log");
+                }
                 safe.push((disk.steps(), [times(&pages[0]), times(&pages[1])].concat()));
             }
         }
