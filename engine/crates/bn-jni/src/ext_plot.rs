@@ -37,6 +37,10 @@ native!(fn plotDerivative(env, term: JString<'l>) -> jstring = std::ptr::null_mu
     }
 });
 
+native!(fn plotIsEverywhere(env, term: JString<'l>) -> jboolean = JNI_FALSE; {
+    Ok(to_jboolean(plot::is_everywhere(&string(env, &term)?)))
+});
+
 native!(fn plotReach(env, term: JString<'l>, from: jdouble, to: jdouble, out: JDoubleArray<'l>) -> jboolean = JNI_FALSE; {
     let values = plot::reach(&string(env, &term)?, from, to);
     write_values(env, &out, values)

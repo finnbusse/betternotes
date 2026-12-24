@@ -437,6 +437,45 @@ fn axes_with_avoided_graphs_look_as_if_these_were_drawn() {
 }
 
 #[test]
+fn numbers_stand_still_while_an_axis_is_pulled() {
+    let sheet = |extent: [f32; 4]| sheet(vec2(200.0, 200.0), vec2(28.34, 28.34), "1 1", extent);
+    let lines = |frame: &str, rest: &str| elements(&(frame.to_owned() + rest)).expect("plot");
+    let outline = |e: &Arc<Element>| e.as_stroke().expect("stroke").data().samples.clone();
+    // The graph lies below the axes, until they reach down and it runs through the numbers.
+    let term = "avoid 1.4 -0,3\naxes ff000000 0.7\n";
+    let (short, long) = (sheet([3.0, 2.0, 5.0, 0.0]), sheet([3.0, 2.0, 5.0, 4.0]));
+    let before = lines(&short, term);
+    let alone = lines(&long, term);
+    let area = short.lines().find(|line| line.starts_with("area")).expect("area").replace("area", "within");
+    let pulled = lines(&long, &format!("{term}{area}\n"));
+    let numbers = |of: &[Arc<Element>], among: &[Arc<Element>]| {
+        let writing = |e: &&Arc<Element>| e.as_stroke().expect("stroke").data().shape.is_none();
+        let there: Vec<_> = among.iter().map(outline).collect();
+        of.iter().filter(writing).filter(|e| !there.contains(&outline(e))).count()
+    };
+    assert_eq!(numbers(&before, &pulled), 0, "all that was written is where it was");
+    assert!(numbers(&before, &alone) > 0, "without it the graph moves something");
+    // Nothing gives way where there is nothing of both.
+    let apart = "within 900 900 950 950\n";
+    let free = lines(&long, &format!("{term}{apart}"));
+    assert_eq!(numbers(&lines(&long, "axes ff000000 0.7\n"), &free), 0);
+}
+
+#[test]
+fn ink_can_keep_its_colours() {
+    let flags = |plot: &str| {
+        let page = open_page("plot-exact");
+        page.add_plot(plot, 1).expect("plot");
+        let all = data(&page);
+        assert!(!all.is_empty());
+        all.iter().filter(|s| s.flags & crate::model::STROKE_EXACT_COLOR != 0).count() * 100 / all.len()
+    };
+    let plot = usual() + AXES + PARABOLA;
+    assert_eq!((flags(&plot), flags(&(plot.clone() + "exact\n"))), (0, 100));
+    assert!(preview(&(plot.clone() + "exact\nexact\n")).is_err() && preview(&(plot + "exact 1\n")).is_err());
+}
+
+#[test]
 fn names_stand_beside_the_ends_of_their_graphs() {
     let name = 1.15 * axes::Layout::new(dvec2(f64::from(CM), f64::from(CM))).height;
     let places = |plot: &str, letters: &str| -> Vec<Vec2> {
@@ -679,7 +718,7 @@ fn numbers_are_read_at_each_of_their_places() {
                 let page = open_page("plot-each-place");
                 // The arrows and ticks, and some numbers of each axis at the place in question, later any.
                 let shapes: Vec<StrokeData> = strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect();
-                let mut pen = Pen { origin: spec.frame.origin, strokes: shapes };
+                let mut pen = Pen { origin: spec.frame.origin, flags: 0, strokes: shapes };
                 let k = extent as i64;
                 for (axis, scale) in scales.into_iter().enumerate() {
                     for k in [-k, -k / 2, k].into_iter().filter(|k| *k != 0) {
@@ -715,7 +754,7 @@ fn numbers_side_by_side_are_told_apart() {
     let tick = vec2(12.5, 12.5);
     let spec = Spec::parse(&(sheet(vec2(300.0, 300.0), tick, "1 1", [12.0, 12.0, 12.0, 12.0]) + AXES)).expect("plot");
     let layout = axes::Layout::new(spec.frame.tick);
-    let mut pen = Pen { origin: spec.frame.origin, strokes: strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect() };
+    let mut pen = Pen { origin: spec.frame.origin, flags: 0, strokes: strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect() };
     let mut write = |text: &str, at: DVec2| digits::write(text, at, layout.height).iter().for_each(|line| pen.line(Ink { argb: 0xFF00_0000, width: 0.7 }, line));
     write("-2", layout.at_y("-2", -2)[0]);
     write("3", layout.at_y("3", 3)[0]);
@@ -752,7 +791,7 @@ fn axes_with_larger_digits_are_read() {
     let layout = axes::Layout::with_digits(tick, 0.27);
     assert!(layout.height > axes::Layout::new(tick).height + 0.4);
     let shapes = strokes(&Spec::parse(&(usual() + AXES)).expect("plot")).expect("strokes").into_iter().filter(|s| s.shape.is_some());
-    let mut pen = Pen { origin, strokes: shapes.collect() };
+    let mut pen = Pen { origin, flags: 0, strokes: shapes.collect() };
     let ink = Ink { argb: 0xFF1F_1F1F, width: 0.9 };
     let mut write = |text: &str, at: DVec2, height: f64| digits::write(text, at, height).iter().for_each(|line| pen.line(ink, line));
     for k in (-5..=5i64).filter(|k| *k != 0) {
@@ -953,7 +992,7 @@ fn what_is_no_coordinate_system_is_not_taken_for_one() {
 fn random_descriptions(seed: u64, rounds: usize) -> [usize; 2] {
     let words = [
         "origin", "ticks", "units", "area", "axes", "graph", "derivative", "tangent", "decimal", "solid", "dashed", "ff000000", "1", "0", "-3", "1e5", "28.34", "1e-9",
-        "NaN", "inf", "pi", ";", ",", ".", "x", "1/x", "tan(x)", "x^x", "ä", "\n", "\n", "\u{0}", "avoid", "avoid-derivative", "avoid-tangent", "name", "f", "g", "h",
+        "NaN", "inf", "pi", ";", ",", ".", "x", "1/x", "tan(x)", "x^x", "ä", "\n", "\n", "\u{0}", "avoid", "avoid-derivative", "avoid-tangent", "name", "f", "g", "h", "exact", "within",
     ];
     let mut rng = Rng(seed);
     let (mut good, mut bad) = (0, 0);
@@ -1091,7 +1130,7 @@ fn plots_to_look_at() {
 
     // The alphabet, small as on the page and large.
     let page = open_page("plot-look-digits");
-    let mut pen = Pen { origin: dvec2(0.0, 0.0), strokes: Vec::new() };
+    let mut pen = Pen { origin: dvec2(0.0, 0.0), flags: 0, strokes: Vec::new() };
     let ink = |width: f32| Ink { argb: 0xFF1F_1F1F, width };
     for (text, x, y, height, width) in [
         ("0123456789", 14.0, 30.0, 7.1, 0.9),

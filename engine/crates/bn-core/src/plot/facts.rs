@@ -1,7 +1,8 @@
 //! What is said about a function in words and numbers, beside its graph: the equation of a
-//! tangent and the heights the graph reaches (`NativeEngine.plotTangent`, `plotReach`).
+//! tangent, the heights the graph reaches, and whether it has gaps (`NativeEngine.plotTangent`,
+//! `plotReach`, `plotIsEverywhere`).
 
-use super::expr::Term;
+use super::expr::{Function, Op, Term};
 
 /// Number of evenly spaced places at which [`reach`] looks.
 const PLACES: usize = 512;
@@ -34,6 +35,31 @@ pub fn reach(term: &str, from: f64, to: f64) -> Option<[f64; 4]> {
     Some([values[0], values[end], below(TAIL), below(1.0 - TAIL)])
 }
 
+/// True when `term` has a value for every x, as far as one can tell from how it is written: x is
+/// in no root, logarithm, tangent, arcsine, arccosine and divisor, not below a negative or broken
+/// exponent, and in an exponent only over a positive number. False for a term that cannot be read.
+pub fn is_everywhere(term: &str) -> bool {
+    let Ok(term) = Term::parse(term) else { return false };
+    let (steps, _) = term.steps();
+    let constant = |at: usize| match steps[at] {
+        Op::Const(value) => Some(value),
+        _ => None,
+    };
+    // What depends on no x has been worked out already, so every other step has one.
+    steps.iter().all(|step| match *step {
+        Op::Const(value) => value.is_finite(),
+        Op::X | Op::Neg(_) | Op::Add(..) | Op::Sub(..) | Op::Mul(..) => true,
+        Op::Div(_, divisor) => constant(divisor).is_some_and(|v| v != 0.0),
+        Op::Pow(base, exponent) => match constant(exponent) {
+            Some(v) => v >= 0.0 && v.fract() == 0.0,
+            None => constant(base).is_some_and(|v| v > 0.0),
+        },
+        Op::Call(function, _) => {
+            !matches!(function, Function::Sqrt | Function::Ln | Function::Tan | Function::Asin | Function::Acos)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,6 +78,24 @@ mod tests {
         assert_near(tangent("e^(x)", 1.0), [std::f64::consts::E, 0.0]);
         for (term, x) in [("abs(x)", 0.0), ("sqrt(x)", 0.0), ("ln(x)", -1.0), ("1/x", 0.0), ("x^(2)", f64::NAN), ("x^(2)", f64::INFINITY), ("x+", 1.0), ("", 1.0)] {
             assert_eq!(tangent(term, x), None, "{term} at {x}");
+        }
+    }
+
+    #[test]
+    fn functions_with_gaps_are_told_apart() {
+        let whole = [
+            "7", "x", "x^(2)-3", "0,5x+1", "3sin(2x)-cos(x)", "e^(-x^(2))", "2^(x)", "x^(3)/4", "x/(1+1)", "abs(x)", "sqrt(2)x", "ln(2)*x", "cbrt(x)", "arctan(x)",
+            "x^(0)", "(1-0.250)*(x)+0.250*(x^(2)-3)", "tan(1)x",
+        ];
+        for term in whole {
+            assert!(is_everywhere(term), "{term}");
+        }
+        let gaps = [
+            "sqrt(x)", "ln(x)", "lg(x)", "tan(x)", "1/x", "1/(x^(2)+1)", "x^(-1)", "x^(0,5)", "x^(x)", "(-2)^(x)", "0^(x)", "x/0", "1/0", "arcsin(x)", "arccos(x/9)",
+            "sin(1/x)", "(1-0.250)*(x)+0.250*(ln(x))", "x+", "",
+        ];
+        for term in gaps {
+            assert!(!is_everywhere(term), "{term}");
         }
     }
 

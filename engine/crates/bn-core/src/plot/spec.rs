@@ -60,7 +60,11 @@ pub(super) struct Spec {
     pub graphs: Vec<Graph>,
     /// Graphs with the width of their line that are not drawn, but keep writing away.
     pub avoided: Vec<(f64, Term)>,
+    /// Left, top, right and bottom of where writing gives way to those, relative to the origin.
+    pub within: Option<[f64; 4]>,
     pub names: Vec<Name>,
+    /// The ink keeps its colours on every ground.
+    pub exact: bool,
 }
 
 /// Letters that name graphs.
@@ -196,7 +200,8 @@ fn once<T>(value: Option<T>, name: &str) -> Result<T> {
 
 impl Spec {
     pub fn parse(text: &str) -> Result<Spec> {
-        let (mut origin, mut ticks, mut units, mut area) = (None, None, None, None);
+        let (mut origin, mut ticks, mut units, mut area, mut within) = (None, None, None, None, None);
+        let mut exact = false;
         let mut axes = None;
         let mut decimal = ',';
         let (mut graphs, mut avoided, mut names) = (Vec::new(), Vec::new(), Vec::new());
@@ -208,6 +213,11 @@ impl Spec {
                 "ticks" => ticks.replace(words.numbers::<2>()?).is_some(),
                 "units" => units.replace(words.numbers::<2>()?).is_some(),
                 "area" => area.replace(words.numbers::<4>()?).is_some(),
+                "within" => within.replace(words.numbers::<4>()?).is_some(),
+                "exact" => {
+                    words.end()?;
+                    std::mem::replace(&mut exact, true)
+                }
                 "axes" => {
                     let ink = words.ink()?;
                     words.end()?;
@@ -246,7 +256,8 @@ impl Spec {
         let frame =
             Frame { origin: dvec2(x, y), tick: dvec2(dx, dy), unit: dvec2(ux, uy), left: l - x, top: t - y, right: r - x, bottom: b - y };
         frame.validate(axes.is_some())?;
-        Ok(Spec { frame, axes, decimal, graphs, avoided, names })
+        let within = within.map(|[l, t, r, b]| [l - x, t - y, r - x, b - y]);
+        Ok(Spec { frame, axes, decimal, graphs, avoided, within, names, exact })
     }
 }
 

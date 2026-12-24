@@ -1252,6 +1252,15 @@ object NativeEngine {
     @JvmStatic external fun plotReach(term: String, from: Double, to: Double, out: DoubleArray): Boolean
 
     /**
+     * Whether [term] has a value for every x, as far as one can tell from how it is written: x is in
+     * no root, logarithm, tangent, arcsine, arccosine and divisor, not below a negative or broken
+     * exponent, and in an exponent only over a positive number. The graphs of two such terms can be
+     * mixed, `(1-t)*(old)+t*(new)`, without a gap or a pole on the way. Microseconds, changes
+     * nothing; false for a term that cannot be read.
+     */
+    @JvmStatic external fun plotIsEverywhere(term: String): Boolean
+
+    /**
      * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
      * as [plotCommit] would add them: axes, ticks, numbers, names of the axes, graphs, names of the
      * graphs. Numbers give way to the graphs, so while a graph changes from frame to frame draw the

@@ -291,6 +291,10 @@ class NativeEngine13Test {
         assertArrayEquals(doubleArrayOf(-9.0, 11.0, -8.0, 10.0), reach, 0.03)
         assertFalse("no values", NativeEngine.plotReach("ln(x)", -5.0, -1.0, reach))
         assertTrue(reach.all { it.isNaN() })
+
+        assertTrue(NativeEngine.plotIsEverywhere("x^(2)-3"))
+        assertFalse("not at 0", NativeEngine.plotIsEverywhere("1/x"))
+        assertFalse("no term", NativeEngine.plotIsEverywhere("x+"))
     }
 
     @Test

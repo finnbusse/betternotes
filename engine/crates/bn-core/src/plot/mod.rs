@@ -26,6 +26,8 @@
 //! avoid 1.4 0,5x^2                           keeps writing away as if this graph were drawn
 //! avoid-derivative 1.4 0,5x^2                the same for what `derivative` and
 //! avoid-tangent 1.4 1,5; 0,5x^2              `tangent` draw
+//! within 0 113.36 340.08 311.73              only the part of these graphs in here keeps writing away
+//! exact                                      the ink has these colours on every ground
 //! ```
 //!
 //! - Terms are written as in a maths book, see `parse.rs`. They reach to the end of the line and
@@ -44,6 +46,8 @@
 //!   So the axes can be drawn once with `avoid` for graphs that change from frame to frame: they
 //!   look as if the graphs were drawn with them. Names find their place in the same way,
 //!   also when the axes are ink already.
+//! - While an axis is pulled longer, `within` with the area from before keeps its numbers in
+//!   their places: they do not see what the graphs do in the new part.
 //! - The place of a tangent is a term too (`π/2`). Where the function has no tangent, or the
 //!   place is no fixed number, nothing is drawn.
 //!
@@ -75,13 +79,13 @@ use std::sync::Arc;
 
 use crate::error::Result;
 use crate::geom::{Affine, DVec2, Rect, Vec2};
-use crate::model::{Brush, Element, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_POLYLINE};
+use crate::model::{Brush, Element, ElementList, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_EXACT_COLOR, STROKE_POLYLINE};
 use crate::page::{Page, PageView};
 use crate::render::{export_outlines, Layer};
 use crate::shapes::shape_samples;
 
 pub use expr::{Evaluator, Term};
-pub use facts::{reach, tangent};
+pub use facts::{is_everywhere, reach, tangent};
 pub use formula::derivative;
 pub use parse::{Fault, TermError};
 pub use read::{read_axes, Axes};
@@ -106,6 +110,8 @@ const NAME_WIDTH: f32 = 0.9;
 /// Turns lines relative to an origin into strokes.
 struct Pen {
     origin: DVec2,
+    /// Flags all strokes have.
+    flags: u8,
     strokes: Vec<StrokeData>,
 }
 
@@ -121,7 +127,7 @@ impl Pen {
             argb: ink.argb,
             width: ink.width,
             sensitivity: 1.0,
-            flags,
+            flags: self.flags | flags,
             created_ms: 0,
             samples,
             shape,
@@ -163,10 +169,20 @@ impl Frame {
 fn strokes(spec: &Spec) -> Result<Vec<StrokeData>> {
     let window = spec.frame.window();
     let drawn = spec.graphs.iter().map(|graph| (f64::from(graph.ink.width), &graph.term));
-    let avoided = spec.avoided.iter().map(|(width, term)| (*width, term));
-    let curves: Vec<Curve> = drawn.chain(avoided).map(|(width, term)| Curve { lines: trace(term, &window), width }).collect();
+    let mut curves: Vec<Curve> = drawn.map(|(width, term)| Curve { lines: trace(term, &window), width }).collect();
+    let seen = spec.within.map_or(Some(window), |[left, top, right, bottom]| {
+        let part = Window {
+            left: left.max(window.left),
+            top: (top + END_GAP).max(window.top),
+            right: (right - END_GAP).min(window.right),
+            bottom: bottom.min(window.bottom),
+            ..window
+        };
+        (part.left < part.right && part.top < part.bottom).then_some(part)
+    });
+    curves.extend(spec.avoided.iter().map(|(width, term)| Curve { lines: seen.map_or_else(Vec::new, |seen| trace(term, &seen)), width: *width }));
 
-    let mut pen = Pen { origin: spec.frame.origin, strokes: Vec::new() };
+    let mut pen = Pen { origin: spec.frame.origin, flags: if spec.exact { STROKE_EXACT_COLOR } else { 0 }, strokes: Vec::new() };
     let mut places = Places::new(&curves);
     // Without a line for them the axes are on the page already. Names keep away from the usual
     // places of their numbers then.
@@ -191,8 +207,9 @@ fn strokes(spec: &Spec) -> Result<Vec<StrokeData>> {
     }
     let height = axes::NAME_SCALE * axes::Layout::new(spec.frame.tick).height;
     for name in &spec.names {
-        // Usually it is one of those that are followed anyway.
-        let known = spec.graphs.iter().map(|graph| &graph.term).chain(spec.avoided.iter().map(|(_, term)| term)).position(|term| *term == name.term);
+        // Usually it is one of those that are followed anyway, unless only a part of them is.
+        let avoided = spec.avoided.iter().filter(|_| spec.within.is_none()).map(|(_, term)| term);
+        let known = spec.graphs.iter().map(|graph| &graph.term).chain(avoided).position(|term| *term == name.term);
         let writing = match known {
             Some(i) => places.write_name(name.letter, &curves[i].lines, &spec.frame, height),
             None => places.write_name(name.letter, &trace(&name.term, &window), &spec.frame, height),
