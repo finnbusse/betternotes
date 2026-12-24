@@ -1,0 +1,1006 @@
+package de.finnbusse.betternotes.feature.editor.canvas
+
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.engine.EnginePage
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.feature.editor.chrome.CompactWidth
+import de.finnbusse.betternotes.feature.editor.chrome.GripSize
+import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
+import de.finnbusse.betternotes.feature.editor.chrome.PlaceOnLine
+import de.finnbusse.betternotes.feature.editor.chrome.RoomGripState
+import de.finnbusse.betternotes.feature.editor.chrome.TargetSize
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** What [MakeRoom] tells the editor. Main thread. */
+internal interface RoomHost {
+    /** Lines went to a new page. That is one step for undo, [step], and the latest there is; it goes to [MakeRoom.step]. */
+    fun record(step: RoomStep)
+
+    /** Says [text] for a moment, with a way to [show] what it is about if there is one. */
+    fun tell(text: String, show: (() -> Unit)?)
+
+    /** The hand feels [tick], see [constant]. */
+    fun feel(tick: RoomTick)
+}
+
+/** The [HapticFeedbackConstants] to play for it on a device with API level [sdk]. */
+internal fun RoomTick.constant(sdk: Int = Build.VERSION.SDK_INT): Int = when (this) {
+    RoomTick.ARRIVES -> Tick.SNAP.constant(sdk)
+    RoomTick.LEAVES_PAGE ->
+        if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK
+    RoomTick.MEETS -> Tick.REJECT.constant(sdk)
+    RoomTick.KEPT -> Tick.SOFT.constant(sdk)
+}
+
+/**
+ * Making room: a dashed line between two lines of a page, with a grip at its end. What lies below
+ * the line hangs on the finger that pulls it and comes to rest on the lines of the paper; what no
+ * longer fits on the page goes to a new one behind it. One per canvas, made with it. Main thread.
+ *
+ * Finding a place: [look] when a menu opens, [canOpen] says whether its row is there, [open] when it
+ * is chosen. From then on it is a guest of [guests] until everything has come to rest: there it gets
+ * the touches, the frames and the news of the view, and draws the dashed line. The grip is a layer of
+ * the editor (`MakeRoomGrip` with [grip]), so is the [pill].
+ *
+ * What the canvas asks for itself, because no guest does it:
+ * - [lifts]: the boxes of the page that are selected are drawn here, not with the page
+ * - [drawInk]: the lifted lines, on the overlay above the pages and below wet ink
+ * - [checkLeaving] after the pages were drawn, and [onTileReady] with every tile
+ * - [shiftOf], [hides] and [pagesMove]: a new page opens its place, and what follows moves down
+ * - [reposition] whenever the view has moved, before the frame is laid out: line and grip are one
+ *
+ * The line goes when something else begins: the guest hears of taps and strokes, [close] is for
+ * everything else (another tool, read mode). What is written is [RoomCommit]'s; undo of a step that
+ * spans two pages comes back to [step].
+ */
+internal class MakeRoom(
+    private val c: CanvasEditorController,
+    private val guests: PageGuests,
+    private val pill: MeasurePillState,
+    private val host: RoomHost,
+) : PageGuest {
+    /** Above everything else that lies on the page: it was asked for just now, and goes with the next touch beside it. */
+    override val z get() = Z
+
+    val grip = RoomGripState()
+
+    private enum class State {
+        /** There is no line, or one that goes. */
+        AWAY,
+
+        /** The line lies on the page and can be pulled. */
+        OPEN,
+
+        /** Lines are being written to a new page. */
+        WRITING,
+    }
+
+    private var state = State.AWAY
+    private val dp = c.density
+    private val words = RoomWords(c.context.resources)
+    private val rows = RoomRows(c.docId, c.app.pages, c.app.trash, c.app.integrity)
+    private val commit = RoomCommit(c.docId, c.app.pageStore, Pages())
+
+    /** The line as it is seen, also while it goes: at the height [split] of the page [on] (pt), between [left] and [right] (NaN: over all of it). */
+    private var on: PageSlot? = null
+    private var split = 0f
+    private var left = Float.NaN
+    private var right = Float.NaN
+    private val guide = DashedGuide(dp)
+    private val seen = CanvasSprings.defaultEffects()
+    private val look = HeldLook()
+
+    /** Where the line ends: 0 before the grip, 1 before the pill. */
+    private val end = CanvasSprings.fastEffects()
+    private val place = PlaceOnLine {
+        c.host?.invalidateOverlay()
+        c.requestFrame()
+    }
+
+    /** What hangs on the finger, and what a pull does with it; null until its pictures are there. */
+    private var ink: RoomInk? = null
+    private var pull: RoomPull? = null
+
+    /** How far it is pulled from where it lies on the page (pt): by the finger that holds it, or by [nudge]. */
+    private var pulled = 0f
+
+    /** On top of that: what it still has to go since it was let go. */
+    private val rest = SpringAxis(SPRING_STIFFNESS, SPRING_DAMPING)
+    private var held = false
+
+    /** A touch that has nothing to pull. */
+    private var idle = false
+    private var grabbedAt = 0f
+    private var grabY = 0f
+    private var fingerY = 0f
+    private var scrolled = false
+    private var feel: RoomFeel? = null
+    private var saidAmount = 0
+    private var saidGoing = 0
+
+    /** Lifted lines that go back to the tiles, and those that come to a new page. */
+    private val leaving = ArrayList<RoomInk>()
+    private var arriving: RoomInk? = null
+    private var move: Move? = null
+    private var following: Following? = null
+
+    /** A step over two pages is being written or taken back; [waiting] is what has to wait for it. */
+    private var busy = false
+    private val waiting = ArrayList<() -> Unit>()
+
+    /** The page is changed from here right now, and something else has changed the document while lines were written to a new page. */
+    private var mine = false
+    private var touched = false
+    private val onHistory: () -> Unit = {
+        if (state == State.WRITING) touched = true else if (!mine) drop()
+    }
+    private var watches = false
+    private val range = FloatArray(2)
+
+    // ------------------------------------------------------------------ finding a place
+
+    /** A gap that was found, before anybody asked for the line in it. */
+    private class Gap(val slot: PageSlot, val page: EnginePage, val x: Float, val y: Float, val ids: LongArray, val out: FloatArray, val revision: Long)
+
+    private var gap: Gap? = null
+    private var asked = 0
+
+    /** There is something to pull at the place [look] was called with last. Snapshot state. */
+    var canOpen by mutableStateOf(false)
+        private set
+
+    /** Looks for a gap at ([x], [y]) (px); [canOpen] says a moment later what came of it. */
+    fun look(x: Float, y: Float) {
+        val vp = c.viewport
+        val slot = c.slotAt(vp.docX(x), vp.docY(y))
+        if (slot == null) forget() else look(slot, c.toPageX(slot, x), c.toPageY(slot, y)) {}
+    }
+
+    /** The same without a place: at the upper edge of what is selected, otherwise in the middle of the page in view. */
+    fun look() {
+        val vp = c.viewport
+        val selected = c.selectionState.slot
+        if (selected != null) {
+            val b = c.selectionState.bounds
+            look(selected, (b[0] + b[2]) / 2, b[1]) {}
+            return
+        }
+        val slot = c.slots.getOrNull(vp.centerPage()) ?: return forget()
+        val top = max(vp.padTop, c.toScreenY(slot, 0f))
+        val bottom = vp.height - vp.padBottom
+        val middle = (top + if (slot.infinite) bottom else min(bottom, c.toScreenY(slot, slot.entity.height))) / 2
+        look(slot, Float.NaN, c.toPageY(slot, middle)) {}
+    }
+
+    private fun forget() {
+        asked++
+        gap = null
+        canOpen = false
+    }
+
+    private fun look(slot: PageSlot, x: Float, y: Float, then: () -> Unit) {
+        forget()
+        val page = slot.engine ?: return
+        if (busy || c.readOnly || page.readOnly || c.pageText.holds(slot) || c.pageText.frameOn(slot) != null) return
+        val ask = asked
+        c.scope.launch {
+            val found = withContext(RoomInk.WORKER) {
+                c.engineCall {
+                    val revision = NativeEngine.pageRevision(page.handle)
+                    val out = FloatArray(NativeEngine.SPREAD_HEADER + NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_ALL))
+                    Gap(slot, page, x, y, NativeEngine.spreadPlan(page.handle, x, y, out), out, revision)
+                }
+            }
+            if (ask != asked || found == null || found.ids.isEmpty()) return@launch
+            gap = found
+            canOpen = true
+            then()
+        }
+    }
+
+    /** Lays the line in the gap that was found. False when there is none any more. */
+    fun open(): Boolean {
+        val g = gap ?: return false
+        forget()
+        if (busy || g.slot.engine !== g.page || c.readOnly) return false
+        c.textEditor.finish()
+        c.selectionState.clear()
+        close(atOnce = true)
+        giveBack()
+        if (c.engineCall { NativeEngine.pageRevision(g.page.handle) } != g.revision) {
+            // it has changed since
+            look(g.slot, g.x, g.y) { open() }
+            return false
+        }
+        val lifted = RoomInk.lift(c, g.slot, g.page, RoomPlan.blocksOf(g.ids, g.out), g.out[3].toInt()) { ready -> if (ready) onReady(g) else close(atOnce = true) } ?: return false
+        ink = lifted
+        on = g.slot
+        split = g.out[0]
+        left = g.out[4]
+        right = g.out[5]
+        state = State.OPEN
+        watch(true)
+        seen.snapTo(0f)
+        fade(seen, 1f, DEFAULT_EFFECTS)
+        end.snapTo(0f)
+        rest.snapTo(0f)
+        grip.value = null
+        grip.stepsUp = 0
+        grip.stepsDown = 0
+        grip.step = 0
+        grip.onStep = ::goTo
+        grip.onDone = { close() }
+        grip.isShown = true
+        pill.prepare()
+        guests.add(this)
+        show()
+        return true
+    }
+
+    private fun onReady(g: Gap) {
+        val lifted = ink ?: return
+        if (state != State.OPEN) return
+        val e = g.slot.entity
+        // what is printed on a page of a PDF has lines of its own, or none
+        val paper = RoomPaper.of(if (e.pdfAsset != null) PaperTemplate.BLANK else e.template, e.spacing, if (g.slot.infinite) 0f else e.width, if (g.slot.infinite) 0f else e.height)
+        offer(RoomPull(paper, RoomPlan(split, g.out[1], g.out[2], left, right, lifted.blocks)))
+        if (held) moved() else show()
+    }
+
+    private fun offer(p: RoomPull) {
+        pull = p
+        grip.step = 0
+        val step = stepOf(p)
+        grip.stepsUp = (-p.up / step + ROUNDING).toInt()
+        grip.stepsDown = min((p.down / step + ROUNDING), MAX_STEPS).toInt()
+    }
+
+    // ------------------------------------------------------------------ the finger
+
+    private fun lineY(slot: PageSlot): Float = c.toScreenY(slot, split + (ink?.offset ?: 0f))
+
+    override fun claim(x: Float, y: Float, kind: PointerKind): Boolean {
+        val slot = on ?: return false
+        if (state == State.AWAY || kind == PointerKind.PALM) return false
+        val dy = abs(y - lineY(slot))
+        val target = TargetSize.value * dp / 2
+        val takes = if (kind == PointerKind.FINGER) {
+            dy <= target && x <= grip.x + target && x >= place.start
+        } else {
+            hypot(x - grip.x, dy) <= GripSize.value * dp / 2
+        }
+        if (!takes) return false
+        idle = state == State.WRITING
+        if (idle) return true
+        held = true
+        look.held = true
+        scrolled = false
+        // what TalkBack has pulled goes on from there
+        grabbedAt = c.toPageY(slot, y) - pulled
+        grabY = y
+        fingerY = y
+        feel = pull?.let(::RoomFeel)?.also { it.moved(pulled) }
+        if (pulled == 0f) unsay()
+        c.requestFrame()
+        return true
+    }
+
+    override fun move(x: Float, y: Float) {
+        if (!held) return
+        fingerY = y
+        moved()
+        if (scrollSpeed() != 0f) c.requestFrame()
+    }
+
+    /** The finger is at another place of the page. */
+    private fun moved() {
+        val slot = on ?: return
+        pulled = c.toPageY(slot, fingerY) - grabbedAt
+        val p = pull
+        if (p != null) {
+            val f = feel ?: RoomFeel(p).also { feel = it }
+            f.moved(pulled)?.let(host::feel)
+        }
+        show()
+    }
+
+    override fun end(x: Float, y: Float, vx: Float, vy: Float, tap: Boolean, cancelled: Boolean) {
+        if (idle) {
+            idle = false
+            return
+        }
+        if (!held) return
+        held = false
+        look.held = false
+        feel = null
+        if (scrolled) c.onViewportSettled()
+        val p = pull
+        if (p == null || cancelled) {
+            settle(0f, 0f)
+            pill.hide()
+        } else {
+            release(if (p.moves(pulled)) vy / c.viewport.scale else 0f)
+        }
+        c.requestFrame()
+    }
+
+    /** Where they are shown now, from where they lie on the page. */
+    private fun shownNow(): Float = (pull?.shown(pulled) ?: 0f) + rest.value
+
+    /** Lets go of the pull; from where they are they go to [target] with [speed] (pt/s). */
+    private fun settle(target: Float, speed: Float) {
+        val now = shownNow()
+        pulled = 0f
+        rest.value = now
+        rest.velocity = speed
+        rest.target = target
+        if (!ValueAnimator.areAnimatorsEnabled()) rest.snapTo(target)
+        show()
+    }
+
+    /** What was pulled is kept. */
+    private fun release(speed: Float) {
+        val p = pull ?: return
+        val dy = p.kept(pulled)
+        val from = p.firstGoing(pulled)
+        val said = said()
+        when {
+            dy == 0f -> {
+                settle(0f, speed)
+                pill.hide()
+            }
+            from == p.plan.blocks.size -> {
+                val slot = checkNotNull(on)
+                val page = checkNotNull(slot.engine)
+                val dirty = FloatArray(4)
+                settle(dy, speed)
+                mine = true
+                val done = c.engineCall { NativeEngine.spreadApply(page.handle, p.plan.ids, dy, NOTHING, dirty) } ?: false
+                if (done) c.applied(slot, dirty, 1)
+                mine = false
+                if (done) {
+                    placed(dy)
+                    offer(p.movedBy(dy))
+                    grip.value = said
+                    host.feel(RoomTick.KEPT)
+                    pill.letGo(c::requestFrame)
+                } else {
+                    rest.target = 0f
+                    pill.hide()
+                }
+                show()
+            }
+            else -> {
+                grip.value = said
+                state = State.WRITING
+                settle(dy, speed)
+                pill.letGo(c::requestFrame)
+                overflow(p, dy, from)
+            }
+        }
+        c.requestFrame()
+    }
+
+    /** The page has them [dy] pt lower than before: from there it is as much less to go. */
+    private fun placed(dy: Float) {
+        split += dy
+        rest.value -= dy
+        rest.target -= dy
+        ink?.placed(dy)
+        ink?.offset = shownNow()
+    }
+
+    // ------------------------------------------------------------------ without a finger
+
+    private fun stepOf(p: RoomPull): Float = if (p.paper.step == 0f) BLANK_STEP else p.paper.step
+
+    /** TalkBack pulls them to the [step]th line from where they lie. It is kept with "Fertig", or when the line goes. */
+    private fun goTo(step: Int) {
+        val p = pull ?: return
+        if (state != State.OPEN || held) return
+        val now = shownNow()
+        pulled = (step * stepOf(p)).coerceIn(p.up, p.down)
+        rest.target = 0f
+        rest.value = if (ValueAnimator.areAnimatorsEnabled()) now - p.shown(pulled) else 0f
+        rest.velocity = 0f
+        grip.step = step
+        if (pulled == 0f) unsay()
+        show()
+        grip.value = said()
+        c.requestFrame()
+    }
+
+    // ------------------------------------------------------------------ what is seen of it
+
+    /** Something has moved: pictures, line, grip and pill go to their places. */
+    private fun show() {
+        val p = pull
+        ink?.offset = shownNow()
+        if (p != null && state == State.OPEN) {
+            ink?.pale(p.firstGoing(pulled))
+            say(p)
+        }
+        reposition()
+        c.host?.invalidateOverlay()
+        c.requestFrame()
+    }
+
+    private fun unsay() {
+        saidAmount = 0
+        saidGoing = 0
+        pill.hide()
+    }
+
+    private fun said(): String? {
+        val p = pull ?: return null
+        val amount = p.amount(pulled)
+        if (amount == 0) return null
+        val going = p.going(pulled)
+        val text = words.amount(p.paper.unit, amount)
+        return if (going == 0) text else text + SEPARATOR + words.going(p.paper.unit, going, p.onlyLines(p.firstGoing(pulled)))
+    }
+
+    /** The pill says how much, and how many go to a new page. */
+    private fun say(p: RoomPull) {
+        if (!held && pulled == 0f) return
+        val amount = p.amount(pulled)
+        val going = p.going(pulled)
+        if (amount == saidAmount && going == saidGoing) return
+        saidAmount = amount
+        saidGoing = going
+        if (amount == 0) {
+            pill.hide()
+            return
+        }
+        val more = if (going == 0) null else words.going(p.paper.unit, going, p.onlyLines(p.firstGoing(pulled)))
+        pill.show(words.amount(p.paper.unit, amount), place, more = more)
+    }
+
+    /**
+     * The view has moved, or the line has: the grip and the pill go with it, in the same frame. Call
+     * it before the frame is laid out.
+     */
+    fun reposition() {
+        val slot = on ?: return
+        if (!grip.isShown) return
+        val vp = c.viewport
+        val paged = !slot.infinite
+        val s = vp.scale
+        val pageLeft = c.pageLeft(slot)
+        val inset = (if (vp.width < CompactWidth.value * dp) LINE_INSET_COMPACT else LINE_INSET) * dp
+        var from = max(vp.padLeft, if (paged) vp.screenX(pageLeft) else 0f) + inset
+        var to = min(vp.width.toFloat(), if (paged) vp.screenX(pageLeft + slot.entity.width) else Float.MAX_VALUE) - GRIP_INSET * dp
+        if (vp.padRight > 0f) to = min(to, vp.width - vp.padRight - (GripSize.value / 2 + DOCK_GAP) * dp)
+        if (!left.isNaN()) from = max(from, vp.screenX(pageLeft + left))
+        if (!right.isNaN()) to = min(to, vp.screenX(pageLeft + right) - GRIP_INSET * dp)
+        val y = vp.screenY(c.pageTop(slot) + split + (ink?.offset ?: 0f))
+        if (s <= 0f || (to == grip.x && y == grip.y && from == place.start)) return
+        grip.x = to
+        grip.y = y
+        place.gripX = to
+        place.y = y
+        place.start = from
+        // told now, not after the frame: they are laid out with this one
+        Snapshot.sendApplyNotifications()
+    }
+
+    override fun draw(canvas: Canvas) {
+        val slot = on ?: return
+        val alpha = seen.value.coerceIn(0f, 1f)
+        if (alpha <= 0f) return
+        val y = lineY(slot)
+        val toGrip = grip.x - (GripSize.value / 2 + PlaceOnLine.LineClearance.value) * dp
+        val edge = place.edge
+        val to = if (edge.isNaN()) toGrip else toGrip + (edge - PlaceOnLine.LineClearance.value * dp - toGrip) * end.value.coerceIn(0f, 1f)
+        guide.draw(canvas, place.start, y, to, y, PageGuide.color(InkContrast.paperOf(slot.entity)), alpha)
+    }
+
+    override fun covers(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        val slot = on ?: return false
+        val y = lineY(slot)
+        return state != State.AWAY && top <= y + dp && bottom >= y - dp
+    }
+
+    /** Draws the lines that hang on the finger, those that still go back to the tiles and those that come to a new page. */
+    fun drawInk(canvas: Canvas) {
+        for (i in leaving.indices) leaving[i].draw(canvas)
+        ink?.let {
+            if (it.isDisturbed) c.scope.launch(Dispatchers.Main) { if (ink === it && it.isDisturbed) drop() }
+            it.draw(canvas)
+        }
+        arriving?.draw(canvas)
+    }
+
+    /** What is selected in the engine on [ps] is drawn by [drawInk], the page must not show it. */
+    fun lifts(ps: PageSlot): Boolean = ink.let { it != null && it.isLifted && it.slot === ps } || arriving.let { it != null && it.isLifted && it.slot === ps }
+
+    /** The overlay shows something of it above the ink. */
+    val isSeen: Boolean get() = ink != null || arriving != null || leaving.isNotEmpty()
+
+    /** No picture is being made and nothing is being written. */
+    val isIdle: Boolean get() = !busy && ink?.isIdle != false
+
+    /** A tile shows something new: maybe lines that are above it. */
+    fun onTileReady() {
+        if (isSeen) c.host?.invalidateOverlay()
+    }
+
+    /** After the pages were drawn: lets go of lines that all their tiles have again. */
+    fun checkLeaving() {
+        if (leaving.isNotEmpty()) leaving.removeAll { it.isGone() }
+    }
+
+    // ------------------------------------------------------------------ frames
+
+    private fun fade(axis: SpringAxis, target: Float, stiffness: Float) {
+        axis.stiffness = stiffness
+        axis.target = target
+        if (!ValueAnimator.areAnimatorsEnabled()) axis.snapTo(target)
+    }
+
+    private fun SpringAxis.goOn(dt: Float, delta: Float, speed: Float): Boolean = (value != target || velocity != 0f) && step(dt, delta, speed)
+
+    override fun step(dt: Float): Boolean {
+        var again = scroll(dt)
+        val px = 1f / max(c.viewport.scale, MIN_SCALE)
+        if (rest.goOn(dt, REST_PX * px, REST_SPEED_PX * px)) again = true
+        if (seen.goOn(dt, REST_ALPHA, REST_ALPHA_SPEED)) again = true
+        val before = if (pill.isShown && !place.edge.isNaN()) 1f else 0f
+        if (end.target != before) fade(end, before, FAST_EFFECTS)
+        if (end.goOn(dt, REST_ALPHA, REST_ALPHA_SPEED)) again = true
+        if (look.step(dt)) again = true
+        grip.alpha = seen.value
+        grip.held = look.value
+        val lifted = ink
+        if (lifted != null) {
+            lifted.offset = shownNow()
+            if (lifted.step(dt)) again = true
+            if (state == State.AWAY && !again) {
+                giveBack()
+            }
+        }
+        val come = arriving
+        if (come != null && !come.step(dt)) {
+            come.leave()
+            leaving += come
+            arriving = null
+        }
+        if (come != null) again = true
+        val f = following
+        if (f != null) {
+            if (f.way.goOn(dt, REST_PX * px / f.size, REST_SPEED_PX * px / f.size)) again = true else if (f.isFree) following = null
+            c.host?.invalidatePages()
+        }
+        reposition()
+        // the pill is still beside the line for a moment
+        if (state == State.AWAY && ink == null && arriving == null && following == null && seen.value == 0f) over()
+        return again
+    }
+
+    /** Nothing of it is there any more. */
+    private fun over() {
+        on = null
+        grip.isShown = false
+        guests.remove(this)
+    }
+
+    /** How fast the page moves on under the finger (px/s, down the document positive): the faster the closer it is to what lies at the edge of the window. */
+    private fun scrollSpeed(): Float {
+        val p = pull ?: return 0f
+        if (!held) return 0f
+        val vp = c.viewport
+        val zone = SCROLL_ZONE * dp
+        val top = vp.padTop - PAD_GAP * dp + zone
+        val bottom = vp.height - vp.padBottom + PAD_GAP * dp - zone
+        // not where it was taken hold of, only where it was pulled to
+        return when {
+            fingerY > bottom && fingerY > grabY + SCROLL_SLOP * dp && pulled < p.down -> min(1f, (fingerY - bottom) / zone)
+            fingerY < top && fingerY < grabY - SCROLL_SLOP * dp && pulled > p.up -> -min(1f, (top - fingerY) / zone)
+            else -> 0f
+        } * SCROLL_SPEED * dp
+    }
+
+    /** Moves the page on by [dt] seconds; the lines stay at the finger. */
+    private fun scroll(dt: Float): Boolean {
+        val by = scrollSpeed() * dt
+        if (by == 0f) return false
+        val vp = c.viewport
+        vp.tyRange(vp.scale, range)
+        val before = vp.ty
+        if (by > 0f && before > range[0]) vp.ty = max(range[0], before - by)
+        if (by < 0f && before < range[1]) vp.ty = min(range[1], before - by)
+        if (vp.ty == before) return false
+        scrolled = true
+        c.onViewportChanged()
+        moved()
+        return true
+    }
+
+    // ------------------------------------------------------------------ going
+
+    /**
+     * The line goes, and what lies below it is part of the page again. [atOnce] when the page or
+     * the tool is about to be used for something else; otherwise the lines come to rest first.
+     * Does nothing without a line, and nothing while lines go to a new page: then it goes by itself.
+     */
+    fun close(atOnce: Boolean = false) {
+        if (state != State.OPEN) return
+        if (held) {
+            held = false
+            look.held = false
+            settle(0f, 0f)
+        } else if (pulled != 0f) {
+            release(0f)
+            if (state != State.OPEN) return
+        }
+        state = State.AWAY
+        gone()
+        pill.hide()
+        if (atOnce) giveBack()
+        c.requestFrame()
+    }
+
+    /** The page is not the one that was pulled any more: what was not written yet is forgotten. */
+    private fun drop() {
+        pulled = 0f
+        close(atOnce = true)
+    }
+
+    /** The lifted lines go back to the page now, wherever they are. */
+    private fun giveBack() {
+        rest.snapTo(0f)
+        ink?.let {
+            it.leave()
+            leaving += it
+        }
+        ink = null
+    }
+
+    private fun gone() {
+        pull = null
+        feel = null
+        saidAmount = 0
+        saidGoing = 0
+        watch(false)
+        fade(seen, 0f, FAST_EFFECTS)
+        c.host?.invalidateOverlay()
+    }
+
+    /** Whatever else changes the page or is undone there ends it. */
+    private fun watch(on: Boolean) {
+        if (watches == on) return
+        watches = on
+        if (on) c.history.listeners += onHistory else c.history.listeners -= onHistory
+    }
+
+    override fun onStrokeStarting(ps: PageSlot?): Boolean = closes()
+
+    override fun onTapBeside(x: Float, y: Float): Boolean = closes()
+
+    private fun closes(): Boolean {
+        val open = state == State.OPEN
+        close()
+        return open
+    }
+
+    override fun onViewSettled() {
+        ink?.refresh()
+        val slot = on ?: return
+        if (state == State.OPEN && !held && !c.isPageVisible(slot)) close(atOnce = true)
+    }
+
+    override fun onPageGone(pageId: String) {
+        if (on?.id == pageId) close(atOnce = true)
+    }
+
+    /** The canvas is closing. */
+    fun dispose() {
+        watch(false)
+        ink?.leave()
+        arriving?.leave()
+        ink = null
+        arriving = null
+        leaving.clear()
+        state = State.AWAY
+    }
+
+    // ------------------------------------------------------------------ to a new page
+
+    /** Lines on their way to a new page. */
+    private class Move(val ink: RoomInk, val from: Int, val rise: Float, val dy: Float) {
+        var page: EnginePage? = null
+        var copies = NOTHING
+    }
+
+    private fun overflow(p: RoomPull, dy: Float, from: Int) {
+        val source = checkNotNull(on).engine ?: return
+        val lifted = checkNotNull(ink)
+        val blocks = p.plan.blocks
+        val stays = blocks.subList(0, from).flatMap { it.ids.asList() }.toLongArray()
+        val m = Move(lifted, from, p.rise(from), dy)
+        move = m
+        touched = false
+        perform {
+            var written: RoomStep? = null
+            val done = commit.overflow(source, stays, dy, p.plan.idsFrom(from), m.rise) { step ->
+                written = step
+                left(m)
+                host.record(step)
+                host.feel(RoomTick.KEPT)
+            }
+            move = null
+            val step = written
+            if (!done) {
+                stayed()
+            } else if (step != null) {
+                tell(step, blocks.subList(from, blocks.size), m.rise, p.onlyLines(from))
+            }
+        }
+    }
+
+    /** Nothing could be written: everything is where it was, and the lines spring back to it. */
+    private fun stayed() {
+        state = State.OPEN
+        rest.target = 0f
+        if (!ValueAnimator.areAnimatorsEnabled()) rest.snapTo(0f)
+        grip.value = null
+        unsay()
+        show()
+        if (touched) drop()
+        host.tell(c.context.getString(R.string.room_not_saved), null)
+    }
+
+    /** Does [work], which spans two pages; others wait for it ([defer]). */
+    private fun perform(work: suspend () -> Unit) {
+        busy = true
+        c.scope.launch {
+            try {
+                work()
+            } finally {
+                busy = false
+                val next = waiting.toList()
+                waiting.clear()
+                for (w in next) if (!defer(w)) w()
+            }
+        }
+    }
+
+    /** True while a step over two pages is under way: [then] is called after it. */
+    fun defer(then: () -> Unit): Boolean {
+        if (busy) waiting += then
+        return busy
+    }
+
+    /** They have left the page, which has what stays where it is shown to go. */
+    private fun left(m: Move) {
+        m.ink.leftPage(m.from)
+        placed(m.dy)
+        state = State.AWAY
+        gone()
+        c.requestFrame()
+    }
+
+    /**
+     * Takes [step] back ([undo]) or brings it back, and says in [then] whether that was possible.
+     * When undo was not, its pages are not open any more; when redo was not, nothing could be
+     * written and it can be tried again.
+     */
+    fun step(step: RoomStep, undo: Boolean, then: (Boolean) -> Unit) {
+        close(atOnce = true)
+        giveBack()
+        perform {
+            val done = if (undo) commit.undo(step) else commit.redo(step)
+            then(done)
+            val source = c.slot(step.source)
+            if (done && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)
+            if (!done && !undo) host.tell(c.context.getString(R.string.room_not_saved), null)
+        }
+    }
+
+    /** Says where the lines went, unless they are all in view. */
+    private fun tell(step: RoomStep, went: List<RoomBlock>, rise: Float, onlyLines: Boolean) {
+        val target = step.target ?: return
+        val slot = c.slot(target) ?: return
+        val vp = c.viewport
+        val top = c.toScreenY(slot, went.minOf { it.top } - rise)
+        val bottom = c.toScreenY(slot, went.maxOf { it.bottom } - rise)
+        val inView = top >= vp.padTop - PAD_GAP * dp && bottom <= vp.height - vp.padBottom + PAD_GAP * dp &&
+            c.toScreenX(slot, went.minOf { it.left }) >= 0f && c.toScreenX(slot, went.maxOf { it.right }) <= vp.width
+        if (inView) return
+        host.tell(words.moved(went.size, onlyLines, slot.index + 1)) { glideTo(target, went.first().top - rise) }
+    }
+
+    /** Glides to the page [pageId] so that its height [y] (pt) is a little below the pills at the top. */
+    private fun glideTo(pageId: String, y: Float) {
+        val slot = c.slot(pageId) ?: return
+        val vp = c.viewport
+        val s = vp.scale
+        val fx = vp.focusX
+        val fy = vp.padTop + SHOWN_BELOW * dp
+        // the same part of the width as now, also where the pages lie side by side
+        val now = c.slots.getOrNull(vp.centerPage()) ?: slot
+        val x = vp.docX(fx) - c.pageLeft(now) + c.pageLeft(slot)
+        vp.txRange(s, range)
+        val tx = (fx - x * s).coerceIn(range[0], range[1])
+        vp.tyRange(s, range)
+        val ty = (fy - (c.pageTop(slot) + y) * s).coerceIn(range[0], range[1])
+        c.animator.animateTo(s, (fx - tx) / s, (fy - ty) / s, fx, fy)
+        c.requestFrame()
+    }
+
+    // ------------------------------------------------------------------ the pages behind it
+
+    /**
+     * The pages behind [source] while a page comes between or goes from there: the document knows it
+     * at once, and they are seen where they were until [free], then they glide to their place.
+     */
+    private inner class Following(val source: PageSlot, /** The page that goes; null when one comes. */ val goes: PageSlot?) {
+        /** What followed before. */
+        private val next = c.slots.getOrNull(source.index + 1)?.id
+
+        /** How far they have to go, as a part of [size]; the height of a page and the gap below it (pt). */
+        val way = SpringAxis(SPRING_STIFFNESS, SPRING_DAMPING).apply { snapTo(1f) }
+        val size = (goes ?: source).entity.height + c.viewport.layout.gap
+        var isFree = false
+            private set
+
+        /** The page that has come, once the canvas has it. */
+        val come: PageSlot? get() = if (goes != null) null else c.slots.getOrNull(source.index + 1)?.takeIf { it.id != next }
+
+        fun shiftOf(ps: PageSlot): Float = when {
+            goes != null -> if (ps.index <= source.index || c.slot(goes.id) != null) 0f else size * way.value
+            come == null || ps.index <= source.index + 1 -> 0f
+            else -> -size * way.value
+        }
+
+        fun free() {
+            isFree = true
+            way.target = 0f
+            val edge = c.toScreenY(source, source.entity.height)
+            if (edge < 0f || edge > c.viewport.height || !ValueAnimator.areAnimatorsEnabled()) way.snapTo(0f)
+            guests.add(this@MakeRoom)
+            c.invalidate()
+            c.requestFrame()
+        }
+    }
+
+    private val isVertical: Boolean get() = c.viewport.layout.let { it.mode == ScrollMode.VERTICAL && !it.infinite }
+
+    /** Pages are not where the layout has them, up to one page away: one more is drawn on either side. */
+    val pagesMove: Boolean get() = following != null
+
+    /** How far [ps] is seen below its place in the layout (pt); 0 almost always. */
+    fun shiftOf(ps: PageSlot): Float {
+        val f = following ?: return 0f
+        return if (isVertical) f.shiftOf(ps) else 0f
+    }
+
+    /** [ps] was put into the document, but nobody is to see it yet. */
+    fun hides(ps: PageSlot): Boolean {
+        val f = following ?: return false
+        return !f.isFree && f.come === ps
+    }
+
+    /** What [RoomCommit] needs: the rows of the library, and this canvas. */
+    private inner class Pages : RoomPages {
+        override suspend fun addBehind(pageId: String): PageEntity {
+            following = c.slot(pageId)?.let { Following(it, null) }
+            return rows.addBehind(pageId)
+        }
+
+        override suspend fun remove(pageId: String) {
+            arriving = null
+            val slot = c.slot(pageId)
+            if (slot != null && following == null) following = c.slots.getOrNull(slot.index - 1)?.let { Following(it, slot) }
+            val f = following
+            try {
+                rows.remove(pageId)
+            } catch (e: Exception) {
+                // it stays, and is a page like any other
+                if (f?.goes != null) following = null else f?.free()
+                throw e
+            }
+            c.scope.launch(Dispatchers.Main) {
+                withTimeoutOrNull(PATIENCE_MS) { c.pages.first { all -> all.none { it.id == pageId } } }
+                if (following !== f || f == null) return@launch
+                if (f.goes != null) f.free() else following = null
+            }
+        }
+
+        override fun copied(target: EnginePage, copies: LongArray) {
+            val m = move ?: return
+            m.page = target
+            m.copies = copies
+            // the tiles do without them from the first one on
+            c.engineCall { NativeEngine.selectIds(target.handle, copies, FloatArray(4)) }
+        }
+
+        override fun changed(page: EnginePage, dirty: FloatArray) {
+            c.slot(page.pageId)?.let { c.applied(it, dirty, steps = 0, record = false) }
+        }
+
+        override suspend fun taken(pageId: String) {
+            val waits = c.scope.launch(Dispatchers.Main) { c.pages.first { all -> all.any { it.id == pageId } } }
+            withTimeoutOrNull(PATIENCE_MS) { waits.join() }
+            waits.cancel()
+            val slot = c.slot(pageId)
+            val page = slot?.let(c::loadNow)
+            val m = move
+            if (m != null) {
+                if (page != null) {
+                    arriving = m.ink.arriving(m.from, m.dy + m.rise, slot, page, m.copies)
+                } else {
+                    m.page?.let { c.engineCall { NativeEngine.selectionClear(it.handle, FloatArray(4)) } }
+                }
+            }
+            if (slot == null) following = null else following?.free()
+        }
+    }
+
+    private companion object {
+        const val Z = 40
+        const val SEPARATOR = " · "
+
+        /** With which the lines come to rest, and pages glide to their place. */
+        const val SPRING_STIFFNESS = 420f
+        const val SPRING_DAMPING = 0.92f
+
+        /** All of the following in dp: from the edge of the page to the line, on narrow windows as well, and to the middle of the grip. */
+        const val LINE_INSET = 16f
+        const val LINE_INSET_COMPACT = 12f
+        const val GRIP_INSET = 36f
+
+        /** From the grip to a toolbar at the right edge. */
+        const val DOCK_GAP = 12f
+
+        /** The padding of the view begins this far below the pills at the top and above the toolbar. */
+        const val PAD_GAP = 12f
+
+        /** So close to them the page moves on, up to [SCROLL_SPEED] dp/s, once the finger was pulled there by [SCROLL_SLOP]. */
+        const val SCROLL_ZONE = 48f
+        const val SCROLL_SPEED = 600f
+        const val SCROLL_SLOP = 8f
+
+        /** What is shown lies this far below the pills at the top. */
+        const val SHOWN_BELOW = 24f
+
+        /** What TalkBack pulls by on paper without lines: half a centimetre. */
+        const val BLANK_STEP = RoomPaper.PT_PER_CM / 2
+
+        /** A board has no end, a slider needs one. */
+        const val MAX_STEPS = 40f
+        const val ROUNDING = 1e-3f
+
+        /** At rest: nobody sees that much of a px, or of a fade. */
+        const val REST_PX = 0.25f
+        const val REST_SPEED_PX = 4f
+        const val REST_ALPHA = 0.004f
+        const val REST_ALPHA_SPEED = 0.05f
+        const val MIN_SCALE = 1e-3f
+
+        /** As long the canvas gets to notice that a page has come or gone. */
+        const val PATIENCE_MS = 5_000L
+        val NOTHING = LongArray(0)
+    }
+}

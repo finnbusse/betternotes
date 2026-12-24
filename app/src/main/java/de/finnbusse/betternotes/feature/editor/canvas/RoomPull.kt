@@ -206,6 +206,9 @@ internal class RoomPull(val paper: RoomPaper, val plan: RoomPlan) {
         return (n + if (out <= 0f) 0f else sign(d) * out * 2) * s
     }
 
+    /** Whether they move when the finger moves on: not while they rest on a line, and not at either end of the way. */
+    fun moves(pull: Float): Boolean = pull > up && pull < down && restsOn(pull) == BETWEEN
+
     /** Where they come to rest when they are let go now: on a line, without lines where they are; 0 when nothing would change. */
     fun kept(pull: Float): Float {
         val p = pull.coerceIn(up, down)
@@ -272,6 +275,9 @@ internal enum class RoomTick {
 
     /** It cannot be closed any further. */
     MEETS,
+
+    /** They were let go, and room was made or closed. */
+    KEPT,
 }
 
 /** Says what the hand feels during one pull of [pull]. */

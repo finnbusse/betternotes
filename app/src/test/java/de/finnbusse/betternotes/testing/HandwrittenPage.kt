@@ -30,9 +30,9 @@ object HandwrittenPage {
 
     fun line(k: Int): Float = FIRST + k * STEP
 
-    /** Writes the lines [which] on [page] and returns the ids of each. Moved by [dx], [dy] pt after they were made [scale] as large. */
-    fun write(page: Long, which: List<Int> = rows, ink: Int = INK, scale: Float = 1f, dx: Float = 0f, dy: Float = 0f): Map<Int, LongArray> {
-        var time = 1_700_000_000_000L
+    /** Writes the lines [which] on [page] and returns the ids of each. Moved by [dx], [dy] pt after they were made [scale] as large; [later] seconds after what else was written. */
+    fun write(page: Long, which: List<Int> = rows, ink: Int = INK, scale: Float = 1f, dx: Float = 0f, dy: Float = 0f, later: Int = 0): Map<Int, LongArray> {
+        var time = 1_700_000_000_000L + later * 1000L
         return which.associateWith { row ->
             time += BETWEEN_LINES_MS
             strokes.getValue(row).map { xy ->
