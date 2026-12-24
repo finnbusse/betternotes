@@ -71,6 +71,31 @@ class LevelsAndSheetsTest : EditorMotionBase() {
         assertNull(leftOf(R.string.editor_read_mode))
     }
 
+    /** "Open in new window" lies where "More options" was. */
+    @Test
+    fun theSecondOfTwoQuickTapsOpensNoWindow() {
+        show()
+        val more = string(R.string.editor_menu_more)
+        for (gap in listOf(2, 5, 9, 15)) {
+            chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
+            settle()
+            val at = placeOf(more).center
+            tap(at)
+            frame(gap)
+            tap(at)
+            frame(20)
+            assertTrue("after $gap frames", chrome.popover is ChromePopover.Overflow && shown(R.string.editor_menu_new_window))
+            chrome.popover = null
+            settle()
+        }
+        chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
+        settle()
+        words(R.string.editor_menu_more).performClick()
+        frame(20)
+        words(R.string.editor_menu_new_window).performClick()
+        assertNull("it is there for whoever has read it", chrome.popover)
+    }
+
     @Test
     fun theColoursOfASelectionAreItsSecondLevel() {
         show(tool = Tool.LASSO)

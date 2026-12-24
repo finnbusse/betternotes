@@ -295,4 +295,20 @@ class FloatingTest : EditorMotionBase() {
         val menu = composedIn(60)
         assertTrue("composed in $menu of 60 frames", menu <= 8)
     }
+
+    /** The player of a phone has two rows: the bar grows to them, the editor around it is told once. */
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun theBarMakesItsRoomInOneGo() {
+        show()
+        audio(playing())
+        settle()
+        audio(recording())
+        settle()
+        audio(playing())
+        settle()
+        audio(recording())
+        val busy = composedIn(60)
+        assertTrue("composed in $busy of 60 frames", busy <= 10)
+    }
 }

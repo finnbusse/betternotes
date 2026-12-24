@@ -39,6 +39,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,7 +64,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -914,9 +914,10 @@ internal fun EditorScaffold(
             // Same rule as the audio bar itself: playback of another document's recording shows nothing.
             // In the split view the bar of a recording or playback in either pane stays.
             val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
-            // Measured: the player is higher than a pill, and wraps on a phone.
-            var audioBarHeight by remember { mutableIntStateOf(0) }
-            val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, with(density) { audioBarHeight.toDp() }) + ChromeDefaults.Gap else 0.dp
+            // Measured, while recording and while playing: the player is higher than a pill, and wraps on a phone.
+            val barHeights = remember { mutableStateMapOf<Boolean, Int>() }
+            val barHeight = with(density) { (barHeights[audioState is AudioState.Recording] ?: 0).toDp() }
+            val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, barHeight) + ChromeDefaults.Gap else 0.dp
             // Where the chrome goes on below the bar; it stays there while all of it goes.
             val topReserved = topRow + audioRoom
             // Pills glide out of the way of the bar and back; read only while laying out.
@@ -978,9 +979,9 @@ internal fun EditorScaffold(
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = topRow, start = margin, end = margin)
-                    .onSizeChanged { if (it.height > 0) audioBarHeight = it.height }
                     .graphicsLayer { alpha = secondaryAlpha() },
                 visible = chromeShown,
+                onHeight = { recording, px -> if (px > 0) barHeights[recording] = px },
             )
             FloatingVisibility(
                 chrome.findOpen && chromeShown,

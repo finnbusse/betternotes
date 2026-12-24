@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.audio
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -41,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,9 +78,11 @@ internal class AudioBarActions(
  * [RecordingsSheet]. Place it with [modifier]; it wraps its content while recording and fills the
  * offered width (up to 640 dp) while playing. Not [visible] it goes like the chrome around it, and
  * whatever the recording does then composes nothing.
+ *
+ * @param onHeight how high the bar is while recording or playing: said once, not while it grows
  */
 @Composable
-fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = true) {
+fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = true, onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> }) {
     val audio = LocalAppContainer.current.audio
     val state = audio.state.collectAsStateWithLifecycle()
     val actions = remember(audio) {
@@ -100,7 +102,7 @@ fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = tr
         val watch = if (shown) audio.watch() else null
         onStopOrDispose { watch?.close() }
     }
-    AudioBarFrame(shown, state::value, docId, actions, modifier)
+    AudioBarFrame(shown, state::value, docId, actions, modifier, onHeight = onHeight)
 }
 
 /**
@@ -131,16 +133,19 @@ private fun AudioBarFrame(
     actions: AudioBarActions,
     modifier: Modifier,
     levelSeed: List<Float>? = null,
+    onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> },
 ) {
     FloatingVisibility(shown, modifier, origin = Alignment.TopCenter, from = 0.9f) {
         // What it showed last stays in it while it goes.
         val last = rememberLastNonNull(state().takeIf { it.barVisibleFor(docId) })
         BnFloatingSurface(shape = RoundedCornerShape(28.dp)) {
             StepContent(last is AudioState.Recording, sized = true) { recording ->
-                when (val mine = rememberLastNonNull(last?.takeIf { (it is AudioState.Recording) == recording })) {
-                    is AudioState.Recording -> RecordingContent(mine, actions, levelSeed)
-                    is AudioState.Playing -> PlaybackContent(mine, actions)
-                    else -> Unit
+                Box(Modifier.onSizeChanged { onHeight(recording, it.height) }) {
+                    when (val mine = rememberLastNonNull(last?.takeIf { (it is AudioState.Recording) == recording })) {
+                        is AudioState.Recording -> RecordingContent(mine, actions, levelSeed)
+                        is AudioState.Playing -> PlaybackContent(mine, actions)
+                        else -> Unit
+                    }
                 }
             }
         }
