@@ -184,8 +184,9 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
     val slow = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // The bar goes with what it says: the selection it stood for is over by then.
-            StepContent(if (selecting) documents.filter { it.id in selected } else null, contentKey = { it != null }) { chosen ->
+            // The bar goes with what it says: once none of the chosen ones is here any more, the selection is over.
+            val chosen = if (selecting) documents.filter { it.id in selected } else null
+            StepContent(chosen?.takeIf { it.isNotEmpty() || selected.isEmpty() }, contentKey = { it != null }) { chosen ->
                 if (chosen != null) {
                     SelectionBar(
                         documents = chosen,
