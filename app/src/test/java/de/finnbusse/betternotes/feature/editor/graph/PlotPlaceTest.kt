@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.graph
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.InkMap
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -76,6 +77,24 @@ class PlotPlaceTest {
         assertTrue("smaller, so that it fits: ${view!!.scale}", view.scale < tablet.scale)
         val a = last.area(tablet)
         assertTrue("$a", a.top >= (72 + 12) * d - 1 && a.bottom <= (84 + 280 - 12) * d + 1)
+    }
+
+    @Test
+    fun theyMakeWayForACardThatGrows() {
+        fun session(x: Float, y: Float) = testSession().apply { moveOrigin(x, y) }
+        val taken = listOf(pills, card(904f, 358f, 1264f, 716f))
+        val grown = listOf(pills, card(904f, 262f, 1264f, 716f))
+        val room = room(tablet, taken)
+        // beside the card nothing happens, however high it is
+        assertNull(PlotPlace.viewOf(room(tablet, grown), session(270f, 250f)))
+        // above it they are in its way
+        val above = session(430f, 40f)
+        val far = tablet.copy(left = tablet.left + 300 * d, top = 280 * d)
+        assertTrue(PlotPlace.isClear(room(far, listOf(pills, card(904f, 480f, 1264f, 716f))), above.apply { startWith(GraphRange(-3, 3, -2, 2)) }))
+        val view = PlotPlace.viewOf(room(far, grown), above)!!
+        assertEquals("the page keeps its size", far.scale, view.scale, 0f)
+        assertTrue(PlotPlace.isClear(room(view, grown), above))
+        assertTrue(PlotPlace.isClear(room, session(270f, 250f)))
     }
 
     @Test

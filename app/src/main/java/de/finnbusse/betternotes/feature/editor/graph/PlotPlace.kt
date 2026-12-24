@@ -6,7 +6,11 @@ import de.finnbusse.betternotes.feature.editor.canvas.FreeArea
 import de.finnbusse.betternotes.feature.editor.canvas.FreePlace
 import de.finnbusse.betternotes.feature.editor.canvas.InkMap
 import de.finnbusse.betternotes.feature.editor.canvas.PageHandle
+import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
+import de.finnbusse.betternotes.feature.editor.canvas.takeTo
+import de.finnbusse.betternotes.feature.editor.canvas.viewOf
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -18,9 +22,6 @@ import kotlinx.coroutines.withContext
 // printed lines. PlotPlace.look puts the question together on the main thread and has it answered
 // by a worker; the answer goes into the session before GraphBuilder.start shows it, and when the
 // page has to go somewhere else for it, PageGlide takes it there.
-
-/** Where a page lies on the canvas: [scale] px per pt, its top left corner at ([left], [top]) px. */
-internal data class PageView(val scale: Float, val left: Float, val top: Float)
 
 /**
  * What is there when axes are to come; px of the canvas.
@@ -114,12 +115,39 @@ internal object PlotPlace {
         val area = PlotArea.of(0f, 0f, tickX, tickY, best)
         val foundX = if (board) free.x else onLine(free.x, crossings.x0, crossings.dx, v.left + (edge - area.left) * v.scale, v.left + (room.pageWidth - edge - area.right) * v.scale)
         val foundY = if (board) free.y else onLine(free.y, crossings.y0, crossings.dy, v.top + (edge - area.top) * v.scale, v.top + (room.pageHeight - edge - area.bottom) * v.scale)
-        val origin = spot(foundX, foundY, best, view = null)
-        val then = reach(best, tickX, tickY, room.density, where.scale)
-        // as little as possible on a tablet, to the middle on a phone
-        val x = if (room.isPhone) where.area.center.x + (then.left - then.right) / 2 else foundX.within(where.area.left + then.left, where.area.right - then.right)
-        val y = if (room.isPhone) where.area.center.y + (then.top - then.bottom) / 2 else foundY.within(where.area.top + then.top, where.area.bottom - then.bottom)
-        return PlotSpot(origin.originX, origin.originY, best, PageView(where.scale, x - origin.originX * where.scale, y - origin.originY * where.scale))
+        val at = spot(foundX, foundY, best, view = null)
+        return PlotSpot(at.originX, at.originY, best, viewIn(room, where, best, at.originX, at.originY, tickX, tickY))
+    }
+
+    /**
+     * Where the page has to go so that all of axes that are there already is seen; null when it can
+     * stay. Main thread.
+     */
+    fun viewOf(room: PlotRoom, session: GraphSession): PageView? {
+        if (isClear(room, session)) return null
+        return viewIn(room, place(room, session.range, session.tickX, session.tickY), session.range, session.originX, session.originY, session.tickX, session.tickY)
+    }
+
+    /** Nothing lies on the axes of [session] and their handles, or too near to them, and all of them is in the window. */
+    fun isClear(room: PlotRoom, session: GraphSession): Boolean {
+        val v = room.view
+        val r = reach(session.range, session.tickX, session.tickY, room.density, v.scale)
+        val x = v.left + session.originX * v.scale
+        val y = v.top + session.originY * v.scale
+        val all = Rect(x - r.left + ROUNDING, y - r.top + ROUNDING, x + r.right - ROUNDING, y + r.bottom - ROUNDING)
+        val w = room.window
+        return all.left >= w.left && all.top >= w.top && all.right <= w.right && all.bottom <= w.bottom &&
+            room.taken.none { it.inflate(room.gap).overlaps(all) }
+    }
+
+    /** Takes axes with their origin at ([originX], [originY]) pt to [where]: as little as possible on a tablet, to its middle on a phone. */
+    private fun viewIn(room: PlotRoom, where: Place, range: GraphRange, originX: Float, originY: Float, tickX: Float, tickY: Float): PageView {
+        val v = room.view
+        val r = reach(range, tickX, tickY, room.density, where.scale)
+        val area = where.area
+        val x = if (room.isPhone) area.center.x + (r.left - r.right) / 2 else (v.left + originX * v.scale).within(area.left + r.left, area.right - r.right)
+        val y = if (room.isPhone) area.center.y + (r.top - r.bottom) / 2 else (v.top + originY * v.scale).within(area.top + r.top, area.bottom - r.bottom)
+        return PageView(where.scale, x - originX * where.scale, y - originY * where.scale)
     }
 
     private fun Float.within(low: Float, high: Float) = if (low > high) (low + high) / 2 else coerceIn(low, high)
@@ -201,10 +229,9 @@ internal object PlotPlace {
     suspend fun look(c: CanvasEditorController, pageId: String, taken: List<Rect>, grid: PrintedGrid, tickX: Float, tickY: Float, isPhone: Boolean): PlotSpot? {
         val ps = c.slot(pageId) ?: return null
         val page = ps.engine ?: return null
-        val vp = c.viewport
-        val view = PageView(vp.scale, c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
-        val room = PlotRoom(Rect(0f, 0f, vp.width.toFloat(), vp.height.toFloat()), view, ps.clipW, ps.clipH, taken, c.density, isPhone)
-        val map = InkMap.of(vp.width, vp.height, c.density)
+        val room = roomOf(c, ps, c.viewOf(ps), taken, isPhone)
+        val view = room.view
+        val map = InkMap.of(c.viewport.width, c.viewport.height, c.density)
         c.refreshBoxes(ps)
         val boxes = ps.boxes.map { b -> Rect(b.bounds[0], b.bounds[1], b.bounds[2], b.bounds[3]) }
         return withContext(Dispatchers.Default) {
@@ -215,63 +242,68 @@ internal object PlotPlace {
             find(room, map, grid, tickX, tickY)
         }
     }
+
+    /** What there is around the page [ps] when it lies at [view]. */
+    fun roomOf(c: CanvasEditorController, ps: PageSlot, view: PageView, taken: List<Rect>, isPhone: Boolean) = PlotRoom(
+        Rect(0f, 0f, c.viewport.width.toFloat(), c.viewport.height.toFloat()), view, ps.clipW, ps.clipH, taken, c.density, isPhone,
+    )
 }
 
 /**
- * Takes the page [pageId] to where all of new axes is seen, with the spring of all moves of the
- * page, and back again when the card closes, unless somebody has moved it in between. Main thread.
+ * Takes the page [pageId] to where all of the axes is seen as long as the card is open, and back
+ * again when it closes. Whoever moves or zooms the page in between has decided where it lies: from
+ * then on it stays there. One is made each time the card opens. Main thread.
  */
 internal class PageGlide(private val c: CanvasEditorController, private val pageId: String) {
     private var before: PageView? = null
-    private var there: PageView? = null
+    private var there: PageView? = now()
 
-    private fun now(): PageView? = c.slot(pageId)?.let { PageView(c.viewport.scale, c.toScreenX(it, 0f), c.toScreenY(it, 0f)) }
+    /** What was taken when the axes were looked after last. */
+    private var taken: List<Rect>? = null
+
+    private fun now(): PageView? = c.slot(pageId)?.let(c::viewOf)
+
+    /** Somebody has moved the page. On its way it is not where it was, but a hand on the page would have ended that. */
+    private val isMoved: Boolean
+        get() {
+            val at = there ?: return false
+            return !c.animator.isRunning && now()?.isNear(at) == false
+        }
 
     /** The page glides until it lies at [view], as near as it can be scrolled. */
     fun to(view: PageView, animate: Boolean) {
-        val from = now() ?: return
-        there = move(view, animate)
-        before = from
+        val ps = c.slot(pageId) ?: return
+        if (isMoved) return
+        if (before == null) before = c.viewOf(ps)
+        there = c.takeTo(ps, view, animate)
     }
 
-    /** The page glides back to where it was before [to]. It stays where it is when somebody has moved it since. */
+    /**
+     * The card has another height, [taken] is what lies on the canvas now (as in [PlotRoom]). When
+     * it would cover a part of the axes of [session] that was clear before, the page makes way.
+     */
+    fun makeWay(session: GraphSession, taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
+        val ps = c.slot(pageId) ?: return
+        val last = this.taken
+        this.taken = taken
+        // on its way it counts as being there already
+        val view = there.takeIf { c.animator.isRunning } ?: c.viewOf(ps)
+        if (last == taken || last != null && !PlotPlace.isClear(PlotPlace.roomOf(c, ps, view, last, isPhone), session)) return
+        PlotPlace.viewOf(PlotPlace.roomOf(c, ps, view, taken, isPhone), session)?.let { to(it, animate) }
+    }
+
+    /** The page glides back to where it was in the beginning. */
     fun back(animate: Boolean) {
         val to = before ?: return
-        val at = there
+        val moved = isMoved
         before = null
         there = null
-        val now = now() ?: return
-        // still on its way counts as not moved: a hand on the page ends the glide
-        if (at == null || !(c.animator.isRunning || now.isNear(at))) return
-        move(to, animate)
+        taken = null
+        if (!moved) c.slot(pageId)?.let { c.takeTo(it, to, animate) }
     }
 
     private fun PageView.isNear(o: PageView) =
         abs(scale / o.scale - 1f) < SAME_SCALE && abs(left - o.left) < SAME_PX && abs(top - o.top) < SAME_PX
-
-    /** What it comes to in the end. */
-    private fun move(view: PageView, animate: Boolean): PageView? {
-        val ps = c.slot(pageId) ?: return null
-        val vp = c.viewport
-        val s = vp.clampScale(view.scale)
-        val range = FloatArray(2)
-        vp.txRange(s, range)
-        val tx = (view.left - c.pageLeft(ps) * s).coerceIn(range[0], range[1])
-        vp.tyRange(s, range)
-        val ty = (view.top - c.pageTop(ps) * s).coerceIn(range[0], range[1])
-        val x = vp.focusX
-        val y = vp.focusY
-        if (animate) {
-            c.animator.animateTo(s, (x - tx) / s, (y - ty) / s, x, y)
-            c.requestFrame()
-        } else {
-            c.animator.stop()
-            vp.place(s, (x - tx) / s, (y - ty) / s, x, y)
-            c.onViewportChanged()
-            c.onViewportSettled()
-        }
-        return PageView(s, tx + c.pageLeft(ps) * s, ty + c.pageTop(ps) * s)
-    }
 
     private companion object {
         const val SAME_SCALE = 0.005f
