@@ -651,6 +651,10 @@ Plain statements of what is not guaranteed today.
   stopped the usual way; after a clean shutdown of the database SQLite needs about 32 KB, which the
   storage that was put aside provides once. If that was used up as well, the app cannot open the
   library until something is deleted elsewhere. Nothing is lost by that.
+- **What the storage loses by itself** out of a page file that was read before is told by the first start
+  18 hours after that reading (section 4), not by the very next one. Until then no copy gives up its good
+  version for it: whatever goes into an archive is read for it (section 13), and opening the page finds
+  the damage at once.
 - **What is not finished is not safe yet:** the lists in section 3 and at the end of section 14.
 - **What only the database knows.** Open tabs, the search index and where a notebook was last looked at
   are in its copies (one a day), not in the descriptions. After a loss they are as old as the last
@@ -792,17 +796,31 @@ the index it found is a set of pure functions (`ServerMerge`).
 - **When.** After the app was left, when the library changed (`UpkeepRules`, section 18): at once, also
   with a low battery, because a tablet that is about to be switched off or carried out of the network
   has nothing by then that is nowhere else. It waits for the network the user allows and for nothing
-  more. On battery there is a pause after a backup, a minute for every two megabytes it sent, but at
-  least five (who looks at something else for a moment) and at most an hour (a notebook with recordings
-  is sent as a whole). A server that refuses, for want of room or with a wrong password, is asked again
-  an hour later, or at once when the user changes something about it or puts the tablet on the charger;
-  one that does not answer is asked again after a minute, two, four and so on. "Back up now" waits
-  for a network and nothing else. *Tests:* `UpkeepSafetyTest.everyLessonIsOnTheServerTenMinutesAfterIt`,
-  `…theServerGetsTheLastLessonWithALowBattery`,
-  `UpkeepRulesTest.theMoreTheServerGotTheLongerItRestsButNeverLongerThanAnHour`,
+  more. On battery there are five minutes between two backups (who looks at something else for a moment).
+  While the user looks for a backup to restore none is made, and what is queued stays queued.
+  *Tests:* `UpkeepSafetyTest.everyLessonIsOnTheServerTenMinutesAfterIt`,
+  `…theServerGetsTheLastLessonWithALowBattery`, `…lookingForABackupTakesNoneOfTheQueuedOnesAway`,
+  `…weeksAtRandomLoseNothing`, `UpkeepWorkTest.aDayWithoutANetworkIsMadeUpForInOneGo`.
+- **What waits longer, and what does not wait for it.** Each of these holds on battery only; the charger
+  and "Back up now" end them all, and so does the user who changes something about the server.
+  - *A large notebook* rests after it was sent, a minute for every two megabytes and an hour at most,
+    because it is sent as a whole. The backup leaves it behind, brings everything else, and comes
+    back by itself when the notebook has rested.
+  - *A notebook without room* is not sent again for an hour, nor is anything as large, unless it
+    has become smaller. All others go as ever.
+  - *A password the server does not take*, and an archive it forbids to write, are tried again after an
+    hour: nobody but the user can change that, and some servers lock out whoever goes on asking.
+  - *A server that does not answer* is asked again after a minute, two, four and so on. What the network
+    says that the tablet is in (nobody knows the name, a page of its own, another certificate) is
+    forgotten: the next time the app is left it is tried again, and that may be at home.
+
+  *Tests:* `UpkeepSafetyTest.aSmallNotebookDoesNotWaitForWhatALargeOneCosts`,
+  `…aNotebookWithoutRoomOnTheServerKeepsNoOtherFromGoingThere`,
+  `…whatTheNetworkOfTheSchoolSaysAboutTheServerIsForgottenAtHome`,
+  `UpkeepRulesTest.theLargerANotebookTheLongerItRestsButNeverLongerThanAnHour`,
   `UpkeepBudgetTest.aServerThatIsFullIsAskedOnceAnHour`, `…aHeavyNotebookIsNotSentWithEveryLine`,
-  `UpkeepWorkTest.theChargerEndsTheWaitForTheServer`, `…aDayWithoutANetworkIsMadeUpForInOneGo`,
-  `…backUpNowWaitsForNothing`, `…aServerThatIsDownIsAskedAgainWithoutAnHourBetween`.
+  `UpkeepWorkTest.theChargerEndsTheWaitForTheServer`, `…backUpNowWaitsForNothing`,
+  `…aServerThatIsDownIsAskedAgainWithoutAnHourBetween`.
 - **The same archives as in the copy on this tablet** (section 17). An archive is named after what is in
   it; the server gets the one that is there, and only what is not there is made. On its way it is
   compared with the checksum the copy noted when it read it back: one that is damaged, cut off or cannot
@@ -1330,7 +1348,9 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
   copy is a day old, on the charger 3 minutes after a change, on battery at the earliest an hour after
   the last one (four after one that wrote more than 100 MB, on the charger one), and not with a low
   battery. When a backup to the server is due and the copy would be within a quarter of an hour, the copy
-  goes first, so that its archives serve both; not after one that wrote more than 100 MB. No charger is
+  goes first, so that its archives serve both; not after one that wrote more than 100 MB, nor when the last
+  backup to the server failed. If it lacks something then, it is tried again in its own time a minute
+  later (`UpkeepSafetyTest.aCopyThatLacksSomethingIsMadeWholeAsSoonAsWithoutAServer`). No charger is
   needed for any of it: a tablet that never sees one has its copy on every day it is used
   (`UpkeepWorkTest.aTabletThatNeverSeesAChargerHasItsCopyOnEveryDayItIsUsed`). Reading handwriting for
   the search is not a change. While one notebook has no room no copy is complete; then the pause counts
@@ -1474,7 +1494,7 @@ which one is done now, and `Upkeep.carryOut` does one after the other until it s
 | --- | --- | --- | --- |
 | 1 | check and copy of the database | the day it is used | the same |
 | 2 | copy on this tablet, with the weekly check of its archives | 3 minutes after a change | a day after the last (normally an hour) |
-| 3 | backup to a server | at once | five minutes after the last, an hour after a large one |
+| 3 | backup to a server | at once | five minutes after the last, a large notebook an hour after it was sent |
 | 4 | backup into a folder | 18 hours after the last | a day after the last |
 | 5 | handwriting from earlier that nobody has read yet | at once | not; a search reads what it needs |
 | 6 | reading every file | 18 hours after the last time | a week after the last time |
@@ -1484,8 +1504,10 @@ battery is not low, `upkeep-charging` on the charger, `server-backup` when there
 `folder-backup` when the last backup into the folder is a day old. The last two do not wait for a better
 battery: what they do takes the library off a tablet that may be switched off next. There is no
 timer: when nothing changed, nothing is queued. "On the charger" does not mean "and not in use", because a
-tablet that is read on every evening would never have its turn. Work an earlier version queued is
-still understood (`EarlierWorkers.kt`).
+tablet that is read on every evening would never have its turn. Work that version 1.2.1 or an earlier one
+queued is still understood (`EarlierWorkers.kt`; `proguard-rules.pro` keeps the names), and makes room for
+work with these times when the app is left first. So does an attempt that waits for a clock that was put
+back since.
 
 - **One at a time** (`Upkeep.inTurn`): the copy of the database, the copy on the tablet, the backup into
   a folder, the making of archives for a server, the handwriting from earlier and the reading of every

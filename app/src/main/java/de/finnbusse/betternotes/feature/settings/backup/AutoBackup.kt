@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.settings.backup
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.database.DatabaseUtils
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -343,20 +344,24 @@ class AutoBackup(
 
     /**
      * Changes whenever the library content changes: documents, pages, folders, tags, recordings
-     * and stickers (counts and newest modification times).
+     * and stickers (counts and newest modification times). What is in the notebooks [without] does
+     * not count.
      */
-    internal fun fingerprint(): String {
+    internal fun fingerprint(without: Set<String> = emptySet()): String {
+        val ids = without.sorted().joinToString { DatabaseUtils.sqlEscapeString(it) }
+        fun of(table: String, notebook: String = "docId") = if (without.isEmpty()) table else "$table WHERE $notebook NOT IN ($ids)"
+        val documents = of("documents", "id")
         val sql = "SELECT " + listOf(
-            "(SELECT COUNT(*) FROM documents)",
-            "(SELECT IFNULL(MAX(modifiedAt), 0) FROM documents)",
-            "(SELECT IFNULL(SUM(IFNULL(trashedAt, 0)), 0) FROM documents)",
-            "(SELECT COUNT(*) FROM pages)",
-            "(SELECT IFNULL(MAX(modifiedAt), 0) FROM pages)",
+            "(SELECT COUNT(*) FROM $documents)",
+            "(SELECT IFNULL(MAX(modifiedAt), 0) FROM $documents)",
+            "(SELECT IFNULL(SUM(IFNULL(trashedAt, 0)), 0) FROM $documents)",
+            "(SELECT COUNT(*) FROM ${of("pages")})",
+            "(SELECT IFNULL(MAX(modifiedAt), 0) FROM ${of("pages")})",
             "(SELECT COUNT(*) FROM folders)",
             "(SELECT IFNULL(MAX(modifiedAt), 0) FROM folders)",
             "(SELECT COUNT(*) FROM tags)",
-            "(SELECT COUNT(*) FROM document_tags)",
-            "(SELECT COUNT(*) FROM recordings)",
+            "(SELECT COUNT(*) FROM ${of("document_tags")})",
+            "(SELECT COUNT(*) FROM ${of("recordings")})",
         ).joinToString(" || ':' || ")
         val database = app.db.openHelper.readableDatabase.query(sql).use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""

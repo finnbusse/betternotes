@@ -52,6 +52,8 @@ data class UpkeepState(
     val leftAt: Long = 0,
     /** Somebody looks at the app, or records a lesson. */
     val disturbed: Boolean = false,
+    /** The user is looking for a backup to restore: none is made meanwhile. */
+    val heldOff: Boolean = false,
     /** The database was checked and copied today. */
     val databaseDone: Boolean = true,
     val copy: Copy? = null,
@@ -73,10 +75,18 @@ data class UpkeepState(
     data class Copy(val state: TabletCopyState, val changed: Boolean)
 
     /**
-     * [sent]: how many bytes the last backup brought there. [refusedAt]: when the server refused one
-     * last, if nothing has been changed about that since: there is no room, the password is wrong.
+     * [endedAt]: when the last backup began that came to its end. [restsUntil]: only large notebooks
+     * are left to do, and they rest until then. [refusedAt]: when the server refused all that is left
+     * to do, in a way that only the user can change. [failing]: the last backup ended with a problem.
      */
-    data class Server(val lastSuccessAt: Long?, val changed: Boolean, val wifiOnly: Boolean, val sent: Long = 0, val refusedAt: Long? = null)
+    data class Server(
+        val endedAt: Long?,
+        val changed: Boolean,
+        val wifiOnly: Boolean,
+        val restsUntil: Long? = null,
+        val refusedAt: Long? = null,
+        val failing: Boolean = false,
+    )
     data class Folder(val state: AutoBackupState, val changed: Boolean)
 }
 
@@ -86,17 +96,23 @@ data class UpkeepState(
  */
 object UpkeepRules {
     /**
-     * On battery there is a pause between two backups to the server: a minute for every two megabytes
-     * the last one sent, but not less than [SERVER_PAUSE_MS] and not more than [SERVER_LATEST_MS]. Who
-     * looks at something else for a moment does not cost a backup, and a notebook with recordings,
-     * which is sent as a whole, is not sent with every line. The rest is there when a tablet that was
-     * just covered leaves the network with whoever carries it.
+     * On battery there is a pause between two backups to the server: who looks at something else for a
+     * moment does not cost one. After that everything is there when a tablet that was just covered
+     * leaves the network with whoever carries it, but for a large notebook ([restOf]).
      */
     const val SERVER_PAUSE_MS = 5 * 60_000L
+
+    /** No notebook rests longer. */
     const val SERVER_LATEST_MS = 60 * 60_000L
     private const val SENT_IN_A_MINUTE = 2L * 1024 * 1024
 
-    /** On battery a server that refused the last backup is asked again after so long: only the user can change it, and that ends the pause. */
+    /**
+     * How long an archive of [bytes] rests on battery after it was sent: a minute for every two
+     * megabytes. A notebook with recordings is sent as a whole, and not with every line.
+     */
+    fun restOf(bytes: Long): Long = (bytes / SENT_IN_A_MINUTE * 60_000).coerceAtMost(SERVER_LATEST_MS)
+
+    /** On battery the server is asked again for what it refused after so long: only the user can change it, and that ends the pause. */
     const val REFUSED_PAUSE_MS = 60 * 60_000L
 
     /**
@@ -119,6 +135,9 @@ object UpkeepRules {
      */
     const val CHECK_FRESH_MS = 8 * 60 * 60_000L
 
+    /** What copies the library to another place. */
+    private val COPIES = setOf(UpkeepJob.COPY, UpkeepJob.SERVER, UpkeepJob.FOLDER)
+
     /** What to do now; null when nothing is to be done as things are. */
     fun next(state: UpkeepState, power: Power, network: Network, now: Long): UpkeepJob? = order(state).firstOrNull { job ->
         job !in state.tried && mayRun(job, state, power, network, now) && isDue(job, state, power, network, now)
@@ -132,7 +151,9 @@ object UpkeepRules {
      * first does what it can; the other one finds nothing to do then.
      */
     fun waits(state: UpkeepState, charging: Boolean, now: Long): Map<UpkeepWork, Long> {
-        val left = UpkeepJob.entries - state.tried
+        // A backup that left notebooks behind for their rest is not over.
+        val rests = state.server?.restsUntil?.let { it > now } == true
+        val left = UpkeepJob.entries.filter { it !in state.tried || (it == UpkeepJob.SERVER && rests) }
         val withoutAll = listOf(UpkeepJob.SERVER, UpkeepJob.FOLDER)
         fun onBattery(job: UpkeepJob) = if (job in left) dueAt(job, state, charging = false, now) else null
         fun onCharger(job: UpkeepJob) = if (job in left) dueAt(job, state, charging = true, now) else null
@@ -150,6 +171,7 @@ object UpkeepRules {
 
     /** What takes the library off the tablet does so with a low battery, too. The rest stays on it anyway, and waits. */
     private fun mayRun(job: UpkeepJob, state: UpkeepState, power: Power, network: Network, now: Long): Boolean = when (job) {
+        in COPIES if state.heldOff -> false
         // What the user writes meanwhile goes first in it, see Upkeep.letThePenGoFirst.
         UpkeepJob.SERVER -> network == Network.UNMETERED || (network == Network.METERED && (state.asked || state.server?.wifiOnly == false))
         // On a tablet that is never left alone for long it would otherwise never come to its end.
@@ -161,8 +183,8 @@ object UpkeepRules {
     private fun isDue(job: UpkeepJob, state: UpkeepState, power: Power, network: Network, now: Long): Boolean {
         val at = dueAt(job, state, power.charging, now) ?: return false
         if (at <= now) return true
-        // The server gets the archives of the copy: when its time has come, the copy goes first.
-        return job == UpkeepJob.COPY && at - now <= GOES_ALONG_MS && !TabletCopy.restsLonger(state.copy!!.state, now) &&
+        // The server gets the archives of the copy: when its time has come, the copy goes first. Not for one that may well refuse them.
+        return job == UpkeepJob.COPY && at - now <= GOES_ALONG_MS && !TabletCopy.restsLonger(state.copy!!.state, now) && state.server?.failing == false &&
             UpkeepJob.SERVER !in state.tried && mayRun(UpkeepJob.SERVER, state, power, network, now) && isDue(UpkeepJob.SERVER, state, power, network, now)
     }
 
@@ -176,8 +198,9 @@ object UpkeepRules {
                 !server.changed -> null
                 charging || state.again == job -> now
                 else -> maxOf(
-                    after(server.lastSuccessAt, (server.sent / SENT_IN_A_MINUTE * 60_000).coerceIn(SERVER_PAUSE_MS, SERVER_LATEST_MS), now),
+                    after(server.endedAt, SERVER_PAUSE_MS, now),
                     after(server.refusedAt, REFUSED_PAUSE_MS, now),
+                    server.restsUntil?.takeIf { it - now <= SERVER_LATEST_MS } ?: now,
                 )
             }
         }

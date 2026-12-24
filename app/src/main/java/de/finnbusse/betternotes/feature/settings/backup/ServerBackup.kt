@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.UpkeepRules
 import de.finnbusse.betternotes.app.UpkeepState
 import de.finnbusse.betternotes.core.data.DurableFiles
 import kotlinx.coroutines.CoroutineDispatcher
@@ -39,6 +40,9 @@ sealed interface SyncOutcome {
      * not be saved yet, or could not be archived this time; they are tried again.
      */
     data class Partial(val waiting: Int) : SyncOutcome
+
+    /** The same, but for large notebooks whose next version has a little time ([ServerBackup.sync]). */
+    data object Resting : SyncOutcome
 
     /** Switched off, not set up, or another sync is running. */
     data object Skipped : SyncOutcome
@@ -92,7 +96,8 @@ data class RestoreGaps(
  * - An archive that is missing or damaged costs a restore that one version, not everything
  *   ([ArchiveRestore.assemble]).
  * - On a full server, versions whose time is over make room first, and a notebook that still
- *   does not fit keeps no other from being backed up ([uploadChanges]).
+ *   does not fit keeps no other from being backed up ([uploadChanges]); nor does one that is large
+ *   and was there a moment ago ([sync]).
  * - Only archives an index named or this device uploaded, and unfinished uploads of this app
  *   (`…-<fingerprint>.zip.part`), are ever deleted. Foreign files are not touched.
  *
@@ -133,9 +138,6 @@ class ServerBackup internal constructor(
     @Volatile
     private var holding = false
 
-    /** How many bytes of archives this sync has brought to the server. */
-    private var sent = 0L
-
     /** Called for every library file a sync reads (tests count them). */
     internal var onFileRead: ((String) -> Unit)? = null
 
@@ -155,7 +157,7 @@ class ServerBackup internal constructor(
                 enabled = true,
             )
         }
-        updateState { state -> state.copy(lastProblem = null) }
+        updateState { it.answered() }
     }
 
     fun setEnabled(enabled: Boolean) = updateConfig { it.copy(enabled = enabled && it.configured) }
@@ -178,7 +180,7 @@ class ServerBackup internal constructor(
         val client = client(config) ?: return@withContext ServerProblem.PASSWORD_NEEDED
         try {
             val remote = readIndex(client, config.folderPath).index
-            updateState { it.forTarget(config.target).copy(indexWriteId = remote?.writeId, lastProblem = null) }
+            updateState { it.forTarget(config.target).answered().copy(indexWriteId = remote?.writeId) }
             null
         } catch (e: SyncProblem) {
             e.problem
@@ -188,7 +190,10 @@ class ServerBackup internal constructor(
     }
 
     /** After [ServerProblem.INDEX_LOST]: the next sync makes a new index from the archives on the server. */
-    fun rebuildIndex() = updateState { it.copy(rebuildIndex = true, lastProblem = null) }
+    fun rebuildIndex() = updateState { it.answered().copy(rebuildIndex = true) }
+
+    /** The user did something about the last problem: nothing the server said before counts any more. */
+    private fun SyncState.answered() = copy(lastProblem = null, refusedAt = null, noRoom = null)
 
     /** The user deleted the notebooks asked about ([ServerBackupStatus.missing]): the next sync marks them. */
     fun confirmMissing() = updateState { it.copy(missing = emptySet(), missingConfirmed = it.missingConfirmed + it.missing) }
@@ -205,6 +210,7 @@ class ServerBackup internal constructor(
             uploaded = emptyMap(),
             base = emptyMap(),
             libraryBase = null,
+            libraryBeside = null,
             missing = emptySet(),
             missingConfirmed = emptySet(),
             rebuilt = emptySet(),
@@ -227,12 +233,15 @@ class ServerBackup internal constructor(
         if (!config.enabled || !config.configured) return null
         // What was done for another server or folder does not count for this one.
         val state = loadState().takeIf { it.target == config.target } ?: SyncState()
+        val onlyLeftBehind = library != null && state.libraryBeside != null &&
+            state.libraryBeside == runCatching { app.autoBackup.fingerprint(without = state.leftBehind) }.getOrNull()
         return UpkeepState.Server(
-            state.lastSuccessAt,
+            state.endedAt,
             changed = library == null || library != state.libraryFingerprint,
             config.wifiOnly,
-            sent = state.lastSent,
-            refusedAt = state.lastAttemptAt.takeIf { state.lastProblem?.transient == false },
+            restsUntil = state.restsUntil.takeIf { onlyLeftBehind },
+            refusedAt = state.refusedAt ?: state.noRoom?.at.takeIf { onlyLeftBehind && state.restsUntil == null },
+            failing = state.lastProblem != null,
         )
     }
 
@@ -291,8 +300,12 @@ class ServerBackup internal constructor(
 
     // ---------------------------------------------------------------------- sync
 
-    /** Brings the server up to date. Never throws. */
-    suspend fun sync(): SyncOutcome {
+    /**
+     * Brings the server up to date. [sparing] (on battery): a large notebook that arrived there not
+     * long ago rests ([UpkeepRules.restOf]), and what had no room is not sent again for a while, nor
+     * anything as large; both keep nothing else from going. Never throws.
+     */
+    suspend fun sync(sparing: Boolean = false): SyncOutcome {
         val config = loadConfig()
         if (!config.enabled || !config.configured) return SyncOutcome.Skipped
         if (!busy.tryLock()) return SyncOutcome.Skipped
@@ -308,27 +321,37 @@ class ServerBackup internal constructor(
             val generation = loadState().libraryGeneration
             val job = currentCoroutineContext().job
             check = { if (app.upkeep.letThePenGoFirst(locked = holding, going = job::ensureActive) && holding && isReplaced(generation)) throw Busy() }
-            sent = 0
-            val result = withContext(io) { app.libraryRecords.use { syncBlocking(client, config) } }
+            val result = withContext(io) { app.libraryRecords.use { syncBlocking(client, config, sparing) } }
                 ?: return SyncOutcome.Busy
+            val whole = !result.full && result.restsUntil == null
+            // What was changed while this went on is new for the next one.
+            val beside = if (whole || result.unsaved) null else withContext(io) {
+                runCatching { app.autoBackup.run { if (fingerprint() == quick) fingerprint(without = result.leftBehind) else null } }.getOrNull()
+            }
             updateState {
                 it.copy(
-                    lastSuccessAt = if (result.full) it.lastSuccessAt else now,
+                    lastSuccessAt = if (whole) now else it.lastSuccessAt,
                     lastAttemptAt = now,
+                    endedAt = now,
                     lastProblem = if (result.full) ServerProblem.QUOTA else null,
+                    refusedAt = null,
+                    noRoom = if (result.full) it.noRoom else null,
                     // Something is still to do: the next background sync must not be skipped.
-                    libraryFingerprint = if (result.waiting.isEmpty() && !result.full) quick else null,
+                    libraryFingerprint = if (whole && result.waiting.isEmpty()) quick else null,
+                    leftBehind = result.leftBehind,
+                    libraryBeside = beside,
+                    restsUntil = result.restsUntil,
                     documents = result.index.liveDocuments.size,
                     bytes = result.index.size,
-                    lastSent = sent,
                     waiting = result.waiting,
                     damaged = result.damaged,
                 )
             }
             return when {
                 result.full -> SyncOutcome.Failed(ServerProblem.QUOTA)
-                result.waiting.isEmpty() -> SyncOutcome.Done
-                else -> SyncOutcome.Partial(result.waiting.size)
+                result.waiting.isNotEmpty() -> SyncOutcome.Partial(result.waiting.size)
+                result.restsUntil != null -> SyncOutcome.Resting
+                else -> SyncOutcome.Done
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -348,18 +371,33 @@ class ServerBackup internal constructor(
     }
 
     private fun fail(problem: ServerProblem, now: Long): SyncOutcome {
-        updateState { it.copy(lastAttemptAt = now, lastProblem = problem) }
+        updateState {
+            // Whoever asks with a wrong password again and again is locked out by some servers.
+            it.copy(lastAttemptAt = now, lastProblem = problem, refusedAt = if (problem == ServerProblem.WRONG_PASSWORD) now else it.refusedAt)
+        }
         return SyncOutcome.Failed(problem)
     }
 
     /** The library, or the index on the server, was replaced while a sync was running. */
     private class Busy : Exception()
 
-    /** [full]: the server had no room for everything; [index] says what it holds now. */
-    private class SyncResult(val index: RemoteIndex, val waiting: List<String>, val damaged: List<String>, val full: Boolean)
+    /**
+     * [index] says what the server holds now. [waiting] and [damaged] are titles; [unsaved]: some wait
+     * for another reason than room. [full]: the server has no room for everything. [leftBehind] are
+     * the notebooks that have none, and those that rest; [restsUntil] is when the first of these goes.
+     */
+    private class SyncResult(
+        val index: RemoteIndex,
+        val waiting: List<String>,
+        val damaged: List<String>,
+        val unsaved: Boolean,
+        val full: Boolean,
+        val leftBehind: Set<String>,
+        val restsUntil: Long?,
+    )
 
     /** The sync itself; null when a restore or another writer got in the way. */
-    private suspend fun syncBlocking(client: WebDavClient, config: ServerConfig): SyncResult? {
+    private suspend fun syncBlocking(client: WebDavClient, config: ServerConfig, sparing: Boolean): SyncResult? {
         updateState { it.forTarget(config.target) }
         val state = loadState()
         client.mkcolRecursive(config.folderPath + DOCS)
@@ -375,17 +413,20 @@ class ServerBackup internal constructor(
             // What was read is remembered whatever happens on the way to the server.
             app.libraryRecords.save()
             var before = startingIndex(client, folder, state, plan)
-            val mine = uploadChanges(client, folder, state, before, plan, scan) {
+            val mine = uploadChanges(client, folder, state, before, plan, scan, sparing) {
                 makeRoom(client, folder, state, before, plan)?.also { before = it } != null
             }
-            if (mine.full && !mine.arrived) throw SyncProblem(ServerProblem.QUOTA)
-            val merged = merge(client, folder, state, before, plan, mine)
-            writeIndex(client, folder, state, before, merged)
+            // On a full server where nothing new arrived everything stays as it is.
+            val index = if (mine.full && !mine.arrived) before else merge(client, folder, state, before, plan, mine).also { writeIndex(client, folder, state, before, it) }.index
+            val unsaved = mine.waiting + plan.unsaved
             return SyncResult(
-                index = merged.index,
-                waiting = plan.notebooks.filter { it.id in mine.waiting || it.id in plan.unsaved }.map { it.title },
+                index = index,
+                waiting = plan.notebooks.filter { it.id in unsaved || it.id in mine.noRoom }.map { it.title },
                 damaged = mine.notebooks.values.filter { it.damaged.isNotEmpty() }.map { it.title },
+                unsaved = unsaved.isNotEmpty(),
                 full = mine.full,
+                leftBehind = mine.noRoom + mine.resting.keys,
+                restsUntil = mine.resting.values.minOrNull(),
             )
         } catch (e: Busy) {
             return null
@@ -468,23 +509,29 @@ class ServerBackup internal constructor(
 
     /**
      * This device's versions as they are on the server after the uploads, by notebook. [waiting]
-     * are those that could not be archived or did not fit, [gone] those that were deleted
-     * meanwhile. [library] is null when it did not fit. [full]: the server had no room for
-     * something; [arrived]: something new is there.
+     * are those that could not be archived, [noRoom] those that did not fit, [resting] those that
+     * go later, with the time, and [gone] those that were deleted meanwhile. [library] is null when
+     * it did not fit. [largeAt]: when large ones arrived; [arrived]: something new is there.
      */
     private class Uploaded(
         val notebooks: Map<String, RemoteDocument>,
         val library: RemoteArchive?,
         val waiting: Set<String>,
+        val noRoom: Set<String>,
+        val resting: Map<String, Long>,
         val gone: Set<String>,
-        val full: Boolean,
+        val largeAt: Map<String, Long>,
         val arrived: Boolean,
-    )
+    ) {
+        /** The server had no room for something. */
+        val full: Boolean get() = library == null || noRoom.isNotEmpty()
+    }
 
     /**
      * Uploads what the server does not have yet, one archive at a time: as the copy on this tablet has
      * it already ([ready]), otherwise built, uploaded and deleted locally. When the server is full,
      * [makeRoom] is asked once; what still does not fit waits, and smaller archives are tried.
+     * [sparing]: see [sync].
      */
     private suspend fun uploadChanges(
         client: WebDavClient,
@@ -493,18 +540,42 @@ class ServerBackup internal constructor(
         before: RemoteIndex,
         plan: LibraryArchives.Plan,
         scan: LibraryScan,
+        sparing: Boolean,
         makeRoom: suspend () -> Boolean,
     ): Uploaded {
+        val now = clock()
         val documents = before.documents.associateBy { it.id }
         val present = (folder.docs + folder.top).associate { it.name to it.size }
         val notebooks = HashMap<String, RemoteDocument>()
         val waiting = HashSet<String>()
         val gone = HashSet<String>()
+        val noRoom = HashSet<String>()
+        val resting = HashMap<String, Long>()
+        val largeAt = HashMap<String, Long>()
+
+        /** What had no room not long ago has none now, and is not even packed. */
+        val refused = state.noRoom?.takeIf { sparing && now - it.at in 0 until UpkeepRules.REFUSED_PAUSE_MS }
+        fun isTooLarge(archive: String) = refused != null && plan.bytes.getValue(archive) >= refused.bytes
+
+        /** Until when [notebook] rests, because its version on the server is large and new; null when it does not. */
+        fun restsUntil(notebook: RemoteDocument): Long? {
+            val there = documents[notebook.id]?.takeIf { sparing && it.archive == state.base[notebook.id] } ?: return null
+            val arrivedAt = state.largeAt[notebook.id]?.takeIf { it <= now } ?: return null
+            return (arrivedAt + UpkeepRules.restOf(minOf(there.size, plan.bytes.getValue(notebook.archive)))).takeIf { it > now }
+        }
 
         val changed = plan.notebooks.filter { notebook ->
             val there = documents[notebook.id]?.versions?.firstOrNull { it.archive == notebook.archive && present.has(it) }
             if (there != null) notebooks[notebook.id] = notebook.copy(size = there.size)
             there == null
+        }.filter { notebook ->
+            val until = restsUntil(notebook)
+            when {
+                until != null -> resting[notebook.id] = until
+                isTooLarge(notebook.archive) -> noRoom += notebook.id
+                else -> return@filter true
+            }
+            false
         }
         val sameLibrary = before.library.current.takeIf { it.archive == plan.library.archive && present.has(it) }
         val steps = changed.size + (if (sameLibrary == null) 1 else 0)
@@ -514,8 +585,8 @@ class ServerBackup internal constructor(
         var askedForRoom = false
         var arrived = false
 
-        /** The size of the archive [parcel] on the server as [name]; null when there is no room for it. */
-        suspend fun send(dir: List<String>, name: String, parcel: Parcel, step: Int): Long? {
+        /** The size of the archive [parcel] of what is planned as [planned] on the server, as [name]; null when there is no room for it. */
+        suspend fun send(dir: List<String>, name: String, parcel: Parcel, step: Int, planned: String = name): Long? {
             while (true) {
                 if (parcel.size >= tooLarge) return null
                 try {
@@ -523,9 +594,23 @@ class ServerBackup internal constructor(
                 } catch (e: WebDavException) {
                     if (e.failure != WebDavFailure.QUOTA) throw e
                 }
-                if (askedForRoom || !makeRoom()) tooLarge = parcel.size
+                if (askedForRoom || !makeRoom()) {
+                    tooLarge = parcel.size
+                    // On disk at once: whatever ends this sync, it is not sent again soon.
+                    updateState { it.copy(noRoom = NoRoom(plan.bytes.getValue(planned), now)) }
+                }
                 askedForRoom = true
             }
+        }
+
+        /** [notebook] is there with this [size], or there was no room for it. */
+        fun settle(notebook: RemoteDocument, size: Long?) {
+            if (size == null) {
+                noRoom += notebook.id
+                return
+            }
+            notebooks[notebook.id] = notebook.copy(size = size)
+            if (UpkeepRules.restOf(size) > UpkeepRules.SERVER_PAUSE_MS) largeAt[notebook.id] = clock()
         }
 
         val ready = if (steps == 0) emptyMap() else ready()
@@ -545,10 +630,7 @@ class ServerBackup internal constructor(
 
         changed.forEachIndexed { step, notebook ->
             currentCoroutineContext().ensureActive()
-            val sent = sendReady(folder.root + DOCS, notebook.archive, step) { size ->
-                if (size != null) notebooks[notebook.id] = notebook.copy(size = size) else waiting += notebook.id
-            }
-            if (sent) return@forEachIndexed
+            if (sendReady(folder.root + DOCS, notebook.archive, step) { settle(notebook, it) }) return@forEachIndexed
             val built = try {
                 withLibrary(state) { archives.buildNotebook(notebook.id, file, scan) }
             } catch (e: IOException) {
@@ -556,21 +638,16 @@ class ServerBackup internal constructor(
                 waiting += notebook.id
                 return@forEachIndexed
             }
-            if (built == null) {
-                gone += notebook.id
-            } else {
-                val size = send(folder.root + DOCS, built.archive, Parcel(file), step)
-                if (size != null) notebooks[notebook.id] = built.copy(size = size) else waiting += notebook.id
-            }
+            if (built == null) gone += notebook.id else settle(built, send(folder.root + DOCS, built.archive, Parcel(file), step, notebook.archive))
         }
         var library = sameLibrary?.let { plan.library.copy(size = it.size) }
-        if (sameLibrary == null && !sendReady(folder.root, plan.library.archive, changed.size) { size -> library = size?.let { plan.library.copy(size = it) } }) {
+        if (sameLibrary == null && !isTooLarge(plan.library.archive) && !sendReady(folder.root, plan.library.archive, changed.size) { size -> library = size?.let { plan.library.copy(size = it) } }) {
             val built = withLibrary(state) { archives.buildLibrary(file, scan) }
-            library = send(folder.root, built.archive, Parcel(file), changed.size)?.let { built.copy(size = it) }
+            library = send(folder.root, built.archive, Parcel(file), changed.size, plan.library.archive)?.let { built.copy(size = it) }
         }
         file.delete()
         _status.update { it.copy(progress = 1f) }
-        return Uploaded(notebooks, library, waiting, gone, full = tooLarge != Long.MAX_VALUE, arrived)
+        return Uploaded(notebooks, library, waiting, noRoom, resting, gone, largeAt, arrived)
     }
 
     /**
@@ -627,10 +704,11 @@ class ServerBackup internal constructor(
             client.put(dir + (name + PART), size, parcel::open) { sent -> progress(sent.toFloat() / size.coerceAtLeast(1)) }
             if (!parcel.isWhole()) throw UnreadableException()
             client.move(dir + (name + PART), dir + name, overwrite = true)
-            sent += size
         } catch (e: WebDavException) {
             // On a full server, what did arrive of it takes the room of others.
             if (e.failure == WebDavFailure.QUOTA) runCatching { client.delete(dir + (name + PART)) }
+            // Sent for nothing, and that does not change by itself.
+            if (e.failure == WebDavFailure.FORBIDDEN) updateState { it.copy(refusedAt = clock()) }
             throw e
         }
         note(size)
@@ -655,7 +733,14 @@ class ServerBackup internal constructor(
     }
 
     /** The new index and what this device has to remember about it. */
-    private class Merged(val index: RemoteIndex, val base: Map<String, String>, val libraryBase: String?, val asked: Set<String>, val current: Set<String>)
+    private class Merged(
+        val index: RemoteIndex,
+        val base: Map<String, String>,
+        val libraryBase: String?,
+        val asked: Set<String>,
+        val current: Set<String>,
+        val largeAt: Map<String, Long>,
+    )
 
     private fun merge(client: WebDavClient, folder: Folder, state: SyncState, found: RemoteIndex, plan: LibraryArchives.Plan, mine: Uploaded): Merged {
         val serverNow = client.serverTime
@@ -697,7 +782,7 @@ class ServerBackup internal constructor(
         )
         // What could not be archived now, and what the user is asked about, still descends from the old version.
         val base = (here + elsewhere.asked).mapNotNull { id -> (mine.notebooks[id]?.archive ?: state.base[id])?.let { id to it } }.toMap()
-        return Merged(index, base, libraryBase = mine.library?.archive ?: state.libraryBase, elsewhere.asked, current = mine.notebooks.keys)
+        return Merged(index, base, libraryBase = mine.library?.archive ?: state.libraryBase, elsewhere.asked, current = mine.notebooks.keys, mine.largeAt)
     }
 
     /**
@@ -740,6 +825,7 @@ class ServerBackup internal constructor(
                 missing = merged.asked,
                 missingConfirmed = emptySet(),
                 rebuilt = it.rebuilt - merged.current.intersect(state.rebuilt),
+                largeAt = it.largeAt.filterValues { at -> clock() - at in 0 until UpkeepRules.SERVER_LATEST_MS } + merged.largeAt,
             )
         }
 

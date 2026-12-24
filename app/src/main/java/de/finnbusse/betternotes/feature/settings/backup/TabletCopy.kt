@@ -959,7 +959,7 @@ class TabletCopy internal constructor(
             }
             val place = reader.place(folder, state.folder, folder.list())
             if (place.index == null || place.index.deviceId != state.deviceId) return
-            val none = LibraryArchives.Plan(emptyList(), RemoteArchive(), emptyList(), emptyList(), emptySet())
+            val none = LibraryArchives.Plan(emptyList(), RemoteArchive(), emptyList(), emptyList(), emptySet(), emptyMap())
             Run(state.libraryGeneration, none, LibraryScan(app.libraryRecords, clock(), File("")), place).giveWay()
             if (room() < 0) updateState { it.copy(problem = CopyProblem.SPACE) }
         } catch (e: IOException) {

@@ -615,6 +615,9 @@ Other additions in 1.2 (all additive, with defaults):
   Nextcloud), incremental per-document archives in the backup format, an index written last.
   `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read. An archive
   the copy on this tablet has already (`TabletCopy.archives()`) is sent as it is.
+  `sync(sparing)` on battery: a large notebook that was just sent rests, one that had no room is not sent
+  again at once, and everything else goes (`SyncState.leftBehind`); `need()` tells `UpkeepRules` when the
+  next sync is worth it.
   `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups. What the indexer
   makes from the pages does not make a notebook a changed one; the text of a PDF does, because only
   the import reads it.

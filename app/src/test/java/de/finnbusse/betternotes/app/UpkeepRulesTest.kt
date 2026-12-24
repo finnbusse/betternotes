@@ -112,11 +112,15 @@ class UpkeepRulesTest {
         assertEquals("tried again after a failure, without another pause", SERVER, UpkeepRules.next(fresh.copy(again = SERVER), battery, Network.UNMETERED, now))
     }
 
-    /** One line in a notebook with recordings sends all of it again. */
+    /** One line in a notebook with recordings sends all of it again, so it rests; the lesson in another one does not. */
     @Test
-    fun theMoreTheServerGotTheLongerItRestsButNeverLongerThanAnHour() {
-        fun pause(megabytes: Long) = waits(idle.copy(server = UpkeepState.Server(now, changed = true, wifiOnly = true, sent = megabytes * 1024 * 1024))).getValue(UpkeepWork.SERVER)
-        assertEquals(listOf(5L, 5, 6, 20, 50, 60, 60), listOf(0L, 10, 12, 40, 100, 120, 900).map(::pause))
+    fun theLargerANotebookTheLongerItRestsButNeverLongerThanAnHour() {
+        assertEquals(listOf(0L, 5, 6, 20, 50, 60, 60), listOf(1L, 10, 12, 40, 100, 120, 900).map { UpkeepRules.restOf(it * 1024 * 1024) / minute })
+        val resting = idle.copy(server = server(ago = 10 * minute).copy(restsUntil = now + 40 * minute))
+        assertEquals(mapOf(UpkeepWork.SERVER to 40L, UpkeepWork.CHARGING to 0L), waits(resting))
+        assertEquals("the backup that left it behind is not over with that", 40L, waits(resting.copy(tried = setOf(SERVER))).getValue(UpkeepWork.SERVER))
+        assertEquals("on the charger nothing rests", SERVER, UpkeepRules.next(resting, charger, Network.UNMETERED, now))
+        assertEquals("the clock was put back", 0L, waits(resting.copy(server = server().copy(restsUntil = now + day))).getValue(UpkeepWork.SERVER))
     }
 
     /** No room, a wrong password: asking again and again changes nothing. */
@@ -125,7 +129,7 @@ class UpkeepRulesTest {
         val refused = idle.copy(server = UpkeepState.Server(now - 5 * hour, changed = true, wifiOnly = true, refusedAt = now - 20 * minute), copy = copy(ago = 45 * minute))
         assertEquals("nor is anything copied for it", emptyList<UpkeepJob>(), inOrder(refused, battery))
         assertEquals(40L, waits(refused).getValue(UpkeepWork.SERVER))
-        assertEquals("never yet, too", 40L, waits(refused.copy(server = refused.server!!.copy(lastSuccessAt = null))).getValue(UpkeepWork.SERVER))
+        assertEquals("never yet, too", 40L, waits(refused.copy(server = refused.server!!.copy(endedAt = null))).getValue(UpkeepWork.SERVER))
         assertEquals("whoever wants to know it now", SERVER, UpkeepRules.next(refused.copy(asked = true), battery, Network.UNMETERED, now))
         assertEquals("on the charger it costs nobody anything", SERVER, UpkeepRules.next(refused.copy(copy = null), charger, Network.UNMETERED, now))
         assertEquals("the clock was put back", 0L, waits(refused.copy(server = refused.server.copy(refusedAt = now + day))).getValue(UpkeepWork.SERVER))
@@ -150,6 +154,15 @@ class UpkeepRulesTest {
         assertEquals("a large notebook is not written every hour for that", listOf(SERVER), inOrder(large, battery))
         assertEquals("the copy is as it should be", listOf(SERVER), inOrder(soon.copy(copy = copy(ago = 45 * minute, changed = false)), battery))
         assertEquals("beside the user only the server", listOf(SERVER), inOrder(soon.copy(disturbed = true), battery))
+        assertEquals("a server that may not take them is no reason", listOf(SERVER), inOrder(soon.copy(server = server().copy(failing = true)), battery))
+    }
+
+    /** The user is looking for a backup to restore: no new one comes in between, and none that waits is forgotten. */
+    @Test
+    fun nothingIsCopiedWhileABackupIsLookedFor() {
+        assertEquals(listOf(DATABASE, INDEX, CHECK), inOrder(everything.copy(heldOff = true), charger))
+        assertEquals("nor when it was asked for", listOf(DATABASE), inOrder(everything.copy(heldOff = true, asked = true), battery))
+        assertEquals(waits(everything), waits(everything.copy(heldOff = true)))
     }
 
     @Test

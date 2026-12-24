@@ -22,7 +22,8 @@ import java.io.File
  *   not since the tablet was switched on, or not for [FRESH_MS]: a power cut hits the last writes,
  *   what was read before it came out of the memory and not off the storage, and that may lose a page
  *   at any time later.
- * - On the charger ([verifyAll]) it is the turn of everything else, one notebook after the other.
+ * - On the charger, or after a week without one, it is the turn of everything else ([verifyAll]), one
+ *   notebook after the other.
  *
  * The restore lock is held for one notebook at a time and is free while somebody writes; the pen
  * goes first (`Upkeep.letThePenGoFirst`).

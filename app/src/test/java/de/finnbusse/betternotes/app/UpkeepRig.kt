@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.app
 
+import androidx.work.WorkRequest
 import de.finnbusse.betternotes.core.data.LibraryCheck
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
 import de.finnbusse.betternotes.feature.settings.backup.LibraryVerifier
@@ -34,9 +35,11 @@ internal abstract class SystemRig(
     private val followers = HashMap<UpkeepWork, UpkeepQueue.Request>()
     protected val running = HashMap<UpkeepWork, UpkeepQueue.Request>()
 
-    override fun queued(work: UpkeepWork): UpkeepQueue.Queued? {
-        if (work in running) return UpkeepQueue.Queued(now(), network, fixed = true)
-        return waiting[work]?.let { UpkeepQueue.Queued(it.at, it.network, fixed = it.asked || attempts[work] != null) }
+    override fun queued(work: UpkeepWork, now: Long): UpkeepQueue.Queued? {
+        if (work in running) return UpkeepQueue.Queued(now, network, fixed = true)
+        val next = attempts[work] != null
+        return waiting[work]?.takeUnless { next && it.at - now > WorkRequest.MAX_BACKOFF_MILLIS }
+            ?.let { UpkeepQueue.Queued(it.at, it.network, fixed = it.asked || it.again || next) }
     }
 
     override fun enqueue(work: UpkeepWork, request: UpkeepQueue.Request, now: Long) {
@@ -69,7 +72,7 @@ internal abstract class SystemRig(
         waiting -= next
         running[next] = request
         started += next
-        work(next, request, attempts[next] ?: 0)
+        work(next, request, (attempts[next] ?: 0) + if (request.again) 1 else 0)
         return true
     }
 

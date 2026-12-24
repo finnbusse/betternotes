@@ -106,7 +106,7 @@ class UpkeepBudgetTest : TabletCopyTestBase() {
         server.log.clear()
         val (copies, uploads) = rig.school(id)
         val asked = server.log.size
-        assertTrue("$what: the notebook was copied on the tablet $copies times, not 30", copies <= 7)
+        assertTrue("$what: the notebook was copied on the tablet $copies times, not 30", copies <= 6)
         assertTrue("$what: it was sent $uploads times, not 30", uploads <= 7)
         assertTrue("$what: the server was asked $asked times in six hours", asked <= 7 * 12)
     }
@@ -119,6 +119,10 @@ class UpkeepBudgetTest : TabletCopyTestBase() {
 
     @Test
     fun aServerThatForbidsWritingIsAskedOnceAnHour() = assertPaused("forbidden") { server.forbidWrites = true }
+
+    /** It is asked again each time the app is left, but the copy on the tablet does not come sooner for it. */
+    @Test
+    fun aServerThatDoesNotAnswerMakesNoMoreCopies() = assertPaused("no answer") { server.failAfter = server.requests }
 
     /** One large notebook has no room in the copy on the tablet; the one somebody writes in has, and is there. */
     @Test

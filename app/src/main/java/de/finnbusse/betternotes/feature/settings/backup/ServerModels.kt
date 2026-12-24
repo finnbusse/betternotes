@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
+import de.finnbusse.betternotes.app.UpkeepRules
+import de.finnbusse.betternotes.app.UpkeepState
 import kotlinx.serialization.Serializable
 
 /** Why the server backup did not happen, in words the settings can explain. */
@@ -39,7 +41,7 @@ enum class ServerProblem {
     SERVER_ERROR,
     ;
 
-    /** Worth trying again later on its own (network trouble, a busy server). */
+    /** Worth trying again soon on its own (network trouble, a busy server). */
     val transient: Boolean get() = this == NO_CONNECTION || this == SERVER_ERROR || this == LOCKED || this == LOCAL_STORAGE
 
     companion object {
@@ -248,8 +250,26 @@ data class SyncState(
     val libraryGeneration: Int = 0,
     val documents: Int = 0,
     val bytes: Long = 0,
-    /** How much of it the last successful sync brought there. */
-    val lastSent: Long = 0,
+    /**
+     * When the last sync began that came to its end, whatever it had to leave behind: from then on
+     * the next one has its pause on battery.
+     */
+    val endedAt: Long? = null,
+    /** When the server refused something that only the user can change ([UpkeepState.Server.refusedAt]). */
+    val refusedAt: Long? = null,
+    /** What had no room on the server the last time; for a while nothing as large is sent again on battery. */
+    val noRoom: NoRoom? = null,
+    /** When large notebooks arrived there, by id: they rest for a while on battery ([UpkeepRules.restOf]). */
+    val largeAt: Map<String, Long> = emptyMap(),
+    /** Notebooks the last sync left behind because they rest, or had no room. */
+    val leftBehind: Set<String> = emptySet(),
+    /**
+     * The library without them as that sync saw it ([AutoBackup.fingerprint]): while it is the same,
+     * nothing but them is to be done. Null when something else was left, too.
+     */
+    val libraryBeside: String? = null,
+    /** When the first of them has rested. */
+    val restsUntil: Long? = null,
     /** Notebooks that vanished here in large number: carried over until the user answers. */
     val missing: Set<String> = emptySet(),
     /** Those of them the user confirmed to have deleted. */
@@ -263,6 +283,10 @@ data class SyncState(
     /** Titles of notebooks with a page that cannot be read (everything else of them is backed up). */
     val damaged: List<String> = emptyList(),
 )
+
+/** The [bytes] of the files of the smallest archive the server had no room for, and when it said so ([at]). */
+@Serializable
+data class NoRoom(val bytes: Long, val at: Long)
 
 /** What the settings show about the server backup. */
 data class ServerBackupStatus(

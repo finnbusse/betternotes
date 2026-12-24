@@ -220,7 +220,8 @@ class Upkeep internal constructor(
             // The system stops this work when the network is gone. The copy on the tablet needs none.
             val guest = job == UpkeepJob.COPY && work == UpkeepWork.SERVER
             try {
-                if (!carryOut(job, power, left, attempt, guest)) again = true
+                val done = carryOut(job, power, state.asked, left, attempt, guest)
+                if (!done && guest) tryCopyAgain() else if (!done) again = true
             } catch (e: CancellationException) {
                 if (guest && !onScreen()) withContext(NonCancellable) { arrange(state()) }
                 throw e
@@ -232,8 +233,15 @@ class Upkeep internal constructor(
         !again
     }
 
+    /** A copy that lacks something and was the guest of other work goes on in its own, which waits for no network. */
+    private fun tryCopyAgain() {
+        val now = clock()
+        if (queue.queued(UpkeepWork.DUE, now)?.fixed == true) return
+        queue.enqueue(UpkeepWork.DUE, UpkeepQueue.Request(at = now + SOON_MS, room = true, again = true), now)
+    }
+
     /** False when it is worth trying again soon. */
-    private suspend fun carryOut(job: UpkeepJob, power: Power, forMs: Long, attempt: Int, guest: Boolean): Boolean = try {
+    private suspend fun carryOut(job: UpkeepJob, power: Power, asked: Boolean, forMs: Long, attempt: Int, guest: Boolean): Boolean = try {
         when (job) {
             UpkeepJob.DATABASE -> {
                 app.librarySafety.upkeep()
@@ -241,8 +249,8 @@ class Upkeep internal constructor(
             }
             // Ink that was not on disk yet, or a file that could not be read just then.
             UpkeepJob.COPY -> copy().run(mayGoOn = ::undisturbed, sparing = !power.charging, guest) !is CopyOutcome.Partial || attempt >= COPY_ATTEMPTS
-            UpkeepJob.SERVER -> when (val outcome = server().sync()) {
-                SyncOutcome.Done, SyncOutcome.Skipped -> true
+            UpkeepJob.SERVER -> when (val outcome = server().sync(sparing = !power.charging && !asked)) {
+                SyncOutcome.Done, SyncOutcome.Resting, SyncOutcome.Skipped -> true
                 SyncOutcome.Busy, is SyncOutcome.Partial -> false
                 is SyncOutcome.Failed -> !outcome.problem.transient
             }
@@ -274,15 +282,15 @@ class Upkeep internal constructor(
 
     internal suspend fun state(): UpkeepState = withContext(io) {
         val memory = memory()
-        val held = folder().isHeldOff
-        val library = if (held || !isOpen()) null else runCatching { folder().fingerprint() }.getOrNull()
+        val library = if (isOpen()) runCatching { folder().fingerprint() }.getOrNull() else null
         UpkeepState(
             leftAt = leftAt,
             disturbed = !undisturbed(),
+            heldOff = folder().isHeldOff,
             databaseDone = app.librarySafety.isDoneForToday,
-            copy = if (held) null else copy().need(library),
-            server = if (held) null else server().need(library),
-            folder = if (held) null else folder().need(library),
+            copy = copy().need(library),
+            server = server().need(library),
+            folder = folder().need(library),
             backlog = memory.backlog,
             checkedAt = memory.checkedAt,
             usedAt = memory.usedAt,
@@ -303,10 +311,12 @@ class Upkeep internal constructor(
             val at = waits[work]
             if (work == ending) {
                 // Never at once: whatever it could not do now it cannot do in a moment either.
-                if (at != null && !again) queue.enqueue(work, request(work, state, maxOf(at, now + AGAIN_MS)).copy(follows = true), now)
+                if (at != null && !again) queue.enqueue(work, request(work, state, if (at > now) at else now + AGAIN_MS).copy(follows = true), now)
                 continue
             }
-            val queued = queue.queued(work)
+            // While the user looks for a backup, what is queued already stays; the next time the app is left there is more.
+            if (state.heldOff) continue
+            val queued = queue.queued(work, now)
             when {
                 queued == null -> if (at != null) queue.enqueue(work, request(work, state, at), now)
                 queued.fixed -> Unit
@@ -376,6 +386,9 @@ class Upkeep internal constructor(
         /** In the last minutes of its ten a work starts nothing new. */
         private const val WINDOW_MS = 8 * 60_000L
         private const val AGAIN_MS = 15 * 60_000L
+
+        /** After so long a first attempt is followed by the next, as with the system's own. */
+        private const val SOON_MS = 60_000L
         private const val SAME_MS = 60_000L
         private const val COPY_ATTEMPTS = 3
 
