@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import de.finnbusse.betternotes.BetterNotesApp
@@ -51,6 +52,12 @@ fun testContainer(): AppContainer {
         }
     }
     return AppContainer(context, AppDatabase.inMemory(context))
+}
+
+/** What a start-up provider does on a device: from now on the app knows whether it is in front. */
+fun followTheApp(context: Context) {
+    val companion = ProcessLifecycleOwner.Companion
+    companion.javaClass.declaredMethods.single { it.name.startsWith("init") }.apply { isAccessible = true }.invoke(companion, context)
 }
 
 /**

@@ -1,0 +1,287 @@
+package de.finnbusse.betternotes.day
+
+import android.net.Uri
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.random.Random
+
+/** What a day at school costs the tablet, in counts: they are the same on every machine and every time. */
+@RunWith(VirtualTimeRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "en-w924dp-h1480dp-port-xhdpi")
+class SchoolDayTest {
+    private val random = Random(1)
+
+    /** Half of a lesson of writing, a page and some of another. The budgets are half of those of a lesson, too. */
+    @Test
+    fun a_lesson() = Tablet(MORNING).use { tablet ->
+        val pen = tablet.pen
+        val doc = tablet.notebook("Physik")
+        tablet.launch()
+        val canvas = tablet.open(doc)
+        VirtualDay.advance(10_000)
+
+        var lines = 0
+        val before = tablet.costs()
+        while (pen.strokes < STROKES_OF_A_LESSON / 2) {
+            pen.line(canvas, random, Pen.LINES[lines % LINES_OF_A_PAGE])
+            lines++
+            if (lines % LINES_OF_A_PAGE == 0) {
+                VirtualDay.doing { tablet.app.pages.addPage(doc) }
+                canvas.controller.scrollToPage(lines / LINES_OF_A_PAGE)
+                VirtualDay.advance(3_000)
+            }
+        }
+        val lesson = tablet.costs() - before
+        tablet.back()
+        VirtualDay.advance(2 * MINUTE)
+        val afterwards = tablet.costs() - before
+        val area = canvas.width.toDouble() * canvas.height
+        Budget("Half a lesson of writing, ${pen.strokes} strokes in $lines lines").apply {
+            atMost("ink on the disk after the pen has left the paper, ms", pen.longestUnsafe, 200)
+            atMost("saves of page files", lesson[Count.SAVE], 30)
+            atMost("bytes of page files and logs", lesson.pageBytes, 3_000_000)
+            atMost("forced writes of them", lesson.forced, pen.strokes + 5 * lesson[Count.SAVE])
+            atMost("commits of the database", lesson.commits, lesson[Count.SAVE] + 5)
+            atMost("the pages are drawn anew", lesson[Count.DRAW_PAGES], 3 * pen.strokes)
+            atMost("the pages are drawn anew while nobody touches them", pen.redrawnAtRest, 0)
+            atMost("percent of the canvas that is drawn in a frame of a stroke", 100 * pen.strokePixels / pen.strokeFrames / area, 3)
+            atMost("tiles", lesson[Count.TILE], pen.touchedTiles)
+            atMost("lines read while the page is open", lesson[Count.LINE], 0)
+            atMost("lines read after it was closed", afterwards[Count.LINE], 1.2 * lines)
+            atMost("small pictures of the pages", lesson[Count.THUMBNAIL], 0)
+            check()
+        }
+        assertTrue("every line can be found", afterwards[Count.LINE] >= lines)
+        tablet.checkInk()
+    }
+
+    /** What is on the screen while somebody listens, thinks or is somewhere else. */
+    @Test
+    fun nobody_touches_it() = Tablet(MORNING).use { tablet ->
+        val app = tablet.app
+        val first = tablet.notebook("Physik", pages = 3)
+        tablet.notebook("Mathe", pages = 3)
+        val budget = Budget("Ten minutes in which nobody touches the tablet")
+
+        fun rest(state: String, wakeUps: Int = 0, frames: Int = 0, because: String = "") {
+            VirtualDay.advance(2 * MINUTE)
+            val before = tablet.costs()
+            VirtualDay.advance(10 * MINUTE)
+            val spent = tablet.costs() - before
+            budget.atMost("$state: wakes up", spent.wakeUps, wakeUps, because)
+            budget.atMost("$state: frames", spent.frames, frames, if (frames > 0) because else "")
+            budget.atMost("$state: the canvas is drawn", spent[Count.DRAW_PAGES] + spent[Count.DRAW_OVERLAY], 0)
+            budget.atMost("$state: bytes and commits", spent.pageBytes + spent[Count.ARCHIVE_BYTES] + spent[Count.SENT_BYTES] + spent.commits, 0)
+        }
+
+        tablet.launch()
+        rest("the library", wakeUps = 10)
+        // The first time on a day the home screen gets its pictures.
+        tablet.cover()
+        VirtualDay.advance(2 * MINUTE)
+        tablet.uncover()
+        VirtualDay.advance(2 * MINUTE)
+        val shown = tablet.costs()
+        tablet.cover()
+        VirtualDay.advance(10 * MINUTE)
+        val covered = tablet.costs() - shown
+        budget.atMost("the display goes off and nothing has changed: wakes up", covered.wakeUps, 4, "the window goes, the app learns of it, the index looks, the library is let go of")
+        budget.atMost("the display goes off and nothing has changed: bytes and commits", covered.pageBytes + covered[Count.ARCHIVE_BYTES] + covered[Count.SENT_BYTES] + covered.commits, 0)
+        tablet.uncover()
+        val canvas = tablet.open(first)
+        val controller = canvas.controller
+        tablet.pen.line(canvas, random, Pen.LINES[0])
+        val index = "three minutes after something was written the index looks once for pages that were left"
+        rest("a page", wakeUps = 1, because = index)
+
+        tablet.pen.hover(canvas, 300f, 300f)
+        VirtualDay.advance(100)
+        val before = tablet.costs()
+        repeat(100) {
+            tablet.pen.hover(canvas, 300f, 300f)
+            VirtualDay.advance(Tablet.FRAME_MS)
+        }
+        budget.atMost("the pen is held above the page and does not move: frames", (tablet.costs() - before).frames, 0)
+        tablet.pen.hoverAway(canvas)
+
+        controller.selectAllOnCurrentPage()
+        assertTrue(controller.selection.value != null)
+        rest("a selection")
+        controller.clearSelection()
+
+        controller.selectTool(Tool.TEXT)
+        tablet.pen.tap(canvas, 300f, 780f)
+        assertTrue(controller.textEdit.value != null)
+        rest("a text box", wakeUps = 2_400, frames = 1_200, because = "the caret of the system blinks twice a second")
+        controller.finishTextEditing()
+        controller.selectTool(Tool.PEN)
+
+        tablet.press("More")
+        tablet.press("Paper")
+        rest("a sheet")
+        tablet.dismiss()
+
+        app.audio.startRecording(first, null)
+        VirtualDay.advance(MINUTE)
+        app.audio.stopRecording()
+        VirtualDay.advance(1_000)
+        val recording = VirtualDay.doing { app.db.recordingDao().getForDocument(first) }.single()
+        app.audio.play(recording.id)
+        VirtualDay.advance(5_000)
+        app.audio.pause()
+        rest("a recording that waits")
+        app.audio.stopPlayback()
+
+        tablet.press("More")
+        tablet.press("Side by side…")
+        tablet.press("Mathe")
+        tablet.wait("two notebooks") { tablet.canvases.size == 2 }
+        rest("two notebooks side by side", wakeUps = 1, because = index)
+
+        controller.selectTool(Tool.LASER)
+        tablet.pen.tap(canvas, 300f, 300f)
+        VirtualDay.advance(300)
+        tablet.cover()
+        rest("the display is off and the laser was on the page")
+        budget.check()
+    }
+
+    /**
+     * From half past seven to half past seven: eight lessons with the display going off in between, a
+     * worksheet, a recording, photos, a whiteboard, lessons without Wi-Fi, a process that is killed
+     * while somebody writes, an evening with little battery and a night at the charger. The tablet has
+     * been in use before: there are copies of everything.
+     */
+    @Test
+    fun a_day() = Tablet(MORNING - 12 * HOUR).use { tablet ->
+        val pen = tablet.pen
+        val subjects = listOf("Physik", "Mathe", "Deutsch", "Englisch", "Biologie", "Geschichte", "Kunst", "Chemie").map { tablet.notebook(it, pages = 2) }
+        val worksheet = tablet.worksheet("Arbeitsblatt", pages = 3)
+        val whiteboard = tablet.notebook("Mindmap", type = DocumentType.WHITEBOARD)
+        tablet.notebook("Klasse 9", pages = 3)
+        tablet.power(80, charging = true)
+        tablet.launch()
+        tablet.cover()
+        VirtualDay.advance(MORNING - VirtualDay.now)
+        tablet.power(100, charging = false)
+        tablet.forget()
+
+        val changes = HashMap<String, ArrayList<Long>>()
+        fun change(doc: String, by: () -> Unit) {
+            changes.getOrPut(doc) { ArrayList() } += VirtualDay.now
+            by()
+            changes.getValue(doc) += VirtualDay.now
+        }
+        var lines = 0
+        fun write(canvas: CanvasHostView, doc: String, top: Float, left: Float = Pen.LEFT) = change(doc) {
+            pen.line(canvas, random, top, left, words = 4, listen = 2 * MINUTE..4 * MINUTE)
+            lines++
+        }
+        var withWidget = 0
+        fun leave() {
+            tablet.cover()
+            if (tablet.hasWidget) withWidget++
+        }
+        val before = tablet.costs()
+
+        for (lesson in 1..8) {
+            VirtualDay.advance(MORNING + 30 * MINUTE + (lesson - 1) * 55 * MINUTE - VirtualDay.now)
+            tablet.wifi(lesson !in setOf(2, 3, 6))
+            val doc = if (lesson == 2) worksheet else subjects[lesson - 1]
+            tablet.uncover()
+            var canvas = tablet.open(doc)
+            repeat(4) { i ->
+                if (lesson == 4 && i == 3) tablet.app.audio.startRecording(doc, null)
+                write(canvas, doc, Pen.LINES[4 + lesson + i])
+                if (i == 1 || i == 3) {
+                    leave()
+                    VirtualDay.advance(random.nextLong(10_000, 5 * MINUTE))
+                    tablet.checkInk()
+                    tablet.uncover()
+                }
+            }
+            if (lesson == 4) {
+                // It writes, and is gone: the last stroke is as old as ink may ever be before it is on the disk.
+                change(doc) { pen.word(canvas, random, Pen.LINES[14]) }
+                lines++
+                VirtualDay.advance(200)
+                tablet.kill()
+                tablet.checkInk()
+                canvas = tablet.open(doc)
+                pen.checkInk(canvas)
+            }
+            if (lesson == 5) {
+                change(doc) {
+                    repeat(10) { i ->
+                        canvas.controller.insertImage(Uri.fromFile(tablet.photo(i)))
+                        VirtualDay.advance(3_000)
+                    }
+                }
+                canvas.controller.clearSelection()
+                VirtualDay.advance(500)
+                tablet.back()
+                canvas = tablet.open(whiteboard)
+                val page = canvas.controller.slots.single()
+                repeat(3) { write(canvas, whiteboard, canvas.controller.toPageY(page, 600f + it * 100), canvas.controller.toPageX(page, 200f)) }
+            }
+            tablet.back()
+            leave()
+            if (lesson == 5) tablet.placeWidget()
+        }
+        tablet.wifi(true)
+        VirtualDay.advance(MORNING + 10 * HOUR + 30 * MINUTE - VirtualDay.now)
+        tablet.power(25, charging = false)
+        VirtualDay.advance(3 * HOUR + 30 * MINUTE)
+        val onBattery = tablet.syncs
+        val archives = tablet.archives
+        val again = tablet.looks.values.sumOf { it - 1 }
+        tablet.power(25, charging = true)
+        VirtualDay.advance(10 * HOUR)
+
+        tablet.checkInk()
+        Budget("A day at school, ${pen.strokes} strokes").apply {
+            atMost("ink on the disk after the pen has left the paper, ms", pen.longestUnsafe, 200)
+            atMost("requests without a network", tablet.requestsWithoutNetwork, 0)
+            atMost("backups to the server on battery", onBattery, 8)
+            for ((forServer, name) in listOf(true to "uploads to the server", false to "copies on the tablet")) {
+                val all = tablet.archives.filter { it.forServer == forServer }.groupBy { it.doc }
+                atMost("$name of a notebook that has not changed since the last one", all.entries.sumOf { (doc, times) -> needless(times.map { it.at }, changes[doc].orEmpty()) }, 0)
+                atMost("$name of the same notebook in an hour on battery", archives.filter { it.forServer == forServer }.groupBy { it.doc }.values.maxOf { mostInAnHour(it.map { archive -> archive.at }) }, 1)
+            }
+            atMost("page files looked at again on battery although they have not changed", again, 0)
+            atMost("looks at a page file that has not changed, with those at the charger", tablet.looks.values.max(), 2, "at the charger once more what nobody has read for 8 hours: damage has to be found while there are copies")
+            atMost("lines of handwriting read", (tablet.costs() - before)[Count.LINE], 1.2 * lines)
+            atMost("a widget is drawn when the app is left", tablet.widgetUpdates, withWidget)
+            atMost("heavy work beside the pen", tablet.besideThePen, 0)
+            atMost("heavy work outside of its turn", tablet.outOfTurn, 1, "after the process was killed the page that was being written on is looked at before anything else")
+            check()
+        }
+        val morning = VirtualDay.doing { tablet.app.upkeep.state() }
+        assertEquals("the server has everything", false, morning.server!!.changed)
+        assertEquals("the copy on the tablet has everything", false, morning.copy!!.changed)
+    }
+
+    /** How many of the archives made at [times] hold nothing that the one before did not hold. */
+    private fun needless(times: List<Long>, changes: List<Long>) = times.indices.count { i -> changes.none { it in (if (i == 0) 0 else times[i - 1])..times[i] } }
+
+    private fun mostInAnHour(times: List<Long>) = times.maxOf { from -> times.count { it - from in 0 until HOUR } }
+
+    private companion object {
+        /** A Wednesday, half past seven. */
+        const val MORNING = 1_772_004_600_000L
+        const val MINUTE = 60_000L
+        const val HOUR = 60 * MINUTE
+
+        const val STROKES_OF_A_LESSON = 2_160
+        const val LINES_OF_A_PAGE = 16
+    }
+}
