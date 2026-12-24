@@ -103,13 +103,14 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         assertEquals(0.5f, split.fraction, 0.001f)
     }
 
+    /** On the grip a finger means the handle, unless it pushes the page; next to it a tap is one on the page. */
     @Test
-    fun aTapOrAScrollBesideTheHandleReachesThePage() {
+    fun aTapNextToTheGripAndAScrollOnItReachThePage() {
         open(secondActive = true)
         val h = handle()
-        contact(h.center.x - 10 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
+        contact(h.left - 6 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
         assertFalse(split.secondActive)
-        contact(h.center.x + 10 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
+        contact(h.right + 6 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
         assertTrue(split.secondActive)
 
         val before = left().controller.viewport.docY(0f)

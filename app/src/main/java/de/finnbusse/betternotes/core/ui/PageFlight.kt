@@ -635,7 +635,7 @@ internal class FlightPictureNode : Modifier.Node(), LayoutAwareModifierNode, Dra
 }
 
 /** The slim spine of a notebook along the left edge of [page]. */
-private fun DrawScope.drawSpine(color: Color, page: Rect, alpha: Float) = drawRect(color, page.topLeft, Size(4.dp.toPx(), page.height), alpha)
+internal fun DrawScope.drawSpine(color: Color, page: Rect, alpha: Float) = drawRect(color, page.topLeft, Size(4.dp.toPx(), page.height), alpha)
 
 /**
  * Tells where a finger or pen comes down before anybody else hears of it ([onPress]), and whether

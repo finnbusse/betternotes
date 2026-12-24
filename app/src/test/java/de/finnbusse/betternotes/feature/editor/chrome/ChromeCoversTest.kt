@@ -200,12 +200,12 @@ class ChromeCoversTest {
     @Composable
     private fun Halves(split: SplitViewState, axis: Orientation) {
         val desk = rememberSplitDesk()
-        val wish = SplitWish("own", split, axis)
+        val wish = SplitWish.of("own", split, axis)
         val scene = remember(wish, desk.scene) { desk.scene.next(wish) }
         val fraction = split.fraction
         SideEffect { desk.show(scene, fraction) }
         Box(Modifier.fillMaxSize()) {
-            SplitPanes(desk, scene, fraction, PaddingValues(), {}, { _, _ -> Box(Modifier.fillMaxSize().background(paper)) }, chooser = { Text("?") })
+            SplitPanes(desk, scene, fraction, PaddingValues(), {}, { _, _, _ -> Box(Modifier.fillMaxSize().background(paper)) }, chooser = { _, _ -> Text("?") })
             // one that is alone has nothing above it
             Box(Modifier.size(20.dp).coversCanvas().background(Color.Red))
         }

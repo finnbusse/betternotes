@@ -238,8 +238,9 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         assertEquals(a.id, canvases().single().controller.docId)
     }
 
+    /** The half opens at once and asks for its notebook in there: no dialog, and beside it one goes on writing. */
     @Test
-    fun sideBySideFromTheMenuOffersTheOpenTabs() {
+    fun aSecondNotebookFromTheMenu() {
         setUp()
         val split = SplitViewState()
         show(split)
@@ -247,14 +248,16 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         compose.waitForIdle()
         compose.onNodeWithContentDescription(text(R.string.editor_split_choose)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.editor_pages_picker_tabs)).assertExistsCompat()
-        awaitNode(hasText("Vokabeln") and hasAnyAncestor(isDialog())).performClick()
+        awaitNode(hasText(text(R.string.editor_chooser_title)))
+        assertEquals(0, compose.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+        assertEquals(SplitSide.END, split.choosing)
+        write(left(), line(200f))
+        waitUntil(message = "written beside the question") { count(left()) == 1 }
+        awaitNode(onShelf("Vokabeln")).performClick()
         waitForCanvases(2)
         assertEquals(b.id, split.secondDocId)
         assertTrue(split.secondActive)
     }
-
-    private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsCompat() = assertNotNull(fetchSemanticsNode())
 
     @Test
     fun screenshotLight() = screenshotWithPanel("editor_split_panel", dark = false)

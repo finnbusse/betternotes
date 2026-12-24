@@ -4,6 +4,9 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.toOffset
+import de.finnbusse.betternotes.feature.editor.chrome.SplitChooserState
+import de.finnbusse.betternotes.feature.editor.chrome.TabLiftState
+import de.finnbusse.betternotes.feature.editor.chrome.TabPair
 
 /** A notebook on screen: its document and controller, and the half of the window it lies in. */
 internal data class SplitPane(
@@ -21,8 +24,8 @@ internal data class SplitPane(
 
     val origin: Offset get() = bounds?.topLeft?.toOffset() ?: Offset.Zero
 
-    /** How far (0..1) the half has gone because it is about to close or still comes in. */
-    val fade: Float get() = desk?.scene?.places?.firstOrNull { it.half === half }?.let(desk::fadeOf) ?: 0f
+    /** How far (0..1) the half has gone because it is about to close, still comes in or is cleared for a tab that is held over it. */
+    val fade: Float get() = desk?.scene?.places?.firstOrNull { it.half === half }?.let { maxOf(desk.fadeOf(it), it.half.cleared.value.coerceIn(0f, 1f)) } ?: 0f
 }
 
 /**
@@ -40,6 +43,10 @@ internal class SplitHost(
     private val own: String,
     val desk: SplitDesk,
     scene: SplitScene,
+    /** How deep one has gone into the chooser. */
+    val chooser: SplitChooserState,
+    /** The tab that is lifted out of the strip. */
+    val lift: TabLiftState,
     private val showOwn: (docId: String) -> Unit,
 ) {
     /** The notebooks one sees, in the order in which they lie on screen: one, or two. */
@@ -48,11 +55,29 @@ internal class SplitHost(
         .sortedBy { it.side }
         .mapNotNull { place -> place.paper?.let { paper -> paper.controller?.let { SplitPane(paper.docId, it, place.side, place.half, desk) } } }
 
-    /** The window is divided: two notebooks, or one and the chooser. */
+    /** The window is divided: two notebooks, or one and the chooser, or one and room for a tab that is held. */
     val isSplit: Boolean = axis != null && scene.isSplit
 
     /** The two documents that belong together in the order in which they lie, also while the window shows only one of them. */
     val pair: List<String>? = state.secondDocId?.let { if (state.secondLeads) listOf(it, own) else listOf(own, it) }
+
+    /** One notebook lies above the other. */
+    val isStacked: Boolean = axis == Orientation.Vertical
+
+    /** The two notebooks one sees as the tab strip shows them; null when there are not two. */
+    val tabPair: TabPair? = pair?.takeIf { axis != null && state.isOpen }?.let { TabPair(it[0], it[1], state.activeSide) }
+
+    /** The document that lies in the half on [side]; null when that has none, or there is no such half. */
+    fun documentOn(side: SplitSide): String? = if (state.isSplit) state.documentOn(side, own) else null
+
+    /**
+     * The halves the tab of [docId] can be laid into from where it is now. The only notebook that is
+     * open stays where it is, and what a half shows already is not laid there once more.
+     */
+    fun sidesFor(docId: String, tabs: Int): List<SplitSide> = when {
+        axis == null || !state.isSplit && tabs < 2 -> emptyList()
+        else -> SplitSide.entries.filter { it == state.choosing || documentOn(it) != docId }
+    }
 
     private inline fun change(act: () -> String?) {
         val before = desk.scene.active?.paper
@@ -85,8 +110,30 @@ internal class SplitHost(
     /** A notebook was dropped on [side]: opens the split, takes the place of what lies there, or changes sides ([SplitViewState.put]). */
     fun put(docId: String, side: SplitSide) = change { state.put(docId, side, own) }
 
+    /** The tab of [docId] is held over [side], and the desk shows what comes of it; null = over neither half. */
+    fun offer(docId: String, side: SplitSide?) = state.offer(docId, side, own)
+
+    /** The tab is let go over [side]: what was shown is so from now on, and the half waits for the card ([landed]). */
+    fun lay(docId: String, side: SplitSide) {
+        state.letGo()
+        put(docId, side)
+    }
+
+    /** The card has reached the half it was let go for, or nobody waits for it any more. */
+    fun landed() = state.landed()
+
+    /** The half that lies under [at] (px of the editor); [now] the one it was a moment ago, which keeps a little more than its own. */
+    fun sideAt(at: Offset, now: SplitSide?): SplitSide = desk.sideAt(at, if (state.isSplit) state.fraction else 0.5f, now)
+
+    /** The half on [side] as it is now. */
+    fun placeOf(side: SplitSide): SplitPlace? = desk.scene.places.firstOrNull { !it.leaves && it.side == side }
+
     /** The half on [side] asks for another notebook. */
-    fun choose(side: SplitSide) = change { state.choose(side); own }
+    fun choose(side: SplitSide) = change {
+        chooser.all = false
+        state.choose(side)
+        own
+    }
 
     /** A notebook was picked in the chooser. */
     fun pick(docId: String) = change { state.pick(docId, own) }
@@ -99,6 +146,16 @@ internal class SplitHost(
 
     /** The half on [side] closes, the other one takes the whole window. */
     fun close(side: SplitSide) = change { state.closeSide(side, own) }
+
+    /** Something is there that a step back takes away: the chooser, or a tab that is held. */
+    val isInTheWay: Boolean get() = axis != null && (state.choosing != null || lift.isHeld)
+
+    /** Back out of the chooser. False when nothing is being chosen. */
+    fun leaveChooser(): Boolean {
+        if (axis == null || state.choosing == null) return false
+        if (!chooser.back()) stopChoosing()
+        return true
+    }
 
     /** The split ends; the active notebook stays. */
     fun end() = close(state.activeSide.other)

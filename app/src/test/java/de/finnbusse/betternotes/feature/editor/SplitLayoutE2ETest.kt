@@ -262,7 +262,7 @@ internal class SplitLayoutE2ETest : SplitViewTestBase() {
         val first = of(a.id)
         write(first, line(200f))
         act { choose(SplitSide.START) }
-        waitUntil(message = "the question") { compose.onAllNodesWithText(text(R.string.editor_split_open)).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(message = "the question") { compose.onAllNodesWithText(text(R.string.editor_chooser_title)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("one can go on writing beside it", 646f, placeOf(first).left, 1f)
         write(first, line(300f))
         waitUntil(message = "written") { count(first) == 2 }

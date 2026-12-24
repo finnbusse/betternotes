@@ -226,8 +226,8 @@ class WidgetOpensAppTest {
         val tab = hasText(titleOfB) and hasClickAction()
         compose.waitFor("the tab") { compose.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(tab).onFirst().performTouchInput { longClick() }
-        compose.waitFor("the menu") { compose.onAllNodesWithText("Nebeneinander öffnen").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Nebeneinander öffnen").performClick()
+        compose.waitFor("the menu") { compose.onAllNodesWithText("Rechts öffnen").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Rechts öffnen").performClick()
         compose.waitFor("both") { shown() == listOf(a, b) }
         settle()
     }

@@ -18,6 +18,14 @@ enum class SplitSide {
 }
 
 /**
+ * What the tab of [docId], held over the half on [side], is about to do there.
+ *
+ * @property brings it is on neither half yet: it covers what lies there. Otherwise the halves only move.
+ * @property lands it was let go, and its card is still on its way.
+ */
+internal data class SplitOffer(val docId: String, val side: SplitSide, val brings: Boolean, val lands: Boolean = false)
+
+/**
  * Two documents at once inside the editor (tablets): which document lies beside the editor's own
  * one and on which side, where the divider is, which half was touched last and which half is still
  * waiting for a document. Sides belong to this layout and not to the notebooks' controllers, so
@@ -83,6 +91,30 @@ class SplitViewState(
 
     /** What was asked for and is still to be brought forward. */
     var wanted by mutableStateOf<Wanted?>(null)
+
+    /** The tab that is held over one of the halves, or is on its way into it; null = none. It is not saved. */
+    internal var offer by mutableStateOf<SplitOffer?>(null)
+        private set
+
+    /** The tab of [docId] is held over [side]; null = it is over neither half (any more). Nothing is decided yet. */
+    internal fun offer(docId: String, side: SplitSide?, own: String) {
+        offer = side?.let { SplitOffer(docId, it, brings = SplitViewState(this).run { put(docId, it, own) != own || secondDocId != this@SplitViewState.secondDocId }) }
+    }
+
+    /** It was let go there: what it brings is laid into the half ([put]), and seen once its card has [landed]. */
+    internal fun letGo() {
+        offer = offer?.copy(lands = true)
+    }
+
+    /** The card has reached the half it was let go for. */
+    internal fun landed() {
+        if (offer?.lands == true) offer = null
+    }
+
+    private constructor(of: SplitViewState) : this(of.secondDocId, of.fraction, of.secondActive, of.secondLeads, of.choosing)
+
+    /** How it would be once the tab that is held has been let go. */
+    internal fun withOffer(own: String): SplitViewState = offer?.let { SplitViewState(this).apply { put(it.docId, it.side, own) } } ?: this
 
     /** Shows [docId] beside the editor's own document, on [side], and makes it the active one. */
     fun open(docId: String, side: SplitSide = secondSide) {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
@@ -55,6 +56,9 @@ internal object SplitDefaults {
 
     /** Gap between the halves; the handle sits in it. */
     val Gap = 12.dp
+
+    /** So far over the middle a tab that is held has to go before the other half is meant. */
+    val Reluctance = 24.dp
 
     /** Radius of the corners at the gap. The outer edges of the halves are those of the window. */
     val Corner = 20.dp
@@ -182,6 +186,12 @@ internal class SplitHalf {
 
     /** How much of the chooser is there. */
     val chooser = Moving(0f)
+
+    /** How much of it is cleared for a tab that is held over it or on its way there. */
+    val cleared = Moving(0f)
+
+    /** How strongly it shines because the tab would be let go into it. */
+    val light = Moving(0f)
 }
 
 /** Shares of a window are moved in steps far smaller than a pixel. */
@@ -196,9 +206,35 @@ internal data class SplitWish(
     val choosing: SplitSide?,
     val promotions: Int,
     val axis: Orientation?,
+    /** Two halves have been decided on, whatever a tab that is held makes of them. */
+    val isSplit: Boolean,
+    /** The half that is cleared for a tab, and the one that shines because the tab is held over it. */
+    val clears: SplitSide? = null,
+    val lights: SplitSide? = null,
+    /** The tab was let go: when nothing is cleared any more, its card lies there. */
+    val lands: Boolean = false,
 ) {
     constructor(own: String, state: SplitViewState, axis: Orientation?) :
-        this(own, state.secondDocId, state.secondActive, state.secondLeads, state.choosing, state.promotions, axis)
+        this(own, state.secondDocId, state.secondActive, state.secondLeads, state.choosing, state.promotions, axis, state.isSplit)
+
+    companion object {
+        /**
+         * What has to be seen of [state]. While a tab is held over a half everything lies already as it
+         * will lie when it is let go: letting go only decides it.
+         */
+        fun of(own: String, state: SplitViewState, axis: Orientation?): SplitWish {
+            val now = SplitWish(own, state, axis)
+            val offer = state.offer ?: return now
+            val clears = offer.side.takeIf { offer.brings }
+            return when {
+                axis == null -> now
+                offer.lands -> now.copy(clears = clears.takeIf { state.isSplit }, lands = true)
+                // The notebook that is alone goes to the other side; what comes is not there before it is let go.
+                offer.brings -> now.copy(secondLeads = if (state.isSplit) state.secondLeads else offer.side == SplitSide.START, clears = clears, lights = offer.side)
+                else -> state.withOffer(own).let { now.copy(secondLeads = it.secondLeads, choosing = it.choosing, lights = offer.side) }
+            }
+        }
+    }
 }
 
 /** Whose notebook a half shows: the editor's own or the second one. Null: it is on its way out. */
@@ -214,11 +250,16 @@ internal class SplitPlace(
     val chooses: Boolean,
     /** The chooser is still seen, or already. */
     val showsChooser: Boolean = chooses,
+    /** Cleared for a tab, and shining because one would be let go into it. */
+    val isCleared: Boolean = false,
+    val isLit: Boolean = false,
+    /** Something of that is still seen, or already. */
+    val showsField: Boolean = isCleared || isLit,
 ) {
     val leaves: Boolean get() = role == null
 
-    fun with(role: SplitRole? = this.role, papers: List<SplitPaper> = this.papers, showsChooser: Boolean = this.showsChooser) =
-        SplitPlace(half, role, side, papers, paper, chooses, showsChooser)
+    fun with(role: SplitRole? = this.role, papers: List<SplitPaper> = this.papers, showsChooser: Boolean = this.showsChooser, isLit: Boolean = this.isLit, showsField: Boolean = this.showsField) =
+        SplitPlace(half, role, side, papers, paper, chooses, showsChooser, isCleared, isLit, showsField)
 }
 
 /**
@@ -232,6 +273,12 @@ internal class SplitScene private constructor(private val wish: SplitWish?, val 
 
     /** Two halves share the window. */
     val isSplit: Boolean get() = places.count { !it.leaves } == 2
+
+    /** They also do so when no tab is held over them. */
+    val isDecided: Boolean get() = isSplit && wish?.isSplit == true
+
+    /** The card of a tab is on its way into one of them. */
+    val lands: Boolean get() = wish?.lands == true
 
     /** Everything that has a controller. */
     val papers: List<SplitPaper> get() = places.flatMap { it.papers }
@@ -272,13 +319,16 @@ internal class SplitScene private constructor(private val wish: SplitWish?, val 
                 paper = paper,
                 chooses = chooses,
                 showsChooser = chooses || !isCut && there?.showsChooser == true,
+                isCleared = side != null && side == wish.clears,
+                isLit = side != null && side == wish.lights,
+                showsField = side != null && (side == wish.clears || side == wish.lights) || !isCut && there?.showsField == true,
             )
         }
 
         val own = wish.own
         val second = wish.second
         val places = ArrayList<SplitPlace>(3)
-        if (wish.axis != null && (second != null || wish.choosing != null)) {
+        if (wish.axis != null && (second != null || wish.choosing != null || wish.clears != null)) {
             val secondSide = if (wish.secondLeads) SplitSide.START else SplitSide.END
             val mine = take { it.role == SplitRole.OWN && it.shows(own) }
                 ?: take { it.shows(own) && !(it.role == SplitRole.SECOND && own == second) }
@@ -286,7 +336,7 @@ internal class SplitScene private constructor(private val wish: SplitWish?, val 
                 ?: take { !it.leaves && it.role != SplitRole.SECOND }
             val other = second?.let { id -> take { it.role == SplitRole.SECOND && it.shows(id) } ?: take { it.shows(id) } }
                 ?: take { it.role == SplitRole.SECOND }
-                ?: take { it.leaves && it.side == secondSide }
+                ?: take { it.leaves }
             places += lay(mine, SplitRole.OWN, own, secondSide.other, wish.choosing == secondSide.other)
             places += lay(other, SplitRole.SECOND, second, secondSide, wish.choosing == secondSide)
         } else {
@@ -301,7 +351,7 @@ internal class SplitScene private constructor(private val wish: SplitWish?, val 
             places += lay(stays, role, docId, side = null, chooses = false)
             if (!isCut && wish.axis != null) {
                 // what was beside it goes out at the side where it was
-                free.filter { it.half !== stays?.half }.mapTo(places) { it.with(role = null) }
+                free.filter { it.half !== stays?.half }.mapTo(places) { it.with(role = null, isLit = false) }
             }
         }
         return SplitScene(wish, places, isCut)
@@ -358,8 +408,8 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
         val opens = next.isSplit && !before.isSplit
         if (opens && !cut) {
             // The one that was alone lies on its side already, with everything beside it out of sight.
-            val stays = next.places.firstOrNull { it.half === before.places.firstOrNull { p -> !p.leaves }?.half }
-            if (stays != null && (fromOne != null || stays.side.at != stays.half.lead.goal)) {
+            val stays = next.places.firstOrNull { it.half === fromOne?.half }
+            if (stays != null) {
                 stays.half.lead.put(stays.side.at)
                 divider.put(if (stays.side == SplitSide.START) 1f else 0f)
             }
@@ -377,6 +427,13 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
             }
             val chooser = if (place.chooses) 1f else 0f
             if (cut || isNew) half.chooser.put(chooser) else half.chooser.aim(chooser, motion.fade)
+            if (!place.leaves) {
+                val cleared = if (place.isCleared) 1f else 0f
+                // What was let go has landed: its card lies there, and the notebook under it.
+                if (cut || isNew || before.lands && !next.lands) half.cleared.put(cleared) else half.cleared.aim(cleared, motion.fade)
+            }
+            half.light.aim(if (place.isLit) 1f else 0f, motion.fade)
+            if (cut) half.light.put(half.light.goal)
             val top = place.papers.indexOf(place.paper)
             place.papers.forEachIndexed { i, paper ->
                 if (cut) return@forEachIndexed paper.shown.put(1f)
@@ -398,6 +455,8 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
             add(place.half.lead)
             add(place.half.least)
             add(place.half.chooser)
+            add(place.half.cleared)
+            add(place.half.light)
             for (paper in place.papers) add(paper.shown)
         }
     }
@@ -428,9 +487,10 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
                 i == top || i > top && paper.shown.value > 0f || i < top && place.paper?.shown?.isThere == false
             }
             val chooser = place.chooses || place.half.chooser.value > 0f
-            if (seen.size == place.papers.size && chooser == place.showsChooser) return@mapNotNull place
+            val field = place.isCleared || place.isLit || place.half.cleared.value > 0f || place.half.light.value > 0f
+            if (seen.size == place.papers.size && chooser == place.showsChooser && field == place.showsField) return@mapNotNull place
             changed = true
-            place.with(papers = seen, showsChooser = chooser)
+            place.with(papers = seen, showsChooser = chooser, showsField = field)
         }
         if (changed) scene = scene.with(places)
     }
@@ -505,7 +565,9 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
     private val span: Float get() = (length + 2 * halfGap).coerceAtLeast(1f)
 
     /** The middle of the gap (px along the axis in reading direction); out of sight while there is only one half. */
-    val centre: Float get() = divider.value.coerceIn(0f, 1f) * span - halfGap
+    val centre: Float get() = centreAt(divider.value)
+
+    private fun centreAt(divider: Float) = divider.coerceIn(0f, 1f) * span - halfGap
 
     /** How far (0..1) the halves are from lying beside each other: 1 = one lies over the other. */
     val crossing: Float get() = scene.places.maxOfOrNull { it.half.lead.value.coerceIn(0f, 1f).let { lead -> 2f * min(lead, 1f - lead) } } ?: 0f
@@ -524,18 +586,24 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
     private fun isAlone(half: SplitHalf) = axis == null || scene.places.singleOrNull()?.half === half
 
     /** Where [half] lies in the window (px), at whatever place it is on its way: one that has gone is out of sight. */
-    fun boundsOf(half: SplitHalf): IntRect {
+    fun boundsOf(half: SplitHalf): IntRect = boundsAt(half, divider.value, half.lead.value, half.least.value)
+
+    /** Where [half] will lie once everything has arrived. */
+    fun goalOf(half: SplitHalf): IntRect = boundsAt(half, divider.goal, half.lead.goal, half.least.goal)
+
+    private fun boundsAt(half: SplitHalf, divider: Float, side: Float, room: Float): IntRect {
         val axis = axis
         if (isAlone(half)) return IntRect(0, 0, window.width, window.height)
+        val centre = centreAt(divider)
         val end = centre - halfGap
         val start = centre + halfGap
-        val least = sizeOf(max(half.least.value, SplitDefaults.CLOSE_EDGE)).roundToInt().coerceAtLeast(1)
+        val least = sizeOf(max(room, SplitDefaults.CLOSE_EDGE)).roundToInt().coerceAtLeast(1)
         // before the gap and behind it; what is less than the least it has lies partly out of the window
         val firstSize = max(end.roundToInt(), least)
         val firstAt = end.roundToInt() - firstSize
         val lastAt = start.roundToInt()
         val lastSize = max(length.roundToInt() - lastAt, least)
-        val lead = half.lead.value.coerceIn(0f, 1f)
+        val lead = side.coerceIn(0f, 1f)
         val at = lerp(firstAt, lastAt, lead)
         val size = lerp(firstSize, lastSize, lead)
         return when {
@@ -543,6 +611,21 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
             direction == LayoutDirection.Rtl -> (window.width - at).let { IntRect(it - size, 0, it, window.height) }
             else -> IntRect(at, 0, at + size, window.height)
         }
+    }
+
+    /**
+     * The side of the window [at] (px) lies on when the divider rests at [fraction]. The side it was on a
+     * moment ago ([now]) keeps a little more than its own: a hand that trembles does not change its mind.
+     */
+    fun sideAt(at: Offset, fraction: Float, now: SplitSide?): SplitSide {
+        val along = when {
+            axis == Orientation.Vertical -> at.y
+            direction == LayoutDirection.Rtl -> window.width - at.x
+            else -> at.x
+        }
+        val more = with(density) { SplitDefaults.Reluctance.toPx() }
+        val middle = fraction * span - halfGap + if (now == SplitSide.START) more else if (now == SplitSide.END) -more else 0f
+        return if (along < middle) SplitSide.START else SplitSide.END
     }
 
     /**

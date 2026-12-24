@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -29,10 +30,10 @@ import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
+import de.finnbusse.betternotes.testing.waitFor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.runBlocking
-import de.finnbusse.betternotes.testing.waitFor
 import org.junit.Rule
 import org.robolectric.Shadows.shadowOf
 
@@ -84,6 +85,9 @@ internal abstract class SplitViewTestBase(effects: CoroutineContext = EmptyCorou
         waitUntil(message = matcher.description) { nodes.fetchSemanticsNodes().isNotEmpty() }
         return nodes[0]
     }
+
+    /** The cover of a notebook of one page in the chooser: its tab says nothing about pages. */
+    protected fun onShelf(title: String) = hasText(title) and hasText("· 1 ", substring = true)
 
     protected fun waitForCanvases(n: Int) {
         compose.waitForIdle()

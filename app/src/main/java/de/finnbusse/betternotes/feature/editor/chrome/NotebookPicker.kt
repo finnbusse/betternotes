@@ -37,6 +37,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -183,8 +184,6 @@ internal fun NotebookPicker(
     openTabs: List<String> = emptyList(),
     whiteboards: Boolean = false,
 ) {
-    var query by remember { mutableStateOf(TextFieldValue("")) }
-    var folderId by remember { mutableStateOf<String?>(null) }
     Surface(
         modifier = modifier.padding(24.dp).widthIn(max = 440.dp).fillMaxWidth().heightIn(max = 600.dp),
         shape = ChromeDefaults.PopoverShape,
@@ -195,94 +194,118 @@ internal fun NotebookPicker(
             SheetHeader(
                 title ?: pluralStringResource(if (move) R.plurals.editor_pages_move_title else R.plurals.editor_pages_copy_title, count, count),
             )
-            BnTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                placeholder = stringResource(R.string.editor_pages_picker_search),
-            )
-            val entries = remember(documents, folders, excludeDocId, query.text, folderId, openTabs, whiteboards) {
-                documents?.let { notebookPickerEntries(it, folders, excludeDocId, query.text, folderId, openTabs = openTabs, whiteboards = whiteboards) }
+            NotebookList(documents, folders, excludeDocId, onPick, Modifier.weight(1f, fill = false), openTabs = openTabs, whiteboards = whiteboards)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) }
             }
-            Box(Modifier.weight(1f, fill = false)) {
-                when {
-                    entries == null -> DelayedLoading(Modifier.fillMaxWidth().heightIn(min = 160.dp))
-                    entries.isEmpty() -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) {
-                        if (query.text.isBlank()) {
-                            EmptyState(
-                                icon = R.drawable.ms_docs,
-                                title = stringResource(R.string.editor_pages_picker_empty_title),
-                                message = stringResource(R.string.editor_pages_picker_empty_message),
-                                titleStyle = MaterialTheme.typography.titleMediumEmphasized,
-                            )
-                        } else {
-                            Text(
-                                stringResource(R.string.editor_pages_picker_no_match),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+        }
+    }
+}
+
+/**
+ * The notebooks of the library with its folders, and a field to search them, [inset] from both sides:
+ * the body of [NotebookPicker], also where there is no dialog around it.
+ */
+@Composable
+internal fun NotebookList(
+    documents: List<DocumentEntity>?,
+    folders: List<FolderEntity>,
+    excludeDocId: String,
+    onPick: (DocumentEntity) -> Unit,
+    modifier: Modifier = Modifier,
+    openTabs: List<String> = emptyList(),
+    whiteboards: Boolean = false,
+    recentLimit: Int = 4,
+    inset: Dp = 24.dp,
+    contentPadding: PaddingValues = PaddingValues(vertical = 4.dp),
+) {
+    var query by remember { mutableStateOf(TextFieldValue("")) }
+    var folderId by remember { mutableStateOf<String?>(null) }
+    Column(modifier) {
+        BnTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.padding(horizontal = inset, vertical = 8.dp),
+            placeholder = stringResource(R.string.editor_pages_picker_search),
+        )
+        val entries = remember(documents, folders, excludeDocId, query.text, folderId, openTabs, whiteboards) {
+            documents?.let { notebookPickerEntries(it, folders, excludeDocId, query.text, folderId, recentLimit, openTabs, whiteboards) }
+        }
+        Box(Modifier.weight(1f, fill = false)) {
+            when {
+                entries == null -> DelayedLoading(Modifier.fillMaxWidth().heightIn(min = 160.dp))
+                entries.isEmpty() -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) {
+                    if (query.text.isBlank()) {
+                        EmptyState(
+                            icon = R.drawable.ms_docs,
+                            title = stringResource(R.string.editor_pages_picker_empty_title),
+                            message = stringResource(R.string.editor_pages_picker_empty_message),
+                            titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+                        )
+                    } else {
+                        Text(
+                            stringResource(R.string.editor_pages_picker_no_match),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    // the same 24 dp inset as the title, the search field and the section headers
-                    else -> LazyColumn(
-                        modifier = Modifier.padding(horizontal = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                    ) {
-                        itemsIndexed(entries, key = { _, it -> it.key }) { index, entry ->
-                            val shape = pickerRowShape(entries, index)
-                            when (entry) {
-                                is PickerEntry.Section -> Text(
-                                    stringResource(
-                                        when {
-                                            entry.tabs -> R.string.editor_pages_picker_tabs
-                                            entry.recent -> R.string.editor_pages_picker_recent
-                                            else -> R.string.editor_pages_picker_library
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
-                                )
-                                is PickerEntry.Up -> PickerRow(
+                }
+                // the same inset as the search field and the section headers
+                else -> LazyColumn(
+                    modifier = Modifier.padding(horizontal = inset),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = contentPadding,
+                ) {
+                    itemsIndexed(entries, key = { _, it -> it.key }) { index, entry ->
+                        val shape = pickerRowShape(entries, index)
+                        when (entry) {
+                            is PickerEntry.Section -> Text(
+                                stringResource(
+                                    when {
+                                        entry.tabs -> R.string.editor_pages_picker_tabs
+                                        entry.recent -> R.string.editor_pages_picker_recent
+                                        else -> R.string.editor_pages_picker_library
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+                            )
+                            is PickerEntry.Up -> PickerRow(
+                                shape = shape,
+                                headline = entry.folder.name,
+                                supporting = null,
+                                onClick = { folderId = entry.folder.parentId },
+                            ) { BnIcon(R.drawable.ms_arrow_back, stringResource(R.string.action_back), Modifier.size(22.dp)) }
+                            is PickerEntry.Folder -> PickerRow(
+                                shape = shape,
+                                headline = entry.folder.name,
+                                supporting = pluralStringResource(R.plurals.editor_pages_picker_notebooks, entry.count, entry.count),
+                                onClick = { folderId = entry.folder.id },
+                            ) { BnIcon(R.drawable.ms_folder, null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
+                            is PickerEntry.Notebook -> {
+                                val doc = entry.document
+                                val pages = if (doc.type == DocumentType.WHITEBOARD) stringResource(R.string.type_whiteboard) else pluralStringResource(R.plurals.page_count, doc.pageCount, doc.pageCount)
+                                PickerRow(
                                     shape = shape,
-                                    headline = entry.folder.name,
-                                    supporting = null,
-                                    onClick = { folderId = entry.folder.parentId },
-                                ) { BnIcon(R.drawable.ms_arrow_back, stringResource(R.string.action_back), Modifier.size(22.dp)) }
-                                is PickerEntry.Folder -> PickerRow(
-                                    shape = shape,
-                                    headline = entry.folder.name,
-                                    supporting = pluralStringResource(R.plurals.editor_pages_picker_notebooks, entry.count, entry.count),
-                                    onClick = { folderId = entry.folder.id },
-                                ) { BnIcon(R.drawable.ms_folder, null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
-                                is PickerEntry.Notebook -> {
-                                    val doc = entry.document
-                                    val pages = if (doc.type == DocumentType.WHITEBOARD) stringResource(R.string.type_whiteboard) else pluralStringResource(R.plurals.page_count, doc.pageCount, doc.pageCount)
-                                    PickerRow(
-                                        shape = shape,
-                                        headline = doc.title.ifBlank { stringResource(R.string.editor_untitled) },
-                                        supporting = entry.folderName?.let { "$it · $pages" } ?: pages,
-                                        onClick = { onPick(doc) },
-                                    ) {
-                                        DocumentThumbnail(
-                                            doc.id,
-                                            Modifier
-                                                .size(width = 30.dp, height = 40.dp)
-                                                .shadow(1.dp, RoundedCornerShape(6.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color(doc.defaultPaperColor)),
-                                            widthPx = 120,
-                                        )
-                                    }
+                                    headline = doc.title.ifBlank { stringResource(R.string.editor_untitled) },
+                                    supporting = entry.folderName?.let { "$it · $pages" } ?: pages,
+                                    onClick = { onPick(doc) },
+                                ) {
+                                    DocumentThumbnail(
+                                        doc.id,
+                                        Modifier
+                                            .size(width = 30.dp, height = 40.dp)
+                                            .shadow(1.dp, RoundedCornerShape(6.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(doc.defaultPaperColor)),
+                                        widthPx = 120,
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) }
             }
         }
     }

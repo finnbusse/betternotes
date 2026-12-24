@@ -70,6 +70,7 @@
     <string name="editor_tab_close">Tab schließen</string>
     <string name="editor_tab_open">Dokument öffnen</string>
     <string name="editor_tab_switch">Zu diesem Dokument wechseln</string>
+    <string name="editor_tab_menu">Tab-Menü</string>
     <string name="editor_rename_title">Umbenennen</string>
     <string name="editor_rename_hint">Titel</string>
     <string name="editor_documents_title">Dokument öffnen</string>
@@ -260,8 +261,7 @@
 
     <!-- Split view: two notebooks side by side -->
     <string name="editor_pages_picker_tabs">Offene Tabs</string>
-    <string name="editor_split_open">Nebeneinander öffnen</string>
-    <string name="editor_split_choose">Nebeneinander …</string>
+    <string name="editor_split_choose">Zweites Heft dazu</string>
     <string name="editor_split_close">Teilung beenden</string>
     <string name="editor_split_divider">Trennlinie zwischen den Heften</string>
     <string name="editor_split_state">Links %1$d %%, rechts %2$d %%</string>
@@ -275,4 +275,26 @@
     <string name="editor_split_close_top">Oberes Heft schließen</string>
     <string name="editor_split_close_bottom">Unteres Heft schließen</string>
     <string name="editor_split_swap">Hefte tauschen</string>
+    <string name="editor_split_open_left">Links öffnen</string>
+    <string name="editor_split_open_right">Rechts öffnen</string>
+    <string name="editor_split_open_top">Oben öffnen</string>
+    <string name="editor_split_open_bottom">Unten öffnen</string>
+    <string name="editor_split_only_left">Nur links</string>
+    <string name="editor_split_only_right">Nur rechts</string>
+    <string name="editor_split_only_top">Nur oben</string>
+    <string name="editor_split_only_bottom">Nur unten</string>
+    <string name="editor_split_only_left_hint">Nur das linke Heft zeigen</string>
+    <string name="editor_split_only_right_hint">Nur das rechte Heft zeigen</string>
+    <string name="editor_split_only_top_hint">Nur das obere Heft zeigen</string>
+    <string name="editor_split_only_bottom_hint">Nur das untere Heft zeigen</string>
+    <string name="editor_split_swap_short">Tauschen</string>
+    <string name="editor_split_menu">Aufteilung ändern</string>
+    <string name="editor_split_another">Anderes Heft wählen</string>
+    <string name="editor_split_alone">Allein zeigen</string>
+    <string name="editor_split_is_left">Links</string>
+    <string name="editor_split_is_right">Rechts</string>
+    <string name="editor_split_is_top">Oben</string>
+    <string name="editor_split_is_bottom">Unten</string>
+    <string name="editor_chooser_title">Was kommt dazu?</string>
+    <string name="editor_chooser_all">Alle Hefte</string>
 </resources>

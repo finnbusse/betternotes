@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,6 +36,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,17 +58,21 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
@@ -74,11 +80,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.outOfReach
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import kotlin.math.abs
@@ -98,6 +106,23 @@ private object Divider {
     val HeldHandle = 7.dp
     val HeldHandleAcross = 60.dp
 }
+
+/** The field that shows where a tab will lie that is held over the halves. */
+private object Field {
+    val Inset = 12.dp
+    val Corner = 28.dp
+    val Line = 2.dp
+}
+
+/** What the handle between the halves asks of the chrome around them. */
+internal class SplitHandle(
+    /** It was tapped, or opened with a key: its menu comes, or goes again. */
+    val onMenu: (byKey: Boolean) -> Unit = {},
+    /** It is pulled or was tapped twice: its menu is not what is wanted. */
+    val onTaken: () -> Unit = {},
+    /** Where one can take hold of it, px of the root. */
+    val onPlaced: (Rect) -> Unit = {},
+)
 
 /** The mark of the active half: a line along its edge at the gap that ends some way round the corners. */
 private object Mark {
@@ -123,10 +148,11 @@ internal fun SplitPanes(
     fraction: Float,
     padding: PaddingValues,
     onSettle: (SplitSettle) -> Unit,
-    canvas: @Composable (SplitPaper, HalfPadding) -> Unit,
+    canvas: @Composable (SplitPlace, SplitPaper, HalfPadding) -> Unit,
     modifier: Modifier = Modifier,
-    chooser: @Composable (HalfPadding) -> Unit = {},
+    chooser: @Composable (SplitPlace, HalfPadding) -> Unit = { _, _ -> },
     onSwap: () -> Unit = {},
+    handle: SplitHandle = remember { SplitHandle() },
     stylus: StylusPresence = remember { StylusPresence() },
 ) {
     val tone = splitGapColor()
@@ -147,7 +173,7 @@ internal fun SplitPanes(
                     key(paper) {
                         // one that goes again before it was all there takes no touches any more
                         Box(Modifier.fillMaxSize().then(if (i > top) Modifier.outOfReach() else Modifier).graphicsLayer { alpha = paper.shown.value }) {
-                            canvas(paper, room)
+                            canvas(place, paper, room)
                         }
                     }
                 }
@@ -158,13 +184,14 @@ internal fun SplitPanes(
                             .then(if (place.chooses) Modifier.coversCanvas() else Modifier.outOfReach())
                             .graphicsLayer { alpha = place.half.chooser.value }
                             .background(BnTheme.backdrop),
-                    ) { chooser(room) }
+                    ) { chooser(place, room) }
                 }
+                if (place.showsField) HalfField(place.half, room)
             }
         }
         val axis = scene.axis
         if (axis != null && scene.places.size > 1) {
-            SplitDivider(desk, axis, fraction, isInUse = scene.isSplit, onSettle, onSwap, stylus)
+            SplitDivider(desk, axis, fraction, isInUse = scene.isDecided, onSettle, onSwap, handle, stylus)
         }
     }
 }
@@ -216,6 +243,39 @@ private fun Half(desk: SplitDesk, place: SplitPlace, isActive: Boolean, axis: Or
         if (place.leaves) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
         if (axis != null) EdgeCovers(desk, place, axis, isMarked = isActive || fades)
     }
+}
+
+/**
+ * A half with a tab held over it: cleared when the tab brings another notebook, with a calm field where
+ * that will lie. It shines as long as letting go means this half.
+ */
+@Composable
+private fun HalfField(half: SplitHalf, room: HalfPadding) {
+    val ground = BnTheme.backdrop
+    val paper = BnTheme.pane
+    val ink = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.fillMaxSize().coversCanvas().drawBehind {
+            val cleared = half.cleared.value.coerceIn(0f, 1f)
+            val light = half.light.value.coerceIn(0f, 1f)
+            if (cleared > 0f) drawRect(ground, alpha = cleared)
+            // Clear of the chrome, which leaves a small gap around itself already.
+            fun inset(chrome: Dp) = if (chrome > 0.dp) (chrome + Field.Inset - ChromeDefaults.Gap).toPx() else Field.Inset.toPx()
+            val at = Offset(inset(room.calculateLeftPadding(layoutDirection)), inset(room.calculateTopPadding()))
+            val area = Size(
+                (size.width - at.x - inset(room.calculateRightPadding(layoutDirection))).coerceAtLeast(0f),
+                (size.height - at.y - inset(room.calculateBottomPadding())).coerceAtLeast(0f),
+            )
+            val corner = CornerRadius(Field.Corner.toPx())
+            // An empty sheet where one comes, and hardly a breath over one that is there and only moves.
+            if (cleared > 0f) drawRoundRect(paper, at, area, corner, alpha = lerp(0.35f, 0.8f, light) * cleared)
+            if (light > 0f) {
+                drawRoundRect(ink, at, area, corner, alpha = 0.05f * light * (1f - cleared))
+                val line = Field.Line.toPx()
+                drawRoundRect(ink, at + Offset(line / 2, line / 2), Size(area.width - line, area.height - line), CornerRadius(corner.x - line / 2), Stroke(line), alpha = 0.45f * light)
+            }
+        },
+    )
 }
 
 /** The line that says which half is the active one, on its edge at the gap. */
@@ -292,10 +352,11 @@ private val Ends = booleanArrayOf(false, true)
 private const val FarAway = 10_000
 
 /**
- * The divider: a handle in the gap, dragged with a finger to resize or to an edge to close. A wider
- * grip around the handle makes it easy to find; it lies over the inner edges of the pages, so it
- * shares its input with them: the pen, a tap and a scroll that start there reach the page, only a
- * pull along the axis moves the divider.
+ * The divider: a handle in the gap, dragged with a finger to resize or to an edge to close, tapped
+ * for its menu and tapped twice for two equal halves. A wider grip around the handle makes it easy
+ * to find; it lies over the inner edges of the pages, so it shares its input with them: the pen and
+ * a scroll that start there reach the page. A pen opens the menu only where there is no page, in
+ * the gap itself, and it never moves the divider.
  */
 @Composable
 private fun SplitDivider(
@@ -305,6 +366,7 @@ private fun SplitDivider(
     isInUse: Boolean,
     onSettle: (SplitSettle) -> Unit,
     onSwap: () -> Unit,
+    handle: SplitHandle,
     stylus: StylusPresence,
 ) {
     val stacked = axis == Orientation.Vertical
@@ -314,6 +376,29 @@ private fun SplitDivider(
     var focused by remember { mutableStateOf(false) }
     val settle by rememberUpdatedState(onSettle)
     val resting by rememberUpdatedState(fraction)
+    val asks by rememberUpdatedState(handle)
+
+    val taps = remember { longArrayOf(0L) }
+    val doubleTap = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    fun tapped(at: Long) {
+        // Nobody waits for a second tap: when it comes it takes back what the first one opened.
+        if (at - taps[0] < doubleTap) {
+            taps[0] = 0L
+            asks.onTaken()
+            if (resting != HALVES) {
+                haptics.tick()
+                settle(SplitSettle.Snap(HALVES))
+            }
+        } else {
+            taps[0] = at
+            asks.onMenu(false)
+        }
+    }
+    /** Whether [at] lies beside the handle and not somewhere else along the gap. */
+    fun PointerInputScope.isAtHandle(at: Offset): Boolean {
+        val away = if (stacked) at.x - size.width / 2f else at.y - size.height / 2f
+        return abs(away) <= Divider.GrabAcross.toPx() / 2f
+    }
 
     // The grip lies over the gap and shares its input with it: a finger is followed once.
     val taken = remember { Taken() }
@@ -323,9 +408,16 @@ private fun SplitDivider(
             taken,
             accepts = { (it.type == PointerType.Touch && !stylus.isNear(it.uptimeMillis)) || (mouse && it.type == PointerType.Mouse) },
             onTouched = { touched = it },
+            onTap = { at, time ->
+                if (!mouse || isAtHandle(at)) {
+                    stylus.takeFingers()
+                    tapped(time)
+                }
+            },
             onBegin = {
                 // The finger is the divider's now: what it began on the page below is taken back.
                 stylus.takeFingers()
+                asks.onTaken()
                 desk.grab()
             },
             onPull = { step ->
@@ -359,7 +451,15 @@ private fun SplitDivider(
             Modifier
                 .atDivider(desk, axis)
                 .then(if (stacked) Modifier.height(SplitDefaults.Gap).fillMaxWidth() else Modifier.width(SplitDefaults.Gap).fillMaxHeight())
-                .pointerInput(desk, axis, rtl) { input(true) },
+                .pointerInput(desk, axis, rtl) { input(true) }
+                .pointerInput(desk, axis) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (down.type != PointerType.Stylus || !isAtHandle(down.position)) return@awaitEachGesture
+                        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial) }
+                        if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) tapped(up.uptimeMillis)
+                    }
+                },
         )
     }
     Box(
@@ -372,8 +472,13 @@ private fun SplitDivider(
                 } else {
                     Modifier
                         .testTag(SPLIT_DIVIDER_TAG)
-                        .dividerSemantics(fraction, axis, rtl, onSwap) { settle(it) }
+                        .onGloballyPositioned { asks.onPlaced(it.boundsInRoot()) }
+                        .dividerSemantics(fraction, axis, rtl, onSwap, onMenu = { asks.onMenu(false) }) { settle(it) }
                         .onKeyEvent { event ->
+                            if (event.key in OpeningKeys) {
+                                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) asks.onMenu(true)
+                                return@onKeyEvent true
+                            }
                             val target = dividerKey(event.key, fraction, axis, rtl) ?: return@onKeyEvent false
                             if (event.type == KeyEventType.KeyDown) settle(SplitSettle.Snap(target))
                             true
@@ -403,6 +508,12 @@ private fun SplitDivider(
     }
 }
 
+/** Where the divider rests between two equal halves. */
+private const val HALVES = 0.5f
+
+/** What opens the menu of the focused divider. */
+private val OpeningKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
+
 /** Whether a contact has the divider already. */
 private class Taken(var isTaken: Boolean = false)
 
@@ -423,7 +534,7 @@ private fun Modifier.atDivider(desk: SplitDesk, axis: Orientation): Modifier = z
 /**
  * Follows contacts that [accepts] takes and that pull along [axis], one at a time ([taken]): once the pull is past the touch
  * slop comes [onBegin], then [onPull] with every step in px and [onEnd] with whether it was let go
- * (false = cancelled) and its speed. [accepts] is asked on every step: a contact that turns out to
+ * (false = cancelled) and its speed. One that goes up where it came down, soon, is [onTap]. [accepts] is asked on every step: a contact that turns out to
  * be the hand of a pen ends its pull without effect. Whoever is underneath sees every contact to its
  * end, and nothing is consumed: Compose would keep the rest of the gesture, the pen included, from a
  * canvas one of whose contacts was consumed. Runs in the initial pass, ahead of what lies
@@ -434,6 +545,7 @@ private suspend fun PointerInputScope.detectPull(
     taken: Taken,
     accepts: (PointerInputChange) -> Boolean,
     onTouched: (Boolean) -> Unit,
+    onTap: (at: Offset, time: Long) -> Unit,
     onBegin: () -> Unit,
     onPull: (Float) -> Unit,
     onEnd: (released: Boolean, speed: Float) -> Unit,
@@ -456,6 +568,7 @@ private suspend fun PointerInputScope.detectPull(
             if (!accepts(change)) break
             if (change.changedToUpIgnoreConsumed()) {
                 released = !change.isConsumed
+                if (released && !pulling && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) onTap(down.position, change.uptimeMillis)
                 break
             }
             // The divider goes along with the finger: how far it went is the sum of its steps.
@@ -522,7 +635,7 @@ private fun dividerKey(key: Key, fraction: Float, axis: Orientation, rtl: Boolea
  * sides of the screen, whatever the reading direction.
  */
 @Composable
-private fun Modifier.dividerSemantics(fraction: Float, axis: Orientation, rtl: Boolean, onSwap: () -> Unit, onSettle: (SplitSettle) -> Unit): Modifier {
+private fun Modifier.dividerSemantics(fraction: Float, axis: Orientation, rtl: Boolean, onSwap: () -> Unit, onMenu: () -> Unit, onSettle: (SplitSettle) -> Unit): Modifier {
     val stacked = axis == Orientation.Vertical
     val description = stringResource(R.string.editor_split_divider)
     val first = ((if (rtl) 1f - fraction else fraction) * 100).roundToInt()
@@ -530,11 +643,13 @@ private fun Modifier.dividerSemantics(fraction: Float, axis: Orientation, rtl: B
     val larger = stringResource(if (stacked) R.string.editor_split_taller else R.string.editor_split_wider)
     val smaller = stringResource(if (stacked) R.string.editor_split_shorter else R.string.editor_split_narrower)
     val swap = stringResource(R.string.editor_split_swap)
+    val menu = stringResource(R.string.editor_split_menu)
     val closeFirst = stringResource(if (stacked) R.string.editor_split_close_top else R.string.editor_split_close_left)
     val closeLast = stringResource(if (stacked) R.string.editor_split_close_bottom else R.string.editor_split_close_right)
     return semantics {
         contentDescription = description
         stateDescription = stateText
+        onClick(menu) { onMenu(); true }
         customActions = buildList {
             fun offer(label: String, act: () -> Unit) = add(CustomAccessibilityAction(label) { act(); true })
             splitStep(fraction, if (rtl) -1 else 1)?.let { offer(larger) { onSettle(SplitSettle.Snap(it)) } }

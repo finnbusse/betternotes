@@ -112,8 +112,13 @@ internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
         val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = tool })
         val size = if (tool == MotionEvent.TOOL_TYPE_STYLUS) 4f else 40f
         val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 0.5f; this.size = 0.05f; touchMajor = size; touchMinor = size })
-        val source = if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
-        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, source, 0)
+        val source = when (tool) {
+            MotionEvent.TOOL_TYPE_STYLUS -> InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN
+            MotionEvent.TOOL_TYPE_MOUSE -> InputDevice.SOURCE_MOUSE
+            else -> InputDevice.SOURCE_TOUCHSCREEN
+        }
+        val buttons = if (tool == MotionEvent.TOOL_TYPE_MOUSE && action != MotionEvent.ACTION_UP) MotionEvent.BUTTON_PRIMARY else 0
+        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, props, coords, 0, buttons, 1f, 1f, 0, 0, source, 0)
         compose.runOnUiThread { window.dispatchTouchEvent(e) }
         e.recycle()
     }

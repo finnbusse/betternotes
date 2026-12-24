@@ -1,29 +1,13 @@
 package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
-import android.os.Handler
-import android.os.Looper
 import android.view.MotionEvent
-import android.view.PixelCopy
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.core.data.PdfBackground
-import de.finnbusse.betternotes.core.engine.NativeEngine
-import de.finnbusse.betternotes.core.model.DocumentType
-import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
-import de.finnbusse.betternotes.testing.Backdrops
-import de.finnbusse.betternotes.testing.RealInk
-import java.io.File
-import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -33,61 +17,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-w1280dp-h800dp-land-mdpi")
-internal class SplitScreenshotTest : SplitMotionBase() {
-    private fun book() {
-        Backdrops.fakePdf(app, Backdrops.FakePdf { _, index, canvas -> Backdrops.printedPage(canvas, background = Color.WHITE, ink = Color.BLACK, bar = index == 1) })
-        a = runBlocking {
-            val book = app.library.createDocument(DocumentType.PDF, "Biologie LK", spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE))
-            val first = app.pages.getPages(book.id)
-            repeat(3) { app.pages.addPage(book.id, spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE), pdf = PdfBackground("buch.pdf", it)) }
-            app.pages.deletePages(book.id, first.map { it.id })
-            book
-        }
-        RealInk.fill(app, a.id, runBlocking { app.pages.getFirstPage(a.id)!!.id }) { page ->
-            RealInk.line(page, NativeEngine.BRUSH_HIGHLIGHTER, 0xFFFFE14D.toInt(), 14f, 70f, 210f, 420f, 210f)
-            RealInk.scribble(page, NativeEngine.BRUSH_FELT, 0xFFD9483B.toInt(), 2f, 300f, 520f, 470f)
-        }
-        b = notebook("Analysis II", PaperTemplate.GRID)
-        RealInk.fill(app, b.id, runBlocking { app.pages.getFirstPage(b.id)!!.id }, RealInk::lectureNotes)
-        runBlocking {
-            app.pages.addPage(b.id)
-            app.library.openTab(a.id)
-            app.library.openTab(b.id)
-        }
-    }
-
-    private fun lay(state: SplitViewState, dark: Boolean = false) = open(state, dark = dark, content = ::book)
-
-    /** The window as the display has it: with the corners the layers cut off. */
-    private fun photo(): Bitmap {
-        val bmp = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
-        PixelCopy.request(compose.activity.window, bmp, {}, Handler(Looper.getMainLooper()))
-        return bmp
-    }
-
-    private fun save(name: String, picture: Bitmap = photo()) {
-        val file = File("build/outputs/roborazzi/split_$name.png").also { it.parentFile!!.mkdirs() }
-        file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    /** Pictures in rows, a third of their size. */
-    private fun film(name: String, frames: List<Bitmap>, columns: Int = 4) {
-        val w = window.width / 3
-        val h = window.height / 3
-        val sheet = Bitmap.createBitmap(columns * (w + 6) + 6, (frames.size + columns - 1) / columns * (h + 6) + 6, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(sheet).apply { drawColor(0xFFFF00FF.toInt()) }
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        frames.forEachIndexed { i, frame ->
-            val x = 6 + i % columns * (w + 6)
-            val y = 6 + i / columns * (h + 6)
-            canvas.drawBitmap(frame, null, Rect(x, y, x + w, y + h), paint)
-        }
-        save(name, sheet)
-    }
-
-    /** What is seen in the next frames, every [each]th of them. */
-    private fun watch(frames: Int, each: Int = 1): List<Bitmap> = List(frames) { frame(each); photo() }
-
+internal class SplitScreenshotTest : SplitPictures() {
     private fun stills(dark: Boolean) {
         val tone = if (dark) "_dark" else ""
         lay(SplitViewState(), dark)

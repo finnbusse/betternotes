@@ -70,6 +70,7 @@
     <string name="editor_tab_close">Close tab</string>
     <string name="editor_tab_open">Open document</string>
     <string name="editor_tab_switch">Switch to this document</string>
+    <string name="editor_tab_menu">Tab menu</string>
     <string name="editor_rename_title">Rename</string>
     <string name="editor_rename_hint">Title</string>
     <string name="editor_documents_title">Open a document</string>
@@ -260,8 +261,7 @@
 
     <!-- Split view: two notebooks side by side -->
     <string name="editor_pages_picker_tabs">Open tabs</string>
-    <string name="editor_split_open">Open side by side</string>
-    <string name="editor_split_choose">Side by side…</string>
+    <string name="editor_split_choose">Add a second notebook</string>
     <string name="editor_split_close">Close split</string>
     <string name="editor_split_divider">Divider between the notebooks</string>
     <string name="editor_split_state">Left %1$d%%, right %2$d%%</string>
@@ -275,4 +275,26 @@
     <string name="editor_split_close_top">Close top notebook</string>
     <string name="editor_split_close_bottom">Close bottom notebook</string>
     <string name="editor_split_swap">Swap notebooks</string>
+    <string name="editor_split_open_left">Open on the left</string>
+    <string name="editor_split_open_right">Open on the right</string>
+    <string name="editor_split_open_top">Open at the top</string>
+    <string name="editor_split_open_bottom">Open at the bottom</string>
+    <string name="editor_split_only_left">Left only</string>
+    <string name="editor_split_only_right">Right only</string>
+    <string name="editor_split_only_top">Top only</string>
+    <string name="editor_split_only_bottom">Bottom only</string>
+    <string name="editor_split_only_left_hint">Show only the left notebook</string>
+    <string name="editor_split_only_right_hint">Show only the right notebook</string>
+    <string name="editor_split_only_top_hint">Show only the top notebook</string>
+    <string name="editor_split_only_bottom_hint">Show only the bottom notebook</string>
+    <string name="editor_split_swap_short">Swap</string>
+    <string name="editor_split_menu">Change the layout</string>
+    <string name="editor_split_another">Choose another notebook</string>
+    <string name="editor_split_alone">Show alone</string>
+    <string name="editor_split_is_left">Left</string>
+    <string name="editor_split_is_right">Right</string>
+    <string name="editor_split_is_top">Top</string>
+    <string name="editor_split_is_bottom">Bottom</string>
+    <string name="editor_chooser_title">What goes alongside?</string>
+    <string name="editor_chooser_all">All notebooks</string>
 </resources>
