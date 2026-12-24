@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.animation.ValueAnimator
+import android.os.SystemClock
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.chrome.MeasureSign
 import kotlin.math.abs
@@ -114,6 +115,8 @@ internal class SetSquareState(
     private val engine: Catches,
     private val told: Told,
     private val animated: () -> Boolean = ValueAnimator::areAnimatorsEnabled,
+    /** Milliseconds, of any clock that never goes back. */
+    private val now: () -> Long = SystemClock::uptimeMillis,
 ) {
     /** `NativeEngine.setSquareSnap` for its page: puts what is shown for [raw] into [shown] and returns what was caught. */
     fun interface Catches {
@@ -140,8 +143,12 @@ internal class SetSquareState(
     /** Where the fingers have put it, before anything has caught it. */
     private val raw = FloatArray(3)
 
-    /** [pose] when the first finger came. */
+    /** [pose] when the first finger came, and when that was. */
     private val before = FloatArray(3)
+    private var since = 0L
+
+    /** Two fingers have had it since. */
+    private var byTwo = false
 
     /** The printed lines of its page as the engine takes them; to tell one line from the next. */
     var grid: FloatArray? = null
@@ -296,6 +303,8 @@ internal class SetSquareState(
         glideX = 0f
         glideY = 0f
         pose.copyInto(before)
+        since = now()
+        byTwo = false
         takeUp()
         canGo = isMiddleInView(0f, 0f)
         waits = false
@@ -332,6 +341,7 @@ internal class SetSquareState(
     fun pairBegin(x0: Float, y0: Float, x1: Float, y1: Float) {
         if (isLeaving || fingers == 0) return
         fingers = 2
+        byTwo = true
         waits = false
         saysAngle = true
         sign = null
@@ -434,13 +444,14 @@ internal class SetSquareState(
     }
 
     /**
-     * The touch was not let go: the pen has come, or it was the hand. Something that was moved or
-     * turned on purpose stays where it is; what a resting hand has shifted goes back.
+     * The touch was not let go: the pen has come, or it was the hand. It stays where it was put, by
+     * however little, and is held there while a line is drawn. Only what the hand that writes has
+     * shifted goes back: that comes as one touch, just before the pen, and does not go far.
      */
     fun cancel() {
         if (fingers == 0) return
-        val far = hypot(pose[0] - before[0], pose[1] - before[1]) * sight.scale >= MEANT_DP * density || abs(nearestTurn(pose[2] - before[2])) >= MEANT_TURN
-        if (far && isMiddleInView(0f, 0f)) end(0f, 0f) else takeBack()
+        val hand = !byTwo && now() - since < HAND_MS && hypot(pose[0] - before[0], pose[1] - before[1]) * sight.scale < HAND_DP * density
+        if (hand || !isMiddleInView(0f, 0f)) takeBack() else end(0f, 0f)
     }
 
     /** Turns it by whole degrees about its zero mark, without fingers. */
@@ -722,9 +733,9 @@ internal class SetSquareState(
         /** After turning the finger that is left moves it only once it has gone this far. */
         const val LEFT_FINGER_DP = 6f
 
-        /** Moved or turned by this much it was no hand that only lay there. */
-        const val MEANT_DP = 16f
-        const val MEANT_TURN = 3f
+        /** The hand that writes lies down so shortly before the pen, and shifts what is under it by less than this. */
+        const val HAND_MS = 400L
+        const val HAND_DP = 16f
 
         /** The same printed line, or the same angle. */
         private const val SAME = 0.02f

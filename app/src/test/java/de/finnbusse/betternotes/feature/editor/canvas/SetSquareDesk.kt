@@ -96,8 +96,11 @@ internal class SetSquareDesk(
 
     // ---- frames
 
-    /** One frame, if somebody asked for it. */
+    override var now = 0L
+
+    /** The time goes on, by one frame if somebody asked for it. */
     fun frame(dt: Float = 1f / 120f): Boolean {
+        now += (dt * 1000).toLong()
         if (!frameAsked) return false
         frameAsked = guests.step(dt)
         return true

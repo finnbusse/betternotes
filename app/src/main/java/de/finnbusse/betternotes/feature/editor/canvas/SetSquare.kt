@@ -46,6 +46,9 @@ internal interface SetSquareCanvas {
     /** For its pictures and its place. */
     val worker: CoroutineDispatcher get() = Dispatchers.Default
 
+    /** Milliseconds, of the clock of the touches. */
+    val now: Long get() = SystemClock.uptimeMillis()
+
     /** Size of the canvas in px. */
     val width: Int
     val height: Int
@@ -102,6 +105,7 @@ internal class SetSquare(
             override fun caught() = canvas.feel(Tick.SNAP)
             override fun wouldGo() = canvas.feel(Tick.THRESHOLD)
         },
+        now = { canvas.now },
     )
 
     private val painter = SetSquarePainter(density)
