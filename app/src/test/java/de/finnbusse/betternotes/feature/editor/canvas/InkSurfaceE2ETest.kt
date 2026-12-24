@@ -269,13 +269,14 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
             assertTrue("it is seen", differentPixels(before, wet, 8) > 1_000)
             lift(marked(90f, y + 7f).first())
             val dry = rest()
-            val jump = differentPixels(between(wet), between(dry), DRY_EDGE)
+            val (wetPart, dryPart) = between(wet) to between(dry)
+            val jump = differentPixels(wetPart, dryPart, DRY_EDGE)
             if (jump > 0) {
                 wrong += "over $what: $jump px"
                 saveForInspection(wet, "highlighter_wet")
                 saveForInspection(dry, "highlighter_dry")
             }
-            listOf(before, wet, dry).forEach(Bitmap::recycle)
+            listOf(before, wet, dry, wetPart, dryPart).forEach(Bitmap::recycle)
         }
         assertEquals("pixels that change when the pen is lifted", emptyList<String>(), wrong)
     }
