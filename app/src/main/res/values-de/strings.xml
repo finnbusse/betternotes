@@ -29,7 +29,7 @@
     <string name="template_grid_margin">Kariert mit Rand</string>
     <string name="template_dotted">Punktiert</string>
     <string name="template_cornell">Cornell-Notizen</string>
-    <string name="template_graph_mm">Millimeterpapier</string>
+    <string name="template_graph_mm">Millimeter\u00ADpapier</string>
     <string name="template_isometric">Isometrisch</string>
     <string name="template_music">Notenlinien</string>
 
