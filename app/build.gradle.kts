@@ -178,6 +178,9 @@ tasks.withType<Test>().configureEach {
     // Test classes are independent: -Pbn.testForks=3 runs them in that many processes (about
     // 2 GB each), for a full run on a machine that does nothing else.
     maxParallelForks = providers.gradleProperty("bn.testForks").map(String::toInt).getOrElse(1)
+    // The native memory of drawn pictures is given back only with the process: after hundreds of
+    // classes one takes more than 5 GB.
+    setForkEvery(40)
     testLogging {
         events("failed")
         showStackTraces = true
