@@ -62,9 +62,22 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
-/** The sheet that asks what a widget of [kind] shall show; [current] is what it shows now. */
+/**
+ * The sheet that asks what a widget of [kind] shall show; [current] is what it shows now.
+ *
+ * @param foldersOnly a widget for a folder is about to be placed: only which one is the question
+ * @param onDismiss the user chose nothing
+ * @param onGone something was chosen and the sheet is out of sight
+ */
 @Composable
-internal fun WidgetChooser(kind: WidgetKind, current: WidgetSource?, onChoose: (WidgetSource) -> Unit, onDismiss: () -> Unit) {
+internal fun WidgetChooser(
+    kind: WidgetKind,
+    current: WidgetSource?,
+    onChoose: (WidgetSource) -> Unit,
+    onDismiss: () -> Unit,
+    foldersOnly: Boolean = false,
+    onGone: () -> Unit = {},
+) {
     val app = LocalAppContainer.current
     val data by remember(app) { libraryOnceReady(app) }.collectAsState(LibraryData())
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -75,18 +88,24 @@ internal fun WidgetChooser(kind: WidgetKind, current: WidgetSource?, onChoose: (
         if (!chosen) {
             chosen = true
             onChoose(source)
-            scope.launch { sheet.hide() }
+            scope.launch { sheet.hide() }.invokeOnCompletion { onGone() }
         }
     }
     val now = LocalLibraryClock.current.millis()
     CompositionLocalProvider(LocalNow provides now) {
         val single = kind == WidgetKind.NOTEBOOK
-        val title = stringResource(if (single) R.string.widget_choose_notebook else R.string.widget_choose_shelf)
+        val title = stringResource(
+            when {
+                single -> R.string.widget_choose_notebook
+                foldersOnly -> R.string.widget_choose_folder
+                else -> R.string.widget_choose_shelf
+            },
+        )
         LibrarySheet(title, onDismiss = { if (!chosen) onDismiss() }, state = sheet, toTheEdge = true) {
             when {
                 !data.loaded -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
                 single -> NotebookChoice(data, (current as? WidgetSource.Notebook)?.docId) { choose(WidgetSource.Notebook(it.id)) }
-                else -> ShelfChoice(data, current, choose)
+                else -> ShelfChoice(data, current, foldersOnly, choose)
             }
         }
     }
@@ -130,23 +149,25 @@ private fun ColumnScope.NotebookChoice(data: LibraryData, current: String?, onCh
     }
 }
 
-/** The notebooks opened last, the pinned ones, or those of a folder. */
+/** The notebooks opened last, the pinned ones, or those of a folder; or a folder alone. */
 @Composable
-private fun ColumnScope.ShelfChoice(data: LibraryData, current: WidgetSource?, onChoose: (WidgetSource) -> Unit) {
+private fun ColumnScope.ShelfChoice(data: LibraryData, current: WidgetSource?, foldersOnly: Boolean, onChoose: (WidgetSource) -> Unit) {
     val nameOrder = rememberNameOrder()
     val folders = remember(data, nameOrder) { LibraryLogic.flatten(LibraryLogic.buildFolderTree(data.folders, data.documents, nameOrder)) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = sheetFoot())) {
-        BnListGroup {
-            PickRow(stringResource(R.string.widget_recent), 0, current == WidgetSource.Recent, { onChoose(WidgetSource.Recent) }) {
-                BnIcon(R.drawable.ms_history, null, Modifier.size(22.dp), quiet)
+        if (!foldersOnly) {
+            BnListGroup {
+                PickRow(stringResource(R.string.widget_recent), 0, current == WidgetSource.Recent, { onChoose(WidgetSource.Recent) }) {
+                    BnIcon(R.drawable.ms_history, null, Modifier.size(22.dp), quiet)
+                }
+                PickRow(stringResource(R.string.widget_pinned), 0, current == WidgetSource.Pinned, { onChoose(WidgetSource.Pinned) }) {
+                    BnIcon(R.drawable.ms_keep, null, Modifier.size(22.dp), quiet)
+                }
             }
-            PickRow(stringResource(R.string.widget_pinned), 0, current == WidgetSource.Pinned, { onChoose(WidgetSource.Pinned) }) {
-                BnIcon(R.drawable.ms_keep, null, Modifier.size(22.dp), quiet)
-            }
+            if (folders.isNotEmpty()) Spacer(Modifier.height(12.dp))
         }
         if (folders.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
             BnListGroup {
                 folders.forEach { node ->
                     val source = WidgetSource.Folder(node.folder.id)
@@ -161,7 +182,7 @@ private fun ColumnScope.ShelfChoice(data: LibraryData, current: WidgetSource?, o
 
 /** What a list that reaches the edge of the sheet keeps free at its end. */
 @Composable
-private fun sheetFoot(): Dp = LibrarySheetPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+internal fun sheetFoot(): Dp = LibrarySheetPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /** The library as soon as it may be opened; nothing is read before. */
 private fun libraryOnceReady(app: AppContainer): Flow<LibraryData> = flow {

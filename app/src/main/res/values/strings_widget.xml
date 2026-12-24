@@ -33,12 +33,24 @@
     <string name="widget_choose_source">Choose a folder</string>
     <string name="widget_choose_other_source">Choose something else</string>
     <string name="widget_choose_shelf">Which notebooks?</string>
+    <string name="widget_choose_folder">Which folder?</string>
     <string name="widget_new_notebook">New notebook</string>
 
     <string name="widget_add">Add to home screen</string>
+    <string name="settings_widgets">Widgets</string>
+    <string name="settings_widgets_text">Your notebooks and the quick access on the home screen</string>
 
     <string name="shortcut_import">Import files</string>
     <string name="shortcut_import_short">Import</string>
     <string name="shortcut_search">Search your notes</string>
     <string name="shortcut_search_short">Search</string>
+
+    <!-- The sample notebooks in the pictures of the widgets. -->
+    <string name="widget_sample_math">Maths</string>
+    <string name="widget_sample_biology">Biology</string>
+    <string name="widget_sample_party">Party</string>
+    <string name="widget_sample_mechanics">Mechanics</string>
+    <string name="widget_sample_astronomy">Astronomy</string>
+    <string name="widget_sample_optics">Optics</string>
+    <string name="widget_sample_page">Page 12 of 24</string>
 </resources>

@@ -11,4 +11,9 @@
     <color name="widget_text_quiet">#B5B1A9</color>
     <color name="widget_press">#24F3F0EA</color>
     <color name="widget_press_on_ink">#331C1B19</color>
+    <color name="widget_sample_math">#8994E3</color>
+    <color name="widget_sample_biology">#78AA94</color>
+    <color name="widget_sample_mechanics">#6BA9AE</color>
+    <color name="widget_sample_astronomy">#B489C0</color>
+    <color name="widget_sample_optics">#D0B060</color>
 </resources>

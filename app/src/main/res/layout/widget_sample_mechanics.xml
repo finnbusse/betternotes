@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sample notebook on a shelf (widget_shelf_cover.xml has the real ones). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="6dp">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_sample_cover"
+        android:clipToOutline="true"
+        android:foreground="@drawable/widget_sample_cover_edge"
+        tools:targetApi="31">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="600dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitStart"
+            android:src="@drawable/widget_sample_mechanics" />
+
+        <ImageView
+            android:layout_width="@dimen/widget_spine_width"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:src="@color/widget_sample_mechanics" />
+    </FrameLayout>
+
+    <TextView
+        style="@style/WidgetTitle.Small"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="2dp"
+        android:layout_marginTop="6dp"
+        android:text="@string/widget_sample_mechanics" />
+</LinearLayout>

@@ -18,4 +18,10 @@
     <color name="widget_press_on_ink">#40FFFFFF</color>
     <!-- On a page of any colour. -->
     <color name="widget_press_on_page">#337F7C75</color>
+    <!-- Spines of the sample notebooks in the pictures of the widgets, as in Palette.kt. -->
+    <color name="widget_sample_math">#4A5BD4</color>
+    <color name="widget_sample_biology">#2F7D5B</color>
+    <color name="widget_sample_mechanics">#1B7A82</color>
+    <color name="widget_sample_astronomy">#8B4A9E</color>
+    <color name="widget_sample_optics">#B7860B</color>
 </resources>

@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -62,6 +61,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
 import de.finnbusse.betternotes.feature.library.DragPayload
 import de.finnbusse.betternotes.feature.library.LibraryDragState
 import de.finnbusse.betternotes.feature.library.libraryDrag
+import de.finnbusse.betternotes.feature.widget.canPinWidgets
 
 /** What can be done with a document from its context menu or the selection bar. */
 enum class DocumentAction { SELECT, PIN, RENAME, TAGS, COLOR, MOVE, DUPLICATE, HOME_SCREEN, EXPORT, DELETE }
@@ -449,13 +449,6 @@ fun DocumentMenu(
             LibraryMenuItem(stringResource(R.string.library_action_trash), R.drawable.ms_delete, pick(DocumentAction.DELETE), destructive = true)
         }
     }
-}
-
-/** Whether the launcher takes widgets from the app. */
-@Composable
-private fun canPinWidgets(): Boolean {
-    val widgets = LocalAppContainer.current.widgets
-    return remember(widgets) { widgets.canPin() }
 }
 
 @Composable

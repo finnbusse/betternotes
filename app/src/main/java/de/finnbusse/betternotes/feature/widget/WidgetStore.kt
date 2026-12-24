@@ -49,7 +49,14 @@ internal class WidgetStore(private val file: File) {
     private data class Entry(val source: WidgetSource? = null, val shown: String? = null)
 
     @Serializable
-    private data class Content(val widgets: Map<Int, Entry> = emptyMap())
+    private data class Content(val widgets: Map<Int, Entry> = emptyMap(), val gallery: Gallery? = null)
+
+    /**
+     * The pictures in the launcher's own list of widgets: when they were looked at last, by which
+     * version of the app in which language, and what each showed (by the name of its [WidgetKind]).
+     */
+    @Serializable
+    data class Gallery(val at: Long, val by: String, val shown: Map<String, String> = emptyMap())
 
     private var content: Content? = null
 
@@ -75,6 +82,11 @@ internal class WidgetStore(private val file: File) {
     fun setShown(signatures: Map<Int, String>) = change { before ->
         before.copy(widgets = before.widgets + signatures.mapValues { (id, shown) -> (before.widgets[id] ?: Entry()).copy(shown = shown) })
     }
+
+    /** The pictures in the launcher's list; null when there was none yet. */
+    var gallery: Gallery?
+        @Synchronized get() = read().gallery
+        @Synchronized set(value) = change { it.copy(gallery = value) }
 
     /** The widgets [ids] were taken off the home screen. */
     @Synchronized

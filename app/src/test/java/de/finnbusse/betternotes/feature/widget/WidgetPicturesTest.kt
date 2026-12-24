@@ -1,7 +1,11 @@
 package de.finnbusse.betternotes.feature.widget
 
+import android.widget.FrameLayout
 import android.widget.RemoteViews
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
@@ -11,6 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 
 /** The widgets on a home screen, to look at (`widget_*.png`). */
 @RunWith(AndroidJUnit4::class)
@@ -132,6 +137,24 @@ class WidgetPicturesTest {
     @Config(qualifiers = "+night")
     fun quickAccessDark() = quickAccess("widget_quick_dark", night = true)
 
+    /** What the launcher's own list shows, with the sample notebooks. */
+    private fun samples(name: String, night: Boolean) = HomeScreen.picture(name, night) {
+        fun sample(kind: WidgetKind) = RemoteViews(app.context.packageName, kind.sample)
+        place(sample(WidgetKind.NOTEBOOK), 20, 40, 176, 196)
+        icon(236, 60, 0xFF3F7F73.toInt())
+        place(sample(WidgetKind.RECENT), 20, 252, 372, 196)
+        place(sample(WidgetKind.PINNED), 20, 464, 372, 196)
+        place(sample(WidgetKind.FOLDER), 20, 676, 372, 130)
+        place(sample(WidgetKind.QUICK), 20, 818, 372, 90)
+    }
+
+    @Test
+    fun samplesLight() = samples("widget_samples", night = false)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun samplesDark() = samples("widget_samples_dark", night = true)
+
     /** With the colour of the wallpaper, as the app has it with the same setting. */
     private fun coloured(name: String, night: Boolean) {
         runBlocking { app.settings.update { it.copy(dynamicColor = true) } }
@@ -160,6 +183,29 @@ class WidgetPicturesTest {
         place(quick(560, 220), 600, 170, 560, 220)
         place(quick(640, 300), 40, 420, 640, 300)
     }
+
+    /** The pictures for launchers that cannot draw the samples themselves (the `widget_picture_` files in the resources are made from these, their corners cut out). */
+    private fun pictures(language: String) {
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                for (kind in WidgetKind.entries) {
+                    val host = FrameLayout(activity)
+                    host.addView(RemoteViews(activity.packageName, kind.sample).apply(activity, host))
+                    val density = activity.resources.displayMetrics.density
+                    activity.setContentView(host, FrameLayout.LayoutParams((kind.usualSize.width * density).toInt(), (kind.usualSize.height * density).toInt()))
+                    ShadowLooper.idleMainLooper()
+                    host.captureRoboImage("build/outputs/roborazzi/widget_picture_${kind.name.lowercase()}_$language.png")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun picturesInGerman() = pictures("de")
+
+    @Test
+    @Config(qualifiers = "en-w412dp-h915dp-port-xhdpi")
+    fun picturesInEnglish() = pictures("en")
 
     companion object {
         const val TABLET = "de-w1280dp-h800dp-land-xhdpi"

@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.widget
 
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -11,6 +12,10 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Display
 import android.widget.RemoteViews
+import androidx.annotation.LayoutRes
+import androidx.annotation.RequiresApi
+import androidx.annotation.StringRes
+import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
@@ -31,15 +36,23 @@ import java.io.File
 /**
  * The kinds of widgets.
  *
+ * @param title its name in the launcher's list and in the app
  * @param usualSize the size one has at first on most devices
+ * @param sample how one looks with sample notebooks, for someone who has none
  * @param source what one shows until the user chose something else; null: it has to be chosen (or, for [QUICK], there is nothing to choose)
  */
-enum class WidgetKind(internal val provider: Class<out WidgetProvider>, internal val usualSize: WidgetSize, internal val source: WidgetSource? = null) {
-    NOTEBOOK(NotebookWidget::class.java, WidgetSize(176, 196)),
-    RECENT(RecentWidget::class.java, WidgetSize(372, 196), WidgetSource.Recent),
-    PINNED(PinnedWidget::class.java, WidgetSize(372, 196), WidgetSource.Pinned),
-    FOLDER(FolderWidget::class.java, WidgetSize(372, 196)),
-    QUICK(QuickWidget::class.java, WidgetSize(372, 90)),
+enum class WidgetKind(
+    internal val provider: Class<out WidgetProvider>,
+    @StringRes internal val title: Int,
+    internal val usualSize: WidgetSize,
+    @LayoutRes internal val sample: Int,
+    internal val source: WidgetSource? = null,
+) {
+    NOTEBOOK(NotebookWidget::class.java, R.string.widget_notebook, WidgetSize(176, 196), R.layout.widget_sample_notebook),
+    FOLDER(FolderWidget::class.java, R.string.widget_folder, WidgetSize(372, 196), R.layout.widget_sample_folder),
+    RECENT(RecentWidget::class.java, R.string.widget_recent, WidgetSize(372, 196), R.layout.widget_sample_recent, WidgetSource.Recent),
+    PINNED(PinnedWidget::class.java, R.string.widget_pinned, WidgetSize(372, 196), R.layout.widget_sample_pinned, WidgetSource.Pinned),
+    QUICK(QuickWidget::class.java, R.string.widget_quick, WidgetSize(372, 90), R.layout.widget_sample_quick),
     ;
 
     companion object {
@@ -59,7 +72,7 @@ enum class WidgetKind(internal val provider: Class<out WidgetProvider>, internal
  * what one shows; never while the app is in front, and not at all when nothing would look
  * different. Without widgets nothing happens here.
  */
-class Widgets(private val app: AppContainer) {
+class Widgets(private val app: AppContainer, private val clock: () -> Long = System::currentTimeMillis) {
     private val context: Context get() = app.context
     private val manager: AppWidgetManager? by lazy {
         if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_APP_WIDGETS)) context.getSystemService(AppWidgetManager::class.java) else null
@@ -78,10 +91,12 @@ class Widgets(private val app: AppContainer) {
      */
     suspend fun onAppLeft() {
         val placed = placed()
-        if (placed.isEmpty()) return
-        update(placed)
-        delay(SECOND_LOOK_MS)
-        if (!app.presence.inFront) update(placed)
+        if (placed.isNotEmpty()) {
+            update(placed)
+            delay(SECOND_LOOK_MS)
+            if (!app.presence.inFront) update(placed)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) updateGallery()
     }
 
     /** What the launcher asks for: these widgets are [ids] of [kind], and they have to be drawn. */
@@ -105,21 +120,29 @@ class Widgets(private val app: AppContainer) {
     /** Whether the launcher can be asked to place a widget. */
     fun canPin(): Boolean = manager?.isRequestPinAppWidgetSupported == true
 
+    /** Asks the launcher to place the widget for [source]. */
+    suspend fun pin(source: WidgetSource) = pin(WidgetKind.of(source), source)
+
     /**
-     * Asks the launcher to place a widget with [source], showing the user what it will look like.
-     * It learns what it shows when the launcher says that it is there ([WidgetProvider]).
+     * Asks the launcher to place a widget of [kind], showing the user what it will look like. It
+     * learns what it shows when the launcher says that it is there ([WidgetProvider]).
      */
-    suspend fun pin(source: WidgetSource) {
-        val kind = WidgetKind.of(source)
+    internal suspend fun pin(kind: WidgetKind, source: WidgetSource?) {
         val manager = manager ?: return
         val extras = Bundle()
         preview(kind, source, kind.usualSize)?.let { extras.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, it) }
         try {
-            manager.requestPinAppWidget(ComponentName(context, kind.provider), extras, WidgetIntents.placed(context, kind, source))
+            manager.requestPinAppWidget(ComponentName(context, kind.provider), extras, source?.let { WidgetIntents.placed(context, kind, it) })
         } catch (e: IllegalStateException) {
             // The app left the screen in the meantime.
             Log.w(TAG, "widget not offered: ${e.javaClass.simpleName}")
         }
+    }
+
+    /** What a widget of each kind could show ([WidgetContent.examples]). */
+    internal suspend fun examples(): Map<WidgetKind, WidgetSource?> {
+        app.awaitLibrary()
+        return WidgetContent.examples(library())
     }
 
     /** How a widget of [kind] with [source] looks at [size], with the user's own pages; null when it cannot be drawn. */
@@ -131,6 +154,47 @@ class Widgets(private val app: AppContainer) {
     } catch (e: Throwable) {
         Log.w(TAG, "preview not drawn: ${e.javaClass.simpleName}")
         null
+    }
+
+    /**
+     * From Android 15 on the launcher's own list of widgets shows them with the user's notebooks
+     * instead of samples. Looked at once a day at most, and sent only when a picture changed. A
+     * kind that has no notebook to show has its sample.
+     */
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private suspend fun updateGallery() {
+        val manager = manager ?: return
+        val before = store.gallery
+        val now = clock()
+        val by = "${BuildConfig.VERSION_CODE} ${context.resources.configuration.locales[0]}"
+        if (before != null && before.by == by && now - before.at in 0 until GALLERY_EVERY_MS) return
+        val examples = examples()
+        mutex.withLock {
+            val settings = settings()
+            val painter = WidgetPainter(context, WidgetInk.of(context, settings))
+            val shown = HashMap(before?.shown.orEmpty())
+            for (kind in WidgetKind.entries) {
+                try {
+                    val provider = ComponentName(context, kind.provider)
+                    val sizes = listOf(kind.usualSize)
+                    val view = if (kind in examples) look(null, kind, examples[kind], sizes, painter) else null
+                    if (view == null || !view.real) {
+                        if (shown.remove(kind.name) != null) manager.removeWidgetPreview(provider, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+                        continue
+                    }
+                    val signature = "$by|" + signature(view.content, sizes, settings)
+                    if (signature == shown[kind.name]) continue
+                    val views = view.draw(false) ?: continue
+                    // The system takes only a few in an hour; what it refuses has its turn the next time.
+                    if (manager.setWidgetPreview(provider, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, views)) shown[kind.name] = signature
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Log.w(TAG, "gallery picture not drawn: ${e.javaClass.simpleName}")
+                }
+            }
+            store.gallery = WidgetStore.Gallery(now, by, shown)
+        }
     }
 
     /** What the widget [id] of [kind] shows; null when that has to be chosen first. */
@@ -195,8 +259,10 @@ class Widgets(private val app: AppContainer) {
     /**
      * What a widget is about to show, and how to draw it. When a page cannot be drawn and the
      * launcher still shows the widget as it was (`keep`), null leaves the last good picture there.
+     *
+     * @param real false for a widget that says why it has no notebook to show
      */
-    private class View(val content: Any, val draw: suspend (keep: Boolean) -> RemoteViews?)
+    private class View(val content: Any, val real: Boolean = true, val draw: suspend (keep: Boolean) -> RemoteViews?)
 
     /** What a widget of [kind] with [source] shows in each of [sizes]. Without an [id] it is a picture of one: nothing in it can be tapped. */
     private suspend fun look(id: Int?, kind: WidgetKind, source: WidgetSource?, sizes: List<WidgetSize>, painter: WidgetPainter): View = when (kind) {
@@ -211,7 +277,7 @@ class Widgets(private val app: AppContainer) {
         val document = (source as? WidgetSource.Notebook)?.let { app.library.getDocument(it.docId) }
         val page = document?.let { app.pages.getPageAt(it.id, WidgetContent.lastPage(it)) ?: app.pages.getFirstPage(it.id) }
         val content = WidgetContent.notebook(source, document, page)
-        return View(content) { keep ->
+        return View(content, real = content is NotebookContent.Shown) { keep ->
             when (content) {
                 is NotebookContent.Shown -> drawNotebook(id, content.face, page, sizes, painter, keep && id != null && store.shown(id).orEmpty().contains(content.face.cover.docId))
                 NotebookContent.Unset -> withoutNotebook(id, R.string.widget_none, R.string.widget_choose, sizes, painter)
@@ -249,7 +315,7 @@ class Widgets(private val app: AppContainer) {
     // ----------------------------------------------------------------- several notebooks
 
     private suspend fun shelf(id: Int?, source: WidgetSource?, sizes: List<WidgetSize>, painter: WidgetPainter): View {
-        val library = LibraryData(loaded = true, folders = app.library.getFolders(), documents = app.library.observeDocuments().first())
+        val library = library()
         val settings = settings()
         val fontScale = context.resources.configuration.fontScale
         val plans = sizes.associateWith { WidgetSizes.shelfPlan(it, fontScale) }
@@ -257,7 +323,7 @@ class Widgets(private val app: AppContainer) {
         if (documents.isEmpty()) {
             val why = WidgetContent.whyEmpty(source, library)
             val folder = (source as? WidgetSource.Folder)?.let { library.foldersById[it.folderId] }
-            return View(listOf(why, folder?.id, folder?.name)) { emptyShelf(id, why, folder, sizes, painter) }
+            return View(listOf(why, folder?.id, folder?.name), real = false) { emptyShelf(id, why, folder, sizes, painter) }
         }
         val pages = documents.associate { it.id to app.pages.getFirstPage(it.id) }
         val covers = documents.map { WidgetContent.cover(it, pages[it.id]) }
@@ -297,6 +363,8 @@ class Widgets(private val app: AppContainer) {
 
     // --------------------------------------------------------------------- the rest
 
+    private suspend fun library() = LibraryData(loaded = true, folders = app.library.getFolders(), documents = app.library.observeDocuments().first())
+
     /** The stored settings, known to the rest of the app too (how pages are drawn depends on them). */
     private suspend fun settings(): AppSettings {
         val stored = app.settings.loaded()
@@ -322,5 +390,7 @@ class Widgets(private val app: AppContainer) {
         private const val TAG = "Widgets"
 
         private const val SECOND_LOOK_MS = 1_000L
+
+        private const val GALLERY_EVERY_MS = 24 * 60 * 60 * 1_000L
     }
 }

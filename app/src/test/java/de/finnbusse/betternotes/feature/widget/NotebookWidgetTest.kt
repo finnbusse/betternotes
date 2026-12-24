@@ -183,8 +183,15 @@ class NotebookWidgetTest {
     @Test
     fun withoutWidgetsNothingIsDoneAtAll() {
         library.add("Physik", 5)
+        // The pictures in the launcher's list have been looked at today ([WidgetGalleryTest]).
         appLeft()
-        assertFalse(File(context.noBackupFilesDir, "widgets.json").exists())
+        val file = File(context.noBackupFilesDir, "widgets.json")
+        val before = file.readText()
+        assertTrue(file.delete())
+        library.add("Mathe", 1)
+        File(context.cacheDir, "thumbs").deleteRecursively()
+        appLeft()
+        assertFalse("nothing is written, $before", file.exists())
         assertTrue(File(context.cacheDir, "thumbs").walk().none { it.isFile })
     }
 

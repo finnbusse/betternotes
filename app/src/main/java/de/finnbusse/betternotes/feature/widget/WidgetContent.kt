@@ -114,4 +114,20 @@ internal object WidgetContent {
         source == WidgetSource.Pinned -> EmptyShelf.NOTHING_PINNED
         else -> EmptyShelf.NOTHING_OPENED
     }
+
+    /**
+     * One widget of every kind as the user could have it, with the notebook and the folder they
+     * were in last. Nobody without a folder is offered a widget for one.
+     */
+    fun examples(library: LibraryData): Map<WidgetKind, WidgetSource?> {
+        val latest = LibraryLogic.startDocuments(library.documents, null, StartSort.OPENED)
+        val folder = latest.firstNotNullOfOrNull { it.folderId?.takeIf(library.foldersById::containsKey) } ?: library.folders.firstOrNull()?.id
+        return buildMap {
+            put(WidgetKind.NOTEBOOK, latest.firstOrNull()?.let { WidgetSource.Notebook(it.id) })
+            if (folder != null) put(WidgetKind.FOLDER, WidgetSource.Folder(folder))
+            put(WidgetKind.RECENT, WidgetSource.Recent)
+            put(WidgetKind.PINNED, WidgetSource.Pinned)
+            put(WidgetKind.QUICK, null)
+        }
+    }
 }

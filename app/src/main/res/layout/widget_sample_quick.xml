@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the quick access looks like, for the list of widgets. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@android:id/background"
+        android:layout_width="match_parent"
+        android:layout_height="76dp"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_quick_pill"
+        android:clipToOutline="true"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        tools:targetApi="31">
+
+        <include
+            layout="@layout/widget_quick_labelled_main"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1" />
+
+        <FrameLayout
+            android:layout_width="68dp"
+            android:layout_height="match_parent"
+            android:padding="4dp">
+
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_disc"
+                android:tint="@color/widget_well" />
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ms_upload_file"
+                android:tint="@color/widget_text" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="68dp"
+            android:layout_height="match_parent"
+            android:padding="4dp">
+
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_disc"
+                android:tint="@color/widget_well" />
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ms_search"
+                android:tint="@color/widget_text" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="68dp"
+            android:layout_height="match_parent"
+            android:padding="4dp">
+
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_disc"
+                android:tint="@color/widget_well" />
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ms_draw_abstract"
+                android:tint="@color/widget_text" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -33,12 +33,24 @@
     <string name="widget_choose_source">Ordner aussuchen</string>
     <string name="widget_choose_other_source">Etwas anderes aussuchen</string>
     <string name="widget_choose_shelf">Welche Hefte?</string>
+    <string name="widget_choose_folder">Welcher Ordner?</string>
     <string name="widget_new_notebook">Neues Heft</string>
 
     <string name="widget_add">Auf den Startbildschirm</string>
+    <string name="settings_widgets">Widgets</string>
+    <string name="settings_widgets_text">Deine Hefte und der Schnellzugriff auf dem Startbildschirm</string>
 
     <string name="shortcut_import">Dateien importieren</string>
     <string name="shortcut_import_short">Importieren</string>
     <string name="shortcut_search">Notizen durchsuchen</string>
     <string name="shortcut_search_short">Suchen</string>
+
+    <!-- The sample notebooks in the pictures of the widgets. -->
+    <string name="widget_sample_math">Mathe</string>
+    <string name="widget_sample_biology">Biologie</string>
+    <string name="widget_sample_party">Party</string>
+    <string name="widget_sample_mechanics">Mechanik</string>
+    <string name="widget_sample_astronomy">Astronomie</string>
+    <string name="widget_sample_optics">Optik</string>
+    <string name="widget_sample_page">Seite 12 von 24</string>
 </resources>

@@ -26,6 +26,7 @@
             android:layout_height="24dp"
             android:layout_gravity="center"
             android:importantForAccessibility="no"
+            android:src="@drawable/ms_add"
             android:tint="@color/widget_on_ink" />
     </FrameLayout>
 </FrameLayout>
