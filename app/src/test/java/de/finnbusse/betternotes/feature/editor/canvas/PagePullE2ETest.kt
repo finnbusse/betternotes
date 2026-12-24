@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
@@ -19,8 +20,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
 
 /** "Pull for a new page" through the real view: what adds a page, what never does, and the indicator. */
 @RunWith(AndroidJUnit4::class)
@@ -120,10 +124,16 @@ class PagePullE2ETest {
     @Test
     fun aPullPastTheThresholdAddsOnePageAndGoesThereVertically() {
         open(2)
+        h.configure(settings = { it.copy(hapticFeedback = true) })
         rest()
         var phase: PagePull.Phase? = null
-        pull(150f) { phase = c.input.pull.phase }
+        var feel = 0
+        pull(150f) {
+            phase = c.input.pull.phase
+            feel = shadowOf(h.view).lastHapticFeedbackPerformed()
+        }
         assertEquals(PagePull.Phase.ARMED, phase)
+        assertEquals("one feels from where on letting go adds a page", CanvasHaptic.THRESHOLD.constant, feel)
         added(3)
         assertEquals(2, c.currentPageIndex.value)
         // the new page has the paper of the page before it (the document's default for that position)
@@ -258,6 +268,108 @@ class PagePullE2ETest {
         // beside the text box (in the middle of the view)
         pull(150f, x = 0.2f)
         nothingAdded(2)
+    }
+
+    // ------------------------------------------------------------------ the circle becomes the page
+
+    /** Pulls at the end of two pages and lets go; from then on frames come with the clock, and the page has just been laid out. */
+    private fun letGoOfAPage() {
+        open(2)
+        h.configure(settings = { it.copy(hapticFeedback = true) })
+        rest()
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        pull(150f)
+        waitUntil(message = "the page") { h.advance(1); c.slots.size == 3 && c.input.pull.phase == PagePull.Phase.OPENING }
+    }
+
+    /** How many px of the row through the middle of the seen part of the new page show paper. */
+    private fun paperAcross(bmp: Bitmap): Int {
+        val y = (maxOf(h.sy(0f, 2), 0f) + c.viewport.height).toInt() / 2
+        return (0 until bmp.width).count { bmp.getPixel(it, y) == 0xFFFFFFFF.toInt() }
+    }
+
+    @Test
+    fun theCircleOpensIntoThePage() {
+        letGoOfAPage()
+        assertTrue("it begins as the circle that was let go", indicatorPixels(h.renderScreen()) { isDark(it) } > 600)
+        val feel = shadowOf(h.view).lastHapticFeedbackPerformed()
+        assertEquals("felt when the page is there", CanvasHaptic.CONFIRM.constant, feel)
+        var last = 0
+        var frames = 0
+        val seen = ArrayList<Int>()
+        while (c.input.pull.isActive) {
+            h.advance(16)
+            check(++frames < 60) { "it never ends" }
+            val across = paperAcross(h.renderScreen())
+            // the page moves up at the same time, so its lines pass through the row that is counted
+            if (across > 0) { assertTrue("frame $frames: $across after $last", across >= last - 2); last = across; seen += across }
+        }
+        assertTrue("one sees it open: $seen", seen.distinct().size > 5)
+        assertTrue("$frames frames", frames in 10..30)
+        assertEquals("all of it", 595f * c.viewport.scale, last.toFloat(), 2f)
+        h.settle()
+        assertFalse(c.animator.isRunning)
+        assertEquals(2, c.currentPageIndex.value)
+    }
+
+    @Test
+    fun aPenThatTouchesWhileThePageOpensWritesOnIt() {
+        letGoOfAPage()
+        while (h.sy(0f, 2) > c.viewport.height - 160f) h.advance(16)
+        assertEquals(PagePull.Phase.OPENING, c.input.pull.phase)
+        val x = c.viewport.width / 2f
+        val y = c.viewport.height - 60f
+        h.press(x, y, PointerKind.STYLUS)
+        assertFalse("it is open at once", c.input.pull.isActive)
+        assertEquals("all of it", 595f * c.viewport.scale, paperAcross(h.renderScreen()).toFloat(), 2f)
+        val ty = c.viewport.ty
+        val at = Pt(c.toPageX(h.slot(2), x), c.toPageY(h.slot(2), y))
+        assertTrue("on the new page", at.y > 0f)
+        for (i in 1..20) { h.advance(8); h.slide(x + i * 6f, y) }
+        assertEquals("nothing moves under the pen", ty, c.viewport.ty, 0f)
+        h.lift()
+        waitUntil(message = "ink") { h.advance(1); h.slot(2).engine != null && h.count(NativeEngine.KIND_STROKE, 2) == 1 }
+        val b = FloatArray(4)
+        assertTrue(NativeEngine.pageContentBounds(h.slot(2).engine!!.handle, b))
+        assertEquals(at.x, b[0], 2f)
+        assertEquals(at.y, (b[1] + b[3]) / 2f, 2f)
+    }
+
+    @Test
+    fun aFingerFindsThePageOpen() {
+        letGoOfAPage()
+        h.advance(32)
+        h.press(300f, 300f)
+        assertFalse(c.input.pull.isActive)
+        h.lift()
+        h.settle()
+        assertFalse(c.viewport.isOutOfBounds())
+    }
+
+    @Test
+    fun withoutMotionThePageIsThereAtOnce() {
+        open(2)
+        rest()
+        c.motionAllowed = { false }
+        pull(150f)
+        waitUntil(message = "the page") { h.advance(1); c.slots.size == 3 && c.input.pull.phase != PagePull.Phase.ADDING }
+        assertFalse(c.input.pull.isActive)
+        assertFalse(c.animator.isRunning)
+        assertEquals(2, c.currentPageIndex.value)
+    }
+
+    @Test
+    fun whenNoPageCanBeAddedTheCircleGoes() {
+        open(2)
+        rest()
+        app.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse BEFORE INSERT ON pages BEGIN SELECT RAISE(ABORT, 'storage full'); END")
+        pull(150f)
+        waitUntil(message = "given up") { h.idle(); c.input.pull.phase != PagePull.Phase.ADDING }
+        h.advance(1_000)
+        assertFalse(c.input.pull.isActive)
+        assertFalse("back in range", c.viewport.isOutOfBounds())
+        assertEquals(2, c.slots.size)
     }
 
     // ------------------------------------------------------------------ indicator

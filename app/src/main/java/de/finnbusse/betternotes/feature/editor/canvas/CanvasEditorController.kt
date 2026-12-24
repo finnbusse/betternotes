@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
-import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
@@ -347,11 +346,9 @@ class CanvasEditorController internal constructor(
 
     internal fun message(res: Int) = emit(EditorEvent.Message(context.getString(res)))
 
-    internal fun haptic(strong: Boolean = false) {
+    internal fun haptic(feel: CanvasHaptic) {
         if (!settings.hapticFeedback) return
-        host?.performHapticFeedback(
-            if (strong) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.CLOCK_TICK,
-        )
+        host?.performHapticFeedback(feel.constant)
     }
 
     internal fun setDrawing(drawing: Boolean) {
@@ -813,20 +810,22 @@ class CanvasEditorController internal constructor(
      * its thumbnail shows. When that begins far out of sight it is the free area instead: what is seen
      * comes and goes for the whole page then. Null before the pages are laid out.
      */
-    internal fun pageInView(): Rect? {
+    internal fun pageInView(): FlightPage.Place? {
         val vp = viewport
         if (!restored || !vp.hasSize) return null
         val free = Rect(vp.padLeft, vp.padTop, vp.width - vp.padRight, vp.height - vp.padBottom)
         fun near(at: Rect) = at.left in -vp.width / 2f..vp.width.toFloat() && at.top in -vp.height / 2f..vp.height.toFloat() && at.right > 0f && at.bottom > 0f
         val l = vp.layout
         if (l.infinite) {
-            val b = boardContent() ?: return free
-            return Rect(vp.screenX(b[0]), vp.screenY(b[1]), vp.screenX(b[2]), vp.screenY(b[3])).takeIf(::near) ?: free
+            val b = boardContent() ?: return FlightPage.Place(free, isPictured = true)
+            val board = Rect(vp.screenX(b[0]), vp.screenY(b[1]), vp.screenX(b[2]), vp.screenY(b[3]))
+            return if (near(board)) FlightPage.Place(board, isPictured = true) else FlightPage.Place(free, isPictured = false)
         }
-        if (l.count == 0) return free
+        if (l.count == 0) return FlightPage.Place(free, isPictured = false)
         val i = vp.centerPage().coerceIn(0, l.count - 1)
         val page = Rect(vp.screenX(l.left(i)), vp.screenY(l.top(i)), vp.screenX(l.right(i)), vp.screenY(l.bottom(i)))
-        return if (near(page)) page else Rect(max(page.left, free.left), free.top, min(page.right, free.right), free.bottom)
+        if (near(page)) return FlightPage.Place(page, isPictured = i == 0)
+        return FlightPage.Place(Rect(max(page.left, free.left), free.top, min(page.right, free.right), free.bottom), isPictured = false)
     }
 
     // ------------------------------------------------------------------ frame loop
@@ -852,10 +851,7 @@ class CanvasEditorController internal constructor(
             again = animator.isRunning
             if (!again) onViewportSettled()
         }
-        if (input.pull.step(dt)) {
-            host?.invalidateOverlay()
-            again = true
-        }
+        if (input.pull.step(dt)) again = true
         if (input.overlayAnimating()) {
             // What fades ends by the time of the frame, drawn or not; the last frame is the one without it.
             input.expire(nanos / 1_000_000)
@@ -913,6 +909,7 @@ class CanvasEditorController internal constructor(
     /** Something is written or dragged on the page from now on: the page stands still, whatever moved it. */
     internal fun holdStill() {
         handler.removeCallbacks(goHome)
+        input.pull.land()
         if (!animator.isRunning) return
         animator.stop()
         stopped = true

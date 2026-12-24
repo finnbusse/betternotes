@@ -490,7 +490,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
             handle == SelectionGeometry.ROTATE -> {
                 val angle = SelectionGeometry.rotationAngle(startCx, startCy, startAngle, px, py, SNAP_DEG, snapped)
                 Affine.rotate(angle, startCx, startCy, live)
-                if (snapped[0] && !lastSnapped) c.haptic()
+                if (snapped[0] && !lastSnapped) c.haptic(CanvasHaptic.TICK)
                 lastSnapped = snapped[0]
             }
             singleTextId != 0L && (handle == SelectionGeometry.LEFT || handle == SelectionGeometry.RIGHT) -> {

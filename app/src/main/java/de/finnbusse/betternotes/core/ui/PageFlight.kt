@@ -149,21 +149,27 @@ class FlightPage internal constructor(val docId: String) {
     /** The canvas in the editor. */
     var canvas: LayoutCoordinates? = null
 
-    /** Where the page lies on the canvas (px), and beyond it: what its small picture shows. Null before it is laid out. */
-    var rect: () -> Rect? = { null }
+    /**
+     * What becomes the small picture lies [at] here (px); [isPictured] when it is what the picture
+     * shows, and not another page or a part of it seen close up.
+     */
+    class Place(val at: Rect, val isPictured: Boolean)
+
+    /** Where the page lies on the canvas, and beyond it. Null before it is laid out. */
+    var place: () -> Place? = { null }
 
     /** The page is drawn with everything on it: the small picture need not stand in for it any more. */
     var isShown by mutableStateOf(false)
 
     internal var editor: LayoutCoordinates? = null
 
-    /** [rect] in px of the editor. */
-    internal fun inEditor(): Rect? {
+    /** [place] in px of the editor. */
+    internal fun inEditor(): Place? {
         val canvas = canvas?.takeIf { it.isAttached } ?: return null
         val editor = editor?.takeIf { it.isAttached } ?: return null
-        val at = rect() ?: return null
-        if (at.width < 1f) return null
-        return at.translate(editor.localPositionOf(canvas, Offset.Zero))
+        val place = place() ?: return null
+        if (place.at.width < 1f) return null
+        return Place(place.at.translate(editor.localPositionOf(canvas, Offset.Zero)), place.isPictured)
     }
 }
 
@@ -286,7 +292,7 @@ private class Flight(private val flights: PageFlights, private val docId: String
     private var landed by mutableStateOf(false)
 
     /** Where the editor shows the page, as long as that is only guessed, and from which part of the way on it is known. */
-    private var known: Rect? = null
+    private var known: FlightPage.Place? = null
     private var knownFrom = 0f
 
     private val path = Path()
@@ -316,6 +322,7 @@ private class Flight(private val flights: PageFlights, private val docId: String
         start?.let { if (card != null) home = it }
         start = null
         if (here) {
+            page.isShown = true // whoever is in it has seen it: nothing stands in for it any more
             if (!isHere) end()
         } else if (leaving && !isLeaving) {
             isReplaced = flights.overEditor
@@ -395,7 +402,7 @@ private class Flight(private val flights: PageFlights, private val docId: String
         // out of the card it may swing a little beyond its place; a page that was pulled lies back down in it
         val q = (p / full).coerceIn(0f, if (hasLeft) 1f else 2f)
         val at = if (turnedAt > 0f) lerp(card, cameFrom ?: card, (q / turnedAt).coerceIn(0f, 1f)) else card
-        fly(q, at, away, max(cover.value, if (hasLeft) 1f - q / 0.4f else 0f).coerceIn(0f, 1f), backdrop)
+        fly(q, at, away, cover.value, backdrop)
     }
 
     /** Looks where the page belongs in the library, in every frame: the list may still be coming, or move. */
@@ -413,7 +420,10 @@ private class Flight(private val flights: PageFlights, private val docId: String
         }
     }
 
-    /** The page a part [q] of the way from the [card] to where the editor shows it. */
+    /**
+     * The page a part [q] of the way from the [card] to where the editor shows it, under the small
+     * picture as far as that has to [cover] it.
+     */
     private fun ContentDrawScope.fly(q: Float, card: Rect, away: Float, cover: Float, backdrop: Color) {
         val inside = q.coerceIn(0f, 1f)
         // where the whole page would lie, of which the card shows the upper part, and where it goes
@@ -422,7 +432,11 @@ private class Flight(private val flights: PageFlights, private val docId: String
             if (known == null) knownFrom = inside
             known = it
         }
-        val real = known ?: guess
+        val real = known?.at ?: guess
+        // The picture lies on the page it shows. In place of anything else it comes after that has
+        // gone from the paper: never are two things to be read on top of each other.
+        val isPictured = known?.isPictured ?: true
+        val covered = max(cover, if (hasLeft) 1f - q / (if (isPictured) 0.4f else 0.7f) else 0f).coerceIn(0f, 1f)
         val target = if (knownFrom > 0f && inside < 1f) lerp(guess, real, ((inside - knownFrom) / (1f - knownFrom)).coerceIn(0f, 1f)) else real
         val width = max(card.width, card.height * aspect)
         val left = lerp(card.center.x - width / 2f, target.left, q)
@@ -440,7 +454,7 @@ private class Flight(private val flights: PageFlights, private val docId: String
         path.rewind()
         path.addRoundRect(RoundRect(box, CornerRadius(radius)))
         clipPath(path) {
-            if (cover < 1f) {
+            if (covered < if (isPictured) 1f else 0.5f) {
                 val s = wide / real.width
                 // what of the page lies beyond the canvas is not drawn there
                 drawRect(paper, Offset(left, top), Size(wide, real.height * s))
@@ -449,7 +463,9 @@ private class Flight(private val flights: PageFlights, private val docId: String
                     scale(s, s, Offset.Zero)
                 }) { this@fly.drawAt(away) }
             }
-            if (cover > 0f) drawPicture(left, top, wide, cover)
+            if (!isPictured && covered > 0f) drawRect(paper, box.topLeft, box.size, (covered * 2f).coerceAtMost(1f))
+            val seen = if (isPictured) covered else covered * 2f - 1f
+            if (seen > 0f) drawPicture(left, top, wide, seen)
         }
     }
 

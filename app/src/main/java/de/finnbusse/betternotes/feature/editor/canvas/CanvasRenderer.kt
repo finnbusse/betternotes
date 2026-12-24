@@ -97,6 +97,11 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         if (!ps.infinite) {
             val sr = vp.screenX(left + e.width)
             val sb = vp.screenY(top + e.height)
+            if (c.input.pull.isOpening(ps)) {
+                c.input.pull.drawOpening(canvas, sl, st, sr, sb, e.paperColor) { drawContent(canvas, ps, visL, visT, visR, visB) }
+                canvas.restore()
+                return
+            }
             // Black paper on the dark backdrop: a line shows where it ends, a shadow would not.
             if (c.colors.pageEdge != 0 && e.pdfAsset == null && e.paperColor == PaperColors.INK) {
                 shadow.color = c.colors.pageEdge
@@ -106,6 +111,12 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             }
             canvas.clipRect(sl, st, sr, sb)
         }
+        drawContent(canvas, ps, visL, visT, visR, visB)
+        canvas.restore()
+    }
+
+    /** Draws the paper and everything on it, as far as the page area [visL], [visT], [visR], [visB] shows it. */
+    private fun drawContent(canvas: Canvas, ps: PageSlot, visL: Float, visT: Float, visR: Float, visB: Float) {
         drawGround(canvas, ps, visL, visT, visR, visB)
         // 4. highlighter, 5. ink
         if (ps.engine != null) {
@@ -116,11 +127,10 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             if (ep != null && ep.readOnly && !ps.infinite) {
                 readOnlyNotice.draw(
                     canvas, ep.health, PaperColors.isDark(ps.ground.overall),
-                    sl, st, vp.screenX(left + e.width), vp.screenY(top + e.height),
+                    c.toScreenX(ps, 0f), c.toScreenY(ps, 0f), c.toScreenX(ps, ps.entity.width), c.toScreenY(ps, ps.entity.height),
                 )
             }
         }
-        canvas.restore()
     }
 
     /** Draws what lies under the highlighters and the ink of the page, as far as the page area [visL], [visT], [visR], [visB] shows it. */

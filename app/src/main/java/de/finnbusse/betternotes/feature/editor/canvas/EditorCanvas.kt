@@ -94,7 +94,7 @@ fun EditorCanvas(
     val flight = LocalFlightPage.current?.takeIf { it.docId == canvas.docId }
     DisposableEffect(flight, canvas) {
         if (flight != null) {
-            flight.rect = canvas::pageInView
+            flight.place = canvas::pageInView
             canvas.flight = flight
         }
         onDispose { canvas.flight = null }

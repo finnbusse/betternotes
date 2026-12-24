@@ -705,7 +705,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private fun snapHold() {
         val shape = c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) } ?: NativeEngine.SHAPE_NONE
         if (shape != NativeEngine.SHAPE_NONE) {
-            c.haptic()
+            c.haptic(CanvasHaptic.TICK)
             repeatLast()
         }
     }
@@ -1035,13 +1035,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     override fun onLongPress(x: Float, y: Float, onClaim: Boolean) {
         if (c.readOnly) return
-        c.haptic(strong = true)
+        c.haptic(CanvasHaptic.LONG_PRESS)
         c.emit(EditorEvent.ContextMenu(Offset(x, y), onClaim || c.selectionState.hit(x, y) != SelectionGeometry.NONE))
     }
 
     override fun onMultiFingerTap(fingers: Int) {
         if (c.readOnly || fingers !in 2..3) return
-        c.haptic()
+        c.haptic(CanvasHaptic.TICK)
         if (fingers == 2) c.undo() else c.redo()
     }
 
@@ -1056,6 +1056,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private var liftedAt = 0L
 
     override fun onTouch(): Boolean {
+        pull.land()
         if (!c.animator.isSeenMoving) return false
         c.animator.hold()
         c.host?.invalidatePages()
@@ -1195,7 +1196,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     /** The overlay shows something that lies above wet ink. */
-    val drawsAboveInk: Boolean get() = overlayAnimating() || c.laser.down || pull.isActive
+    val drawsAboveInk: Boolean get() = overlayAnimating() || c.laser.down || pull.isDrawnAbove
 
     /** The part of the canvas view (px) that [drawInk] and [drawCursor] paint on now, into [out]; false when there is nothing to draw. */
     fun inkArea(out: Rect): Boolean {
