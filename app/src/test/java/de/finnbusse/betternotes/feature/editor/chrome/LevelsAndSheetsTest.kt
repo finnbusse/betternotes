@@ -2,9 +2,14 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import android.app.Dialog
 import android.view.WindowManager
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
@@ -115,5 +120,74 @@ class LevelsAndSheetsTest : EditorMotionBase() {
         frame(40)
         assertFalse(sheet.isShowing)
         assertEquals(0, leftTheEditor)
+    }
+
+    @Test
+    fun aSheetThatIsOpenedAgainWhileItLeavesComesFromBelow() {
+        show()
+        chrome.sheet = ChromeSheet.Paper(false)
+        settle()
+        val apply = string(R.string.editor_paper_apply)
+        val home = placeOf(apply)
+        for (lag in listOf(1, 4, 8, 12, 18)) {
+            chrome.sheet = null
+            frame(lag)
+            chrome.sheet = ChromeSheet.Paper(false)
+            settle()
+            assertEquals("after $lag frames", home, placeOf(apply))
+            assertTrue("after $lag frames", sheet.isShowing && takesTouches)
+        }
+        words(R.string.editor_paper_apply).performClick()
+        assertNull(chrome.sheet)
+        frame(40)
+        assertFalse(sheet.isShowing)
+        assertEquals("the page is there for the pen", 0, touched.size)
+        tap(Offset(500f, 400f))
+        assertEquals(1, touched.size)
+    }
+
+    /** Pulled down, a sheet is closed as soon as it goes; nobody waits until it is gone. */
+    @Test
+    fun aSheetThatIsPulledAwayIsClosedAtOnce() {
+        show()
+        chrome.sheet = ChromeSheet.Paper(false)
+        settle()
+        val at = placeOf(string(R.string.editor_paper_title)).center
+        fun finger(block: TouchInjectionScope.() -> Unit) = compose.onAllNodes(isRoot()).onLast().performTouchInput(block)
+        finger { down(at) }
+        repeat(10) {
+            finger { moveBy(Offset(0f, 16f)) }
+            frame()
+        }
+        assertEquals("the finger has it", ChromeSheet.Paper(false), chrome.sheet)
+        finger { up() }
+        frame(8)
+        assertNull(chrome.sheet)
+        assertTrue("it still slides", sheet.isShowing)
+        assertFalse("and takes no touches any more", takesTouches)
+        frame(60)
+        assertFalse(sheet.isShowing)
+    }
+
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun fromThePagesToTheExportOneSheetGoesWhileTheOtherComes() {
+        show()
+        chrome.sheet = ChromeSheet.Pages
+        settle()
+        val pages = sheet
+        chrome.sheet = ChromeSheet.Export(listOf(fixture.pages[1].id))
+        frame(3)
+        val export = sheet
+        assertTrue("another sheet", export !== pages && export.isShowing)
+        assertTrue("the first one still slides", pages.isShowing)
+        assertTrue("touches are for the one that comes", takesTouches)
+        frame(60)
+        assertFalse(pages.isShowing)
+        assertTrue(chrome.sheet is ChromeSheet.Export)
+        assertTrue(export.isShowing && takesTouches)
+        chrome.sheet = null
+        frame(60)
+        assertFalse(export.isShowing)
     }
 }

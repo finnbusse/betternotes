@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.audio
 
-import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
-import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
+import de.finnbusse.betternotes.feature.editor.chrome.EditorSheet
 import de.finnbusse.betternotes.feature.editor.chrome.SheetHeader
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LibraryMenu
@@ -23,13 +22,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.key
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
-import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,10 +38,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -83,7 +78,6 @@ internal class RecordingsActions(
 private enum class PermissionDialog { Rationale, Settings }
 
 /** Bottom sheet listing the recordings of [docId]: start a new one, play, rename, delete, share. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit) {
     val container = LocalAppContainer.current
@@ -100,7 +94,6 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
     val restoreFailed = stringResource(R.string.trash_msg_restore_failed)
     val undo = stringResource(R.string.action_undo)
     var dialog by remember { mutableStateOf<PermissionDialog?>(null) }
-    val sheetState = rememberLeavingSheetState()
 
     fun startNow() {
         if (audio.startRecording(docId, currentPageId)) onDismiss() else scope.launch { snackbar.showSnackbar(startFailed) }
@@ -162,14 +155,7 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
         },
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = BnTheme.pane,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        LeavingSheetLetsTouchesThrough()
+    EditorSheet(onDismiss) {
         RecordingsSheetContent(recordings, audioState, docId, actions)
         BnSnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
     }

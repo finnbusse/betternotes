@@ -1488,7 +1488,7 @@ internal fun EditorScaffold(
     }
 
     // ------------------------------------------------------- sheets and dialogs
-    SheetHost(chrome.sheet) { sheet ->
+    SheetHost(chrome.sheet, which = { it::class }) { sheet ->
         when (sheet) {
             ChromeSheet.Pages -> PageOverviewSheet(
                 docId = docId,

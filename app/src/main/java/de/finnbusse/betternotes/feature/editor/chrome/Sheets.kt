@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
+import de.finnbusse.betternotes.core.ui.LocalSheetLeave
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
@@ -27,15 +28,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.heldSheet
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /** The editor's bottom sheet: neutral pane fill, 28dp top corners, always fully expanded. In a [SheetHost] it slides out by itself. */
 @Composable
 internal fun EditorSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val leave = LocalSheetLeave.current
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberLeavingSheetState(),
+        // Material says so once the sheet is gone; in a host it was closed when it started to go.
+        onDismissRequest = { if (leave?.leaving != true) onDismiss() },
+        modifier = Modifier.heldSheet(),
+        sheetState = rememberLeavingSheetState(onLeave = onDismiss),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = BnTheme.pane,
         contentColor = MaterialTheme.colorScheme.onSurface,
