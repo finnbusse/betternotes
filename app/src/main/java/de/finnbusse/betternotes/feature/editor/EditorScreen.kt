@@ -211,7 +211,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @param layout what stays the same from one tab to the next
  * @param onBack leave the editor (back to the library)
  * @param onSwitchDocument another tab was chosen; the host navigates to that document
- * @param onOpenInNewWindow open [docId] in a second window (multi-window)
  */
 @Composable
 fun EditorScreen(
@@ -219,7 +218,6 @@ fun EditorScreen(
     initialPageId: String?,
     onBack: () -> Unit,
     onSwitchDocument: (docId: String) -> Unit,
-    onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
     split: SplitViewState = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() },
     markedWords: String? = null,
@@ -326,7 +324,6 @@ fun EditorScreen(
                 controller = if (secondActive) second!! else primary,
                 onBack = onBack,
                 onSwitchDocument = switch,
-                onOpenInNewWindow = onOpenInNewWindow,
                 split = host,
                 splitTabs = split.secondDocId?.let { SplitTabs(docId, it, split::close) },
                 chrome = rememberEditorChromeState(layout),
@@ -404,7 +401,6 @@ internal fun EditorScaffold(
     controller: EditorController,
     onBack: () -> Unit,
     onSwitchDocument: (docId: String) -> Unit,
-    onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
     chrome: EditorChromeState = rememberEditorChromeState(),
     dockState: ToolbarDockState = rememberToolbarDockState(),
@@ -1387,10 +1383,6 @@ internal fun EditorScaffold(
                                     chrome.popover = null
                                     chrome.focusMode = true
                                 },
-                                onNewWindow = {
-                                    chrome.popover = null
-                                    onOpenInNewWindow(docId)
-                                },
                                 onRemovePageText = {
                                     chrome.popover = null
                                     controller.removePageText()
@@ -1428,14 +1420,6 @@ internal fun EditorScaffold(
                                     onClick = {
                                         chrome.popover = null
                                         closeTab(shown.docId)
-                                    },
-                                )
-                                MenuRow(
-                                    stringResource(R.string.editor_menu_new_window),
-                                    icon = R.drawable.ms_new_window,
-                                    onClick = {
-                                        chrome.popover = null
-                                        onOpenInNewWindow(shown.docId)
                                     },
                                 )
                                 if (split != null) {

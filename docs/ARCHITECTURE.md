@@ -212,7 +212,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   The library looks at the clock when the next label changes (`LibraryLogic.nextTimeLabel`), not
   in an interval, and only while it is seen (`LibraryClockTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
-  of the same document (open in a second window) share that history and tell each other about
+  of the same document (in both halves of the split view, or in two windows) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
 - Engine pixels reach bitmaps only through `render/EnginePixels.copy`, and come back through
   `read` (true colours on Android and on the BGRA host graphics used by JVM tests and screenshots).

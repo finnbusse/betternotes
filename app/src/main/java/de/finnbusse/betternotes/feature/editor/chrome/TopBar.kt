@@ -292,7 +292,6 @@ internal class OverflowActions(
     val onToggleFingerDrawing: () -> Unit,
     val onToggleReadMode: () -> Unit,
     val onFocusMode: () -> Unit,
-    val onNewWindow: () -> Unit,
     val onRemovePageText: () -> Unit = {},
     /** Opens the choice of a second notebook beside this one, or closes the split; null = not offered (narrow windows). */
     val onSplit: (() -> Unit)? = null,
@@ -416,13 +415,14 @@ private fun RareOptions(
     pageText: Boolean,
     onBack: () -> Unit,
 ) {
-    // "Open in new window" may come to lie where "More options" was: the second of two quick taps does not mean it.
+    // One of these rows comes to lie where "More options" was: the second of two quick taps does not mean it.
     var read by remember { mutableStateOf(false) }
     val doubleTap = LocalViewConfiguration.current.doubleTapTimeoutMillis
     LaunchedEffect(Unit) {
         delay(doubleTap)
         read = true
     }
+    fun whenRead(act: () -> Unit): () -> Unit = { if (read) act() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
         Text(
@@ -438,26 +438,25 @@ private fun RareOptions(
                 stringResource(R.string.editor_menu_scroll),
                 supporting = stringResource(if (scrollMode == ScrollMode.VERTICAL) R.string.editor_scroll_vertical else R.string.editor_scroll_horizontal),
                 icon = if (scrollMode == ScrollMode.VERTICAL) R.drawable.ms_swap_vert else R.drawable.ms_swap_horiz,
-                onClick = actions.onToggleScrollMode,
+                onClick = whenRead(actions.onToggleScrollMode),
             )
         }
-        MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = actions.onZoomToFit)
-        if (compact) MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
+        MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = whenRead(actions.onZoomToFit))
+        if (compact) MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = whenRead(actions.onFocusMode))
         // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
         // show that effective state and keep the switch disabled.
         MenuRow(
             stringResource(R.string.editor_menu_finger),
             supporting = stringResource(R.string.editor_menu_finger_hint),
             icon = R.drawable.ms_touch_app,
-            onClick = actions.onToggleFingerDrawing,
+            onClick = whenRead(actions.onToggleFingerDrawing),
             trailing = { Switch(checked = fingerDrawing, onCheckedChange = null) },
         )
-        MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = { if (read) actions.onNewWindow() })
         if (compact) {
-            actions.onSplit?.let { MenuRow(stringResource(R.string.editor_split_choose), icon = R.drawable.ms_splitscreen_right, onClick = it) }
+            actions.onSplit?.let { MenuRow(stringResource(R.string.editor_split_choose), icon = R.drawable.ms_splitscreen_right, onClick = whenRead(it)) }
         }
         if (paged && pageText) {
-            MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = actions.onRemovePageText)
+            MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = whenRead(actions.onRemovePageText))
         }
     }
 }

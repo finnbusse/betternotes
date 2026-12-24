@@ -127,7 +127,6 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
                         controller = controller,
                         onBack = {},
                         onSwitchDocument = {},
-                        onOpenInNewWindow = {},
                         chrome = chrome,
                         dockState = dock,
                         canvas = { modifier, room -> Page(modifier, room) },

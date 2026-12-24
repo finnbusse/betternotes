@@ -218,7 +218,7 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         split = SplitViewState(b.id)
         show(split) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, onOpenInNewWindow = {}, split = split)
+                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, split = split)
             }
         }
         assertEquals(b.id, left().controller.docId)
@@ -238,7 +238,7 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         var keyboard: androidx.compose.ui.input.InputModeManager? = null
         show(split) {
             keyboard = LocalInputModeManager.current
-            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, onOpenInNewWindow = {}, split = split)
+            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, split = split)
         }
         compose.runOnUiThread { assertTrue(keyboard!!.requestInputMode(InputMode.Keyboard)) }
         val node = compose.onNodeWithTag(SPLIT_DIVIDER_TAG)

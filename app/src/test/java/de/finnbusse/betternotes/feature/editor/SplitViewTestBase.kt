@@ -67,7 +67,7 @@ internal abstract class SplitViewTestBase {
     protected fun show(split: SplitViewState, dark: Boolean = false, content: (@Composable () -> Unit)? = null) {
         compose.setContent {
             TestApp(app, dark) {
-                content?.invoke() ?: EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, onOpenInNewWindow = {}, split = split)
+                content?.invoke() ?: EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, split = split)
             }
         }
         waitForCanvases(if (split.isOpen) 2 else 1)

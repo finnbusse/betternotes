@@ -113,7 +113,7 @@ class EarlierStatesScreenTest {
         controller = c
         compose.setContent {
             TestApp(app, dark) {
-                EditorScaffold(docId, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                EditorScaffold(docId, c, onBack = {}, onSwitchDocument = {}, chrome = chrome)
             }
         }
         compose.waitForIdle()

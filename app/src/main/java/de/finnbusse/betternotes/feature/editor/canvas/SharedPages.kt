@@ -3,14 +3,15 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import de.finnbusse.betternotes.core.engine.EnginePage
 
 /**
- * Coordination between controllers that show the same document at the same time ("open in new
- * window"). `PageStore` hands every controller the same engine page, so content, selection and
- * the engine undo stacks are shared; this object keeps the editor-side state consistent:
+ * Coordination between controllers that show the same document at the same time (in both halves of
+ * the split view, or in two windows of the app). `PageStore` hands every controller the same engine
+ * page, so content, selection and the engine undo stacks are shared; this object keeps the
+ * editor-side state consistent:
  *
- * - one [History] per open document, shared by all its controllers, so undo in either window
+ * - one [History] per open document, shared by all its controllers, so undo in either of them
  *   always pops the newest step of the document (matching the shared engine stacks). A page's
  *   engine undo stack lives only while some controller holds the page; when the last holder
- *   lets go (a window closes), the page's entries leave the shared history as well;
+ *   lets go (a half or a window closes), the page's entries leave the shared history as well;
  * - change signals: after a controller mutates a page, every other controller showing that page
  *   invalidates the dirty tiles, re-reads the box elements and re-checks its selection.
  *

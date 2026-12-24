@@ -92,7 +92,6 @@
     <string name="editor_menu_finger">Draw with a finger</string>
     <string name="editor_menu_finger_hint">Off: fingers move and zoom</string>
     <string name="editor_menu_focus">Focus mode</string>
-    <string name="editor_menu_new_window">Open in new window</string>
     <string name="editor_focus_exit">Leave focus mode</string>
     <string name="editor_page_of">%1$d / %2$d</string>
     <string name="editor_zoom_percent">%1$d %%</string>

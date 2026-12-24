@@ -54,7 +54,6 @@ internal class SplitNarrowE2ETest : SplitViewTestBase() {
                         hitPage.takeIf { route == a.id },
                         onBack = {},
                         onSwitchDocument = { switched += it; route = it },
-                        onOpenInNewWindow = {},
                         modifier = Modifier.requiredWidth(width),
                         split = split,
                     )

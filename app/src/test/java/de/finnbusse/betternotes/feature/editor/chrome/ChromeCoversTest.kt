@@ -74,7 +74,6 @@ class ChromeCoversTest {
                 controller = fixture.controller(tool, selection, textEdit),
                 onBack = {},
                 onSwitchDocument = {},
-                onOpenInNewWindow = {},
                 chrome = state,
                 dockState = ToolbarDockState(anchor),
                 canvas = { modifier, _ -> Box(modifier.background(paper)) },

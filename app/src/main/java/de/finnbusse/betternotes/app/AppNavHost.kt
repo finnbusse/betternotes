@@ -77,7 +77,6 @@ fun AppNavHost(
     navController: NavHostController,
     importPdfUri: Uri?,
     onImportHandled: () -> Unit,
-    onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
     // The editor's split view outlives switching tabs (each tab is its own destination) and is
     // saved with the instance state; it ends when the library is shown again.
@@ -155,7 +154,6 @@ fun AppNavHost(
                     markedWords = route.query,
                     onBack = { if (!navController.popBackStack()) navController.navigate(LibraryRoute) },
                     onSwitchDocument = { openEditor(it, null) },
-                    onOpenInNewWindow = onOpenInNewWindow,
                     split = split,
                     layout = layout,
                 )

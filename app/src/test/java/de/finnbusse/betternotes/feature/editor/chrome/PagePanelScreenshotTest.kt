@@ -72,7 +72,6 @@ private fun panelShot(name: String, expanded: Boolean, dark: Boolean = false, an
                     controller = fixture.controller(),
                     onBack = {},
                     onSwitchDocument = {},
-                    onOpenInNewWindow = {},
                     chrome = chrome,
                     dockState = ToolbarDockState(anchor),
                     canvas = { modifier, padding -> PaddedPage(modifier, padding) },

@@ -92,7 +92,6 @@
     <string name="editor_menu_finger">Mit dem Finger zeichnen</string>
     <string name="editor_menu_finger_hint">Aus: Finger verschieben die Seite</string>
     <string name="editor_menu_focus">Fokusmodus</string>
-    <string name="editor_menu_new_window">In neuem Fenster öffnen</string>
     <string name="editor_focus_exit">Fokusmodus beenden</string>
     <string name="editor_page_of">%1$d / %2$d</string>
     <string name="editor_zoom_percent">%1$d %%</string>

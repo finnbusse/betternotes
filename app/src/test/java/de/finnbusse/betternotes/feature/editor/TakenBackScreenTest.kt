@@ -94,7 +94,7 @@ class TakenBackScreenTest {
         val c = CanvasEditorController(app, docId, null)
         controller = c
         compose.setContent {
-            TestApp(app) { EditorScaffold(docId, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome) }
+            TestApp(app) { EditorScaffold(docId, c, onBack = {}, onSwitchDocument = {}, chrome = chrome) }
         }
         compose.waitForIdle()
         waitUntil(message = "page") { c.slots.isNotEmpty() && c.slots[0].engine != null && c.host != null && c.viewport.hasSize }

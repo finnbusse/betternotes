@@ -301,7 +301,7 @@ abstract class PageFlightTestBase(motion: Float) {
         compose.setContent {
             TestApp(app) {
                 nav = rememberNavController()
-                AppNavHost(nav, importPdfUri = null, onImportHandled = {}, onOpenInNewWindow = {})
+                AppNavHost(nav, importPdfUri = null, onImportHandled = {})
             }
         }
         settleUntil("the library") { shown(NAME) }

@@ -159,8 +159,7 @@ undo and backups are for.
   stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
   edited), the system reports low memory
   or that the app left the screen (`BetterNotesApp.onTrimMemory` / `onLowMemory`), before a
-  document is duplicated, moved to the trash, exported, backed up or restored over, and when a
-  document is opened in a second window.
+  document is duplicated, moved to the trash, exported, backed up or restored over.
 - When the last user of a page lets go of it (`PageStore.release`).
 
 `flushAll()` returns `true` only when everything that was in memory is on disk, including pages

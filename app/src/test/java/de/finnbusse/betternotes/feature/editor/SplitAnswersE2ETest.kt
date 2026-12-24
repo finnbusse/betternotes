@@ -59,7 +59,7 @@ internal class SplitAnswersE2ETest : SplitViewTestBase() {
 
     private fun showWithPickers(split: SplitViewState) = show(split) {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickers) {
-            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, onOpenInNewWindow = {}, split = split)
+            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, split = split)
         }
     }
 

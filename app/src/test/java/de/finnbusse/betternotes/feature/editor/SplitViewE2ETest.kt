@@ -159,7 +159,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
             TestApp(app) {
                 val split = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() }
                 state = split
-                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split)
+                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, split = split)
             }
         }
         waitForCanvases(1)
@@ -300,7 +300,7 @@ class SplitViewNarrowTest {
         // Even a split saved on a wide window shows one notebook here.
         val split = SplitViewState(b.id)
         compose.setContent {
-            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
+            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, split = split) }
         }
         compose.waitForIdle()
         compose.waitFor("canvas") { countCanvases() == 1 }
@@ -346,7 +346,7 @@ class SplitViewNarrowTest {
         val b = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Vokabeln", spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE)) }
         val split = SplitViewState(b.id, secondActive = true)
         compose.setContent {
-            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
+            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, split = split) }
         }
         compose.waitForIdle()
         compose.waitFor("canvas") { countCanvases() == 1 }
