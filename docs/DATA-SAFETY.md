@@ -378,7 +378,8 @@ what was typed or written on them (`missingPages`). **The check reports and neve
 *Tests:* `DataSafetyTest.theLibraryCheckReportsWhatIsWrongAndChangesNothing`,
 `…aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently`, `…aHealthyLibraryPassesTheCheckSilently`,
 `LibraryVerifierTest.afterTheTabletWasSwitchedOnWhatWasReadBeforeDoesNotCount`,
-`…whatTheFlashHasLostIsFoundAndToldOnce`, `UpkeepBudgetTest.startingTheAppReadsEveryPageOnceAndNotTenTimes`.
+`…whatTheFlashHasLostIsFoundAndToldOnce`, `ProcessStartTest.theLibraryIsCheckedOnceTheAppIsOnTheScreen`,
+`UpkeepBudgetTest.startingTheAppReadsEveryPageOnceAndNotTenTimes`.
 
 ## 5. Other files
 
