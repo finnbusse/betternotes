@@ -297,6 +297,8 @@ impl Page {
             let mut elements = state.elements.clone();
             elements.set(index, Arc::new(Element::Stroke(new)));
             state.commit(elements);
+            // A stroke in the place of a stroke.
+            state.only_ink = true;
             dirty
         })
     }

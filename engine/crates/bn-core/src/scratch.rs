@@ -133,6 +133,8 @@ impl Page {
                 return NOTHING;
             }
             state.commit(elements);
+            // `going` names strokes only, as `scratched_out` looks at nothing else.
+            state.only_ink = true;
             state.prune_selection();
             (removed, dirty.inflate(DIRTY_MARGIN))
         })

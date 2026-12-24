@@ -60,6 +60,8 @@ mod backdrop_tests;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
+mod feature_log_tests;
+#[cfg(test)]
 mod handwriting_tests;
 #[cfg(test)]
 mod journal_tests;
