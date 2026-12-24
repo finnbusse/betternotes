@@ -228,7 +228,11 @@ class PageFlightTest : PageFlightTestBase(motion = 1f) {
             compose.runOnUiThread { dispatcher.dispatchOnBackProgressed(event(i / 12f)) }
             play(1)
         }
-        assertTrue("the finger pulls the page", differs(shot(), editor, Rect(0f, 0f, 1280f, 800f)))
+        // The page lies still until the library has read its cards from the database.
+        settleUntil("the finger pulls the page") {
+            play(1)
+            differs(shot(), editor, Rect(0f, 0f, 1280f, 800f))
+        }
         compose.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
         settle()
         // the toolbar is still folded: nobody has left the editor
