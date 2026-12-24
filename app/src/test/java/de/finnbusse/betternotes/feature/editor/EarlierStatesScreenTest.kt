@@ -223,6 +223,7 @@ class EarlierStatesScreenTest {
         settle()
         compose.onNodeWithText("In anderes Heft kopieren …").assertExists()
         compose.onAllNodesWithText("Frühere Stände").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Frühere Stände").assertCountEquals(0)
     }
 
     @Test
@@ -253,9 +254,8 @@ class EarlierStatesScreenTest {
         compose.onNodeWithText("1").performClick()
         settle()
         capture("states_phone_selected")
-        compose.onAllNodesWithContentDescription("Mehr").onLast().performClick()
-        settle()
-        compose.onNodeWithText("Frühere Stände").performClick()
+        // The pill has room for all that can be done with a page.
+        compose.onNodeWithContentDescription("Frühere Stände").performClick()
         settle()
         capture("states_phone")
         compose.onNodeWithText("Heute, 10:42").performClick()
