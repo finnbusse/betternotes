@@ -6,8 +6,11 @@ import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibrarySort
 import de.finnbusse.betternotes.core.model.StartSort
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -210,5 +213,30 @@ class LibraryLogicTest {
         assertEquals(RelativeTime.Hours(2), LibraryLogic.relativeTime(at(29, 23), at(30, 1), zone))
         val lastYear = LocalDateTime.of(2025, 12, 24, 9, 0).toInstant(zone).toEpochMilli()
         assertFalse((LibraryLogic.relativeTime(lastYear, now, zone) as RelativeTime.Date).sameYear)
+    }
+
+    /** Whatever the clock and the notebooks say: until [LibraryLogic.nextTimeLabel] every label stays, and then one changes or an hour is full. */
+    @Test
+    fun theNextLabelIsNeverMissed() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val minute = 60_000L
+        val day = 24 * 60 * minute
+        val random = Random(5)
+        val start = LocalDateTime.of(2026, 11, 30, 19, 20).atZone(zone).toInstant().toEpochMilli()
+        fun hour(t: Long) = Instant.ofEpochMilli(t).atZone(zone).hour
+        repeat(400) {
+            val now = start + random.nextLong(400 * day)
+            // Some a moment ago, some today, some long ago, and one from a tablet whose clock is ahead.
+            val changed = List(random.nextInt(4)) { now - random.nextLong(longArrayOf(2 * minute, day, 40 * day)[random.nextInt(3)]) } + (now + random.nextLong(3 * minute))
+            val trashed = List(random.nextInt(3)) { now - random.nextLong(30 * day) }
+            fun labels(t: Long) = listOf(hour(t)) + changed.map { LibraryLogic.relativeTime(it, t, zone) } +
+                trashed.flatMap { listOf(LibraryLogic.relativeTime(it, t, zone), (t - it) / day, LibraryLogic.trashDaysLeft(it, t)) }
+            val next = LibraryLogic.nextTimeLabel(now, changed, trashed, zone)
+            assertTrue(next > now)
+            val before = labels(now)
+            for (t in listOf(next - 1) + List(20) { now + random.nextLong(next - now) }) assertEquals(before, labels(t))
+            // Not for nothing either; the one from the future waits in minutes until it is one old.
+            assertTrue("$now", before != labels(next) || changed.any { it > next - minute })
+        }
     }
 }

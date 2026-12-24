@@ -2,11 +2,16 @@
 
 use std::sync::Arc;
 
+use crate::backdrop::{self, Backdrop};
 use crate::engine::Engine;
-use crate::geom::{vec2, Rect, Vec2};
+use crate::erase::{EraseMode, EraseSession};
+use crate::geom::{vec2, Affine, Rect, Vec2};
 use crate::model::{kind, Brush, Sample};
 use crate::page::{Page, Replay};
-use crate::render::{export_outlines, fill_contours, render_tile, Layer, Viewport, RENDER_SKIP_SELECTED};
+use crate::raster;
+use crate::render::{
+    export_outlines, fill_contours, render_tile, render_tile_over, update_tile, Layer, Paper, TileUpdate, Viewport, RENDER_SKIP_SELECTED,
+};
 use crate::stroke::Contours;
 use crate::testutil::{curve, draw, handwriting, line_samples, out_dir, temp_dir, Rng};
 
@@ -213,6 +218,200 @@ fn skip_selected_flag_without_selection_changes_nothing() {
     f.draw(Brush::Felt, 0xFF12_3456, 3.0, &line_samples(vec2(10.0, 10.0), vec2(50.0, 30.0), 1.0));
     let vp = viewport(Rect { l: 0.0, t: 0.0, r: 64.0, b: 64.0 }, 2.0);
     assert!(f.tile(Layer::Ink, &vp, 0).1 == f.tile(Layer::Ink, &vp, RENDER_SKIP_SELECTED).1);
+}
+
+/// A tile as the app keeps it: its pixels and the view they were rendered from.
+struct Kept<'a> {
+    viewport: Viewport,
+    layer: Layer,
+    flags: u32,
+    backdrop: Option<&'a Backdrop<'a>>,
+    view: u64,
+    pixels: Vec<u8>,
+}
+
+impl Kept<'_> {
+    /// Brings the tile up to date and compares it with a new one.
+    fn update(&mut self, page: &Page, what: &str) -> TileUpdate {
+        let now = page.view();
+        let base = page.view_with(self.view);
+        let old = self.pixels.clone();
+        let done = update_tile(base.as_deref(), &now, self.layer, &self.viewport, self.flags, self.backdrop, &mut self.pixels).expect("update");
+        let mut fresh = vec![0xABu8; self.viewport.byte_len()];
+        let drew = render_tile_over(&now, self.layer, &self.viewport, self.flags, self.backdrop, &mut fresh).expect("render");
+        assert!(self.pixels == fresh, "{what}: {:?} {:?} flags {:x} differs from a new tile", self.layer, self.viewport, self.flags);
+        match done {
+            TileUpdate::Same => assert!(self.pixels == old, "{what}"),
+            TileUpdate::Drawn => assert!(drew, "{what}"),
+            TileUpdate::Empty => assert!(!drew, "{what}"),
+        }
+        self.view = now.id;
+        done
+    }
+}
+
+/// Everything that can happen to the ink of a page, at random.
+fn change_page(f: &Fixture, rng: &mut Rng, area: &Rect) -> &'static str {
+    let page = &f.page;
+    let mut at = || vec2(rng.range(area.l - 20.0, area.r), rng.range(area.t - 20.0, area.b));
+    let (p, q) = (at(), at());
+    let (pick, amount) = (rng.range(0.0, 20.0) as u32, rng.unit());
+    let brushes = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Pencil, Brush::Shape];
+    let brush = brushes[(rng.range(0.0, 6.0) as usize).min(5)];
+    let colors = [0xFF20_3040, 0xFF00_0000, 0xFFFF_FFFF, 0x80C0_2020, 0xFF2A_2A2A, 0x6011_1111];
+    let argb = colors[(rng.range(0.0, 6.0) as usize).min(5)];
+    match pick {
+        0..=7 => {
+            for samples in handwriting(p, 6.0 + 10.0 * amount, 1 + (amount * 3.0) as usize, rng) {
+                f.draw(brush, argb, 0.6 + 6.0 * amount * amount, &samples);
+            }
+            "handwriting"
+        }
+        8 => {
+            f.draw(brush, argb, 1.0 + 12.0 * amount, &line_samples(p, q, 1.5));
+            "a line"
+        }
+        9 => {
+            f.draw(brush, argb, 3.0, &[Sample::at(p).expect("finite")]);
+            "a dot"
+        }
+        10 | 11 => {
+            let mode = if pick == 10 { EraseMode::Stroke } else { EraseMode::Pixel };
+            let mut session = EraseSession::new(page.clone(), mode, 1.0 + 6.0 * amount, kind::STROKES).expect("session");
+            session.move_to(&[p.x, p.y, q.x, q.y], 2).expect("move");
+            "erasing"
+        }
+        12 | 13 => {
+            for _ in 0..1 + (amount * 6.0) as usize {
+                page.undo();
+            }
+            "undo"
+        }
+        14 => {
+            for _ in 0..1 + (amount * 4.0) as usize {
+                page.redo();
+            }
+            "redo"
+        }
+        15 => {
+            page.select_rect(Rect::from_corners(p, q), kind::ALL);
+            "a selection"
+        }
+        16 => {
+            page.select_rect(Rect::from_corners(p, q), kind::STROKES);
+            page.selection_transform(&Affine::scale_rotate_about(p, 0.7 + 0.6 * amount, amount)).expect("finite");
+            "a moved selection"
+        }
+        17 => {
+            page.select_rect(Rect::from_corners(p, q), kind::STROKES);
+            page.selection_reorder(amount < 0.5);
+            page.selection_clear();
+            "another order"
+        }
+        18 => {
+            page.select_rect(Rect::from_corners(p, q), kind::STROKES);
+            let copy = page.selection_copy();
+            if amount < 0.4 {
+                page.selection_delete();
+            } else if amount < 0.7 {
+                page.selection_set_color(argb);
+            }
+            page.paste(&copy, q, 5).expect("finite");
+            "cut and paste"
+        }
+        _ => {
+            page.selection_clear();
+            page.add_box(kind::TEXT, Affine::translation(p.x, p.y), 50.0, 30.0, "text".into(), 0).expect("box");
+            "a text box"
+        }
+    }
+}
+
+#[test]
+fn an_updated_tile_is_a_new_tile_bit_by_bit() {
+    let polygon = [vec2(90.0, 20.0), vec2(300.0, 60.0), vec2(180.0, 180.0), vec2(60.0, 120.0)].to_vec();
+    let bounds = Rect::from_points(polygon.iter().copied());
+    let levels = std::slice::from_ref(&polygon);
+    let bytes = backdrop::encode(&[(vec2(0.0, 0.0), bounds, &backdrop::encode_part([levels; backdrop::LEVELS])[..])]);
+    let everywhere = Rect { l: f32::NEG_INFINITY, t: f32::NEG_INFINITY, r: f32::INFINITY, b: f32::INFINITY };
+    let field = Backdrop::parse(&bytes, &everywhere).expect("backdrop");
+    let mut counts = [0usize; 3];
+    for seed in 0..10u64 {
+        // A whiteboard has no end: numbers are coarser out there.
+        let corner = if seed % 3 == 2 { vec2(30_000.0, -20_000.0) } else { vec2(0.0, 0.0) };
+        let area = Rect::from_corners(corner, corner + vec2(240.0, 200.0));
+        let f = fixture("update-tile");
+        let mut rng = Rng(0xA5A5_0101 + seed * 7919);
+        let mut tiles = Vec::new();
+        for (layer, flags, backdrop) in [
+            (Layer::Ink, 0, None),
+            (Layer::Highlight, Paper::flags(0x0016_181C), None),
+            (Layer::Ink, Paper::flags(0x0016_181C), Some(&field)),
+            (Layer::Ink, Paper::flags(0x00FF_FFFF) | RENDER_SKIP_SELECTED, None),
+            (Layer::Highlight, RENDER_SKIP_SELECTED, None),
+        ] {
+            let scale = 0.4 * 2f32.powf(rng.range(0.0, 4.0));
+            let origin = corner + vec2(rng.range(-30.0, 120.0), rng.range(-30.0, 100.0));
+            let viewport = Viewport { origin, scale, width: 128 + rng.range(0.0, 80.0) as u32, height: 160 };
+            tiles.push(Kept { viewport, layer, flags, backdrop, view: 0, pixels: vec![0xABu8; viewport.byte_len()] });
+        }
+        for _ in 0..60 {
+            let what = change_page(&f, &mut rng, &area);
+            for tile in &mut tiles {
+                // Not every tile is rendered after every change.
+                if rng.unit() < 0.7 {
+                    counts[tile.update(&f.page, what) as usize] += 1;
+                }
+            }
+        }
+        // While a recording is replayed nothing is kept.
+        f.page.set_replay(Some(Replay { start_ms: 0, end_ms: 2_000, cursor_ms: 500 }));
+        for tile in &mut tiles {
+            tile.update(&f.page, "the replay");
+        }
+        f.page.set_replay(None);
+        for tile in &mut tiles {
+            tile.update(&f.page, "the end of the replay");
+        }
+    }
+    assert!(counts.iter().all(|&count| count > 50), "every case happens: {counts:?}");
+}
+
+#[test]
+fn a_new_stroke_on_a_full_tile_draws_only_what_it_touches() {
+    let f = fixture("update-count");
+    let mut rng = Rng(3);
+    for line in 0..9 {
+        for samples in handwriting(vec2(5.0, 15.0 + 18.0 * line as f32), 8.0, 16, &mut rng) {
+            f.draw(Brush::Fountain, 0xFF20_3040, 1.2, &samples);
+        }
+    }
+    let viewport = Viewport { origin: vec2(0.0, 0.0), scale: 3.0, width: 512, height: 512 };
+    let mut pixels = vec![0u8; viewport.byte_len()];
+    let contours = |work: &mut dyn FnMut()| {
+        let before = raster::CONTOURS.get();
+        work();
+        raster::CONTOURS.get() - before
+    };
+    let whole = contours(&mut || drop(render_tile(&f.page.view(), Layer::Ink, &viewport, 0, &mut pixels)));
+    let base = f.page.view();
+    let samples = handwriting(vec2(60.0, 95.0), 8.0, 1, &mut rng).remove(0);
+    f.draw(Brush::Fountain, 0xFF20_3040, 1.2, &samples);
+    let update = contours(&mut || {
+        let done = update_tile(Some(&base), &f.page.view(), Layer::Ink, &viewport, 0, None, &mut pixels).expect("update");
+        assert_eq!(done, TileUpdate::Drawn);
+    });
+    assert!(whole > 500 && update * 12 < whole, "{update} of {whole} contours");
+
+    // A letter on the other layer, or outside of the tile, costs nothing at all.
+    let base = f.page.view();
+    f.draw(Brush::Highlighter, 0xFFFF_E000, 9.0, &samples);
+    f.draw(Brush::Fountain, 0xFF20_3040, 1.2, &line_samples(vec2(400.0, 400.0), vec2(420.0, 400.0), 1.0));
+    let update = contours(&mut || {
+        let done = update_tile(Some(&base), &f.page.view(), Layer::Ink, &viewport, 0, None, &mut pixels).expect("update");
+        assert_eq!(done, TileUpdate::Same);
+    });
+    assert_eq!(update, 0);
 }
 
 #[test]

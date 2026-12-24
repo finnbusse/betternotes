@@ -16,7 +16,7 @@ use jni::JNIEnv;
 use bn_core::backdrop::{self, Backdrop, Composite, LEVELS};
 use bn_core::geom::{vec2, Affine, Rect, Vec2};
 use bn_core::page::{Page, Replay};
-use bn_core::render::{self, Layer, Viewport};
+use bn_core::render::{self, Layer, TileUpdate, Viewport};
 use bn_core::storage;
 use bn_core::stroke::pencil;
 use bn_core::{grain, handwriting, Engine, EngineError};
@@ -262,6 +262,8 @@ native!(fn pageFileCheck(env, path: JString<'l>, full: jboolean) -> jint = 0; {
 
 native!(fn pageRevision(_env, handle: jlong) -> jlong = 0; { Ok(page(handle)?.revision() as jlong) });
 
+native!(fn pageBoxesRevision(_env, handle: jlong) -> jlong = 0; { Ok(page(handle)?.view().boxes as jlong) });
+
 native!(fn pageElementCount(_env, handle: jlong, kind_mask: jint) -> jint = 0; {
     Ok(page(handle)?.element_count(kind_mask as u32) as jint)
 });
@@ -279,6 +281,12 @@ native!(fn pageContentBounds(env, handle: jlong, out: JFloatArray<'l>) -> jboole
 native!(fn strokeBegin(_env, handle: jlong, brush: jint, argb: jint, width: jfloat, sensitivity: jfloat, flags: jint, time_ms: jlong) -> jlong = 0; {
     let stroke = engine().stroke_begin(handle as u64, brush, argb as u32, width, sensitivity, flags as u32, time_ms).map_err(fail)?;
     Ok(stroke as jlong)
+});
+
+native!(fn strokeFeed(env, stroke: jlong, points: JFloatArray<'l>, n: jint) -> () = (); {
+    let n = count(n, "n")?;
+    let points = read_floats(env, &points, n.saturating_mul(5), "points")?;
+    engine().stroke_feed(stroke as u64, &points, n).map_err(fail)
 });
 
 native!(fn strokeAdd(env, stroke: jlong, points: JFloatArray<'l>, n: jint, predicted: JFloatArray<'l>, m: jint) -> jfloatArray = std::ptr::null_mut(); {
@@ -558,6 +566,30 @@ native!(fn renderTileOver(env, handle: jlong, layer: jint, origin_x: jfloat, ori
             let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
             Ok(jint::from(render::render_tile_over(&view, layer, &viewport, flags as u32, ground, pixels).map_err(fail)?))
         })
+    })
+});
+
+native!(fn updateTile(env, handle: jlong, layer: jint, origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint, dst: JByteBuffer<'l>, flags: jint, ground: JByteBuffer<'l>, view: JLongArray<'l>) -> jint = 0; {
+    let page = page(handle)?;
+    let layer = Layer::from_code(i64::from(layer)).map_err(fail)?;
+    if env.get_array_length(&view).map_err(jni_fail)? < 1 {
+        return Err("view must have one element".into());
+    }
+    let mut seen = [0i64];
+    env.get_long_array_region(&view, 0, &mut seen).map_err(jni_fail)?;
+    let (old, now) = (page.view_with(seen[0] as u64), page.view());
+    let area = tile_area(origin_x, origin_y, scale, width, height);
+    let update = with_backdrop(env, &ground, &area, |env, ground| {
+        with_tile(env, &dst, width, height, |pixels, width, height| {
+            let viewport = Viewport { origin: vec2(origin_x, origin_y), scale, width, height };
+            render::update_tile(old.as_deref(), &now, layer, &viewport, flags as u32, ground, pixels).map_err(fail)
+        })
+    })?;
+    env.set_long_array_region(&view, 0, &[now.id as i64]).map_err(jni_fail)?;
+    Ok(match update {
+        TileUpdate::Empty => 0,
+        TileUpdate::Drawn => 1,
+        TileUpdate::Same => 2,
     })
 });
 

@@ -2,7 +2,7 @@
 
 use crate::error::EngineError;
 use crate::geom::{vec2, Rect, Vec2};
-use crate::model::{kind, Brush, ShapeKind};
+use crate::model::{kind, Brush, Sample, ShapeKind};
 use crate::render_tests::{fixture, parse_wire};
 use crate::session::STROKE_STRAIGHTEN;
 use crate::shapes::{shape_polyline, spanned_shape};
@@ -98,6 +98,93 @@ fn handwriting_does_not_snap_and_keeps_its_ink() {
     f.engine.stroke_cancel(cancelled).expect("cancel");
     assert!(f.engine.stroke_add(cancelled, &[], 0, &[], 0).is_err());
     assert_eq!(f.page.element_count(kind::ALL), 1);
+}
+
+#[test]
+fn geometry_once_per_frame_draws_and_commits_the_same_ink() {
+    let f = fixture("engine-frames");
+    let flatten = |samples: &[Sample]| -> Vec<f32> { samples.iter().flat_map(|s| [s.x, s.y, s.pressure, s.tilt, s.dt_ms]).collect() };
+    let ahead = samples(&[vec2(300.0, 5.0), vec2(320.0, 9.0)], 900);
+    let mut rng = Rng(77);
+    for brush in [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Pencil, Brush::Highlighter] {
+        for (flags, glyph) in handwriting(vec2(20.0, 60.0), 14.0, 4, &mut rng).iter().enumerate() {
+            // Every sixth event says its last sample twice (the canvas does so after a snap).
+            let twice = |i: usize, e: &[Sample]| if i % 6 == 5 { [e, &e[e.len() - 1..]].concat() } else { e.to_vec() };
+            let events: Vec<Vec<f32>> = glyph.chunks(2).enumerate().map(|(i, e)| flatten(&twice(i, e))).collect();
+            let begin = || f.engine.stroke_begin(f.handle, brush as i32, 0xFF22_3344, 2.0, 1.0, flags as u32 & 1, 7).expect("begin");
+
+            // Geometry with every event, always with a predicted tip.
+            let every = begin();
+            let mut ink = Contours::new();
+            for event in &events {
+                let (_, frozen, _) = parse_wire(&f.engine.stroke_add(every, event, event.len() / 5, &ahead, 2).expect("add"));
+                ink.extend_from(&frozen, 0);
+            }
+            let (_, frozen, tail) = parse_wire(&f.engine.stroke_add(every, &[], 0, &[], 0).expect("add"));
+            ink.extend_from(&frozen, 0);
+            ink.extend_from(&tail, 0);
+
+            // The same events, geometry once for up to four of them.
+            let frames = begin();
+            let mut seen = Contours::new();
+            for frame in events.chunks(4) {
+                for event in frame {
+                    f.engine.stroke_feed(frames, event, event.len() / 5).expect("feed");
+                }
+                let (reset, frozen, _) = parse_wire(&f.engine.stroke_add(frames, &[], 0, &ahead, 2).expect("add"));
+                assert!(!reset);
+                seen.extend_from(&frozen, 0);
+            }
+            let (_, frozen, tail) = parse_wire(&f.engine.stroke_add(frames, &[], 0, &[], 0).expect("add"));
+            assert!(frozen.is_empty(), "only samples freeze ink, not questions");
+            seen.extend_from(&tail, 0);
+            assert_eq!(ink, seen, "{brush:?}: the wet ink");
+            assert_eq!(f.engine.stroke_color(every).expect("colour"), f.engine.stroke_color(frames).expect("colour"));
+
+            let ids = [every, frames].map(|stroke| f.engine.stroke_end(stroke).expect("end").0);
+            let view = f.page.view();
+            let [a, b] = ids.map(|id| view.elements.iter().find(|e| e.id() == id).and_then(|e| e.as_stroke()).expect("stroke"));
+            assert_eq!(a.data().samples, b.data().samples, "{brush:?}: the samples");
+            assert_eq!(a.outline().contours, b.outline().contours, "{brush:?}: the committed ink");
+            if flags & 1 == 0 {
+                assert_eq!(b.outline().contours, seen, "{brush:?}: wet ink becomes dry as it is");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_snapped_shape_follows_samples_fed_without_geometry() {
+    let f = fixture("engine-feed-snap");
+    let path = trace(&[vec2(20.0, 20.0), vec2(160.0, 24.0)]);
+    let pulls = [vec2(170.0, 40.0), vec2(150.0, 90.0), vec2(120.0, 130.0), vec2(121.0, 131.0)];
+    let commit = |per_event: bool| {
+        let stroke = f.engine.stroke_begin(f.handle, Brush::Ballpoint as i32, 0xFF22_3344, 2.0, 1.0, 0, 1).expect("begin");
+        f.engine.stroke_feed(stroke, &samples(&path, 0), path.len()).expect("feed");
+        assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL).expect("snap"), ShapeKind::Line as i32);
+        for (i, pull) in pulls.iter().enumerate() {
+            let event = samples(&[*pull], path.len() + i);
+            if per_event {
+                f.engine.stroke_add(stroke, &event, 1, &[], 0).expect("add");
+            } else {
+                f.engine.stroke_feed(stroke, &event, 1).expect("feed");
+            }
+        }
+        let (reset, frozen, tail) = parse_wire(&f.engine.stroke_add(stroke, &[], 0, &[], 0).expect("add"));
+        assert_eq!(reset, !per_event, "the first geometry after the snap drops the freehand ink");
+        assert!(frozen.is_empty());
+        let (id, _) = f.engine.stroke_end(stroke).expect("end");
+        let view = f.page.view();
+        let committed = view.elements.iter().find(|e| e.id() == id).and_then(|e| e.as_stroke()).expect("stroke").outline().contours.clone();
+        assert_eq!(committed, tail);
+        committed
+    };
+    assert_eq!(commit(true), commit(false));
+
+    let stroke = f.engine.stroke_begin(f.handle, 1, 0, 1.0, 1.0, 0, 0).expect("begin");
+    assert!(f.engine.stroke_feed(stroke, &[1.0, 2.0, 0.5], 1).is_err(), "short sample array");
+    f.engine.stroke_cancel(stroke).expect("cancel");
+    assert!(f.engine.stroke_feed(stroke, &[], 0).is_err());
 }
 
 #[test]

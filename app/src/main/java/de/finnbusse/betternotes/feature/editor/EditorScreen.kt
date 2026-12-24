@@ -3,7 +3,7 @@ package de.finnbusse.betternotes.feature.editor
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -92,7 +93,9 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
+import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
+import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.components.isAbout
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.audio.AudioBar
@@ -115,6 +118,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ContextBarLayout
 import de.finnbusse.betternotes.feature.editor.chrome.ContextBarVisibility
 import de.finnbusse.betternotes.feature.editor.chrome.CropBar
 import de.finnbusse.betternotes.feature.editor.chrome.DocumentPill
+import de.finnbusse.betternotes.feature.editor.chrome.EarlierStatesSheet
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorLayoutState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorShortcut
@@ -132,8 +136,6 @@ import de.finnbusse.betternotes.feature.editor.chrome.OverflowActions
 import de.finnbusse.betternotes.feature.editor.chrome.OverflowMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
-import de.finnbusse.betternotes.feature.editor.chrome.EarlierStatesSheet
-import de.finnbusse.betternotes.feature.editor.chrome.hasEarlierStates
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
@@ -157,6 +159,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDock
 import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.UserStickers
 import de.finnbusse.betternotes.feature.editor.chrome.emojiPayload
+import de.finnbusse.betternotes.feature.editor.chrome.hasEarlierStates
 import de.finnbusse.betternotes.feature.editor.chrome.isVertical
 import de.finnbusse.betternotes.feature.editor.chrome.matchingRegions
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
@@ -177,10 +180,15 @@ import de.finnbusse.betternotes.feature.editor.chrome.toolbarLayout
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -289,44 +297,48 @@ fun EditorScreen(
                 else -> onSwitchDocument(id)
             }
         }
-        EditorScaffold(
-            docId = if (secondActive) secondId!! else shownId,
-            controller = if (secondActive) second!! else primary,
-            onBack = {
-                split.close()
-                onBack()
-            },
-            onSwitchDocument = switch,
-            onOpenInNewWindow = onOpenInNewWindow,
-            split = host,
-            splitTabs = split.secondDocId?.let { SplitTabs(docId, it, split::close) },
-            chrome = rememberEditorChromeState(layout),
-            canvas = { canvasModifier, padding ->
-                if (second == null) {
-                    EditorCanvas(primary, canvasModifier, padding)
-                } else {
-                    SplitPanes(
-                        state = split,
-                        padding = padding,
-                        onSettle = { settle ->
-                            when (settle) {
-                                is SplitSettle.Snap -> split.settleAt(settle.fraction)
-                                SplitSettle.KeepFirst -> split.close()
-                                SplitSettle.KeepSecond -> {
-                                    val stays = secondId
-                                    split.close()
-                                    if (stays != null && stays != docId) onSwitchDocument(stays)
+        // What the chrome lays over the canvases, so that wet ink knows where it is not covered.
+        val covers = remember { CanvasCovers() }
+        CompositionLocalProvider(LocalCanvasCovers provides covers) {
+            EditorScaffold(
+                docId = if (secondActive) secondId!! else shownId,
+                controller = if (secondActive) second!! else primary,
+                onBack = {
+                    split.close()
+                    onBack()
+                },
+                onSwitchDocument = switch,
+                onOpenInNewWindow = onOpenInNewWindow,
+                split = host,
+                splitTabs = split.secondDocId?.let { SplitTabs(docId, it, split::close) },
+                chrome = rememberEditorChromeState(layout),
+                canvas = { canvasModifier, padding ->
+                    if (second == null) {
+                        EditorCanvas(primary, canvasModifier, padding)
+                    } else {
+                        SplitPanes(
+                            state = split,
+                            padding = padding,
+                            onSettle = { settle ->
+                                when (settle) {
+                                    is SplitSettle.Snap -> split.settleAt(settle.fraction)
+                                    SplitSettle.KeepFirst -> split.close()
+                                    SplitSettle.KeepSecond -> {
+                                        val stays = secondId
+                                        split.close()
+                                        if (stays != null && stays != docId) onSwitchDocument(stays)
+                                    }
                                 }
-                            }
-                        },
-                        first = { m, p -> EditorCanvas(primary, m, p) },
-                        second = { m, p -> EditorCanvas(second, m, p) },
-                        modifier = canvasModifier,
-                        stylus = stylus,
-                    )
-                }
-            },
-        )
+                            },
+                            first = { m, p -> EditorCanvas(primary, m, p) },
+                            second = { m, p -> EditorCanvas(second, m, p) },
+                            modifier = canvasModifier,
+                            stylus = stylus,
+                        )
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -388,12 +400,15 @@ internal fun EditorScaffold(
     // ------------------------------------------------------------------ state
     // Keyed by what it is read from: when the other pane becomes the active one, not even the
     // first frame shows (or acts on) the pages, title or selection of the notebook before.
-    val controllerDocument by key(controller) { controller.document.collectAsState() }
-    val storedDocument by key(docId) { remember { app.library.observeDocument(docId) }.collectAsState(initial = null) }
-    val document = controllerDocument ?: storedDocument
-    val controllerPages by key(controller) { controller.pages.collectAsState() }
-    val storedPages by key(docId) { remember { app.pages.observePages(docId) }.collectAsState(initial = emptyList()) }
-    val pages = controllerPages.ifEmpty { storedPages }
+    // Only declared here: the pen, a selection being dragged and every save change some of it, and
+    // whoever reads one of them composes again each time. That may be the part that shows it, or
+    // [derived] what it needs to know, never this whole function (`ShellCompositionTest`).
+    val document by key(controller, docId) {
+        remember { controller.document.orUntilThen(app.library.observeDocument(docId)) { it != null } }.collectAsStateWithLifecycle(controller.document.value)
+    }
+    val pages by key(controller, docId) {
+        remember { controller.pages.orUntilThen(app.pages.observePages(docId)) { it.isNotEmpty() } }.collectAsStateWithLifecycle(controller.pages.value)
+    }
     val pageIndex by key(controller) { controller.currentPageIndex.collectAsState() }
     val zoom by key(controller) { controller.zoom.collectAsState() }
     val isDrawing by key(controller) { controller.isDrawing.collectAsState() }
@@ -405,15 +420,17 @@ internal fun EditorScaffold(
     val textEdit by key(controller) { controller.textEdit.collectAsState() }
     val hasPageText by key(controller) { controller.hasPageText.collectAsState() }
     val cropping by key(controller) { controller.cropping.collectAsState() }
-    val settings by app.settings.settings.collectAsState()
-    val tabs by remember { app.library.observeTabs() }.collectAsState(initial = emptyList())
+    val settings by app.settings.settings.collectAsStateWithLifecycle()
+    val tabs by remember { app.library.observeTabs() }.collectAsStateWithLifecycle(initialValue = emptyList())
     // Without level and position: they change many times a second, and only the audio bar shows them.
-    val audioState by remember(app) { app.audio.state.withoutTicks() }.collectAsState(app.audio.state.value.withoutTicks())
-    val hwrStatus by app.handwriting.status.collectAsState()
+    val audioState by remember(app) { app.audio.state.withoutTicks() }.collectAsStateWithLifecycle(app.audio.state.value.withoutTicks())
+    val hwrStatus by app.handwriting.status.collectAsStateWithLifecycle()
 
-    val currentPage = pages.getOrNull(pageIndex)
-    val infinite = document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true
-    val title = document?.title.orEmpty()
+    val currentPage by remember(controller, docId) { derivedStateOf { pages.getOrNull(pageIndex) } }
+    val pageCount = derived { pages.size }
+    val infinite = derived { document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true }
+    val title = derived { document?.title.orEmpty() }
+    val textEditing = derived { textEdit != null }
     val pageActions = remember(app, docId) { PageActions(app, docId) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     /** Waiting for the handwriting model: whose selection is to become text once it is there. */
@@ -444,7 +461,7 @@ internal fun EditorScaffold(
         return origin + Offset(start, 0f)
     }
     val currentController by rememberUpdatedState(controller)
-    val canvasOrigin = panes.firstOrNull { it.controller === controller }?.let(::originOf) ?: origin
+    fun canvasOrigin(): Offset = panes.firstOrNull { it.controller === controller }?.let(::originOf) ?: origin
 
     // Messages (looked up here because events arrive outside composition).
     val linkFailed = stringResource(R.string.editor_link_failed)
@@ -603,16 +620,23 @@ internal fun EditorScaffold(
         onDispose { app.scope.launch(Dispatchers.Main.immediate) { controller.flush() } }
     }
     // The chrome steps back the moment the pen goes down and only returns after a short rest,
-    // so it does not flicker between the strokes of a word.
-    val stepBack by produceState(false, isDrawing) {
-        if (isDrawing) {
-            chrome.popover = null
-            value = true
-        } else {
-            delay(500)
-            value = false
+    // so it does not flicker between the strokes of a word. Read only in `graphicsLayer`: the
+    // frame with the first dot of a stroke has nothing to compose.
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    var stepBack by remember { mutableStateOf(false) }
+    val steppedBack = remember { Animatable(0f) }
+    LaunchedEffect(controller) {
+        controller.isDrawing.collectLatest { drawing ->
+            if (drawing) chrome.popover = null else delay(500)
+            stepBack = drawing
         }
     }
+    LaunchedEffect(effects) {
+        // Each in its own coroutine: one that turns round takes over the speed of the one before.
+        snapshotFlow { stepBack }.collect { back -> launch { steppedBack.animateTo(if (back) 1f else 0f, effects) } }
+    }
+    fun secondaryAlpha() = 1f - 0.7f * steppedBack.value
+    fun toolbarAlpha() = 1f - 0.35f * steppedBack.value
 
     // ---------------------------------------------------------------- actions
     fun convertToText(target: EditorController = controller) {
@@ -802,9 +826,8 @@ internal fun EditorScaffold(
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
     }
 
-    BackHandler(enabled = chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.focusMode || chrome.readMode) {
-        shortcut(EditorShortcut.ESCAPE)
-    }
+    val escapes = derived { chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.focusMode || chrome.readMode }
+    BackHandler(enabled = escapes) { shortcut(EditorShortcut.ESCAPE) }
 
     // ----------------------------------------------------------------- layout
     val focus = remember { FocusRequester() }
@@ -812,10 +835,7 @@ internal fun EditorScaffold(
     val imeVisible = WindowInsets.isImeVisible
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val secondaryAlpha by animateFloatAsState(if (stepBack) 0.3f else 1f, effects, label = "secondaryChrome")
-    val toolbarAlpha by animateFloatAsState(if (stepBack) 0.65f else 1f, effects, label = "toolbarChrome")
 
     BoxWithConstraints(
         modifier
@@ -884,7 +904,6 @@ internal fun EditorScaffold(
             val besideDock = margin + if (anchor == ToolbarAnchor.END) 72.dp - ChromeDefaults.Margin + ChromeDefaults.Gap else 0.dp
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
-            val textEditing = textEdit != null
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
             // Derived: the chrome recomposes when the answer flips, not on every frame of the slide.
             val indicatorOnTop by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
@@ -898,7 +917,7 @@ internal fun EditorScaffold(
             // Top row: document pill and actions pill.
             AnimatedVisibility(chromeShown, Modifier.align(Alignment.TopCenter), enter = fade, exit = fadeAway) {
                 Row(
-                    Modifier.fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha },
+                    Modifier.fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha() },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f)) {
@@ -939,7 +958,7 @@ internal fun EditorScaffold(
                         .align(Alignment.TopCenter)
                         .padding(top = topRow, start = margin, end = margin)
                         .onSizeChanged { if (it.height > 0) audioBarHeight = it.height }
-                        .graphicsLayer { alpha = secondaryAlpha },
+                        .graphicsLayer { alpha = secondaryAlpha() },
                 )
             }
             AnimatedVisibility(
@@ -995,20 +1014,20 @@ internal fun EditorScaffold(
                                     else -> chrome.pagePanelOpen = !chrome.pagePanelOpen
                                 }
                             },
-                            modifier = Modifier.graphicsLayer { alpha = secondaryAlpha },
+                            modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() },
                         )
                     }
                 }
             }
             AnimatedVisibility(
-                splitPanes == null && chromeShown && pages.isNotEmpty() && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
+                splitPanes == null && chromeShown && pageCount > 0 && !(textEditing && imeVisible) && !(indicatorOnTop && chrome.findOpen),
                 if (indicatorOnTop) Modifier.align(Alignment.TopEnd).padding(top = topReserved, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 enter = fade,
                 exit = fadeAway,
             ) {
                 PageIndicator(
                     pageIndex = pageIndex,
-                    pageCount = pages.size,
+                    pageCount = pageCount,
                     zoom = zoom,
                     infinite = infinite,
                     onClick = {
@@ -1018,7 +1037,7 @@ internal fun EditorScaffold(
                             else -> chrome.pagePanelOpen = !chrome.pagePanelOpen
                         }
                     },
-                    modifier = Modifier.graphicsLayer { alpha = secondaryAlpha },
+                    modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() },
                 )
             }
 
@@ -1030,7 +1049,7 @@ internal fun EditorScaffold(
                     margin = margin,
                     topReserved = topReserved,
                     bottomReserved = margin + if (indicatorOnTop) 0.dp else ChromeDefaults.PillHeight,
-                    modifier = Modifier.graphicsLayer { alpha = toolbarAlpha },
+                    modifier = Modifier.graphicsLayer { alpha = toolbarAlpha() },
                     collapsed = chrome.toolbarCollapsed,
                     length = { edge, maxWidth, maxHeight -> toolbarLayout(edge.isVertical, maxWidth, maxHeight, toolState).length },
                     onBounds = { chrome.dockBounds = it },
@@ -1073,7 +1092,7 @@ internal fun EditorScaffold(
                     icon = R.drawable.ms_auto_stories,
                     actionLabel = stringResource(R.string.editor_read_mode_end),
                     onAction = ::endReading,
-                    modifier = Modifier.graphicsLayer { alpha = secondaryAlpha },
+                    modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() },
                 )
             }
 
@@ -1092,52 +1111,57 @@ internal fun EditorScaffold(
                 )
             }
 
-            // Selection / crop bar next to the selection.
-            val shownSelection = rememberLastNonNull(selection)
-            if (shownSelection != null) {
-                ContextBarLayout(shownSelection.bounds.translate(canvasOrigin), topInset = topRow - margin + topDock, bottomInset = bottomDock) {
-                    ContextBarVisibility(selection != null && !shownSelection.transforming && !textEditing && !isDrawing) {
-                        if (cropping) {
-                            CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })
-                        } else {
-                            SelectionBar(
-                                info = shownSelection,
-                                palette = toolState.penPalette,
-                                actions = SelectionActions(
-                                    onRecolor = controller::recolorSelection,
-                                    onAdapt = controller::setSelectionAdapts,
-                                    onScaleWidth = controller::scaleSelectionStrokeWidth,
-                                    onDuplicate = controller::duplicateSelection,
-                                    onCopy = { copySelection(cut = false) },
-                                    onCut = { copySelection(cut = true) },
-                                    onDelete = controller::deleteSelection,
-                                    onCrop = controller::startCrop,
-                                    onMore = { chrome.toggle(ChromePopover.SelectionMore(it)) },
-                                ),
-                                moreOpen = chrome.popover is ChromePopover.SelectionMore,
-                            )
+            // Selection / crop bar next to the selection. Its place is read while laying out: a drag, or
+            // the page scrolling below it, moves the bar and composes nothing.
+            OwnScope {
+                val shownSelection = rememberLastNonNull(derived { selection?.copy(bounds = Rect.Zero) })
+                if (shownSelection != null) {
+                    ContextBarLayout(rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) }, topInset = topRow - margin + topDock, bottomInset = bottomDock) {
+                        ContextBarVisibility(derived { selection?.transforming == false && !isDrawing } && !textEditing) {
+                            if (cropping) {
+                                CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })
+                            } else {
+                                SelectionBar(
+                                    info = shownSelection,
+                                    palette = toolState.penPalette,
+                                    actions = SelectionActions(
+                                        onRecolor = controller::recolorSelection,
+                                        onAdapt = controller::setSelectionAdapts,
+                                        onScaleWidth = controller::scaleSelectionStrokeWidth,
+                                        onDuplicate = controller::duplicateSelection,
+                                        onCopy = { copySelection(cut = false) },
+                                        onCut = { copySelection(cut = true) },
+                                        onDelete = controller::deleteSelection,
+                                        onCrop = controller::startCrop,
+                                        onMore = { chrome.toggle(ChromePopover.SelectionMore(it)) },
+                                    ),
+                                    moreOpen = chrome.popover is ChromePopover.SelectionMore,
+                                )
+                            }
                         }
                     }
                 }
             }
 
             // Text format bar: docked above the keyboard, or floating at the box without one.
-            val shownText = rememberLastNonNull(textEdit)
-            if (shownText != null) {
-                val bar = @Composable {
-                    ContextBarVisibility(textEditing) {
-                        TextFormatBar(
-                            info = shownText,
-                            onFormat = controller::applyTextFormat,
-                            onMenu = { kind, bounds -> chrome.toggle(ChromePopover.TextMenu(kind, bounds)) },
-                            onDone = controller::finishTextEditing,
-                        )
+            OwnScope {
+                val shownText = rememberLastNonNull(derived { textEdit?.copy(bounds = Rect.Zero) })
+                if (shownText != null) {
+                    val bar = @Composable {
+                        ContextBarVisibility(textEditing) {
+                            TextFormatBar(
+                                info = shownText,
+                                onFormat = controller::applyTextFormat,
+                                onMenu = { kind, bounds -> chrome.toggle(ChromePopover.TextMenu(kind, bounds)) },
+                                onDone = controller::finishTextEditing,
+                            )
+                        }
                     }
-                }
-                if (imeVisible) {
-                    Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = margin, vertical = ChromeDefaults.Gap)) { bar() }
-                } else {
-                    ContextBarLayout(shownText.bounds.translate(canvasOrigin), topInset = topRow - margin + topDock, bottomInset = bottomDock) { bar() }
+                    if (imeVisible) {
+                        Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = margin, vertical = ChromeDefaults.Gap)) { bar() }
+                    } else {
+                        ContextBarLayout(rememberLastPlace { textEdit?.bounds?.translate(canvasOrigin()) }, topInset = topRow - margin + topDock, bottomInset = bottomDock) { bar() }
+                    }
                 }
             }
 
@@ -1150,17 +1174,21 @@ internal fun EditorScaffold(
         }
 
         // Page overview as a side panel on wide windows; the chrome above keeps clear of it.
-        PageOverviewPanel(
-            layout = pagePanel,
-            open = pagePanelOpen,
-            docId = docId,
-            pages = pages,
-            currentIndex = pageIndex,
-            onClose = { chrome.pagePanelOpen = false },
-            onJump = { index -> controller.scrollToPage(index) },
-            onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
-            onTransferred = ::announceTransfer,
-        )
+        OwnScope {
+            PageOverviewPanel(
+                layout = pagePanel,
+                open = pagePanelOpen,
+                docId = docId,
+                pages = pages,
+                isDrawing = controller.isDrawing,
+                drawnPage = { controller.drawnPageId },
+                currentIndex = pageIndex,
+                onClose = { chrome.pagePanelOpen = false },
+                onJump = { index -> controller.scrollToPage(index) },
+                onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
+                onTransferred = ::announceTransfer,
+            )
+        }
 
         // ------------------------------------------------------------- popover
         val open = chrome.popover
@@ -1493,7 +1521,7 @@ internal fun EditorScaffold(
             docId = docId,
             title = title,
             currentPageId = currentPage?.id,
-            pageCount = pages.size,
+            pageCount = pageCount,
             selection = sheet.pageIds,
             onDismiss = { chrome.sheet = null },
             onSaved = { message(exportSaved) },
@@ -1565,15 +1593,36 @@ private fun PanePageIndicator(
     val pages by controller.pages.collectAsState()
     val pageIndex by controller.currentPageIndex.collectAsState()
     val zoom by controller.zoom.collectAsState()
-    if (pages.isEmpty()) return
-    val infinite = document?.type == DocumentType.WHITEBOARD || pages.getOrNull(pageIndex)?.isInfinite == true
+    val pageCount = derived { pages.size }
+    if (pageCount == 0) return
+    val infinite = derived { document?.type == DocumentType.WHITEBOARD || pages.getOrNull(pageIndex)?.isInfinite == true }
     PageIndicator(
         pageIndex = pageIndex,
-        pageCount = pages.size,
+        pageCount = pageCount,
         zoom = zoom,
         infinite = infinite,
         onClick = { onClick(infinite) },
         modifier = modifier,
         quiet = !active,
     )
+}
+
+/** What this has once [known] says that it is something, and what is [stored] until then. */
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun <T> StateFlow<T>.orUntilThen(stored: Flow<T>, known: (T) -> Boolean): Flow<T> =
+    map(known).distinctUntilChanged().flatMapLatest { if (it) this else stored }
+
+/** The result of [read]; who calls this composes again when the result changes, not with everything it was read from. */
+@Composable
+private fun <T> derived(read: () -> T): T = remember(read) { derivedStateOf(read) }.value
+
+/** What [content] reads composes only [content] again, not what is around it. */
+@Composable
+private fun OwnScope(content: @Composable () -> Unit) = content()
+
+/** For the layout: [place], and once there is none any more, the last one. What stood there fades out there. */
+@Composable
+private fun rememberLastPlace(place: () -> Rect?): () -> Rect {
+    val last = remember { arrayOf(Rect.Zero) }
+    return remember(place) { { place()?.also { last[0] = it } ?: last[0] } }
 }

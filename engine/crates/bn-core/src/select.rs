@@ -449,7 +449,7 @@ impl Page {
 mod tests {
     use super::*;
     use crate::model::{kind, Brush, ShapeKind};
-    use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_SKIP_SELECTED};
+    use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_ONLY_HIGHLIGHT, RENDER_ONLY_INK, RENDER_SKIP_SELECTED};
     use crate::testutil::{line_samples, stroke_data, temp_dir};
 
     /// Page with three horizontal pen lines (y = 20, 40, 60), a highlighter line (y = 80) and
@@ -674,6 +674,17 @@ mod tests {
         assert_eq!(at(&sprite, 100, 40)[3], 255, "selected pen stroke");
         assert_eq!(at(&sprite, 100, 80)[3], 0, "unselected stroke is absent");
         assert_eq!(at(&sprite, 100, 160)[3], 128, "selected highlighter at half opacity");
+
+        // one layer at a time: one above the other they are the whole sprite
+        let mut one = |flags: u32| {
+            let mut pixels = vec![0xEEu8; vp.byte_len()];
+            assert!(render_selection(&view, &vp, flags, &mut pixels).expect("render"));
+            pixels
+        };
+        let (ink, highlight) = (one(RENDER_ONLY_INK), one(RENDER_ONLY_HIGHLIGHT));
+        assert_eq!((at(&ink, 100, 40)[3], at(&ink, 100, 160)[3]), (255, 0));
+        assert_eq!((at(&highlight, 100, 40)[3], at(&highlight, 100, 160)[3]), (0, 128));
+        assert!(sprite.iter().zip(ink.iter().zip(&highlight)).all(|(&both, (&ink, &highlight))| both == ink + highlight), "they do not meet");
 
         let mut ink = vec![0u8; vp.byte_len()];
         render_tile(&view, Layer::Ink, &vp, RENDER_SKIP_SELECTED, &mut ink).expect("render");

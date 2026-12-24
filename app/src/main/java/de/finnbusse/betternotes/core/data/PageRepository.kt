@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
@@ -113,7 +114,10 @@ class PageRepository(
 
     fun observePages(docId: String): Flow<List<PageEntity>> = pages.observeForDocument(docId)
     fun observePage(id: String): Flow<PageEntity?> = pages.observe(id)
-    fun observeFirstPage(docId: String): Flow<PageEntity?> = pages.observeFirst(docId)
+
+    /** The first page of every document that has one, by document. */
+    fun observeFirstPages(): Flow<Map<String, PageEntity>> = pages.observeFirstPages().map { all -> all.associateBy { it.docId } }
+
     suspend fun getPages(docId: String): List<PageEntity> = pages.getForDocument(docId)
     suspend fun getPage(id: String): PageEntity? = pages.get(id)
     suspend fun getFirstPage(docId: String): PageEntity? = pages.getFirst(docId)

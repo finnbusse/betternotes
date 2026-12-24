@@ -203,6 +203,29 @@ class PageTextE2ETest {
         assertEquals(longText, story())
     }
 
+    /** Its page is far from what is in view, so only the text itself asks for it. */
+    @Test
+    fun aPageTheTextWaitsForIsTriedAgainWithTheNextSave() {
+        runBlocking { repeat(11) { app.pages.addPage(h.docId) } }
+        waitPages(12)
+        val known = c.pages.value.map { it.id }
+        c.startPageText()
+        h.idle()
+        var tries = 0
+        c.beforeAcquire = { id -> if (id !in known && tries++ == 0) throw IllegalStateException("busy") }
+        c.scrollToPage(11, animate = false)
+        h.idle()
+        editText()!!.text.insert(0, words(700))
+        waitUntil(message = "the first try") { h.idle(); tries == 1 && c.slots.size == 13 && c.slots.none { it.loading } }
+        assertTrue("the text waits", c.pageText.busy)
+        assertEquals("out of view", 11, c.currentPageIndex.value)
+        runBlocking { assertTrue(app.pageStore.flush(c.slots[0].id)) }
+        waitUntil(message = "the text goes on") { !c.pageText.busy }
+        c.beforeAcquire = null
+        finish()
+        assertEquals(words(700), story())
+    }
+
     @Test
     fun deletingTextPullsLinesBackAndRemovesTheInsertedPages() {
         c.startPageText()

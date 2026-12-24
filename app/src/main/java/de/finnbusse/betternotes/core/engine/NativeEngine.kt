@@ -38,7 +38,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 7
+    const val ABI = 10
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -205,6 +205,22 @@ object NativeEngine {
     const val AREA_OUTLINED = 2
     const val AREA_UNSEEN = 3
 
+    // Results of updateTile
+    /** Nothing is drawn on the tile: all pixels are transparent. */
+    const val TILE_EMPTY = 0
+
+    /** The tile has new pixels. */
+    const val TILE_DRAWN = 1
+
+    /** The tile shows the same as before; its pixels were not touched. */
+    const val TILE_SAME = 2
+
+    /** Of the selected strokes ([renderSelectionOver]) only those of [LAYER_INK]. */
+    const val RENDER_ONLY_INK = 4
+
+    /** Of the selected strokes ([renderSelectionOver]) only those of [LAYER_HIGHLIGHT]. */
+    const val RENDER_ONLY_HIGHLIGHT = 8
+
     /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
     const val RENDER_PAPER_SHIFT = 8
 
@@ -345,6 +361,17 @@ object NativeEngine {
     /** Monotonic counter, incremented by every content change (including undo/redo). */
     @JvmStatic external fun pageRevision(page: Long): Long
 
+    /**
+     * Stays the same as long as the image and text boxes ([elementsJson]) do: their content and
+     * place, whether they are selected, whether the replay dims them. Ink that is written or
+     * erased does not change it. The numbers of two opened pages are never the same.
+     *
+     * It is the number of the first state of the page that has them so, and states are numbered
+     * upwards: a tile whose `view` ([updateTile]) is this number or a greater one knows of the
+     * selection as it is now.
+     */
+    @JvmStatic external fun pageBoxesRevision(page: Long): Long
+
     /** Number of elements matching [kindMask]. */
     @JvmStatic external fun pageElementCount(page: Long, kindMask: Int): Int
 
@@ -373,10 +400,21 @@ object NativeEngine {
     ): Long
 
     /**
-     * Feeds input samples and returns the geometry delta of the wet stroke.
+     * Feeds input samples: call it with every event, as it comes. The stroke is complete with
+     * them; what it looks like is asked for with [strokeAdd] (n = 0), once per frame. How often
+     * that happens makes no difference to the ink: the committed stroke depends on the samples
+     * and their order alone.
      *
      * @param points `n * 5` floats: `x, y, pressure (0..1), tilt (rad, 0 = perpendicular), dtMs`
      *   where `dtMs` is the time since [strokeBegin]. Use pressure 0.5 for devices without pressure.
+     */
+    @JvmStatic external fun strokeFeed(stroke: Long, points: FloatArray, n: Int)
+
+    /**
+     * Feeds input samples like [strokeFeed] and returns the geometry delta of the wet stroke since
+     * the last call.
+     *
+     * @param points `n * 5` floats as for [strokeFeed]; `n = 0` only asks for the geometry
      * @param predicted optional `m * 5` floats of predicted samples; they only affect the returned
      *   tail geometry and are never stored.
      * @return wet geometry delta: `[reset, frozenCount, tailCount, contour…]` where each contour
@@ -721,7 +759,33 @@ object NativeEngine {
         backdrop: ByteBuffer?,
     ): Int
 
-    /** [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]). */
+    /**
+     * [renderTileOver] for a tile that was rendered before. [view] (one element) names the state
+     * of the page the pixels in [dst] are from, as this function left it there; the other
+     * arguments must be those of that call. The tile is brought to the current state, which is
+     * written to [view], by drawing only what lies around the strokes that came, went or changed
+     * in between; the pixels are exactly those of a new tile. With 0, or a state the engine no
+     * longer knows, everything is drawn and it does not matter what [dst] holds.
+     * @return one of `TILE_*`
+     */
+    @JvmStatic external fun updateTile(
+        page: Long,
+        layer: Int,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+        backdrop: ByteBuffer?,
+        view: LongArray,
+    ): Int
+
+    /**
+     * [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]),
+     * both layers in one picture or, with [RENDER_ONLY_INK] or [RENDER_ONLY_HIGHLIGHT], one of them.
+     */
     @JvmStatic external fun renderSelectionOver(
         page: Long,
         originX: Float,

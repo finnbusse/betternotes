@@ -1,0 +1,13 @@
+HSPLde/finnbusse/betternotes/BetterNotesApp**->**(**)**
+HSPLde/finnbusse/betternotes/MainActivity**->**(**)**
+HSPLde/finnbusse/betternotes/app/**->**(**)**
+HSPLde/finnbusse/betternotes/core/engine/**->**(**)**
+HSPLde/finnbusse/betternotes/core/data/**->**(**)**
+HSPLde/finnbusse/betternotes/core/model/**->**(**)**
+HSPLde/finnbusse/betternotes/core/ui/**->**(**)**
+HSPLde/finnbusse/betternotes/feature/editor/**->**(**)**
+HSPLde/finnbusse/betternotes/feature/library/**->**(**)**
+HSPLde/finnbusse/betternotes/feature/pdf/PdfRendererPageSource**->**(**)**
+HSPLde/finnbusse/betternotes/feature/pdf/PlatformPdf**->**(**)**
+HPLandroidx/input/motionprediction/**->**(**)**
+Lde/finnbusse/betternotes/**;

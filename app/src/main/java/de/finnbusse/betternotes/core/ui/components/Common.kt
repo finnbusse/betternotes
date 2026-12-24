@@ -106,6 +106,6 @@ fun DelayedLoading(modifier: Modifier = Modifier) {
 @Composable
 fun BnSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     SnackbarHost(state, modifier) { data ->
-        Snackbar(data, shape = RoundedCornerShape(20.dp), actionColor = MaterialTheme.colorScheme.inversePrimary)
+        Snackbar(data, Modifier.coversCanvas(8.dp), shape = RoundedCornerShape(20.dp), actionColor = MaterialTheme.colorScheme.inversePrimary)
     }
 }

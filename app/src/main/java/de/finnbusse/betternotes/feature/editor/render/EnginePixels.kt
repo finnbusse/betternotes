@@ -24,17 +24,26 @@ object EnginePixels {
 
     /** Copies the first `bitmap.width * bitmap.height` pixels of [buf] into [bitmap]. [buf] may be modified. */
     fun copy(buf: ByteBuffer, bitmap: Bitmap) {
-        if (swapRedBlue) {
-            val n = bitmap.width * bitmap.height * 4
-            var i = 0
-            while (i < n) {
-                val r = buf.get(i)
-                buf.put(i, buf.get(i + 2))
-                buf.put(i + 2, r)
-                i += 4
-            }
-        }
+        if (swapRedBlue) swapRedBlue(buf, bitmap.width * bitmap.height * 4)
         buf.rewind()
         bitmap.copyPixelsFromBuffer(buf)
+    }
+
+    /** The other way round: what [copy] put into [bitmap], as the engine made it. */
+    fun read(bitmap: Bitmap, buf: ByteBuffer) {
+        buf.rewind()
+        bitmap.copyPixelsToBuffer(buf)
+        if (swapRedBlue) swapRedBlue(buf, bitmap.width * bitmap.height * 4)
+        buf.rewind()
+    }
+
+    private fun swapRedBlue(buf: ByteBuffer, bytes: Int) {
+        var i = 0
+        while (i < bytes) {
+            val r = buf.get(i)
+            buf.put(i, buf.get(i + 2))
+            buf.put(i + 2, r)
+            i += 4
+        }
     }
 }

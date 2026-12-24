@@ -16,6 +16,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ToolState
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.fail
 import org.robolectric.Robolectric
@@ -62,10 +63,13 @@ fun warmUpNativeGraphics() {
 
 /** Sets settings/tools and waits until the hot flows show them. For a canvas that is open already: [CanvasHarness.configure]. */
 fun configure(app: AppContainer, settings: (AppSettings) -> AppSettings = { it }, tools: (ToolState) -> ToolState = { it }) {
-    runBlocking {
+    // not blocking: a tool change still on its way to the same store needs the main thread to be done
+    val stored = app.scope.async {
         app.settings.update(settings)
         app.settings.updateToolState(tools)
     }
+    waitUntil(message = "settings stored") { stored.isCompleted }
+    runBlocking { stored.await() }
     val wantS = settings(app.settings.settings.value)
     val wantT = tools(app.settings.toolState.value)
     waitUntil(message = "settings") { app.settings.settings.value == wantS && app.settings.toolState.value == wantT }
@@ -253,9 +257,10 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
 
     /**
      * A two-finger pinch around screen point ([cx], [cy]): the fingers start [fromSpan] px apart
-     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`).
+     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`). [afterEvent]
+     * runs after every move and after the fingers are lifted.
      */
-    fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16) {
+    fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16, afterEvent: () -> Unit = {}) {
         val down = clock + 1
         var t = down
         val ids = intArrayOf(0, 1)
@@ -268,12 +273,14 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         for (k in 1..steps) {
             t += stepMs
             dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, xs(fromSpan + (toSpan - fromSpan) * k / steps), ys, 0.5f, 4f))
+            afterEvent()
         }
         t += stepMs
         dispatch(obtain(down, t, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), ids, kinds, xs(toSpan), ys, 0f, 4f))
         t += 5
         dispatch(obtain(down, t, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(cx - toSpan / 2f), floatArrayOf(cy), 0f, 4f))
-        clock = t + 1000
+        afterEvent()
+        clock = maxOf(clock, t) + 1000
         idle()
     }
 

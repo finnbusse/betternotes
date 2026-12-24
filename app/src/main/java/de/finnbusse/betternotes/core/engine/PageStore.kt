@@ -688,8 +688,14 @@ class PageStore(
         val written = try {
             page.saving.withLock {
                 val replaced = earlier?.before(page.docId, page.pageId)
-                // The ink first; what it replaced is kept when it is safe.
-                engine.save(page.handle).also { written -> if (written) earlier?.after(page.docId, page.pageId, replaced) }
+                engine.save(page.handle).also { written ->
+                    if (written) {
+                        // The ink first; what it replaced is kept when it is safe.
+                        earlier?.after(page.docId, page.pageId, replaced)
+                        // Whoever waits for this save (leaving the app, a backup) finds the rows as new as the file.
+                        touchRows(page)
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -705,19 +711,18 @@ class PageStore(
             failing.remove(page.pageId)
         }
         if (recovered) integrity?.report(IntegrityEvent.SaveRecovered(page.docId, page.pageId))
-        if (written) {
-            val now = System.currentTimeMillis()
-            try {
-                pageDao.touch(page.pageId, now)
-                documentDao.touch(page.docId, now)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Exception) {
-                Log.w(TAG, "page saved, but updating its row failed: ${t.javaClass.simpleName}")
-            }
-            _saved.tryEmit(PageSaved(page.docId, page.pageId))
-        }
+        if (written) _saved.tryEmit(PageSaved(page.docId, page.pageId))
         return true
+    }
+
+    private suspend fun touchRows(page: EnginePage) {
+        try {
+            documentDao.touchWithPage(page.docId, page.pageId, pageDao, System.currentTimeMillis())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Exception) {
+            Log.w(TAG, "page saved, but updating its row failed: ${t.javaClass.simpleName}")
+        }
     }
 
     private fun onSaveFailed(page: EnginePage, t: Throwable) {

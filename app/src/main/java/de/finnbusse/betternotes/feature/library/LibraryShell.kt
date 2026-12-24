@@ -56,7 +56,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -87,6 +90,7 @@ import de.finnbusse.betternotes.feature.search.SearchScreen
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
 import de.finnbusse.betternotes.feature.settings.TabletCopySheet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -132,10 +136,19 @@ internal fun LibraryShell(
     val resources = LocalContext.current.resources
 
     val clock = LocalLibraryClock.current
-    val now by produceState(clock.millis(), clock) {
-        while (true) {
-            delay(30_000)
-            value = clock.millis()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(clock.millis(), clock, vm, lifecycle) {
+        // Only while somebody sees it, and no more often than some label changes: with nothing
+        // written today that is once an hour. Half a minute is close enough for "5 min ago".
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.data.collectLatest { data ->
+                while (true) {
+                    val at = clock.millis()
+                    value = at
+                    val next = LibraryLogic.nextTimeLabel(at, data.documents.map { it.modifiedAt }, data.trash.mapNotNull { it.trashedAt }, clock.zone)
+                    delay((next - at).coerceAtLeast(30_000))
+                }
+            }
         }
     }
 

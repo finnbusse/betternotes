@@ -85,6 +85,8 @@ feature-specific persistence (recordings) uses its DAO directly.
   Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
+  The small pictures of the library all take their page from `AppContainer.firstPages`: one query
+  for every notebook, and a notebook seen before has its picture in the first frame.
 - Files: see `core/data/DocumentFiles.kt`. Next to a page file the engine keeps its previous
   generation (`.prev`), damaged files it set aside (`.damaged-<time>`) and, while the page has
   changes that are not saved yet, its log (`.log`); what is guaranteed about all of this is
@@ -144,6 +146,15 @@ Principles:
   when the pen lifts.
 - **CPU tiles**: `renderTile` rasterises with anti-aliasing into caller-provided RGBA buffers; the
   app composites tiles on the GPU. Rendering is pure and parallel.
+- **A tile is completed, not drawn again**: `updateTile` (ABI 10) takes the old pixels of a tile and
+  the number of the page state they show. The page keeps its last 128 states; what differs between
+  that one and the current one is cleared in the tile and drawn again with everything that touches
+  it, in order. The result is the tile `renderTile` would make, bit by bit
+  (`render_tests.rs`, `an_updated_tile_is_a_new_tile_bit_by_bit`); wherever that cannot be known
+  (state no longer kept, replay) it is drawn from nothing. It also says when nothing changed.
+- **Changes announce what they are**: `pageBoxesRevision` stands still while only ink is added or
+  erased, so the app reads texts and images again only when they can have changed. Whatever does
+  not say that it touches ink alone (`PageState::only_ink`) counts as a change of the boxes.
 - **Pencil = outline x paper grain**: `BRUSH_PENCIL` strokes are filled through a procedural grain
   that is a function of the page position only (`bn-core/src/grain.rs`: 64 pt period, integer
   mip pyramid), so tiles, zoom levels and re-renders agree. The tone of a stroke (pressure) is
@@ -180,11 +191,95 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   is open, once and at its place, and not at all when it is out of view by then. Pictures picked
   outside the app and page text open their page at once (`loadNow`); ink waits in `CanvasInput`.
   A jump (`scrollToPage`) before the notebook is laid out goes before the stored place.
+- A save costs one page file and one commit: `DocumentDao.touchWithPage` changes the page row and
+  the document row together. The open editor hears about it as new `modifiedAt`/`thumbVersion`
+  values and does nothing with them: pages are laid out and drawn again only when their list, size
+  or paper changed, and the place in the notebook is written only when it is another one
+  (`SaveCostTest`).
+- `EditorScaffold` only declares the state of controller and database; it is about a thousand lines
+  and must not run while somebody writes. What changes with the pen, a selection or a save is read
+  by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
+  while laying out and drawing (the place of the selection bar, the chrome stepping back).
+  `ShellCompositionTest` counts it: a stroke composes nothing at all.
+- The page panel shows what a save changed on the page the pen is on (`drawnPageId`) once the pen has
+  rested for two seconds or has gone on to another page, one picture for all the saves until then,
+  and one every 15 s if somebody writes on and on (`pagesOnceThePenRests`); everything else, the
+  other pages included, at once (`PagePanelWhileWritingTest`).
+- Behind another app a screen asks for nothing: whatever comes from the database, the settings or
+  the recorder is collected with `collectAsStateWithLifecycle`. Saving does not hang on it:
+  `ON_STOP` writes the open pages at once (`CoveredEditorTest`).
+  The library looks at the clock when the next label changes (`LibraryLogic.nextTimeLabel`), not
+  in an interval, and only while it is seen (`LibraryClockTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
   of the same document (open in a second window) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
-- Engine pixels reach bitmaps only through `render/EnginePixels.copy` (true colours on Android and
-  on the BGRA host graphics used by JVM tests and screenshots).
+- Engine pixels reach bitmaps only through `render/EnginePixels.copy`, and come back through
+  `read` (true colours on Android and on the BGRA host graphics used by JVM tests and screenshots).
+- **Wet ink** (the stroke under the pen, finished strokes until their tiles are there, gestures
+  waiting for their page) is drawn by `canvas/WetInk.kt` and nowhere else, onto whatever canvas it
+  is given in view coordinates. A layer (pencil, highlighter, translucent or two-tone ink) is as
+  large as the ink in it, never as the page (`WetInkE2ETest` counts the pixels and compares).
+- **Finished ink changes over tile by tile.** A stroke gives only its own layer new tiles, and they
+  arrive over several frames, because the uploads of a frame have a limit. Where a tile already
+  shows the stroke (`TileCache.shows`: rendered from its revision of the page or a later one, even
+  if there is more to come), the wet ink is left out, for ink on top of itself is darker; elsewhere
+  it stays. `InkSurfaceE2ETest` checks every frame in between, for every pen. A stroke is let go when
+  one zoom level has all of it, not when it is out of view: the tiles there may be older than it.
+- **What a tile lacks is shown by one that has it** (`canvas/TilePieces.kt`). A tile rendered before
+  something was written stays in memory when the zoom changes. Coming back to its level, the place of
+  the tile is divided among the tiles of all levels, those that know more of the page first and
+  never two on top of each other, until it is rendered again; `dropOtherLevels` therefore keeps
+  what was on the screen and what a page still needs (`InkPresenceE2ETest`).
+- **Selected ink is lifted off the tiles and put back tile by tile** (`canvas/LiftedInk.kt`,
+  `SelectionState`). It floats above the page as a picture, one for the highlighters and one for the
+  rest (`RENDER_ONLY_*`, ABI 10), because the tiles of the two layers do not come together. The tiles
+  are drawn without it (`RENDER_SKIP_SELECTED`) only once the picture is there, and after the ink is
+  let go the picture stays until every tile has it again, out of view and at other zoom levels as
+  well. In between it is cut to the tiles that lack the ink. Which these are is known from the state
+  of the page a tile was drawn from (`Tile.view`) against the states in which the ink was selected
+  (`pageBoxesRevision`). Pictures and texts are no ink: selecting them draws no tile. Every frame of
+  selecting, changing, copying and undoing is compared in `SelectionFramesE2ETest`.
+- **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
+  samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
+  and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink
+  is drawn) and once more without a tip when the pen is lifted. The committed stroke depends on
+  the samples and their order alone (`StrokeInputE2ETest`, `engine_tests.rs`).
+- **A frame of ink redraws the surroundings of the pen, not the window** (`canvas/InkSurface.kt`).
+  A frame costs what changed in it, and for Android all of Compose is one view: a small view inside
+  of it has the whole window drawn again. Wet ink and the hover cursor are therefore on a view of
+  their own (`InkView`) beside the Compose view and above it, in the same window, because the
+  highlighter mixes with the page. That view is never laid out again, only moved and scaled by
+  powers of two; another size would redraw the window as well.
+- `InkStage.place` alone decides, for every frame, whether the ink is on that view or in the
+  overlay: the overlay takes it as soon as its area touches chrome or the edge of the canvas, while
+  the overlay shows something above it (lasso, laser, selection, text, page pull) and while the
+  screen comes or goes. Ink so lies under the translucent pills as ever. **Everything drawn above
+  the canvases in the editor's window has to register** with `Modifier.coversCanvas`
+  (`BnFloatingSurface` does); `ChromeCoversTest` finds what does not. `InkSurfaceE2ETest` and
+  `InkUnderChromeE2ETest` count the pixels of a frame and compare both ways frame by frame.
+- The overlay (lasso, laser, flashes, selection, and ink where the above says so) is drawn when
+  something on it changed, and only then. The frame loop runs while something changes with time and
+  the canvas can be seen; every age is counted in uptime against the time of the frame, so what
+  fades ends even if the window went away meanwhile, and nothing runs on during a recording with
+  the display off (`OverlayFramesE2ETest`). The dashes of the lasso (`canvas/LassoLine.kt`) march
+  by the same clock, as fast on a 120 Hz display as at 60 Hz.
+- A frame of a scroll looks for pages to open or close only when other pages are in view or the
+  answer can have changed (`ensurePages`, `pagesStale`), and one coroutine stores the view once it
+  has been left alone (`ScrollFramesE2ETest`).
+- Tiles (`canvas/TileCache.kt`): up to three workers. `PdfRenderer` draws one tile at a time, so at
+  most one worker waits for it and the others go on with the ink; a single worker does the ink
+  first. `PdfRendererPageSource` keeps the page open from one tile to the next. A finished stroke
+  makes only the tiles of its own layer stale (`applied(…, layer)`); undo, erasing, pasting and
+  whatever else can touch both leave the layer out. A worker lets go of an engine page before it
+  waits for anything else, because `dropPage` holds back the release of the page until then, for
+  everyone who asked meanwhile (a page can be left, opened and left again during one PDF tile).
+- What was made on a worker goes to the GPU from there (`render/GpuUploads.kt`: tiles, decoded
+  images, the PDF preview, the lifted selection), at most 6 MB per frame, instead of in the frame
+  that first shows it. Bitmaps for software canvases (thumbnails, exports) are never uploaded.
+- Memory: the tile cache forgets the longest unused tiles beyond its bytes and beyond 2,000
+  entries. What lies around the view is only prepared where it fits in beside what is in use:
+  prefetched tiles that push out each other would be drawn for ever (`ScrollFramesE2ETest`). When Android asks for memory, tiles and images (`CanvasHostView.onTrimMemory`) and the
+  thumbnails (`ThumbnailStore`) are given back; both come back from what is on disk.
 - End-to-end tests drive the real canvas and engine with synthetic MotionEvents
   (`app/src/test/.../feature/editor/canvas/CanvasHarness.kt`); `AppSmokeTest` runs the whole app.
 - Input: stylus draws; fingers pan/zoom unless finger drawing is enabled; palm rejection; stylus

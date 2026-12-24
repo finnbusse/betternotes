@@ -32,7 +32,6 @@ class PageSlot(var entity: PageEntity, val slot: Int) {
 
     /** The `elementsJson` [boxes] were parsed from. */
     var boxesJson: String? = null
-    var hasSelection = false
 
     /** What the ink and text of the page are seen on; kept by [PageGrounds]. */
     var ground = InkGround(InkContrast.paperOf(entity), null, true)
@@ -162,10 +161,16 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
     private var currentCount = 0
     val tail = Path().apply { fillType = Path.FillType.WINDING }
 
+    /** The tiles it becomes part of. */
+    val layer: Int get() = if (highlighter) TileGrid.LAYER_HIGHLIGHT else TileGrid.LAYER_INK
+
     /** Set when the stroke was committed: page area and revision whose tiles replace it. */
     var committed = false
     var commitRevision = 0L
     val dirty = FloatArray(4)
+
+    /** The zoom level of the tiles it was written on: all of it was in view there. */
+    var level = 0
 
     /** Applies a `strokeAdd` delta. */
     fun apply(delta: FloatArray) {
@@ -215,7 +220,7 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
     }
 }
 
-/** Fading laser pointer trail in document coordinates. */
+/** Fading laser pointer trail in document coordinates. Times are uptime ms, like those of events and frames. */
 class LaserTrail {
     private val cap = 256
     val xs = FloatArray(cap)
@@ -246,9 +251,7 @@ class LaserTrail {
             size--
         }
     }
-
-    fun clear() { size = 0; start = 0 }
 }
 
-/** A search hit highlight (page coordinates) that fades out. */
+/** A search hit highlight (page coordinates) that fades out from [startMs] (uptime) on. */
 class Flash(val pageId: String, val rects: List<RectF>, val startMs: Long)

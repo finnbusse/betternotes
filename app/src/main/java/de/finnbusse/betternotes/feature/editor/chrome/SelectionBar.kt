@@ -78,10 +78,13 @@ internal fun placeContextBar(
     return IntOffset(x, y.coerceIn(minY, maxY))
 }
 
-/** Places [content] next to [bounds] (root px) with [placeContextBar]; fills its parent. */
+/**
+ * Places [content] next to [bounds] (root px) with [placeContextBar]; fills its parent. [bounds]
+ * is asked for while placing, so content that moves is followed without composing or measuring.
+ */
 @Composable
 internal fun ContextBarLayout(
-    bounds: Rect,
+    bounds: () -> Rect,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
@@ -102,7 +105,7 @@ internal fun ContextBarLayout(
                 val layer = coordinates?.positionInRoot() ?: Offset.Zero
                 placeable.place(
                     placeContextBar(
-                        bounds = bounds.translate(-layer.x, -layer.y).roundToIntRect(),
+                        bounds = bounds().translate(-layer.x, -layer.y).roundToIntRect(),
                         bar = IntSize(placeable.width, placeable.height),
                         container = IntSize(constraints.maxWidth, constraints.maxHeight),
                         margin = margin,

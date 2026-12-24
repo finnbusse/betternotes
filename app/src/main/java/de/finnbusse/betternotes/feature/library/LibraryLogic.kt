@@ -254,6 +254,24 @@ object LibraryLogic {
         }
     }
 
+    /**
+     * When something the library says about time reads differently next, after [now]: the age of a
+     * document [changed] or [trashed] then, the days a trashed one has left, or, with the full hour,
+     * the greeting and the date. Until then nobody has to look at the clock.
+     */
+    fun nextTimeLabel(now: Long, changed: List<Long>, trashed: List<Long>, zone: ZoneId = ZoneId.systemDefault()): Long {
+        /** The first full [step] after [then] that is still to come. */
+        fun next(then: Long, step: Long): Long = then + (Math.floorDiv(now - then, step) + 1) * step
+        fun nextAge(then: Long): Long = when {
+            now - then < HOUR_MS -> next(then, MINUTE_MS)
+            now - then < DAY_MS -> next(then, HOUR_MS)
+            // "Yesterday", days and dates change at midnight, a full hour.
+            else -> Long.MAX_VALUE
+        }
+        val hour = Instant.ofEpochMilli(now).atZone(zone).truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli()
+        return minOf(hour, changed.minOfOrNull(::nextAge) ?: hour, trashed.minOfOrNull { minOf(nextAge(it), next(it, DAY_MS)) } ?: hour)
+    }
+
     private const val MINUTE_MS = 60_000L
     private const val HOUR_MS = 60 * MINUTE_MS
     private const val DAY_MS = 24 * HOUR_MS

@@ -214,6 +214,21 @@ class EngineJniTest {
     }
 
     @Test
+    fun samplesFedWithTheirEventsShowInTheNextGeometry() {
+        val page = open()
+        val path = samples(trace(10f, 10f, 200f, 40f, 40f, 80f))
+        val n = path.size / 5
+        val (whole, events) = List(2) { NativeEngine.strokeBegin(page, NativeEngine.BRUSH_FOUNTAIN, 0xFF102030.toInt(), 2f, 1f, 0, 5) }
+        for (at in 0 until n) NativeEngine.strokeFeed(events, path.copyOfRange(at * 5, at * 5 + 5), 1)
+        val ink = NativeEngine.strokeAdd(whole, path, n, null, 0)
+        assertArrayEquals(ink, NativeEngine.strokeAdd(events, path, 0, null, 0), 0f)
+        assertTrue(checkWire(ink).second >= 1)
+        assertEquals("nothing new since", 0, checkWire(NativeEngine.strokeAdd(events, path, 0, null, 0)).second)
+        NativeEngine.strokeCancel(whole)
+        assertTrue(NativeEngine.strokeEnd(events, dirty) > 0)
+    }
+
+    @Test
     fun undoRedoAndErasers() {
         val page = open()
         assertFalse(NativeEngine.canUndo(page))
@@ -618,6 +633,44 @@ class EngineJniTest {
     }
 
     @Test
+    fun aTileIsBroughtUpToDateAndInkLeavesTheBoxesAlone() {
+        val page = open()
+        val text = NativeEngine.elementAdd(page, NativeEngine.KIND_TEXT, floatArrayOf(1f, 0f, 0f, 1f, 5f, 60f), 40f, 20f, "{}", 5)
+        val boxes = NativeEngine.pageBoxesRevision(page)
+        draw(page, floatArrayOf(10f, 10f, 100f, 12f))
+
+        val view = longArrayOf(0)
+        val kept = ByteBuffer.allocateDirect(128 * 96 * 4)
+        fun update(layer: Int = NativeEngine.LAYER_INK) = NativeEngine.updateTile(page, layer, 0f, 0f, 1f, 128, 96, kept, 0, null, view)
+        assertEquals(NativeEngine.TILE_DRAWN, update())
+        assertArrayEquals(bytes(tile(page, NativeEngine.LAYER_INK).second), bytes(kept))
+        val first = view[0]
+        assertTrue(first != 0L)
+        assertEquals("nothing happened", NativeEngine.TILE_SAME, update())
+        assertEquals(first, view[0])
+
+        draw(page, floatArrayOf(20f, 5f, 90f, 50f), NativeEngine.BRUSH_PENCIL)
+        assertEquals(NativeEngine.TILE_DRAWN, update())
+        assertTrue(view[0] != first)
+        assertArrayEquals(bytes(tile(page, NativeEngine.LAYER_INK).second), bytes(kept))
+        draw(page, floatArrayOf(20f, 5f, 90f, 50f), NativeEngine.BRUSH_HIGHLIGHTER)
+        assertEquals("the other layer", NativeEngine.TILE_SAME, update())
+
+        val erase = NativeEngine.eraseBegin(page, NativeEngine.ERASE_STROKE, 40f, NativeEngine.KIND_STROKE)
+        assertTrue(NativeEngine.eraseMove(erase, floatArrayOf(10f, 10f, 100f, 40f), 2, dirty))
+        assertTrue(NativeEngine.eraseEnd(erase))
+        assertEquals(NativeEngine.TILE_EMPTY, update())
+        assertTrue(bytes(kept).all { it == 0.toByte() })
+        assertEquals("ink came and went", boxes, NativeEngine.pageBoxesRevision(page))
+        assertTrue(NativeEngine.elementSetPayload(page, text, "{\"t\":1}"))
+        assertTrue(boxes != NativeEngine.pageBoxesRevision(page))
+
+        assertThrows(IllegalStateException::class.java) {
+            NativeEngine.updateTile(page, 0, 0f, 0f, 1f, 128, 96, kept, 0, null, LongArray(0))
+        }
+    }
+
+    @Test
     fun programmingErrorsBecomeExceptions() {
         val page = open()
         val bogus = page + 1_000_000
@@ -629,6 +682,8 @@ class EngineJniTest {
         val short = assertThrows(IllegalStateException::class.java) { NativeEngine.strokeAdd(stroke, FloatArray(9), 2, null, 0) }
         assertTrue(short.message.orEmpty().contains("points"))
         assertThrows(IllegalStateException::class.java) { NativeEngine.strokeAdd(stroke, FloatArray(5), -1, null, 0) }
+        assertThrows(IllegalStateException::class.java) { NativeEngine.strokeFeed(stroke, FloatArray(9), 2) }
+        assertThrows(IllegalStateException::class.java) { NativeEngine.strokeFeed(bogus, FloatArray(5), 1) }
         assertThrows(IllegalStateException::class.java) { NativeEngine.strokeEnd(stroke, FloatArray(3)) }
         // The failed strokeEnd did not consume the session.
         checkWire(NativeEngine.strokeAdd(stroke, samples(floatArrayOf(5f, 5f)), 1, null, 0))

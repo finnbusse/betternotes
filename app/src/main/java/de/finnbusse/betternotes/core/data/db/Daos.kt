@@ -107,6 +107,13 @@ interface DocumentDao {
     @Query("UPDATE documents SET modifiedAt = :now WHERE id = :id")
     suspend fun touch(id: String, now: Long)
 
+    /** [PageDao.touch] and [touch] for the page's document, as one commit: a save costs one sync of the log. */
+    @Transaction
+    suspend fun touchWithPage(id: String, pageId: String, pages: PageDao, now: Long) {
+        pages.touch(pageId, now)
+        touch(id, now)
+    }
+
     @Query("UPDATE documents SET lastPageIndex = :pageIndex, viewState = :viewState WHERE id = :id")
     suspend fun setViewState(id: String, pageIndex: Int, viewState: String?)
 
@@ -128,8 +135,9 @@ interface PageDao {
     @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
     suspend fun getFirst(docId: String): PageEntity?
 
-    @Query("SELECT * FROM pages WHERE docId = :docId ORDER BY position LIMIT 1")
-    fun observeFirst(docId: String): Flow<PageEntity?>
+    /** The first page of every document that has one. */
+    @Query("SELECT p.* FROM documents d INNER JOIN pages p ON p.id = (SELECT id FROM pages WHERE docId = d.id ORDER BY position LIMIT 1)")
+    fun observeFirstPages(): Flow<List<PageEntity>>
 
     @Query("SELECT * FROM pages WHERE id = :id")
     suspend fun get(id: String): PageEntity?
