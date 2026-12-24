@@ -920,9 +920,9 @@ internal fun EditorScaffold(
             val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, barHeight) + ChromeDefaults.Gap else 0.dp
             // Where the chrome goes on below the bar; it stays there while all of it goes.
             val topReserved = topRow + audioRoom
-            // Pills glide out of the way of the bar and back; read only while laying out.
-            val pillRoom = animateDpAsState(audioRoom, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pillRoom")
-            val noticeRoom = animateDpAsState(if (chromeShown) audioRoom else 0.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "noticeRoom")
+            // Pills glide out of the way of the bar and back, as fast as its edge comes; read only while laying out.
+            val pillRoom = animateDpAsState(audioRoom, MaterialTheme.motionScheme.fastSpatialSpec(), label = "pillRoom")
+            val noticeRoom = animateDpAsState(if (chromeShown) audioRoom else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "noticeRoom")
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.

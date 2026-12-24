@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
@@ -310,5 +312,26 @@ class FloatingTest : EditorMotionBase() {
         audio(recording())
         val busy = composedIn(60)
         assertTrue("composed in $busy of 60 frames", busy <= 10)
+    }
+
+    /** Its buttons are uncovered as it grows; the page number below it goes down with its edge. */
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun thePageNumberIsNotRunOverByTheBar() {
+        show()
+        audio(recording())
+        settle()
+        audio(playing())
+        settle()
+        audio(recording())
+        settle()
+        audio(playing())
+        val half = with(compose.density) { 22.dp.toPx() }
+        repeat(40) {
+            frame()
+            val seen = compose.onAllNodesWithContentDescription(string(R.string.audio_pause)).fetchSemanticsNodes(false).maxOfOrNull { it.boundsInRoot.bottom } ?: 0f
+            val pill = placeOf(string(R.string.editor_page_of, 3, 24)).center.y - half
+            assertTrue("after ${it + 1} frames: buttons seen down to $seen, page number from $pill", pill >= seen + half / 4)
+        }
     }
 }
