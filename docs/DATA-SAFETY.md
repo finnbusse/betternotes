@@ -763,9 +763,10 @@ recording was finished when it was stopped. All of that is a promise about the f
 whose battery is empty does not keep it. So everything the user makes is on the disk while it is
 being made.
 
-*Tests:* `engine/crates/bn-core/src/journal_tests.rs`, `…/core/engine/PageLogTest.kt`,
-`…/feature/editor/canvas/TypedTextSafetyTest.kt`, `…/canvas/ImageSafetyTest.kt`,
-`…/feature/audio/RecordingSafetyTest.kt`, `…/feature/settings/ServerBackupLogTest.kt`.
+*Tests:* `engine/crates/bn-core/src/journal_tests.rs`, `…/feature_log_tests.rs` (every kind of change
+of a page), `…/core/engine/PageLogTest.kt`, `…/feature/editor/canvas/TypedTextSafetyTest.kt`,
+`…/canvas/ImageSafetyTest.kt`, `…/feature/audio/RecordingSafetyTest.kt`,
+`…/feature/settings/ServerBackupLogTest.kt`.
 
 ### The page log (`<page>.bnp.log`)
 
