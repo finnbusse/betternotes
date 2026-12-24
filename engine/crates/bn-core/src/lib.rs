@@ -62,8 +62,9 @@ mod storage_tests;
 #[cfg(test)]
 pub(crate) mod testutil;
 
+pub use disk::disk_counters;
 pub use engine::Engine;
 pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
-pub const ABI_VERSION: i32 = 11;
+pub const ABI_VERSION: i32 = 12;

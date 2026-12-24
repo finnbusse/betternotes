@@ -338,7 +338,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   `PageStore.draft` is for an open text editor, and whoever takes content from one page and puts it
   on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
   page). `pageSaveErased` (ABI 11) belongs to a save: `PageStore` calls it before `pageSave`, so that
-  what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the logs an earlier process left; `flushAll` does it too.
+  what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the
+  logs an earlier process left; `flushAll` does it too.
+- `NativeEngine.diskCounters` (ABI 12): the bytes, forced writes and names that page files and page
+  logs have cost since the process started. For measuring only.
 - `LeftoverRecordings` (`feature/audio`) completes recordings that ended with the process, once
   after the start. New recordings are ADTS files (`AdtsAudio`, `.aac`).
 - A new file a page or a row refers to is written with `DurableFiles.write` / `copy`, never in place.

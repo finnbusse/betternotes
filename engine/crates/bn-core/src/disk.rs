@@ -10,6 +10,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// Where page files live. All paths are files or directories of one page directory.
@@ -96,6 +97,25 @@ fn renameat2() -> Option<RenameAt2> {
     })
 }
 
+/// What the page files and their logs have cost the storage since the process started. Three
+/// additions beside system calls that take a thousand times as long, so nobody has to switch it on.
+struct Written {
+    bytes: AtomicU64,
+    syncs: AtomicU64,
+    renames: AtomicU64,
+}
+
+static WRITTEN: Written = Written { bytes: AtomicU64::new(0), syncs: AtomicU64::new(0), renames: AtomicU64::new(0) };
+
+fn count(what: &AtomicU64, n: usize) {
+    what.fetch_add(n as u64, Ordering::Relaxed);
+}
+
+/// Bytes written, forced writes, and names changed since the process started.
+pub fn disk_counters() -> [u64; 3] {
+    [&WRITTEN.bytes, &WRITTEN.syncs, &WRITTEN.renames].map(|what| what.load(Ordering::Relaxed))
+}
+
 /// The file system of the device.
 pub(crate) struct RealDisk;
 
@@ -115,6 +135,8 @@ impl Disk for RealDisk {
     fn create(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut file = File::create(path)?;
         file.write_all(bytes)?;
+        count(&WRITTEN.bytes, bytes.len());
+        count(&WRITTEN.syncs, 1);
         file.sync_all()
     }
 
@@ -127,6 +149,7 @@ impl Disk for RealDisk {
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        count(&WRITTEN.renames, 1);
         fs::rename(from, to)
     }
 
@@ -136,6 +159,7 @@ impl Disk for RealDisk {
         };
         let name = |path: &Path| CString::new(path.as_os_str().as_bytes());
         let (a, b) = (name(a)?, name(b)?);
+        count(&WRITTEN.renames, 1);
         // SAFETY: the function has this signature wherever it exists, and both names are strings
         // that end with a zero byte and outlive the call.
         let result = unsafe { renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), EXCHANGE) };
@@ -164,6 +188,7 @@ impl Disk for RealDisk {
 
     fn sync_dir(&self, dir: &Path) {
         if let Ok(dir) = File::open(dir) {
+            count(&WRITTEN.syncs, 1);
             let _ = dir.sync_all();
         }
     }
@@ -171,6 +196,7 @@ impl Disk for RealDisk {
 
 impl Appender for File {
     fn write_at(&self, at: u64, bytes: &[u8]) -> io::Result<()> {
+        count(&WRITTEN.bytes, bytes.len());
         self.write_all_at(bytes, at)
     }
 
@@ -179,6 +205,7 @@ impl Appender for File {
     }
 
     fn sync(&self) -> io::Result<()> {
+        count(&WRITTEN.syncs, 1);
         self.sync_data()
     }
 

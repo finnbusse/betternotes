@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::disk::{Disk, RealDisk};
+use crate::disk::{disk_counters, Disk, RealDisk};
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::geom::{vec2, Affine, Rect};
@@ -234,6 +234,25 @@ fn the_replaced_file_becomes_the_previous_generation_without_being_written_again
         assert_ne!(file_at(&path), replaced);
     }
     assert!(siblings(&path, TEMP_SUFFIX).is_empty());
+}
+
+/// Other tests write at the same time, so only the least that this one did can be told.
+#[test]
+fn what_a_page_costs_the_storage_is_counted() {
+    let before = disk_counters();
+    let path = page_path("storage-counted");
+    let page = Page::open(&path).expect("open");
+    add(&page, 10.0);
+    page.log_changes(true).expect("log");
+    page.save().expect("first save");
+    add(&page, 30.0);
+    page.save().expect("second save");
+    let now = disk_counters();
+    let written = fs::metadata(&path).expect("page file").len() + fs::metadata(previous_path(&path)).expect("previous generation").len();
+    assert!(now[0] - before[0] > written, "both page files and their log");
+    // Each page file and each of its names, and the stroke in the log.
+    assert!(now[1] - before[1] >= 5, "forced writes");
+    assert!(now[2] - before[2] >= 2, "new names");
 }
 
 #[test]

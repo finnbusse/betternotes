@@ -38,7 +38,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 11
+    const val ABI = 12
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -253,6 +253,12 @@ object NativeEngine {
     @JvmStatic fun ensureLoaded() = Unit
 
     @JvmStatic external fun abiVersion(): Int
+
+    /**
+     * What page files and page logs have cost the storage since the process started: into [out] go
+     * the bytes written, the forced writes and the names changed. For measuring only.
+     */
+    @JvmStatic external fun diskCounters(out: LongArray)
 
     // ---------------------------------------------------------------------------------------
     // Pages

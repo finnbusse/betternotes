@@ -206,6 +206,10 @@ fn tile_area(origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, hei
 
 native!(fn abiVersion(_env) -> jint = 0; { Ok(bn_core::ABI_VERSION) });
 
+native!(fn diskCounters(env, out: JLongArray<'l>) -> () = (); {
+    env.set_long_array_region(&out, 0, &bn_core::disk_counters().map(|n| n as i64)).map_err(jni_fail)
+});
+
 native!(fn pageOpen(env, path: JString<'l>) -> jlong = 0; {
     let path = string(env, &path)?;
     Ok(engine().page_open(&path).map_err(fail)? as jlong)
