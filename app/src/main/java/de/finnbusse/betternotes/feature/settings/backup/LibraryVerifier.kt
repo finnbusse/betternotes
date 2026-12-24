@@ -32,6 +32,7 @@ internal class LibraryVerifier(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Milliseconds since the tablet was switched on. */
     private val uptime: () -> Long = SystemClock::elapsedRealtime,
+    private val libraryCheck: () -> LibraryCheck = { app.libraryCheck },
 ) {
     /** The user is back, or a restore exchanged the library. No `IOException`: it says nothing about any file. */
     private class Stopped : RuntimeException()
@@ -45,7 +46,7 @@ internal class LibraryVerifier(
 
     /** Compares the database with the files and tells the user what is wrong ([LibraryCheck]). False when it could not be done now. */
     suspend fun check(): Boolean = try {
-        withLibrary(library = null) { app.libraryCheck.run() }
+        withLibrary(library = null) { libraryCheck().run() }
         true
     } catch (e: Stopped) {
         false
@@ -112,7 +113,11 @@ internal class LibraryVerifier(
 
     /** Lets the pen go first. After a pause the library may be another one: then nothing that was seen means anything. */
     private fun rest(library: String?, going: () -> Unit = {}) {
-        if (app.upkeep.letThePenGoFirst(locked = holding, going) && app.files.notes.library() != library) throw Stopped()
+        val locked = holding
+        if (!app.upkeep.letThePenGoFirst(locked, going)) return
+        // Somebody else may have used the pause for a check of his own.
+        if (locked) holding = true
+        if (app.files.notes.library() != library) throw Stopped()
     }
 
     /** Runs [work] while no restore can replace the library, unless it is not whole, or not [library] any more (null: whichever it is). */

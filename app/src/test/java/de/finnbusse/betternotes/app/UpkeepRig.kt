@@ -1,9 +1,14 @@
 package de.finnbusse.betternotes.app
 
+import de.finnbusse.betternotes.core.data.LibraryCheck
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
+import de.finnbusse.betternotes.feature.settings.backup.LibraryVerifier
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import de.finnbusse.betternotes.feature.settings.backup.UpkeepQueue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -18,10 +23,12 @@ internal class UpkeepRig(
     folder: () -> AutoBackup = { app.autoBackup },
     private val now: () -> Long,
     private val move: (Long) -> Unit,
+    /** The process before this one: what it queued is still queued. */
+    before: UpkeepRig? = null,
 ) : UpkeepQueue {
-    var charging = false
-    var low = false
-    var network = Network.UNMETERED
+    var charging: Boolean = before?.charging ?: false
+    var low: Boolean = before?.low ?: false
+    var network: Network = before?.network ?: Network.UNMETERED
     var onScreen = true
 
     /** What the app asked the system for and what the system started, in order. */
@@ -29,12 +36,23 @@ internal class UpkeepRig(
     val started = ArrayList<UpkeepWork>()
 
     /** What waits for its time and its conditions. */
-    val waiting = HashMap<UpkeepWork, UpkeepQueue.Request>()
-    private val attempts = HashMap<UpkeepWork, Int>()
+    val waiting: HashMap<UpkeepWork, UpkeepQueue.Request> = HashMap(before?.waiting.orEmpty())
+    private val attempts: HashMap<UpkeepWork, Int> = HashMap(before?.attempts.orEmpty())
     private val followers = HashMap<UpkeepWork, UpkeepQueue.Request>()
     private var running: UpkeepWork? = null
 
-    val upkeep = Upkeep(app, onScreen = { onScreen }, clock = now, power = { Power(charging, low) }, queue = this, copy = copy, server = server, folder = folder)
+    @Volatile
+    private var job: Job? = null
+
+    /** Called whenever the app asks about the power: before each job. */
+    var onPower: () -> Unit = {}
+
+    private val check: LibraryCheck by lazy { LibraryCheck(app.db, app.files, app.integrity, suspects = { verifier.suspects(it) }) }
+    val verifier: LibraryVerifier = LibraryVerifier(app, clock = now, uptime = { MONTH_MS }, libraryCheck = { check })
+    val upkeep = Upkeep(
+        app, onScreen = { onScreen }, clock = now, power = { onPower(); Power(charging, low) }, queue = this,
+        copy = copy, server = server, folder = folder, verifier = { verifier },
+    )
 
     override fun queued(work: UpkeepWork): UpkeepQueue.Queued? {
         if (work == running) return UpkeepQueue.Queued(now(), network, fixed = true)
@@ -62,6 +80,11 @@ internal class UpkeepRig(
         else -> !low
     }
 
+    /** The system stops the work that runs, as it does when the charger or the network is gone. It starts it again later. */
+    fun stop() {
+        job?.cancel()
+    }
+
     /** The system starts whatever it can, until there is nothing more. */
     fun settle() {
         repeat(100) {
@@ -70,7 +93,14 @@ internal class UpkeepRig(
             running = work
             started += work
             val attempt = attempts[work] ?: 0
-            val done = runBlocking { upkeep.carryOut(work, request.network, request.asked, attempt) }
+            val done = try {
+                runBlocking {
+                    job = coroutineContext.job
+                    upkeep.carryOut(work, request.network, request.asked, attempt)
+                }
+            } catch (e: CancellationException) {
+                false
+            }
             running = null
             attempts -= work
             followers.remove(work)?.let { waiting[work] = it }
@@ -112,5 +142,10 @@ internal class UpkeepRig(
         }
         move((end - now()).coerceAtLeast(0))
         settle()
+    }
+
+    private companion object {
+        /** The tablet has been on for so long. */
+        const val MONTH_MS = 30L * 24 * 60 * 60_000
     }
 }

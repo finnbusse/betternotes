@@ -16,6 +16,7 @@ import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupRules
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.CopyOutcome
+import de.finnbusse.betternotes.feature.settings.backup.LibraryVerifier
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.SyncOutcome
 import de.finnbusse.betternotes.feature.settings.backup.SystemQueue
@@ -63,6 +64,7 @@ class Upkeep internal constructor(
     private val copy: () -> TabletCopy = { app.tabletCopy },
     private val server: () -> ServerBackup = { app.serverBackup },
     private val folder: () -> AutoBackup = { app.autoBackup },
+    private val verifier: () -> LibraryVerifier = { app.libraryVerifier },
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) {
     /** What has to be known in the next process. */
@@ -88,6 +90,9 @@ class Upkeep internal constructor(
 
     /** Waits until no other heavy work runs and does [work]. Not to be called from within [work], nor with the restore lock. */
     suspend fun <T> inTurn(work: suspend () -> T): T = turn.withLock { work() }
+
+    /** Nobody opens the library before that. */
+    private fun isOpen() = app.libraryState.value == LibraryState.READY
 
     /** True while nobody looks at the app and no lesson is being recorded. */
     fun undisturbed(): Boolean = !onScreen() && app.audio.state.value !is AudioState.Recording
@@ -174,6 +179,8 @@ class Upkeep internal constructor(
      * [attempt] belong to the [work]. False when it is to be started again soon.
      */
     internal suspend fun carryOut(work: UpkeepWork, network: Network = Network.NONE, asked: Boolean = false, attempt: Int = 0): Boolean = withContext(io) {
+        // The work may be what started this process: nothing opens the library before it is whole again.
+        if (!BackupManager(app, io).recoverInterruptedRestore() || !isOpen()) return@withContext work != UpkeepWork.SERVER
         val end = SystemClock.elapsedRealtime() + WINDOW_MS
         val tried = HashSet<UpkeepJob>()
         var again = false
@@ -233,7 +240,7 @@ class Upkeep internal constructor(
             UpkeepJob.CHECK -> {
                 val at = clock()
                 val olderThan = if (power.charging) UpkeepRules.CHECK_FRESH_MS else UpkeepRules.CHECK_LATEST_MS
-                if (inTurn { app.libraryVerifier.verifyAll(olderThan, ::undisturbed) }) remember { it.copy(checkedAt = at) }
+                if (inTurn { verifier().verifyAll(olderThan, ::undisturbed) }) remember { it.copy(checkedAt = at) }
                 true
             }
         }
@@ -250,7 +257,7 @@ class Upkeep internal constructor(
     internal suspend fun state(): UpkeepState = withContext(io) {
         val memory = memory()
         val held = folder().isHeldOff
-        val library = if (held) null else runCatching { folder().fingerprint() }.getOrNull()
+        val library = if (held || !isOpen()) null else runCatching { folder().fingerprint() }.getOrNull()
         UpkeepState(
             leftAt = leftAt,
             disturbed = !undisturbed(),
