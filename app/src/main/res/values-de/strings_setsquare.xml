@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Zeile im Popover der Formen -->
+    <string name="set_square">Geodreieck</string>
+    <string name="set_square_text">Maßstabsgetreu, führt den Stift</string>
+
+    <!-- TalkBack: das Geodreieck auf der Seite. Ein Winkel, und wie es zur zuletzt gezeichneten Linie liegt -->
+    <plurals name="set_square_spoken">
+        <item quantity="one">Geodreieck, %1$d Grad</item>
+        <item quantity="other">Geodreieck, %1$d Grad</item>
+    </plurals>
+    <string name="set_square_perpendicular">senkrecht zur letzten Linie</string>
+    <string name="set_square_parallel">parallel zur letzten Linie</string>
+    <string name="set_square_left">1 Grad nach links drehen</string>
+    <string name="set_square_right">1 Grad nach rechts drehen</string>
+    <string name="set_square_right_more">15 Grad nach rechts drehen</string>
+    <string name="set_square_put_away">Weglegen</string>
+    <string name="set_square_cross">Geodreieck weglegen</string>
+</resources>
