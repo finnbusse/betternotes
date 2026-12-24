@@ -142,6 +142,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     val isBusy: Boolean get() = op != Op.NONE
 
+    /** Something on the page is being written, pointed at or dragged: the page stands still under it. */
+    val needsStillPage: Boolean get() = isBusy || classifier.state == GestureClassifier.State.CLAIMED
+
     /** "Pull for a new page" at the end of the document. */
     internal val pull = PagePull(c)
 
@@ -183,6 +186,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (stylus && tool == Tool.ERASER) return false
         val h = sel.hit(x, y)
         if (h == SelectionGeometry.NONE) return false
+        c.holdStill()
         claimMoved = false
         claimX = x
         claimY = y
@@ -207,11 +211,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 c.textEditor.edit(ps, textId)
             }
         }
+        c.letGo()
     }
 
     // ------------------------------------------------------------------ drawing tools
 
     override fun onDrawBegin(pointerId: Int, kind: PointerKind, x: Float, y: Float, timeMs: Long) {
+        c.holdStill()
         val e = event
         downTime = e?.eventTime ?: timeMs
         if (kind == PointerKind.STYLUS || kind == PointerKind.ERASER) noteStylus()
@@ -855,6 +861,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         opSlot = null
         c.setDrawing(false)
         c.setOverrideTool(null)
+        c.letGo()
         if (waiting.isNotEmpty()) replayWaiting()
     }
 
@@ -1020,9 +1027,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
         }
         if (vp.zoom < 1.5f) {
-            val target = vp.clampScale(vp.baseScale * 2f)
-            c.animator.animateTo(target, vp.docX(x), vp.docY(y), x, y)
-            c.requestFrame()
+            c.glideTo(vp.clampScale(vp.baseScale * 2f), vp.docX(x), vp.docY(y), x, y)
         } else {
             c.zoomToFit(animate = true)
         }
@@ -1042,24 +1047,46 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     // ------------------------------------------------------------------ pan / zoom
 
+    /** The finger caught the page while it moved. */
+    private var caught = false
+    private val lock = DragLock(c.viewport)
+
+    /** The speed (px/s) of the fingers that push the page together, when the first of them was lifted. */
+    private val liftSpeed = FloatArray(2)
+    private var liftedAt = 0L
+
+    override fun onTouch(): Boolean {
+        if (!c.animator.isSeenMoving) return false
+        c.animator.hold()
+        c.host?.invalidatePages()
+        caught = true
+        return true
+    }
+
     override fun onPanBegin() {
-        val wasMoving = c.animator.isRunning
+        val wasMoving = caught || c.animator.isRunning
         // GestureClassifier enters PAN before calling here for a one-finger drag; a stylus pan or a
         // second finger arrives in another state
         pull.begin(finger = classifier.state == GestureClassifier.State.PAN, wasMoving = wasMoving)
-        c.animator.stop()
+        c.stayHere()
+        if (!caught) c.animator.hold()
+        caught = false
         isGesturing = true
         rawScale = c.viewport.scale
+        liftedAt = 0L
+        lock.begin(classifier.wayX, classifier.wayY)
     }
 
     override fun onPanZoom(dx: Float, dy: Float, scale: Float, focusX: Float, focusY: Float) {
         val vp = c.viewport
         if (scale != 1f) {
             isPinching = true
+            lock.release()
             rawScale *= scale
             vp.zoomTo(vp.resistScale(rawScale), focusX, focusY)
         }
-        vp.panBy(dx, dy)
+        lock.move(dx, dy)
+        vp.panBy(if (lock.holdsX) 0f else dx, if (lock.holdsY) 0f else dy)
         pull.move(dx, dy, single = !isPinching && classifier.state == GestureClassifier.State.PAN)
         lastFocusX = focusX
         lastFocusY = focusY
@@ -1068,6 +1095,23 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private var lastFocusX = 0f
     private var lastFocusY = 0f
+
+    override fun onPanLift(timeMs: Long) {
+        if (isPinching) return
+        liftSpeed.fill(0f)
+        var n = 0
+        classifier.forEachPointer { id ->
+            velocityProvider?.invoke(id)?.let { v ->
+                liftSpeed[0] += v[0]
+                liftSpeed[1] += v[1]
+                n++
+            }
+        }
+        if (n == 0) return
+        liftSpeed[0] /= n
+        liftSpeed[1] /= n
+        liftedAt = timeMs
+    }
 
     override fun onPanEnd(fling: Boolean) {
         val wasPinching = isPinching
@@ -1080,16 +1124,19 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.onViewportSettled()
             return
         }
-        val v = if (fling && !wasPinching) velocityProvider?.invoke(classifier.liftedId) else null
-        if (vp.scale < vp.minScale || vp.scale > vp.maxScale) {
-            c.animator.springBack(lastFocusX, lastFocusY)
-        } else if (v != null) {
-            c.animator.fling(v[0], v[1])
-        } else if (vp.isOutOfBounds()) {
-            c.animator.springBack(vp.focusX, vp.focusY)
+        when {
+            vp.scale < vp.minScale || vp.scale > vp.maxScale -> c.animator.springBack(lastFocusX, lastFocusY)
+            // almost the width of the window is meant to be the width of the window
+            wasPinching && !vp.layout.infinite && vp.zoom in FIT_RANGE -> c.glideToFit(lastFocusX, lastFocusY)
+            fling && !wasPinching -> {
+                // Fingers that pushed together are lifted one after the other, and none is still pushing then.
+                val together = liftedAt > 0L && (event?.eventTime ?: 0L) - liftedAt < LIFT_TOGETHER_MS
+                val v = if (together) liftSpeed else velocityProvider?.invoke(classifier.liftedId)
+                c.animator.fling(if (v == null || lock.holdsX) 0f else v[0], if (v == null || lock.holdsY) 0f else v[1])
+            }
+            c.animator.isBetweenPages() -> c.animator.fling(0f, 0f)
         }
-        if (c.animator.isRunning) c.requestFrame()
-        c.onViewportSettled()
+        c.onMoveBegun()
     }
 
     /** Mouse wheel / touchpad scroll. */
@@ -1331,6 +1378,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     companion object {
         const val LASER_FADE_MS = 700L
         const val FLASH_MS = 1800L
+
+        /** A pinch that ends this close to fit width ends at it. */
+        private val FIT_RANGE = ViewportAnimator.FIT_FROM..1.03f
+
+        /** Fingers lifted within this time let go of the page together. */
+        private const val LIFT_TOGETHER_MS = 100L
 
         /** Shorter ways of a hovering pen are not seen. */
         const val HOVER_STEP_PX = 0.5f

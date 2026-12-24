@@ -121,6 +121,7 @@ internal class LassoLineE2ETest : BackdropCanvas() {
             val c = h.controller
             val moved = stepwise {
                 c.viewport.place(c.viewport.scale * 1.5f, c.pageLeft(h.slot()) + 150f, c.pageTop(h.slot()) + 180f, 500f, 420f)
+                c.viewport.clampNow()
                 c.onViewportChanged()
             }
             assertFalse("$mode: it moved", expected.sameAs(moved))

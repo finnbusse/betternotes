@@ -3,6 +3,11 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -82,6 +87,8 @@ fun EditorCanvas(
         onInk = scheme.onPrimary.toArgb(),
     )
     val covers = LocalCanvasCovers.current
+    val ime = WindowInsets.ime
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     key(canvas) {
         AndroidView(
             factory = { ctx -> CanvasHostView(ctx, canvas) },
@@ -91,11 +98,13 @@ fun EditorCanvas(
                 canvas.host?.ink?.onSurroundingsChanged()
             }.layout { measurable, constraints ->
                 val p = contentPadding
+                val bottom = p.calculateBottomPadding().toPx()
                 canvas.setContentPadding(
                     p.calculateLeftPadding(layoutDirection).toPx(),
                     p.calculateTopPadding().toPx(),
                     p.calculateRightPadding(layoutDirection).toPx(),
-                    p.calculateBottomPadding().toPx(),
+                    bottom,
+                    keyboard = (ime.getBottom(this) - bars.getBottom(this)).toFloat().coerceIn(0f, bottom),
                 )
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }

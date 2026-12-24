@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.engine.PageHealth
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
@@ -107,7 +108,11 @@ class CanvasEditorController internal constructor(
         },
     )
     internal val viewport = Viewport(density)
-    internal val animator = ViewportAnimator(viewport)
+
+    /** Asked when a movement begins: false (animations are switched off) shows its end at once. */
+    @androidx.annotation.VisibleForTesting
+    internal var motionAllowed: () -> Boolean = { ValueAnimator.areAnimatorsEnabled() }
+    internal val animator = ViewportAnimator(viewport) { motionAllowed() }
     internal val tiles = TileCache(this, SharedPages.TILE_BUDGET)
     internal val images = ImageCache(context, app.files, imageBudget())
     /** Shared with other controllers of the same document (see [SharedPages]). */
@@ -479,6 +484,8 @@ class CanvasEditorController internal constructor(
             anchorX = vp.docX(vp.focusX) - vp.layout.left(i)
             anchorY = vp.docY(vp.focusY) - vp.layout.top(i)
         }
+        val wasX = vp.docX(vp.focusX)
+        val wasY = vp.docY(vp.focusY)
         val zoom = if (hadLayout) vp.zoom else 1f
         val isWhiteboard = mutableDocument.value?.type == DocumentType.WHITEBOARD || (slots.size == 1 && slots[0].infinite)
         val layout = if (isWhiteboard) {
@@ -496,7 +503,10 @@ class CanvasEditorController internal constructor(
             if (anchor != null && anchor.index < layout.count) {
                 vp.place(vp.baseScale * zoom, layout.left(anchor.index) + anchorX, layout.top(anchor.index) + anchorY, vp.focusX, vp.focusY)
             }
+            val movedX = vp.docX(vp.focusX) - wasX
+            val movedY = vp.docY(vp.focusY) - wasY
             vp.clampNow()
+            animator.onPlaced(movedX, movedY)
         }
         onViewportChanged()
     }
@@ -547,25 +557,28 @@ class CanvasEditorController internal constructor(
         if (hadSize) {
             vp.place(vp.baseScale * zoom, cx, cy, vp.focusX, vp.focusY)
             vp.clampNow()
+            animator.onPlaced()
             onViewportChanged()
         }
         tryRestore()
     }
 
-    internal fun setContentPadding(l: Float, t: Float, r: Float, b: Float) {
+    /** The room (px) chrome covers at each edge; [keyboard] is the part of [b] the on-screen keyboard takes. */
+    internal fun setContentPadding(l: Float, t: Float, r: Float, b: Float, keyboard: Float = 0f) {
         val vp = viewport
-        if (vp.padLeft == l && vp.padTop == t && vp.padRight == r && vp.padBottom == b) return
+        if (vp.padLeft == l && vp.padTop == t && vp.padRight == r && vp.padBottom == b && vp.padKeyboard == keyboard) return
         val zoom = vp.zoom
         val keep = restored && vp.hasSize
         // what is in the middle of the free area now stays in the middle of the new free area
         // (a side panel opening, the split view's divider moving)
         val dx = vp.docX(vp.focusX)
         val dy = vp.docY(vp.height / 2f)
-        vp.padLeft = l; vp.padTop = t; vp.padRight = r; vp.padBottom = b
+        vp.padLeft = l; vp.padTop = t; vp.padRight = r; vp.padBottom = b; vp.padKeyboard = keyboard
         if (keep) {
             // keep the zoom relative to the new fit width
             val s = vp.baseScale * zoom
             vp.place(s, dx, dy, vp.focusX, vp.height / 2f)
+            animator.onPlaced()
             // The padding often changes on every frame (a side panel sliding in): only move the
             // page now; opening pages, saving the view and a new tile level wait until it settles.
             paddingMoving = true
@@ -575,7 +588,7 @@ class CanvasEditorController internal constructor(
             invalidate()
             if (!paddingSettlePosted) {
                 paddingSettlePosted = true
-                paddingHandler.postDelayed(paddingSettle, PADDING_SETTLE_MS)
+                handler.postDelayed(paddingSettle, PADDING_SETTLE_MS)
             }
         }
     }
@@ -585,12 +598,12 @@ class CanvasEditorController internal constructor(
         private set
     private var paddingSettlesAt = 0L
     private var paddingSettlePosted = false
-    private val paddingHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val paddingSettle: Runnable = object : Runnable {
         override fun run() {
             val wait = paddingSettlesAt - SystemClock.uptimeMillis()
             if (wait > 0 && !disposed) {
-                paddingHandler.postDelayed(this, wait)
+                handler.postDelayed(this, wait)
                 return
             }
             paddingSettlePosted = false
@@ -833,13 +846,64 @@ class CanvasEditorController internal constructor(
 
     /** Gesture or animation ended: render at the final resolution. */
     internal fun onViewportSettled() {
-        if (!input.isGesturing && !animator.isRunning && !input.pull.holdsView && viewport.isOutOfBounds()) {
+        if (!input.isGesturing && !input.needsStillPage && !animator.isRunning && !input.pull.holdsView && viewport.isOutOfBounds()) {
             animator.springBack(viewport.focusX, viewport.focusY)
-            requestFrame()
-            return
+            if (animator.isRunning) {
+                requestFrame()
+                return
+            }
+            onViewportChanged()
         }
         selectionState.onViewportSettled()
         host?.invalidatePages()
+    }
+
+    /** The animator has been told where to go: frames take the page there, or (without motion) it is there already. */
+    internal fun onMoveBegun() {
+        if (animator.isRunning) {
+            requestFrame()
+        } else {
+            onViewportChanged()
+            onViewportSettled()
+        }
+    }
+
+    // ------------------------------------------------------------------ the pen comes first
+
+    /** The pen stopped the page on its way. */
+    private var stopped = false
+    private val goHome = Runnable {
+        // a gesture or move that began meanwhile finds its own end
+        if (disposed || input.needsStillPage || input.isGesturing || animator.isRunning) return@Runnable
+        stopped = false
+        if (animator.isBetweenPages()) {
+            animator.fling(0f, 0f)
+            onMoveBegun()
+        } else {
+            onViewportSettled()
+        }
+    }
+
+    /** Something is written or dragged on the page from now on: the page stands still, whatever moved it. */
+    internal fun holdStill() {
+        handler.removeCallbacks(goHome)
+        if (!animator.isRunning) return
+        animator.stop()
+        stopped = true
+        host?.invalidatePages() // sharp at the scale it stopped at
+    }
+
+    /** It is done: a page that was stopped beyond its end or between two goes home when the pen stays away for a while. */
+    internal fun letGo() {
+        if (!stopped && !viewport.isOutOfBounds()) return
+        handler.removeCallbacks(goHome)
+        handler.postDelayed(goHome, REST_AFTER_PEN_MS)
+    }
+
+    /** The page is taken somewhere else: it has no way home to go. */
+    internal fun stayHere() {
+        stopped = false
+        handler.removeCallbacks(goHome)
     }
 
     // ------------------------------------------------------------------ view state
@@ -903,12 +967,32 @@ class CanvasEditorController internal constructor(
         moveTo(s, t[1], t[2], animate)
     }
 
+    /** Takes doc point ([docX], [docY]) to screen ([fx], [fy]) with [scale], but never while something is written: the page stands still under the pen. */
+    internal fun glideTo(scale: Float, docX: Float, docY: Float, fx: Float = viewport.focusX, fy: Float = viewport.focusY) {
+        if (input.needsStillPage) return
+        stayHere()
+        animator.animateTo(scale, docX, docY, fx, fy)
+        onMoveBegun()
+    }
+
+    /** Takes the page to fit width around screen ([fx], [fy]). */
+    internal fun glideToFit(fx: Float, fy: Float) {
+        val vp = viewport
+        if (vp.layout.mode == ScrollMode.HORIZONTAL) {
+            val t = FloatArray(3)
+            vp.pageTarget(vp.centerPage(), t)
+            glideTo(t[0], t[1], t[2])
+        } else {
+            glideTo(vp.baseScale, vp.docX(fx), vp.docY(fy), fx, fy)
+        }
+    }
+
     private fun moveTo(scale: Float, docX: Float, docY: Float, animate: Boolean) {
         val vp = viewport
         if (animate) {
-            animator.animateTo(scale, docX, docY, vp.focusX, vp.focusY)
-            requestFrame()
+            glideTo(scale, docX, docY)
         } else {
+            stayHere()
             animator.stop()
             vp.place(scale, docX, docY, vp.focusX, vp.focusY)
             vp.clampNow()
@@ -1564,7 +1648,8 @@ class CanvasEditorController internal constructor(
         disposed = true
         presence.close()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
-        paddingHandler.removeCallbacks(paddingSettle)
+        handler.removeCallbacks(paddingSettle)
+        handler.removeCallbacks(goHome)
         persistJob?.cancel()
         for (ps in slots.toList()) releasePage(ps)
         app.scope.launch {
@@ -1592,6 +1677,9 @@ class CanvasEditorController internal constructor(
 
         /** Quiet time after the last content padding change before the view counts as settled. */
         const val PADDING_SETTLE_MS = 96L
+
+        /** The pen is not coming back at once: what waited for it moves, as the chrome does. */
+        const val REST_AFTER_PEN_MS = 500L
         const val DUPLICATE_OFFSET = 16f
         const val STICKER_SIZE = 140f
 

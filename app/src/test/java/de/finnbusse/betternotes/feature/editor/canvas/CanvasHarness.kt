@@ -223,6 +223,44 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
 
     private var penDown = 0L
 
+    private class Touch(val kind: PointerKind, var x: Float, var y: Float)
+
+    /** What is on the glass, by pointer id ([press], [slide], [lift]). */
+    private val touching = java.util.TreeMap<Int, Touch>()
+    private var touchedAt = 0L
+
+    /** Puts a pointer on the glass at screen px, now. */
+    fun press(x: Float, y: Float, kind: PointerKind = PointerKind.FINGER, id: Int = 0) {
+        if (touching.isEmpty()) touchedAt = SystemClock.uptimeMillis()
+        touching[id] = Touch(kind, x, y)
+        touch(if (touching.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, id)
+    }
+
+    /** Moves a pointer that is down to screen px, now. */
+    fun slide(x: Float, y: Float, id: Int = 0) = slide(mapOf(id to Pair(x, y)))
+
+    /** Moves several pointers at once: one event names them all. */
+    fun slide(to: Map<Int, Pair<Float, Float>>) {
+        for ((id, at) in to) touching.getValue(id).let { it.x = at.first; it.y = at.second }
+        touch(MotionEvent.ACTION_MOVE, touching.firstKey())
+    }
+
+    /** Takes a pointer off the glass, now. */
+    fun lift(id: Int = 0) {
+        touch(if (touching.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, id)
+        touching.remove(id)
+    }
+
+    private fun touch(action: Int, id: Int) {
+        val ids = touching.keys.toIntArray()
+        val all = touching.values.toList()
+        val now = SystemClock.uptimeMillis()
+        val index = ids.indexOf(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        val whole = if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) action or index else action
+        dispatch(obtain(touchedAt, now, whole, ids, Array(all.size) { all[it].kind }, FloatArray(all.size) { all[it].x }, FloatArray(all.size) { all[it].y }, 0.5f, 4f))
+        clock = maxOf(clock, now)
+    }
+
     /** A short tap of one pointer at page point. */
     fun tap(x: Float, y: Float, kind: PointerKind = PointerKind.FINGER) {
         val down = clock + 1
@@ -256,9 +294,10 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
     }
 
     /**
-     * A two-finger pinch around screen point ([cx], [cy]): the fingers start [fromSpan] px apart
-     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`). [afterEvent]
-     * runs after every move and after the fingers are lifted.
+     * A two-finger pinch around screen point ([cx], [cy]): the fingers set out a little nearer (or
+     * further apart) than [fromSpan] px on a horizontal line, so that they zoom from there on, and
+     * end [toSpan] px apart (zoom factor `toSpan / fromSpan`). [afterEvent] runs after every move
+     * and after the fingers are lifted.
      */
     fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16, afterEvent: () -> Unit = {}) {
         val down = clock + 1
@@ -267,9 +306,13 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         val kinds = arrayOf(PointerKind.FINGER, PointerKind.FINGER)
         fun xs(span: Float) = floatArrayOf(cx - span / 2f, cx + span / 2f)
         val ys = floatArrayOf(cy, cy)
-        dispatch(obtain(down, t, MotionEvent.ACTION_DOWN, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(cx - fromSpan / 2f), floatArrayOf(cy), 0.5f, 4f))
+        val slop = controller.input.classifier.touchSlop * 2f + 2f
+        val start = if (toSpan > fromSpan) fromSpan - slop else fromSpan + slop
+        dispatch(obtain(down, t, MotionEvent.ACTION_DOWN, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(cx - start / 2f), floatArrayOf(cy), 0.5f, 4f))
         t += 5
-        dispatch(obtain(down, t, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), ids, kinds, xs(fromSpan), ys, 0.5f, 4f))
+        dispatch(obtain(down, t, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), ids, kinds, xs(start), ys, 0.5f, 4f))
+        t += 5
+        dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, xs(fromSpan), ys, 0.5f, 4f))
         for (k in 1..steps) {
             t += stepMs
             dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, xs(fromSpan + (toSpan - fromSpan) * k / steps), ys, 0.5f, 4f))
