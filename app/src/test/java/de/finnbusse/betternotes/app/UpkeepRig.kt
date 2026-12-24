@@ -12,24 +12,17 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 
 /**
- * A tablet with its charger, its network, a clock, and a system that starts queued work as the
- * WorkManager does: when its time has come and everything it waits for is there. Nothing happens by
- * itself: [leave], [plugIn] and [pass] are the day of the tablet.
+ * A tablet with its charger and its network, and a system that queues work as the WorkManager does:
+ * it starts when its time has come and everything it waits for is there. Nothing happens by itself.
  */
-internal class UpkeepRig(
-    app: AppContainer,
-    copy: () -> TabletCopy,
-    server: () -> ServerBackup = { app.serverBackup },
-    folder: () -> AutoBackup = { app.autoBackup },
-    private val now: () -> Long,
-    private val move: (Long) -> Unit,
+internal abstract class SystemRig(
+    protected val now: () -> Long,
     /** The process before this one: what it queued is still queued. */
-    before: UpkeepRig? = null,
+    before: SystemRig?,
 ) : UpkeepQueue {
     var charging: Boolean = before?.charging ?: false
     var low: Boolean = before?.low ?: false
     var network: Network = before?.network ?: Network.UNMETERED
-    var onScreen = true
 
     /** What the app asked the system for and what the system started, in order. */
     val asked = ArrayList<UpkeepWork>()
@@ -39,7 +32,69 @@ internal class UpkeepRig(
     val waiting: HashMap<UpkeepWork, UpkeepQueue.Request> = HashMap(before?.waiting.orEmpty())
     private val attempts: HashMap<UpkeepWork, Int> = HashMap(before?.attempts.orEmpty())
     private val followers = HashMap<UpkeepWork, UpkeepQueue.Request>()
-    private var running: UpkeepWork? = null
+    protected val running = HashMap<UpkeepWork, UpkeepQueue.Request>()
+
+    override fun queued(work: UpkeepWork): UpkeepQueue.Queued? {
+        if (work in running) return UpkeepQueue.Queued(now(), network, fixed = true)
+        return waiting[work]?.let { UpkeepQueue.Queued(it.at, it.network, fixed = it.asked || attempts[work] != null) }
+    }
+
+    override fun enqueue(work: UpkeepWork, request: UpkeepQueue.Request, now: Long) {
+        asked += work
+        if (request.follows && work in running) {
+            followers[work] = request
+        } else {
+            waiting[work] = request
+            attempts -= work
+        }
+    }
+
+    override fun cancel(work: UpkeepWork) {
+        waiting -= work
+        attempts -= work
+    }
+
+    private fun mayStart(work: UpkeepWork, request: UpkeepQueue.Request) = work !in running && request.network <= network && when {
+        request.asked -> true
+        work == UpkeepWork.CHARGING -> charging
+        else -> !low
+    }
+
+    /** When the first of what waits for nothing but its time is due; null when there is nothing. */
+    protected fun nextWorkAt(): Long? = waiting.filter { (work, request) -> mayStart(work, request) }.minOfOrNull { it.value.at }
+
+    /** Starts the first of what may start now, if there is anything: its [work] is to be done and then [ended]. */
+    protected fun begin(work: (UpkeepWork, UpkeepQueue.Request, attempt: Int) -> Unit): Boolean {
+        val (next, request) = waiting.entries.sortedBy { it.key }.firstOrNull { it.value.at <= now() && mayStart(it.key, it.value) }?.toPair() ?: return false
+        waiting -= next
+        running[next] = request
+        started += next
+        work(next, request, attempts[next] ?: 0)
+        return true
+    }
+
+    protected fun ended(work: UpkeepWork, done: Boolean) {
+        val request = running.remove(work)!!
+        val attempt = attempts.remove(work) ?: 0
+        followers.remove(work)?.let { waiting[work] = it }
+        if (!done) {
+            waiting[work] = request.copy(at = now() + 60_000L * (attempt + 1))
+            attempts[work] = attempt + 1
+        }
+    }
+}
+
+/** One thing after the other, on a clock that [move] moves: [leave], [plugIn] and [pass] are the day of the tablet. */
+internal class UpkeepRig(
+    app: AppContainer,
+    copy: () -> TabletCopy,
+    server: () -> ServerBackup = { app.serverBackup },
+    folder: () -> AutoBackup = { app.autoBackup },
+    now: () -> Long,
+    private val move: (Long) -> Unit,
+    before: UpkeepRig? = null,
+) : SystemRig(now, before) {
+    var onScreen = true
 
     @Volatile
     private var job: Job? = null
@@ -54,32 +109,6 @@ internal class UpkeepRig(
         copy = copy, server = server, folder = folder, verifier = { verifier },
     )
 
-    override fun queued(work: UpkeepWork): UpkeepQueue.Queued? {
-        if (work == running) return UpkeepQueue.Queued(now(), network, fixed = true)
-        return waiting[work]?.let { UpkeepQueue.Queued(it.at, it.network, fixed = it.asked || attempts[work] != null) }
-    }
-
-    override fun enqueue(work: UpkeepWork, request: UpkeepQueue.Request, now: Long) {
-        asked += work
-        if (request.follows && work == running) {
-            followers[work] = request
-        } else {
-            waiting[work] = request
-            attempts -= work
-        }
-    }
-
-    override fun cancel(work: UpkeepWork) {
-        waiting -= work
-        attempts -= work
-    }
-
-    private fun mayStart(work: UpkeepWork, request: UpkeepQueue.Request) = request.at <= now() && request.network <= network && when {
-        request.asked -> true
-        work == UpkeepWork.CHARGING -> charging
-        else -> !low
-    }
-
     /** The system stops the work that runs, as it does when the charger or the network is gone. It starts it again later. */
     fun stop() {
         job?.cancel()
@@ -88,26 +117,18 @@ internal class UpkeepRig(
     /** The system starts whatever it can, until there is nothing more. */
     fun settle() {
         repeat(100) {
-            val (work, request) = waiting.entries.sortedBy { it.key }.firstOrNull { mayStart(it.key, it.value) }?.toPair() ?: return
-            waiting -= work
-            running = work
-            started += work
-            val attempt = attempts[work] ?: 0
-            val done = try {
-                runBlocking {
-                    job = coroutineContext.job
-                    upkeep.carryOut(work, request.network, request.asked, attempt)
+            val any = begin { work, request, attempt ->
+                val done = try {
+                    runBlocking {
+                        job = coroutineContext.job
+                        upkeep.carryOut(work, request.network, request.asked, attempt)
+                    }
+                } catch (e: CancellationException) {
+                    false
                 }
-            } catch (e: CancellationException) {
-                false
+                ended(work, done)
             }
-            running = null
-            attempts -= work
-            followers.remove(work)?.let { waiting[work] = it }
-            if (!done) {
-                waiting[work] = request.copy(at = now() + 60_000L * (attempt + 1))
-                attempts[work] = attempt + 1
-            }
+            if (!any) return
         }
         error("work is started again and again: $started")
     }
@@ -136,7 +157,7 @@ internal class UpkeepRig(
     fun pass(ms: Long) {
         val end = now() + ms
         while (true) {
-            val next = waiting.filter { (work, request) -> mayStart(work, request.copy(at = 0)) }.minOfOrNull { it.value.at }?.takeIf { it < end } ?: break
+            val next = nextWorkAt()?.takeIf { it < end } ?: break
             move((next - now()).coerceAtLeast(1))
             settle()
         }
