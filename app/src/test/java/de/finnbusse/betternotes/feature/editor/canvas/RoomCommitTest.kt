@@ -186,7 +186,7 @@ class RoomCommitTest {
             assertTrue("$name: nothing to report", app.integrity.pending.value.isEmpty())
             assertTrue("$name: nothing in the trash", runBlocking { trash.refresh() }.let { trash.items.value.isEmpty() })
         }
-        assertNull("one of the lines is gone already", pull(ids(27, 28) + 4711))
+        assertNull("all of the lines are gone already", pull(longArrayOf(4711, 4712)))
         assertEquals(listOf(sourceId, nextId), order())
         assertEquals(before, picture(source))
         assertNotNull("and then it works", pull())

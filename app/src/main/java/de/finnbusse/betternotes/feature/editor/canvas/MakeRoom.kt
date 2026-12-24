@@ -492,6 +492,7 @@ internal class MakeRoom(
      * it before the frame is laid out.
      */
     fun reposition() {
+        if (isVertical) following?.stay()
         val slot = on
         if (slot == null) {
             hush()
@@ -904,8 +905,36 @@ internal class MakeRoom(
         fun go() {
             way.target = 0f
             val edge = c.toScreenY(source, source.entity.height)
-            if (edge < 0f || edge > c.viewport.height || !ValueAnimator.areAnimatorsEnabled()) way.snapTo(0f)
+            if (edge < 0f) {
+                // only pages behind it are in view: they stay where they are, and what is above them moves
+                val shift = c.slots.lastOrNull()?.let(this@MakeRoom::shiftOf) ?: 0f
+                way.snapTo(0f)
+                moveView(shift * c.viewport.scale)
+            }
+            if (edge > c.viewport.height || !ValueAnimator.areAnimatorsEnabled()) way.snapTo(0f)
             c.requestFrame()
+        }
+
+        /** How many pages there were when that was looked at last, and where the upper edge of [source] was seen (px). */
+        private var count = c.slots.size
+        private var top = c.toScreenY(source, 0f)
+
+        /**
+         * With one page more or less the view holds on to the page in its middle. That may be one
+         * behind the new one, and the others would jump: it is [source] that stays.
+         */
+        fun stay() {
+            if (c.slots.size != count) {
+                count = c.slots.size
+                moveView(top - c.toScreenY(source, 0f))
+                c.onViewportSettled()
+            }
+            top = c.toScreenY(source, 0f)
+        }
+
+        private fun moveView(dy: Float) {
+            c.viewport.ty += dy
+            c.onViewportChanged()
         }
     }
 

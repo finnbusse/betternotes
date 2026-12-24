@@ -501,17 +501,71 @@ internal class MakeRoomTest {
         assertFalse(room.pagesMove)
     }
 
+    /** The view holds on to the page in its middle when a page comes or goes. That may be the one behind. */
+    @Test
+    fun whateverIsInTheMiddleNothingJumps() {
+        repeat(3) { runBlocking { app.pages.addPage(docId, 1) } }
+        waitUntil(message = "pages behind it") { c.slots.size == 4 && c.slots[1].engine != null }
+        val behind = c.slots[1]
+        val size = (842f + c.viewport.layout.gap) * SMALL
+        fun seen() = c.toScreenY(behind, 0f) + room.shiftOf(behind) * c.viewport.scale
+        view(SMALL, 520f)
+        assertEquals(1, c.viewport.centerPage())
+        open(line(19) - 1.5f)
+        pull(3 * STEP, parts = 12)
+        val here = h.sy(0f)
+        val there = seen()
+        letGo()
+        waitUntil(message = "the page is in the document") { c.slots.size == 5 }
+        // as the canvas does it when its pages have changed
+        room.reposition()
+        assertEquals(here, h.sy(0f), 0.5f)
+        assertEquals(there, seen(), 0.5f)
+        waitUntil(message = "written") { steps.size == 1 && room.isIdle }
+        settle()
+        assertEquals(here, h.sy(0f), 0.5f)
+        assertEquals(there + size, seen(), 0.5f)
+
+        var done: RoomResult? = null
+        room.step(steps.single(), undo = true) { done = it }
+        waitUntil(message = "undone") { done == RoomResult.DONE && c.slots.size == 4 }
+        room.reposition()
+        assertEquals(here, h.sy(0f), 0.5f)
+        waitUntil(message = "undone") { room.isIdle }
+        settle()
+        assertEquals(here, h.sy(0f), 0.5f)
+        assertEquals(there, seen(), 0.5f)
+
+        // he scrolls on while the lines are written: what he sees stays
+        open(line(19) - 1.5f)
+        pull(3 * STEP, parts = 12)
+        letGo()
+        c.viewport.ty -= 700f
+        c.onViewportChanged()
+        room.reposition()
+        val now = seen()
+        waitUntil(message = "the page is in the document") { c.slots.size == 5 }
+        room.reposition()
+        assertEquals(now, seen(), 0.5f)
+        waitUntil(message = "written") { steps.size == 2 && room.isIdle }
+        settle()
+        assertEquals(now, seen(), 0.5f)
+        assertFalse(room.pagesMove)
+    }
+
     /** The pen lands while the pages glide to their places: none of them moves under it. */
     @Test
     fun underThePenNoPageMoves() {
         runBlocking { app.pages.addPage(docId, 1) }
         waitUntil(message = "a page behind it") { c.slots.size == 2 && c.slots[1].engine != null }
         val behind = c.slots[1]
-        val size = 842f + c.viewport.layout.gap
-        view(0.7f, 320f)
+        val size = (842f + c.viewport.layout.gap) * SMALL
+        view(SMALL, 320f)
         open(line(19) - 1.5f)
         pull(3 * STEP, parts = 12)
         letGo()
+        // it is written on before the new page is safe
+        room.hold(true)
         /** The page that is seen at a height of the screen. */
         fun at(y: Float) = c.slotAt(c.viewport.docX(h.sx(100f)), room.inLayout(c.viewport.docY(y)))
         fun seen(y: Float) = c.toScreenY(behind, y) + room.shiftOf(behind) * c.viewport.scale
@@ -520,9 +574,7 @@ internal class MakeRoomTest {
             assertSame("what is seen there is the old page", behind, at(seen(100f)))
             assertSame(h.slot(), at(h.sy(800f)))
         }
-        // it is written on before the new page is safe
         val y = seen(100f)
-        room.hold(true)
         waitUntil(message = "written") { room.isIdle }
         repeat(20) { frame() }
         assertEquals("it waits", y, seen(100f), 0.01f)
@@ -530,12 +582,12 @@ internal class MakeRoomTest {
         room.hold(false)
         repeat(3) { frame() }
         assertTrue("then it goes", seen(100f) > y + 2f)
-        assertTrue(seen(100f) < y + 0.9f * size * 0.7f)
+        assertTrue(seen(100f) < y + 0.9f * size)
         assertSame(behind, at(seen(100f)))
         assertSame("the new page is where it was", c.slots[1], at(c.toScreenY(c.slots[1], 20f)))
         // the next stroke finds it at its place
         room.hold(true)
-        assertEquals(y + size * 0.7f, seen(100f), 0.5f)
+        assertEquals(y + size, seen(100f), 0.5f)
         val there = seen(100f)
         repeat(60) { frame(8) }
         assertEquals(there, seen(100f), 0f)
@@ -554,6 +606,23 @@ internal class MakeRoomTest {
         repeat(40) { frame(8) }
         assertEquals(y, seen(100f), 0.5f)
         room.hold(false)
+    }
+
+    /** The main thread may be so late that the pictures are there before it has asked for them to the end. */
+    @Test
+    fun itCanBePulledHoweverFastItsPicturesAre() {
+        val worker = RoomInk.worker
+        RoomInk.worker = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        }
+        try {
+            view(1.2f, 480f)
+            open(line(19) - 1.5f)
+            pull(3 * STEP)
+            assertEquals("+3 Zeilen", pill.text)
+        } finally {
+            RoomInk.worker = worker
+        }
     }
 
     @Test
@@ -607,23 +676,6 @@ internal class MakeRoomTest {
     }
 
     // ---------------------------------------------------------------- it goes
-
-    /** The main thread may be so late that the pictures are there before it has asked for them to the end. */
-    @Test
-    fun itCanBePulledHoweverFastItsPicturesAre() {
-        val worker = RoomInk.worker
-        RoomInk.worker = object : CoroutineDispatcher() {
-            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
-        }
-        try {
-            view(1.2f, 480f)
-            open(line(19) - 1.5f)
-            pull(3 * STEP)
-            assertEquals("+3 Zeilen", pill.text)
-        } finally {
-            RoomInk.worker = worker
-        }
-    }
 
     @Test
     fun itGoesWithWhateverElseBegins() {
@@ -848,5 +900,8 @@ internal class MakeRoomTest {
 
     private companion object {
         val NOWHERE = Canvas()
+
+        /** The page behind is in view too; the view may be a little smaller still. */
+        const val SMALL = 0.8f
     }
 }
