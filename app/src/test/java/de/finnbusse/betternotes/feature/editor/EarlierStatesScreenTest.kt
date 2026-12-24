@@ -4,7 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -212,7 +213,7 @@ class EarlierStatesScreenTest {
     }
 
     @Test
-    fun aPageWithoutStatesDoesNotOfferThem() {
+    fun aPageWithoutStatesCannotGoBack() {
         seed()
         open()
         compose.onNodeWithContentDescription("Auswählen").performClick()
@@ -221,8 +222,10 @@ class EarlierStatesScreenTest {
         settle()
         compose.onAllNodesWithContentDescription("Mehr").onLast().performClick()
         settle()
-        compose.onNodeWithText("In anderes Heft kopieren …").assertExists()
-        compose.onAllNodesWithText("Frühere Stände").assertCountEquals(0)
+        compose.onNodeWithText("In anderes Heft kopieren …").assertIsEnabled()
+        // It keeps its place among the others.
+        compose.onNodeWithText("Frühere Stände").assertIsNotEnabled()
+        capture("states_none")
     }
 
     @Test
@@ -253,9 +256,8 @@ class EarlierStatesScreenTest {
         compose.onNodeWithText("1").performClick()
         settle()
         capture("states_phone_selected")
-        compose.onAllNodesWithContentDescription("Mehr").onLast().performClick()
-        settle()
-        compose.onNodeWithText("Frühere Stände").performClick()
+        // The pill has room for all that can be done with a page.
+        compose.onNodeWithContentDescription("Frühere Stände").performClick()
         settle()
         capture("states_phone")
         compose.onNodeWithText("Heute, 10:42").performClick()

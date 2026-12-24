@@ -61,7 +61,7 @@ private fun PaddedPage(modifier: Modifier, padding: PaddingValues) {
 /** The editor with the page panel open; settles all springs before the capture. */
 @OptIn(ExperimentalTestApi::class)
 private fun panelShot(name: String, expanded: Boolean, dark: Boolean = false, anchor: ToolbarAnchor = ToolbarAnchor.BOTTOM) {
-    val fixture = EditorFixture()
+    val fixture = EditorFixture(written = WrittenPage.mixed)
     runBlocking { fixture.container.settings.update { it.copy(pagePanelExpanded = expanded) } }
     val chrome = EditorChromeState().apply { pagePanelOpen = true }
     runAndroidComposeUiTest<ComponentActivity> {
@@ -115,7 +115,7 @@ class PagePanelScreenshotTest {
     @Test
     @Config(qualifiers = "de-" + Devices.TABLET)
     fun germanNarrowSelecting() {
-        val fixture = EditorFixture()
+        val fixture = EditorFixture(written = WrittenPage.mixed)
         screenshot("panel_de_pages_narrow_selecting", fixture.container) {
             PanelFrame(expanded = false) {
                 PageOverviewContent(
@@ -130,7 +130,7 @@ class PagePanelScreenshotTest {
     @Test
     @Config(qualifiers = "de-" + Devices.TABLET)
     fun germanExpandedSelectingDark() {
-        val fixture = EditorFixture()
+        val fixture = EditorFixture(written = WrittenPage.mixed)
         screenshot("panel_de_pages_expanded_selecting_dark", fixture.container, dark = true) {
             PanelFrame(expanded = true) {
                 PageOverviewContent(
@@ -145,7 +145,7 @@ class PagePanelScreenshotTest {
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
     fun germanPhoneSheetSelecting() {
-        val fixture = EditorFixture()
+        val fixture = EditorFixture(written = WrittenPage.mixed)
         screenshot("sheet_de_pages_phone_selecting", fixture.container) {
             Box(Modifier.fillMaxSize().background(de.finnbusse.betternotes.core.ui.theme.BnTheme.pane).padding(top = 20.dp)) {
                 PageOverviewContent(fixture.document.id, fixture.pages, 2, {}, {}, initialSelection = setOf(fixture.pages[1].id))

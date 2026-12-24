@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.Tool
@@ -66,6 +67,11 @@ internal class MovableController(fixture: EditorFixture, tool: Tool, page: Int) 
 
     override fun undo() {
         undone++
+    }
+
+    /** The notebook has other pages now. */
+    fun nowHas(pages: List<PageEntity>) {
+        mutablePages.value = pages
     }
 
     fun tell(event: EditorEvent) {
@@ -106,8 +112,8 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
         }
     }
 
-    internal fun show(anchor: ToolbarAnchor = ToolbarAnchor.BOTTOM, tool: Tool = Tool.PEN, page: Int = 2, before: EditorChromeState.() -> Unit = {}) {
-        fixture = EditorFixture()
+    internal fun show(anchor: ToolbarAnchor = ToolbarAnchor.BOTTOM, tool: Tool = Tool.PEN, page: Int = 2, notebook: EditorFixture = EditorFixture(), before: EditorChromeState.() -> Unit = {}) {
+        fixture = notebook
         // Settings outlive a test within a process.
         runBlocking { fixture.container.settings.update { it.copy(hapticFeedback = true) } }
         controller = MovableController(fixture, tool, page)

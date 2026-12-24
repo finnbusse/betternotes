@@ -89,19 +89,21 @@ internal open class FakeEditorController(
     }
 }
 
-/** A seeded library: three open notebooks, the first with 24 pages. */
-internal class EditorFixture(val container: AppContainer = testContainer()) {
+/** A seeded library: three open notebooks, the first with 24 pages: empty ones, or those that were [written], with a table of [contents] of the PDF among them. */
+internal class EditorFixture(val container: AppContainer = testContainer(), written: List<WrittenPage>? = null, contents: Boolean = false) {
     val document: DocumentEntity
     val pages: List<PageEntity>
 
     init {
         val created = runBlocking {
             val main = container.library.createDocument(DocumentType.NOTEBOOK, "Analysis II")
-            repeat(23) { container.pages.addPage(main.id) }
-            val all = container.pages.getPages(main.id)
-            listOf(1, 4, 9).forEach { container.pages.setBookmarked(all[it].id, true) }
-            container.pages.updatePaper(listOf(all[3].id), template = PaperTemplate.GRID, paperColor = PaperColors.IVORY)
-            container.pages.updatePaper(listOf(all[5].id), template = PaperTemplate.DOTTED, paperColor = PaperColors.SLATE)
+            if (written != null) container.write(main.id, written, contents) else {
+                repeat(23) { container.pages.addPage(main.id) }
+                val all = container.pages.getPages(main.id)
+                listOf(1, 4, 9).forEach { container.pages.setBookmarked(all[it].id, true) }
+                container.pages.updatePaper(listOf(all[3].id), template = PaperTemplate.GRID, paperColor = PaperColors.IVORY)
+                container.pages.updatePaper(listOf(all[5].id), template = PaperTemplate.DOTTED, paperColor = PaperColors.SLATE)
+            }
             val second = container.library.createDocument(DocumentType.NOTEBOOK, "Biologie LK")
             val third = container.library.createDocument(DocumentType.WHITEBOARD, "Ideen")
             listOf(main, second, third).forEach { container.library.openTab(it.id) }
@@ -365,25 +367,25 @@ private fun SheetFrame(maxHeightFraction: Float = 0.86f, content: @Composable ()
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = Devices.TABLET)
 class EditorSheetsScreenshotTest {
-    private fun sheetShot(name: String, dark: Boolean = false, fraction: Float = 0.86f, content: @Composable (EditorFixture) -> Unit) {
-        val fixture = EditorFixture()
+    private fun sheetShot(name: String, dark: Boolean = false, fraction: Float = 0.86f, written: List<WrittenPage>? = null, content: @Composable (EditorFixture) -> Unit) {
+        val fixture = EditorFixture(written = written)
         screenshot(name, fixture.container, dark) { SheetFrame(fraction) { content(fixture) } }
     }
 
     @Test
-    fun pages() = sheetShot("sheet_pages") { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
+    fun pages() = sheetShot("sheet_pages", written = WrittenPage.mixed) { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
 
     @Test
-    fun pagesDark() = sheetShot("sheet_pages_dark", dark = true) { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
+    fun pagesDark() = sheetShot("sheet_pages_dark", dark = true, written = WrittenPage.mixed) { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
 
     @Test
-    fun pagesSelecting() = sheetShot("sheet_pages_selecting") { fixture ->
+    fun pagesSelecting() = sheetShot("sheet_pages_selecting", written = WrittenPage.mixed) { fixture ->
         PageOverviewContent(fixture.document.id, fixture.pages, 2, {}, {}, initialSelection = setOf(fixture.pages[1].id, fixture.pages[3].id, fixture.pages[4].id))
     }
 
     @Test
     @Config(qualifiers = Devices.PHONE)
-    fun pagesPhone() = sheetShot("sheet_pages_phone") { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
+    fun pagesPhone() = sheetShot("sheet_pages_phone", written = WrittenPage.mixed) { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
 
     @Test
     fun paper() = sheetShot("sheet_paper") {
@@ -403,7 +405,7 @@ class EditorSheetsScreenshotTest {
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
-    fun germanPagesPhone() = sheetShot("sheet_de_pages_phone", dark = true) { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
+    fun germanPagesPhone() = sheetShot("sheet_de_pages_phone", dark = true, written = WrittenPage.mixed) { PageOverviewContent(it.document.id, it.pages, 2, {}, {}) }
 
     @Test
     @Config(qualifiers = "de-" + Devices.TABLET)
