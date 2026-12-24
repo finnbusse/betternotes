@@ -928,7 +928,9 @@ internal fun EditorScaffold(
             // Derived: the chrome recomposes when the answer flips, not whenever something it rests on changes.
             val indicatorOnTop by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
                 derivedStateOf {
-                    anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - pagePanel.targetSpace - toolbarAlong(windowWidth).length) / 2 < 112.dp
+                    // While the panel makes room it comes down once that is there.
+                    val panel = maxOf(pagePanel.space, pagePanel.targetSpace)
+                    anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - panel - toolbarAlong(windowWidth).length) / 2 < 112.dp
                 }
             }
 

@@ -31,9 +31,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -361,10 +361,9 @@ private fun NotebookOverview(
     fun change(block: suspend CoroutineScope.() -> Unit) = app.scope.launch(Dispatchers.Main.immediate, block = block)
     val haptics = rememberChromeHaptics()
     val resources = LocalContext.current.resources
-    val density = LocalDensity.current
     val panel = layout as? OverviewLayout.Panel
     /** What takes the whole panel instead of the pages. */
-    val inPanel = Modifier.atTargetWidth(panel?.place, atLeast = true)
+    val inPanel = Modifier.atTargetWidth(panel?.place)
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -450,7 +449,8 @@ private fun NotebookOverview(
         }
     }
 
-    val selected = selection.orEmpty()
+    // What is about the selection keeps showing it while it goes.
+    val selected = rememberLastNonNull(selection).orEmpty()
     val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
     val hasStates = hasEarlierStates(pages.singleOrNull { it.id in selected })
@@ -492,24 +492,21 @@ private fun NotebookOverview(
         Unit
     }
 
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val all = remember { PagesView() }
+    val marked = remember { PagesView() }
     StepContent(mode, modifier, depth = { if (it == OverviewMode.Grid) 0 else 1 }, sized = panel == null) { current ->
         when (current) {
             OverviewMode.Grid -> Box {
                 Column {
                     if (panel != null) {
                         PanelHeader(
-                            title = if (selection != null) {
-                                pluralStringResource(R.plurals.editor_pages_selected, selected.size, selected.size)
-                            } else {
-                                stringResource(R.string.editor_pages)
-                            },
                             selecting = selection != null,
+                            selected = selected.size,
                             expanded = panel.expanded,
                             onToggleExpanded = panel.onToggleExpanded,
                         )
                         PanelTools(
-                            modifier = Modifier.atTargetWidth(panel.place),
+                            modifier = Modifier.atWidthAs(panel.expanded, panel.place),
                             selecting = selection != null,
                             onToggleSelect = { selection = if (selection == null) emptySet() else null },
                             bookmarksOnly = bookmarksOnly,
@@ -572,56 +569,51 @@ private fun NotebookOverview(
                             modifier = messagePadding,
                         )
                     }
-                    val shown = if (bookmarksOnly) pages.filter { it.bookmarked } else pages
-                    if (shown.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
-                            EmptyState(
-                                icon = R.drawable.ms_bookmark,
-                                title = stringResource(R.string.editor_pages_no_bookmarks_title),
-                                message = stringResource(R.string.editor_pages_no_bookmarks_message),
-                                titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+                    // Strip and grid, all pages and those with a bookmark: one goes, the other comes, and each has its own columns all the time.
+                    val none = bookmarksOnly && pages.none { it.bookmarked }
+                    StepContent(PagesForm(expanded = panel?.expanded == true, bookmarksOnly, none)) { form ->
+                        if (form.none) {
+                            Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
+                                EmptyState(
+                                    icon = R.drawable.ms_bookmark,
+                                    title = stringResource(R.string.editor_pages_no_bookmarks_title),
+                                    message = stringResource(R.string.editor_pages_no_bookmarks_message),
+                                    titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+                                )
+                            }
+                        } else {
+                            PageGrid(
+                                pages = if (form.bookmarksOnly) pages.filter { it.bookmarked } else pages,
+                                currentPageId = pages.getOrNull(currentIndex)?.id,
+                                selection = selection,
+                                reorderEnabled = !bookmarksOnly && selection == null,
+                                filtered = form.bookmarksOnly,
+                                view = if (form.bookmarksOnly) marked else all,
+                                columns = when {
+                                    panel == null -> GridCells.Adaptive(136.dp)
+                                    form.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
+                                    else -> GridCells.Adaptive(PagePanelDefaults.NarrowCell)
+                                },
+                                contentPadding = if (panel == null) PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp) else PanelGridPadding,
+                                modifier = Modifier.atWidthAs(form.expanded, panel?.place),
+                                compact = panel != null,
+                                onTap = { page ->
+                                    val current = selection
+                                    if (current == null) {
+                                        onJump(page.position)
+                                    } else {
+                                        haptics.tick()
+                                        selection = if (page.id in current) current - page.id else current + page.id
+                                    }
+                                },
+                                onMove = { id, to -> change { actions.move(id, to) } },
+                                onHold = { id -> selection = setOf(id) },
                             )
                         }
-                    } else {
-                        PageGrid(
-                            pages = shown,
-                            currentPageId = pages.getOrNull(currentIndex)?.id,
-                            selection = selection,
-                            reorderEnabled = !bookmarksOnly && selection == null,
-                            filtered = bookmarksOnly,
-                            columns = when {
-                                panel == null -> GridCells.Adaptive(136.dp)
-                                panel.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
-                                else -> GridCells.Adaptive(PagePanelDefaults.NarrowCell)
-                            },
-                            contentPadding = when {
-                                panel == null -> PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp)
-                                panel.place == null -> PanelGridPadding
-                                else -> remember(panel.place, density) { PanelListPadding(PanelGridPadding, panel.place, density) }
-                            },
-                            modifier = Modifier.atTargetWidth(panel?.place, atLeast = true),
-                            compact = panel != null,
-                            onTap = { page ->
-                                val current = selection
-                                if (current == null) {
-                                    onJump(page.position)
-                                } else {
-                                    haptics.tick()
-                                    selection = if (page.id in current) current - page.id else current + page.id
-                                }
-                            },
-                            onMove = { id, to -> change { actions.move(id, to) } },
-                            onHold = { id -> selection = setOf(id) },
-                        )
                     }
                 }
                 if (panel == null) {
-                    AnimatedVisibility(
-                        visible = selection != null,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-                        enter = fadeIn(effects) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.9f),
-                        exit = fadeOut(effects) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.9f),
-                    ) {
+                    FloatingVisibility(selection != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp), origin = Alignment.BottomCenter) {
                         val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 600.dp.roundToPx() }
                         SelectionActionsPill(count = selected.size, actions = selectionActions, slots = if (wide) 7 else 5, enabled = actionsEnabled)
                     }
@@ -726,21 +718,37 @@ private fun NotebookOverview(
     }
 }
 
+/** How the pages are shown: a strip or the [expanded] grid of the panel, all or the marked ones, or a word about there being [none]. */
+private data class PagesForm(val expanded: Boolean, val bookmarksOnly: Boolean, val none: Boolean)
+
+/** What the grid of the pages leaves to the one that comes after it. */
+private class PagesView {
+    /** Where it was scrolled to. */
+    var first = 0
+
+    /** The page the notebook was at, and whether that could be seen. */
+    var current: String? = null
+    var currentSeen = true
+}
+
 /** Header of the side panel: the title (or the size of the selection) and the density switch. */
 @Composable
-private fun PanelHeader(title: String, selecting: Boolean, expanded: Boolean, onToggleExpanded: () -> Unit) {
+private fun PanelHeader(selecting: Boolean, selected: Int, expanded: Boolean, onToggleExpanded: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
-            style = if (selecting) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        StepContent(selecting, Modifier.weight(1f)) { counts ->
+            Box(Modifier.heightIn(min = 44.dp), Alignment.CenterStart) {
+                Text(
+                    if (counts) pluralStringResource(R.plurals.editor_pages_selected, selected, selected) else stringResource(R.string.editor_pages),
+                    // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
+                    style = if (counts) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         BnIconButton(
             if (expanded) R.drawable.ms_view_agenda else R.drawable.ms_grid_view,
             stringResource(if (expanded) R.string.editor_pages_panel_strip else R.string.editor_pages_panel_grid),
@@ -770,16 +778,17 @@ private fun PanelTools(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
         val slots = (maxWidth / ChromeDefaults.ButtonSize).toInt().coerceAtLeast(2)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!selecting) AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
-            if (!selecting) {
-                BookmarksButton(bookmarksOnly, onToggleBookmarks)
-            }
-            SelectButton(selecting, onToggleSelect)
-            if (selecting) {
-                SelectionActionButtons(selectionActions, slots - 1, actionsEnabled)
-            } else if (onContents != null) {
-                BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents)
+        StepContent(selecting) { selects ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selects) {
+                    SelectButton(true, onToggleSelect)
+                    SelectionActionButtons(selectionActions, slots - 1, actionsEnabled)
+                } else {
+                    AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
+                    BookmarksButton(bookmarksOnly, onToggleBookmarks)
+                    SelectButton(false, onToggleSelect)
+                    if (onContents != null) BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents)
+                }
             }
         }
     }
@@ -1027,6 +1036,8 @@ private fun PageGrid(
     selection: Set<String>?,
     reorderEnabled: Boolean,
     filtered: Boolean,
+    /** It goes on where the last one was. */
+    view: PagesView,
     columns: GridCells,
     contentPadding: PaddingValues,
     modifier: Modifier,
@@ -1037,7 +1048,16 @@ private fun PageGrid(
     onHold: (id: String) -> Unit,
 ) {
     val haptics = rememberChromeHaptics()
-    val gridState = rememberLazyGridState()
+    val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState(view.first) }
+    // Somebody has scrolled away from the current page: another grid of the same pages stays there.
+    val away = remember(gridState) { view.current == currentPageId && !view.currentSeen }
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo }.collect { seen ->
+            if (seen.isEmpty()) return@collect
+            view.first = seen.first().index
+            view.currentSeen = seen.any { it.key == view.current }
+        }
+    }
     val carry = remember(gridState) { PageCarry(gridState) }
     val shown = remember(pages, carry.order) { pages.arranged(carry.order) }
     val currentShown by rememberUpdatedState(shown)
@@ -1049,7 +1069,9 @@ private fun PageGrid(
     LaunchedEffect(currentPageId) {
         // Keep the current page in view as the document scrolls; jumps are instant, also in long notebooks.
         val info = snapshotFlow { gridState.layoutInfo }.first { it.totalItemsCount > 0 }
-        if (carry.held != null) return@LaunchedEffect
+        val stays = carry.held != null || (away && view.current == currentPageId)
+        view.current = currentPageId
+        if (stays) return@LaunchedEffect
         val index = currentShown.indexOfFirst { it.id == currentPageId }
         // On the main thread whatever dispatcher the composition uses: scrolling lays out at once.
         currentItemScrollTarget(index, fullyVisibleItems(info))?.let { withContext(Dispatchers.Main.immediate) { gridState.scrollToItem(it) } }

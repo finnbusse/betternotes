@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainWidth
@@ -93,11 +92,13 @@ internal fun swipeCloses(offsetPx: Float, widthPx: Float, velocity: Float): Bool
 /**
  * Where the page panel is: how far it has slid in ([reveal], 0..1), its [width], and the room it
  * takes from the end of the window ([space], animated with it), which the canvas and the floating
- * chrome leave free. What only has to know where all this ends asks for [targetWidth] and [targetSpace].
+ * chrome leave free. What only has to know where all this ends asks for [targetWidth], [targetSpace]
+ * and [widthAs].
  */
 @Stable
 internal class PagePanelLayout(
     private val openState: State<Boolean>,
+    private val windowState: State<Dp>,
     private val targetState: State<Dp>,
     private val revealState: State<Float>,
     private val widthState: State<Dp>,
@@ -108,6 +109,9 @@ internal class PagePanelLayout(
 
     /** The width it has or is on its way to. */
     val targetWidth: Dp get() = targetState.value
+
+    /** The width of the strip, or of the [expanded] grid. */
+    fun widthAs(expanded: Boolean): Dp = pagePanelWidth(expanded, windowState.value)
 
     /** The room it takes once it has arrived. */
     val targetSpace: Dp get() = if (openState.value) targetWidth + ChromeDefaults.Margin else 0.dp
@@ -159,7 +163,8 @@ internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelL
     val target = rememberUpdatedState(pagePanelWidth(settings.pagePanelExpanded || needsRoom.value, windowWidth))
     val width = animateDpAsState(target.value, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanelWidth")
     val shown = rememberUpdatedState(open)
-    return remember(reveal, width) { PagePanelLayout(shown, target, reveal, width, needsRoom) }
+    val window = rememberUpdatedState(windowWidth)
+    return remember(reveal, width) { PagePanelLayout(shown, window, target, reveal, width, needsRoom) }
 }
 
 /** As wide as the panel is just now, asked while laying out: its way to another width composes nothing. */
@@ -170,30 +175,20 @@ private fun Modifier.panelWidth(layout: PagePanelLayout): Modifier = layout { me
 }
 
 /**
- * For what is in the panel: it has the width the [panel] is on its way to and stays at its start
- * edge, so everything in it takes its place once and the edge that moves uncovers it. [atLeast]:
- * while the panel is still wider, so is this.
+ * For what is in the panel: it has the [width] it is made for and stays at the start edge of the
+ * [panel], so everything in it takes its place once and the edge that moves uncovers it.
  */
-internal fun Modifier.atTargetWidth(panel: PagePanelLayout?, atLeast: Boolean = false): Modifier = if (panel == null) this else layout { measurable, constraints ->
-    val target = panel.targetWidth.roundToPx()
-    val width = if (atLeast) maxOf(target, panel.width.roundToPx()) else target
-    val content = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(constraints.constrainWidth(width), content.height) { content.placeRelative(0, 0) }
+private fun Modifier.ofWidth(panel: PagePanelLayout?, width: PagePanelLayout.() -> Dp): Modifier = if (panel == null) this else layout { measurable, constraints ->
+    val own = panel.width().roundToPx()
+    val content = measurable.measure(constraints.copy(minWidth = own, maxWidth = own))
+    layout(constraints.constrainWidth(own), content.height) { content.placeRelative(0, 0) }
 }
 
-/**
- * [base] in a list that is [atTargetWidth] at least: what the [panel] is still too wide is no room
- * for the columns, but pages on their way to a new place are seen there.
- */
-internal class PanelListPadding(private val base: PaddingValues, private val panel: PagePanelLayout, private val density: Density) : PaddingValues by base {
-    private val excess: Dp get() = with(density) { (panel.width.roundToPx() - panel.targetWidth.roundToPx()).coerceAtLeast(0).toDp() }
+/** What takes the whole panel: as wide as that is going to be, and for as long as it is still wider so is this. */
+internal fun Modifier.atTargetWidth(panel: PagePanelLayout?): Modifier = ofWidth(panel) { maxOf(targetWidth, width) }
 
-    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateLeftPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Rtl) excess else 0.dp
-
-    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateRightPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Ltr) excess else 0.dp
-}
+/** What belongs to the strip or to the [expanded] grid: it keeps that width also while it goes. */
+internal fun Modifier.atWidthAs(expanded: Boolean, panel: PagePanelLayout?): Modifier = ofWidth(panel) { widthAs(expanded) }
 
 /**
  * [pages] for the small pictures next to a page somebody writes on. What a save changes on the page
