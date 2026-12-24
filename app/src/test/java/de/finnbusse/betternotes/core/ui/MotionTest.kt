@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,14 +24,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -110,6 +114,49 @@ class MotionTest {
         assertTrue("never two on top of each other", back.none { it.red > 0 && it.blue > 0 })
         assertTrue("back to where it came from", back.filter { it.blue > 0 }.last().firstBlue > 0)
         assertTrue(back.last().red > 0)
+    }
+
+    /** Also when it comes back before it was gone; and where nothing new lies, nothing old is touched. */
+    @Test
+    fun whatWasAskedForLastGetsTheTouches() {
+        var level by mutableStateOf(0)
+        val touched = ArrayList<Int>()
+        val app = testContainer()
+        compose.setContent {
+            TestApp(app) {
+                Box(Modifier.size(400.dp, 200.dp).testTag("steps")) {
+                    // The second level leaves the right half free.
+                    StepContent(level, Modifier.fillMaxSize(), depth = { it }) { l ->
+                        Box(Modifier.size(if (l == 0) 400.dp else 200.dp, 200.dp).clickable { touched += l })
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun tap(x: Float): List<Int> {
+            touched.clear()
+            compose.onNodeWithTag("steps").performTouchInput { click(Offset(x, 100f)) }
+            return touched.toList()
+        }
+        assertEquals(listOf(0), tap(300f))
+        fun ask(to: Int) {
+            compose.runOnUiThread { level = to }
+            // The next frame is the first one that knows of it.
+            compose.waitForIdle()
+        }
+        ask(1)
+        repeat(3) {
+            frame()
+            assertEquals("frame $it", listOf(1), tap(100f))
+            assertEquals("the one that goes is no longer there", emptyList<Int>(), tap(300f))
+        }
+        ask(0)
+        repeat(40) {
+            frame()
+            assertEquals("frame $it", listOf(0), tap(100f))
+            assertEquals("frame $it", listOf(0), tap(300f))
+        }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)

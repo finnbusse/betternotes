@@ -2,13 +2,13 @@ package de.finnbusse.betternotes.core.ui
 
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
@@ -31,6 +31,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
@@ -66,17 +68,13 @@ fun <S> StepContent(
     val effects = if (sized) motion.fastEffectsSpec<Float>() else motion.defaultEffectsSpec()
     val resize = motion.fastSpatialSpec<IntSize>()
     val steps = updateTransition(state, label = "step")
-    val asked = remember { intArrayOf(0) }
+    val layers = remember(sized) { Layers { if (sized) SizeTransform { _, _ -> resize } else null } }
+    layers.raise(contentKey(state))
     steps.AnimatedContent(
         modifier = modifier,
         contentAlignment = Alignment.TopStart,
         contentKey = contentKey,
-        transitionSpec = {
-            // What was asked for last lies on top and gets the touches.
-            asked[0]++
-            (EnterTransition.None togetherWith ExitTransition.None).apply { targetContentZIndex = asked[0].toFloat() } using
-                if (sized) SizeTransform { _, _ -> resize } else null
-        },
+        transitionSpec = { layers.of(contentKey(targetState)) },
     ) { mine ->
         // How far from its place (a spring that may swing), and how gone: -1 not yet, 0 here, 1 no more.
         val away = transition.animateFloat({ spatial }, label = "away") { if (it == EnterExitState.Visible) 0f else 1f }
@@ -94,12 +92,45 @@ fun <S> StepContent(
             side[0] = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -lies else lies
         }
         Box(
-            Modifier.graphicsLayer {
+            Modifier.untouched(transition.targetState == EnterExitState.PostExit).graphicsLayer {
                 val g = gone.value
                 alpha = (if (g < 0f) (0.75f + g) / 0.75f else 1f - g / 0.35f).coerceIn(0f, 1f)
                 translationX = side[0] * away.value * StepShift.toPx()
             },
         ) { content(mine) }
+    }
+}
+
+/**
+ * How the states of a [StepContent] lie on top of each other: what was asked for last is the
+ * uppermost and gets the touches, also when it comes back before it was gone.
+ */
+private class Layers(private val size: () -> SizeTransform?) {
+    private val transforms = HashMap<Any?, ContentTransform>()
+    private var top: ContentTransform? = null
+    private var asked = 0f
+
+    fun of(key: Any?): ContentTransform = transforms.getOrPut(key) {
+        ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = size())
+    }
+
+    fun raise(key: Any?) {
+        val next = of(key)
+        if (next !== top) {
+            top = next
+            next.targetContentZIndex = ++asked
+        }
+    }
+}
+
+/** What is [leaving] is no longer there for a finger, even where nothing new has taken its place. */
+private fun Modifier.untouched(leaving: Boolean): Modifier = if (!leaving) {
+    this
+} else {
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
     }
 }
 
