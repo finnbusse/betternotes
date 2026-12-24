@@ -265,17 +265,16 @@ class PageLogTest {
         override fun close(handle: Long) = Unit
         override fun save(handle: Long): Boolean = false
         override fun isDirty(handle: Long): Boolean = false
-        override fun log(handle: Long, sync: Boolean): Boolean {
+        override fun log(handle: Long, sync: Boolean) {
             if (!sync) {
                 appended.incrementAndGet()
-                return false
+                return
             }
             most.accumulateAndGet(atOnce.incrementAndGet(), ::maxOf)
             // The first one takes until the test lets it go.
             if (syncs.incrementAndGet() == 1) release.await(5, TimeUnit.SECONDS)
             written.set(appended.get())
             atOnce.decrementAndGet()
-            return true
         }
     }
 
@@ -306,7 +305,7 @@ class PageLogTest {
             override fun close(handle: Long) = NativeEngine.pageClose(handle)
             override fun save(handle: Long): Boolean = NativeEngine.pageSave(handle)
             override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
-            override fun log(handle: Long, sync: Boolean): Boolean = throw IllegalStateException("os error 28")
+            override fun log(handle: Long, sync: Boolean): Unit = throw IllegalStateException("os error 28")
             override fun draft(handle: Long, id: Long, payload: String?, height: Float): Unit = throw IllegalStateException("no")
             override fun recovery(handle: Long): Int = throw IllegalStateException("no")
         }

@@ -52,8 +52,8 @@ class SchoolDayTest {
         val area = canvas.width.toDouble() * canvas.height
         Budget("Half a lesson of writing, ${pen.strokes} strokes in $lines lines").apply {
             atMost("ink on the disk after the pen has left the paper, ms", pen.longestUnsafe, 200)
-            atMost("saves of page files", lesson[Count.SAVE], 30)
-            atMost("bytes of page files and logs", lesson.pageBytes, 2_000_000, "less than half: the pages are shorter than those of a lesson")
+            atMost("saves of page files", lesson[Count.SAVE], 110, "a stroke waits five seconds for the page file at most: a line that takes longer has two or three of them")
+            atMost("bytes of page files and logs", lesson.pageBytes, 4_000_000)
             atMost("forced writes of them", lesson.forced, pen.strokes + 5 * lesson[Count.SAVE])
             atMost("commits of the database", lesson.commits, lesson[Count.SAVE] + 5)
             atMost("the pages are drawn anew", lesson[Count.DRAW_PAGES], 3 * pen.strokes)

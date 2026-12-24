@@ -32,6 +32,7 @@ import de.finnbusse.betternotes.core.data.NewPage
 import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -71,6 +72,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import kotlin.random.Random
 
@@ -103,6 +105,9 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
 
     private val begun = ArrayList<Archive>()
     val archives: List<Archive> get() = synchronized(begun) { begun.toList() }
+
+    /** Up to which revision the disk has been forced to have the open pages in their logs, by handle. */
+    val logged = ConcurrentHashMap<Long, Long>()
 
     /** Page files that were read to see whether they are whole, by path, size and time: how often. */
     val looks = HashMap<String, Int>()
@@ -154,11 +159,28 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         put("tabletCopy", TabletCopy(app, sharedStorage).apply { onFileRead = ::read })
         put("upkeep", Upkeep(app, queue = this, sleep = Turns::sleep))
         put("audio", microphone.controller(app))
+        watchLogs()
         Backdrops.fakePdf(app, Backdrops.FakePdf { _, _, canvas -> Backdrops.printedPage(canvas) })
         app.libraryVerifier.onFileRead = ::read
         // Pictures go to the GPU over several frames, for which the threads wait: here each has a frame of its own.
         var frame = 0L
         GpuUploads::class.java.getDeclaredField("nanoTime").apply { isAccessible = true }.set(GpuUploads.shared, { frame += GpuUploads.FRAME_NANOS; frame })
+    }
+
+    private fun watchLogs() {
+        val logs = PageStore::class.java.getDeclaredField("logs").apply { isAccessible = true }.get(app.pageStore)
+        val field = logs.javaClass.getDeclaredField("engine").apply { isAccessible = true }
+        val engine = field.get(logs) as PageStore.Engine
+        field.set(
+            logs,
+            object : PageStore.Engine by engine {
+                override fun log(handle: Long, sync: Boolean) {
+                    val revision = NativeEngine.pageRevision(handle)
+                    engine.log(handle, sync)
+                    if (sync) logged.merge(handle, revision, ::maxOf)
+                }
+            },
+        )
     }
 
     /** A library file is read: by its path when it is looked at, by its name when it goes into an archive. */

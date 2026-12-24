@@ -340,10 +340,10 @@ fn a_page_file_that_is_damaged_after_a_cut_in_a_save_costs_nothing_the_log_has()
     }
 }
 
-/// Half a minute of writing without a pause long enough for the page file: `turns` strokes, erases,
-/// undos, moves and drafts, each of them logged the way `PageLogs` does it. It is written at once and
-/// forced to the disk right after, sometimes together with what was finished meanwhile. With `large`
-/// all of the page is moved now and then, so that its log is started anew.
+/// Writing without the page file: `turns` strokes, erases, undos, moves and drafts, each of them logged
+/// the way `PageLogs` does it. It is written at once and forced to the disk right after, sometimes
+/// together with what was finished meanwhile. With `large` all of the page is moved now and then, so
+/// that its log is started anew.
 fn write_without_saving(disk: &SimDisk, page: &Arc<Page>, turns: usize, large: bool, rng: &mut Rng) -> Promises {
     let mut promises = Promises { states: vec![(0, picture(page))], cut: vec![(0, 0)], kill: vec![(0, 0)] };
     let mut ink = handwriting(vec2(10.0, 50.0), 9.0, turns, rng).into_iter();
@@ -369,13 +369,14 @@ fn write_without_saving(disk: &SimDisk, page: &Arc<Page>, turns: usize, large: b
     promises
 }
 
-/// The page file may be 30 seconds old while somebody writes on and on (`PageStore`). So whatever
-/// was finished in them has to come back from the log alone: wherever the process ends, at every
-/// single byte it was writing, and whatever a power cut leaves of the bytes that were not synced.
+/// The page file is seconds older than the page while somebody writes on and on, and older still while
+/// it cannot be saved. Whatever was finished since has to come back from the log alone: wherever the
+/// process ends, at every single byte it was writing, and whatever a power cut leaves of the bytes that
+/// were not synced.
 #[test]
-fn half_a_minute_without_the_page_file_comes_back_from_the_log_at_every_byte() {
-    // With more of them (`BN_TEST_HALF_MINUTES=100`) it takes minutes.
-    let seeds = std::env::var("BN_TEST_HALF_MINUTES").ok().and_then(|n| n.parse().ok()).unwrap_or(5);
+fn what_the_page_file_does_not_have_comes_back_from_the_log_at_every_byte() {
+    // With more of them (`BN_TEST_LOG_SEEDS=100`) it takes minutes.
+    let seeds = std::env::var("BN_TEST_LOG_SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(5);
     let log = log_path(Path::new(PAGE));
     let (mut kills, mut cuts) = (0, 0);
     for seed in 1..=seeds {
@@ -1114,6 +1115,27 @@ fn a_log_never_names_a_page_file_that_a_power_cut_takes_back() {
     println!("{looked_at} power cuts");
 }
 
+/// Whoever takes back and repeats the same thing again and again between two saves does not make the
+/// page forget what it had at first.
+#[test]
+fn the_page_before_everything_went_is_not_forgotten_for_what_goes_later() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    page.save().expect("save");
+    for y in 0..40 {
+        add(&page, 10.0 * y as f32);
+    }
+    page.select_rect(crate::geom::Rect { l: -1e4, t: -1e4, r: 1e4, b: 1e4 }, kind::ALL);
+    page.selection_delete();
+    for _ in 0..100 {
+        page.remove_element(add(&page, 10.0));
+    }
+    assert!(page.save_erased_beyond(3, u64::MAX).expect("save"));
+    assert_eq!(ids(&open(&disk.after_kill(disk.steps()))).len(), 0, "the log leads to the page as it is");
+    let elements = |path: &Path| storage::decode(&disk.shared().read(path).expect("file")).expect("intact").elements.len();
+    assert_eq!(elements(Path::new(PAGE)), 40);
+}
+
 /// Somebody who goes on writing and erasing during every write does not hold up the save.
 #[test]
 fn what_is_erased_during_a_save_waits_for_the_next_one() {
@@ -1204,7 +1226,7 @@ fn a_log_that_was_moved_away_and_back_goes_on() {
     assert_eq!(ids(&Page::open(&path).expect("open again")), [1, 2]);
 }
 
-/// `PageStore` lets the page file wait longer only when this says yes.
+/// [`Page::save_erased`] writes nothing else before this says yes.
 #[test]
 fn a_page_is_called_safe_only_when_the_disk_has_all_of_it() {
     let disk = SimDisk::default();
@@ -1483,8 +1505,8 @@ fn lesson(rng: &mut Rng) -> Vec<(f32, f32)> {
 }
 
 /// Writes a lesson as `PageStore` does it: a page file 1.2 s after the last stroke, and at the latest
-/// `longest` seconds after the first one it does not have. Gives the number of saves.
-fn write_lesson(disk: &SimDisk, strokes: &[(f32, f32)], longest: f32) -> usize {
+/// 5 s after the first one it does not have. Gives the number of saves.
+fn write_lesson(disk: &SimDisk, strokes: &[(f32, f32)]) -> usize {
     let mut page = open(disk);
     let mut ink = (0u32..).flat_map(|line| handwriting(vec2(40.0, 40.0 + 20.0 * (line % 60) as f32), 9.0, 20, &mut Rng(77 + u64::from(line))));
     let (mut saves, mut since) = (0, None::<f32>);
@@ -1496,7 +1518,7 @@ fn write_lesson(disk: &SimDisk, strokes: &[(f32, f32)], longest: f32) -> usize {
         page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.4, samples)));
         page.log_changes(false).expect("log");
         assert!(page.log_changes(true).expect("log"));
-        let due = (end + 1.2).min(*since.get_or_insert(*end) + longest);
+        let due = (end + 1.2).min(*since.get_or_insert(*end) + 5.0);
         if strokes.get(i + 1).is_none_or(|(next, _)| *next >= due) {
             saves += usize::from(page.save().expect("save"));
             since = None;
@@ -1511,28 +1533,21 @@ fn write_lesson(disk: &SimDisk, strokes: &[(f32, f32)], longest: f32) -> usize {
     saves + usize::from(page.save().expect("save"))
 }
 
-/// The same lessons with the page file at most 5 s apart, as it is without a log, and 30 s apart.
 #[test]
 fn a_lesson_costs_few_bytes_and_one_forced_write_for_each_stroke() {
     let mut rng = Rng(45);
     for _ in 0..5 {
         let strokes = lesson(&mut rng);
-        let [before, after] = [5.0, 30.0].map(|longest| {
-            let disk = SimDisk::default();
-            let saves = write_lesson(&disk, &strokes, longest);
-            (saves, disk.work())
-        });
-        println!("{} strokes\n  5 s: {} saves, {:?}\n 30 s: {} saves, {:?}", strokes.len(), before.0, before.1, after.0, after.1);
-        for (saves, work) in [&before, &after] {
-            assert_eq!(work.page_syncs, *saves, "a save writes one file");
-            // Every stroke once, a line that names the new page file for each save, a new log now and then.
-            assert!(work.log_syncs <= strokes.len() + saves + 10, "{} of {}", work.log_syncs, strokes.len());
-            assert!(work.log_writes <= strokes.len() + saves + 10, "{} of {}", work.log_writes, strokes.len());
-        }
-        assert!(after.0 * 3 < before.0, "{} saves, {} before", after.0, before.0);
-        assert!(after.1.page_bytes * 3 < before.1.page_bytes, "{} bytes, {} before", after.1.page_bytes, before.1.page_bytes);
-        // A log that starts again has to lead from the two page files there are, which are older now.
-        assert!(after.1.log_bytes * 10 < before.1.log_bytes * 11, "{} bytes, {} before", after.1.log_bytes, before.1.log_bytes);
+        let disk = SimDisk::default();
+        let saves = write_lesson(&disk, &strokes);
+        let work = disk.work();
+        println!("{} strokes, {saves} saves, {work:?}", strokes.len());
+        assert_eq!(work.page_syncs, saves, "a save writes one file");
+        assert!(work.page_bytes < 250_000 * saves, "{} bytes", work.page_bytes);
+        // Every stroke once, a line that names the new page file for each save, a new log now and then.
+        assert!(work.log_syncs <= strokes.len() + saves + 10, "{} of {}", work.log_syncs, strokes.len());
+        assert!(work.log_writes <= strokes.len() + saves + 10, "{} of {}", work.log_writes, strokes.len());
+        assert!(work.log_bytes < 500 * strokes.len(), "{} bytes", work.log_bytes);
     }
 }
 

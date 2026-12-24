@@ -92,13 +92,6 @@ class EnginePage internal constructor(
     @Volatile
     internal var closed: Boolean = false
 
-    /**
-     * When the oldest change was made that is not known to be in the log and forced to the disk, null
-     * when there is none, and how many changes there were. [PageLogs] keeps both.
-     */
-    internal var unloggedSince: Long? = null
-    internal var changes = 0
-
     /** One save at a time, so that [EarlierStates] sees exactly the file each of them replaces. */
     internal val saving = Mutex()
 
@@ -124,14 +117,10 @@ data class PageSaveFailed(val docId: String, val pageId: String)
  * - Every change goes into the log of its page as soon as it is made ([markChanged], [PageLogs]):
  *   from then on it survives the end of the process, and a moment later a power cut. [acquire]
  *   brings it back onto the page. Text in an open text box is kept the same way ([draft]).
- * - Every change is in the page file [SAVE_DEBOUNCE_MS] after the last [markChanged] of its page, and
- *   at once on [flush]/[flushAll] (app in the background, low memory, export, duplicate, trash,
- *   backup). Whoever copies, moves or archives page files calls one of them first: a page file is
- *   complete then, and its log superfluous.
- * - While somebody writes on and on the page file is written at the latest [SAVE_MAX_WAIT_LOGGED_MS]
- *   after a change was made. A change that is not known to be in the log and forced to the disk
- *   does not wait that long, but [SAVE_MAX_WAIT_MS]: so it is while there is no log, or none that can
- *   be written.
+ * - Every change is in the page file [SAVE_DEBOUNCE_MS] after the last [markChanged] of its page, at the
+ *   latest [SAVE_MAX_WAIT_MS] after it was made, and at once on [flush]/[flushAll] (app in the
+ *   background, low memory, export, duplicate, trash, backup). Whoever copies, moves or archives
+ *   page files calls one of them first: a page file is complete then, and its log superfluous.
  * - Logs that an earlier process left behind are looked after once ([settleLogs]), before the
  *   first [flush] or [flushAll] returns.
  * - A save that fails keeps the page dirty in memory and is repeated with growing pauses
@@ -161,10 +150,8 @@ class PageStore(
     private val retryDelaysMs: List<Long> = listOf(2_000, 5_000, 15_000, 30_000, 60_000),
     /** Where damage and failing saves are reported for the user. */
     private val integrity: IntegrityEvents? = null,
-    /** A change that is not in the log waits at most this long for its save, however many changes follow it. */
+    /** A change waits at most this long for its save, however many changes follow it. */
     private val maxSaveDelayMs: Long = SAVE_MAX_WAIT_MS,
-    /** The same for a change the log has. */
-    private val maxLoggedSaveDelayMs: Long = SAVE_MAX_WAIT_LOGGED_MS,
     /** False while files and database may belong to two libraries (an interrupted restore). */
     private val libraryReady: () -> Boolean = { true },
     /** Keeps some of the states a save replaces. */
@@ -190,7 +177,7 @@ class PageStore(
         fun resetDamaged(handle: Long): Boolean = false
 
         /** `NativeEngine.pageLog`, `pageDraft` and `pageRecovery`. */
-        fun log(handle: Long, sync: Boolean): Boolean = false
+        fun log(handle: Long, sync: Boolean) = Unit
         fun draft(handle: Long, id: Long, payload: String?, height: Float) = Unit
         fun recovery(handle: Long): Int = 0
 
@@ -209,7 +196,7 @@ class PageStore(
         override fun revision(handle: Long): Long = NativeEngine.pageRevision(handle)
         override fun health(handle: Long): Int = NativeEngine.pageHealth(handle)
         override fun resetDamaged(handle: Long): Boolean = NativeEngine.pageResetDamaged(handle)
-        override fun log(handle: Long, sync: Boolean): Boolean = NativeEngine.pageLog(handle, sync)
+        override fun log(handle: Long, sync: Boolean) = NativeEngine.pageLog(handle, sync)
         override fun draft(handle: Long, id: Long, payload: String?, height: Float) = NativeEngine.pageDraft(handle, id, payload, height)
         override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
         override fun moveBegin(handle: Long) = NativeEngine.pageMoveBegin(handle)
@@ -231,7 +218,7 @@ class PageStore(
     private val lostPages = LostPages(files)
     private val lock = Any()
     private val entries = HashMap<String, Entry>()
-    private val logs = PageLogs(scope, io, engine, clock)
+    private val logs = PageLogs(scope, io, engine)
 
     /** False until the logs that were there before this process are looked after ([settleLogs]). */
     @Volatile private var logsSettled = false
@@ -455,10 +442,9 @@ class PageStore(
 
     /**
      * Call after every mutation of [page]. Puts it into the log of the page and schedules a save
-     * [delayMs] after the last call. Writing without a pause does not put it off for ever: it comes
-     * no later than [SAVE_MAX_WAIT_LOGGED_MS] after the first change that is not in the page file
-     * yet, and no later than [SAVE_MAX_WAIT_MS] after the first one the log is not known to have
-     * either. If the save fails it is repeated with growing pauses until it succeeds.
+     * [delayMs] after the last call, but no later than [SAVE_MAX_WAIT_MS] after the first change
+     * that is not in the page file yet, so writing without a pause does not put the save off for
+     * ever. If the save fails it is repeated with growing pauses until it succeeds.
      */
     fun markChanged(page: EnginePage, delayMs: Long = SAVE_DEBOUNCE_MS) {
         synchronized(lock) {
@@ -466,10 +452,9 @@ class PageStore(
             if (entry.page !== page || page.discarded) return
             val now = clock()
             val since = unsavedSince.getOrPut(page.pageId) { now }
-            val latest = minOf(since + maxLoggedSaveDelayMs, maxOf(since, logs.changed(page)) + maxSaveDelayMs)
             // While saving fails, every further change waits its normal time again; the upper
             // bound would otherwise turn each stroke into an immediate attempt that fails.
-            val wait = if (page.pageId in failing) delayMs else minOf(delayMs, (latest - now).coerceAtLeast(0))
+            val wait = if (page.pageId in failing) delayMs else minOf(delayMs, (since + maxSaveDelayMs - now).coerceAtLeast(0))
             entry.saveJob?.cancel()
             entry.saveJob = scope.launch(io) {
                 delay(wait)
@@ -792,17 +777,12 @@ class PageStore(
         const val SAVE_DEBOUNCE_MS = 1200L
 
         /**
-         * A change that is not known to be in the log of its page is in the page file at the latest
-         * this long after it was made, also while further changes keep coming
-         * (`docs/DATA-SAFETY.md`, "What a killed process loses").
+         * A change is in the page file at the latest this long after it was made, also while
+         * further changes keep coming. Until then only the log of the page has it
+         * (`docs/DATA-SAFETY.md`, "What a killed process loses"), and what is erased again before
+         * then nobody but the undo: that is why it is not longer.
          */
         const val SAVE_MAX_WAIT_MS = 5_000L
-
-        /**
-         * The same for a change the log has on the disk. The page file is a second copy then; writing
-         * it in the middle of every line costs forty times the bytes of the ink itself.
-         */
-        const val SAVE_MAX_WAIT_LOGGED_MS = 30_000L
 
         /** Below this much free space a failed save is reported as "storage full". */
         private const val STORAGE_FULL_BYTES = 2L * 1024 * 1024

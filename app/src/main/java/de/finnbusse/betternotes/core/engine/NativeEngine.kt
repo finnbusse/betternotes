@@ -311,12 +311,8 @@ object NativeEngine {
      * cut as well. Does nothing when nothing changed and on a read-only page. Never call it on the
      * main thread. Throws when it cannot be written (storage full): the page is as safe then as it
      * is without a log, and [pageSave] writes everything.
-     *
-     * Returns true when everything that is on the page is on the disk now, in its file or in its
-     * log: not before it was synced, not while content that moves has to wait ([pageMoveBegin]),
-     * and never for a read-only page, of which nothing is kept.
      */
-    @JvmStatic external fun pageLog(page: Long, sync: Boolean): Boolean
+    @JvmStatic external fun pageLog(page: Long, sync: Boolean)
 
     /**
      * Remembers what is being typed into the text element [id]: [payload] as [elementSetPayload]

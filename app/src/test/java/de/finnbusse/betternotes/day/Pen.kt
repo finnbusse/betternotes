@@ -40,10 +40,14 @@ internal class Pen(private val tablet: Tablet) {
     var touchedTiles = 0L
         private set
 
+    /** A stroke whose ink is not known to be on the disk yet: the page has it from [revision] on. */
+    private class Unsafe(val page: Long, val revision: Long, val since: Long)
+
+    private val unsafe = ArrayDeque<Unsafe>()
+    private var longest = 0L
+
     /** The longest time from the pen leaving the paper to the ink being on the disk. */
-    var longestUnsafe = 0L
-        private set
-    private var liftedAt = 0L
+    val longestUnsafe: Long get() = maxOf(longest, unsafe.firstOrNull()?.let { SystemClock.uptimeMillis() - it.since } ?: 0)
     private var isDown = false
     private var lastAt = Long.MIN_VALUE / 2
 
@@ -52,11 +56,11 @@ internal class Pen(private val tablet: Tablet) {
 
     /** Asks whether what was written is on the disk by now. */
     fun look() {
-        if (liftedAt == 0L) return
-        val open = tablet.canvases.flatMap { it.controller.slots }.mapNotNull { it.engine }
-        if (open.any { it.unloggedSince != null }) return
-        longestUnsafe = maxOf(longestUnsafe, SystemClock.uptimeMillis() - liftedAt)
-        liftedAt = 0
+        unsafe.removeAll { stroke ->
+            val safe = (tablet.logged[stroke.page] ?: 0) >= stroke.revision
+            if (safe) longest = maxOf(longest, SystemClock.uptimeMillis() - stroke.since)
+            safe
+        }
     }
 
     /** A line of a lesson at [top] of the page in the middle of [canvas], and what comes after it. */
@@ -122,9 +126,12 @@ internal class Pen(private val tablet: Tablet) {
         val drawn = tablet.costs() - before
         strokeFrames += drawn.frames
         strokePixels += drawn[Count.OVERLAY_PIXELS]
+        val handle = page.engine!!.handle
+        val revision = NativeEngine.pageRevision(handle)
         send(event(MotionEvent.ACTION_UP, samples, SystemClock.uptimeMillis()))
         isDown = false
-        if (liftedAt == 0L) liftedAt = SystemClock.uptimeMillis()
+        check(NativeEngine.pageRevision(handle) > revision) { "the stroke is not on the page" }
+        unsafe += Unsafe(handle, NativeEngine.pageRevision(handle), SystemClock.uptimeMillis())
         strokes++
         expected.merge(page.id, 1, Int::plus)
         val size = TileGrid.tileSizePt(controller.renderLevel)

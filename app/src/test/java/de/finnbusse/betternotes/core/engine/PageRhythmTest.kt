@@ -23,13 +23,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.Executor
 import kotlin.random.Random
 
 /**
  * When a page file is written while somebody writes (`docs/DATA-SAFETY.md`, "When pages are
- * written"), on a clock of its own: often enough that nothing depends on a log that does not have
- * it, and not in the middle of every line when the log has everything.
+ * written"), on a clock of its own: a moment after the pen rests, and never more than five seconds
+ * after a stroke, whatever the log of the page does. What those five seconds are good for is here, too.
  */
 @RunWith(AndroidJUnit4::class)
 class PageRhythmTest {
@@ -45,21 +47,15 @@ class PageRhythmTest {
         db.close()
     }
 
-    /** One page: when each stroke was made, and how many of them the log and the file have. */
-    private class Paper(private val now: () -> Long) : PageStore.Engine {
+    /** One page: when each stroke was made and when the file was written. */
+    private class Paper(private val now: () -> Long, private val logWorks: Boolean) : PageStore.Engine {
         val made = ArrayList<Long>()
         val saves = ArrayList<Long>()
         var syncs = 0
-
-        /** False: the log cannot be written. */
-        var logWorks = true
-        private var appended = 0
-        private var inLog = 0
         private var inFile = 0
 
-        /** The longest any stroke was not in the page file, and neither there nor in the log. */
+        /** The longest any stroke was not in the page file. */
         var behind = 0L
-        var unsafe = 0L
 
         fun stroke() {
             made += now()
@@ -71,20 +67,14 @@ class PageRhythmTest {
         override fun save(handle: Long): Boolean {
             if (!isDirty(handle)) return false
             behind = maxOf(behind, now() - made[inFile])
-            made.getOrNull(maxOf(inFile, inLog))?.let { unsafe = maxOf(unsafe, now() - it) }
             inFile = made.size
             saves += now()
             return true
         }
 
-        override fun log(handle: Long, sync: Boolean): Boolean {
+        override fun log(handle: Long, sync: Boolean) {
             check(logWorks) { "os error 28" }
-            appended = made.size
-            if (sync) {
-                syncs++
-                inLog = appended
-            }
-            return maxOf(inLog, inFile) == made.size
+            if (sync) syncs++
         }
     }
 
@@ -117,8 +107,7 @@ class PageRhythmTest {
     private fun writeALesson(seed: Int, logWorks: Boolean): Paper {
         lateinit var paper: Paper
         runTest {
-            paper = Paper { testScheduler.currentTime }
-            paper.logWorks = logWorks
+            paper = Paper({ testScheduler.currentTime }, logWorks)
             val store = store(paper)
             val page = store.acquire("d", "p")
             lesson(seed) {
@@ -133,71 +122,17 @@ class PageRhythmTest {
     }
 
     @Test
-    fun aLessonIsSavedInItsPausesAndNotInTheMiddleOfEveryLine() {
+    fun noStrokeWaitsMoreThanFiveSecondsForThePageFile() {
         for (seed in 0 until 5) {
             val paper = writeALesson(seed, logWorks = true)
-            val withoutLog = writeALesson(seed, logWorks = false)
-            assertEquals("the same lesson", withoutLog.made, paper.made)
-            val what = "${paper.made.size} strokes: ${paper.saves.size} saves, ${withoutLog.saves.size} without a log, ${paper.syncs} syncs of the log"
+            val what = "${paper.made.size} strokes, ${paper.saves.size} saves, ${paper.syncs} syncs of the log, ${paper.behind} ms"
             println(what)
+            assertTrue(what, paper.behind <= 5_000)
             val pauses = 1 + paper.made.zipWithNext().count { (a, b) -> b - a >= PageStore.SAVE_DEBOUNCE_MS }
-            assertTrue("$what, $pauses pauses", paper.saves.size <= pauses + pauses / 5 && paper.saves.size * 3 < withoutLog.saves.size)
+            assertTrue("$what: in the pauses and every five seconds between", paper.saves.size <= pauses + 45 * 60 / 5)
             assertTrue(what, paper.syncs <= paper.made.size)
-            assertTrue("${paper.behind}", paper.behind <= PageStore.SAVE_MAX_WAIT_LOGGED_MS)
+            assertEquals("a log that cannot be written changes nothing", paper.saves, writeALesson(seed, logWorks = false).saves)
         }
-    }
-
-    @Test
-    fun withoutALogNoStrokeWaitsLongerThanItAlwaysDid() {
-        val paper = writeALesson(1, logWorks = false)
-        assertTrue("${paper.saves.size} saves", paper.saves.size > 150)
-        assertTrue("${paper.behind}", paper.behind <= PageStore.SAVE_MAX_WAIT_MS)
-        assertEquals(paper.behind, paper.unsafe)
-    }
-
-    @Test
-    fun aLogThatFailsInTheMiddleOfALineIsNotWaitedFor() = runTest {
-        val paper = Paper { testScheduler.currentTime }
-        val store = store(paper)
-        val page = store.acquire("d", "p")
-        suspend fun write(ms: Long) {
-            val end = testScheduler.currentTime + ms
-            while (testScheduler.currentTime < end) {
-                paper.stroke()
-                store.markChanged(page)
-                delay(400)
-            }
-        }
-        write(12_000)
-        assertEquals("the log has it", emptyList<Long>(), paper.saves)
-        paper.logWorks = false
-        write(20_000)
-        assertTrue("${paper.saves}", paper.saves.first() <= 12_000 + PageStore.SAVE_MAX_WAIT_MS)
-        assertTrue("${paper.unsafe}", paper.unsafe <= PageStore.SAVE_MAX_WAIT_MS)
-        val before = paper.saves.size
-        paper.logWorks = true
-        write(35_000)
-        assertTrue("and it is trusted again: ${paper.saves}", paper.saves.size <= before + 2)
-        store.release(page)
-    }
-
-    /** The disk is busy for so long that a sync does not come back. */
-    @Test
-    fun aSyncThatHangsIsNotTakenForOneThatIsDone() = runTest {
-        val paper = Paper { testScheduler.currentTime }
-        val hanging = object : PageStore.Engine by paper {
-            // What it has appended may be gone after a power cut, so this is not a yes.
-            override fun log(handle: Long, sync: Boolean): Boolean = false
-        }
-        val store = store(hanging)
-        val page = store.acquire("d", "p")
-        repeat(50) {
-            paper.stroke()
-            store.markChanged(page)
-            delay(400)
-        }
-        assertTrue("${paper.behind}", paper.saves.size >= 3 && paper.behind <= PageStore.SAVE_MAX_WAIT_MS)
-        store.release(page)
     }
 
     /** The real engine and its files, with a count of the page files it writes. */
@@ -209,7 +144,8 @@ class PageRhythmTest {
         override fun saveErased(handle: Long, until: Long): Boolean = NativeEngine.pageSaveErased(handle, until).also { if (it) saves++ }
         override fun revision(handle: Long): Long = NativeEngine.pageRevision(handle)
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
-        override fun log(handle: Long, sync: Boolean): Boolean = NativeEngine.pageLog(handle, sync)
+        override fun log(handle: Long, sync: Boolean) = NativeEngine.pageLog(handle, sync)
+        override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
     }
 
     private fun newPage(): Pair<String, String> = runBlocking {
@@ -229,25 +165,75 @@ class PageRhythmTest {
         return strokes
     }
 
+    private fun clear(store: PageStore, page: EnginePage) {
+        NativeEngine.selectAll(page.handle, NativeEngine.KIND_ALL, FloatArray(4))
+        assertTrue(NativeEngine.selectionDelete(page.handle, FloatArray(4)))
+        store.markChanged(page)
+    }
+
     private fun strokesOn(page: EnginePage): Int = NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_STROKE)
 
-    @Test
-    fun halfAMinuteWithoutThePageFileIsBackWhenTheAppWasKilled() {
+    /** Writes on a new page for [ms], does [then] and ends without a word. The page and the number of strokes. */
+    private fun writeAndDie(ms: Long, then: suspend TestScope.(PageStore, EnginePage) -> Unit = { _, _ -> }): Triple<String, String, Int> {
         val (docId, pageId) = newPage()
-        val real = RealPages()
         var strokes = 0
         runTest {
-            val store = store(real)
-            strokes = writeOn(store, store.acquire(docId, pageId), 29_000)
-            assertEquals("only the log has it", 0, real.saves)
+            val store = store(RealPages(), app.earlierStates)
+            val page = store.acquire(docId, pageId)
+            strokes = writeOn(store, page, ms)
+            then(store, page)
             store.invalidateAll(save = false)
         }
+        return Triple(docId, pageId, strokes)
+    }
+
+    /** The strokes on the page as the next process opens it, and the most in an earlier state it can go back to. */
+    private fun nextProcess(docId: String, pageId: String): Pair<Int, Int> = runBlocking {
+        val page = app.pageStore.acquire(docId, pageId)
+        val shown = strokesOn(page)
+        app.pageStore.flushAll()
+        app.pageStore.release(page)
+        app.pageStore.awaitClosed()
+        shown to (app.earlierStates.of(docId, pageId).maxOfOrNull { strokesIn(it.file) } ?: 0)
+    }
+
+    private fun strokesIn(file: File): Int {
+        val handle = NativeEngine.pageOpen(file.path)
+        return NativeEngine.pageElementCount(handle, NativeEngine.KIND_STROKE).also { NativeEngine.pageClose(handle) }
+    }
+
+    @Test
+    fun whatOnlyTheLogHasIsBackWhenTheAppWasKilled() {
+        val (docId, pageId, strokes) = writeAndDie(4_000)
         assertFalse(app.files.pageFile(docId, pageId).exists())
-        runBlocking {
-            val page = app.pageStore.acquire(docId, pageId)
-            assertEquals(strokes, strokesOn(page))
-            app.pageStore.release(page)
+        assertEquals(strokes, nextProcess(docId, pageId).first)
+    }
+
+    /** Half a minute of ink goes by mistake, and with the process goes the undo. */
+    @Test
+    fun whatWasErasedRightBeforeTheAppWasKilledIsAnEarlierState() {
+        val (docId, pageId, strokes) = writeAndDie(28_000) { store, page ->
+            clear(store, page)
+            delay(1_000)
         }
+        val (shown, earlier) = nextProcess(docId, pageId)
+        assertEquals(0, shown)
+        assertTrue("$earlier of $strokes strokes", earlier >= strokes - LAST_FIVE_SECONDS)
+    }
+
+    /** One bit in the log is another one, long after it was written. */
+    @Test
+    fun aDamagedLogCostsNoMoreThanTheLastFiveSeconds() {
+        val (docId, pageId, strokes) = writeAndDie(28_000)
+        val log = File(app.files.pageFile(docId, pageId).path + ".log")
+        RandomAccessFile(log, "rw").use {
+            it.seek(200)
+            val old = it.read()
+            it.seek(200)
+            it.write(old xor 0x10)
+        }
+        val (shown, _) = nextProcess(docId, pageId)
+        assertTrue("$shown of $strokes strokes", shown >= strokes - LAST_FIVE_SECONDS)
     }
 
     /** An earlier state is a file that was replaced, and this ink never was in one. */
@@ -259,19 +245,44 @@ class PageRhythmTest {
         runTest {
             val store = store(real, app.earlierStates)
             val page = store.acquire(docId, pageId)
-            strokes = writeOn(store, page, 25_000)
+            strokes = writeOn(store, page, 4_500)
             assertEquals(0, real.saves)
-            NativeEngine.selectAll(page.handle, NativeEngine.KIND_ALL, FloatArray(4))
-            assertTrue(NativeEngine.selectionDelete(page.handle, FloatArray(4)))
-            store.markChanged(page)
+            clear(store, page)
             delay(PageStore.SAVE_DEBOUNCE_MS + 1)
             assertEquals("the page as it was, then as it is", 2, real.saves)
             assertFalse(real.isDirty(page.handle))
             store.release(page)
         }
-        val state = app.earlierStates.of(docId, pageId).single()
-        val handle = NativeEngine.pageOpen(state.file.path)
-        assertEquals(strokes, NativeEngine.pageElementCount(handle, NativeEngine.KIND_STROKE))
-        NativeEngine.pageClose(handle)
+        assertEquals(strokes, strokesIn(app.earlierStates.of(docId, pageId).single().file))
+    }
+
+    /** Somebody who cannot decide gives the page more states between two saves than it remembers. */
+    @Test
+    fun whatWasErasedIsNotForgottenForUndoAndRedo() {
+        val (docId, pageId) = newPage()
+        var strokes = 0
+        runTest {
+            val store = store(RealPages(), app.earlierStates)
+            val page = store.acquire(docId, pageId)
+            strokes = writeOn(store, page, 4_500)
+            clear(store, page)
+            RealInk.scribble(page.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 70f, 700f)
+            store.markChanged(page)
+            repeat(40) {
+                delay(2)
+                assertTrue(NativeEngine.undo(page.handle, FloatArray(4)))
+                store.markChanged(page)
+                assertTrue(NativeEngine.redo(page.handle, FloatArray(4)))
+                store.markChanged(page)
+            }
+            delay(PageStore.SAVE_DEBOUNCE_MS + 1)
+            store.release(page)
+        }
+        assertEquals(strokes, app.earlierStates.of(docId, pageId).maxOf { strokesIn(it.file) })
+    }
+
+    private companion object {
+        /** So many strokes of [writeOn] at most. */
+        const val LAST_FIVE_SECONDS = 13
     }
 }

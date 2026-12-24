@@ -20,8 +20,8 @@ use crate::storage::{self, Health, Recovery};
 
 /// Maximum number of undo steps kept per page.
 pub const UNDO_LIMIT: usize = 100;
-/// How often something may go from a page between two saves until the oldest of the pages before is
-/// forgotten ([`Page::save_erased`]).
+/// How often something may go from a page between two saves until pages before that are forgotten
+/// ([`Page::save_erased`]); the first of them never is.
 const FULLER_LIMIT: usize = 32;
 /// About a word, in [`amount`]s.
 const ERASED: usize = 300;
@@ -160,7 +160,8 @@ impl PageState {
             self.grown = true;
         } else if std::mem::take(&mut self.grown) && self.revision != self.saved_revision {
             if self.fuller.len() == FULLER_LIMIT {
-                self.fuller.pop_front();
+                // Not the first: most of what went later is on it, too.
+                self.fuller.remove(1);
             }
             self.fuller.push_back((Content { elements: previous.clone(), ..self.content() }, self.revision));
         }
