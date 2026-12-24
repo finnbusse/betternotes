@@ -603,7 +603,8 @@ Other additions in 1.2 (all additive, with defaults):
   - `LessonSimulationTest` counts what a lesson costs, `IndexerMomentsTest` covers the moments.
 - `AudioController.watch()`: level, clock and position of `AudioController.state` are kept up to
   date only while somebody shows them (the audio bar, the replayed ink). Who needs neither uses
-  `state.withoutTicks()`.
+  `state.withoutTicks()`. The spring of the level meter is worked out at these ticks (`LevelSpring`):
+  an animation of a value that is read ten times a second would wake the app for every frame.
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
   `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
