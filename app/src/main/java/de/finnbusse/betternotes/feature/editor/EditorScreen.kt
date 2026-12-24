@@ -271,6 +271,17 @@ fun EditorScreen(
             }
         }
 
+        // A widget asked for one of the two. On a narrow window the one pane shows it from then on,
+        // and this runs once more with its controller.
+        LaunchedEffect(split.wanted, primary, second) {
+            val wanted = split.wanted ?: return@LaunchedEffect
+            val second = wanted.docId == split.secondDocId
+            activate(second)
+            val pane = (if (second) other else first) ?: return@LaunchedEffect
+            if (wanted.pageId != null) pane.scrollToPageId(wanted.pageId)
+            split.wanted = null
+        }
+
         val panes = remember(primary, second, docId, secondId) {
             if (second != null && secondId != null) listOf(SplitPane(docId, primary), SplitPane(secondId, second)) else null
         }

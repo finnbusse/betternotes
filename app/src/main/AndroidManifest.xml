@@ -67,6 +67,77 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Widgets on the home screen (feature/widget). A launcher knows a placed widget by the name of its class. -->
+        <activity
+            android:name=".feature.widget.WidgetChooserActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.BetterNotes.Sheet"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".feature.widget.NotebookWidget"
+            android:exported="false"
+            android:label="@string/widget_notebook">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <!-- One of them is enough: it is told on behalf of all. -->
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_notebook" />
+        </receiver>
+        <receiver
+            android:name=".feature.widget.RecentWidget"
+            android:exported="false"
+            android:label="@string/widget_recent">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_recent" />
+        </receiver>
+        <receiver
+            android:name=".feature.widget.PinnedWidget"
+            android:exported="false"
+            android:label="@string/widget_pinned">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pinned" />
+        </receiver>
+        <receiver
+            android:name=".feature.widget.FolderWidget"
+            android:exported="false"
+            android:label="@string/widget_folder">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_folder" />
+        </receiver>
+        <receiver
+            android:name=".feature.widget.QuickWidget"
+            android:exported="false"
+            android:label="@string/widget_quick">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick" />
+        </receiver>
+
         <!--
             ML Kit is started when handwriting is recognised, a model is loaded or the document
             scanner is opened (see MlKitStarter), not by this provider at every app start. Google

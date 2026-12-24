@@ -91,6 +91,12 @@ class SplitViewState(secondDocId: String? = null, fraction: Float = 0.5f, second
 
     val isOpen: Boolean get() = secondDocId != null
 
+    /** One of the two that was asked for from outside (a widget), at [pageId] if it named a page. */
+    data class Wanted(val docId: String, val pageId: String?)
+
+    /** What was asked for and is still to be brought forward. */
+    var wanted by mutableStateOf<Wanted?>(null)
+
     /** Shows [docId] in the second pane and makes it the active one. */
     fun open(docId: String) {
         secondDocId = docId
@@ -101,6 +107,7 @@ class SplitViewState(secondDocId: String? = null, fraction: Float = 0.5f, second
     fun close() {
         secondDocId = null
         secondActive = false
+        wanted = null
         fraction = 0.5f
     }
 

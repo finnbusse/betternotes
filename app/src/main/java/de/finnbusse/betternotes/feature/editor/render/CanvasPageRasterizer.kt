@@ -57,7 +57,7 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
     }
 
     private suspend fun bitmapOf(page: PageEntity, ep: EnginePage, widthPx: Int, options: RenderOptions): Bitmap {
-        val area = pageArea(page, ep)
+        val area = pageArea(page, ep, options.board)
         val w = max(1f, area.width())
         val scale = max(1, widthPx) / w
         val heightPx = ceil(area.height() * scale).toInt().coerceIn(1, 16384)
@@ -73,7 +73,7 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
     override suspend fun draw(canvas: Canvas, page: PageEntity, options: RenderOptions) {
         app.pageStore.withPage(page.docId, page.id) { ep ->
             withContext(Dispatchers.Default) {
-                val area = pageArea(page, ep)
+                val area = pageArea(page, ep, options.board)
                 if (options.backgroundColor != 0) {
                     val bg = Paint().apply { color = options.backgroundColor }
                     canvas.drawRect(area, bg)
@@ -83,15 +83,21 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
         }
     }
 
-    /** Page rect (finite) or content bounds plus margin (infinite). */
-    private fun pageArea(page: PageEntity, ep: EnginePage): RectF {
+    /** Page rect (finite) or content bounds plus margin (infinite), extended to [frame]. */
+    private fun pageArea(page: PageEntity, ep: EnginePage, frame: BoardFrame?): RectF {
         if (!page.isInfinite) return RectF(0f, 0f, page.width, page.height)
         val b = FloatArray(4)
-        return if (NativeEngine.pageContentBounds(ep.handle, b)) {
+        val content = if (NativeEngine.pageContentBounds(ep.handle, b)) {
             RectF(b[0] - INFINITE_MARGIN, b[1] - INFINITE_MARGIN, b[2] + INFINITE_MARGIN, b[3] + INFINITE_MARGIN)
         } else {
             RectF(0f, 0f, 800f, 600f)
         }
+        if (frame == null) return content
+        val seen = frame.ratio * (1f - frame.foot - frame.head)
+        val width = max(content.width(), content.height() / seen)
+        val left = content.centerX() - width / 2
+        val top = content.centerY() - width * (seen / 2 + frame.ratio * frame.head)
+        return RectF(left, top, left + width, top + width * frame.ratio)
     }
 
     /**

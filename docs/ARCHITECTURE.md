@@ -60,6 +60,7 @@ Kotlin root: `app/src/main/java/de/finnbusse/betternotes/`.
 | `feature/pdf` + `engine/crates/bn-pdf` | PDF import, background rendering, links, export | pdf agent |
 | `feature/audio` | recording service, playback, audio UI | audio agent |
 | `feature/handwriting` | ML Kit recognition, content indexer | handwriting agent |
+| `feature/widget` | widgets on the home screen, choosing and placing them | library agent |
 | `engine/crates/bn-core`, `engine/crates/bn-jni` | ink engine | engine agent |
 
 "Frozen" files are contracts: do not change them unless something is impossible otherwise; if you
@@ -589,6 +590,55 @@ Other additions in 1.2 (all additive, with defaults):
   be brought back from it.
 - `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
   `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 17.
+- Widgets on the home screen (`feature/widget`, `AppContainer.widgets`): one notebook, the shelves
+  (opened last, pinned, a folder) and the quick access. Plain `RemoteViews` and one
+  `AppWidgetProvider` per kind; the class names are what a launcher remembers a placed widget by and
+  never change.
+  - *Who does what.* `WidgetContent` (pure) decides what a widget shows, `WidgetSizes` (pure) which
+    layout a size gets, `WidgetPainter` turns both into `RemoteViews`, `WidgetPictures` gets the
+    pages from `ThumbnailStore` at exactly the size they are shown in, `WidgetStore` remembers what
+    was chosen for each widget and what it showed last (`noBackupFilesDir/widgets.json`), `Widgets`
+    puts them together.
+  - *They only read.* A widget can wake the process while the library is still being opened or
+    repaired: everything waits with `awaitLibrary()`, for eight seconds at most inside of
+    `goAsync()`, and the launcher shows the last picture until then. Whatever fails leaves the
+    widget as it is.
+  - *When.* `Upkeep.onAppLeft()` brings them up to date once no window of the app is in front and the
+    library is saved and described: `onAppLeft()` first, since the home screen is what the user
+    sees now, and `lookAgain()` a second later at the end, because the editor notes the page it was
+    left at in a step of its own. Both stop when the user is back. Else only when the launcher asks
+    (`onUpdate`, a new size, restored), after choosing, and when the language changes. No service,
+    no worker, no alarm, `updatePeriodMillis` is 0.
+    Without widgets it costs one `getAppWidgetIds` per kind in the life of the process.
+  - *Signature.* Everything that can be seen of a widget goes into one string: content with page
+    versions, sizes, accent, language, font size. Nothing is drawn or sent while it stays the same.
+    A page that could not be drawn is marked in it: the good picture stays once, then the page is
+    paper, and it is tried again each time.
+  - *Old views.* A launcher applies an update to the views it has when the layout is the same. So
+    `WidgetPainter` sets in every case whatever it sets in one; the tests bring one view
+    (`Launcher.Host`) from every state into every other and compare it with a new one.
+  - *Sizes.* From Android 12 on a widget gets one `RemoteViews` per size it can have
+    (`OPTION_APPWIDGET_SIZES`), before that one for upright and one for lying. The pictures of one
+    update share a budget of half of what the system allows (`WidgetPictures.budget`, by the
+    resolution that is set, like the system).
+  - *Pages.* A page is always drawn over the whole width beside its spine, like in the editor. Where
+    it ends sooner (a slide), and under a label, its paper goes on: with its pattern in the same
+    rhythm, or in the colour a print ends with.
+  - *Taps.* `WidgetIntents`: explicit intents to `MainActivity`, each with a URI of its own (widget,
+    action, target), so that no two are the same `PendingIntent`. `MainActivity` checks what comes
+    in; an unknown notebook opens the library. A second tap right after the first makes nothing
+    twice, and neither do the recent apps, which start the app with the last tap again. Of two
+    notebooks side by side the one that was tapped becomes the active one (`SplitViewState.wanted`).
+    Import and search arrive in the library as a `LibraryRequest`, which the launcher shortcuts use
+    as well.
+  - *Placing.* `WidgetChooserActivity` asks which notebook or folder; `Widgets.pin` asks the
+    launcher from inside the app (menus of notebooks and folders, Settings › Widgets).
+  - *The launcher's list* shows `res/layout/widget_sample_*` with the pages
+    `res/drawable/widget_sample_*`, before Android 12 the pictures `widget_picture_*` made from
+    them (`WidgetPicturesTest` draws these; the corners are cut out afterwards), and from Android 15
+    on the user's notebooks (`Widgets.updateGallery`, looked at once a day at most).
+  - *A new kind* needs an entry in `WidgetKind`, a provider with its `res/xml` file and a receiver
+    in the manifest.
 
 Everything is reachable through `AppContainer` (`LocalAppContainer.current` in Compose,
 `context.appContainer` elsewhere). Feature implementations take the container as their only

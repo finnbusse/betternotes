@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A notebook as its page over the whole widget, on a large widget: the label is only as wide as it has to be. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_card"
+    android:clipToOutline="true"
+    android:foreground="@drawable/widget_press_page"
+    tools:targetApi="31">
+
+    <ImageView
+        android:id="@+id/widget_page"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <ImageView
+        android:id="@+id/widget_spine"
+        android:layout_width="@dimen/widget_spine_width"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:src="@drawable/widget_spine" />
+
+    <FrameLayout
+        android:id="@+id/widget_label_space"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:padding="8dp">
+
+        <include
+            layout="@layout/widget_notebook_label"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:layout_gravity="bottom" />
+    </FrameLayout>
+</FrameLayout>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ says how round widgets are on this device. -->
+<resources>
+    <dimen name="widget_radius">@android:dimen/system_app_widget_background_radius</dimen>
+    <dimen name="widget_inner_radius">@android:dimen/system_app_widget_inner_radius</dimen>
+    <!-- Covers are cut to shape, whatever the radius of the widget is. -->
+    <dimen name="widget_cover_radius">0dp</dimen>
+</resources>

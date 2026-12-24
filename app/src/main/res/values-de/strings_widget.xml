@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widgets on the home screen, and placing them from the app. -->
+<resources>
+    <string name="widget_notebook">Heft</string>
+    <string name="widget_notebook_text">Ein Heft, aufgeschlagen, wo du warst.</string>
+
+    <string name="widget_page_of">Seite %1$d von %2$d</string>
+    <string name="widget_page">Seite %1$d</string>
+    <string name="widget_new_page_in">Neue Seite in %1$s</string>
+    <string name="widget_none">Noch kein Heft</string>
+    <string name="widget_choose">Heft aussuchen</string>
+    <string name="widget_in_trash">Im Papierkorb</string>
+    <string name="widget_deleted">Heft gelöscht</string>
+    <string name="widget_choose_other">Anderes Heft aussuchen</string>
+
+    <string name="widget_choose_notebook">Welches Heft?</string>
+    <string name="widget_no_notebooks">Noch kein Heft</string>
+    <string name="widget_no_notebooks_text">Leg eins an, dann liegt es hier.</string>
+
+    <string name="widget_recent">Zuletzt geöffnet</string>
+    <string name="widget_recent_text">Die Hefte, die du zuletzt offen hattest.</string>
+    <string name="widget_pinned">Angepinnt</string>
+    <string name="widget_pinned_text">Deine angepinnten Hefte.</string>
+    <string name="widget_folder">Ordner</string>
+    <string name="widget_folder_text">Die Hefte aus einem Ordner.</string>
+    <string name="widget_quick">Schnellzugriff</string>
+    <string name="widget_quick_text">Neues Heft, Importieren, Suchen, Whiteboard.</string>
+    <string name="widget_nothing_opened">Öffne ein Heft, dann steht es hier.</string>
+    <string name="widget_nothing_pinned">Halte ein Heft gedrückt und pinne es an.</string>
+    <string name="widget_empty_folder">In %1$s ist noch kein Heft.</string>
+    <string name="widget_folder_gone">Ordner gelöscht</string>
+    <string name="widget_nothing_chosen">Noch kein Ordner</string>
+    <string name="widget_choose_source">Ordner aussuchen</string>
+    <string name="widget_choose_other_source">Etwas anderes aussuchen</string>
+    <string name="widget_choose_shelf">Welche Hefte?</string>
+    <string name="widget_choose_folder">Welcher Ordner?</string>
+    <string name="widget_new_notebook">Neues Heft</string>
+
+    <string name="widget_add">Auf den Startbildschirm</string>
+    <string name="settings_widgets">Widgets</string>
+    <string name="settings_widgets_text">Deine Hefte und der Schnellzugriff auf dem Startbildschirm</string>
+
+    <string name="shortcut_import">Dateien importieren</string>
+    <string name="shortcut_import_short">Importieren</string>
+    <string name="shortcut_search">Notizen durchsuchen</string>
+    <string name="shortcut_search_short">Suchen</string>
+
+    <!-- The sample notebooks in the pictures of the widgets. -->
+    <string name="widget_sample_math">Mathe</string>
+    <string name="widget_sample_biology">Biologie</string>
+    <string name="widget_sample_party">Party</string>
+    <string name="widget_sample_mechanics">Mechanik</string>
+    <string name="widget_sample_astronomy">Astronomie</string>
+    <string name="widget_sample_optics">Optik</string>
+    <string name="widget_sample_page">Seite 12 von 24</string>
+</resources>

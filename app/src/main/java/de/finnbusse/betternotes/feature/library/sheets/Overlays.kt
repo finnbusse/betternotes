@@ -81,6 +81,7 @@ import de.finnbusse.betternotes.feature.library.create.NewNotebookSheet
 import de.finnbusse.betternotes.feature.library.create.NewWhiteboardSheet
 import de.finnbusse.betternotes.feature.library.notes.TagChip
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
+import de.finnbusse.betternotes.feature.widget.WidgetSource
 
 /** Maps a context-menu choice to its effect. [onSelect] enters the multi-select mode, where offered. */
 @Composable
@@ -100,6 +101,7 @@ fun rememberDocumentActionHandler(
                 DocumentAction.COLOR -> actions.show(Overlay.CoverColor(setOf(doc.id), doc.coverColor))
                 DocumentAction.MOVE -> actions.show(Overlay.MoveDocuments(setOf(doc.id), doc.folderId))
                 DocumentAction.DUPLICATE -> actions.vm.duplicate(listOf(doc.id)) { copyFormat.format(it) }
+                DocumentAction.HOME_SCREEN -> actions.vm.addToHomeScreen(WidgetSource.Notebook(doc.id))
                 DocumentAction.EXPORT -> actions.show(Overlay.Export(doc))
                 DocumentAction.DELETE -> actions.vm.trash(listOf(doc.id))
             }
@@ -112,6 +114,7 @@ fun LibraryActions.onFolderAction(action: FolderAction, folder: FolderEntity) = 
     FolderAction.RENAME -> show(Overlay.RenameFolder(folder))
     FolderAction.COLOR -> show(Overlay.FolderColor(folder))
     FolderAction.MOVE -> show(Overlay.MoveFolder(folder))
+    FolderAction.HOME_SCREEN -> vm.addToHomeScreen(WidgetSource.Folder(folder.id))
     FolderAction.DELETE -> show(Overlay.DeleteFolder(folder))
 }
 
@@ -322,8 +325,9 @@ fun FolderPickerSheet(
     }
 }
 
+/** Row of a [BnListGroup] that offers a place, [depth] steps below the top; [selected] is where one is. */
 @Composable
-private fun PickRow(label: String, depth: Int, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+internal fun PickRow(label: String, depth: Int, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
