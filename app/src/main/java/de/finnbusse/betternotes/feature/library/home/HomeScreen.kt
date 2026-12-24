@@ -52,6 +52,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.DayPart
 import de.finnbusse.betternotes.feature.library.DocumentFilter
@@ -178,7 +179,7 @@ private fun LazyGridScope.documentCards(documents: List<DocumentEntity>, data: L
             doc = doc,
             tags = data.tagsOf(doc.id),
             onClick = { actions.openDocument(doc) },
-            modifier = Modifier.animateItem().padding(bottom = CardGap),
+            modifier = moving(actions.above(doc.id)).padding(bottom = CardGap),
             menu = { expanded, dismiss -> DocumentMenu(doc, expanded, dismiss, { onAction(it, doc) }, selectable = false) },
             drag = actions.drag,
             dragPayload = { DragLogic.payload(doc.id, false, emptySet(), data.documents) },

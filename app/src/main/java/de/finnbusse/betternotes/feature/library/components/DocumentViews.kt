@@ -1,9 +1,17 @@
 package de.finnbusse.betternotes.feature.library.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -114,14 +124,39 @@ fun DocumentPreview(
 @Composable
 fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val ground = BnTheme.floating
+    val chosen = rememberChosen(selected)
     Box(
-        modifier
-            .size(22.dp)
-            .background(if (selected) scheme.primary else BnTheme.floating, CircleShape)
-            .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outline, CircleShape)),
-        contentAlignment = Alignment.Center,
+        modifier.size(22.dp).drawBehind {
+            if (!chosen.covers) {
+                val line = 1.dp.toPx()
+                drawCircle(ground)
+                drawCircle(scheme.outline, (size.minDimension - line) / 2f, style = Stroke(line))
+            }
+        },
     ) {
-        if (selected) BnIcon(R.drawable.ms_check, null, Modifier.size(16.dp), scheme.onPrimary)
+        Box(Modifier.fillMaxSize().chosen(chosen).background(scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+            BnIcon(R.drawable.ms_check, null, Modifier.size(16.dp), scheme.onPrimary)
+        }
+    }
+}
+
+/** The [SelectionMark] of a notebook: springs in with the multi-select mode and goes as it was; in a row its room opens and closes. */
+@Composable
+private fun SelectingMark(selecting: Boolean, selected: Boolean, modifier: Modifier = Modifier, gap: Dp = 0.dp) {
+    val motion = MaterialTheme.motionScheme
+    val last = remember { booleanArrayOf(selected) }
+    if (selecting) last[0] = selected
+    AnimatedVisibility(
+        selecting,
+        modifier,
+        enter = expandHorizontally(motion.fastSpatialSpec(), Alignment.End, clip = false) { 0 } +
+            scaleIn(motion.fastSpatialSpec(), 0.4f) + fadeIn(motion.fastEffectsSpec()),
+        exit = shrinkHorizontally(motion.fastSpatialSpec(), Alignment.End, clip = false) { 0 } +
+            scaleOut(motion.fastSpatialSpec(), 0.4f) + fadeOut(motion.fastEffectsSpec()),
+        label = "selecting",
+    ) {
+        SelectionMark(last[0], Modifier.padding(start = gap))
     }
 }
 
@@ -299,10 +334,39 @@ private fun rememberLibraryPress(
     return LibraryPress(modifier, alpha, menuOpen)
 }
 
-/** Marks a pinned notebook, on its card and in its row. */
+/** Marks a pinned notebook, on its card and in its row: [gap] opens for the pin, which goes in from above. */
 @Composable
-private fun PinMark() {
-    BnIcon(R.drawable.ms_keep_fill, stringResource(R.string.library_pinned), Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+private fun PinMark(pinned: Boolean, gap: Dp) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        pinned,
+        enter = expandHorizontally(motion.fastSpatialSpec(), Alignment.End, clip = false) { 0 },
+        exit = shrinkHorizontally(motion.fastSpatialSpec(), Alignment.End, clip = false) { 0 },
+        label = "pin",
+    ) {
+        // 1 held above the card, 0 in it, -1 pulled out.
+        val held = transition.animateFloat({ motion.fastSpatialSpec() }, label = "held") {
+            when (it) {
+                EnterExitState.PreEnter -> 1f
+                EnterExitState.Visible -> 0f
+                EnterExitState.PostExit -> -1f
+            }
+        }
+        val ink = transition.animateFloat({ motion.fastEffectsSpec() }, label = "ink") { if (it == EnterExitState.Visible) 1f else 0f }
+        BnIcon(
+            R.drawable.ms_keep_fill,
+            stringResource(R.string.library_pinned),
+            Modifier.padding(start = gap).size(16.dp).graphicsLayer {
+                val h = held.value
+                scaleX = 1f + (if (h > 0f) 0.6f else 0.4f) * h
+                scaleY = scaleX
+                translationY = -8.dp.toPx() * h.coerceAtLeast(0f)
+                rotationZ = 20f * h.coerceAtLeast(0f)
+                alpha = ink.value
+            },
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** A notebook, whiteboard or PDF as a card: its first page, title and one meta line; tags show as small dots. */
@@ -331,18 +395,11 @@ fun DocumentCard(
         menu = menu,
         drag = drag,
         dragPayload = dragPayload,
-        titleMark = if (doc.favorite) {
-            {
-                Spacer(Modifier.width(6.dp))
-                PinMark()
-            }
-        } else {
-            null
-        },
+        titleMark = { PinMark(doc.favorite, gap = 6.dp) },
         metaMark = { TagDots(tags) },
     ) {
         DocumentPreview(doc, Modifier.fillMaxSize())
-        if (selecting) SelectionMark(selected, Modifier.align(Alignment.TopEnd).padding(8.dp))
+        SelectingMark(selecting, selected, Modifier.align(Alignment.TopEnd).padding(8.dp))
     }
 }
 
@@ -394,14 +451,8 @@ fun DocumentRow(
                 trailing()
             } else {
                 TagDots(tags)
-                if (doc.favorite) {
-                    Spacer(Modifier.width(10.dp))
-                    PinMark()
-                }
-                if (selecting) {
-                    Spacer(Modifier.width(12.dp))
-                    SelectionMark(selected)
-                }
+                PinMark(doc.favorite, gap = 10.dp)
+                SelectingMark(selecting, selected, gap = 12.dp)
                 Spacer(Modifier.width(4.dp))
             }
         },

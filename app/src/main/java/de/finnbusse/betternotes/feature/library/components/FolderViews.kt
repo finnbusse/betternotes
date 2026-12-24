@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.DragLogic
@@ -229,7 +230,7 @@ internal fun LazyGridScope.folderCards(folders: List<FolderNode>, data: LibraryD
             node = node,
             papers = data.folderPapers[node.folder.id].orEmpty(),
             onClick = { actions.nav.openFolder(node.folder.id) },
-            modifier = Modifier.animateItem().padding(bottom = CardGap),
+            modifier = moving().padding(bottom = CardGap),
             menu = { expanded, dismiss -> FolderMenu(expanded, dismiss) { actions.onFolderAction(it, node.folder) } },
             drag = actions.drag,
             folders = data.folders,

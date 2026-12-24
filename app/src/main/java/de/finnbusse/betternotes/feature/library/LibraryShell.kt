@@ -212,8 +212,14 @@ internal fun LibraryShell(
                     duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
                 )
                 if (result == SnackbarResult.ActionPerformed) {
-                    if (event is LibraryEvent.Trashed) vm.restore(event.ids, announce = false)
-                    if (event is LibraryEvent.Moved) event.undo?.let(vm::undoMove)
+                    if (event is LibraryEvent.Trashed) {
+                        actions.touch(event.ids)
+                        vm.restore(event.ids, announce = false)
+                    }
+                    if (event is LibraryEvent.Moved && event.undo != null) {
+                        actions.touch(event.undo.keys)
+                        vm.undoMove(event.undo)
+                    }
                     if (event is LibraryEvent.FolderMoved) vm.moveFolder(event.id, event.from, announce = false)
                     if (inCopy) copiesOpen = true
                 }

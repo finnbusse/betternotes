@@ -82,6 +82,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.library.components.DocumentPreview
@@ -355,7 +356,7 @@ private fun Results(state: SearchUiState, folderNames: Map<String, String>, onOp
             )
         }
         items(state.groups, key = { it.document.id }) { group ->
-            GroupCard(group, folderNames[group.document.folderId], onOpen, Modifier.animateItem().widthIn(max = 760.dp))
+            GroupCard(group, folderNames[group.document.folderId], onOpen, moving().widthIn(max = 760.dp))
         }
     }
 }

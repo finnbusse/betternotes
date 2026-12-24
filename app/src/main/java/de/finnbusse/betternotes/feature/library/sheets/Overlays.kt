@@ -65,7 +65,6 @@ import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.LibraryViewModel
 import de.finnbusse.betternotes.feature.library.Overlay
-import de.finnbusse.betternotes.feature.library.trash.deleteItemsTitle
 import de.finnbusse.betternotes.feature.library.components.ColorDot
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
 import de.finnbusse.betternotes.feature.library.components.DocumentAction
@@ -75,11 +74,13 @@ import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.LibraryTextField
 import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
 import de.finnbusse.betternotes.feature.library.components.TextInputDialog
+import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.library.create.DEFAULT_COVER_COLOR
 import de.finnbusse.betternotes.feature.library.create.NewNotebookSheet
 import de.finnbusse.betternotes.feature.library.create.NewWhiteboardSheet
 import de.finnbusse.betternotes.feature.library.notes.TagChip
+import de.finnbusse.betternotes.feature.library.trash.deleteItemsTitle
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
 
 /** Maps a context-menu choice to its effect. [onSelect] enters the multi-select mode, where offered. */
@@ -89,12 +90,16 @@ fun rememberDocumentActionHandler(
     onSelect: ((DocumentEntity) -> Unit)? = null,
 ): (DocumentAction, DocumentEntity) -> Unit {
     val copyFormat = stringResource(R.string.library_copy_title)
+    val haptics = rememberHaptics()
     val select by rememberUpdatedState(onSelect)
-    return remember(actions, copyFormat) {
+    return remember(actions, copyFormat, haptics) {
         { action, doc ->
             when (action) {
                 DocumentAction.SELECT -> select?.invoke(doc)
-                DocumentAction.PIN -> actions.vm.setPinned(listOf(doc.id), !doc.favorite)
+                DocumentAction.PIN -> {
+                    haptics.toggle(!doc.favorite)
+                    actions.setPinned(listOf(doc.id), !doc.favorite)
+                }
                 DocumentAction.RENAME -> actions.show(Overlay.RenameDocument(doc))
                 DocumentAction.TAGS -> actions.show(Overlay.EditTags(setOf(doc.id)))
                 DocumentAction.COLOR -> actions.show(Overlay.CoverColor(setOf(doc.id), doc.coverColor))

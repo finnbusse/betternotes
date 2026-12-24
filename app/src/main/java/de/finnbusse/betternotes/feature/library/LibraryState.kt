@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
@@ -126,4 +128,19 @@ class LibraryActions(
     val bringBackNotebooks: () -> Unit = {},
     /** Notebooks and folders being dragged into folders. */
     val drag: LibraryDragState? = null,
-)
+) {
+    private var touched by mutableStateOf(emptySet<String>())
+
+    /** Notes what is about to change its place because it was pinned or brought back. */
+    fun touch(ids: Collection<String>) {
+        touched = ids.toSet()
+    }
+
+    fun setPinned(ids: Collection<String>, pinned: Boolean) {
+        touch(ids)
+        vm.setPinned(ids, pinned)
+    }
+
+    /** What was touched last flies above the others; goes outside of `moving()`. */
+    fun above(id: String): Modifier = Modifier.zIndex(if (id in touched) 1f else 0f)
+}

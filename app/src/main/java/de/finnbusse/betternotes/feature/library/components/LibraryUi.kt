@@ -5,6 +5,7 @@ import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -375,7 +379,8 @@ fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, 
             .clickable(enabled = enabled, onClickLabel = label, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Box(Modifier.size(36.dp).border(2.dp, scheme.primary, CircleShape))
+        // Comes out from behind the colour.
+        Box(Modifier.size(36.dp).chosen(rememberChosen(selected)).border(2.dp, scheme.primary, CircleShape))
         Box(
             Modifier
                 .size(24.dp)
@@ -383,6 +388,28 @@ fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, 
                 .border(1.dp, scheme.outlineVariant, CircleShape),
         )
     }
+}
+
+/** How far the mark of something [rememberChosen] is there: a ring around a colour, a tick in its disc. */
+@Stable
+class Chosen internal constructor(internal val size: State<Float>, internal val ink: State<Float>) {
+    /** It hides what is under it. */
+    internal val covers: Boolean get() = ink.value == 1f
+}
+
+@Composable
+fun rememberChosen(chosen: Boolean): Chosen {
+    val motion = MaterialTheme.motionScheme
+    val size = animateFloatAsState(if (chosen) 1f else 0.4f, motion.fastSpatialSpec(), label = "chosen size")
+    val ink = animateFloatAsState(if (chosen) 1f else 0f, motion.fastEffectsSpec(), label = "chosen ink")
+    return remember(size, ink) { Chosen(size, ink) }
+}
+
+/** The mark springs in where the choice falls, and fades where it was. */
+fun Modifier.chosen(chosen: Chosen): Modifier = graphicsLayer {
+    scaleX = chosen.size.value
+    scaleY = chosen.size.value
+    alpha = chosen.ink.value
 }
 
 /** A 10dp mark in a user-chosen colour (tags, covers). */

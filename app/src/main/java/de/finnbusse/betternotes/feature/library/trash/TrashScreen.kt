@@ -1,14 +1,13 @@
 package de.finnbusse.betternotes.feature.library.trash
 
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
-import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,7 +27,9 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
+import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.feature.library.LibraryActions
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
@@ -113,7 +114,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                     doc = doc,
                     tags = emptyList(),
                     onClick = {},
-                    modifier = Modifier.widthIn(max = RowWidth).animateItem().padding(bottom = 2.dp).clip(shape),
+                    modifier = moving(Modifier.widthIn(max = RowWidth)).padding(bottom = 2.dp).clip(shape),
                     meta = meta,
                     clickOpensMenu = true,
                     menu = { expanded, dismiss ->
@@ -148,7 +149,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
             }
             if (groups.isNotEmpty() && data.trash.isNotEmpty()) {
                 item(key = "items") {
-                    BnSectionHeader(stringResource(R.string.trash_items_header), Modifier.animateItem().padding(top = 24.dp, bottom = 8.dp))
+                    BnSectionHeader(stringResource(R.string.trash_items_header), moving().padding(top = 24.dp, bottom = 8.dp))
                 }
             }
             items(groups, key = { "items_" + it.docId }) { group ->
@@ -157,7 +158,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                     daysLeft = { LibraryLogic.trashDaysLeft(now - actions.vm.trashAge(it.deletedAt, now), now) },
                     onRestore = actions.vm::restoreItems,
                     onDelete = { actions.show(Overlay.DeleteItems(it)) },
-                    modifier = Modifier.widthIn(max = RowWidth).animateItem().fillMaxWidth().padding(bottom = 12.dp),
+                    modifier = moving(Modifier.widthIn(max = RowWidth)).fillMaxWidth().padding(bottom = 12.dp),
                 )
             }
         }

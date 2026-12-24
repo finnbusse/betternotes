@@ -68,12 +68,14 @@ import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibraryLayout
 import de.finnbusse.betternotes.core.model.LibrarySort
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
@@ -172,14 +174,11 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
     val slow = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = selecting,
-                transitionSpec = { fadeIn(fast) togetherWith fadeOut(fast) },
-                label = "header",
-            ) { inSelection ->
-                if (inSelection) {
+            // The bar goes with what it says: the selection it stood for is over by then.
+            StepContent(if (selecting) documents.filter { it.id in selected } else null, contentKey = { it != null }) { chosen ->
+                if (chosen != null) {
                     SelectionBar(
-                        documents = documents.filter { it.id in selected },
+                        documents = chosen,
                         total = documents.size,
                         onClose = leaveSelection,
                         onSelectAll = { selected = documents.mapTo(LinkedHashSet()) { it.id } },
@@ -296,7 +295,7 @@ private fun NotesGrid(
                 doc = doc,
                 tags = data.tagsOf(doc.id),
                 onClick = onClick,
-                modifier = Modifier.animateItem().padding(bottom = 2.dp).clip(rowShape(position, rows)),
+                modifier = moving(actions.above(doc.id)).padding(bottom = 2.dp).clip(rowShape(position, rows)),
                 selected = isSelected,
                 selecting = selecting,
                 folderName = folderName,
@@ -309,7 +308,7 @@ private fun NotesGrid(
                 doc = doc,
                 tags = data.tagsOf(doc.id),
                 onClick = onClick,
-                modifier = Modifier.animateItem().padding(bottom = CardGap),
+                modifier = moving(actions.above(doc.id)).padding(bottom = CardGap),
                 selected = isSelected,
                 selecting = selecting,
                 folderName = folderName,
@@ -352,7 +351,7 @@ private fun NotesGrid(
                     node = node,
                     papers = data.folderPapers[node.folder.id].orEmpty(),
                     onClick = { nav.openFolder(node.folder.id) },
-                    modifier = Modifier.animateItem().padding(bottom = 2.dp).clip(rowShape(pinned.size + index, rows)),
+                    modifier = moving().padding(bottom = 2.dp).clip(rowShape(pinned.size + index, rows)),
                     menu = { expanded, dismiss -> FolderMenu(expanded, dismiss) { actions.onFolderAction(it, node.folder) } },
                     drag = drag,
                     folders = data.folders,
@@ -614,6 +613,7 @@ private fun SelectionBar(
     val single = documents.singleOrNull()
     val allPinned = any && documents.all { it.favorite }
     val copyFormat = stringResource(R.string.library_copy_title)
+    val haptics = rememberHaptics()
     Box(Modifier.fillMaxWidth().padding(top = chrome.topPadding).padding(horizontal = chrome.contentPadding - 8.dp)) {
         Surface(shape = CircleShape, color = BnTheme.cardSelected, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().height(48.dp)) {
             Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -628,7 +628,10 @@ private fun SelectionBar(
                 BnIconButton(
                     icon = if (allPinned) R.drawable.ms_keep_fill else R.drawable.ms_keep,
                     label = stringResource(if (allPinned) R.string.library_action_unpin else R.string.library_action_pin),
-                    onClick = { actions.vm.setPinned(ids, !allPinned) },
+                    onClick = {
+                        haptics.toggle(!allPinned)
+                        actions.setPinned(ids, !allPinned)
+                    },
                     enabled = any,
                 )
                 if (!chrome.compact) {
