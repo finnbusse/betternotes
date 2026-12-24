@@ -303,7 +303,7 @@ fn labels(lines: &[Vec<DVec2>], layout: &Layout) -> [Labels; 2] {
             continue;
         }
         // Whatever has that many characters is not from here, and is misplaced where it stands.
-        let at_axis = |axis: usize| Some(axis).filter(|_| symbols.len() <= MAX_SYMBOLS).map(|axis| Reading::new(&symbols, &at, layout, axis)).filter(Reading::is_possible);
+        let at_axis = |axis: usize| (symbols.len() <= MAX_SYMBOLS).then(|| Reading::new(&symbols, &at, layout, axis)).filter(Reading::is_possible);
         match (at_axis(0), at_axis(1)) {
             (Some(x), None) => labels[0].readings.push(x),
             (None, Some(y)) => labels[1].readings.push(y),
