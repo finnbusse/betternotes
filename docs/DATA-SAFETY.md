@@ -527,11 +527,18 @@ check runs before any screen exists). Every event carries `messageRes`, a ready 
 ## 11. Golden libraries (release gate)
 
 `app/src/test/resources/golden/<version>/` holds a small real library (below 500 KB) written by
-that version's own code: `databases/`, `files/` (docs, stickers, datastore), the backup archive
-that version exported (`backup.zip`) and `expected.json`, what that version saw in its own
-library. The folders for 1.0 (`ffa6a4e`), 1.1 (`65be446`) and 1.2 (`16462ad`) were produced by
-checking out the release in a temporary worktree and running a throw-away test there that built the library
-through that version's repositories, engine, PDF importer and `BackupManager`.
+that version's own code: `databases/`, `files/` (docs, stickers, datastore; since 1.2.1 also
+trash, earlier and `library.json`), the backup archive that version exported (`backup.zip`) and
+`expected.json`, what that version saw in its own library. The folders for 1.0 (`ffa6a4e`), 1.1
+(`65be446`), 1.2 (`16462ad`) and 1.2.1 (`32b1aeb`) were produced by checking out the release in a
+temporary worktree and running a throw-away test there that built the library through that
+version's repositories, engine, PDF importer and `BackupManager`.
+
+The library of 1.2.1 is one whose app was killed in the middle of writing: a page of it has its last
+strokes only in its page log. It also has a page and a recording in the trash, a page with two
+earlier states and recordings as `.aac`. `backup.zip` and `expected.json` are from the next start of
+1.2.1, which had finished that page. `UpgradeTest` asks the current app for all of it; of the backup
+it does not ask the earlier states, which are not in there by design (section 16).
 
 Before the first change after a release:
 
@@ -547,7 +554,8 @@ Before the first change after a release:
    existing folder: it is the record of what that version really wrote.
 
 `UpgradeTest.everyReleasedVersionHasAGoldenLibrary` fails when the folder of the release
-before the version under development is missing.
+before the version under development is missing (1.3 needs 1.2; that a patch release has one is
+only checked once it is in `TESTED_VERSIONS`).
 
 ## 12. Known gaps
 
