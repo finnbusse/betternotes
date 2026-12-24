@@ -70,6 +70,7 @@ Kotlin root: `app/src/main/java/de/finnbusse/betternotes/`.
 | `feature/audio` | recording service, playback, audio UI | audio agent |
 | `feature/handwriting` | ML Kit recognition, content indexer | handwriting agent |
 | `feature/widget` | widgets on the home screen, choosing and placing them | library agent |
+| `feature/measure` | the hidden measuring page (section 6, `Meter`) | library agent |
 | `engine/crates/bn-core`, `engine/crates/bn-jni` | ink engine | engine agent |
 
 "Frozen" files are contracts: do not change them unless something is impossible otherwise; if you

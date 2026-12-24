@@ -64,7 +64,7 @@ internal class Budget(private val title: String) {
     override fun toString(): String {
         fun number(x: Double) = if (x == Math.rint(x)) "%,.0f".format(Locale.ROOT, x) else "%.2f".format(Locale.ROOT, x)
         return rows.joinToString("\n", prefix = "$title\n") {
-            "%-4s %-62s %12s  of %12s  %s".format(Locale.ROOT, if (it.count > it.most) "OVER" else "", it.what, number(it.count), number(it.most), it.because).trimEnd()
+            "%-4s %-80s %10s  of %10s  %s".format(Locale.ROOT, if (it.count > it.most) "OVER" else "", it.what, number(it.count), number(it.most), it.because).trimEnd()
         }
     }
 }

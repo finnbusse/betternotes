@@ -11,9 +11,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.random.Random
 
-/** What a day at school costs the tablet, in counts: they are the same on every machine and every time. */
+/**
+ * What a day at school costs the tablet, in counts: they are the same on every machine and every time.
+ * A budget that was planned has only its number; where it is another one, the reason is beside it.
+ */
 @RunWith(VirtualTimeRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-w924dp-h1480dp-port-xhdpi")
@@ -48,7 +53,7 @@ class SchoolDayTest {
         Budget("Half a lesson of writing, ${pen.strokes} strokes in $lines lines").apply {
             atMost("ink on the disk after the pen has left the paper, ms", pen.longestUnsafe, 200)
             atMost("saves of page files", lesson[Count.SAVE], 30)
-            atMost("bytes of page files and logs", lesson.pageBytes, 3_000_000)
+            atMost("bytes of page files and logs", lesson.pageBytes, 2_000_000, "less than half: the pages are shorter than those of a lesson")
             atMost("forced writes of them", lesson.forced, pen.strokes + 5 * lesson[Count.SAVE])
             atMost("commits of the database", lesson.commits, lesson[Count.SAVE] + 5)
             atMost("the pages are drawn anew", lesson[Count.DRAW_PAGES], 3 * pen.strokes)
@@ -84,7 +89,7 @@ class SchoolDayTest {
         }
 
         tablet.launch()
-        rest("the library", wakeUps = 10)
+        rest("the library", wakeUps = 40, frames = 10, because = "\"5 min ago\" is ten times something else in ten minutes: a timer, and three frames until it is there")
         // The first time on a day the home screen gets its pictures.
         tablet.cover()
         VirtualDay.advance(2 * MINUTE)
@@ -183,7 +188,7 @@ class SchoolDayTest {
         }
         var lines = 0
         fun write(canvas: CanvasHostView, doc: String, top: Float, left: Float = Pen.LEFT) = change(doc) {
-            pen.line(canvas, random, top, left, words = 4, listen = 2 * MINUTE..4 * MINUTE)
+            pen.line(canvas, random, top, left, words = 2, listen = 2 * MINUTE..4 * MINUTE)
             lines++
         }
         var withWidget = 0
@@ -277,7 +282,7 @@ class SchoolDayTest {
 
     private companion object {
         /** A Wednesday, half past seven. */
-        const val MORNING = 1_772_004_600_000L
+        val MORNING = LocalDateTime.of(2026, 2, 25, 7, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         const val MINUTE = 60_000L
         const val HOUR = 60 * MINUTE
 

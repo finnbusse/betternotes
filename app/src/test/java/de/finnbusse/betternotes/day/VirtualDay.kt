@@ -5,8 +5,10 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
+import androidx.compose.runtime.CompositionLocal
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.NativePdf
+import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -15,10 +17,13 @@ import org.junit.runners.model.FrameworkMethod
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.internal.bytecode.InstrumentationConfiguration
-import java.io.File
-import java.time.Duration
-import java.util.concurrent.locks.LockSupport
 import org.robolectric.shadows.ShadowChoreographer
+import java.io.File
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.util.concurrent.locks.LockSupport
 
 /**
  * Runs the tests of this package: the app has its clock from Robolectric, as Android has it, and
@@ -54,7 +59,7 @@ interface World {
 /**
  * Time for the tests that [VirtualTimeRunner] runs. There is one clock, that of the main looper, and it stands
  * still until [advance] moves it: `System.currentTimeMillis()` and `nanoTime()` in the app,
- * `SystemClock`, handlers, frames, `delay` on every dispatcher. While the clock stands, everything
+ * `SystemClock`, handlers, frames, `delay` on every dispatcher, the clock of the library. While the clock stands, everything
  * that is due is done to its end, real files and real threads included. Nothing sleeps.
  */
 object VirtualDay {
@@ -70,6 +75,9 @@ object VirtualDay {
             val delay = Class.forName("kotlinx.coroutines.DefaultExecutorKt").getDeclaredField("DefaultDelay").apply { isAccessible = true }.get(null)
             check(delay !is Thread && "Executor" !in delay.javaClass.simpleName) { "somebody waited before: $delay" }
         }
+        // `java.time` is not Android's and goes by the clock of the machine: "5 min ago" in the library does, too.
+        val default = CompositionLocal::class.java.getDeclaredField("defaultValueHolder").apply { isAccessible = true }.get(LocalLibraryClock)!!
+        default.javaClass.getDeclaredField("current\$delegate").apply { isAccessible = true }.set(default, lazyOf(clock(ZoneId.systemDefault())))
         // Room asks for threads of its own unless it is told otherwise.
         ArchTaskExecutor.getInstance().setDelegate(object : TaskExecutor() {
             override fun executeOnDiskIO(work: Runnable) = Turns.execute(work)
@@ -96,6 +104,12 @@ object VirtualDay {
     }
 
     val now: Long get() = SystemClock.uptimeMillis()
+
+    private fun clock(zone: ZoneId): Clock = object : Clock() {
+        override fun getZone() = zone
+        override fun withZone(zone: ZoneId) = clock(zone)
+        override fun instant(): Instant = Instant.ofEpochMilli(now)
+    }
 
     /** The clock jumps to [time] without anything happening in between. */
     fun startAt(time: Long) {
