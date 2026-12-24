@@ -78,6 +78,28 @@ class InkDiscTest : EditorMotionBase() {
     }
 
     @Test
+    fun everyToolIsSeenAgainAfterThePillWasFolded() {
+        show()
+        fun inked(label: Int): Boolean {
+            val at = placeOf(label)
+            val picture = picture()
+            return (at.left.toInt()..at.right.toInt()).any { x -> (at.top.toInt()..at.bottom.toInt()).any { y -> picture.light(x, y) < 90 } }
+        }
+        val tools = ToolbarTools.map(::toolLabel).filter { it != R.string.editor_tool_pen }
+        assertTrue(tools.all(::inked))
+        button(R.string.editor_toolbar_collapse).performClick()
+        frame(60)
+        button(R.string.editor_toolbar_expand).performClick()
+        // Looked at on its way: what was drawn when the disc still covered the tools must not stay.
+        repeat(12) {
+            frame()
+            picture()
+        }
+        frame(48)
+        assertEquals(tools, tools.filter(::inked))
+    }
+
+    @Test
     fun aChangeOfToolIsFeltOnceAndComposesNothingOnItsWay() {
         show()
         button(R.string.editor_tool_eraser).performClick()

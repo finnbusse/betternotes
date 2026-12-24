@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -132,6 +133,13 @@ internal class InkDisc(private val scope: CoroutineScope) {
         drawRoundRect(color, centre - Offset(radius, radius), Size(radius * 2f, radius * 2f), CornerRadius(corner))
     }
 
+    /** From the button of the active tool to [icon], whatever the pill does with both. */
+    fun apart(icon: LayoutCoordinates): Offset {
+        val pill = pill?.takeIf { it.isAttached } ?: return Offset.Unspecified
+        val button = active?.let(::middleOf) ?: return Offset.Unspecified
+        return pill.localPositionOf(icon) - button
+    }
+
     /** Draws an icon at the place of [icon]: [filled] and [light] where the disc covers it, [outlined] and [dark] elsewhere. */
     fun DrawScope.drawIcon(icon: LayoutCoordinates?, outlined: Painter, filled: Painter, dark: Color, light: Color) {
         val pill = pill
@@ -217,6 +225,8 @@ internal fun ToolButton(
             val outlined = painterResource(icon)
             val filled = painterResource(selectedIcon)
             val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            // How much of the icon the disc covers changes as well when the tools move against each other (the pill unfolds).
+            var apart by remember { mutableStateOf(Offset.Unspecified) }
             Spacer(
                 Modifier
                     .size(22.dp)
@@ -225,7 +235,11 @@ internal fun ToolButton(
                         role = Role.Image
                     }
                     .onPlaced { place[0] = it }
-                    .drawBehind { with(disc) { drawIcon(place[0], outlined, filled, scheme.onSurface, scheme.onPrimary) } },
+                    .onGloballyPositioned { apart = disc.apart(it) }
+                    .drawBehind {
+                        apart
+                        with(disc) { drawIcon(place[0], outlined, filled, scheme.onSurface, scheme.onPrimary) }
+                    },
             )
         }
     }
