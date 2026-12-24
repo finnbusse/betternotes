@@ -20,7 +20,7 @@ const OUTSIDE_LETTERS: f32 = 0.1;
 /// `newest` do not count. `mm` is the length of a millimetre on the glass in page units.
 pub fn dots_of(letters: &[(&Stroke, Trace)], elements: &ElementList, newest: i64, mm: f32) -> Vec<u64> {
     let mut ink = Vec::new();
-    letters.iter().for_each(|(_, trace)| trace.straight_pieces(mm, &mut ink));
+    letters.iter().for_each(|(_, trace)| ink.extend(trace.straight_pieces(mm)));
     let height = height_of_letters(&ink, Vec2 { x: 0.0, y: 1.0 });
     let area = letters.iter().fold(Rect::EMPTY, |all, (stroke, _)| all.union(&stroke.path_bounds())).inflate(ABOVE * height);
     let latest = letters.iter().map(|(stroke, _)| stroke.created_ms).max().map_or(newest, |last| last.saturating_add(MAX_DELAY));
@@ -51,7 +51,13 @@ pub fn dots_of(letters: &[(&Stroke, Trace)], elements: &ElementList, newest: i64
 
 /// How far the letters of `ink` reach in the direction `up`.
 pub fn height_of_letters(ink: &[Line], up: Vec2) -> f32 {
-    let mut pieces: Vec<(f32, f32)> = ink.iter().map(|line| (line.a.mid(line.b).dot(up), line.length())).collect();
+    /// A line is taken as so many pieces.
+    const PIECES: usize = 6;
+    let pieces_of = |line: &Line| {
+        let (a, b, length) = (line.a.dot(up), line.b.dot(up), line.length() / PIECES as f32);
+        (0..PIECES).map(move |i| (a + (b - a) * (i as f32 + 0.5) / PIECES as f32, length))
+    };
+    let mut pieces: Vec<(f32, f32)> = ink.iter().flat_map(pieces_of).collect();
     pieces.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let total: f32 = pieces.iter().map(|piece| piece.1).sum();
     let (mut below, mut low, mut high) = (0.0, f32::INFINITY, f32::NEG_INFINITY);

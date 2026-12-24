@@ -198,9 +198,11 @@ Rules of single features:
   touched with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
   keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at an
-  outline; the letters of the words next to it are none). Steep runs as far apart as those of
-  "www" count only when they are much taller than the letters below. Dots go with their letters.
-  The tests play over 80 kinds of counter examples at random sizes, speeds, sample rates and
+  outline or at the lines around a field; the letters of the words next to it are none). Steep
+  runs as far apart as those of "www" count only when they are much taller than the letters
+  below. Dots go with their letters. The price: a word that fills a cell of a table stays when
+  the scratch ends before the lines on both sides, because shading the cell looks the same.
+  The tests play over 90 kinds of counter examples at random sizes, speeds, sample rates and
   zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
   changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
   case that made the change necessary to `scratch/corpus.rs`.

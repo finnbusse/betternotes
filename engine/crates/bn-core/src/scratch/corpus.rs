@@ -256,6 +256,13 @@ pub struct Scene {
     pub stroke: Vec<Vec2>,
 }
 
+impl Scene {
+    /// The same with everything as one, of which nothing may go.
+    fn as_drawing(self) -> Scene {
+        Scene { older: [self.older, self.around].concat(), around: Vec::new(), ..self }
+    }
+}
+
 /// The strokes of a printed letter with x-height 1 whose baseline starts at the origin, and its
 /// advance.
 fn letter(c: char) -> (Vec<Vec<Vec2>>, f32) {
@@ -381,6 +388,18 @@ pub fn scratches(rng: &mut Rng) -> Vec<Scene> {
     let tall = Scribble { runs: (tall.h / (rng.range(0.05, 0.1) * tall.w)) as usize, ..tall };
     scenes.push(over("word, dense steep runs", &older, tall, 0.5 * PI - rng.range(0.0, 0.5), aim, rng));
 
+    // The hand turns back for a moment in the middle, or goes round and round.
+    let mut faltering = Scribble { runs: 8 + base.runs / 2, ragged: 0.02, ..base };
+    let path = faltering.path(rng);
+    let at = (rng.range(0.3, 0.7) * path.len() as f32) as usize;
+    let back = at.saturating_sub((rng.range(0.15, 0.3) * 10.0 * faltering.w) as usize);
+    let path = [&path[..at], &path[back..at].iter().rev().copied().collect::<Vec<_>>(), &path[back..]].concat();
+    scenes.push(Scene { stroke: moved(&path, aim), ..over("word, turning back in between", &older, faltering, 0.0, aim, rng) });
+    faltering.runs = 7 + base.runs / 2;
+    let (turns, wide) = (0.5 * PI * faltering.runs as f32, rng.range(0.1, 0.2) * base.w);
+    let loops = dense(|t| vec2(0.5 * base.w * (2.0 * t).cos(), base.h * t / turns + 0.5 * wide * (2.0 * t).sin()), turns);
+    scenes.push(Scene { stroke: moved(&loops, aim), ..over("word, flat loops", &older, faltering, 0.0, aim, rng) });
+
     let c = ["a", "e", "h", "x", "o", "3", "5", "8", "2", "s"][(rng.unit() * 10.0) as usize];
     let single = write(c, Vec2::ZERO, size, rng);
     let ink = bounds(&single);
@@ -394,6 +413,8 @@ pub fn scratches(rng: &mut Rng) -> Vec<Scene> {
     let (gap, past, spacing) = (rng.range(2.0, 3.5), rng.range(0.6, 2.0), rng.range(0.13, 0.18));
     scenes.push(between_neighbours(rng, gap, past));
     scenes.push(up_and_down(rng, spacing, 2.2));
+    let (lean, gap) = (rng.range(0.0, 40.0), rng.range(0.5, 1.0));
+    scenes.push(leaning(rng, lean, gap));
 
     let mut lines = older.clone();
     lines.extend(write("nase rest", vec2(0.0, 2.8 * size), size, rng));
@@ -486,6 +507,172 @@ pub fn shading(contour: &[Vec2], angle: f32, gap: f32, slop: f32, rng: &mut Rng)
         corners = vec![all.center(), all.center() + vec2(1.0, 0.0)];
     }
     rounded(&corners, 0.2).into_iter().map(|p| p.rotated(angle)).collect()
+}
+
+/// Labels in fields between lines that cross, as in tables, diagrams and graphs, and the shading
+/// of the field around them. The hand stops `short` mm before the lines, up to 2, more or less.
+pub fn shaded_fields(rng: &mut Rng, short: f32) -> Vec<Scene> {
+    let mut scenes = Vec::new();
+    let line = |c: &[(f32, f32)]| -> Vec<Vec2> { c.iter().map(|&(x, y)| vec2(x, y)).collect() };
+    let mut add = |name, around: Vec<Vec<Vec2>>, field: &[Vec2], label: &str, angle: f32, rng: &mut Rng| {
+        let gap = rng.range(0.6, 1.6);
+        let size = rng.range(2.5, 3.2);
+        let older = write(label, Vec2::ZERO, size, rng);
+        let shift = middle_of(field) - bounds(&older).center();
+        let older = older.into_iter().map(|stroke| stroke.into_iter().map(|p| p + shift).collect()).collect();
+        let stroke = shading(field, angle, gap, 0.3, rng);
+        scenes.push(Scene { name, older, around, stroke });
+    };
+    let slanted = rng.range(-0.4, 0.4);
+
+    // The lens in which two circles overlap. Smaller by `short` where it is widest.
+    let r = rng.range(13.0, 17.0);
+    let circles = [-0.6, 0.6].map(|side| ring(2.0 * r, 2.0 * r).into_iter().map(|p| p + vec2(side * r, 0.0)).collect::<Vec<_>>());
+    let half = |side: f32| (0..=60).map(move |i| (i as f32 / 30.0 - 1.0) * 0.927).map(move |a| vec2(side * (r * a.cos() - 0.6 * r), side * r * a.sin()));
+    let lens: Vec<Vec2> = half(1.0).chain(half(-1.0)).map(|p| p * (1.0 - short / (0.4 * r))).collect();
+    add("shaded overlap of two circles", circles.to_vec(), &lens, "23", slanted, rng);
+
+    let (w, h) = (rng.range(20.0, 28.0), rng.range(8.5, 11.0));
+    let mut table: Vec<Vec<Vec2>> = (0..4).map(|i| h * i as f32).map(|y| line(&[(-w, y), (2.0 * w, y)])).collect();
+    table.extend((0..4).map(|i| w * (i as f32 - 1.0)).map(|x| line(&[(x, 0.0), (x, 3.0 * h)])));
+    let cell = line(&[(short, h + short), (w - short, h + short), (w - short, 2.0 * h - short), (short, 2.0 * h - short)]);
+    add("shaded cell of a table", table, &cell, "nase", 0.25 * slanted, rng);
+
+    let to = rng.range(10.0, 13.0);
+    let y = |x: f32| -20.0 + 0.03 * x * x;
+    let curve: Vec<Vec2> = (-25..=25).map(|x| vec2(x as f32, y(x as f32))).collect();
+    let limits = [-to, to].map(|x| vec![vec2(x, 0.0), vec2(x, y(x))]);
+    let graph = [vec![line(&[(-32.0, 0.0), (32.0, 0.0)]), curve], limits.to_vec()].concat();
+    let e = to - short;
+    let area: Vec<Vec2> = [vec2(e, -short), vec2(-e, -short)]
+        .into_iter()
+        .chain((-10..=10).map(|i| i as f32 / 10.0 * e).map(|x| vec2(x, y(x) + short)))
+        .collect();
+    add("shaded area under a curve", graph, &area, "x=5", slanted, rng);
+
+    // A bar that stands on the axis, and a sector of a pie. Their lines end at other lines.
+    let (w, h) = (rng.range(8.0, 14.0), rng.range(14.0, 24.0));
+    let bar = vec![line(&[(-20.0, 0.0), (40.0, 0.0)]), line(&[(0.0, 0.0), (0.0, -h)]), line(&[(0.0, -h), (w, -h)]), line(&[(w, -h), (w, 0.0)])];
+    let inside = line(&[(short, -short), (w - short, -short), (w - short, short - h), (short, short - h)]);
+    add("shaded bar of a diagram", bar, &inside, "25", slanted, rng);
+    let r = rng.range(15.0, 20.0);
+    let (from, to) = (rng.range(-0.3, 0.3), rng.range(1.2, 1.7));
+    let edge = |a: f32, r: f32| vec2(r, 0.0).rotated(a);
+    let pie = vec![ring(2.0 * r, 2.0 * r), vec![Vec2::ZERO, edge(from, r)], vec![Vec2::ZERO, edge(to, r)], vec![Vec2::ZERO, edge(3.5, r)]];
+    let tip = edge(0.5 * (from + to), short / (0.5 * (to - from)).sin());
+    let off = short / (r - short);
+    let sector: Vec<Vec2> = std::iter::once(tip)
+        .chain((0..=20).map(|i| from + off + (to - from - 2.0 * off) * i as f32 / 20.0).map(|a| edge(a, r - short)))
+        .collect();
+    add("shaded sector of a pie", pie, &sector, "25", slanted, rng);
+
+    let field = |w: f32, h: f32, over: f32| {
+        [[(0.0, -over), (0.0, h + over)], [(w, -over), (w, h + over)], [(-over, 0.0), (w + over, 0.0)], [(-over, h), (w + over, h)]]
+            .map(|side| line(&side))
+            .to_vec()
+    };
+    // Lines that are hardly longer than a tall letter.
+    let (w, h) = (rng.range(10.0, 18.0), rng.range(6.4, 9.0));
+    let e = short.min(1.5);
+    let inside = line(&[(e, e), (w - e, e), (w - e, h - e), (e, h - e)]);
+    add("shaded small field", field(w, h, 0.4), &inside, "x", 0.3 * slanted, rng);
+    // The part with the label, as when a hand shades a field in more than one go. The part ends
+    // with a whole run.
+    let (w, h) = (rng.range(24.0, 40.0), rng.range(12.0, 24.0));
+    let part = rng.range(0.3, 0.6);
+    let top = rng.range(short / h, 1.0 - part - short / h);
+    let angle = 0.3 * slanted;
+    let along = |x: f32, y: f32| (x, (y * h + (x - 0.5 * w) * angle.tan()).clamp(short, h - short));
+    let strip = line(&[along(short, top), along(w - short, top), along(w - short, top + part), along(short, top + part)]);
+    add("shaded part of a field", field(w, h, 9.0), &strip, "nase", angle, rng);
+    scenes
+}
+
+/// Words with lines, tall letters or other words on both sides, and the scratch that is meant for
+/// them. Lines are farther away than a hand that shades would stop short of them, or they stand
+/// around much more than the word.
+pub fn scratches_between_others(rng: &mut Rng) -> Vec<Scene> {
+    let size = rng.range(2.4, 3.6);
+    let word = |text: &str, x: f32, y: f32, rng: &mut Rng| write(text, vec2(x, y), size, rng);
+    let across = |ink: Rect, rng: &mut Rng| {
+        let past = [rng.range(0.4, 1.2), rng.range(0.4, 1.2)];
+        let w = ink.width() + past[0] + past[1];
+        let runs = 6 + (rng.unit() * 6.0) as usize;
+        let scribble = Scribble { w, h: size * rng.range(0.8, 1.4), runs, round: 0.3, ragged: 0.02, arc: 0.0, back: false };
+        moved(&scribble.path(rng), vec2(ink.center().x + 0.5 * (past[1] - past[0]), -0.5 * size))
+    };
+    let grid = |x: &[f32], y: &[f32]| -> Vec<Vec<Vec2>> {
+        let (l, r, t, b) = (x[0], x[x.len() - 1], y[0], y[y.len() - 1]);
+        y.iter().map(|&y| vec![vec2(l, y), vec2(r, y)]).chain(x.iter().map(|&x| vec![vec2(x, t), vec2(x, b)])).collect()
+    };
+    let mut scenes = Vec::new();
+
+    let older = word(["nase", "2x+3=5", "wissen"][(rng.unit() * 3.0) as usize], 0.0, 0.0, rng);
+    let ink = bounds(&older);
+    let row = size * rng.range(2.6, 3.2);
+    let (left, right) = (ink.l - rng.range(1.5, 4.0), ink.r + rng.range(5.0, 12.0));
+    let rows = [-2.0, -1.0, 0.0, 1.0].map(|i| 0.5 * (row - size) + row * i);
+    let around = grid(&[left - 25.0, left, right, right + 25.0], &rows);
+    scenes.push(Scene { name: "word at the left of a cell", stroke: across(ink, rng), older, around });
+
+    let older = word("nase heiter rest", 0.0, 0.0, rng);
+    let ink = bounds(&older);
+    let (left, right) = (ink.l - rng.range(1.5, 3.0), ink.r + rng.range(1.5, 3.0));
+    let around = [left - 40.0, left, right, right + 40.0].map(|x| vec![vec2(x, -60.0), vec2(x, 60.0)]).to_vec();
+    scenes.push(Scene { name: "line in a column", stroke: across(ink, rng), older: older.clone(), around });
+    let around = grid(&[left, right], &[-22.0, 14.0]);
+    scenes.push(Scene { name: "line in a box around a text", stroke: across(ink, rng), older, around });
+
+    let older = word(["nase", "rasen"][(rng.unit() * 2.0) as usize], 0.0, 0.0, rng);
+    let ink = bounds(&older);
+    let mut around = moved_to_right(word("rest h", 0.0, 0.0, rng), ink.l - rng.range(1.0, 2.5));
+    let next = word("heiter", 0.0, 0.0, rng);
+    let shift = vec2(ink.r + rng.range(1.0, 2.5) - bounds(&next).l, 0.0);
+    around.extend(next.into_iter().map(|stroke| stroke.into_iter().map(|p| p + shift).collect()));
+    scenes.push(Scene { name: "word between tall letters", stroke: across(ink, rng), older, around });
+
+    // Up and down between lines of cursive writing, every word in one stroke.
+    let cursive = |text: &str, x: f32, y: f32, rng: &mut Rng| vec![word(text, x, y, rng).concat()];
+    let older = cursive("nase", 0.0, 0.0, rng);
+    let ink = bounds(&older);
+    let mut around = Vec::new();
+    for line in [-1.0, 0.0, 1.0] {
+        for (text, x) in [("wissen", ink.l - 6.6 * size), ("heiter", ink.r + size), ("sesam", ink.l - 0.5 * size)] {
+            if line != 0.0 || text != "sesam" {
+                around.extend(cursive(text, x, 2.8 * size * line, rng));
+            }
+        }
+    }
+    let w = size * rng.range(1.7, 2.3);
+    let h = ink.width() + 1.0;
+    let runs = (h / (rng.range(0.1, 0.16) * w)) as usize;
+    let steep = Scribble { w, h, runs, round: 0.2, ragged: 0.02, arc: 0.0, back: false };
+    let stroke = moved(&turned(&steep.path(rng), 0.5 * PI - rng.range(0.0, 0.3)), vec2(ink.center().x, -0.5 * size));
+    scenes.push(Scene { name: "cursive word, up and down", stroke, older, around });
+    scenes
+}
+
+/// A scratch up and down over a word with runs that lean by `lean` degrees, as handwriting does,
+/// and are `gap` mm apart.
+pub fn leaning(rng: &mut Rng, lean: f32, gap: f32) -> Scene {
+    let older = write(["nase", "rasen", "heiter", "wissen"][(rng.unit() * 4.0) as usize], Vec2::ZERO, rng.range(2.5, 3.2), rng);
+    let ink = bounds(&older);
+    let (h, slope) = (ink.height() + 3.0, lean.to_radians().tan());
+    let corners: Vec<Vec2> = (0..=((ink.width() + 2.0) / gap) as usize)
+        .map(|i| (ink.l - 1.0 + gap * i as f32, if i % 2 == 0 { 0.5 } else { -0.5 } * h * rng.range(0.9, 1.1)))
+        .map(|(x, y)| vec2(x - slope * y, ink.center().y + y))
+        .collect();
+    Scene { name: "word, up and down, leaning", older, around: Vec::new(), stroke: rounded(&corners, 0.2) }
+}
+
+/// Centre of the area inside a polygon.
+fn middle_of(polygon: &[Vec2]) -> Vec2 {
+    let (mut sum, mut area) = (Vec2::ZERO, 0.0);
+    for (a, b) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
+        sum += (*a + *b) * (a.cross(*b) / 3.0);
+        area += a.cross(*b);
+    }
+    sum * (1.0 / area)
 }
 
 /// The points at which a zigzag along `angle` turns.
@@ -666,6 +853,7 @@ pub fn drawings(rng: &mut Rng) -> Vec<Scene> {
 
     let hurry = rng.range(0.0, 1.0);
     scenes.push(labelled_frame(rng, hurry));
+    scenes.extend(shaded_fields(rng, 1.5 * hurry).into_iter().map(Scene::as_drawing));
     let mut add = |name, older: Vec<Vec<Vec2>>, stroke: Vec<Vec2>| scenes.push(Scene { name, older, around: Vec::new(), stroke });
 
     // Strokes that are drawn over again and again to make them bolder.
