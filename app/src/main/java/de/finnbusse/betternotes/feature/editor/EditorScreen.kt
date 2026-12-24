@@ -140,6 +140,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.PageActions
 import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
+import de.finnbusse.betternotes.feature.editor.chrome.PEN_HAS_RESTED_MS
 import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
@@ -171,6 +172,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
 import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberDockRoom
+import de.finnbusse.betternotes.feature.editor.chrome.rememberPageRoom
 import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
@@ -636,7 +638,7 @@ internal fun EditorScaffold(
     val steppedBack = remember { Animatable(0f) }
     LaunchedEffect(controller) {
         controller.isDrawing.collectLatest { drawing ->
-            if (drawing) chrome.popover = null else delay(500)
+            if (drawing) chrome.popover = null else delay(PEN_HAS_RESTED_MS)
             stepBack = drawing
         }
     }
@@ -895,9 +897,10 @@ internal fun EditorScaffold(
             top = insets.calculateTopPadding() + topChrome,
             bottom = insets.calculateBottomPadding() + ChromeDefaults.Margin,
         )
-        val canvasPadding = remember(chromePadding, pagePanel, dockRoom) { PanelPadding(chromePadding, pagePanel, dockRoom) }
+        val besideChrome = remember(chromePadding, pagePanel, dockRoom) { PanelPadding(chromePadding, pagePanel, dockRoom) }
+        val pageRoom = rememberPageRoom(besideChrome, remember(panes) { panes.map { it.controller.isDrawing } })
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
-        canvas(Modifier.fillMaxSize(), canvasPadding)
+        canvas(Modifier.fillMaxSize(), pageRoom)
 
         Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
