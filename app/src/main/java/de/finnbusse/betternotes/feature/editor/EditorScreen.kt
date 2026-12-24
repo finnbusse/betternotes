@@ -164,6 +164,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.UserStickers
 import de.finnbusse.betternotes.feature.editor.chrome.emojiPayload
 import de.finnbusse.betternotes.feature.editor.chrome.hasEarlierStates
+import de.finnbusse.betternotes.feature.editor.chrome.isGone
 import de.finnbusse.betternotes.feature.editor.chrome.isVertical
 import de.finnbusse.betternotes.feature.editor.chrome.matchingRegions
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
@@ -172,11 +173,12 @@ import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
 import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberDockRoom
-import de.finnbusse.betternotes.feature.editor.chrome.rememberPageRoom
 import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.rememberFloatingState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
+import de.finnbusse.betternotes.feature.editor.chrome.rememberPageRoom
 import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.replaySeekTarget
 import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
@@ -904,8 +906,12 @@ internal fun EditorScaffold(
 
         Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
+            // What comes to a place waits until what was there has gone: the handle of focus mode and the
+            // actions have one corner, the pill of read mode and the toolbar one edge.
+            val handleState = rememberFloatingState(chrome.focusMode)
+            val chromeShown = !chrome.focusMode && derived { handleState.isGone }
+            val actionsState = rememberFloatingState(chromeShown)
             // Same rule as the audio bar itself: playback of another document's recording shows nothing.
-            val chromeShown = !chrome.focusMode
             // In the split view the bar of a recording or playback in either pane stays.
             val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
             // Measured: the player is higher than a pill, and wraps on a phone.
@@ -948,7 +954,7 @@ internal fun EditorScaffold(
                     }
                 }
                 Spacer(Modifier.width(ChromeDefaults.Gap))
-                FloatingVisibility(chromeShown, origin = Alignment.TopEnd) {
+                FloatingVisibility(chromeShown, origin = Alignment.TopEnd, state = actionsState) {
                     ActionsPill(
                         canUndo = canUndo && !chrome.readMode,
                         canRedo = canRedo && !chrome.readMode,
@@ -1000,13 +1006,15 @@ internal fun EditorScaffold(
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
             }
 
-            // Page indicator; in the split view one per pane, in the pane's outer corner.
+            // Page indicator; in the split view one per pane, in the pane's outer corner. It makes room
+            // for the toolbar that is held over the top: let go there, that is at the top itself.
+            val numberOnTop = indicatorOnTop && !derived { dockState.dragAnchor == ToolbarAnchor.TOP }
             if (splitPanes != null) {
                 splitPanes.forEachIndexed { index, pane ->
                     val second = index == 1
                     // It has two places and is never on its way between them: it goes at one and comes at the other.
                     for (onTop in TopAndBottom) FloatingVisibility(
-                        chromeShown && onTop == indicatorOnTop && !(textEditing && imeVisible) && !(onTop && chrome.findOpen && second),
+                        chromeShown && (if (onTop) numberOnTop && !(chrome.findOpen && second) else !indicatorOnTop) && !(textEditing && imeVisible),
                         if (onTop) {
                             Modifier.align(if (second) Alignment.TopEnd else Alignment.TopStart).padding(top = topRow, start = margin, end = margin).below(pillRoom)
                         } else {
@@ -1030,7 +1038,7 @@ internal fun EditorScaffold(
                 }
             }
             for (onTop in TopAndBottom) FloatingVisibility(
-                splitPanes == null && chromeShown && onTop == indicatorOnTop && pageCount > 0 && !(textEditing && imeVisible) && !(onTop && chrome.findOpen),
+                splitPanes == null && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0 && !(textEditing && imeVisible),
                 if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
             ) {
@@ -1051,9 +1059,12 @@ internal fun EditorScaffold(
             }
 
             // The tool pill; it steps back entirely while reading.
-            val toolbarShown = chromeShown && !(textEditing && imeVisible) && !chrome.readMode
+            val readState = rememberFloatingState(chrome.readMode && chromeShown)
+            val toolbarShown = chromeShown && !(textEditing && imeVisible) && !chrome.readMode && derived { readState.isGone }
+            val toolbarState = rememberFloatingState(toolbarShown)
             FloatingVisibility(
                 toolbarShown,
+                state = toolbarState,
                 origin = when (anchor) {
                     ToolbarAnchor.TOP -> Alignment.TopCenter
                     ToolbarAnchor.BOTTOM -> Alignment.BottomCenter
@@ -1103,9 +1114,10 @@ internal fun EditorScaffold(
 
             // Read mode: a quiet pill in place of the tool pill, which also ends it.
             FloatingVisibility(
-                chrome.readMode && chromeShown,
+                chrome.readMode && chromeShown && derived { toolbarState.isGone },
                 Modifier.align(Alignment.BottomCenter).padding(bottom = margin),
                 origin = Alignment.BottomCenter,
+                state = readState,
             ) {
                 NoticePill(
                     stringResource(R.string.editor_read_mode),
@@ -1191,7 +1203,12 @@ internal fun EditorScaffold(
             }
 
             // Focus mode: only this small handle remains.
-            FloatingVisibility(chrome.focusMode, Modifier.align(Alignment.TopEnd).padding(margin), origin = Alignment.TopEnd) {
+            FloatingVisibility(
+                chrome.focusMode && derived { actionsState.isGone },
+                Modifier.align(Alignment.TopEnd).padding(margin),
+                origin = Alignment.TopEnd,
+                state = handleState,
+            ) {
                 FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
             }
 

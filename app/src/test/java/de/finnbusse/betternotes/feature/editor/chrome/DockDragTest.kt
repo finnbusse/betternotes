@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -377,5 +378,27 @@ class DockDragTest : EditorMotionBase() {
         audio(AudioState.Idle)
         frame(60)
         assertEquals(home, chrome.dockBounds.top)
+    }
+
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun heldOverTheTopThePageNumberMakesRoom() {
+        show()
+        val number = string(R.string.editor_page_of, 3, 24)
+        fun numbers() = compose.onAllNodesWithText(number).fetchSemanticsNodes(false).size
+        val height = compose.onRoot().fetchSemanticsNode().size.height
+        assertTrue(placeOf(number).top < 400f)
+        take()
+        moveTo(Offset(300f, 300f), steps = 20)
+        assertEquals(ToolbarAnchor.TOP, dock.dragAnchor)
+        frame(20)
+        assertEquals("it has gone", 0, numbers())
+        moveTo(Offset(10f, 900f), steps = 20)
+        frame(20)
+        assertTrue("it is back", numbers() == 1 && placeOf(number).top < 400f)
+        moveTo(Offset(300f, 300f), steps = 20)
+        letGo()
+        frame(60)
+        assertTrue("and has its place at the bottom", numbers() == 1 && placeOf(number).top > height - 200f)
     }
 }

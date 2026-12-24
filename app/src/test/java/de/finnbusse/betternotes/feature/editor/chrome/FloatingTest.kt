@@ -180,7 +180,8 @@ class FloatingTest : EditorMotionBase() {
     fun theToolbarThatGoesForReadingLooksAsItWasUsed() {
         show()
         val pen = placeOf(R.string.editor_tool_pen)
-        val x = (pen.center.x - 15f).toInt()
+        // Beside the icon, on the side the disc shrinks to.
+        val x = (pen.center.x + 15f).toInt()
         val y = pen.center.y.toInt()
         val light = picture().light(x, y)
         assertTrue("the disc of ink", light < 80)
@@ -197,6 +198,47 @@ class FloatingTest : EditorMotionBase() {
         }
         frame(40)
         assertFalse(shown(R.string.editor_tool_pen))
+    }
+
+    /** Lets [one] go for [other], and back again, the way there also taken back half way: they are never seen together. */
+    private fun takeTurns(one: Int, other: Int, there: () -> Unit, back: () -> Unit) {
+        fun look(frames: Int): Int = (1..frames).count {
+            frame()
+            assertFalse("frame $it", shown(one) && shown(other))
+            !shown(one) && !shown(other)
+        }
+        for ((goes, comes) in listOf(there to other, back to one)) {
+            goes()
+            val empty = look(40)
+            assertTrue("empty for $empty frames", empty <= 2)
+            assertTrue(shown(comes))
+        }
+        there()
+        look(3)
+        assertTrue("on its way", shown(one))
+        back()
+        look(1)
+        assertTrue("it turns round at once", shown(one))
+        look(40)
+        assertTrue(shown(one) && !shown(other))
+    }
+
+    @Test
+    fun thePillOfReadModeComesOnceTheToolbarHasGone() {
+        show()
+        takeTurns(R.string.editor_tool_eraser, R.string.editor_read_mode, {
+            chrome.toolBeforeReading = Tool.PEN
+            controller.selectTool(Tool.PAN)
+        }, {
+            chrome.toolBeforeReading = null
+            controller.selectTool(Tool.PEN)
+        })
+    }
+
+    @Test
+    fun theHandleOfFocusModeAndTheActionsHaveOneCornerInTurn() {
+        show()
+        takeTurns(R.string.action_more, R.string.editor_focus_exit, { chrome.focusMode = true }, { chrome.focusMode = false })
     }
 
     @Test

@@ -447,6 +447,13 @@ internal fun Modifier.floatingLayer(origin: () -> TransformOrigin, alpha: () -> 
     }
     .padding(ShadowRoom)
 
+/** Whether a [FloatingVisibility] is there: two that have the same place look at each other's. */
+@Composable
+internal fun rememberFloatingState(visible: Boolean): MutableTransitionState<Boolean> = remember { MutableTransitionState(visible) }
+
+/** Nothing of it is seen any more, and nothing comes. */
+internal val MutableTransitionState<Boolean>.isGone: Boolean get() = !currentState && !targetState
+
 /**
  * Lets something that floats over the page come and go, its shadow with it: it fades and grows the
  * last bit from [origin], the corner or the edge it belongs to. While it goes it is in nobody's way.
@@ -458,17 +465,18 @@ internal fun FloatingVisibility(
     origin: Alignment = Alignment.Center,
     from: Float = 0.94f,
     comes: FiniteAnimationSpec<Float> = MaterialTheme.motionScheme.defaultEffectsSpec(),
-    state: MutableTransitionState<Boolean> = remember { MutableTransitionState(visible) },
+    state: MutableTransitionState<Boolean> = rememberFloatingState(visible),
     content: @Composable () -> Unit,
 ) {
     state.targetState = visible
     // Told first: turned round half way it goes on from there, and only then it is known whether anything is seen.
     val transition = rememberTransition(state, label = "floating")
-    if (!state.currentState && !state.targetState) return
+    if (state.isGone) return
     val goes = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val alpha = transition.animateFloat({ if (targetState) comes else goes }, label = "alpha") { if (it) 1f else 0f }
-    val scale = transition.animateFloat({ spatial }, label = "scale") { if (it) 1f else from }
+    // It has gone as soon as it has faded: something else may be waiting for its place.
+    val scale = transition.animateFloat({ if (targetState) spatial else goes }, label = "scale") { if (it) 1f else from }
     val direction = LocalLayoutDirection.current
     val pivot = remember(origin, direction) {
         val (x, y) = origin.align(IntSize.Zero, IntSize(100, 100), direction)
