@@ -1,10 +1,7 @@
 package de.finnbusse.betternotes.feature.audio
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -12,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,17 +49,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 
 /** Everything the audio bar can do; the stateless content composables only talk to this. */
 internal class AudioBarActions(
@@ -128,19 +125,8 @@ internal fun AudioBarContent(
     levelSeed: List<Float>? = null,
 ) {
     val shown: AudioState? = state.takeIf { it.barVisibleFor(docId) }
-    // Keep the last content around so the pill can animate out instead of vanishing.
-    var lastRecording by remember { mutableStateOf<AudioState.Recording?>(null) }
-    var lastPlaying by remember { mutableStateOf<AudioState.Playing?>(null) }
-    LaunchedEffect(shown) {
-        when (shown) {
-            is AudioState.Recording -> lastRecording = shown
-            is AudioState.Playing -> lastPlaying = shown
-            else -> Unit
-        }
-    }
-    val recording = (shown as? AudioState.Recording) ?: lastRecording
-    val playing = (shown as? AudioState.Playing) ?: lastPlaying
-    val showingRecording = if (shown != null) shown is AudioState.Recording else recording != null && playing == null
+    // What it showed last stays in it while it goes.
+    val last = rememberLastNonNull(shown)
 
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
@@ -150,21 +136,11 @@ internal fun AudioBarContent(
         exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.9f),
     ) {
         BnFloatingSurface(shape = RoundedCornerShape(28.dp)) {
-            AnimatedContent(
-                targetState = showingRecording,
-                transitionSpec = {
-                    ContentTransform(
-                        fadeIn(motion.defaultEffectsSpec()),
-                        fadeOut(motion.fastEffectsSpec()),
-                        sizeTransform = SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec<IntSize>() },
-                    )
-                },
-                label = "audioBarKind",
-            ) { isRecording ->
-                if (isRecording) {
-                    recording?.let { RecordingContent(it, actions, levelSeed) }
-                } else {
-                    playing?.let { PlaybackContent(it, actions) }
+            StepContent(last is AudioState.Recording, sized = true) { recording ->
+                when (val mine = rememberLastNonNull(last?.takeIf { (it is AudioState.Recording) == recording })) {
+                    is AudioState.Recording -> RecordingContent(mine, actions, levelSeed)
+                    is AudioState.Playing -> PlaybackContent(mine, actions)
+                    else -> Unit
                 }
             }
         }

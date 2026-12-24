@@ -1,14 +1,12 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
@@ -154,13 +153,8 @@ internal fun SelectionBar(
     BackHandler(enabled = mode != SelectionBarMode.MAIN) { mode = SelectionBarMode.MAIN }
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     val haptics = rememberChromeHaptics()
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     BnFloatingSurface(modifier) {
-        AnimatedContent(
-            targetState = mode,
-            transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-            label = "selectionBar",
-        ) { current ->
+        StepContent(mode, depth = { if (it == SelectionBarMode.MAIN) 0 else 1 }, sized = true) { current ->
             Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
                 when (current) {
                     SelectionBarMode.MAIN -> {

@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,6 +71,9 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
     /** What was felt, in order. */
     internal val felt = mutableListOf<HapticFeedbackType>()
 
+    /** How often "back" went through to what lies under the editor. */
+    internal var leftTheEditor = 0
+
     /** The room the canvas was given, whenever it was laid out anew. */
     internal var padding: PaddingValues = PaddingValues(0.dp)
 
@@ -91,6 +95,7 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
                 felt += hapticFeedbackType
             }
         }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.addCallback { leftTheEditor++ } }
         compose.setContent {
             TestApp(fixture.container) {
                 CompositionLocalProvider(LocalHapticFeedback provides hand) {
@@ -127,6 +132,8 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
     }
+
+    internal fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
     /** How often anything was composed anew. */
     internal fun changes(): Long = Recomposer.runningRecomposers.value.sumOf { it.changeCount }

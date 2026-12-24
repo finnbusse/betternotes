@@ -2,10 +2,6 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +43,7 @@ import de.finnbusse.betternotes.core.data.EarlierState
 import de.finnbusse.betternotes.core.data.StateRestored
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.ui.PageFileThumbnail
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -138,13 +135,7 @@ internal fun EarlierStatesContent(
     }
 
     BackHandler(enabled = opened != null) { opened = null }
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    AnimatedContent(
-        targetState = opened,
-        modifier = modifier,
-        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-        label = "earlierState",
-    ) { state ->
+    StepContent(opened, modifier, depth = { if (it == null) 0 else 1 }, sized = true) { state ->
         if (state == null) {
             Column {
                 SheetHeader(stringResource(R.string.undo_states), onBack = onBack)

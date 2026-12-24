@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
@@ -16,7 +18,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -26,19 +27,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
-/** The editor's bottom sheet: neutral pane fill, 28dp top corners, always fully expanded. */
+/** The editor's bottom sheet: neutral pane fill, 28dp top corners, always fully expanded. In a [SheetHost] it slides out by itself. */
 @Composable
 internal fun EditorSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberLeavingSheetState(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = BnTheme.pane,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        content = content,
-    )
+    ) {
+        LeavingSheetLetsTouchesThrough()
+        content()
+    }
 }
 
 /**

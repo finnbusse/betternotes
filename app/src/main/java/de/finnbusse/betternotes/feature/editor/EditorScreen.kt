@@ -91,6 +91,7 @@ import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
@@ -1458,102 +1459,103 @@ internal fun EditorScaffold(
     }
 
     // ------------------------------------------------------- sheets and dialogs
-    when (val sheet = chrome.sheet) {
-        ChromeSheet.Pages -> PageOverviewSheet(
-            docId = docId,
-            pages = pages,
-            currentIndex = pageIndex,
-            onDismiss = { chrome.sheet = null },
-            onJump = { index ->
-                chrome.sheet = null
-                controller.scrollToPage(index)
-            },
-            onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
-            onTransferred = { transfer, text ->
-                chrome.sheet = null
-                announceTransfer(transfer, text)
-            },
-        )
-        ChromeSheet.EarlierStates -> currentPage?.let { page ->
-            EarlierStatesSheet(page, onDismiss = { chrome.sheet = null }) { before, text ->
-                chrome.sheet = null
-                before?.let { announceTransfer(PageTransfer.ofState(it), text) }
-            }
-        }
-        is ChromeSheet.Paper -> PaperSheet(
-            pages = pages,
-            currentIndex = pageIndex,
-            allPages = sheet.allPages,
-            onDismiss = { chrome.sheet = null },
-            onApply = { ids, spec, resize, all ->
-                chrome.sheet = null
-                scope.launch {
-                    val before = pageActions.changePaper(ids, spec, resize)
-                    val current = document
-                    if (all && current != null) {
-                        // New pages follow the paper the user just chose for the whole document.
-                        app.library.updateDocument(
-                            (app.library.getDocument(docId) ?: current).copy(
-                                defaultTemplate = spec.template,
-                                defaultPaperColor = spec.paperColor,
-                                defaultSpacing = spec.spacing,
-                                defaultWidth = if (resize) spec.width else current.defaultWidth,
-                                defaultHeight = if (resize) spec.height else current.defaultHeight,
-                            ),
-                        )
-                    }
-                    announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
+    SheetHost(chrome.sheet) { sheet ->
+        when (sheet) {
+            ChromeSheet.Pages -> PageOverviewSheet(
+                docId = docId,
+                pages = pages,
+                currentIndex = pageIndex,
+                onDismiss = { chrome.sheet = null },
+                onJump = { index ->
+                    chrome.sheet = null
+                    controller.scrollToPage(index)
+                },
+                onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
+                onTransferred = { transfer, text ->
+                    chrome.sheet = null
+                    announceTransfer(transfer, text)
+                },
+            )
+            ChromeSheet.EarlierStates -> currentPage?.let { page ->
+                EarlierStatesSheet(page, onDismiss = { chrome.sheet = null }) { before, text ->
+                    chrome.sheet = null
+                    before?.let { announceTransfer(PageTransfer.ofState(it), text) }
                 }
-            },
-        )
-        ChromeSheet.Stickers -> StickerSheet(
-            onDismiss = { chrome.sheet = null },
-            onInsert = { asset ->
-                chrome.sheet = null
-                controller.insertSticker(asset)
-            },
-            onEmoji = { emoji ->
-                chrome.sheet = null
-                controller.insertText(emojiPayload(emoji))
-            },
-        )
-        is ChromeSheet.Export -> ExportSheet(
-            docId = docId,
-            title = title,
-            currentPageId = currentPage?.id,
-            pageCount = pageCount,
-            selection = sheet.pageIds,
-            onDismiss = { chrome.sheet = null },
-            onSaved = { message(exportSaved) },
-        )
-        ChromeSheet.Recordings -> RecordingsSheet(docId, currentPage?.id, onDismiss = { chrome.sheet = null })
-        ChromeSheet.SideBySide -> NotebookPickerDialog(
-            count = 0,
-            move = false,
-            excludeDocId = "",
-            onDismiss = { chrome.sheet = null },
-            onPick = { picked ->
-                chrome.sheet = null
-                split?.onOpen(picked.id)
-            },
-            title = stringResource(R.string.editor_split_open),
-            openTabs = tabs.map { it.docId }.filter { it != docId },
-            whiteboards = true,
-        )
-        ChromeSheet.Documents -> NotebookPickerDialog(
-            count = 0,
-            move = false,
-            excludeDocId = docId,
-            onDismiss = { chrome.sheet = null },
-            onPick = { picked ->
-                chrome.sheet = null
-                onSwitchDocument(picked.id)
-            },
-            title = stringResource(R.string.editor_documents_title),
-            openTabs = tabs.map { it.docId }.filter { it != docId },
-            whiteboards = true,
-        )
-        null -> Unit
+            }
+            is ChromeSheet.Paper -> PaperSheet(
+                pages = pages,
+                currentIndex = pageIndex,
+                allPages = sheet.allPages,
+                onDismiss = { chrome.sheet = null },
+                onApply = { ids, spec, resize, all ->
+                    chrome.sheet = null
+                    scope.launch {
+                        val before = pageActions.changePaper(ids, spec, resize)
+                        val current = document
+                        if (all && current != null) {
+                            // New pages follow the paper the user just chose for the whole document.
+                            app.library.updateDocument(
+                                (app.library.getDocument(docId) ?: current).copy(
+                                    defaultTemplate = spec.template,
+                                    defaultPaperColor = spec.paperColor,
+                                    defaultSpacing = spec.spacing,
+                                    defaultWidth = if (resize) spec.width else current.defaultWidth,
+                                    defaultHeight = if (resize) spec.height else current.defaultHeight,
+                                ),
+                            )
+                        }
+                        announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
+                    }
+                },
+            )
+            ChromeSheet.Stickers -> StickerSheet(
+                onDismiss = { chrome.sheet = null },
+                onInsert = { asset ->
+                    chrome.sheet = null
+                    controller.insertSticker(asset)
+                },
+                onEmoji = { emoji ->
+                    chrome.sheet = null
+                    controller.insertText(emojiPayload(emoji))
+                },
+            )
+            is ChromeSheet.Export -> ExportSheet(
+                docId = docId,
+                title = title,
+                currentPageId = currentPage?.id,
+                pageCount = pageCount,
+                selection = sheet.pageIds,
+                onDismiss = { chrome.sheet = null },
+                onSaved = { message(exportSaved) },
+            )
+            ChromeSheet.Recordings -> RecordingsSheet(docId, currentPage?.id, onDismiss = { chrome.sheet = null })
+            ChromeSheet.SideBySide -> NotebookPickerDialog(
+                count = 0,
+                move = false,
+                excludeDocId = "",
+                onDismiss = { chrome.sheet = null },
+                onPick = { picked ->
+                    chrome.sheet = null
+                    split?.onOpen(picked.id)
+                },
+                title = stringResource(R.string.editor_split_open),
+                openTabs = tabs.map { it.docId }.filter { it != docId },
+                whiteboards = true,
+            )
+            ChromeSheet.Documents -> NotebookPickerDialog(
+                count = 0,
+                move = false,
+                excludeDocId = docId,
+                onDismiss = { chrome.sheet = null },
+                onPick = { picked ->
+                    chrome.sheet = null
+                    onSwitchDocument(picked.id)
+                },
+                title = stringResource(R.string.editor_documents_title),
+                openTabs = tabs.map { it.docId }.filter { it != docId },
+                whiteboards = true,
+            )
+        }
     }
     if (chrome.renaming) {
         RenameDialog(

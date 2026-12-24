@@ -5,14 +5,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -109,6 +106,8 @@ import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.ui.PageThumbnail
+import de.finnbusse.betternotes.core.ui.SheetHost
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -492,12 +491,7 @@ private fun NotebookOverview(
     }
 
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    AnimatedContent(
-        targetState = mode,
-        modifier = modifier,
-        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-        label = "overviewMode",
-    ) { current ->
+    StepContent(mode, modifier, depth = { if (it == OverviewMode.Grid) 0 else 1 }, sized = panel == null) { current ->
         when (current) {
             OverviewMode.Grid -> Box {
                 Column {
@@ -690,15 +684,12 @@ private fun NotebookOverview(
             }
         }
     }
-    statesOf?.let { id ->
-        val page = pages.firstOrNull { it.id == id }
-        if (page == null) {
+    val statesPage = statesOf?.let { id -> pages.firstOrNull { it.id == id } }
+    if (statesPage == null) statesOf = null
+    SheetHost(statesPage) { page ->
+        EarlierStatesSheet(page, onDismiss = { statesOf = null }) { before, message ->
             statesOf = null
-        } else {
-            EarlierStatesSheet(page, onDismiss = { statesOf = null }) { before, message ->
-                statesOf = null
-                restored(before, message)
-            }
+            restored(before, message)
         }
     }
     if (confirmDelete) {

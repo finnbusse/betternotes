@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.audio
 
+import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
+import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.feature.editor.chrome.SheetHeader
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LibraryMenu
@@ -47,7 +49,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,7 +100,7 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
     val restoreFailed = stringResource(R.string.trash_msg_restore_failed)
     val undo = stringResource(R.string.action_undo)
     var dialog by remember { mutableStateOf<PermissionDialog?>(null) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberLeavingSheetState()
 
     fun startNow() {
         if (audio.startRecording(docId, currentPageId)) onDismiss() else scope.launch { snackbar.showSnackbar(startFailed) }
@@ -168,6 +169,7 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
         containerColor = BnTheme.pane,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        LeavingSheetLetsTouchesThrough()
         RecordingsSheetContent(recordings, audioState, docId, actions)
         BnSnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
     }
