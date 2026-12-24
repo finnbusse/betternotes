@@ -215,6 +215,10 @@ native!(fn pageClose(_env, handle: jlong) -> () = (); { engine().page_close(hand
 
 native!(fn pageSave(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolean(page(handle)?.save().map_err(fail)?)) });
 
+native!(fn pageSaveErased(_env, handle: jlong, until: jlong) -> jboolean = JNI_FALSE; {
+    Ok(to_jboolean(page(handle)?.save_erased(until as u64).map_err(fail)?))
+});
+
 native!(fn pageIsDirty(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolean(page(handle)?.is_dirty())) });
 
 native!(fn pageHealth(_env, handle: jlong) -> jint = 0; { Ok(page(handle)?.health() as jint) });
@@ -223,7 +227,9 @@ native!(fn pageResetDamaged(_env, handle: jlong) -> jboolean = JNI_FALSE; {
     Ok(to_jboolean(page(handle)?.reset_damaged().map_err(fail)?))
 });
 
-native!(fn pageLog(_env, handle: jlong, sync: jboolean) -> () = (); { page(handle)?.log_changes(sync != JNI_FALSE).map_err(fail) });
+native!(fn pageLog(_env, handle: jlong, sync: jboolean) -> jboolean = JNI_FALSE; {
+    Ok(to_jboolean(page(handle)?.log_changes(sync != JNI_FALSE).map_err(fail)?))
+});
 
 native!(fn pageDraft(env, handle: jlong, id: jlong, payload: JString<'l>, height: jfloat) -> () = (); {
     let payload = if payload.is_null() { None } else { Some(string(env, &payload)?) };

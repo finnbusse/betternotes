@@ -60,6 +60,9 @@ internal class SafeLibrary : AutoCloseable {
     }
 
     fun stop() {
+        // The engine outlives the app here: a page that was let go of but not closed yet would be
+        // what the next start finds at this path, instead of the file.
+        runBlocking { app.pageStore.awaitClosed() }
         app.scope.cancel()
         runCatching { app.db.close() }
     }

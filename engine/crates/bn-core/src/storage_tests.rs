@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::disk::{Disk, RealDisk};
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::geom::{vec2, Affine, Rect};
@@ -214,6 +215,38 @@ fn every_save_keeps_the_file_it_replaces() {
     assert!(!page.save().expect("clean"), "a clean page writes nothing and keeps both generations as they are");
     assert_eq!(fs::read(previous_path(&path)).expect("previous generation"), second);
     assert_eq!(fs::read_dir(path.parent().expect("parent")).expect("dir").count(), 2, "page file and previous generation, nothing else");
+}
+
+#[test]
+fn the_replaced_file_becomes_the_previous_generation_without_being_written_again() {
+    use std::os::unix::fs::MetadataExt;
+    let path = page_path("storage-exchange");
+    let file_at = |path: &Path| fs::metadata(path).expect("file").ino();
+    let page = Page::open(&path).expect("open");
+    add(&page, 10.0);
+    page.save().expect("first save");
+    for turn in 0..3 {
+        let (replaced, bytes) = (file_at(&path), fs::read(&path).expect("page file"));
+        add(&page, 30.0 + turn as f32);
+        page.save().expect("save");
+        assert_eq!(file_at(&previous_path(&path)), replaced, "the same file under its new name");
+        assert_eq!(fs::read(previous_path(&path)).expect("previous generation"), bytes);
+        assert_ne!(file_at(&path), replaced);
+    }
+    assert!(siblings(&path, TEMP_SUFFIX).is_empty());
+}
+
+#[test]
+fn two_files_change_places_or_nothing_happens() {
+    let disk = RealDisk;
+    let path = page_path("storage-exchange-alone");
+    let other = path.with_file_name("other");
+    write(&path, b"one");
+    assert!(disk.exchange(&path, &other).is_err(), "there is no other file");
+    assert_eq!(fs::read(&path).expect("read"), b"one");
+    write(&other, b"two");
+    disk.exchange(&path, &other).expect("exchange");
+    assert_eq!((fs::read(&path).expect("read"), fs::read(&other).expect("read")), (b"two".to_vec(), b"one".to_vec()));
 }
 
 #[test]

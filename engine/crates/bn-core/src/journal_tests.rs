@@ -11,7 +11,7 @@ use crate::geom::{vec2, Affine};
 use crate::journal::{log_path, settle_drafts};
 use crate::model::{kind, Brush, Element, ElementList, Stroke};
 use crate::page::{lock, Page};
-use crate::sim_disk::SimDisk;
+use crate::sim_disk::{Exchange, SimDisk, Torn};
 use crate::storage::{self, encode, Health};
 use crate::testutil::{handwriting, line_samples, stroke_data, temp_dir, Rng};
 
@@ -48,6 +48,16 @@ impl Promises {
         if self.states.last().is_none_or(|(_, last)| *last != now) {
             self.states.push((disk.steps(), now));
         }
+    }
+
+    /// What the next process starts from when this one was killed after `steps` steps: everything
+    /// the page was, and what was promised by then. What it finds may still be gone after a power
+    /// cut unless that was promised.
+    fn after_kill(mut self, steps: usize) -> Promises {
+        self.states.retain(|(at, _)| *at <= steps);
+        let promised = |all: &[(usize, usize)]| vec![(0, all.iter().filter(|(at, _)| *at <= steps).map(|(_, state)| *state).max().unwrap_or(0))];
+        let (cut, kill) = (promised(&self.cut), promised(&self.kill));
+        Promises { states: self.states.into_iter().map(|(_, state)| (0, state)).collect(), cut, kill }
     }
 
     fn latest(&self) -> usize {
@@ -121,10 +131,13 @@ fn open(disk: &SimDisk) -> Arc<Page> {
 }
 
 /// Uses a page for `turns` turns: writes, erases, logs, saves, closes. While the file is being
-/// saved, another stroke is finished now and then and logged.
-fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize) -> Promises {
+/// saved, another stroke is finished now and then and logged. `before` is what a process that was
+/// killed leaves behind.
+fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize, before: Option<Promises>) -> Promises {
     let mut page = open(disk);
-    let promises = Arc::new(Mutex::new(Promises::default()));
+    // What opening does to the disk (deleting a log that is not needed any more) changes nothing.
+    let first = || Promises { states: vec![(0, picture(&page))], cut: vec![(0, 0)], kill: vec![(0, 0)] };
+    let promises = Arc::new(Mutex::new(before.unwrap_or_else(first)));
     let note = |page: &Page| lock(&promises).note(disk, page);
     let promise = |state: usize, cut: bool| {
         let mut promises = lock(&promises);
@@ -133,8 +146,7 @@ fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize) -> Promises {
             promises.cut.push((disk.steps(), state));
         }
     };
-    // What opening does to the disk (deleting a log that is not needed any more) changes nothing.
-    *lock(&promises) = Promises { states: vec![(0, picture(&page))], cut: vec![(0, 0)], kill: vec![(0, 0)] };
+    note(&page);
     for _ in 0..turns {
         act(&page, rng);
         note(&page);
@@ -167,6 +179,10 @@ fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize) -> Promises {
                         promises.cut.push((disk.steps(), state));
                     })));
                 }
+                let until = page.revision();
+                while page.save_erased_beyond(3, until).expect("save") {
+                    promise(state, true);
+                }
                 let written = page.save().expect("save");
                 disk.interrupt_with(None);
                 if written {
@@ -175,6 +191,7 @@ fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize) -> Promises {
             }
             _ => {
                 // Another page is shown: this one is saved, closed and opened again later.
+                while page.save_erased_beyond(3, u64::MAX).expect("save") {}
                 page.save().expect("save");
                 page.close_log();
                 drop(page);
@@ -194,9 +211,19 @@ fn whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_ever
     for seed in 1..=60u64 {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut disk = SimDisk::default();
+        // Sometimes the page is the first one in a folder that is not there yet.
+        let new_folder = rng.unit() < 0.3;
+        if !new_folder {
+            disk.put(Path::new("/docs/d/pages/other.bnp"), &[]);
+            disk = disk.after_kill(disk.steps());
+        }
+        let mut before = None;
         // The page goes through three crashes, each somewhere in the middle of using it.
         for life in 0..3 {
-            let promises = use_page(&disk, &mut rng, 25);
+            // Mostly the two files can be exchanged; sometimes not, or it goes wrong.
+            let exchange = [Exchange::Works, Exchange::Works, Exchange::Works, Exchange::Missing, Exchange::Fails, Exchange::Lies];
+            disk.trouble(exchange[index(&mut rng, exchange.len())], index(&mut rng, 3));
+            let promises = use_page(&disk, &mut rng, 25, before.take());
             let steps = disk.steps();
             for step in 0..=steps {
                 for cut in [true, true, false] {
@@ -212,7 +239,7 @@ fn whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_ever
                 }
             }
             // The process ends, the next one opens the page, and then the power fails.
-            for _ in 0..40 {
+            for _ in 0..80 {
                 let step = index(&mut rng, steps + 1);
                 let next = disk.after_kill(step);
                 let page = open(&next);
@@ -226,11 +253,195 @@ fn whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_ever
                     promises.check(&promises.cut, step, &picture(&open(&left)), &what);
                 }
             }
-            disk = disk.after_power_cut(index(&mut rng, steps + 1), &mut rng);
+            let end = index(&mut rng, steps + 1);
+            if new_folder || rng.unit() < 0.5 {
+                disk = disk.after_power_cut(end, &mut rng);
+            } else {
+                (disk, before) = (disk.after_kill(end), Some(promises.after_kill(end)));
+            }
         }
     }
     println!("{looked_at} crashes, {recovered} with a log that was needed, {:?}", started.elapsed());
     assert!(recovered * 4 > looked_at, "the log hardly ever mattered: {recovered} of {looked_at}");
+}
+
+/// Saves a page that has a previous generation and shows every state the disk can be in between
+/// two operations: `see(what, the disk, the page, whether the new file may be there)`.
+fn cuts_of_a_save(exchange: Exchange, refused: usize, fresh: bool, mut see: impl FnMut(&str, SimDisk, &Page)) {
+    let disk = SimDisk::default();
+    let mut page = open(&disk);
+    for y in [10.0, 20.0] {
+        add(&page, y);
+        page.log_changes(true).expect("log");
+        page.save().expect("save");
+    }
+    if fresh {
+        page.close_log();
+        page = open(&disk);
+    }
+    add(&page, 30.0);
+    page.log_changes(true).expect("log");
+    disk.trouble(exchange, refused);
+    let start = disk.steps();
+    assert!(page.save().expect("save"));
+    for step in start..=disk.steps() {
+        see(&format!("{exchange:?}, {refused}, {fresh}, killed at {}", step - start), disk.after_kill(step), &page);
+        for (k, left) in disk.after_power_cuts(step).into_iter().enumerate() {
+            see(&format!("{exchange:?}, {refused}, {fresh}, power cut {k} at {}", step - start), left, &page);
+        }
+    }
+    let previous = storage::previous_path(Path::new(PAGE));
+    let elements = |path: &Path| storage::decode(&disk.shared().read(path).expect("file")).expect("intact").elements.len();
+    assert_eq!(elements(Path::new(PAGE)), 3);
+    // Two refusals: the exchanged file does not get the name, and neither does its copy.
+    let kept = refused == 0 || (refused == 1 && matches!(exchange, Exchange::Works | Exchange::Lies));
+    assert_eq!(elements(&previous), if kept { 2 } else { 1 }, "{exchange:?}, {refused}");
+    assert_eq!(disk.names().len(), 3, "page file, previous generation and log: {:?}", disk.names());
+}
+
+const EXCHANGES: [Exchange; 4] = [Exchange::Works, Exchange::Missing, Exchange::Fails, Exchange::Lies];
+
+#[test]
+fn at_every_cut_of_a_save_the_page_and_a_previous_generation_are_whole() {
+    let mut cuts = 0;
+    for (exchange, refused, fresh) in EXCHANGES.iter().flat_map(|e| (0..3).flat_map(move |r| [(*e, r, false), (*e, r, true)])) {
+        cuts_of_a_save(exchange, refused, fresh, |what, left, page| {
+            let read = |path: &Path| left.shared().read(path).map(|bytes| storage::decode(&bytes).expect("whole").elements.len());
+            let current = read(Path::new(PAGE)).expect("there is always a page file");
+            assert!((2..=3).contains(&current), "{what}");
+            let previous = read(&storage::previous_path(Path::new(PAGE))).expect("and always a previous generation");
+            assert!((1..=2).contains(&previous) && previous < current + usize::from(current == 2), "{what}: {previous} before {current}");
+            let again = open(&left);
+            assert_eq!((again.health(), picture(&again)), (Health::Ok, picture(page)), "{what}");
+            cuts += 1;
+        });
+    }
+    println!("{cuts} cuts");
+}
+
+#[test]
+fn a_page_file_that_is_damaged_after_a_cut_in_a_save_costs_nothing_the_log_has() {
+    for (exchange, refused) in EXCHANGES.iter().flat_map(|e| (0..3).map(move |r| (*e, r))) {
+        for fresh in [false, true] {
+            cuts_of_a_save(exchange, refused, fresh, |what, left, page| {
+                let bytes = left.shared().read(Path::new(PAGE)).expect("page file");
+                let new = storage::decode(&bytes).expect("whole").elements.len() == 3;
+                left.put(Path::new(PAGE), &bytes[..bytes.len() / 2]);
+                let again = open(&left);
+                assert_eq!(again.health(), Health::Restored, "{what}");
+                // The log of a page that was just opened names only the file it found. While that is
+                // the page file, losing it leaves the previous generation, as without a log. Once
+                // the new file is in place, the old one is the way back.
+                if !fresh || (new && refused == 0) {
+                    assert_eq!(picture(&again), picture(page), "{what}: {:?}", left.names());
+                }
+            });
+        }
+    }
+}
+
+/// Half a minute of writing without a pause long enough for the page file: `turns` strokes, erases,
+/// undos, moves and drafts, each of them logged the way `PageLogs` does it. It is written at once and
+/// forced to the disk right after, sometimes together with what was finished meanwhile. With `large`
+/// all of the page is moved now and then, so that its log is started anew.
+fn write_without_saving(disk: &SimDisk, page: &Arc<Page>, turns: usize, large: bool, rng: &mut Rng) -> Promises {
+    let mut promises = Promises { states: vec![(0, picture(page))], cut: vec![(0, 0)], kill: vec![(0, 0)] };
+    let mut ink = handwriting(vec2(10.0, 50.0), 9.0, turns, rng).into_iter();
+    for turn in 0..turns {
+        if large && turn % 3 == 2 {
+            page.select_rect(crate::geom::Rect { l: -1e4, t: -1e4, r: 1e4, b: 1e4 }, kind::ALL);
+            page.selection_transform(&Affine::translation(3.0, 0.0)).expect("move");
+        } else if rng.unit() < 0.1 {
+            // As long as those of a pen; what `act` draws is shorter.
+            let samples = ink.next().expect("ink");
+            page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.4, samples)));
+        } else {
+            act(page, rng);
+        }
+        promises.note(disk, page);
+        page.log_changes(false).expect("log");
+        promises.kill.push((disk.steps(), promises.latest()));
+        if rng.unit() < 0.8 || turn + 1 == turns {
+            page.log_changes(true).expect("log");
+            promises.cut.push((disk.steps(), promises.latest()));
+        }
+    }
+    promises
+}
+
+/// The page file may be 30 seconds old while somebody writes on and on (`PageStore`). So whatever
+/// was finished in them has to come back from the log alone: wherever the process ends, at every
+/// single byte it was writing, and whatever a power cut leaves of the bytes that were not synced.
+#[test]
+fn half_a_minute_without_the_page_file_comes_back_from_the_log_at_every_byte() {
+    // With more of them (`BN_TEST_HALF_MINUTES=100`) it takes minutes.
+    let seeds = std::env::var("BN_TEST_HALF_MINUTES").ok().and_then(|n| n.parse().ok()).unwrap_or(5);
+    let log = log_path(Path::new(PAGE));
+    let (mut kills, mut cuts) = (0, 0);
+    for seed in 1..=seeds {
+        let mut rng = Rng(u64::wrapping_mul(seed, 0x9E37_79B9_7F4A_7C15));
+        let mut disk = SimDisk::default();
+        // A page nobody has written on, one that was saved, one with a previous generation, one an
+        // ended process left a log for, and a large one.
+        let before = seed % 5;
+        let mut page = open(&disk);
+        for _ in 0..[0, 1, 2, 1, 1][before as usize] {
+            for element in written_page(if before == 4 { 300 } else { 6 }).iter() {
+                let data = element.as_stroke().expect("stroke").data().clone();
+                page.add_stroke(|id| Stroke::new(crate::model::StrokeData { id, ..data }));
+            }
+            page.log_changes(true).expect("log");
+            page.save().expect("save");
+        }
+        if before == 3 {
+            add(&page, 5.0);
+            page.log_changes(true).expect("log");
+            disk = disk.after_kill(disk.steps());
+            page = open(&disk);
+            assert!(page.recovery().recovered);
+        }
+        let (saves, begin) = (disk.work().page_syncs, disk.steps());
+        let turns = if before == 4 { 12 } else { 25 };
+        let promises = write_without_saving(&disk, &page, turns, before == 4, &mut rng);
+        assert_eq!(disk.work().page_syncs, saves, "the page file was not written");
+        assert!(before != 4 || disk.files_created_since(begin) > 0, "the log of a large page reached its limit");
+        let places = |all: usize, rng: &mut Rng| -> Vec<usize> {
+            // Every byte of what a stroke writes; of thousands the ends and some between.
+            if all < 5_000 { (0..=all).collect() } else { (0..8).chain(all - 8..=all).chain((0..8).map(|_| index(rng, all))).collect() }
+        };
+        for step in begin..=disk.steps() {
+            let what = |how: &str| format!("seed {seed}, step {step} of {begin} to {}, {how}", disk.steps());
+            let check = |left: SimDisk, promised: &[(usize, usize)], by: usize, how: &str| {
+                let page = open(&left);
+                assert_eq!(page.health(), Health::Ok, "{}", what(how));
+                promises.check(promised, by, &picture(&page), &what(how));
+            };
+            check(disk.after_kill(step), &promises.kill, step, "killed");
+            if step > begin && disk.written_by(step) > 0 {
+                let left = disk.after_kill_within(step);
+                for bytes in places(disk.written_by(step), &mut rng) {
+                    check(left(bytes), &promises.kill, step - 1, &format!("killed after {bytes} bytes"));
+                    kills += 1;
+                }
+            }
+            for (k, left) in disk.after_power_cuts(step).into_iter().enumerate() {
+                check(left, &promises.cut, step, &format!("power cut, names {k}"));
+            }
+            for _ in 0..3 {
+                check(disk.after_power_cut(step, &mut rng), &promises.cut, step, "power cut");
+            }
+            if disk.unsynced(step, &log) > 0 {
+                let left = disk.after_power_cut_within(step, &log);
+                for bytes in places(disk.unsynced(step, &log), &mut rng) {
+                    for torn in [Torn::After(bytes), Torn::ZeroAfter(bytes), Torn::ZeroBefore(bytes)] {
+                        check(left(torn), &promises.cut, step, &format!("power cut, {torn:?}"));
+                        cuts += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{kills} times killed and {cuts} power cuts between two bytes");
 }
 
 /// Lines of page text move from page to page while every page may be logged and saved at any time.
@@ -291,8 +502,8 @@ fn what_moves_between_pages_is_on_one_of_them_at_every_step() {
                     next.move_done();
                     next.log_changes(true).expect("log");
                 }
-                6 => page.log_changes(false).expect("log"),
-                7 => page.log_changes(true).expect("log"),
+                6 => drop(page.log_changes(false).expect("log")),
+                7 => drop(page.log_changes(true).expect("log")),
                 8 => {
                     page.save().expect("save");
                 }
@@ -435,6 +646,19 @@ fn text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step() {
     killed(page);
     let page = Page::open(&path).expect("open again");
     assert_eq!((payload(&page, old).as_deref(), page.is_dirty()), (Some("whole"), false));
+}
+
+/// The first save of a page that has no log yet meets text that was typed a moment before.
+#[test]
+fn text_typed_right_before_the_first_save_goes_into_the_log_all_the_same() {
+    let path = page_path("log-draft-first");
+    let page = Page::open(&path).expect("open");
+    let id = text(&page, "old");
+    page.set_draft(id, Some("typed".into()), 0.0);
+    page.save().expect("save");
+    page.log_changes(true).expect("log");
+    killed(page);
+    assert_eq!(payload(&Page::open(&path).expect("open again"), id).as_deref(), Some("typed"));
 }
 
 /// A page file with one stroke and a log with `count` more, one record each. Returns the ids on
@@ -633,6 +857,36 @@ fn a_damaged_page_file_loses_nothing_while_the_log_is_there() {
     assert_eq!((page.health(), picture(&page)), (Health::Ok, before));
 }
 
+/// A page that came back from its previous generation is damaged a second time after a save. That
+/// save set the damaged file aside, so the previous generation is still the same one.
+#[test]
+fn a_page_that_is_damaged_twice_still_loses_nothing() {
+    let path = page_path("log-previous-twice");
+    let damage = |bytes: &[u8]| std::fs::write(&path, &bytes[..bytes.len() - 1]).expect("damage");
+    let page = Page::open(&path).expect("open");
+    for y in [10.0, 20.0, 30.0] {
+        add(&page, y);
+        page.log_changes(true).expect("log");
+        page.save().expect("save");
+    }
+    killed(page);
+    let previous = std::fs::read(storage::previous_path(&path)).expect("previous generation");
+    damage(&std::fs::read(&path).expect("file"));
+
+    let page = Page::open(&path).expect("open");
+    assert_eq!((page.health(), ids(&page)), (Health::Restored, vec![1, 2, 3]));
+    page.save().expect("save");
+    assert_eq!(std::fs::read(storage::previous_path(&path)).expect("previous generation"), previous);
+    add(&page, 40.0);
+    // The log starts anew.
+    page.close_log();
+    page.log_changes(true).expect("log");
+    killed(page);
+    damage(&std::fs::read(&path).expect("file"));
+    let page = Page::open(&path).expect("open");
+    assert_eq!((page.health(), ids(&page)), (Health::Restored, vec![1, 2, 3, 4]));
+}
+
 /// A page that was saved only once has no previous generation, but its log still goes back to the
 /// empty page. At every step in which both are there the page file is damaged once.
 #[test]
@@ -750,6 +1004,264 @@ fn something_else_in_the_place_of_the_log_changes_nothing() {
     assert_eq!(kept_logs(&path).len(), 1);
 }
 
+/// Ink that went before the page file ever had it is in one all the same, for the earlier states.
+#[test]
+fn what_is_erased_before_it_was_saved_is_the_previous_generation() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    let elements = |path: &Path| storage::decode(&disk.shared().read(path).expect("file")).expect("intact").elements.len();
+    let word = |y: f32| {
+        for x in (0..8).map(|k| 9.0 * k as f32) {
+            page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.4, line_samples(vec2(x, y), vec2(x + 8.0, y), 0.1))));
+        }
+    };
+    let clear = || {
+        page.select_rect(crate::geom::Rect { l: -1e4, t: -1e4, r: 1e4, b: 1e4 }, kind::ALL);
+        page.selection_delete();
+        page.log_changes(true).expect("log");
+    };
+    let saves = |page: &Page| {
+        let mut files = Vec::new();
+        while page.save_erased(u64::MAX).expect("save") {
+            files.push(elements(Path::new(PAGE)));
+        }
+        assert!(page.save().expect("save") && !page.is_dirty() && !page.save_erased(u64::MAX).expect("save"));
+        files.push(elements(Path::new(PAGE)));
+        assert!(files.len() < 2 || elements(&storage::previous_path(Path::new(PAGE))) == files[files.len() - 2]);
+        files
+    };
+    word(10.0);
+    word(20.0);
+    assert_eq!(saves(&page), [16], "nothing went");
+    // A letter that is written again is not worth a file.
+    word(30.0);
+    page.undo();
+    word(40.0);
+    assert_eq!(saves(&page), [31]);
+    // What the page file has does not need another one.
+    clear();
+    assert_eq!(saves(&page), [0]);
+    // Two words, then everything goes, one more, and that goes stroke by stroke.
+    word(10.0);
+    word(20.0);
+    clear();
+    word(30.0);
+    for _ in 0..8 {
+        page.undo();
+    }
+    word(40.0);
+    assert_eq!(saves(&page), [16, 8, 8]);
+    // It comes on top of what is there, whether that stays or not.
+    word(50.0);
+    page.remove_element(ids(&page)[0]);
+    clear();
+    assert_eq!(saves(&page), [16, 0]);
+    // The app ends between the two: the log has what the page is.
+    word(10.0);
+    clear();
+    word(20.0);
+    let now = picture(&page);
+    assert!(page.save_erased(u64::MAX).expect("save"));
+    for left in [disk.after_kill(disk.steps()), disk.after_power_cut(disk.steps(), &mut Rng(3))] {
+        let page = open(&left);
+        assert_eq!((picture(&page) == now, page.health()), (true, Health::Ok));
+    }
+    // A full disk changes nothing, and the page before is not forgotten.
+    saves(&page);
+    word(10.0);
+    clear();
+    disk.fail_after(Some(0));
+    assert!(page.save_erased(u64::MAX).is_err());
+    disk.fail_after(None);
+    assert_eq!(saves(&page), [16, 0]);
+}
+
+/// A page file may have got its name from a process that was killed before that was on the disk. The
+/// first log of the next process must not be there without it.
+#[test]
+fn a_log_never_names_a_page_file_that_a_power_cut_takes_back() {
+    let mut looked_at = 0;
+    for exchange in EXCHANGES {
+        for refused in 0..3 {
+            let disk = SimDisk::default();
+            let page = open(&disk);
+            for y in [10.0, 20.0] {
+                add(&page, y);
+                page.save().expect("save");
+            }
+            page.close_log();
+            let page = open(&disk);
+            disk.trouble(exchange, refused);
+            let start = disk.steps();
+            add(&page, 30.0);
+            page.save().expect("save");
+            for step in start..=disk.steps() {
+                let next = disk.after_kill(step);
+                let page = open(&next);
+                add(&page, 40.0);
+                page.log_changes(true).expect("log");
+                for later in 0..=next.steps() {
+                    for left in next.after_power_cuts(later) {
+                        let what = format!("{exchange:?}, {refused}, killed at {}, power cut at {later}", step - start);
+                        let page = open(&left);
+                        assert_eq!((page.health(), page.recovery().kept), (Health::Ok, false), "{what}: {:?}", left.names());
+                        looked_at += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{looked_at} power cuts");
+}
+
+/// Somebody who goes on writing and erasing during every write does not hold up the save.
+#[test]
+fn what_is_erased_during_a_save_waits_for_the_next_one() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    let erase = |page: &Page| {
+        page.remove_element(add(page, 10.0));
+    };
+    erase(&page);
+    let busy = page.clone();
+    disk.interrupt_with(Some(Box::new(move |_| erase(&busy))));
+    let until = page.revision();
+    assert!(page.save_erased_beyond(3, until).expect("save"));
+    assert!(!page.save_erased_beyond(3, until).expect("save"));
+    assert!(page.save_erased_beyond(3, page.revision()).expect("save"), "it is not forgotten");
+}
+
+/// The page before is for the earlier states; what is on the page now does not wait for it.
+#[test]
+fn the_page_as_it_is_now_is_on_the_disk_before_an_erased_one_is_written() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    page.save().expect("save");
+    let id = add(&page, 10.0);
+    page.remove_element(id);
+    add(&page, 20.0);
+    let now = picture(&page);
+    let looked = Arc::new(Mutex::new(Vec::new()));
+    let (seen, at) = (looked.clone(), disk.clone());
+    disk.interrupt_with(Some(Box::new(move |path| {
+        if !path.to_string_lossy().contains(".log") {
+            lock(&seen).push(picture(&open(&at.after_power_cut(at.steps(), &mut Rng(5)))));
+        }
+    })));
+    assert!(page.save_erased_beyond(3, u64::MAX).expect("save"));
+    disk.interrupt_with(None);
+    let looked = lock(&looked);
+    assert!(!looked.is_empty() && looked.iter().all(|found| *found == now));
+}
+
+/// The page was deleted while it was open in a second window, and came back.
+#[test]
+fn a_log_that_was_taken_away_is_started_again() {
+    for everything in [false, true] {
+        let path = page_path("log-taken-away");
+        let page = Page::open(&path).expect("open");
+        for y in [10.0, 20.0, 30.0] {
+            add(&page, y);
+            page.log_changes(true).expect("log");
+            page.save().expect("save");
+        }
+        std::fs::remove_file(log_path(&path)).expect("remove");
+        if everything {
+            std::fs::remove_file(&path).expect("remove");
+            std::fs::remove_file(storage::previous_path(&path)).expect("remove");
+        }
+        for (y, sync) in [(40.0, true), (50.0, false)] {
+            add(&page, y);
+            page.log_changes(sync).expect("log");
+        }
+        killed(page);
+        let page = Page::open(&path).expect("open again");
+        assert_eq!((page.health(), ids(&page)), (Health::Ok, vec![1, 2, 3, 4, 5]), "{everything}");
+        // The same while the page file is saved.
+        std::fs::remove_file(log_path(&path)).expect("remove");
+        page.save().expect("save");
+        page.set_draft(add(&page, 60.0), None, 0.0);
+        page.log_changes(true).expect("log");
+        killed(page);
+        assert_eq!(ids(&Page::open(&path).expect("open again")).len(), 6, "{everything}");
+    }
+}
+
+#[test]
+fn a_log_that_was_moved_away_and_back_goes_on() {
+    let path = page_path("log-moved");
+    let page = Page::open(&path).expect("open");
+    add(&page, 10.0);
+    page.log_changes(true).expect("log");
+    let elsewhere = path.with_file_name("elsewhere");
+    std::fs::rename(log_path(&path), &elsewhere).expect("into the trash");
+    std::fs::rename(&elsewhere, log_path(&path)).expect("and back");
+    let before = std::fs::read(log_path(&path)).expect("log");
+    add(&page, 20.0);
+    page.log_changes(true).expect("log");
+    killed(page);
+    assert!(std::fs::read(log_path(&path)).expect("log").starts_with(&before));
+    assert_eq!(ids(&Page::open(&path).expect("open again")), [1, 2]);
+}
+
+/// `PageStore` lets the page file wait longer only when this says yes.
+#[test]
+fn a_page_is_called_safe_only_when_the_disk_has_all_of_it() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    let logged = |sync: bool| page.log_changes(sync).expect("log");
+    add(&page, 10.0);
+    assert!(logged(true));
+    add(&page, 20.0);
+    assert!(!logged(false), "a power cut could take it");
+    assert!(logged(true) && logged(false) && logged(true), "nothing new");
+    // The log starts with a file of its own, which is synced before it has its name.
+    page.close_log();
+    add(&page, 30.0);
+    assert!(logged(false));
+
+    let id = text(&page, "a line");
+    page.move_begin();
+    page.set_box_payload(id, String::new());
+    page.move_end();
+    assert!(!logged(true), "the line that left is still on the disk of this page");
+    page.move_done();
+    assert!(logged(true));
+
+    add(&page, 40.0);
+    disk.fail_after(Some(1));
+    assert!(page.log_changes(true).is_err(), "written, but not forced to the disk");
+    assert!(page.log_changes(true).is_err());
+    disk.fail_after(None);
+    assert!(logged(true));
+    page.save().expect("save");
+    page.close_log();
+    assert!(logged(true), "the page file has it");
+
+    let damaged = SimDisk::default();
+    damaged.put(Path::new(PAGE), b"not a page file");
+    let page = open(&damaged);
+    assert!(page.is_read_only() && !page.log_changes(true).expect("log"), "nothing is kept of it");
+}
+
+/// The system reports a write that failed once; whoever syncs the same file after that hears nothing.
+#[test]
+fn a_sync_that_works_after_one_that_failed_proves_nothing() {
+    use crate::journal::{Content, FilePrint, PageLog};
+    let disk = SimDisk::default();
+    disk.put(Path::new("/docs/d/pages/other.bnp"), &[]);
+    let content = |count: usize| Content { elements: written_page(count), next_id: 99, drafts: Arc::default() };
+    let mut log = PageLog::new(disk.shared(), Path::new(PAGE), FilePrint::NONE, content(0), false, false);
+    assert!(log.write(&content(1)).expect("log").is_none(), "a new log is synced");
+    let first = log.write(&content(2)).expect("log").expect("not synced");
+    let second = log.write(&content(3)).expect("log").expect("not synced");
+    assert!(!log.confirm(&first, false));
+    assert!(!log.confirm(&second, true));
+    // What comes next starts a new log with all of it.
+    assert!(log.write(&content(3)).expect("log").is_none());
+    assert!(log.confirm(&second, true));
+}
+
 #[test]
 fn a_full_disk_never_costs_anything_that_was_safe() {
     let mut rng = Rng(4711);
@@ -841,6 +1353,8 @@ fn writing_logging_and_saving_at_the_same_time_loses_nothing() {
 // ---------------------------------------------------------------------------------------------
 
 const VICTIM: &str = "BN_TEST_PAGE_OF_A_PROCESS_THAT_IS_KILLED";
+/// Set when nothing but the log is written.
+const LOG_ALONE: &str = "BN_TEST_PAGE_THAT_IS_NOT_SAVED";
 
 /// Not a test of its own: run by the test below in a process of its own, until it is killed.
 /// Writes strokes and says on standard output what is safe.
@@ -855,10 +1369,12 @@ fn a_process_that_writes_until_it_is_killed() {
         out.flush().expect("say");
     };
     let saver = page.clone();
-    std::thread::spawn(move || loop {
-        saver.save().expect("save");
-        std::thread::sleep(std::time::Duration::from_micros(700));
-    });
+    if std::env::var_os(LOG_ALONE).is_none() {
+        std::thread::spawn(move || loop {
+            saver.save().expect("save");
+            std::thread::sleep(std::time::Duration::from_micros(700));
+        });
+    }
     for i in 0u32.. {
         let id = add(&page, (i % 200) as f32);
         // Written before it is logged: the page may have it from here on.
@@ -884,8 +1400,12 @@ fn a_killed_process_leaves_every_finished_stroke() {
     // The page goes on through all of them.
     let mut expected: Vec<u64> = Vec::new();
     while kills < 300 {
-        let mut child = Command::new(&exe)
-            .args(["journal_tests::a_process_that_writes_until_it_is_killed", "--exact", "--nocapture", "--test-threads=1"])
+        let mut child = Command::new(&exe);
+        child.args(["journal_tests::a_process_that_writes_until_it_is_killed", "--exact", "--nocapture", "--test-threads=1"]);
+        if kills % 3 == 2 {
+            child.env(LOG_ALONE, "1");
+        }
+        let mut child = child
             .env(VICTIM, &path)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -933,6 +1453,87 @@ fn a_killed_process_leaves_every_finished_stroke() {
     }
     println!("{kills} kills, {recovered} with a log that was needed, last page {} strokes, {strokes}", expected.len());
     assert!(recovered > 50, "the log hardly ever mattered: {recovered}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a lesson costs the storage
+// ---------------------------------------------------------------------------------------------
+
+/// The end of every stroke of a lesson of 45 minutes with its duration, in seconds: lines of eight
+/// words, some seconds to a minute after each line, now and then somebody talks for minutes.
+fn lesson(rng: &mut Rng) -> Vec<(f32, f32)> {
+    let (mut now, mut ends) = (0.0, Vec::new());
+    while now < 2700.0 {
+        for _ in 0..8 {
+            for _ in 0..4 + index(rng, 5) {
+                let duration = rng.range(0.12, 0.35);
+                now += duration;
+                ends.push((now, duration));
+                now += rng.range(0.08, 0.25);
+            }
+            now += rng.range(0.2, 0.7);
+        }
+        now += rng.range(3.0, 60.0);
+        if rng.unit() < 0.03 {
+            now += rng.range(120.0, 300.0);
+        }
+    }
+    ends.retain(|(end, _)| *end < 2700.0);
+    ends
+}
+
+/// Writes a lesson as `PageStore` does it: a page file 1.2 s after the last stroke, and at the latest
+/// `longest` seconds after the first one it does not have. Gives the number of saves.
+fn write_lesson(disk: &SimDisk, strokes: &[(f32, f32)], longest: f32) -> usize {
+    let mut page = open(disk);
+    let mut ink = (0u32..).flat_map(|line| handwriting(vec2(40.0, 40.0 + 20.0 * (line % 60) as f32), 9.0, 20, &mut Rng(77 + u64::from(line))));
+    let (mut saves, mut since) = (0, None::<f32>);
+    for (i, (end, duration)) in strokes.iter().enumerate() {
+        // At 240 samples a second.
+        let count = (duration * 240.0) as usize;
+        let mut samples = ink.find(|samples| samples.len() >= count).expect("ink");
+        samples.truncate(count);
+        page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.4, samples)));
+        page.log_changes(false).expect("log");
+        assert!(page.log_changes(true).expect("log"));
+        let due = (end + 1.2).min(*since.get_or_insert(*end) + longest);
+        if strokes.get(i + 1).is_none_or(|(next, _)| *next >= due) {
+            saves += usize::from(page.save().expect("save"));
+            since = None;
+        }
+        if i % 1200 == 1199 {
+            saves += usize::from(page.save().expect("save"));
+            since = None;
+            page.close_log();
+            page = Page::open_on(disk.shared(), Path::new(&format!("/docs/d/pages/{i}.bnp"))).expect("open");
+        }
+    }
+    saves + usize::from(page.save().expect("save"))
+}
+
+/// The same lessons with the page file at most 5 s apart, as it is without a log, and 30 s apart.
+#[test]
+fn a_lesson_costs_few_bytes_and_one_forced_write_for_each_stroke() {
+    let mut rng = Rng(45);
+    for _ in 0..5 {
+        let strokes = lesson(&mut rng);
+        let [before, after] = [5.0, 30.0].map(|longest| {
+            let disk = SimDisk::default();
+            let saves = write_lesson(&disk, &strokes, longest);
+            (saves, disk.work())
+        });
+        println!("{} strokes\n  5 s: {} saves, {:?}\n 30 s: {} saves, {:?}", strokes.len(), before.0, before.1, after.0, after.1);
+        for (saves, work) in [&before, &after] {
+            assert_eq!(work.page_syncs, *saves, "a save writes one file");
+            // Every stroke once, a line that names the new page file for each save, a new log now and then.
+            assert!(work.log_syncs <= strokes.len() + saves + 10, "{} of {}", work.log_syncs, strokes.len());
+            assert!(work.log_writes <= strokes.len() + saves + 10, "{} of {}", work.log_writes, strokes.len());
+        }
+        assert!(after.0 * 3 < before.0, "{} saves, {} before", after.0, before.0);
+        assert!(after.1.page_bytes * 3 < before.1.page_bytes, "{} bytes, {} before", after.1.page_bytes, before.1.page_bytes);
+        // A log that starts again has to lead from the two page files there are, which are older now.
+        assert!(after.1.log_bytes * 10 < before.1.log_bytes * 11, "{} bytes, {} before", after.1.log_bytes, before.1.log_bytes);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

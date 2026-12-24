@@ -38,7 +38,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 10
+    const val ABI = 11
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -278,13 +278,23 @@ object NativeEngine {
 
     /**
      * Writes the page when it is dirty and returns true if a file was written. The new content
-     * goes to a temporary file that is synced; the current page file is kept as
-     * `<page>.bnp.prev`; then the temporary file is renamed over the page file. The page file is
-     * therefore always the complete old or the complete new content. Throws when writing fails
+     * goes to a temporary file that is synced; that and the page file change places, and the file
+     * that was replaced is kept as `<page>.bnp.prev`. The page file is therefore always the
+     * complete old or the complete new content. Throws when writing fails
      * (storage full): the page stays dirty and nothing on disk has changed. A read-only page is
      * never written (returns false).
      */
     @JvmStatic external fun pageSave(page: Long): Boolean
+
+    /**
+     * Writes the page as it was before something went from it that never was in the page file, when
+     * that is more than a word, and returns true if a file was written: there may be another one to
+     * write then. Only what had gone at the [pageRevision] [until] counts, so this comes to an end
+     * however much is erased meanwhile. [pageSave] has to follow; what is written here becomes the previous generation,
+     * where the earlier states find it. The page itself does not change and stays dirty, and its log
+     * leads from this file to what it is now. Throws when writing fails; nothing has changed then.
+     */
+    @JvmStatic external fun pageSaveErased(page: Long, until: Long): Boolean
 
     @JvmStatic external fun pageIsDirty(page: Long): Boolean
 
@@ -295,8 +305,12 @@ object NativeEngine {
      * cut as well. Does nothing when nothing changed and on a read-only page. Never call it on the
      * main thread. Throws when it cannot be written (storage full): the page is as safe then as it
      * is without a log, and [pageSave] writes everything.
+     *
+     * Returns true when everything that is on the page is on the disk now, in its file or in its
+     * log: not before it was synced, not while content that moves has to wait ([pageMoveBegin]),
+     * and never for a read-only page, of which nothing is kept.
      */
-    @JvmStatic external fun pageLog(page: Long, sync: Boolean)
+    @JvmStatic external fun pageLog(page: Long, sync: Boolean): Boolean
 
     /**
      * Remembers what is being typed into the text element [id]: [payload] as [elementSetPayload]

@@ -4,11 +4,13 @@
 //! that tests can put a simulated disk under them which records every step and rebuilds what a
 //! power cut may leave after each of them (`sim_disk.rs`).
 
-use std::ffi::OsString;
+use std::ffi::{c_char, c_int, c_uint, c_void, CString, OsString};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Where page files live. All paths are files or directories of one page directory.
 pub(crate) trait Disk: Send + Sync {
@@ -25,6 +27,10 @@ pub(crate) trait Disk: Send + Sync {
     /// Renames `from` over `to`.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
 
+    /// Lets two files change places in one step: at every moment both names are there, and each
+    /// stands for one of the two files. [`io::ErrorKind::Unsupported`] when the platform cannot.
+    fn exchange(&self, a: &Path, b: &Path) -> io::Result<()>;
+
     fn remove(&self, path: &Path) -> io::Result<()>;
 
     fn exists(&self, path: &Path) -> bool;
@@ -32,8 +38,25 @@ pub(crate) trait Disk: Send + Sync {
     /// Names of everything in `dir`; empty when it cannot be read.
     fn list(&self, dir: &Path) -> Vec<OsString>;
 
-    /// Creates `dir` with everything above it.
-    fn make_dirs(&self, dir: &Path) -> io::Result<()>;
+    /// Creates the folder `dir` in one that is there.
+    fn make_dir(&self, dir: &Path) -> io::Result<()>;
+
+    /// Creates `dir` with everything above it that is missing. The name of each new folder is on
+    /// the disk before anything is put into it: a file is lost with a folder that a power cut took
+    /// back.
+    fn make_dirs(&self, dir: &Path) -> io::Result<()> {
+        if self.exists(dir) {
+            return Ok(());
+        }
+        let parent = parent_dir(dir);
+        self.make_dirs(&parent)?;
+        match self.make_dir(dir) {
+            // Somebody else was faster.
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => self.sync_dir(&parent),
+        }
+        Ok(())
+    }
 
     /// Forces the names in `dir` (new files, renames, deletions) to the disk, where the platform
     /// allows it.
@@ -50,6 +73,27 @@ pub(crate) trait Appender: Send + Sync {
 
     /// Forces everything written so far to the disk.
     fn sync(&self) -> io::Result<()>;
+
+    /// True while `path` is a name of this file. Whoever deleted or replaced it takes along what is
+    /// written to it from then on.
+    fn is_at(&self, path: &Path) -> bool;
+}
+
+/// `RENAME_EXCHANGE` of the C library, which has a different type on each platform.
+const EXCHANGE: c_uint = 2;
+
+type RenameAt2 = unsafe extern "C" fn(c_int, *const c_char, c_int, *const c_char, c_uint) -> c_int;
+
+/// `renameat2` of the C library, looked up once: Android has it from version 11 on. The system call
+/// behind it is never made without it; an older Android ends an app that tries.
+fn renameat2() -> Option<RenameAt2> {
+    static FOUND: OnceLock<Option<RenameAt2>> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        // SAFETY: the name ends with a zero byte; looking a symbol up has no other effect.
+        let symbol = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"renameat2".as_ptr()) };
+        // SAFETY: a symbol of that name in the C library is this function.
+        (!symbol.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, RenameAt2>(symbol) })
+    })
 }
 
 /// The file system of the device.
@@ -86,6 +130,22 @@ impl Disk for RealDisk {
         fs::rename(from, to)
     }
 
+    fn exchange(&self, a: &Path, b: &Path) -> io::Result<()> {
+        let Some(renameat2) = renameat2() else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let name = |path: &Path| CString::new(path.as_os_str().as_bytes());
+        let (a, b) = (name(a)?, name(b)?);
+        // SAFETY: the function has this signature wherever it exists, and both names are strings
+        // that end with a zero byte and outlive the call.
+        let result = unsafe { renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), EXCHANGE) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
     fn remove(&self, path: &Path) -> io::Result<()> {
         fs::remove_file(path)
     }
@@ -98,8 +158,8 @@ impl Disk for RealDisk {
         fs::read_dir(dir).map(|entries| entries.flatten().map(|entry| entry.file_name()).collect()).unwrap_or_default()
     }
 
-    fn make_dirs(&self, dir: &Path) -> io::Result<()> {
-        fs::create_dir_all(dir)
+    fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        fs::create_dir(dir)
     }
 
     fn sync_dir(&self, dir: &Path) {
@@ -111,9 +171,7 @@ impl Disk for RealDisk {
 
 impl Appender for File {
     fn write_at(&self, at: u64, bytes: &[u8]) -> io::Result<()> {
-        let mut file = self;
-        file.seek(SeekFrom::Start(at))?;
-        file.write_all(bytes)
+        self.write_all_at(bytes, at)
     }
 
     fn truncate(&self, len: u64) -> io::Result<()> {
@@ -122,6 +180,13 @@ impl Appender for File {
 
     fn sync(&self) -> io::Result<()> {
         self.sync_data()
+    }
+
+    fn is_at(&self, path: &Path) -> bool {
+        match (self.metadata(), fs::metadata(path)) {
+            (Ok(file), Ok(there)) => (file.dev(), file.ino()) == (there.dev(), there.ino()),
+            _ => false,
+        }
     }
 }
 

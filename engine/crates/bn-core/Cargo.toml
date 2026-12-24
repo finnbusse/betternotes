@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 crc32fast = "1.4"
 im = "15.1"
+libc = "0.2"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 
 [dev-dependencies]
