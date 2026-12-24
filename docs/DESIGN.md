@@ -117,16 +117,57 @@ Rules:
 
 ## Motion
 
-- `MaterialTheme.motionScheme` everywhere: `…SpatialSpec()` (springs) for position/size/shape,
-  `…EffectsSpec()` for alpha/colour. No linear tweens, no fixed-duration fades.
-- Pressed states morph shape (comes with the `shapes` parameters).
-- Things appear from where they were triggered (popover grows out of its button); things that
-  move stay continuous (`animateItem`, `animateContentSize`, shared bounds for card → editor
-  where feasible).
-- Draggable chrome follows the finger 1:1 and settles with a spring; snap targets tick
-  (`LocalHapticFeedback`).
-- A gesture without a visible button (long press, pull, drag) answers with exactly one tick.
-- While a stroke is in progress nothing moves or fades in the writer's line of sight.
+Motion explains, it never decorates: it says where something came from, where it went and what the finger just did. When nothing changes, nothing moves and no frame is drawn.
+
+**Laws**
+
+1. **Answer first.** The first frame after a touch shows the answer. What was decided (page moved, notebook dropped, sheet confirmed) is done at once; the movement only shows it. Work never waits for an animation.
+2. **Nobody waits.** Input is taken during every movement. A second touch catches what moves and sends it on from where it is, with the speed it has. What is leaving takes no touches: they go to what lies under it.
+3. **The finger owns what it holds:** 1:1, from the point where it was gripped (no jump at the touch slop). What it lets go keeps its speed.
+4. **The pen owns the page.** From the moment it touches, the page stands still to the pixel. While a stroke runs nothing moves near it and no loop asks for frames.
+5. **One reason, one movement; the same kind of change moves the same way everywhere** (table below). No stagger, no second bounce, no movement that starts by itself. The only things that run on their own are a loading indicator and the recording dot.
+6. **Never two contents on top of each other.** The old one goes, then the new one comes.
+7. **Cheap.** Animated values are read only while laying out or drawing (`graphicsLayer {}`, `offset {}`, `drawBehind {}`, `Modifier.layout {}`). A movement composes its content once, not once per frame. Content whose room changes size is measured once at its final size and uncovered.
+8. **"Remove animations": everything arrives at once and nothing is lost.** Compose does this by itself; loops of our own (the canvas) ask `ValueAnimator.areAnimatorsEnabled()` when a movement begins.
+
+**Specs.** Always `MaterialTheme.motionScheme`; no numbers of one's own, no tweens, no slow specs.
+
+| Spec | For |
+|---|---|
+| `fastSpatialSpec` | small things and parts of a surface: popover, tick, pin, chevron, a page card settling, resizing |
+| `defaultSpatialSpec` | large things: page, card, panel, column, toolbar, the tool disc, the level of a pane |
+| `fastEffectsSpec` | colour and alpha of what goes, of small things and of selected states |
+| `defaultEffectsSpec` | alpha of what comes; chrome stepping back |
+| Canvas | `SpringAxis(420, 0.92)` for every move of the page, friction 4.2/s for a fling, `SpringAxis(700, 0.72)` for the pull disc |
+
+One exception: during the back gesture the finger is the clock. Only there `tween(300, CubicBezierEasing(0.3f, 0f, 0.6f, 1f))`, because a sought spring would already be home at half the way.
+
+**Which change uses which**
+
+| Change | Movement |
+|---|---|
+| Notebook opens / closes | `PageFlight`: the page grows out of its card and goes back into it; the library stands still underneath. No card in sight: fade and 0.96 |
+| Another tab | the new one fades in over the old one, which stays opaque; no scaling |
+| A level deeper and back (folder, second level of a popover, pill or sheet) | `StepContent` with `depth`: the old is gone after a third, the new comes 24dp from the end; back is the mirror image |
+| Other content in the same place (section, grid/list, selection header, options of another tool) | `StepContent` without depth: the same fade, no shift |
+| Popover | grows out of its button from 0.82, goes back into it; a new one may open while the old one still goes |
+| Sheet | rises, and always leaves downwards, also after a choice: `SheetHost` + `rememberLeavingSheetState` |
+| Change in a list (sort, pin, move, delete, add) | `moving()`; what was acted on flies above the others |
+| Floating chrome comes / goes | fade and 0.94 from the edge it belongs to, together with its shadow |
+| Selected tool | the one ink disc travels. Every other selected state fades in its place |
+| Tick, pin | springs into its place |
+| Dragged thing | lifts out of its own place, hangs on the finger, flies on into the target with the finger's speed; nothing takes it: home again |
+| Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
+| Page on the canvas | each axis by itself; every move ends at a place the page may rest at; far jumps show only the last screen |
+| Something found, undone or redone out of sight | comes into view first, then lights up once |
+
+Pressed states morph their shape (comes with the `shapes` parameters of the Material components).
+
+**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised.
+
+**Delight has five places and no more:** a notebook opens, a page is added by pulling, a pin goes in, a folder takes a notebook, a tool is picked up.
+
+**Proof.** A movement is done when there is a film strip with the clock held (16ms steps; also one that is interrupted half-way), a test that touches during the movement, and a count: `changeCount` of `Recomposer.runningRecomposers` must not grow with the number of frames.
 
 ## Layout
 

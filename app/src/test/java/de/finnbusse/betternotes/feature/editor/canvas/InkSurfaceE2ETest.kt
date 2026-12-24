@@ -106,7 +106,8 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         assertTrue(frames.overlayDrawn)
         h.view.ink.covers = covers
         val again = frames.next()
-        val d = differentPixels(shown, inOverlay, 0)
+        // a layer of its own rounds on its own: one step of 255 at the soft edge of a line
+        val d = differentPixels(shown, inOverlay, 1)
         val e = differentPixels(shown, again, 0)
         if (d == 0 && e == 0) return listOf(inOverlay, again).forEach(Bitmap::recycle)
         saveForInspection(shown, "ink_surface")
