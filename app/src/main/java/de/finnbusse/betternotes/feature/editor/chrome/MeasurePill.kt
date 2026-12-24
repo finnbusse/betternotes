@@ -433,7 +433,8 @@ internal class PlaceAlong : PillPlace {
  * The top left corner of a pill of [size] beside the held point ([x], [y]): on [side], centred on
  * the point, its nearest edge [distance] px away. Where something is in the way it slides along
  * the point as long as the point is still beside it, otherwise it takes another side: right, left,
- * above. It never comes closer to the point and never lies below it.
+ * above. It never comes closer to the point and never lies below it. A pill that is wanted above
+ * goes [distance] farther aside before it comes down: there are the numbers of an axis.
  */
 internal fun pillBeside(x: Float, y: Float, side: PillSide, distance: Float, size: IntSize, room: PillRoom): Offset {
     var shortest = Float.MAX_VALUE
@@ -452,7 +453,7 @@ internal fun pillBeside(x: Float, y: Float, side: PillSide, distance: Float, siz
         val way = room.slide(cx, cy, if (upright) 1f else 0f, if (upright) 0f else 1f, size)
         if (way.isNaN()) continue
         val corner = Offset(cx + (if (upright) way else 0f) - size.width / 2f, cy + (if (upright) 0f else way) - size.height / 2f)
-        if (abs(way) <= (if (upright) size.width else size.height) / 2f) return corner
+        if (abs(way) <= (if (upright) size.width else size.height) / 2f + (if (upright && i < 0) distance else 0f)) return corner
         if (abs(way) < shortest) {
             shortest = abs(way)
             best = corner

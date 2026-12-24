@@ -96,9 +96,11 @@ class MeasurePillTest {
         val pills = room(Rect(16f, 16f, 428f, 72f))
         assertEquals(Offset(440f, 40f), pillBeside(500f, 120f, PillSide.ABOVE, 36f, size, pills))
         assertEquals(Offset(440f, 40f), pillBeside(460f, 120f, PillSide.ABOVE, 36f, size, pills))
-        assertEquals(Offset(446f, 98f), pillBeside(410f, 120f, PillSide.ABOVE, 36f, size, pills))
+        assertEquals(Offset(436f, 98f), pillBeside(400f, 120f, PillSide.ABOVE, 36f, size, pills))
         // a card at the right
         assertEquals(Offset(748f, 378f), pillBeside(904f, 400f, PillSide.RIGHT, 36f, size, room(Rect(960f, 300f, 1264f, 700f))))
+        // the right end of an axis beside a card: on the axis are its numbers, the pill stays above them
+        assertEquals(Offset(828f, 320f), pillBeside(950f, 400f, PillSide.ABOVE, 36f, size, room(Rect(960f, 300f, 1264f, 700f))))
         // between two obstacles that leave no room at all: in the window, above
         val all = Rect(0f, 0f, 1280f, 800f)
         assertEquals(Offset(440f, 220f), pillBeside(500f, 300f, PillSide.ABOVE, 36f, size, room(all)))
