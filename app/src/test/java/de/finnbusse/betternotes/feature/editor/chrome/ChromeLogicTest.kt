@@ -86,6 +86,9 @@ class ChromeLogicTest {
         assertEquals(ToolbarAnchor.START, nearestAnchor(Offset(60f, 400f), window, ToolbarAnchor.BOTTOM))
         assertEquals(ToolbarAnchor.END, nearestAnchor(Offset(1230f, 400f), window, ToolbarAnchor.BOTTOM))
         assertEquals(ToolbarAnchor.END, nearestAnchor(Offset(60f, 400f), window, ToolbarAnchor.BOTTOM, rtl = true))
+        // On a phone the grip lies in the zone of the side: straight up means the top.
+        assertEquals(ToolbarAnchor.TOP, nearestAnchor(Offset(60f, 100f), window, ToolbarAnchor.BOTTOM, without = ToolbarAnchor.START))
+        assertEquals(ToolbarAnchor.END, nearestAnchor(Offset(1230f, 100f), window, ToolbarAnchor.BOTTOM, without = ToolbarAnchor.START))
     }
 
     @Test

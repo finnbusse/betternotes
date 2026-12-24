@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -168,6 +170,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.openLink
 import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
 import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
+import de.finnbusse.betternotes.feature.editor.chrome.rememberDockRoom
 import de.finnbusse.betternotes.feature.editor.chrome.rememberEditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
@@ -178,6 +181,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
 import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLayout
+import de.finnbusse.betternotes.feature.editor.chrome.toolbarLength
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -866,7 +870,8 @@ internal fun EditorScaffold(
     ) {
         val compact = maxWidth < CompactWidth
         val windowWidth = maxWidth
-        val anchor = dockState.effectiveAnchor
+        // The edge the toolbar has, not the one it is held over: page and chrome move once, when it is let go.
+        val anchor = dockState.anchor
         val pagePanelOpen = pagePanelShown(chrome.pagePanelOpen, windowWidth, chrome.focusMode)
         val pagePanel = rememberPagePanelLayout(pagePanelOpen, windowWidth)
         val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
@@ -878,18 +883,19 @@ internal fun EditorScaffold(
         val twoRows by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
             derivedStateOf { !anchor.isVertical && !toolbarAlong(windowWidth).single }
         }
-        val dockRoom = ChromeDefaults.PillHeight + ChromeDefaults.Gap + if (twoRows) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
-        val topDock = if (anchor == ToolbarAnchor.TOP) dockRoom else 0.dp
-        val bottomDock = if (anchor == ToolbarAnchor.BOTTOM) dockRoom else 0.dp
-        // The panel's room is animated: it is read only while laying out (PanelPadding), so its
-        // slide moves the page and the chrome without recomposing either.
+        val alongEdge = ChromeDefaults.PillHeight + ChromeDefaults.Gap + if (twoRows) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
+        val topDock = if (anchor == ToolbarAnchor.TOP) alongEdge else 0.dp
+        val bottomDock = if (anchor == ToolbarAnchor.BOTTOM) alongEdge else 0.dp
+        // The rooms of the panel and of the toolbar are animated: they are read only while laying out
+        // (PanelPadding), so the page and the chrome follow them without recomposing.
+        val dockRoom = rememberDockRoom(anchor, along = alongEdge)
         val chromePadding = PaddingValues(
-            start = insets.calculateStartPadding(layoutDirection) + if (anchor == ToolbarAnchor.START) 72.dp else 0.dp,
-            end = insets.calculateEndPadding(layoutDirection) + if (anchor == ToolbarAnchor.END) 72.dp else 0.dp,
-            top = insets.calculateTopPadding() + topChrome + topDock,
-            bottom = insets.calculateBottomPadding() + ChromeDefaults.Margin + bottomDock,
+            start = insets.calculateStartPadding(layoutDirection),
+            end = insets.calculateEndPadding(layoutDirection),
+            top = insets.calculateTopPadding() + topChrome,
+            bottom = insets.calculateBottomPadding() + ChromeDefaults.Margin,
         )
-        val canvasPadding = remember(chromePadding, pagePanel) { PanelPadding(chromePadding, pagePanel) }
+        val canvasPadding = remember(chromePadding, pagePanel, dockRoom) { PanelPadding(chromePadding, pagePanel, dockRoom) }
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
         canvas(Modifier.fillMaxSize(), canvasPadding)
 
@@ -903,9 +909,6 @@ internal fun EditorScaffold(
             // Measured: the player is higher than a pill, and wraps on a phone.
             var audioBarHeight by remember { mutableIntStateOf(0) }
             val topReserved = topRow + if (audioShown) maxOf(ChromeDefaults.PillHeight, with(density) { audioBarHeight.toDp() }) + ChromeDefaults.Gap else 0.dp
-            // What opens below the top row leaves a toolbar at the top or at the end free.
-            val belowTop = topReserved + topDock
-            val besideDock = margin + if (anchor == ToolbarAnchor.END) 72.dp - ChromeDefaults.Margin + ChromeDefaults.Gap else 0.dp
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
@@ -968,7 +971,7 @@ internal fun EditorScaffold(
             AnimatedVisibility(
                 chrome.findOpen && chromeShown,
                 // Below the audio bar when one is shown, so the two never overlap.
-                Modifier.align(Alignment.TopEnd).padding(top = belowTop, start = margin, end = besideDock),
+                Modifier.align(Alignment.TopEnd).padding(top = topReserved, start = margin, end = margin).padding(dockRoom.beside),
                 enter = fade,
                 exit = fadeAway,
             ) {
@@ -988,7 +991,7 @@ internal fun EditorScaffold(
                 recognizing -> stringResource(R.string.editor_hwr_recognizing)
                 else -> null
             }
-            AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = belowTop), enter = fade, exit = fadeAway) {
+            AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = topReserved).offset { IntOffset(0, dockRoom.top.roundToPx()) }, enter = fade, exit = fadeAway) {
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
             }
 
@@ -1046,39 +1049,44 @@ internal fun EditorScaffold(
 
             // The tool pill; it steps back entirely while reading.
             AnimatedVisibility(chromeShown && !(textEditing && imeVisible) && !chrome.readMode, enter = fadeIn(effects), exit = fadeOut(effects)) {
+                val toolbarActions = ToolbarActions(
+                    onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
+                    onInsert = chrome::toggleInsert,
+                    onToggleCollapsed = {
+                        chrome.popover = null
+                        chrome.toolbarCollapsed = !chrome.toolbarCollapsed
+                        haptics.toggle(!chrome.toolbarCollapsed)
+                    },
+                    onUpdate = controller::updateTools,
+                    onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
+                    onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
+                    onPageText = if (infinite) null else ({ controller.startPageText() }),
+                    onActiveToolBounds = { chrome.activeToolBounds = it },
+                    onInsertBounds = { chrome.insertBounds = it },
+                    onFullStrip = { chrome.fullStrip = it },
+                )
                 ToolbarDock(
                     state = dockState,
                     onAnchorChange = { edge -> scope.launch { app.settings.update { it.copy(toolbarAnchor = edge) } } },
                     margin = margin,
                     topReserved = topReserved,
-                    bottomReserved = margin + if (indicatorOnTop) 0.dp else ChromeDefaults.PillHeight,
+                    // Counts at the sides only, and there the page indicator is at the bottom.
+                    bottomReserved = margin + ChromeDefaults.PillHeight,
                     modifier = Modifier.graphicsLayer { alpha = toolbarAlpha() },
                     collapsed = chrome.toolbarCollapsed,
-                    length = { edge, maxWidth, maxHeight -> toolbarLayout(edge.isVertical, maxWidth, maxHeight, toolState).length },
+                    length = { edge, maxWidth, maxHeight -> toolbarLength(edge.isVertical, maxWidth, maxHeight, toolState, toolbarActions) },
                     onBounds = { chrome.dockBounds = it },
+                    onTaken = { chrome.popover = null },
                 ) { edge, maxWidth, maxHeight ->
                     ToolPill(
                         anchor = edge,
                         maxWidth = maxWidth,
                         maxHeight = maxHeight,
                         toolState = toolState,
-                        collapsed = chrome.toolbarCollapsed,
-                        actions = ToolbarActions(
-                            onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
-                            onInsert = chrome::toggleInsert,
-                            onToggleCollapsed = {
-                                chrome.popover = null
-                                chrome.toolbarCollapsed = !chrome.toolbarCollapsed
-                                haptics.toggle(!chrome.toolbarCollapsed)
-                            },
-                            onUpdate = controller::updateTools,
-                            onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
-                            onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
-                            onPageText = if (infinite) null else ({ controller.startPageText() }),
-                            onActiveToolBounds = { chrome.activeToolBounds = it },
-                            onInsertBounds = { chrome.insertBounds = it },
-                            onFullStrip = { chrome.fullStrip = it },
-                        ),
+                        // On the finger it is one button: the page stays in sight, and it need not turn at the sides.
+                        collapsed = chrome.toolbarCollapsed || dockState.isDragging,
+                        actions = toolbarActions,
+                        onTools = { dockState.tools = it },
                     )
                 }
             }

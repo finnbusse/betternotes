@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -148,15 +150,21 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
     internal fun string(id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
     internal fun button(label: Int): SemanticsNodeInteraction = compose.onAllNodesWithContentDescription(string(label)).onFirst()
     internal fun words(text: Int): SemanticsNodeInteraction = compose.onAllNodesWithText(string(text)).onFirst()
+
+    /** A finger that is quicker than what it taps. */
+    internal fun tap(at: Offset) = compose.onRoot().performTouchInput {
+        down(at)
+        up()
+    }
+
     internal fun shown(label: Int): Boolean =
         compose.onAllNodesWithContentDescription(string(label)).fetchSemanticsNodes(false).isNotEmpty() ||
             compose.onAllNodesWithText(string(label)).fetchSemanticsNodes(false).isNotEmpty()
 
-    /** Where a node is drawn at the moment, layers and all. */
-    internal fun SemanticsNode.drawnAt(): Offset = layoutInfo.coordinates.localToRoot(Offset.Zero)
-    internal fun placeOf(label: Int): Rect = button(label).fetchSemanticsNode("").let { node ->
-        Rect(node.drawnAt(), node.layoutInfo.coordinates.localToRoot(Offset(node.size.width.toFloat(), node.size.height.toFloat())))
-    }
+    /** Where a node is drawn at the moment, layers and all. Asked from node to node: `localToRoot` remembers places that are no more. */
+    private fun SemanticsNode.place(): Rect = layoutInfo.coordinates.let { it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false) }
+    internal fun SemanticsNode.drawnAt(): Offset = place().topLeft
+    internal fun placeOf(label: Int): Rect = button(label).fetchSemanticsNode("").place()
 
     /** What is seen of the editor. */
     internal class Picture(private val width: Int, private val px: IntArray) {

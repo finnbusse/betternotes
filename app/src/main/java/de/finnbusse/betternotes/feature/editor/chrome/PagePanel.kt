@@ -135,20 +135,20 @@ internal fun pagePanelShown(open: Boolean, windowWidth: Dp, focusMode: Boolean):
     open && windowWidth >= CompactWidth && !focusMode
 
 /**
- * [base] plus the room the page panel takes at the end edge. The panel's room is read when the
- * padding is asked for, so layouts that ask while measuring follow its slide frame by frame
- * without recomposing.
+ * [base] plus the room the page panel takes at the end edge and the toolbar at its [dock]. Both are
+ * read when the padding is asked for, so layouts that ask while measuring follow them frame by
+ * frame without recomposing.
  */
-internal class PanelPadding(private val base: PaddingValues, private val panel: PagePanelLayout) : PaddingValues {
+internal class PanelPadding(private val base: PaddingValues, private val panel: PagePanelLayout, private val dock: DockRoom? = null) : PaddingValues {
     override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateLeftPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Rtl) panel.space else 0.dp
+        base.calculateLeftPadding(layoutDirection) + (dock?.left(layoutDirection) ?: 0.dp) + if (layoutDirection == LayoutDirection.Rtl) panel.space else 0.dp
 
     override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateRightPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Ltr) panel.space else 0.dp
+        base.calculateRightPadding(layoutDirection) + (dock?.right(layoutDirection) ?: 0.dp) + if (layoutDirection == LayoutDirection.Ltr) panel.space else 0.dp
 
-    override fun calculateTopPadding(): Dp = base.calculateTopPadding()
+    override fun calculateTopPadding(): Dp = base.calculateTopPadding() + (dock?.top ?: 0.dp)
 
-    override fun calculateBottomPadding(): Dp = base.calculateBottomPadding()
+    override fun calculateBottomPadding(): Dp = base.calculateBottomPadding() + (dock?.bottom ?: 0.dp)
 }
 
 @Composable

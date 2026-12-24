@@ -18,9 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -35,20 +33,28 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.EraserMode
@@ -163,12 +169,31 @@ internal fun toolbarLayout(vertical: Boolean, maxWidth: Dp, maxHeight: Dp, state
     return ToolbarLayout(buttonSize, tools, single, minOf(length, available))
 }
 
+/** The quick settings of the active tool that are in the pill with the tools. */
+private fun inlineItems(layout: ToolbarLayout, vertical: Boolean, state: ToolState, actions: ToolbarActions): List<StripItem> = when {
+    layout.single -> stripItems(state, compact = false, actions = actions)
+    vertical -> stripItems(state, compact = true, actions = actions)
+    else -> emptyList()
+}
+
+private fun toolPillLength(layout: ToolbarLayout, vertical: Boolean, inline: Int): Dp =
+    // Behind the last button, the one to insert, there is no gap.
+    layout.tools - 2.dp + if (inline == 0) 0.dp else HairlineLength + StripItemLength(vertical) * inline
+
+/** How long the pill with the tools is at an edge with this much room. */
+internal fun toolbarLength(vertical: Boolean, maxWidth: Dp, maxHeight: Dp, state: ToolState, actions: ToolbarActions): DockLength {
+    val layout = toolbarLayout(vertical, maxWidth, maxHeight, state)
+    val seen = toolPillLength(layout, vertical, inlineItems(layout, vertical, state, actions).size)
+    return DockLength(layout.length, minOf(seen, if (vertical) maxHeight else maxWidth))
+}
+
 /**
  * The floating tool pill of the design specimen: tools as icon buttons (the active one filled on
  * an ink circle), a hairline, the quick settings of the active tool (colour swatches, width
  * dots, mode toggles) and the insert button. Lays itself out horizontally or vertically for
  * [anchor], moves the quick settings into a second pill when one row is too narrow, and shrinks
- * to the active tool alone when [collapsed].
+ * to the active tool alone when [collapsed]. [onTools] hears where in all this the pill with the
+ * tools is, whenever it is measured.
  */
 @Composable
 internal fun ToolPill(
@@ -179,49 +204,42 @@ internal fun ToolPill(
     collapsed: Boolean,
     actions: ToolbarActions,
     modifier: Modifier = Modifier,
+    onTools: (IntRect) -> Unit = {},
 ) {
     val vertical = anchor.isVertical
     val tool = toolState.active
     val layout = toolbarLayout(vertical, maxWidth, maxHeight, toolState)
     val buttonSize = layout.buttonSize
     val single = layout.single
-    val full = stripItems(toolState, compact = false, actions = actions)
-    val compact = stripItems(toolState, compact = true, actions = actions)
     val available = if (vertical) maxHeight else maxWidth
     val fullStrip = !collapsed && (single || !vertical)
     SideEffect { actions.onFullStrip(fullStrip) }
     // Horizontal: split into two pills when too narrow. Vertical: condense the quick settings.
-    val inline = when {
-        collapsed -> emptyList()
-        single -> full
-        vertical -> compact
-        else -> emptyList()
-    }
-    val detached = if (!collapsed && !single && !vertical) full else emptyList()
+    val inlineOpen = inlineItems(layout, vertical, toolState, actions)
+    val inline = if (collapsed) emptyList() else inlineOpen
+    val detached = if (!collapsed && !single && !vertical) stripItems(toolState, compact = false, actions = actions) else emptyList()
     // Scrolling is only attached when the pill really is too long: a scroll container would
     // otherwise swallow the drags that move the toolbar.
-    val inlineLength = if (inline.isEmpty()) 0.dp else HairlineLength + StripItemLength(vertical) * inline.size
-    val toolsOverflow = !collapsed && layout.tools + inlineLength > available
+    val toolsOverflow = toolPillLength(layout, vertical, inlineOpen.size) > available
     val stripOverflow = ChromeDefaults.PillPadding * 2 + StripItemLength(false) * detached.size > maxWidth - 24.dp
 
     // The grip reaches the edge of the pill; without it the button keeps the padding of all pills.
-    val beforeGrip by animateDpAsState(if (collapsed) ChromeDefaults.PillPadding else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "grip")
+    val beforeGrip = animateDpAsState(if (collapsed) ChromeDefaults.PillPadding else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "grip")
 
     val disc = rememberInkDisc(tool)
     val haptics = rememberChromeHaptics()
+    val pillPadding = remember(vertical, beforeGrip) { GripPadding(vertical, beforeGrip) }
     val toolsPill = @Composable {
         BnFloatingSurface {
-            val padding = ChromeDefaults.PillPadding
-            val first = beforeGrip.coerceAtLeast(0.dp)
             Axis(
                 vertical,
                 Modifier
-                    .padding(start = if (vertical) padding else first, top = if (vertical) first else padding, end = padding, bottom = padding)
+                    .padding(pillPadding)
                     .then(
                         when {
                             !toolsOverflow -> Modifier
-                            vertical -> Modifier.heightIn(max = maxHeight - ChromeDefaults.PillPadding * 2).verticalScroll(rememberScrollState())
-                            else -> Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2).horizontalScroll(rememberScrollState())
+                            vertical -> Modifier.heightIn(max = maxHeight - ChromeDefaults.PillPadding * 2).verticalScroll(rememberScrollState(), enabled = !collapsed)
+                            else -> Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2).horizontalScroll(rememberScrollState(), enabled = !collapsed)
                         },
                     )
                     .inkDisc(disc),
@@ -306,16 +324,38 @@ internal fun ToolPill(
             }
         }
     }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        // The quick settings sit on the side facing the page.
-        if (anchor == ToolbarAnchor.TOP) {
+    // The quick settings sit on the side facing the page. Both pills stay themselves when that changes.
+    Layout(
+        content = {
             toolsPill()
             stripPill()
-        } else {
-            stripPill()
-            toolsPill()
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val tools = measurables[0].measure(loose)
+        val strip = measurables.getOrNull(1)?.measure(loose)
+        val width = maxOf(tools.width, strip?.width ?: 0)
+        val left = (width - tools.width) / 2
+        val stripHeight = strip?.height ?: 0
+        val top = if (anchor == ToolbarAnchor.TOP) 0 else stripHeight
+        onTools(IntRect(IntOffset(left, top), IntSize(tools.width, tools.height)))
+        layout(width, tools.height + stripHeight) {
+            tools.place(left, top)
+            strip?.place((width - strip.width) / 2, if (top == 0) tools.height else 0)
         }
     }
+}
+
+/** Around the tools: [first] before the grip, where the pill begins. Read while laying out, so that folding composes nothing. */
+private class GripPadding(private val vertical: Boolean, private val first: State<Dp>) : PaddingValues {
+    private val begin: Dp get() = first.value.coerceAtLeast(0.dp)
+    private val padding = ChromeDefaults.PillPadding
+
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = if (!vertical && layoutDirection == LayoutDirection.Ltr) begin else padding
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = if (!vertical && layoutDirection == LayoutDirection.Rtl) begin else padding
+    override fun calculateTopPadding(): Dp = if (vertical) begin else padding
+    override fun calculateBottomPadding(): Dp = padding
 }
 
 private val GripLength = 26.dp
@@ -329,12 +369,25 @@ private val PaddingVerticalGap = PaddingValues(vertical = 1.dp)
 @Suppress("FunctionName")
 private fun StripItemLength(vertical: Boolean): Dp = if (vertical) 44.dp else 40.dp
 
+/** One after another along the toolbar; everything in it stays itself when the toolbar turns. */
 @Composable
 private fun Axis(vertical: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    if (vertical) {
-        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { content() }
-    } else {
-        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) { content() }
+    Layout(content, modifier) { measurables, constraints ->
+        var room = if (vertical) constraints.maxHeight else constraints.maxWidth
+        val items = measurables.map { measurable ->
+            val item = measurable.measure(if (vertical) Constraints(maxWidth = constraints.maxWidth, maxHeight = room) else Constraints(maxWidth = room, maxHeight = constraints.maxHeight))
+            if (room != Constraints.Infinity) room = (room - if (vertical) item.height else item.width).coerceAtLeast(0)
+            item
+        }
+        val width = constraints.constrainWidth(if (vertical) items.maxOfOrNull { it.width } ?: 0 else items.sumOf { it.width })
+        val height = constraints.constrainHeight(if (vertical) items.sumOf { it.height } else items.maxOfOrNull { it.height } ?: 0)
+        layout(width, height) {
+            var at = 0
+            items.forEach { item ->
+                if (vertical) item.placeRelative((width - item.width) / 2, at) else item.placeRelative(at, (height - item.height) / 2)
+                at += if (vertical) item.height else item.width
+            }
+        }
     }
 }
 
