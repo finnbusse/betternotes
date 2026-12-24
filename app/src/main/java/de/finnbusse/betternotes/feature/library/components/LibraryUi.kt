@@ -228,21 +228,18 @@ fun PaneHeader(
         modifier = modifier,
         navigation = navigation,
         actions = actions,
-        title = if (title != null) {
-            {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
-            null
-        },
+        title = if (title != null) ({ PaneTitle(title) }) else null,
     )
 }
+
+@Composable
+fun PaneTitle(title: String) = Text(
+    title,
+    style = MaterialTheme.typography.headlineSmallEmphasized,
+    color = MaterialTheme.colorScheme.onSurface,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+)
 
 /** [PaneHeader] with free title content (the notes browser puts its breadcrumb there). */
 @Composable

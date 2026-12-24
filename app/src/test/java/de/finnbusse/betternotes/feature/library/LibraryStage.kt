@@ -8,6 +8,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -110,8 +111,16 @@ internal class LibraryStage(private val rule: AndroidComposeTestRule<*, *>) {
     fun at(text: String): Rect? = rule.onAllNodesWithText(text).fetchSemanticsNodes(false).map { it.boundsInRoot }.filter { !it.isEmpty }.maxByOrNull { it.left }
 
     /** A finger comes down and up at [place] without the clock moving on. */
-    fun tap(place: Offset) = rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst().performTouchInput {
+    fun tap(place: Offset) = rule.onAllNodes(isRoot()).onFirst().performTouchInput {
         down(place)
+        up()
+    }
+
+    /** A finger pulls the list by [distance] and stays before it lets go, so that nothing glides on. */
+    fun pull(distance: Float) = rule.onAllNodes(isRoot()).onFirst().performTouchInput {
+        down(Offset(width * 0.6f, if (distance < 0f) height * 0.85f else height * 0.25f))
+        repeat(20) { moveBy(Offset(0f, distance / 20f)) }
+        repeat(5) { advanceEventTime(50); moveBy(Offset.Zero) }
         up()
     }
 

@@ -67,6 +67,29 @@ class SearchViewModelTest {
         assertTrue(cleared.groups.isEmpty())
     }
 
+    /** What was found stays until the screen has gone, and the next search starts with an empty field. */
+    @Test
+    fun aSearchEndsWhenTheNextOneBegins() {
+        val vm = SearchViewModel(app)
+        vm.setQuery("Ableit")
+        vm.leave()
+        assertEquals("Ableit", vm.query.value)
+        vm.enter()
+        assertEquals("", vm.query.value)
+
+        // A result was opened: back from the document the search goes on.
+        vm.setQuery("Ableit")
+        vm.commit()
+        vm.enter()
+        assertEquals("Ableit", vm.query.value)
+
+        // Left, and on again before it was gone: that is not over.
+        vm.leave()
+        vm.commit()
+        vm.enter()
+        assertEquals("Ableit", vm.query.value)
+    }
+
     @Test
     fun committedQueriesBecomeRecents() = runBlocking {
         val vm = SearchViewModel(app)

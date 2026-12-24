@@ -4,12 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +49,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -64,6 +58,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnPane
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
@@ -260,18 +255,9 @@ internal fun LibraryShell(
         }
         val places = rememberSaveableStateHolder()
         val pane: @Composable (Modifier) -> Unit = { paneModifier ->
-            val fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-            val fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
             BnPane(paneModifier) {
                 Box(Modifier.fillMaxSize()) {
-                    AnimatedContent(
-                        targetState = nav.section,
-                        transitionSpec = {
-                            (fadeIn(fadeInSpec) + slideInVertically(slideSpec) { it / 32 }) togetherWith fadeOut(fadeOutSpec)
-                        },
-                        label = "section",
-                    ) { section ->
+                    StepContent(nav.section) { section ->
                         // Coming back, a place looks as it was left.
                         places.SaveableStateProvider(section.name) {
                             when (section) {

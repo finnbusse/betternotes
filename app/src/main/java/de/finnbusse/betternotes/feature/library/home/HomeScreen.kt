@@ -47,6 +47,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.StartSort
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
@@ -87,11 +88,16 @@ import java.time.Instant
  */
 @Composable
 fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = Modifier) {
-    val chrome = LocalShellChrome.current
     if (!data.loaded) {
         DelayedLoading(modifier.fillMaxSize())
         return
     }
+    StepContent(data, modifier.fillMaxSize(), contentKey = { it.isEmpty }) { Start(it, actions) }
+}
+
+@Composable
+private fun Start(data: LibraryData, actions: LibraryActions) {
+    val chrome = LocalShellChrome.current
     val settings by actions.vm.settings.collectAsStateWithLifecycle()
     val name = settings.displayName.trim()
     // Lasts as long as Start is shown: coming back, everything is there again.
@@ -101,7 +107,7 @@ fun HomeScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = 
             StartOptions(expanded, dismiss, type, { type = it }, settings.startSort, actions.vm::setStartSort)
         }
     }
-    Column(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         if (data.isEmpty) {
             if (chrome.openDrawer != null) PaneHeader(title = null) else Spacer(Modifier.height(28.dp))
             FirstRun(name, actions, Modifier.weight(1f).fillMaxWidth())

@@ -75,6 +75,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.ui.PageThumbnail
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
@@ -100,6 +101,7 @@ import de.finnbusse.betternotes.feature.library.components.typeLabel
 fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val app = LocalAppContainer.current
     val vm: SearchViewModel = viewModel(factory = SearchViewModel.factory(app))
+    remember(vm) { vm.apply { enter() } }
     val chrome = LocalShellChrome.current
     val query by vm.query.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -123,10 +125,10 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?
         onOpenDocument(docId, pageId, if (pageId != null) query else null)
     }
 
-    // Leaving is the end of this search; the next one starts with an empty field. Opening a result
-    // is not leaving: back from the document shows the results again.
+    // Leaving is the end of this search. Opening a result is not leaving: back from the document
+    // shows the results again.
     val leave = {
-        vm.setQuery("")
+        vm.leave()
         keyboard?.hide()
         onBack()
     }
@@ -161,37 +163,51 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?
                 )
             },
         )
-        when {
-            query.isBlank() -> Idle(
-                recents = recents,
-                showModelHint = indexing,
-                modelStatus = modelStatus,
-                onRecent = vm::setQuery,
-                onRemoveRecent = vm::removeRecent,
-                onClearRecents = vm::clearRecents,
-                onDownloadModel = vm::downloadModel,
-            )
+        val below = when {
+            query.isBlank() -> Below.IDLE
             // The first results are on their way: show nothing rather than a premature "nothing found".
-            state.groups.isEmpty() && !state.settled -> DelayedLoading(Modifier.fillMaxSize())
-            state.groups.isEmpty() -> Column(Modifier.padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp).fillMaxSize()) {
-                // Handwriting that was never read cannot be found: say so instead of "not there".
-                if (indexing && modelStatus != HwrModelStatus.READY) {
-                    Spacer(Modifier.height(16.dp))
-                    ModelHint(modelStatus, vm::downloadModel)
-                }
-                Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
-                    EmptyState(
-                        icon = R.drawable.ms_search,
-                        title = stringResource(R.string.search_none_title),
-                        message = stringResource(R.string.search_none_text, query.trim()),
-                    )
-                }
-            }
+            state.groups.isEmpty() && !state.settled -> Below.WAITING
+            state.groups.isEmpty() -> Below.NOTHING
             // While typing on, the previous results stay until the new ones arrive.
-            else -> Results(state, folderNames, open)
+            else -> Below.RESULTS
+        }
+        StepContent(Found(below, query.trim(), state), contentKey = { it.below }) { found ->
+            when (found.below) {
+                Below.IDLE -> Idle(
+                    recents = recents,
+                    showModelHint = indexing,
+                    modelStatus = modelStatus,
+                    onRecent = vm::setQuery,
+                    onRemoveRecent = vm::removeRecent,
+                    onClearRecents = vm::clearRecents,
+                    onDownloadModel = vm::downloadModel,
+                )
+                Below.WAITING -> DelayedLoading(Modifier.fillMaxSize())
+                Below.NOTHING -> Column(Modifier.padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp).fillMaxSize()) {
+                    // Handwriting that was never read cannot be found: say so instead of "not there".
+                    if (indexing && modelStatus != HwrModelStatus.READY) {
+                        Spacer(Modifier.height(16.dp))
+                        ModelHint(modelStatus, vm::downloadModel)
+                    }
+                    Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
+                        EmptyState(
+                            icon = R.drawable.ms_search,
+                            title = stringResource(R.string.search_none_title),
+                            message = stringResource(R.string.search_none_text, found.query),
+                        )
+                    }
+                }
+                Below.RESULTS -> Results(found.state, folderNames, open)
+            }
         }
     }
 }
+
+/** What is below the field. */
+private enum class Below { IDLE, WAITING, NOTHING, RESULTS }
+
+/** [below] with all it shows, so that it stays the same while the next one takes its place. */
+private data class Found(val below: Below, val query: String, val state: SearchUiState)
 
 /** As tall as the buttons beside it (a plain `TextField` is taller), so the header keeps its height. */
 @Composable
