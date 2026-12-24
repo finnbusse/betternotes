@@ -336,13 +336,17 @@ internal fun ToolPill(
         val tools = measurables[0].measure(loose)
         val strip = measurables.getOrNull(1)?.measure(loose)
         val width = maxOf(tools.width, strip?.width ?: 0)
-        val left = (width - tools.width) / 2
+        fun centred(length: Int) = Alignment.CenterHorizontally.align(length, width, layoutDirection)
+        val left = centred(tools.width)
         val stripHeight = strip?.height ?: 0
-        val top = if (anchor == ToolbarAnchor.TOP) 0 else stripHeight
+        val below = anchor == ToolbarAnchor.TOP
+        val top = if (below) 0 else stripHeight
         onTools(IntRect(IntOffset(left, top), IntSize(tools.width, tools.height)))
         layout(width, tools.height + stripHeight) {
-            tools.place(left, top)
-            strip?.place((width - strip.width) / 2, if (top == 0) tools.height else 0)
+            // Placed last is on top: the shadow of the upper one falls behind the lower one.
+            if (below) tools.place(left, top)
+            strip?.let { it.place(centred(it.width), if (below) tools.height else 0) }
+            if (!below) tools.place(left, top)
         }
     }
 }

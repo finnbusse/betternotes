@@ -248,6 +248,17 @@ class DockDragTest : EditorMotionBase() {
     }
 
     @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun theQuickSettingsAboveCastNoShadowOnTheTools() {
+        show()
+        val marker = placeOf(R.string.editor_tool_highlighter)
+        val between = ((marker.right + placeOf(R.string.editor_tool_eraser).left) / 2).toInt()
+        val picture = picture()
+        val lights = (marker.top.toInt()..marker.center.y.toInt()).map { picture.light(between, it) }
+        assertEquals("$lights", setOf(lights.last()), lights.toSet())
+    }
+
+    @Test
     fun foldingComposesNothingOnItsWay() {
         show()
         button(grip).performClick()
