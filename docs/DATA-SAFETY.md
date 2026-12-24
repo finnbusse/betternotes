@@ -62,7 +62,9 @@ names its own.
 | The copy on this tablet (section 17) | shared storage, `Documents/BetterNotes/<date>-<id>/` | `TabletCopy` | two versions of a notebook, for a moment one more under a second name; a tenth of the storage, at most 2 GB, stays free | |
 | Backups in a folder the user chose | `BetterNotes-Auto-….zip` | `AutoBackup` | the last 3 | |
 | The copy on a server (section 13) | WebDAV folder | `ServerBackup` | two versions of a notebook, others 30 days | |
-| What the app knows about these copies | `no_backup/tablet_copy.json`, `tablet_copy_files.json`, `server_backup_state.json`, `server_backup_files.json` | `TabletCopy`, `ServerBackup` | one file each | read from the copy again |
+| What the app knows about these copies | `no_backup/tablet_copy.json`, `server_backup_state.json` | `TabletCopy`, `ServerBackup` | one file each | read from the copy again |
+| Which files of the library were read and whole | `no_backup/library_files.json` | `LibraryRecords` | one file; takes over `tablet_copy_files.json` and `server_backup_files.json` of 1.2.1 | every file is read again |
+| When every file was read the last time | `no_backup/upkeep.json` | `Upkeep` | one file | every file is read again |
 | **Can be made again** | | | | |
 | Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | | go first when storage runs low | nothing |
 
@@ -360,14 +362,23 @@ there. *Tests:* `BackupIntegrityTest.foldersThatAppearDuringTheRollBackDoNotStan
 ### Library check at start-up (`LibraryCheck`, `AppContainer.libraryCheck`)
 
 Once per process, in the background, after restore recovery and after lost pages were looked for
-(section 15): every page file gets a header and size test; files changed in the last 14 days (300 at
-most) are read and verified completely.
+(section 15), and as soon as the app is on the screen: a process the system started for a backup has
+nobody to tell. Every page file gets a header and size test. Files changed in the last 14 days (300 at
+most) are read and verified completely, unless that was done since they were written *and* since the
+tablet was switched on: a power cut hits the last writes, and what was read before it may have come out
+of the memory. After a week it no longer counts either. Whoever reads a file for a copy or a backup
+notes the result for everybody (`LibraryRecords`), so a file is read once and not at every start; one
+that is known to be damaged is looked at each time.
+The same check runs after every file was read in the background (section 18, "Reading every file"), and
+tells only what it has not told since the start.
 It also looks for PDF files and recordings the database refers to and that are gone, for folders
 and page files without rows, and for pages without any file although the search index still holds
 what was typed or written on them (`missingPages`). **The check reports and never repairs or deletes**
 (`IntegrityReport`, `IntegrityEvent.LibraryCheck`, `IntegrityEvent.StorageLow` below 50 MB).
 *Tests:* `DataSafetyTest.theLibraryCheckReportsWhatIsWrongAndChangesNothing`,
-`…aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently`, `…aHealthyLibraryPassesTheCheckSilently`.
+`…aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently`, `…aHealthyLibraryPassesTheCheckSilently`,
+`LibraryVerifierTest.afterTheTabletWasSwitchedOnWhatWasReadBeforeDoesNotCount`,
+`…whatTheFlashHasLostIsFoundAndToldOnce`, `UpkeepBudgetTest.startingTheAppReadsEveryPageOnceAndNotTenTimes`.
 
 ## 5. Other files
 
@@ -446,13 +457,13 @@ what was typed or written on them (`missingPages`). **The check reports and neve
   the app data those versions wrote and compares every document, page, element count, text,
   tag, folder, trash entry, tab, recording, search result, setting and file with what the old
   version saw; pages are rendered, written on, saved and read back.
-- **What 1.2 adds on disk:** `.prev`, `.damaged-<time>`, `.tmp-` and `.log` files next to page
-  files, `docs/<doc>/notebook.json`, `docs/.deleted.json`, for moments `docs/.copy-<doc>/` and
-  `docs/.going-<doc>/`, `library.json`, `files/trash/`,
-  `files/earlier/`, `files/replaced/`, `no_backup/db-safety/`, `no_backup/tablet_copy*.json` and, in
-  the shared storage, `Documents/BetterNotes/`. Page files themselves are byte-compatible, also those in
-  the two folders; of all this only `files/trash/` is in a backup archive. New recordings are `.aac`
-  files; 1.0 and 1.1 play whatever file the row names.
+- **What 1.2 adds on disk:** `.prev`, `.damaged-<time>`, `.tmp-` and `.log` files next to page files,
+  `docs/<doc>/notebook.json`, `docs/.deleted.json`, for moments `docs/.copy-<doc>/` and
+  `docs/.going-<doc>/`, `library.json`, `files/trash/`, `files/earlier/`, `files/replaced/`,
+  `no_backup/db-safety/`, `no_backup/tablet_copy.json`, `library_files.json` and `upkeep.json` there
+  and, in the shared storage, `Documents/BetterNotes/`. Page files themselves are byte-compatible, also
+  those in the two folders; of all this only `files/trash/` is in a backup archive. New recordings are
+  `.aac` files; 1.0 and 1.1 play whatever file the row names.
 - **1.0 or 1.1 on data written by 1.2** (a backup of 1.2 restored into an old version, or an
   old APK installed over kept data): they read 1.2's page files normally and ignore the extra
   files. Verified in their sources: a page file they cannot read (unknown brush, higher format
@@ -742,7 +753,22 @@ the index it found is a set of pure functions (`ServerMerge`).
   that is missing or damaged costs a full restore only that version: the one before it takes its
   place, and the dialog at the end names notebooks that came back older or not at all. When one of
   those is in the library that would be replaced, nothing is replaced: this may be its last copy.
-- **Reading.** `LibraryScan` remembers hash and check of every file by size and time for a day.
+- **When.** After the app was left, when the library changed (`UpkeepRules`, section 18): on the charger
+  at once, on battery one hour after the last backup that succeeded at the earliest; the first time the
+  app is left after that hour starts it at once. It waits for the network the user allows and not with a
+  low battery. So the copy *outside* the tablet can be up to an hour older than the last stroke while
+  the tablet is carried around; everything on the tablet itself is as new as before. "Back up now" waits
+  for a network and nothing else. *Tests:*
+  `UpkeepBudgetTest.aSchoolDayOnBatteryBringsSixBackupsToTheServer`,
+  `UpkeepWorkTest.theChargerEndsTheWaitForTheServer`, `…aDayWithoutANetworkIsMadeUpForInOneGo`,
+  `…backUpNowWaitsForNothing`, `…aServerThatIsDownIsAskedAgainWithoutAnHourBetween`.
+- **The same archives as in the copy on this tablet** (section 17). An archive is named after what is in
+  it; the server gets the one that is there, and only what is not there is made. On its way it is
+  compared with the checksum the copy noted when it read it back: one that is damaged, cut off or cannot
+  be read never gets its name on the server, is made anew from the library, and the copy looks at its
+  own again. *Tests:* `SharedArchivesTest`.
+- **Reading.** `LibraryScan` remembers hash and check of every file by size and time for a day, for the
+  server backup, the copy on this tablet and the library check together (`LibraryRecords`).
   An unchanged notebook is not read at all; after one stroke a sync reads the page that changed
   and, for the archive, the files of that notebook. Once a day every file is read and verified
   again, because failing flash changes neither size nor time. Whatever goes into an archive is
@@ -1220,11 +1246,15 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
 - **What the clean-up may delete:** archives that an index of this very installation named or that
   this installation noted before writing them, and nothing else. A folder the app cannot see
   completely any more is left as it is, and a new one begins.
-- **When.** After the app has left the screen (`TabletCopyWorker`, section 18), never while it is on
-  the screen or records: a run ends as soon as the user is back. It starts at once when the last complete copy
-  is a day old, on the charger 3 minutes after a change, on battery at the earliest an hour after the
-  last one (four after one that wrote more than 100 MB, on the charger one), and not with a low
-  battery. Reading handwriting for the search is not a change.
+- **When.** After the app has left the screen (`UpkeepRules`, section 18), never while it is on the
+  screen or records: a run ends as soon as the user is back. It starts at once when the last complete
+  copy is a day old, on the charger 3 minutes after a change, on battery at the earliest an hour after
+  the last one (four after one that wrote more than 100 MB, on the charger one), and not with a low
+  battery. When a backup to the server is due and the copy is not, the copy goes first all the same, so
+  that its archives serve both; not after one that wrote more than 100 MB. No charger is needed for any
+  of it: a tablet that never sees one has its copy on every day it is used
+  (`UpkeepWorkTest.aTabletThatNeverSeesAChargerHasItsCopyOnEveryDayItIsUsed`). Reading handwriting for
+  the search is not a change.
 - **Runs that are cut short.** The unit is the archive of a notebook, and one that is cut short is
   written from its start the next time. So the pause counts from a cut run as well when it had written
   more than 8 MB for nothing; otherwise every short look at something else would cost hundreds of
@@ -1255,6 +1285,7 @@ into a folder. Nothing in it leaves the tablet, and nothing about the server acc
 *Tests:* `TabletCopyTest`, `TabletCopySafetyTest` (killed at every change to the storage, full at
 every write, foreign and orphaned files, a folder that is gone, an archive that cannot be read),
 `TabletCopyUpkeepTest` (when it runs, what it reads, what a cut run costs, when it speaks up),
+`SharedArchivesTest` (what the server gets of it),
 `TabletCopyViewModelTest` (the ways back),
 `MediaStoreFolderTest` (against a content provider that behaves like the system's).
 
@@ -1336,8 +1367,8 @@ misses; show the library, or keep it closed when that did not work. Then, in the
 background and one after the other (`settleLeftovers`, `afterStart`): what is left of copies and
 deletions of notebooks that were cut short goes; what the logs have goes into the
 page files, interrupted deletions are finished (`TrashStore.settle`), recordings nobody stopped are
-completed, lost pages are looked for, the descriptions begin to follow the database, and the library
-check looks at the result. Each step relies on
+completed, lost pages are looked for, the descriptions begin to follow the database, and, once the app is
+on the screen, the library check looks at the result. Each step relies on
 the one before: a log is on its page before anybody compares files, and what belongs into the trash is
 there before anybody looks for lost pages.
 
@@ -1347,19 +1378,51 @@ After the app was left there is a lot to do and little time: the system may stop
 battery is the user's. `app/Upkeep.kt` is the one owner of this time.
 
 1. **At once:** pages that are only in memory are saved, the library is described. From here on
-   nothing can be lost by the end of the process.
-2. **Queued with the system** (WorkManager): the backup into a folder when it is due, the copy on the
-   tablet, the backup to a server.
+   nothing can be lost by the end of the process. Nothing decides about this, and nothing puts it off.
+2. **Queued with the system** (WorkManager), before anything that takes a while: whatever is to be done
+   later, see below.
 3. **Directly after it:** the copy of the database, once a day of use, and the age of the libraries
    kept from before a restore.
 
-The heavy work takes turns (`Upkeep.inTurn`): the copy of the database, the copy on the tablet, the
-backup into a folder and the making of archives for a server never run at the same time, whoever
-started them. Uploading is outside of it, since a slow net must not hold up the rest. The copy on the
-tablet and the backup into a folder stop when the app is on the screen again and are queued anew when
-it is left; a backup into a folder that is more than a day and a half old goes on, or a tablet that is
-never left alone for long would never have one. Neither of the two starts while a lesson is recorded.
-A backup to a server that is under way when the user comes back is finished. *Tests:* `UpkeepTest`.
+The rest is a list of six jobs. `UpkeepRules.next(state, power, network, now)` is a pure function that says
+which one is done now, and `Upkeep.carryOut` does one after the other until it says none:
+
+| | Job | On the charger | On battery, at the latest |
+| --- | --- | --- | --- |
+| 1 | check and copy of the database | the day it is used | the same |
+| 2 | copy on this tablet, with the weekly check of its archives | 3 minutes after a change | a day after the last (normally an hour) |
+| 3 | backup to a server | at once | an hour after the last |
+| 4 | backup into a folder | 18 hours after the last | a day and a half after the last |
+| 5 | handwriting from earlier that nobody has read yet | at once | not; a search reads what it needs |
+| 6 | reading every file | 18 hours after the last time | a week after the last time |
+
+The system starts it three ways, each queued once: `upkeep-due` when something can wait no longer and the
+battery is not low, `upkeep-charging` on the charger, `server-backup` when there is a network. There is no
+timer: when nothing changed, nothing is queued. "On the charger" does not mean "and not in use", because a
+tablet that is read on every evening would never have its turn. Work an earlier version queued is
+still understood (`EarlierWorkers.kt`).
+
+- **One at a time** (`Upkeep.inTurn`): the copy of the database, the copy on the tablet, the backup into
+  a folder, the making of archives for a server, the handwriting from earlier and the reading of every
+  file never run at the same time, whoever started them. Uploading is outside of it, since a slow net
+  must not hold up the rest.
+- **The user comes first.** Everything but the backup to a server stops when the app is on the screen
+  again and is queued anew when it is left; a backup into a folder that is more than a day and a half
+  old goes on, or a tablet that is never left alone for long would never have one. Nothing but these two
+  starts while the app is open or a lesson is recorded. What does go on while the app is open packs,
+  hashes and verifies nothing until the pen has rested for two seconds (`Upkeep.letThePenGoFirst`, asked
+  before every 64 KB); it lets go of the library meanwhile, so that what is being written is described
+  as ever.
+- **Stopped at any moment**, by the user, the system or the end of the process, a job goes on from there: a
+  notebook that is in the copy, on the server or read stays so. The next process first brings a restore
+  that was cut short to its end (section 4), then looks at the library and goes on.
+- **Reading every file** (`LibraryVerifier`): one notebook after the other, only what nobody has read
+  for 8 hours (on battery a week), so that the copies of the next day read nothing but what changed. The
+  library check follows and tells what was found.
+
+*Tests:* `UpkeepRulesTest` (what, when and in which order), `UpkeepWorkTest` (days of a tablet; stopped
+at every single step), `PenFirstTest`, `UpkeepQueueTest`, `UpkeepBudgetTest`, `LibraryVerifierTest`,
+`UpkeepTest`.
 
 ### When storage runs low
 

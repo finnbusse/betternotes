@@ -319,7 +319,7 @@ Additions in 1.1 (all additive, with defaults): `PdfPageSource.outline` (cached 
 `tableOfContents` in `feature/pdf/PdfOutline.kt` maps them onto page positions),
 `printPdf` / `PdfPrintAdapter` (`feature/pdf/PdfPrinting.kt`), `AudioController.errors` (a
 recording ended by a recorder failure), `AppContainer.autoBackup` (`AutoBackup`: daily backups
-into a user-chosen folder when the app goes to the background, newest three kept), the editor's
+into a user-chosen folder, a job of `Upkeep`, newest three kept), the editor's
 bridge to the Android clipboard (`feature/editor/chrome/SystemClipboard.kt`, rule `pasteSource`)
 and launcher shortcuts (`res/xml/shortcuts.xml`, handled in `MainActivity` via `QuickCreate`).
 
@@ -346,7 +346,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   are retried for as long as the process lives.
 - `AppContainer.integrity` (`IntegrityEvents`: `events`, `pending`, `acknowledge`) carries
   `IntegrityEvent`s with ready sentences (`strings_safety.xml`); `AppContainer.libraryCheck`
-  (`LibraryCheck.report`) holds the result of the start-up check of database against files.
+  (`LibraryCheck.report`) holds the result of the check of database against files.
+  `AppContainer.libraryVerifier` (`LibraryVerifier`) runs it once the app is on the screen, and after it
+  has read every file. What it and the copies have read is in `AppContainer.libraryRecords`; whoever reads
+  files of the library completely goes through `LibraryScan` with it, so that nothing is read twice.
 - `LibraryRepository.deleteTrashedDocuments(ids, trashedBefore)`: deletes from the trash only
   what is still in the trash and not open.
 - `DocumentFiles`: `previousPageFile`, `pageFiles`, `deletePageFiles`, `peekDocDir`, `freeBytes`,
@@ -364,9 +367,15 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   puts files of a new document or page in place before its row adds the id to `DocumentFiles.busy`
   first; whoever replaces the whole library calls `onLibraryReplaced()`; whoever takes a file without
   a row for lost asks the trash first (`TrashIndex`).
-- `AppContainer.upkeep` (`Upkeep`): the one owner of the work after the app was left. `watch()` from
-  `MainActivity`; new work gets a step in `onAppLeft`, or a worker that runs `inTurn { … }` and stops
-  when `undisturbed()` says so. The turn is taken before `restoreLock`, never while holding it.
+- `AppContainer.upkeep` (`Upkeep`): the one owner of everything heavy the app does by itself. `watch()`
+  from `MainActivity`. `UpkeepRules` (pure: `next(state, power, network, now)`, `waits(…)`) decides what
+  is done and what the system is asked to wait for, `Upkeep.carryOut` does one job after the other,
+  `UpkeepWorker` is how the system starts it (`UpkeepQueue` is that system, in tests `UpkeepRig`). There
+  is no other worker and no timer. New heavy work is a new `UpkeepJob`: a function that does one bounded
+  piece of work, stops when `undisturbed()` says so, goes on where it was the next time, and says in
+  `UpkeepState` when it is due. Whoever compresses, hashes or verifies runs `inTurn { … }` and asks
+  `letThePenGoFirst` before every piece. The turn is taken before `restoreLock`, never while holding it.
+  Only what is short and cannot wait gets a step in `onAppLeft`.
 - `CommitDurability` (`core/data/db`): every commit is synced to disk; code that deletes files
   whose rows it deleted asks `committedToDisk(db)` after the transaction and keeps them when the
   answer is no. Whoever cleans up after a transaction that failed asks `failedCommitIsGone(db)` first. `DurableFiles` (`core/data`): copy, write and sync that survive a power cut; files
@@ -544,8 +553,8 @@ Other additions in 1.2 (all additive, with defaults):
     `MainActivity` reports input, `CanvasEditorController` the open notebook and its visible pages.
   - *Backlog.* More than 10 pages waiting from earlier (an import, a new language, a new model) are
     done 10 at a time, a minute apart, while the user is idle and the battery charges or is at least
-    half full. `IndexBacklogWorker` does the rest on the charger; it is queued only when the app
-    leaves the screen with a backlog. Typed text of those pages is indexed right away.
+    half full. The rest is a job of `Upkeep` on the charger (`ContentIndexer.workOff`), noted only when
+    the app leaves the screen with a backlog. Typed text of those pages is indexed right away.
   - *Only what changed.* `LineMemory` keeps the recognised text of every line of a page in a small
     file in `cacheDir/handwriting`, found again by a key from the ink itself that survives moving
     the line, but not moving a stroke within it. One more line costs one line. A missing or damaged
@@ -573,20 +582,21 @@ Other additions in 1.2 (all additive, with defaults):
   date only while somebody shows them (the audio bar, the replayed ink). Who needs neither uses
   `state.withoutTicks()`.
 - Server backup (`feature/settings/backup/`: `WebDavClient`, `ServerBackup`,
-  `ServerBackupWorker`, `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
+  `ServerCredentials`): `AppContainer.serverBackup`; WebDAV (IServ,
   Nextcloud), incremental per-document archives in the backup format, an index written last.
-  `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read.
+  `ServerMerge` (pure) decides what stays on the server, `LibraryScan` which files are read. An archive
+  the copy on this tablet has already (`TabletCopy.archives()`) is sent as it is.
   `BackupManager.writeArchive` / `ArchiveSelection` are shared by both backups. What the indexer
   makes from the pages does not make a notebook a changed one; the text of a PDF does, because only
   the import reads it.
-- Copy on this tablet (`feature/settings/backup/`: `TabletCopy`, `TabletCopyWorker`,
-  `TabletCopyReader`, `SharedFolder`): `AppContainer.tabletCopy`; on by default, in
-  `Documents/BetterNotes` (`MediaStoreFolder`; Android 8 and 9 `DocumentsFolder` with permission).
-  Same archives as the server backup: `LibraryArchives` builds them, `ArchiveRestore` brings them
-  back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn, sparing)` is one bounded piece of
-  work without a timer of its own; `TabletCopyWorker` is the only caller, and `Upkeep` tells it when
-  the app comes and goes. `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still
-  be brought back from it.
+- Copy on this tablet (`feature/settings/backup/`: `TabletCopy`, `TabletCopyReader`, `SharedFolder`):
+  `AppContainer.tabletCopy`; on by default, in `Documents/BetterNotes` (`MediaStoreFolder`; Android 8
+  and 9 `DocumentsFolder` with permission). Same archives as the server backup: `LibraryArchives` builds
+  them, `ArchiveRestore` brings them back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn,
+  sparing)` is one bounded piece of work without a timer of its own; `Upkeep` is the only caller and
+  tells it when the app comes and goes, `TabletCopy.dueAt` when a run is worth it.
+  `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still be brought back from
+  it.
 - `ReplacedLibraries` keeps the library a restore replaced (`BackupManager.restoreFrom(keepReplaced)`,
   `replacedLibraries`, `restoreReplaced`, `planForReplaced`). docs/DATA-SAFETY.md, section 17.
 
