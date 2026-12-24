@@ -46,7 +46,7 @@ import de.finnbusse.betternotes.feature.editor.SelectionInfo
 /**
  * Where a contextual bar of [bar] size goes for a selection with [bounds]: centred above it,
  * below it when there is no room above, and as a last resort over its top edge – always fully
- * inside the area left free by [topInset] / [bottomInset].
+ * inside the area left free by [topInset] / [bottomInset]. The distance is [gapAbove] or [gap].
  */
 internal fun placeContextBar(
     bounds: IntRect,
@@ -56,12 +56,13 @@ internal fun placeContextBar(
     gap: Int,
     topInset: Int,
     bottomInset: Int,
+    gapAbove: Int = gap,
 ): IntOffset {
     val maxX = (container.width - margin - bar.width).coerceAtLeast(margin)
     val x = ((bounds.left + bounds.right) / 2 - bar.width / 2).coerceIn(margin, maxX)
     val minY = topInset + margin
     val maxY = (container.height - bottomInset - margin - bar.height).coerceAtLeast(minY)
-    val above = bounds.top - gap - bar.height
+    val above = bounds.top - gapAbove - bar.height
     val below = bounds.bottom + gap
     val y = when {
         above >= minY -> above
@@ -82,11 +83,14 @@ internal fun ContextBarLayout(
     topInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
     gap: Dp = 16.dp,
+    /** Above the content, where something may stick out of it (the knob that turns a selection). */
+    gapAbove: Dp = gap,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val margin = with(density) { ChromeDefaults.CompactMargin.roundToPx() }
     val gapPx = with(density) { gap.roundToPx() }
+    val gapAbovePx = with(density) { gapAbove.roundToPx() }
     val top = with(density) { topInset.roundToPx() }
     val bottom = with(density) { bottomInset.roundToPx() }
     Layout(content, modifier.fillMaxSize()) { measurables, constraints ->
@@ -105,6 +109,7 @@ internal fun ContextBarLayout(
                         gap = gapPx,
                         topInset = top,
                         bottomInset = bottom,
+                        gapAbove = gapAbovePx,
                     ),
                 )
             }

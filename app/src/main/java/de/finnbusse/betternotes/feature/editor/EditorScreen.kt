@@ -179,6 +179,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.replaySeekTarget
 import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
 import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
+import de.finnbusse.betternotes.feature.editor.chrome.show
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLayout
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLength
@@ -980,11 +981,7 @@ internal fun EditorScaffold(
                     docId = docId,
                     onClose = { chrome.findOpen = false },
                     foldOnHit = compact,
-                    onOpenHit = { hit, query ->
-                        controller.scrollToPage(hit.pageIndex)
-                        val regions = matchingRegions(hit.regions, query).map { RectF(it.l, it.t, it.r, it.b) }
-                        if (regions.isNotEmpty()) controller.flashRegions(hit.pageId, regions)
-                    },
+                    onOpenHit = controller::show,
                 )
             }
             val notice = when {
@@ -1140,7 +1137,13 @@ internal fun EditorScaffold(
             OwnScope {
                 val shownSelection = rememberLastNonNull(derived { selection?.copy(bounds = Rect.Zero) })
                 if (shownSelection != null) {
-                    ContextBarLayout(rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) }, topInset = topRow - margin + topDock, bottomInset = bottomDock) {
+                    ContextBarLayout(
+                        rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) },
+                        topInset = topRow - margin + topDock,
+                        bottomInset = bottomDock,
+                        // The knob that turns the selection stands above it; the crop frame has none.
+                        gapAbove = if (cropping) 16.dp else 44.dp,
+                    ) {
                         ContextBarVisibility(derived { selection?.transforming == false && !isDrawing } && !textEditing) {
                             if (cropping) {
                                 CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })

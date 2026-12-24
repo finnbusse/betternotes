@@ -46,7 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
@@ -149,11 +151,13 @@ internal fun QuietToggleButton(
     enabled: Boolean = true,
     text: String? = null,
 ) {
-    val disc by animateColorAsState(
-        if (selected) ChromeDefaults.wellSelectedColor else Color.Transparent,
+    // Unseen it has its own colour as well: transparent black would darken it on the way.
+    val disc = animateColorAsState(
+        ChromeDefaults.wellSelectedColor.copy(alpha = if (selected) 1f else 0f),
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "quietToggle",
     )
+    val onDisc = Modifier.drawBehind { drawRoundRect(disc.value, cornerRadius = CornerRadius(size.minDimension / 2f)) }
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } },
@@ -173,10 +177,10 @@ internal fun QuietToggleButton(
             contentAlignment = Alignment.Center,
         ) {
             if (text == null) {
-                Box(Modifier.size(36.dp).alpha(if (enabled) 1f else DisabledAlpha).background(disc, CircleShape))
+                Box(Modifier.size(36.dp).alpha(if (enabled) 1f else DisabledAlpha).then(onDisc))
                 glyph()
             } else {
-                Row(Modifier.height(36.dp).background(disc, CircleShape).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(36.dp).then(onDisc).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     glyph()
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -263,7 +267,7 @@ internal fun RowScope.MenuTile(
     @DrawableRes selectedIcon: Int = icon,
 ) {
     val on = selected == true
-    val fill by animateColorAsState(
+    val fill = animateColorAsState(
         if (on) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor,
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "menuTile",
@@ -274,7 +278,7 @@ internal fun RowScope.MenuTile(
             .weight(1f)
             .height(76.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(fill)
+            .drawBehind { drawRect(fill.value) }
             .then(
                 if (selected == null) {
                     Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -368,10 +372,12 @@ internal fun SwitchRow(
 }
 
 /**
- * Repeats [onRepeat] while the element is held down (undo / redo). A short tap is left to the
- * element's own click handling; after a repeat the release is swallowed so it does not click again.
+ * Repeats [onRepeat] while the element is held down (undo / redo), each time with a tick. A short
+ * tap is left to the element's own click handling; after a repeat the release is swallowed so it
+ * does not click again.
  */
 internal fun Modifier.repeatOnHold(enabled: Boolean, onRepeat: () -> Unit): Modifier = composed {
+    val haptics = rememberChromeHaptics()
     val currentOnRepeat by rememberUpdatedState(onRepeat)
     val currentEnabled by rememberUpdatedState(enabled)
     pointerInput(Unit) {
@@ -383,6 +389,7 @@ internal fun Modifier.repeatOnHold(enabled: Boolean, onRepeat: () -> Unit): Modi
                     delay(RepeatInitialDelayMs)
                     while (currentEnabled) {
                         repeated = true
+                        haptics.tick()
                         currentOnRepeat()
                         delay(RepeatIntervalMs)
                     }

@@ -39,6 +39,7 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.audio.AudioState
+import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.testing.TestApp
@@ -58,6 +59,16 @@ internal class MovableController(fixture: EditorFixture, tool: Tool, page: Int) 
 
     fun writing(on: Boolean) {
         mutableIsDrawing.value = on
+    }
+
+    var undone = 0
+
+    override fun undo() {
+        undone++
+    }
+
+    fun tell(event: EditorEvent) {
+        mutableEvents.tryEmit(event)
     }
 }
 

@@ -249,5 +249,8 @@ class FloatingTest : EditorMotionBase() {
         chrome.focusMode = false
         val again = composedIn(60)
         assertTrue("composed in $again of 60 frames", again <= 8)
+        chrome.popover = overflow
+        val menu = composedIn(60)
+        assertTrue("composed in $menu of 60 frames", menu <= 8)
     }
 }

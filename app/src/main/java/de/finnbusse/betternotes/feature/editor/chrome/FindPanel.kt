@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import android.graphics.RectF
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.handwriting.paced
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -108,6 +110,12 @@ internal fun matchingRegions(regionsJson: String?, query: String): List<WordRegi
     return regions.filter { region ->
         region.s.lowercase().split(WordSplit).any { word -> word.isNotEmpty() && terms.any { word.startsWith(it) } }
     }
+}
+
+/** Goes to [hit]: whoever marks its words goes there as well, that is one move and not two that disagree. */
+internal fun EditorController.show(hit: SearchHit, query: String) {
+    val regions = matchingRegions(hit.regions, query).map { RectF(it.l, it.t, it.r, it.b) }
+    if (regions.isNotEmpty()) flashRegions(hit.pageId, regions) else scrollToPage(hit.pageIndex)
 }
 
 /**

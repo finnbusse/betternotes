@@ -175,6 +175,9 @@ class ChromeLogicTest {
         val bar = IntSize(320, 56)
         val middle = IntRect(400, 300, 700, 420)
         assertEquals(IntOffset(390, 300 - 16 - 56), placeContextBar(middle, bar, window, 8, 16, 72, 0))
+        // Above a selection it leaves the knob that turns it free; below there is none.
+        assertEquals(300 - 44 - 56, placeContextBar(middle, bar, window, 8, 16, 72, 0, gapAbove = 44).y)
+        assertEquals(200 + 16, placeContextBar(IntRect(400, 150, 700, 200), bar, window, 8, 16, 72, 0, gapAbove = 44).y)
         val nearTop = IntRect(400, 90, 700, 200)
         assertEquals(200 + 16, placeContextBar(nearTop, bar, window, 8, 16, 72, 0).y)
         val huge = IntRect(-200, -50, 2000, 900)
