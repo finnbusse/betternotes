@@ -18,19 +18,27 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.input.motionprediction.MotionEventPredictor
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.model.AppSettings
 import kotlin.math.pow
 
-/** A plain hardware-accelerated layer that draws through [painter]. */
+/** A plain hardware-accelerated layer that draws through [painter] and counts as [what]. */
 @SuppressLint("ViewConstructor")
-internal class LayerView(context: Context, private val painter: (Canvas) -> Unit) : View(context) {
+internal class LayerView(context: Context, private val what: Count, private val painter: (Canvas) -> Unit) : View(context) {
     init {
         setWillNotDraw(false)
         isClickable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    override fun onDraw(canvas: Canvas) = painter(canvas)
+    override fun onDraw(canvas: Canvas) {
+        Meter.sink?.let {
+            it.add(what)
+            if (what == Count.DRAW_OVERLAY) it.add(Count.OVERLAY_PIXELS, (width * scaleX).toLong() * (height * scaleY).toLong())
+        }
+        painter(canvas)
+    }
 }
 
 /**
@@ -40,11 +48,11 @@ internal class LayerView(context: Context, private val painter: (Canvas) -> Unit
  */
 @SuppressLint("ViewConstructor")
 internal class CanvasHostView(context: Context, internal val controller: CanvasEditorController) : FrameLayout(context), ComponentCallbacks2 {
-    private val pagesView = LayerView(context) { controller.renderer.drawPages(it) }
+    private val pagesView = LayerView(context, Count.DRAW_PAGES) { controller.renderer.drawPages(it) }
 
     /** Where wet ink is drawn: in the overlay, or on a surface beside Compose that costs less. */
     val ink = InkStage(this, controller)
-    private val overlayView = LayerView(context) { controller.renderer.drawOverlay(it, ink = ink.place()) }
+    private val overlayView = LayerView(context, Count.DRAW_OVERLAY) { controller.renderer.drawOverlay(it, ink = ink.place()) }
     private var velocity: VelocityTracker? = null
     private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private val velocityOut = FloatArray(2)

@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
@@ -104,7 +106,8 @@ internal class LibraryArchives(
             val content = look()
             val fingerprinter = Fingerprinter(onFileRead, onBytes)
             try {
-                target.outputStream().use { manager.writeArchive(it, select(content.files), fingerprinter) }
+                Meter.spend(Count.ARCHIVE_BYTES) { target.outputStream().use { manager.writeArchive(it, select(content.files), fingerprinter) } }
+                Meter.sink?.add(Count.ARCHIVE_BYTES, target.length())
                 val fingerprint = fingerprinter.finish(settings)
                 if (scan.agrees(content, fingerprinter.fileHashes)) return Built(fingerprint, fingerprinter, content.damaged)
             } catch (e: IOException) {

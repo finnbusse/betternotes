@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import de.finnbusse.betternotes.core.Count
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 
 /**
@@ -39,7 +40,7 @@ internal interface InkSurface {
  * a change of its parent, which is as large as the window. [ink] draws in px of the [canvasView].
  */
 internal class InkView(private val canvasView: View, private val ink: (Canvas) -> Unit) : InkSurface {
-    private val view = LayerView(canvasView.context, ::paint).apply {
+    private val view = LayerView(canvasView.context, Count.DRAW_OVERLAY, ::paint).apply {
         pivotX = 0f
         pivotY = 0f
         // A view this small would tell the display that a lower frame rate is enough for it.

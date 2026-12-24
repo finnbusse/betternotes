@@ -83,7 +83,7 @@ class TabletCopy internal constructor(
     /** The run holds the restore lock at the moment ([withLibrary]). */
     @Volatile
     private var holding = false
-    private val archives by lazy { LibraryArchives(app, manager, onBytes = { check() }) }
+    private val archives by lazy { LibraryArchives(app, manager, onFileRead = { onFileRead?.invoke(it) }, onBytes = { check() }) }
     private val restorer by lazy { ArchiveRestore(app, manager) }
     internal val reader by lazy { TabletCopyReader(archives, restorer) }
 
@@ -98,6 +98,9 @@ class TabletCopy internal constructor(
 
     /** One run, or one restore from a copy, at a time. */
     private val busy = Mutex()
+
+    /** Called for every library file a run reads (tests count them). */
+    internal var onFileRead: ((String) -> Unit)? = null
 
     // ------------------------------------------------------------------ settings
 
@@ -272,7 +275,7 @@ class TabletCopy internal constructor(
         val quick = runCatching { app.autoBackup.fingerprint() }.getOrNull()
         workDir.apply { deleteRecursively(); mkdirs() }
         val generation = loadState().libraryGeneration
-        val scan = LibraryScan(app.libraryRecords, clock(), empty = File(workDir, "empty").apply { createNewFile() }, onBytes = { check() })
+        val scan = LibraryScan(app.libraryRecords, clock(), empty = File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) }, onBytes = { check() })
         val plan = withLibrary(generation) { saved -> archives.localPlan(scan, saved) }
         // What was read is remembered whatever happens to the rest.
         app.libraryRecords.save()

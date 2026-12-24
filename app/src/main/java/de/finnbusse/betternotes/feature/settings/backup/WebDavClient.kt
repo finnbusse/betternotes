@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import android.util.Xml
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -230,6 +232,10 @@ class WebDavClient(
             val request = Request.Builder().url(target).method(method, body).header("Authorization", authorization).apply {
                 headers.forEach { (name, value) -> header(name, value) }
             }.build()
+            Meter.sink?.let {
+                it.add(Count.REQUEST)
+                it.add(Count.SENT_BYTES, body?.contentLength() ?: 0)
+            }
             val response = try {
                 http.newCall(request).execute()
             } catch (e: UnknownHostException) {

@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.core.engine
 
 import android.util.Log
+import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.EarlierStates
 import de.finnbusse.betternotes.core.data.IntegrityEvent
@@ -731,8 +733,9 @@ class PageStore(
                     earlier.after(page.docId, page.pageId, replaced)
                     replaced = earlier.before(page.docId, page.pageId)
                 }
-                engine.save(page.handle).also { written ->
+                Meter.spend(Count.SAVE) { engine.save(page.handle) }.also { written ->
                     if (written) {
+                        Meter.sink?.add(Count.SAVE)
                         // The ink first; what it replaced is kept when it is safe.
                         earlier?.after(page.docId, page.pageId, replaced)
                         // Whoever waits for this save (leaving the app, a backup) finds the rows as new as the file.

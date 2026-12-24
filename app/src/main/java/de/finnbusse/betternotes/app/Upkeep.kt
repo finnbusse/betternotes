@@ -10,6 +10,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.safety.SafetyFile
 import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
@@ -208,10 +209,12 @@ class Upkeep internal constructor(
             if (left <= 0) return@withContext false
             tried += job
             if (!synchronized(underWay) { underWay.add(job) }) continue
+            Meter.sink?.job(job.name, begins = true)
             try {
                 if (!carryOut(job, power, left, attempt)) again = true
             } finally {
                 synchronized(underWay) { underWay.remove(job) }
+                Meter.sink?.job(job.name, begins = false)
             }
         }
         !again
