@@ -206,6 +206,11 @@ Exactly this, and nothing older (section 14 says how):
 - the text typed in the last second into a text box or page text that is still open;
 - of a running recording the last frame, for a power cut the last second.
 
+*Test:* `SchoolDayTest`: over a whole school day nothing the app waits for or does by itself puts off the
+forced write of a stroke; its limit is 200 ms after the pen has left the paper, in the virtual time of
+the test (how long the storage itself takes only a device can tell). A process that is killed in the
+middle of a lesson, 200 ms after its last stroke, has lost none.
+
 While a page log cannot be written (storage full) it is what it was before there were logs: the
 changes of the last 5 seconds plus the time one save takes, and the text since the box was opened.
 
@@ -1485,8 +1490,9 @@ still understood (`EarlierWorkers.kt`).
   library check follows and tells what was found.
 
 *Tests:* `UpkeepRulesTest` (what, when and in which order), `UpkeepWorkTest` (days of a tablet; stopped
-at every single step), `PenFirstTest`, `UpkeepQueueTest`, `UpkeepBudgetTest`, `LibraryVerifierTest`,
-`UpkeepTest`.
+at every single step), `SchoolDayTest.a_day` (the whole app from half past seven to half past seven: in
+the morning the server and the copy have everything), `PenFirstTest`, `UpkeepQueueTest`,
+`UpkeepBudgetTest`, `LibraryVerifierTest`, `UpkeepTest`.
 
 ### When storage runs low
 

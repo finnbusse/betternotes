@@ -38,6 +38,15 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
 - Tests with Compose use the rules of `androidx.compose.ui.test.(junit4.)v2` (coroutines of the
   composition stay on the main thread, as in the app) and wait with `compose.waitFor`.
   **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
+- What the app may cost is a test: `SchoolDayTest` (`app/src/test/.../day/`) plays half a lesson of
+  writing, ten idle minutes in every state and a whole school day with the whole app, and compares
+  counts with budgets (saves, bytes, forced writes, commits, draws, pixels, tiles, lines read,
+  wake-ups, archives, requests), never times. When one is over, the table with all of them is printed.
+  A change that needs more changes the number there and says why beside it; the first line, ink on the
+  disk within 200 ms, is the condition for all others and is not changed. The time of these tests is
+  virtual (`VirtualTimeRunner`, `VirtualDay`): clocks, handlers, `delay`, frames and what the system
+  starts go by one clock that only `VirtualDay.advance` moves, and background threads work one after
+  the other (`Turns`), so the counts are the same every time, however busy the machine is.
 - Toolchain: AGP 9.5 (built-in Kotlin 2.4), Gradle 9.9, compileSdk 37.2, minSdk 26, targetSdk 36,
   Compose BOM 2026.11.01 (Compose 1.13, Material 3 **1.5.0**), Room 2.8, Rust 1.97, NDK r29.
 - When unsure about a library API, read the library's sources jar instead of guessing.
@@ -267,7 +276,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   (`BnFloatingSurface` does); `ChromeCoversTest` finds what does not. `InkSurfaceE2ETest` and
   `InkUnderChromeE2ETest` count the pixels of a frame and compare both ways frame by frame.
 - The overlay (lasso, laser, flashes, selection, and ink where the above says so) is drawn when
-  something on it changed, and only then. The frame loop runs while something changes with time and
+  something on it changed, and only then; a finished stroke changes the page and not the overlay. The frame loop runs while something changes with time and
   the canvas can be seen; every age is counted in uptime against the time of the frame, so what
   fades ends even if the window went away meanwhile, and nothing runs on during a recording with
   the display off (`OverlayFramesE2ETest`). The dashes of the lasso (`canvas/LassoLine.kt`) march
@@ -343,6 +352,14 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   logs an earlier process left; `flushAll` does it too.
 - `NativeEngine.diskCounters` (ABI 12): the bytes, forced writes and names that page files and page
   logs have cost since the process started. For measuring only.
+- `Meter` (`core/Meter.kt`): where the app says what it does (`Count`) and how long that kept a thread
+  busy. There is one `sink`, and nobody looks unless it is set; then it costs one read of a field.
+  `SchoolDayTest` sets it, and `AppContainer.measuring` (`feature/measure`) while the hidden measuring
+  page is switched on: seven taps on the version in Settings, "About". It counts frames, the way from
+  the pen to the ink, processor time, battery and `Upkeep`'s jobs in memory only, ends by itself after
+  two hours or with the process, and leaves no trace in the app. What it shares holds numbers only, no
+  names, titles or ids. Whoever adds something that costs power adds a `Count` for it and a line to a
+  budget.
 - `LeftoverRecordings` (`feature/audio`) completes recordings that ended with the process, once
   after the start. New recordings are ADTS files (`AdtsAudio`, `.aac`).
 - A new file a page or a row refers to is written with `DurableFiles.write` / `copy`, never in place.
@@ -377,7 +394,7 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - `AppContainer.upkeep` (`Upkeep`): the one owner of everything heavy the app does by itself. `watch()`
   from `MainActivity`. `UpkeepRules` (pure: `next(state, power, network, now)`, `waits(…)`) decides what
   is done and what the system is asked to wait for, `Upkeep.carryOut` does one job after the other,
-  `UpkeepWorker` is how the system starts it (`UpkeepQueue` is that system, in tests `UpkeepRig`). There
+  `UpkeepWorker` is how the system starts it (`UpkeepQueue` is that system, in tests `SystemRig`). There
   is no other worker and no timer. New heavy work is a new `UpkeepJob`: a function that does one bounded
   piece of work, stops when `undisturbed()` says so, goes on where it was the next time, and says in
   `UpkeepState` when it is due. Whoever compresses, hashes or verifies runs `inTurn { … }` and asks
