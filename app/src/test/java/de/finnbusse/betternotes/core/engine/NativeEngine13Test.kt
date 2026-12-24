@@ -252,12 +252,33 @@ class NativeEngine13Test {
         assertEquals(added, NativeEngine.selectionIds(page).size)
         assertTrue(dirty[0] < 1f && dirty[2] > 339f)
 
-        val axes = FloatArray(10)
+        val axes = FloatArray(11)
         assertTrue(NativeEngine.plotReadAxes(page, axes))
-        assertArrayEquals(floatArrayOf(170.04f, 226.72f, 28.34f, 28.34f, 1f, 0.5f, 0f, 113.36f, 340.08f, 340.08f), axes, 0.05f)
+        assertArrayEquals(floatArrayOf(170.04f, 226.72f, 28.34f, 28.34f, 1f, 0.5f, 0f, 113.36f, 340.08f, 340.08f, 1f), axes, 0.05f)
         assertTrue(NativeEngine.selectionClear(page, dirty))
         assertFalse("nothing selected", NativeEngine.plotReadAxes(page, axes))
         assertTrue(axes.all { it.isNaN() })
+    }
+
+    @Test
+    fun aFunctionTellsItsTangentItsDerivativeAndItsHeights() {
+        val line = DoubleArray(2)
+        assertTrue(NativeEngine.plotTangent("x^(2)-3", 1.0, line))
+        assertArrayEquals(doubleArrayOf(2.0, -4.0), line, 0.0)
+        assertFalse("a corner", NativeEngine.plotTangent("|x|", 0.0, line))
+        assertTrue(line.all { it.isNaN() })
+        assertFalse("no term", NativeEngine.plotTangent("x+", 0.0, line))
+        assertThrows(IllegalStateException::class.java) { NativeEngine.plotTangent("x", 0.0, DoubleArray(1)) }
+
+        assertEquals("2x", NativeEngine.plotDerivative("x^(2)-3"))
+        assertEquals("π*cos(π*x)", NativeEngine.plotDerivative("sin(π*x)"))
+        assertNull(NativeEngine.plotDerivative("x+"))
+
+        val reach = DoubleArray(4)
+        assertTrue(NativeEngine.plotReach("2x+1", -5.0, 5.0, reach))
+        assertArrayEquals(doubleArrayOf(-9.0, 11.0, -8.0, 10.0), reach, 0.03)
+        assertFalse("no values", NativeEngine.plotReach("ln(x)", -5.0, -1.0, reach))
+        assertTrue(reach.all { it.isNaN() })
     }
 
     @Test

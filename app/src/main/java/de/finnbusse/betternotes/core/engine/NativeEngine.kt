@@ -1212,6 +1212,46 @@ object NativeEngine {
     @JvmStatic external fun plotCheck(expr: String): Int
 
     /**
+     * The tangent to the graph of [term] at the place [x0], as slope and intercept of
+     * `t(x) = out[0] * x + out[1]`. The numbers are not rounded: a slope of 2 is 2.0, that of
+     * `sin(x)` at 1 is 0.5403023058681398. Microseconds, so it can be asked while a point is
+     * dragged along the curve. Changes nothing, never throws for a term.
+     *
+     * @param out receives two doubles, both NaN when there is no tangent
+     * @return false when there is none: the function has no value there, it has a corner or stands
+     *   upright, the term cannot be read, or [x0] is not finite
+     */
+    @JvmStatic external fun plotTangent(term: String, x0: Double, out: DoubleArray): Boolean
+
+    /**
+     * The derivative of [term] as a term, simplified the way it is written in a maths book: `2x` for
+     * `x^(2)-3`, `-x*e^(-x)` for `(x+1)*e^(-x)`. Microseconds, changes nothing, never throws for a term.
+     *
+     * The text can be given to all functions that take a term, and it always uses the same few signs,
+     * so that a formula can be built from it: digits with a decimal comma, `x`, `e`, `π`, `+`, `-`,
+     * `*`, `/`, `(`, `)`, `sqrt(…)`, `abs(…)` and the names of functions with their brackets (`sin(…)`).
+     * Exponents stand in brackets (`x^(2)`, `e^(-x)`), behind a function they belong to its value
+     * (`cos(x)^(2)`). Signs of multiplication are left out behind a number and before a bracket
+     * where a book does so.
+     *
+     * @return null when the derivative would be longer than 24 signs as it is seen (exponents without
+     *   `^` and their brackets, `sqrt` as one sign), when it holds a number that cannot be written
+     *   exactly, or when [term] cannot be read. A line `derivative …` of a plot draws it all the same.
+     */
+    @JvmStatic external fun plotDerivative(term: String): String?
+
+    /**
+     * Which heights the graph of [term] reaches between the places [from] and [to], measured at 512
+     * evenly spaced places. Some microseconds, changes nothing, never throws for a term.
+     *
+     * @param out receives four doubles: smallest and largest value, and the values that 5 % and 95 %
+     *   of all values stay below, which a pole does not disturb. All NaN without values.
+     * @return false when the function has no value at any of the places, when the range is empty or
+     *   not finite, or when the term cannot be read
+     */
+    @JvmStatic external fun plotReach(term: String, from: Double, to: Double, out: DoubleArray): Boolean
+
+    /**
      * Outlines of a coordinate system with its graphs, in the layout of [exportOutlines], exactly
      * as [plotCommit] would add them. About a millisecond for usual functions. The number of
      * evaluations per graph has a fixed limit, so even the wildest one comes to an end, but with a
@@ -1238,11 +1278,13 @@ object NativeEngine {
      * numbers, also after it was moved, stretched or stored. Other ink in the selection does not
      * matter. A turned one, two at once, and axes or all ticks rubbed out count as none.
      *
-     * @param out receives ten floats: origin `x, y`; distance of two ticks on the x and the y axis
+     * @param out receives eleven floats: origin `x, y`; distance of two ticks on the x and the y axis
      *   (pt); units per tick on the x and the y axis, NaN where the numbers cannot be read: fewer
      *   than two are left, or one of them was changed (ask, never guess); area of the axes
-     *   `left, top, right, bottom`. All NaN without axes. These are the values for the lines
-     *   `origin`, `ticks`, `units` and `area` of a plot without `axes`.
+     *   `left, top, right, bottom`; number of functions drawn in them, so that the next one can
+     *   be called f, g or h (0, 1, 2; more when all letters are taken). All NaN without axes. The
+     *   first ten are the values for the lines `origin`, `ticks`, `units` and `area` of a plot
+     *   without `axes`.
      * @return true when axes were found
      */
     @JvmStatic external fun plotReadAxes(page: Long, out: FloatArray): Boolean

@@ -42,11 +42,14 @@
 //! - `polyline`: clipping, thinning out and dashes
 //! - `axes`, `digits`: the coordinate system and its numbers
 //! - `spec`: the description above
+//! - `facts`, `formula`: what is said about a function in numbers, and its derivative as a term
 //! - `read`: from ink back to origin and scale
 
 mod axes;
 mod digits;
 mod expr;
+mod facts;
+mod formula;
 mod parse;
 mod polyline;
 mod read;
@@ -64,6 +67,8 @@ use crate::render::{export_outlines, Layer};
 use crate::shapes::shape_samples;
 
 pub use expr::{Evaluator, Term};
+pub use facts::{reach, tangent};
+pub use formula::derivative;
 pub use parse::{Fault, TermError};
 pub use read::{read_axes, Axes};
 

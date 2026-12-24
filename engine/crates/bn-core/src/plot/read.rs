@@ -39,15 +39,17 @@ pub struct Axes {
     pub unit_y: Option<f64>,
     /// Extent of the axes.
     pub area: Rect,
+    /// How many functions are drawn in them.
+    pub functions: usize,
 }
 
 impl Axes {
     /// The layout of `NativeEngine.plotReadAxes`: origin, tick distances, units (NaN when
-    /// unknown) and area.
-    pub fn to_array(&self) -> [f32; 10] {
+    /// unknown), area and number of functions.
+    pub fn to_array(&self) -> [f32; 11] {
         let [unit_x, unit_y] = [self.unit_x, self.unit_y].map(|unit| unit.map_or(f32::NAN, |unit| unit as f32));
         let [l, t, r, b] = self.area.to_array();
-        [self.origin.x, self.origin.y, self.tick.x, self.tick.y, unit_x, unit_y, l, t, r, b]
+        [self.origin.x, self.origin.y, self.tick.x, self.tick.y, unit_x, unit_y, l, t, r, b, self.functions as f32]
     }
 }
 
@@ -266,11 +268,19 @@ pub fn read_axes(view: &PageView) -> Option<Axes> {
             beside.misplaced |= (at.y - place_y.y).abs() <= slack;
         }
     }
+    // Longer than anything that is written or a dash.
+    let is_graph = |s: &&StrokeData| {
+        let bounds = Rect::from_points(s.samples.iter().map(|p| p.pos()));
+        f64::from(bounds.r - bounds.l) >= ticks_x.distance || f64::from(bounds.b - bounds.t) >= ticks_y.distance
+    };
+    let polylines = strokes.iter().copied().filter(|s| s.shape.is_none() && s.flags & !STROKE_EXACT_COLOR == STROKE_POLYLINE);
+    let functions = usize::from(polylines.filter(is_graph).count() > 0);
     Some(Axes {
         origin: vec2(y.at as f32, x.at as f32),
         tick: vec2(ticks_x.distance as f32, ticks_y.distance as f32),
         unit_x: below.unit(),
         unit_y: beside.unit(),
         area: Rect { l: x.from as f32, t: y.to as f32, r: x.to as f32, b: y.from as f32 },
+        functions,
     })
 }

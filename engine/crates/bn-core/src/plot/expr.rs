@@ -31,7 +31,7 @@ pub(super) enum Function {
 }
 
 impl Function {
-    fn apply(self, v: f64) -> f64 {
+    pub fn apply(self, v: f64) -> f64 {
         match self {
             Function::Sin => v.sin(),
             Function::Cos => v.cos(),
@@ -67,7 +67,7 @@ impl Function {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Op {
+pub(super) enum Op {
     Const(f64),
     X,
     Neg(Ref),
@@ -339,6 +339,11 @@ impl Term {
     /// The value of a term without x (`π/2`), `None` when it depends on x or is not a number.
     pub fn constant(&self) -> Option<f64> {
         self.program.constant_value(self.value).filter(|value| value.is_finite())
+    }
+
+    /// The operations in the order of their evaluation, and which of them is the value.
+    pub(super) fn steps(&self) -> (&[Op], Ref) {
+        (&self.program.ops, self.value)
     }
 
     /// Number of operations of one evaluation.
