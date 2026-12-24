@@ -58,6 +58,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnPane
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
@@ -336,8 +337,8 @@ internal fun LibraryShell(
 
             DragLabel(drag)
             PdfImportSheet(vm, onPickAnother = { actions.importFiles(importFolder) })
-            if (importOpen) GoodNotesImportSheet(onDismiss = { importOpen = false })
-            if (copiesOpen) TabletCopySheet(offer = true, onDismiss = { copiesOpen = false })
+            SheetHost(Unit.takeIf { importOpen }) { GoodNotesImportSheet(onDismiss = { importOpen = false }) }
+            SheetHost(Unit.takeIf { copiesOpen }) { TabletCopySheet(offer = true, onDismiss = { copiesOpen = false }) }
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }
     }

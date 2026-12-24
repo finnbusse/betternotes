@@ -53,6 +53,8 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
+import de.finnbusse.betternotes.core.ui.LocalSheetLeave
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
@@ -74,6 +76,7 @@ import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.LibraryTextField
 import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
 import de.finnbusse.betternotes.feature.library.components.TextInputDialog
+import de.finnbusse.betternotes.feature.library.components.asLongAsOpen
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.library.create.DEFAULT_COVER_COLOR
@@ -120,7 +123,7 @@ fun LibraryActions.onFolderAction(action: FolderAction, folder: FolderEntity) = 
     FolderAction.DELETE -> show(Overlay.DeleteFolder(folder))
 }
 
-/** Renders the sheet or dialog for [overlay]. */
+/** Renders the sheet or dialog for [overlay]; a sheet that is closed slides out. */
 @Composable
 fun LibraryOverlays(
     overlay: Overlay?,
@@ -128,10 +131,18 @@ fun LibraryOverlays(
     actions: LibraryActions,
     onDismiss: () -> Unit,
     onOpenDocument: (docId: String) -> Unit,
+) = SheetHost(overlay, which = { it }) { LibraryOverlay(it, data, actions, onDismiss, onOpenDocument) }
+
+@Composable
+private fun LibraryOverlay(
+    overlay: Overlay,
+    data: LibraryData,
+    actions: LibraryActions,
+    onDismiss: () -> Unit,
+    onOpenDocument: (docId: String) -> Unit,
 ) {
     val vm = actions.vm
     when (overlay) {
-        null -> Unit
         is Overlay.NewNotebook -> NewNotebookSheet(data, actions, overlay.folderId, onDismiss, onOpenDocument)
         is Overlay.NewWhiteboard -> NewWhiteboardSheet(data, actions, overlay.folderId, onDismiss, onOpenDocument)
         is Overlay.NewFolder -> NewFolderDialog(onDismiss) { name, color ->
@@ -538,11 +549,13 @@ private fun ExportSheet(doc: DocumentEntity, actions: LibraryActions, onDismiss:
     val vm = actions.vm
     val exporter = LocalAppContainer.current.exporter
     val context = LocalContext.current
-    val state by vm.export.collectAsStateWithLifecycle()
+    val export by vm.export.collectAsStateWithLifecycle()
+    val state = asLongAsOpen(export)
     var format by remember { mutableStateOf(ExportFormat.PDF) }
     var includePaper by remember { mutableStateOf(true) }
     var target by remember { mutableStateOf<ExportTarget?>(null) }
     val close = {
+        target = null
         vm.resetExport()
         onDismiss()
     }
@@ -551,9 +564,11 @@ private fun ExportSheet(doc: DocumentEntity, actions: LibraryActions, onDismiss:
         if (uri != null && ready != null) vm.saveExport(ready.result, uri)
         close()
     }
-    DisposableEffect(Unit) { onDispose { vm.resetExport() } }
-    LaunchedEffect(state, target) {
-        val ready = state as? ExportState.Ready ?: return@LaunchedEffect
+    // Closed, it has done so already, and by the time it has slid out the next one may be exporting.
+    val leave = LocalSheetLeave.current
+    DisposableEffect(Unit) { onDispose { if (leave?.leaving != true) vm.resetExport() } }
+    LaunchedEffect(export, target) {
+        val ready = export as? ExportState.Ready ?: return@LaunchedEffect
         when (target) {
             ExportTarget.SHARE -> {
                 runCatching { context.startActivity(exporter.shareIntent(ready.result)) }

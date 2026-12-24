@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
@@ -322,8 +323,17 @@ private fun DeleteEarlier(index: RemoteIndex, failed: Boolean, onDelete: () -> U
 
 @Composable
 private fun CopyRestoreDialogs(restore: CopyRestoreState, vm: TabletCopyViewModel) {
-    val open = restore as? CopyRestoreState.Open ?: return
-    val choice = open.choice
+    val open = restore as? CopyRestoreState.Open
+    SheetHost(open?.takeIf { it.state is ServerRestoreState.PickVersion }) { (choice, state) ->
+        if (state is ServerRestoreState.PickVersion) {
+            VersionSheet(
+                document = state.document,
+                onDismiss = { vm.open(choice) },
+                onPick = { version -> vm.restoreNotebook(choice, state.document, version) },
+            )
+        }
+    }
+    val choice = open?.choice ?: return
     when (val state = open.state) {
         is ServerRestoreState.Confirm -> ConfirmDialog(
             title = stringResource(R.string.settings_restore_confirm_title),
@@ -333,11 +343,6 @@ private fun CopyRestoreDialogs(restore: CopyRestoreState, vm: TabletCopyViewMode
             onConfirm = { vm.restoreAll(choice, state.replaced) },
         )
         is ServerRestoreState.Restored -> RestoredDialog(state.gaps, missing = R.string.copy_restore_missing)
-        is ServerRestoreState.PickVersion -> VersionSheet(
-            document = state.document,
-            onDismiss = { vm.open(choice) },
-            onPick = { version -> vm.restoreNotebook(choice, state.document, version) },
-        )
         else -> Unit
     }
 }

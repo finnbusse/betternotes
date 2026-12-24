@@ -5,6 +5,7 @@ import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -78,11 +78,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
+import de.finnbusse.betternotes.core.ui.LocalSheetLeave
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
+import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
@@ -494,7 +497,10 @@ fun LibraryMenuLabel(text: String) = SectionLabel(text, Modifier.padding(start =
 // Sheets and dialogs
 // ---------------------------------------------------------------------------------------------
 
-/** Bottom sheet in the app's look: pane-coloured, large radius, serif headline, IME aware. */
+/**
+ * Bottom sheet in the app's look: pane-coloured, large radius, serif headline, IME aware. In a
+ * [SheetHost] it slides out by itself when it is closed.
+ */
 @Composable
 fun LibrarySheet(
     title: String,
@@ -503,21 +509,22 @@ fun LibrarySheet(
     dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { dismissible })
     ModalBottomSheet(
         onDismissRequest = { if (dismissible) onDismiss() },
         modifier = modifier,
-        sheetState = state,
+        sheetState = rememberLeavingSheetState(dismissible),
         sheetGesturesEnabled = dismissible,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = BnTheme.pane,
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets(0) },
     ) {
+        LeavingSheetLetsTouchesThrough()
         Column(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
                 .padding(horizontal = LibrarySheetPadding)
                 .padding(bottom = 24.dp),
         ) {
@@ -526,6 +533,15 @@ fun LibrarySheet(
             content()
         }
     }
+}
+
+/** [value] for as long as the sheet is open; one that is on its way out goes on showing what it showed last. */
+@Composable
+fun <T> asLongAsOpen(value: T): T {
+    val last = remember { arrayOf<Any?>(value) }
+    if (LocalSheetLeave.current?.leaving != true) last[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T
 }
 
 /** Horizontal padding of [LibrarySheet] content. */

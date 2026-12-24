@@ -58,6 +58,7 @@ import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.ThemeMode
+import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
 import de.finnbusse.betternotes.core.ui.components.BnListRow
@@ -280,27 +281,28 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
         }
     }
 
-    when (sheet) {
-        SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
-        SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
-        SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
-        SettingsSheet.REPLACED -> ReplacedLibrarySheet(
-            replaced,
-            onRestore = {
-                sheet = null
-                vm.restoreReplaced(it)
-            },
-            onDelete = vm::deleteReplaced,
-        ) { sheet = null }
-        SettingsSheet.TABLET_COPY -> TabletCopySheet(onUseFolder = { sheet = SettingsSheet.FOLDER_BACKUP }) { sheet = null }
-        SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
-            state = autoBackup,
-            onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
-            onChooseFolder = { chooseFolder() },
-        ) { sheet = null }
-        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
-        SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
-        null -> Unit
+    SheetHost(sheet, which = { it }) { shown ->
+        when (shown) {
+            SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
+            SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
+            SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
+            SettingsSheet.REPLACED -> ReplacedLibrarySheet(
+                replaced,
+                onRestore = {
+                    sheet = null
+                    vm.restoreReplaced(it)
+                },
+                onDelete = vm::deleteReplaced,
+            ) { sheet = null }
+            SettingsSheet.TABLET_COPY -> TabletCopySheet(onUseFolder = { sheet = SettingsSheet.FOLDER_BACKUP }) { sheet = null }
+            SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
+                state = autoBackup,
+                onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
+                onChooseFolder = { chooseFolder() },
+            ) { sheet = null }
+            SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
+            SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
+        }
     }
     if (editingName) {
         TextInputDialog(
