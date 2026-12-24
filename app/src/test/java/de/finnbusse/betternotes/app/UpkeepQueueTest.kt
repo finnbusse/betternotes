@@ -55,6 +55,16 @@ class UpkeepQueueTest {
     }
 
     @Test
+    fun theBackupIntoAFolderWaitsForNothingButItsTime() {
+        queue.enqueue(UpkeepWork.FOLDER, UpkeepQueue.Request(at = now + 60_000), now)
+        val constraints = info(UpkeepWork.FOLDER).constraints
+        assertFalse(constraints.requiresBatteryNotLow())
+        assertFalse(constraints.requiresStorageNotLow())
+        assertFalse(constraints.requiresCharging())
+        assertEquals(NetworkType.NOT_REQUIRED, constraints.requiredNetworkType)
+    }
+
+    @Test
     fun theHeavyWorkWaitsForTheChargerAndNotForAnIdleTablet() {
         queue.enqueue(UpkeepWork.CHARGING, UpkeepQueue.Request(at = now, room = true), now)
         val work = info(UpkeepWork.CHARGING)
@@ -68,7 +78,7 @@ class UpkeepQueueTest {
     fun theServerWaitsForTheNetworkTheUserAllows() {
         queue.enqueue(UpkeepWork.SERVER, UpkeepQueue.Request(at = now, network = Network.UNMETERED), now)
         assertEquals(NetworkType.UNMETERED, info(UpkeepWork.SERVER).constraints.requiredNetworkType)
-        assertTrue(info(UpkeepWork.SERVER).constraints.requiresBatteryNotLow())
+        assertFalse("a tablet with a low battery may be switched off next", info(UpkeepWork.SERVER).constraints.requiresBatteryNotLow())
         assertEquals(Network.UNMETERED, queue.queued(UpkeepWork.SERVER)!!.network)
         queue.enqueue(UpkeepWork.SERVER, UpkeepQueue.Request(at = now, network = Network.METERED), now)
         assertEquals("in place of the other", NetworkType.CONNECTED, info(UpkeepWork.SERVER).constraints.requiredNetworkType)

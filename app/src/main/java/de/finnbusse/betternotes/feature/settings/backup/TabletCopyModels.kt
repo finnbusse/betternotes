@@ -87,8 +87,9 @@ data class TabletCopyState(
     val problemSince: Long? = null,
     /** The problem the user was told about in the library, until there is a complete copy again. */
     val toldProblem: CopyProblem? = null,
-    /** What the last run wrote. */
+    /** What the last run wrote, and when one last wrote anything and came to its end, whether everything had room or not. */
     val lastBytes: Long = 0,
+    val wroteAt: Long? = null,
     /**
      * Runs in a row that ended before the copy was complete although nothing was wrong: the user
      * came back, or the system stopped the app. [cutSince] is when the first of them began (time of

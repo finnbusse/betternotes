@@ -56,7 +56,7 @@ object AutoBackupRules {
     /** After a failure, try again at the earliest after an hour (going to the background is frequent). */
     const val RETRY_MS = 60L * 60 * 1000
 
-    /** A backup this old does not wait any longer until the user has left the app for long enough. */
+    /** When the last one is this old, the next goes on beside the user: it would not come to its end otherwise. */
     const val LATEST_MS = 36L * 60 * 60 * 1000
 
     /** On the charger so much time after the last one is enough: whoever charges every evening gets one every evening. */
@@ -88,15 +88,15 @@ object AutoBackupRules {
 
     /**
      * From when on a backup is worth it; null when the library did not change. The first one into a
-     * folder is made at once. After that it waits for the charger, because it holds the whole library
-     * each time, and without one until the last is [LATEST_MS] old.
+     * folder is made at once, after that there is one a day. It holds the whole library each time:
+     * whoever charges in the evening gets it then, a little earlier.
      */
     fun dueAt(state: AutoBackupState, now: Long, changed: Boolean, charging: Boolean): Long? {
         if (!changed) return null
         val failed = state.lastAttemptAt?.takeIf { state.lastError != null && now - it in 0 until RETRY_MS }
         if (failed != null) return failed + RETRY_MS
         val last = state.lastSuccessAt?.takeIf { it <= now } ?: return now
-        return last + if (charging) EARLY_MS else LATEST_MS
+        return last + if (charging) EARLY_MS else INTERVAL_MS
     }
 
     /** True when there is no backup in the folder yet, the last one is older than [LATEST_MS], or the clock went back. */

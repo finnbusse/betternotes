@@ -26,6 +26,7 @@ import de.finnbusse.betternotes.feature.settings.backup.UpkeepQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -190,8 +191,14 @@ class Upkeep internal constructor(
         var again = false
         while (true) {
             val now = clock()
-            // What the system started the work with counts, unless the user asked for it: then it waited for nothing.
-            val power = power().let { if (work == UpkeepWork.CHARGING) it.copy(charging = true) else it.copy(low = it.low && asked) }
+            // What the system started the work with counts: it may see that otherwise than the app.
+            val power = power().let {
+                when (work) {
+                    UpkeepWork.CHARGING -> it.copy(charging = true)
+                    UpkeepWork.DUE -> it.copy(low = false)
+                    UpkeepWork.SERVER, UpkeepWork.FOLDER -> it
+                }
+            }
             val state = state().copy(
                 tried = tried + synchronized(underWay) { underWay.toSet() },
                 asked = asked && UpkeepJob.SERVER !in tried,
@@ -210,8 +217,13 @@ class Upkeep internal constructor(
             tried += job
             if (!synchronized(underWay) { underWay.add(job) }) continue
             Meter.sink?.job(job.name, begins = true)
+            // The system stops this work when the network is gone. The copy on the tablet needs none.
+            val guest = job == UpkeepJob.COPY && work == UpkeepWork.SERVER
             try {
-                if (!carryOut(job, power, left, attempt)) again = true
+                if (!carryOut(job, power, left, attempt, guest)) again = true
+            } catch (e: CancellationException) {
+                if (guest && !onScreen()) withContext(NonCancellable) { arrange(state()) }
+                throw e
             } finally {
                 synchronized(underWay) { underWay.remove(job) }
                 Meter.sink?.job(job.name, begins = false)
@@ -221,14 +233,14 @@ class Upkeep internal constructor(
     }
 
     /** False when it is worth trying again soon. */
-    private suspend fun carryOut(job: UpkeepJob, power: Power, forMs: Long, attempt: Int): Boolean = try {
+    private suspend fun carryOut(job: UpkeepJob, power: Power, forMs: Long, attempt: Int, guest: Boolean): Boolean = try {
         when (job) {
             UpkeepJob.DATABASE -> {
                 app.librarySafety.upkeep()
                 true
             }
             // Ink that was not on disk yet, or a file that could not be read just then.
-            UpkeepJob.COPY -> copy().run(mayGoOn = ::undisturbed, sparing = !power.charging) !is CopyOutcome.Partial || attempt >= COPY_ATTEMPTS
+            UpkeepJob.COPY -> copy().run(mayGoOn = ::undisturbed, sparing = !power.charging, guest) !is CopyOutcome.Partial || attempt >= COPY_ATTEMPTS
             UpkeepJob.SERVER -> when (val outcome = server().sync()) {
                 SyncOutcome.Done, SyncOutcome.Skipped -> true
                 SyncOutcome.Busy, is SyncOutcome.Partial -> false
@@ -313,15 +325,19 @@ class Upkeep internal constructor(
             else -> Network.UNMETERED
         },
         // The backup into a folder may go to another storage; all the rest needs room on this one.
-        room = work != UpkeepWork.SERVER && state.folder == null,
+        room = work == UpkeepWork.DUE || (work == UpkeepWork.CHARGING && state.folder == null),
     )
 
     // --------------------------------------------------------------------- memory
 
     private fun noteUse() {
+        val now = clock()
         val known = memory()
+        // What a clock says that was ahead of this one tells nothing, and would for as long as it was.
+        val checkedAt = known.checkedAt?.takeIf { it <= now }
+        val usedAt = known.usedAt?.takeIf { it <= now }
         // Once after every check, not each time the app is left.
-        if (known.usedAt == null || (known.checkedAt != null && known.usedAt < known.checkedAt)) remember { it.copy(usedAt = clock()) }
+        if (usedAt == null || checkedAt != known.checkedAt || (checkedAt != null && usedAt < checkedAt)) remember { it.copy(checkedAt = checkedAt, usedAt = now) }
     }
 
     @Synchronized

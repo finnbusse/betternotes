@@ -256,11 +256,11 @@ class SchoolDayTest {
         Budget("A day at school, ${pen.strokes} strokes").apply {
             atMost("ink on the disk after the pen has left the paper, ms", pen.longestUnsafe, 200)
             atMost("requests without a network", tablet.requestsWithoutNetwork, 0)
-            atMost("backups to the server on battery", onBattery, 8)
-            for ((forServer, name) in listOf(true to "uploads to the server", false to "copies on the tablet")) {
+            atMost("backups to the server on battery", onBattery, 15, "one each time the tablet is covered in the network of the school: it may leave it the next minute")
+            for ((forServer, name, inAnHour) in listOf(Triple(true, "uploads to the server", 3), Triple(false, "copies on the tablet", 1))) {
                 val all = tablet.archives.filter { it.forServer == forServer }.groupBy { it.doc }
                 atMost("$name of a notebook that has not changed since the last one", all.entries.sumOf { (doc, times) -> needless(times.map { it.at }, changes[doc].orEmpty()) }, 0)
-                atMost("$name of the same notebook in an hour on battery", archives.filter { it.forServer == forServer }.groupBy { it.doc }.values.maxOf { mostInAnHour(it.map { archive -> archive.at }) }, 1)
+                atMost("$name of the same notebook in an hour on battery", archives.filter { it.forServer == forServer }.groupBy { it.doc }.values.maxOf { mostInAnHour(it.map { archive -> archive.at }) }, inAnHour)
             }
             atMost("page files looked at again on battery although they have not changed", again, 0)
             atMost("looks at a page file that has not changed, with those at the charger", tablet.looks.values.max(), 2, "at the charger once more what nobody has read for 8 hours: damage has to be found while there are copies")

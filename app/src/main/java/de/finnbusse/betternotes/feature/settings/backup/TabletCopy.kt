@@ -207,16 +207,21 @@ class TabletCopy internal constructor(
      * start. [mayGoOn] is asked all the time; once it says no, the run ends within a moment, with
      * everything it finished in the index. [sparing] (on battery): of the archives that are due
      * for their weekly check only about [CHECK_BYTES] are read; [checksWaiting] tells whether
-     * there are more. Never throws.
+     * there are more. [guest]: the system started this for something else and may stop it for a
+     * reason of that, a network that is gone. Such an end says nothing about the copy and does not
+     * count as one that was cut short. Never throws.
      */
-    suspend fun run(mayGoOn: () -> Boolean = { true }, sparing: Boolean = false): CopyOutcome {
+    suspend fun run(mayGoOn: () -> Boolean = { true }, sparing: Boolean = false, guest: Boolean = false): CopyOutcome {
         if (!busy.tryLock()) return CopyOutcome.Skipped
+        var before: TabletCopyState? = null
         try {
-            if (!withContext(io) { isOn(loadState()) }) return CopyOutcome.Skipped
+            before = withContext(io) { loadState() }
+            if (!isOn(before)) return CopyOutcome.Skipped
             if (!folder.allowed) return fail(CopyProblem.NOT_ALLOWED)
             _status.update { it.copy(running = true) }
             return app.upkeep.inTurn { runInTurn(mayGoOn, sparing) }
         } catch (e: CancellationException) {
+            if (guest) before?.let { withContext(NonCancellable + io) { updateState { now -> now.copy(cutRuns = it.cutRuns, cutSince = it.cutSince, cutAt = it.cutAt, cutBytes = it.cutBytes) } } }
             throw e
         } catch (e: Stopped) {
             return CopyOutcome.Interrupted
@@ -778,6 +783,7 @@ class TabletCopy internal constructor(
                     // A run that was only cut short says nothing about whether it works again.
                     toldProblem = it.toldProblem.takeIf { !complete },
                     lastBytes = bytesWritten,
+                    wroteAt = if (bytesWritten > 0 && !written.stopped) clock() else it.wroteAt,
                     libraryFingerprint = if (complete) quick else null,
                     notebooks = plan.notebooks.size - written.gone.size,
                     copied = written.notebooks.size,
@@ -1037,7 +1043,8 @@ class TabletCopy internal constructor(
         /**
          * From when on a run is worth it, for an app that left the screen at [leftAt]; null when
          * there is nothing to do. At once when the last complete copy is a day old (or none, or the
-         * clock went back), so there is one on every day the tablet is used.
+         * clock went back), so there is one on every day the tablet is used. When one notebook has no
+         * room, no copy is complete: then the pause counts from the last run that wrote the others.
          * A problem is looked at again even if nothing changed: there may be room by now.
          *
          * A run that was cut short in a large notebook writes it from the start the next time, so
@@ -1046,7 +1053,8 @@ class TabletCopy internal constructor(
          * back before it is done there is time at night, on the charger.
          */
         fun dueAt(state: TabletCopyState, now: Long, leftAt: Long, changed: Boolean, charging: Boolean): Long? {
-            val last = state.lastSuccessAt?.takeIf { now - it in 0 until DAY_MS }
+            fun today(at: Long?) = at?.takeIf { now - it in 0 until DAY_MS }
+            val last = today(state.lastSuccessAt)
             if (last != null && !changed && state.problem == null) return leftAt.takeIf { charging && state.checksWaiting }
             if (charging && state.cutRuns >= CUT_RUNS) return leftAt
             fun pause(bytes: Long) = 60_000 * when {
@@ -1055,7 +1063,8 @@ class TabletCopy internal constructor(
             }
             val soon = leftAt + DELAY_MINUTES * 60_000
             cutAt(state, now)?.let { return maxOf(soon, it + pause(state.cutBytes)) }
-            return if (last == null) leftAt else maxOf(soon, last + pause(state.lastBytes))
+            val wrote = listOfNotNull(last, today(state.wroteAt)).maxOrNull()?.let { it + pause(state.lastBytes) } ?: leftAt
+            return maxOf(if (last == null) leftAt else soon, wrote)
         }
 
         /** When a large archive was written for nothing the last time, if that was within a day. */

@@ -248,6 +248,8 @@ data class SyncState(
     val libraryGeneration: Int = 0,
     val documents: Int = 0,
     val bytes: Long = 0,
+    /** How much of it the last successful sync brought there. */
+    val lastSent: Long = 0,
     /** Notebooks that vanished here in large number: carried over until the user answers. */
     val missing: Set<String> = emptySet(),
     /** Those of them the user confirmed to have deleted. */

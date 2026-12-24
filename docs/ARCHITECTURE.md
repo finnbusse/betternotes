@@ -616,7 +616,7 @@ Other additions in 1.2 (all additive, with defaults):
   `AppContainer.tabletCopy`; on by default, in `Documents/BetterNotes` (`MediaStoreFolder`; Android 8
   and 9 `DocumentsFolder` with permission). Same archives as the server backup: `LibraryArchives` builds
   them, `ArchiveRestore` brings them back, `ServerMerge` decides what stays. `TabletCopy.run(mayGoOn,
-  sparing)` is one bounded piece of work without a timer of its own; `Upkeep` is the only caller and
+  sparing, guest)` is one bounded piece of work without a timer of its own; `Upkeep` is the only caller and
   tells it when the app comes and goes, `TabletCopy.dueAt` when a run is worth it.
   `TabletCopy.holds(ids)`: whether notebooks that are deleted for good can still be brought back from
   it.

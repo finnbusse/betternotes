@@ -34,8 +34,11 @@ enum class UpkeepWork(val id: String) {
     /** The tablet charges. */
     CHARGING("upkeep-charging"),
 
-    /** There is a network the user allows, and the battery is not low. */
+    /** There is a network the user allows. A tablet whose battery is low may be switched off next: then the server has to have it. */
     SERVER("server-backup"),
+
+    /** Nothing but its time, for the same reason: a backup into the folder that is a day old. */
+    FOLDER("folder-backup"),
 }
 
 /** [low]: the system calls the battery low. */
@@ -68,7 +71,12 @@ data class UpkeepState(
 ) {
     /** [changed]: the library is not what it was at the last success. */
     data class Copy(val state: TabletCopyState, val changed: Boolean)
-    data class Server(val lastSuccessAt: Long?, val changed: Boolean, val wifiOnly: Boolean)
+
+    /**
+     * [sent]: how many bytes the last backup brought there. [refusedAt]: when the server refused one
+     * last, if nothing has been changed about that since: there is no room, the password is wrong.
+     */
+    data class Server(val lastSuccessAt: Long?, val changed: Boolean, val wifiOnly: Boolean, val sent: Long = 0, val refusedAt: Long? = null)
     data class Folder(val state: AutoBackupState, val changed: Boolean)
 }
 
@@ -77,8 +85,26 @@ data class UpkeepState(
  * answer, whatever started the process.
  */
 object UpkeepRules {
-    /** On battery, so long after the last backup to the server the next one is made. */
-    const val SERVER_PAUSE_MS = 60 * 60_000L
+    /**
+     * On battery there is a pause between two backups to the server: a minute for every two megabytes
+     * the last one sent, but not less than [SERVER_PAUSE_MS] and not more than [SERVER_LATEST_MS]. Who
+     * looks at something else for a moment does not cost a backup, and a notebook with recordings,
+     * which is sent as a whole, is not sent with every line. The rest is there when a tablet that was
+     * just covered leaves the network with whoever carries it.
+     */
+    const val SERVER_PAUSE_MS = 5 * 60_000L
+    const val SERVER_LATEST_MS = 60 * 60_000L
+    private const val SENT_IN_A_MINUTE = 2L * 1024 * 1024
+
+    /** On battery a server that refused the last backup is asked again after so long: only the user can change it, and that ends the pause. */
+    const val REFUSED_PAUSE_MS = 60 * 60_000L
+
+    /**
+     * The copy on the tablet goes along with a backup to the server when its own time comes this soon:
+     * the archives are made once for both. It does not do so each time, because its two versions of a
+     * notebook would then be minutes apart.
+     */
+    private const val GOES_ALONG_MS = 15 * 60_000L
 
     /** On the charger every file is read again so long after the last time: whoever charges every evening has it done every evening. */
     const val CHECK_AFTER_MS = 18 * 60 * 60_000L
@@ -107,10 +133,12 @@ object UpkeepRules {
      */
     fun waits(state: UpkeepState, charging: Boolean, now: Long): Map<UpkeepWork, Long> {
         val left = UpkeepJob.entries - state.tried
+        val withoutAll = listOf(UpkeepJob.SERVER, UpkeepJob.FOLDER)
         fun onBattery(job: UpkeepJob) = if (job in left) dueAt(job, state, charging = false, now) else null
         fun onCharger(job: UpkeepJob) = if (job in left) dueAt(job, state, charging = true, now) else null
         return buildMap {
-            (UpkeepJob.entries - UpkeepJob.SERVER).mapNotNull(::onBattery).minOrNull()?.let { put(UpkeepWork.DUE, it) }
+            (UpkeepJob.entries - withoutAll).mapNotNull(::onBattery).minOrNull()?.let { put(UpkeepWork.DUE, it) }
+            onBattery(UpkeepJob.FOLDER)?.let { put(UpkeepWork.FOLDER, it) }
             // On the charger already, the server waits for nothing but its network.
             (if (charging) UpkeepJob.entries - UpkeepJob.SERVER else UpkeepJob.entries).mapNotNull { job ->
                 val without = onBattery(job)
@@ -120,23 +148,21 @@ object UpkeepRules {
         }.mapValues { maxOf(it.value, now) }
     }
 
-    private fun mayRun(job: UpkeepJob, state: UpkeepState, power: Power, network: Network, now: Long): Boolean {
-        if (job == UpkeepJob.SERVER && state.asked) return network != Network.NONE
-        if (power.low && (!power.charging || job == UpkeepJob.INDEX)) return false
-        return when (job) {
-            // What the user writes meanwhile goes first in it, see Upkeep.letThePenGoFirst.
-            UpkeepJob.SERVER -> network == Network.UNMETERED || (network == Network.METERED && state.server?.wifiOnly == false)
-            // On a tablet that is never left alone for long it would otherwise never come to its end.
-            UpkeepJob.FOLDER -> !state.disturbed || state.folder?.let { AutoBackupRules.isLate(it.state, now) } == true
-            else -> !state.disturbed
-        }
+    /** What takes the library off the tablet does so with a low battery, too. The rest stays on it anyway, and waits. */
+    private fun mayRun(job: UpkeepJob, state: UpkeepState, power: Power, network: Network, now: Long): Boolean = when (job) {
+        // What the user writes meanwhile goes first in it, see Upkeep.letThePenGoFirst.
+        UpkeepJob.SERVER -> network == Network.UNMETERED || (network == Network.METERED && (state.asked || state.server?.wifiOnly == false))
+        // On a tablet that is never left alone for long it would otherwise never come to its end.
+        UpkeepJob.FOLDER -> !state.disturbed || state.folder?.let { AutoBackupRules.isLate(it.state, now) } == true
+        UpkeepJob.INDEX -> !power.low && !state.disturbed
+        else -> (!power.low || power.charging) && !state.disturbed
     }
 
     private fun isDue(job: UpkeepJob, state: UpkeepState, power: Power, network: Network, now: Long): Boolean {
         val at = dueAt(job, state, power.charging, now) ?: return false
         if (at <= now) return true
         // The server gets the archives of the copy: when its time has come, the copy goes first.
-        return job == UpkeepJob.COPY && !TabletCopy.restsLonger(state.copy!!.state, now) &&
+        return job == UpkeepJob.COPY && at - now <= GOES_ALONG_MS && !TabletCopy.restsLonger(state.copy!!.state, now) &&
             UpkeepJob.SERVER !in state.tried && mayRun(UpkeepJob.SERVER, state, power, network, now) && isDue(UpkeepJob.SERVER, state, power, network, now)
     }
 
@@ -149,7 +175,10 @@ object UpkeepRules {
                 state.asked -> now
                 !server.changed -> null
                 charging || state.again == job -> now
-                else -> server.lastSuccessAt?.takeIf { now - it in 0 until SERVER_PAUSE_MS }?.let { it + SERVER_PAUSE_MS } ?: now
+                else -> maxOf(
+                    after(server.lastSuccessAt, (server.sent / SENT_IN_A_MINUTE * 60_000).coerceIn(SERVER_PAUSE_MS, SERVER_LATEST_MS), now),
+                    after(server.refusedAt, REFUSED_PAUSE_MS, now),
+                )
             }
         }
         UpkeepJob.FOLDER -> state.folder?.let { AutoBackupRules.dueAt(it.state, now, it.changed, charging) }
@@ -161,4 +190,7 @@ object UpkeepRules {
             else -> state.checkedAt + if (charging) CHECK_AFTER_MS else CHECK_LATEST_MS
         }
     }
+
+    /** When a [pause] that began [since] is over; [now] when it is, or the clock was put back. */
+    private fun after(since: Long?, pause: Long, now: Long): Long = since?.takeIf { now - it in 0 until pause }?.let { it + pause } ?: now
 }

@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.app.UpkeepJob.SERVER
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupRules
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
+import de.finnbusse.betternotes.feature.settings.backup.CopyProblem
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopyState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -29,7 +30,7 @@ class UpkeepRulesTest {
 
     private fun server(ago: Long? = 5 * hour, changed: Boolean = true, wifiOnly: Boolean = true) = UpkeepState.Server(ago?.let { now - it }, changed, wifiOnly)
 
-    private fun folder(ago: Long? = 37 * hour, changed: Boolean = true, failedAgo: Long? = null) = UpkeepState.Folder(
+    private fun folder(ago: Long? = 25 * hour, changed: Boolean = true, failedAgo: Long? = null) = UpkeepState.Folder(
         AutoBackupState(
             enabled = true, folderUri = "content://f", lastSuccessAt = ago?.let { now - it },
             lastAttemptAt = failedAgo?.let { now - it }, lastError = failedAgo?.let { AutoBackupError.FOLDER_UNAVAILABLE },
@@ -62,8 +63,8 @@ class UpkeepRulesTest {
     @Test
     fun onBatteryOnlyWhatCannotWait() {
         assertEquals(listOf(DATABASE, COPY, SERVER, FOLDER), inOrder(everything, battery))
-        assertEquals("a backup into the folder waits for the charger for a while", listOf(DATABASE, COPY, SERVER), inOrder(everything.copy(folder = folder(ago = 30 * hour)), battery))
-        assertEquals("the battery is low", emptyList<UpkeepJob>(), inOrder(everything, battery.copy(low = true)))
+        assertEquals("a backup into the folder that is not a day old waits for the charger", listOf(DATABASE, COPY, SERVER), inOrder(everything.copy(folder = folder(ago = 20 * hour)), battery))
+        assertEquals("the battery is low: what takes the library off the tablet", listOf(SERVER, FOLDER), inOrder(everything, battery.copy(low = true)))
         assertEquals("low, but charging", listOf(DATABASE, COPY, SERVER, FOLDER, CHECK), inOrder(everything, charger.copy(low = true)))
     }
 
@@ -71,7 +72,7 @@ class UpkeepRulesTest {
     @Test
     fun aTabletThatNeverSeesAChargerIsNotForgotten() {
         assertEquals(
-            mapOf(UpkeepWork.DUE to 0L, UpkeepWork.CHARGING to 0L, UpkeepWork.SERVER to 0L),
+            mapOf(UpkeepWork.DUE to 0L, UpkeepWork.CHARGING to 0L, UpkeepWork.SERVER to 0L, UpkeepWork.FOLDER to 0L),
             waits(everything),
         )
         // This morning, after what was done yesterday evening.
@@ -79,7 +80,7 @@ class UpkeepRulesTest {
         assertEquals("the copy of today does not wait until tonight", 3L, waits(morning.copy(databaseDone = true)).getValue(UpkeepWork.DUE))
         assertEquals(listOf(DATABASE, COPY, SERVER), inOrder(morning.copy(copy = copy(ago = 24 * hour)), battery))
         val onlyFolder = idle.copy(folder = folder(ago = 10 * hour))
-        assertEquals("a day and a half at the latest, on the charger earlier", mapOf(UpkeepWork.DUE to 26 * 60L, UpkeepWork.CHARGING to 8 * 60L), waits(onlyFolder))
+        assertEquals("a day at the latest, on the charger earlier", mapOf(UpkeepWork.FOLDER to 14 * 60L, UpkeepWork.CHARGING to 8 * 60L), waits(onlyFolder))
         val onlyCheck = idle.copy(checkedAt = now - 10 * hour, usedAt = now)
         assertEquals("a week at the latest", mapOf(UpkeepWork.DUE to 7 * 24 * 60L - 600, UpkeepWork.CHARGING to 8 * 60L), waits(onlyCheck))
         assertEquals("never checked yet", 7 * 24 * 60L, waits(idle.copy(checkedAt = null, usedAt = now)).getValue(UpkeepWork.DUE))
@@ -94,12 +95,13 @@ class UpkeepRulesTest {
         assertEquals("the clock was put back", listOf(CHECK), inOrder(idle.copy(checkedAt = now + day), charger))
     }
 
+    /** Whoever carries the tablet out of the network a few minutes after the lesson has it there. */
     @Test
-    fun theServerGetsOneCopyAnHourOnBatteryAndAtOnceOnTheCharger() {
-        val fresh = idle.copy(server = server(ago = 20 * minute))
+    fun theServerGetsWhatIsNewWithinMinutes() {
+        val fresh = idle.copy(server = server(ago = 2 * minute))
         assertNull(UpkeepRules.next(fresh, battery, Network.UNMETERED, now))
-        assertEquals("whoever plugs the tablet in does not wait for the hour", mapOf(UpkeepWork.SERVER to 40L, UpkeepWork.CHARGING to 0L), waits(fresh))
-        assertEquals("the hour is over", SERVER, UpkeepRules.next(fresh, battery, Network.UNMETERED, now + 40 * minute))
+        assertEquals("whoever plugs the tablet in does not wait at all", mapOf(UpkeepWork.SERVER to 3L, UpkeepWork.CHARGING to 0L), waits(fresh))
+        assertEquals("the pause is over", SERVER, UpkeepRules.next(fresh, battery, Network.UNMETERED, now + 3 * minute))
         assertEquals(SERVER, UpkeepRules.next(fresh, charger, Network.UNMETERED, now))
         assertEquals(mapOf(UpkeepWork.SERVER to 0L), waits(fresh, charging = true))
         assertEquals("the first one", SERVER, UpkeepRules.next(idle.copy(server = server(ago = null)), battery, Network.UNMETERED, now))
@@ -107,7 +109,26 @@ class UpkeepRulesTest {
         assertNull("nothing changed", UpkeepRules.next(idle.copy(server = server(changed = false)), charger, Network.UNMETERED, now))
         assertNull("not over the mobile net", UpkeepRules.next(idle.copy(server = server()), battery, Network.METERED, now))
         assertEquals("unless that is allowed", SERVER, UpkeepRules.next(idle.copy(server = server(wifiOnly = false)), battery, Network.METERED, now))
-        assertEquals("tried again after a failure, without another hour", SERVER, UpkeepRules.next(fresh.copy(again = SERVER), battery, Network.UNMETERED, now))
+        assertEquals("tried again after a failure, without another pause", SERVER, UpkeepRules.next(fresh.copy(again = SERVER), battery, Network.UNMETERED, now))
+    }
+
+    /** One line in a notebook with recordings sends all of it again. */
+    @Test
+    fun theMoreTheServerGotTheLongerItRestsButNeverLongerThanAnHour() {
+        fun pause(megabytes: Long) = waits(idle.copy(server = UpkeepState.Server(now, changed = true, wifiOnly = true, sent = megabytes * 1024 * 1024))).getValue(UpkeepWork.SERVER)
+        assertEquals(listOf(5L, 5, 6, 20, 50, 60, 60), listOf(0L, 10, 12, 40, 100, 120, 900).map(::pause))
+    }
+
+    /** No room, a wrong password: asking again and again changes nothing. */
+    @Test
+    fun aServerThatRefusesIsAskedOnceAnHourOnBattery() {
+        val refused = idle.copy(server = UpkeepState.Server(now - 5 * hour, changed = true, wifiOnly = true, refusedAt = now - 20 * minute), copy = copy(ago = 45 * minute))
+        assertEquals("nor is anything copied for it", emptyList<UpkeepJob>(), inOrder(refused, battery))
+        assertEquals(40L, waits(refused).getValue(UpkeepWork.SERVER))
+        assertEquals("never yet, too", 40L, waits(refused.copy(server = refused.server!!.copy(lastSuccessAt = null))).getValue(UpkeepWork.SERVER))
+        assertEquals("whoever wants to know it now", SERVER, UpkeepRules.next(refused.copy(asked = true), battery, Network.UNMETERED, now))
+        assertEquals("on the charger it costs nobody anything", SERVER, UpkeepRules.next(refused.copy(copy = null), charger, Network.UNMETERED, now))
+        assertEquals("the clock was put back", 0L, waits(refused.copy(server = refused.server.copy(refusedAt = now + day))).getValue(UpkeepWork.SERVER))
     }
 
     @Test
@@ -116,24 +137,39 @@ class UpkeepRulesTest {
         assertEquals(SERVER, UpkeepRules.next(asked, battery.copy(low = true), Network.METERED, now))
         assertEquals("while the app is open", SERVER, UpkeepRules.next(asked.copy(disturbed = true), battery, Network.UNMETERED, now))
         assertEquals(listOf(SERVER, DATABASE, COPY, FOLDER, INDEX, CHECK), inOrder(asked, charger))
-        assertNull("without any network", UpkeepRules.next(asked, battery.copy(low = true), Network.NONE, now))
+        assertNull("without any network", UpkeepRules.next(asked.copy(folder = null), battery.copy(low = true), Network.NONE, now))
     }
 
     @Test
     fun theServerGetsTheArchivesOfTheCopy() {
-        val soon = idle.copy(copy = copy(ago = 30 * minute), server = server())
+        val soon = idle.copy(copy = copy(ago = 45 * minute), server = server())
         assertEquals("the copy would have time, but not twice the work", listOf(COPY, SERVER), inOrder(soon, battery))
         assertEquals("nothing for the server, no hurry", emptyList<UpkeepJob>(), inOrder(soon.copy(server = server(ago = minute)), battery))
-        val large = soon.copy(copy = copy(ago = 30 * minute, lastBytes = 500L * 1024 * 1024))
+        assertEquals("the versions of the copy are about an hour apart", listOf(SERVER), inOrder(soon.copy(copy = copy(ago = 40 * minute)), battery))
+        val large = soon.copy(copy = copy(ago = 45 * minute, lastBytes = 500L * 1024 * 1024))
         assertEquals("a large notebook is not written every hour for that", listOf(SERVER), inOrder(large, battery))
-        assertEquals("the copy is as it should be", listOf(SERVER), inOrder(soon.copy(copy = copy(ago = 30 * minute, changed = false)), battery))
+        assertEquals("the copy is as it should be", listOf(SERVER), inOrder(soon.copy(copy = copy(ago = 45 * minute, changed = false)), battery))
         assertEquals("beside the user only the server", listOf(SERVER), inOrder(soon.copy(disturbed = true), battery))
     }
 
     @Test
     fun theUserIsNotDisturbedUnlessItHasWaitedForTooLong() {
-        assertEquals(listOf(SERVER, FOLDER), inOrder(everything.copy(disturbed = true), charger))
+        assertEquals(listOf(SERVER, FOLDER), inOrder(everything.copy(disturbed = true, folder = folder(ago = 37 * hour)), charger))
         assertEquals(listOf(SERVER), inOrder(everything.copy(disturbed = true, folder = folder(ago = 30 * hour)), charger))
+    }
+
+    /** One notebook has no room, so no copy is ever complete: the others are not copied each time the app is left for that. */
+    @Test
+    fun aCopyThatIsNeverCompleteHasItsPauseToo() {
+        fun full(wroteAgo: Long?, ago: Long? = 30 * hour) = idle.copy(
+            copy = UpkeepState.Copy(TabletCopyState(lastSuccessAt = ago?.let { now - it }, wroteAt = wroteAgo?.let { now - it }, problem = CopyProblem.SPACE), changed = true),
+        )
+        assertEquals(50L, waits(full(10 * minute)).getValue(UpkeepWork.DUE))
+        assertEquals("nor when there never was one", 50L, waits(full(10 * minute, ago = null)).getValue(UpkeepWork.DUE))
+        assertEquals("after an hour at once", 0L, waits(full(61 * minute)).getValue(UpkeepWork.DUE))
+        assertEquals("nothing was written yet today", 0L, waits(full(null)).getValue(UpkeepWork.DUE))
+        assertEquals("the clock was put back", 0L, waits(full(-hour)).getValue(UpkeepWork.DUE))
+        assertEquals("the later one counts", 55L, waits(full(5 * minute, ago = 40 * minute)).getValue(UpkeepWork.DUE))
     }
 
     @Test
@@ -150,8 +186,8 @@ class UpkeepRulesTest {
     fun theBackupIntoAFolder() {
         fun due(folder: UpkeepState.Folder, charging: Boolean) = AutoBackupRules.dueAt(folder.state, now, folder.changed, charging)?.let { (it - now) / minute }
         assertEquals("the first one at once", 0L, due(folder(ago = null), charging = false))
-        assertEquals(6 * 60L, due(folder(ago = 30 * hour), charging = false))
-        assertEquals("on the charger a little less than a day", -12 * 60L, due(folder(ago = 30 * hour), charging = true))
+        assertEquals("once a day, as the settings say", 4 * 60L, due(folder(ago = 20 * hour), charging = false))
+        assertEquals("on the charger a little less than a day", -2 * 60L, due(folder(ago = 20 * hour), charging = true))
         assertNull("nothing changed", due(folder(changed = false), charging = true))
         assertEquals("not again within an hour after a failure", 50L, due(folder(failedAgo = 10 * minute), charging = true))
         assertEquals("the clock was put back", 0L, due(folder(ago = -hour), charging = false))

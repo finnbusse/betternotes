@@ -117,7 +117,7 @@ class UpkeepTest {
 
         library.changeState { it.copy(day = "", checked = "") }
         app.upkeep.onAppLeft()
-        assertEquals("what is due, and what waits for the charger", listOf(UpkeepWork.DUE, UpkeepWork.CHARGING), queued())
+        assertEquals("what is due, what waits for the charger, and the folder", listOf(UpkeepWork.DUE, UpkeepWork.CHARGING, UpkeepWork.FOLDER), queued())
         assertTrue(app.librarySafety.copies.list().size > copies)
         work.cancelAllWork().result.get()
         Unit

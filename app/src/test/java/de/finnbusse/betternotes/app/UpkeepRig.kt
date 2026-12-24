@@ -55,9 +55,9 @@ internal abstract class SystemRig(
     }
 
     private fun mayStart(work: UpkeepWork, request: UpkeepQueue.Request) = work !in running && request.network <= network && when {
-        request.asked -> true
         work == UpkeepWork.CHARGING -> charging
-        else -> !low
+        work == UpkeepWork.DUE -> !low
+        else -> true
     }
 
     /** When the first of what waits for nothing but its time is due; null when there is nothing. */

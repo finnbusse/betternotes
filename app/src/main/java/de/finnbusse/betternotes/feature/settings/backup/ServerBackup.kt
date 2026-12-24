@@ -133,6 +133,9 @@ class ServerBackup internal constructor(
     @Volatile
     private var holding = false
 
+    /** How many bytes of archives this sync has brought to the server. */
+    private var sent = 0L
+
     /** Called for every library file a sync reads (tests count them). */
     internal var onFileRead: ((String) -> Unit)? = null
 
@@ -224,7 +227,13 @@ class ServerBackup internal constructor(
         if (!config.enabled || !config.configured) return null
         // What was done for another server or folder does not count for this one.
         val state = loadState().takeIf { it.target == config.target } ?: SyncState()
-        return UpkeepState.Server(state.lastSuccessAt, changed = library == null || library != state.libraryFingerprint, config.wifiOnly)
+        return UpkeepState.Server(
+            state.lastSuccessAt,
+            changed = library == null || library != state.libraryFingerprint,
+            config.wifiOnly,
+            sent = state.lastSent,
+            refusedAt = state.lastAttemptAt.takeIf { state.lastProblem?.transient == false },
+        )
     }
 
     /** "Back up now": queues a sync that waits only for any network. */
@@ -299,6 +308,7 @@ class ServerBackup internal constructor(
             val generation = loadState().libraryGeneration
             val job = currentCoroutineContext().job
             check = { if (app.upkeep.letThePenGoFirst(locked = holding, going = job::ensureActive) && holding && isReplaced(generation)) throw Busy() }
+            sent = 0
             val result = withContext(io) { app.libraryRecords.use { syncBlocking(client, config) } }
                 ?: return SyncOutcome.Busy
             updateState {
@@ -310,6 +320,7 @@ class ServerBackup internal constructor(
                     libraryFingerprint = if (result.waiting.isEmpty() && !result.full) quick else null,
                     documents = result.index.liveDocuments.size,
                     bytes = result.index.size,
+                    lastSent = sent,
                     waiting = result.waiting,
                     damaged = result.damaged,
                 )
@@ -616,6 +627,7 @@ class ServerBackup internal constructor(
             client.put(dir + (name + PART), size, parcel::open) { sent -> progress(sent.toFloat() / size.coerceAtLeast(1)) }
             if (!parcel.isWhole()) throw UnreadableException()
             client.move(dir + (name + PART), dir + name, overwrite = true)
+            sent += size
         } catch (e: WebDavException) {
             // On a full server, what did arrive of it takes the room of others.
             if (e.failure == WebDavFailure.QUOTA) runCatching { client.delete(dir + (name + PART)) }

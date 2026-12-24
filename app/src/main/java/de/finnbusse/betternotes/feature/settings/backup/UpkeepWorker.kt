@@ -48,7 +48,7 @@ internal interface UpkeepQueue {
  */
 open class UpkeepWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     /** What is not in the input, for work that an earlier version queued (`EarlierWorkers.kt`). */
-    protected open val work: UpkeepWork get() = UpkeepWork.DUE
+    protected open val work: UpkeepWork get() = UpkeepWork.FOLDER
     protected open val network: Network get() = Network.NONE
 
     override suspend fun doWork(): Result {
@@ -86,7 +86,7 @@ internal class SystemQueue(private val context: Context) : UpkeepQueue {
         val constraints = Constraints.Builder()
             .setRequiresCharging(work == UpkeepWork.CHARGING)
             // Not "device idle": a tablet that is used every evening on its charger never is.
-            .setRequiresBatteryNotLow(work != UpkeepWork.CHARGING && !request.asked)
+            .setRequiresBatteryNotLow(work == UpkeepWork.DUE)
             .setRequiresStorageNotLow(request.room)
             .setRequiredNetworkType(
                 when (request.network) {
