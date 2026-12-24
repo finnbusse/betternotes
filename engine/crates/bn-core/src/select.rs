@@ -673,7 +673,7 @@ mod tests {
         assert_eq!(at(&sprite, 100, 160)[3], 128, "selected highlighter at half opacity");
 
         // one layer at a time: one above the other they are the whole sprite
-        let mut one = |flags: u32| {
+        let one = |flags: u32| {
             let mut pixels = vec![0xEEu8; vp.byte_len()];
             assert!(render_selection(&view, &vp, flags, &mut pixels).expect("render"));
             pixels

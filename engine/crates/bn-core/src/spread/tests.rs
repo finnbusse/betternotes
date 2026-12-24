@@ -230,6 +230,43 @@ fn the_line_below_an_underlined_word_is_a_line_of_its_own() {
 }
 
 /// Limits below `lim` and clear of the ends of an integral sign, between two lines of text.
+/// A page of physics notes, each line named by the number of the printed line it stands on. The
+/// tests of the app write the same page.
+fn physics_notes() -> (Sheet, Vec<String>) {
+    let page = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/src/test/resources/room/wurf.txt"));
+    let mut sheet = Sheet::new("spread-notes");
+    let mut lines: Vec<String> = Vec::new();
+    // The lines marked `next` belong to the page behind it.
+    for (line, points) in page.lines().filter_map(|text| text.split_once(' ')).filter(|(line, _)| *line != "next") {
+        let values: Vec<f32> = points.split([' ', ',']).map(|v| v.parse().expect("a number")).collect();
+        let samples = values.chunks_exact(2).enumerate().filter_map(|(i, p)| Sample::quantized(p[0], p[1], 0.5, 0.0, i as f32 * 8.0));
+        sheet.stroke(line, Brush::Ballpoint, if line == "1" { 1.65 } else { 1.35 }, samples.collect());
+        if lines.last().is_none_or(|last| last != line) {
+            lines.push(line.to_owned());
+        }
+    }
+    (sheet, lines)
+}
+
+#[test]
+fn an_index_goes_with_its_formula_at_every_height() {
+    let (sheet, lines) = physics_notes();
+    // The y of `v_y` hangs below the line and stands alone there.
+    let plan = sheet.plan(300.0, 562.0);
+    assert_eq!(plan.lines, 8, "lines from the gap on");
+    for y in 50..=850 {
+        let plan = sheet.plan(300.0, y as f32);
+        for line in &lines {
+            let ids = sheet.ids(line);
+            let places: Vec<usize> = ids.iter().filter_map(|id| plan.below.iter().position(|other| other == id)).collect();
+            assert!(places.is_empty() || places.len() == ids.len(), "line {line} is torn by a press at {y}");
+            // All strokes of a line end where the line ends, so that they go to a new page together.
+            let ends: HashSet<u32> = places.iter().map(|i| plan.line_ends[*i].to_bits()).collect();
+            assert!(ends.len() <= 1, "line {line} has {} ends after a press at {y}", ends.len());
+        }
+    }
+}
+
 #[test]
 fn limits_stay_with_their_sign() {
     for content in [Content::Limit, Content::LooseIntegral] {
