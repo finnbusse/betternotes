@@ -87,7 +87,10 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         if (isVisible) controller.onShown()
     }
 
-    fun invalidatePages() = pagesView.invalidate()
+    fun invalidatePages() {
+        pagesView.invalidate()
+        ink.onPagesChanged()
+    }
     fun invalidateOverlay() = overlayView.invalidate()
 
     fun applySettings(s: AppSettings) {

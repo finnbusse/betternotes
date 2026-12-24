@@ -129,6 +129,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val inkPx = RectF()
+    private val marked = ArrayList<PageSlot>(2)
+    private val markedArea = RectF()
 
     private val holdCheck = Runnable { checkHold() }
 
@@ -915,13 +917,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /**
      * Draws a finished stroke where the tiles do not have it yet. They arrive one by one, over
-     * several frames when there are many, and ink on top of itself is darker.
+     * several frames when there are many, and ink on top of itself is darker. [plain]: into a layer
+     * that is blended as a whole.
      */
-    private fun drawCommitted(canvas: Canvas, w: WetStroke) {
+    private fun drawCommitted(canvas: Canvas, w: WetStroke, plain: Boolean = false) {
         if (!isSeenWet(w)) return
         canvas.save()
         c.renderer.clipOutTiles(canvas, w.slot, w.layer, rect) { it.upTo >= w.commitRevision }
-        wetInk.draw(canvas, w)
+        if (plain) wetInk.drawPlain(canvas, w) else wetInk.draw(canvas, w)
         canvas.restore()
     }
 
@@ -1137,7 +1140,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /** The overlay, with the wet ink and the cursor ([ink]) unless they are drawn elsewhere ([InkStage]). */
     fun drawOverlay(canvas: Canvas, ink: Boolean) {
-        if (ink) drawInk(canvas)
+        if (ink) drawWetStrokes(canvas)
         if (op == Op.LASSO) opSlot?.let { lasso.draw(canvas, it) }
         drawFlashes(canvas)
         drawLaser(canvas)
@@ -1165,11 +1168,55 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /** Draws the ink that is not in the tiles yet. */
     fun drawInk(canvas: Canvas) {
+        drawWetHighlighters(canvas)
+        drawWetStrokes(canvas)
+    }
+
+    /** The part of [drawInk] that lies under the ink of the page, and is drawn before anything above the page. */
+    fun drawWetHighlighters(canvas: Canvas) {
         updateWetInk()
-        for (i in committed.indices) drawCommitted(canvas, committed[i])
+        marked.clear()
+        for (i in committed.indices) committed[i].let { if (it.highlighter && it.slot !in marked && isSeenWet(it)) marked += it.slot }
+        wet?.let { if (it.highlighter && !it.isEmpty && it.slot !in marked) marked += it.slot }
+        for (i in marked.indices) drawWetHighlighters(canvas, marked[i])
+        marked.clear()
+    }
+
+    private fun drawWetHighlighters(canvas: Canvas, ps: PageSlot) {
+        markedArea.setEmpty()
+        var n = 0
+        forEachWetHighlighter(ps) { w ->
+            wetInk.area(w, markedArea)
+            n++
+        }
+        // alone on the ground it needs nothing of the page under it
+        if (n > 1 || c.renderer.isMarked(ps, markedArea)) {
+            c.renderer.drawWithWetHighlighters(canvas, ps, markedArea)
+        } else {
+            forEachWetHighlighter(ps) { w -> if (w === wet) wetInk.draw(canvas, w) else drawCommitted(canvas, w) }
+        }
+    }
+
+    /** Draws the highlighters of [ps] that are not in the tiles yet into the layer of those that are. */
+    fun drawAmongHighlighters(canvas: Canvas, ps: PageSlot) = forEachWetHighlighter(ps) { w ->
+        if (w === wet) wetInk.drawPlain(canvas, w) else drawCommitted(canvas, w, plain = true)
+    }
+
+    private inline fun forEachWetHighlighter(ps: PageSlot, act: (WetStroke) -> Unit) {
+        for (i in committed.indices) committed[i].let { if (it.highlighter && it.slot === ps && isSeenWet(it)) act(it) }
+        wet?.let { if (it.highlighter && it.slot === ps && !it.isEmpty) act(it) }
+    }
+
+    /** True while a highlighter that is not in the tiles yet may show a part of the page with it. */
+    val showsPage: Boolean get() = wet?.highlighter == true || committed.any { it.highlighter }
+
+    /** The part of [drawInk] that lies above the ink of the page. */
+    private fun drawWetStrokes(canvas: Canvas) {
+        updateWetInk()
+        for (i in committed.indices) if (!committed[i].highlighter) drawCommitted(canvas, committed[i])
         for (i in waiting.indices) wetInk.draw(canvas, waiting[i])
         pending?.let { wetInk.draw(canvas, it) }
-        wet?.let { wetInk.draw(canvas, it) }
+        wet?.let { if (!it.highlighter) wetInk.draw(canvas, it) }
     }
 
     private val cursorShown: Boolean get() = hoverVisible && op != Op.STROKE

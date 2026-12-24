@@ -100,6 +100,14 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
         canvas.restore()
     }
 
+    /** Draws nothing but the shape of [w] in its colour, for a layer that is blended as a whole. */
+    fun drawPlain(canvas: Canvas, w: WetStroke) {
+        canvas.save()
+        toPage(canvas, w.slot)
+        contours(canvas, w, w.argb)
+        canvas.restore()
+    }
+
     /** Provisional ink of a gesture waiting for its page (a plain polyline at the tool width). */
     fun draw(canvas: Canvas, p: PendingGesture) {
         if (!isInk(p)) return
@@ -121,6 +129,13 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
             canvas.drawPath(p.path, line)
         }
         canvas.restore()
+    }
+
+    /** Adds to [out] (page pt) what [draw] paints on for [w]. */
+    fun area(w: WetStroke, out: RectF) {
+        val room = EDGE_PX / c.viewport.scale
+        w.bounds(ink)
+        out.union(ink.left - room, ink.top - room, ink.right + room, ink.bottom + room)
     }
 
     /** Adds to [out] (px of the canvas view) what [draw] paints on for [w]. */
