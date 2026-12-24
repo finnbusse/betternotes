@@ -396,7 +396,7 @@ class CanvasNavigationE2ETest {
         val my = (sel.top + sel.bottom) / 2f
         h.stroke(listOf(Pt(mx, my), Pt(mx + 30f, my), Pt(mx + 60f, my), Pt(mx + 100f, my)), screen = true, batch = 1)
         val s1 = selBounds()
-        assertEquals(100f / vp.scale, s1[0] - s0[0], 1f)
+        assertEquals(100f / vp.scale - h.penSlop, s1[0] - s0[0], 1f)
         assertEquals(s0[1], s1[1], 1f)
         h.tap(b[0], b[1] - 25f)
         assertNull(h.controller.selection.value)
@@ -541,15 +541,43 @@ class CanvasNavigationE2ETest {
         val cx = (sel.frame[0] + sel.frame[2]) / 2f
         // move it 60 pt to the right
         h.stroke(listOf(Pt(h.sx(cx), h.sy(cy)), Pt(h.sx(cx + 30f), h.sy(cy)), Pt(h.sx(cx + 60f), h.sy(cy))), screen = true, batch = 1)
-        assertEquals(x0 + 60f, boxes().single().bounds[0], 1f)
+        assertEquals(x0 + 60f - h.penSlop, boxes().single().bounds[0], 1f)
         // pull the right edge 25 pt outwards
         val rx = Affine.mapX(sel.frameM, sel.frame[2], cy)
         val ry = Affine.mapY(sel.frameM, sel.frame[2], cy)
         assertEquals(SelectionGeometry.RIGHT, sel.hit(h.sx(rx), h.sy(ry)))
         h.stroke(listOf(Pt(h.sx(rx), h.sy(ry)), Pt(h.sx(rx + 12f), h.sy(ry)), Pt(h.sx(rx + 25f), h.sy(ry))), screen = true, batch = 1)
         val box = boxes().single()
-        assertEquals("width follows the finger at zoom 2 (${box.element.w})", 125f, box.element.w, 1.5f)
-        assertEquals(x0 + 60f, box.bounds[0], 1f)
+        assertEquals("width follows the finger at zoom 2 (${box.element.w})", 125f - h.penSlop, box.element.w, 1f)
+        assertEquals(x0 + 60f - h.penSlop, box.bounds[0], 1f)
+    }
+
+    // ------------------------------------------------------------------ the way home
+
+    @Test
+    fun whereThePageLiesIsToldToTheCardItGoesHomeTo() {
+        open(notebook(4))
+        val c = h.controller
+        val vp = c.viewport
+        val first = c.pageInView()!!
+        assertTrue("the card shows this page", first.isPictured)
+        assertEquals(h.sx(0f), first.at.left, 0.5f)
+        assertEquals(h.sy(0f), first.at.top, 0.5f)
+        assertEquals(595f * vp.scale, first.at.width, 0.5f)
+        // another page is where it lies, and not what the card shows
+        c.scrollToPage(2, animate = false)
+        val third = c.pageInView()!!
+        assertFalse(third.isPictured)
+        assertEquals(h.sy(0f, 2), third.at.top, 0.5f)
+        // of a page whose edges are far outside, the part of the window it fills
+        c.scrollToPage(0, animate = false)
+        c.setZoom(4f, animate = false)
+        vp.panBy(0f, -1_500f)
+        c.onViewportChanged()
+        val part = c.pageInView()!!
+        assertFalse(part.isPictured)
+        assertTrue("in the window: ${part.at}", part.at.left >= 0f && part.at.top >= 0f && part.at.right <= vp.width && part.at.bottom <= vp.height)
+        assertTrue("and not nothing", part.at.width > vp.width / 2f && part.at.height > vp.height / 2f)
     }
 
     // ------------------------------------------------------------------ F5: rotation

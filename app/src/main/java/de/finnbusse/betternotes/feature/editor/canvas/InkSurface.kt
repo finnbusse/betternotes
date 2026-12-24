@@ -226,15 +226,20 @@ internal class InkStage(private val host: CanvasHostView, private val c: CanvasE
 
     /** Nothing lies above the ink, touches it or cuts it off, and the canvas is shown as it is. */
     private fun standsApart(): Boolean {
-        val covers = covers ?: return false
-        if (c.host !== host) return false
+        if (covers == null || c.host !== host) return false
         // a screen that comes or goes is faded and scaled as a whole
         if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) return false
         if (c.input.drawsAboveInk || c.selectionState.isSeen || c.textEditor.isEditing) return false
         if (area.left < 0 || area.top < 0 || area.right > host.width || area.bottom > host.height) return false
+        return !isCovered(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat())
+    }
+
+    /** Whether the chrome lies over a part of [l], [t], [r], [b] (px of the canvas); false while nobody tells. */
+    fun isCovered(l: Float, t: Float, r: Float, b: Float): Boolean {
+        val covers = covers ?: return false
         host.getLocationInWindow(hostAt)
         val x = hostAt[0]
         val y = hostAt[1]
-        return !covers.touch((x + area.left).toFloat(), (y + area.top).toFloat(), (x + area.right).toFloat(), (y + area.bottom).toFloat())
+        return covers.touch(x + l, y + t, x + r, y + b)
     }
 }

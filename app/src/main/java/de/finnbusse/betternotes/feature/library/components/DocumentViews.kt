@@ -116,10 +116,8 @@ fun DocumentPreview(
             .clip(shape)
             .background(Color(doc.defaultPaperColor)),
     ) {
-        DocumentThumbnail(doc.id, Modifier.fillMaxSize(), widthPx)
-        if (doc.coverColor != NEUTRAL_COLOR) {
-            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(4.dp).background(BnPalette.tone(doc.coverColor).accent))
-        }
+        val spine = if (doc.coverColor != NEUTRAL_COLOR) BnPalette.tone(doc.coverColor).accent else Color.Unspecified
+        DocumentThumbnail(doc.id, Modifier.fillMaxSize(), widthPx, spine = spine)
     }
 }
 

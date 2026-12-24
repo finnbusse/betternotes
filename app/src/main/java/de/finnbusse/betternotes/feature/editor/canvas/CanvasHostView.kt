@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.input.motionprediction.MotionEventPredictor
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.AppSettings
+import kotlin.math.max
 import kotlin.math.pow
 
 /** A plain hardware-accelerated layer that draws through [painter]. */
@@ -74,7 +75,9 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
             velocityOut
         }
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-            controller.textEditor.onImeInsets(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()).bottom
+            controller.textEditor.onImeInsets(ime, max(0, ime - bars))
             insets
         }
     }

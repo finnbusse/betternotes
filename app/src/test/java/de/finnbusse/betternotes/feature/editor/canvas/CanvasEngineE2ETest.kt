@@ -211,7 +211,7 @@ class CanvasEngineE2ETest {
         val dx = 100f * h.controller.viewport.scale
         h.stroke(listOf(Pt(cx, cy), Pt(cx + dx / 3, cy), Pt(cx + 2 * dx / 3, cy), Pt(cx + dx, cy)), screen = true, batch = 1)
         val b1 = selBounds()
-        assertEquals(b0[0] + 100f, b1[0], 1.5f)
+        assertEquals(b0[0] + 100f - h.penSlop, b1[0], 1.5f)
         assertEquals(b0[1], b1[1], 1.5f)
         assertEquals(1, h.count(NativeEngine.KIND_STROKE))
 

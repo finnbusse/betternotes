@@ -23,6 +23,7 @@ import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -78,6 +79,14 @@ class PageRequestsE2ETest {
         app.library.setViewState(doc.id, 2, ElementJson.encodeToString(ViewStateJson.serializer(), ViewStateJson(2, 297f, 400f, 1f)))
     }
 
+    /** Closes the notebook. Its place is stored behind it: whoever writes another one waits for that. */
+    private fun leave() {
+        val before = app.scope.coroutineContext.job.children.toSet()
+        h!!.close()
+        val storing = app.scope.coroutineContext.job.children.toSet() - before
+        waitUntil(message = "place stored") { storing.all { it.isCompleted } }
+    }
+
     /** The document row arrives only when this is completed; the pages come at once. */
     private fun holdDocument(): CompletableDeferred<Unit> {
         val held = CompletableDeferred<Unit>()
@@ -93,8 +102,8 @@ class PageRequestsE2ETest {
 
     @Test
     fun aJumpBeforeTheDocumentIsKnownIsNotOverwrittenByTheStoredPlace() {
-        leftOnPageThree()
         for (animate in listOf(false, true)) {
+            leftOnPageThree()
             val document = holdDocument()
             h = CanvasHarness(app, doc.id, waitForPage = false)
             assertNull(c.document.value)
@@ -105,7 +114,7 @@ class PageRequestsE2ETest {
             repeat(30) { h!!.advance(16) }
             assertEquals("animate=$animate", 8, shown())
             assertEquals(8, c.currentPageIndex.value)
-            h!!.close()
+            leave()
         }
         // without a jump the stored place is shown
         leftOnPageThree()

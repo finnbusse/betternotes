@@ -33,6 +33,9 @@ class ThumbnailStore(
     private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
+
+    /** The picture of each page that was seen last, whatever its width and version (keys of [memory]). */
+    private val latest = LruCache<String, String>(512)
     private val renderSlots = Dispatchers.IO.limitedParallelism(2)
     private val locks = HashMap<String, Mutex>()
 
@@ -43,6 +46,9 @@ class ThumbnailStore(
 
     /** Thumbnail from memory only (no I/O), or null. */
     fun peek(page: PageEntity, widthPx: Int): Bitmap? = memory.get(key(page, widthPx, look))
+
+    /** What is in memory of the page: its thumbnail, or one of another width or an earlier version that can stand in for it; or null. */
+    fun peekAny(page: PageEntity, widthPx: Int): Bitmap? = peek(page, widthPx) ?: latest.get(page.id)?.let(memory::get)
 
     override fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
@@ -77,7 +83,11 @@ class ThumbnailStore(
                     val file = files.thumbFile(page.docId, page.id, page.thumbVersion, widthPx, drawn)
                     val cached = if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
                     val bitmap = cached ?: runCatching { rasterizer.render(page, widthPx, RenderOptions(allowReadOnly = true, board = frame)) }.getOrNull()?.also { if (look == rasterizer.look) write(it, file, page, look) }
-                    if (bitmap != null && look == rasterizer.look) memory.put(key, bitmap)
+                    if (bitmap != null && look == rasterizer.look) {
+                        memory.put(key, bitmap)
+                        // A board cut to the shape of a widget stands in for no card.
+                        if (frame == null) latest.put(page.id, key)
+                    }
                     bitmap
                 }
             }
