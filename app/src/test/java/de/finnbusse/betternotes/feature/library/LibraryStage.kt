@@ -45,7 +45,8 @@ internal class LibraryStage(private val rule: AndroidComposeTestRule<*, *>) {
         app = testContainer()
         ids = LibraryTestData.seed(app)
         runBlocking {
-            app.settings.update { it.copy(libraryLayout = if (list) LibraryLayout.LIST else LibraryLayout.GRID) }
+            // The settings outlive a test: another one may have switched the feedback off.
+            app.settings.update { it.copy(libraryLayout = if (list) LibraryLayout.LIST else LibraryLayout.GRID, hapticFeedback = true) }
             app.before()
         }
         val hand = object : HapticFeedback {
