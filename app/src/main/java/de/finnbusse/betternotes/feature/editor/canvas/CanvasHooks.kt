@@ -7,10 +7,10 @@ import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.Tool
 
 // What tools and helpers of the canvas can hang on to, without the canvas knowing them: things
-// that lie on the page and can be touched (PageGuest), helpers that go along with a stroke
-// (StrokeAssist) and short pictures above the page (OverlayEffect). Everything here is called on
-// the main thread and in px of the canvas view unless it says otherwise. Without a guest, a helper
-// or an effect every call ends at its first line; none of them allocates.
+// that lie on the page and can be touched (PageGuest) and helpers that go along with a stroke
+// (StrokeAssist). Everything here is called on the main thread and in px of the canvas view unless
+// it says otherwise. Without a guest or a helper every call ends at its first line; none of them
+// allocates.
 
 /** Millimetres on the glass are counted in dp: 160 of them are an inch. */
 internal const val DP_PER_MM = 160f / 25.4f
@@ -422,34 +422,6 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
     private fun lead(index: Int, begun: Int) {
         leader = all[index]
         for (k in 0 until begun) if (k != index) all[k].cancelled(stroke)
-    }
-}
-
-/** A short picture above the ink: something that fades out, flashes or glides to its place. */
-internal fun interface OverlayEffect {
-    /** Draws how it looks at [nowMs] (uptime); false = it is over, and has drawn nothing. */
-    fun draw(canvas: Canvas, nowMs: Long): Boolean
-}
-
-/** The effects that are running on one canvas. While [isRunning] the canvas draws frame after frame. */
-internal class OverlayEffects(private val requestFrame: () -> Unit) {
-    private val running = ArrayList<OverlayEffect>()
-
-    val isRunning: Boolean get() = running.isNotEmpty()
-
-    fun add(effect: OverlayEffect) {
-        running += effect
-        requestFrame()
-    }
-
-    fun clear() = running.clear()
-
-    fun draw(canvas: Canvas, nowMs: Long) {
-        var i = 0
-        while (i < running.size) {
-            val effect = running[i]
-            if (effect.draw(canvas, nowMs)) i++ else running.remove(effect)
-        }
     }
 }
 

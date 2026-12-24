@@ -179,20 +179,6 @@ class CanvasHooksTest {
     }
 
     @Test
-    fun effectsLeaveWhenTheyAreOver() {
-        var frames = 0
-        val effects = OverlayEffects { frames++ }
-        assertFalse(effects.isRunning)
-        effects.add { _, now -> log += "a$now"; now < 20 }
-        effects.add { _, now -> log += "b$now"; now < 40 }
-        assertEquals("a frame is asked for", 2, frames)
-        assertEquals(listOf("a10", "b10"), logged { effects.draw(canvas, 10) })
-        assertEquals(listOf("a20", "b20"), logged { effects.draw(canvas, 20) })
-        assertEquals(listOf("b40"), logged { effects.draw(canvas, 40) })
-        assertFalse(effects.isRunning)
-    }
-
-    @Test
     fun ticksExistOnEveryVersion() {
         for ((sdk, kinds) in listOf(26 to 3, 30 to 4, 33 to 4, 34 to 6, 36 to 6)) assertEquals("$sdk", kinds, Tick.entries.map { it.constant(sdk) }.distinct().size)
         assertEquals(HapticFeedbackConstants.SEGMENT_TICK, Tick.SNAP.constant(34))
