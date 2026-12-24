@@ -29,10 +29,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -248,6 +251,59 @@ class MotionTest {
             compose.waitForIdle()
             assertEquals(0, count(name))
         }
+    }
+
+    /** Pulled down it is closed when it falls: not while the finger still has it, and not when it was thrown up again. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun aSheetIsClosedWhenItFallsAndNotUnderAFinger() {
+        var open by mutableStateOf<Unit?>(Unit)
+        var closed = 0
+        val app = testContainer()
+        compose.setContent {
+            TestApp(app) {
+                SheetHost(open) {
+                    ModalBottomSheet(
+                        onDismissRequest = {},
+                        modifier = Modifier.heldSheet(),
+                        sheetState = rememberLeavingSheetState {
+                            closed++
+                            open = null
+                        },
+                    ) { Text("paper", Modifier.fillMaxWidth().height(260.dp)) }
+                }
+            }
+        }
+        compose.waitForIdle()
+        fun top() = compose.onNodeWithText("paper").fetchSemanticsNode().boundsInRoot.top
+        fun finger(block: TouchInjectionScope.() -> Unit) = compose.onAllNodes(isRoot()).onLast().performTouchInput(block)
+        val up = top()
+        compose.mainClock.autoAdvance = false
+        fun pull(by: Float) = repeat(10) {
+            finger { moveBy(Offset(0f, by / 10f)) }
+            frame()
+        }
+
+        finger { down(Offset(320f, up - 20f)) }
+        pull(260f)
+        repeat(10) { frame() }
+        assertTrue("most of it is down: $up, ${top()}", top() > up + 200f)
+        assertEquals("the finger has it", 0, closed)
+        pull(-60f)
+        finger { up() }
+        repeat(40) { frame() }
+        assertEquals("up again", up, top(), 0.5f)
+        assertEquals(0, closed)
+
+        finger { down(Offset(320f, up - 20f)) }
+        pull(200f)
+        finger { up() }
+        repeat(6) { frame() }
+        assertEquals("let go, it falls", 1, closed)
+        assertTrue(top() > up + 150f)
+        repeat(40) { frame() }
+        assertEquals(0, count("paper"))
+        assertEquals("once", 1, closed)
     }
 
     @Test

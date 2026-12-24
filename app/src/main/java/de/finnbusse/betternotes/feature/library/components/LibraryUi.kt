@@ -89,6 +89,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
+import de.finnbusse.betternotes.core.ui.heldSheet
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -546,10 +547,12 @@ fun LibrarySheet(
     dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val leave = LocalSheetLeave.current
     ModalBottomSheet(
-        onDismissRequest = { if (dismissible) onDismiss() },
-        modifier = modifier,
-        sheetState = rememberLeavingSheetState(dismissible),
+        // Material says so once the sheet is gone; in a host it was closed when it started to go.
+        onDismissRequest = { if (dismissible && leave?.leaving != true) onDismiss() },
+        modifier = modifier.heldSheet(),
+        sheetState = rememberLeavingSheetState(dismissible, onLeave = onDismiss),
         sheetGesturesEnabled = dismissible,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = BnTheme.pane,

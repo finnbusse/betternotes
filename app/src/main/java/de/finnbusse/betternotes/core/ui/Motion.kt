@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.flow.first
 
 // The movements the whole app shares; which change uses which is in docs/DESIGN.md, "Motion".
 
@@ -161,6 +163,9 @@ class SheetLeave internal constructor() {
         internal set
     internal var sheets = 0
 
+    /** Fingers were on the sheet, and all of them have let it go. */
+    internal var letGo by mutableStateOf(false)
+
     /** It has slid out. */
     internal var gone by mutableStateOf(false)
 }
@@ -199,12 +204,19 @@ fun <T : Any> SheetHost(open: T?, which: (T) -> Any = { Unit }, content: @Compos
     }
 }
 
-/** State of a bottom sheet that slides out by itself once its [SheetHost] has nothing open any more. */
+/**
+ * State of a bottom sheet that slides out by itself once its [SheetHost] has nothing open any more.
+ *
+ * @param onLeave the sheet was tapped or pulled away, or left with back: called when it starts to
+ * go, so that whoever opened it closes it there and then, not when it is gone. The sheet has to be
+ * a [heldSheet] for that.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun rememberLeavingSheetState(dismissible: Boolean = true): SheetState {
+fun rememberLeavingSheetState(dismissible: Boolean = true, onLeave: () -> Unit = {}): SheetState {
     val leave = LocalSheetLeave.current
     val swipes by rememberUpdatedState(dismissible)
+    val close by rememberUpdatedState(onLeave)
     // The same function for as long as the sheet lives: with another one Material starts it from below again.
     val mayGoTo = remember(leave) { { to: SheetValue -> to != SheetValue.Hidden || swipes || leave?.leaving == true } }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = mayGoTo)
@@ -213,6 +225,10 @@ fun rememberLeavingSheetState(dismissible: Boolean = true): SheetState {
             leave.sheets++
             onDispose { leave.sheets-- }
         }
+        LaunchedEffect(leave, state) {
+            state.awaitLeaving(leave)
+            if (!leave.leaving) close()
+        }
         LaunchedEffect(leave.leaving) {
             if (leave.leaving) {
                 try { state.hide() } finally { leave.gone = true }
@@ -220,6 +236,36 @@ fun rememberLeavingSheetState(dismissible: Boolean = true): SheetState {
         }
     }
     return state
+}
+
+/** Waits until the sheet is on its way out. Under a finger it may still come back, and so may one that was thrown up again. */
+@OptIn(ExperimentalMaterial3Api::class)
+private suspend fun SheetState.awaitLeaving(leave: SheetLeave) {
+    var last = Float.MAX_VALUE
+    snapshotFlow {
+        when {
+            targetValue != SheetValue.Hidden -> null
+            isAnimationRunning -> Float.POSITIVE_INFINITY
+            // Let go, it falls without an animation of its own.
+            leave.letGo -> requireOffset()
+            else -> null
+        }
+    }.first { at ->
+        val falls = at != null && at > last
+        last = at ?: Float.MAX_VALUE
+        falls || at == Float.POSITIVE_INFINITY
+    }
+}
+
+/** Goes on the sheet itself: tells one that a finger holds from one that was let go. */
+@Composable
+fun Modifier.heldSheet(): Modifier {
+    val leave = LocalSheetLeave.current ?: return this
+    return pointerInput(leave) {
+        awaitPointerEventScope {
+            while (true) leave.letGo = awaitPointerEvent(PointerEventPass.Initial).changes.none { it.pressed }
+        }
+    }
 }
 
 /** Put this into the sheet: while it leaves, its window takes no touches and nobody waits for it. */

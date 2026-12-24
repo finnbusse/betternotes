@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -145,7 +146,9 @@ internal fun TabletCopySheet(offer: Boolean = false, onUseFolder: (() -> Unit)? 
     }
     val back = { if (origin == null || offer) onDismiss() else origin = null }
 
-    LibrarySheet(stringResource(if (origin == null) R.string.copy_title else R.string.copy_restore), onDismiss = { back() }, dismissible = !restoring) {
+    // Pulled down the sheet is closed, whatever page it shows; back goes one page back.
+    LibrarySheet(stringResource(if (origin == null) R.string.copy_title else R.string.copy_restore), onDismiss, dismissible = !restoring) {
+        BackHandler(enabled = origin != null && !offer && !restoring) { back() }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             if (origin == null) {
                 TabletCopyOverview(

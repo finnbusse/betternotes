@@ -3,9 +3,14 @@ package de.finnbusse.betternotes.feature.library
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.library.create.PdfImportSheet
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
@@ -81,6 +86,46 @@ class SheetMotionTest {
         settle()
         assertEquals(0, sheets())
         assertEquals(listOf("Biologie LK"), opened)
+    }
+
+    /** Tapped beside, left with back or pulled down: it is closed when it starts to go, not when it is gone. */
+    @Test
+    fun aSheetThatWasSentAwayIsInNobodysWay() = with(stage) {
+        show(LibraryNavigator())
+        fun sheet(block: TouchInjectionScope.() -> Unit) = compose.onAllNodes(isRoot()).onLast().performTouchInput(block)
+        val ways = mapOf(
+            "tapped beside" to {
+                sheet {
+                    down(Offset(40f, 700f))
+                    up()
+                }
+            },
+            "back" to { compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() } },
+            "pulled down" to {
+                sheet {
+                    down(Offset(640f, at("Neues Notizheft")!!.top - 12f))
+                    repeat(10) { moveBy(Offset(0f, 40f)) }
+                    up()
+                }
+            },
+        )
+        for ((way, send) in ways) {
+            first("Neues Notizheft").performClick()
+            settle()
+            assertEquals(way, 1, sheets())
+            assertTrue(way, touchable())
+            send()
+            framesUntil("$way: touches go to what lies under it", max = 6) { !touchable() }
+            assertEquals("$way: still to be seen", 1, sheets())
+            // The next one is asked for while the last one slides out, and stays.
+            first("Whiteboard").performClick()
+            settle()
+            assertEquals("$way: the next one is there", 1, sheets())
+            assertTrue(way, touchable())
+            compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+            settle()
+            assertEquals(way, 0, sheets())
+        }
     }
 
     @Test
