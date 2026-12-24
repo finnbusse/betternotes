@@ -181,6 +181,10 @@ fun BnListGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.
     )
 }
 
+/** Space of a [BnListRow] at each end, and between its text and what is at its end. */
+internal val BnListRowPadding = 16.dp
+internal val BnListRowGap = 12.dp
+
 /**
  * Row of a [BnListGroup]. Selection is shown with a neutral tone and the filled icon, never with
  * a coloured container.
@@ -194,7 +198,8 @@ fun BnListRow(
     @DrawableRes selectedIcon: Int? = icon,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
-    /** Lines of [supporting] before it is cut; a sentence that must be read whole passes more. */
+    /** Lines of [headline] and of [supporting] before they are cut; what must be read whole passes more. */
+    headlineMaxLines: Int = 1,
     supportingMaxLines: Int = 2,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -206,7 +211,7 @@ fun BnListRow(
             .background(if (selected) BnTheme.cardSelected else BnTheme.card)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = BnListRowPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val shownIcon = if (selected) selectedIcon else icon
@@ -219,7 +224,7 @@ fun BnListRow(
                 headline,
                 style = if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = headlineMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
             if (supporting != null) {
@@ -233,7 +238,7 @@ fun BnListRow(
             }
         }
         if (trailing != null) {
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(BnListRowGap))
             trailing()
         }
     }

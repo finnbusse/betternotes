@@ -10,9 +10,13 @@ import android.os.BatteryManager
 import android.view.FrameMetrics
 import android.view.animation.AnimationUtils
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
@@ -21,11 +25,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.UpkeepJob
 import de.finnbusse.betternotes.core.Count
 import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -293,6 +299,44 @@ class MeasuringTest {
         // Threads that are gone have worked as well.
         assertEquals(0.3, share(Part.REST), 0.001)
     }
+
+    /** Whoever measures has to know when it ends, and which number is which. */
+    private fun assertNothingIsCutOff() {
+        app.measuring.start(compose.activity)
+        val measurement = app.measuring.measurement!!
+        val now = AnimationUtils.currentAnimationTimeMillis()
+        measurement.ink(now - 12, now - 2)
+        for (ms in 3L..14L) measurement.frames.add(now * 1_000_000, ms * 1_000_000, graphics = 2_500_000, mayTake = 8_333_333)
+        measurement.add(Count.LINE, 1_204)
+        for (job in UpkeepJob.entries) {
+            measurement.job(job.name, begins = true)
+            measurement.add(Count.SENT_BYTES, 123_456_789)
+            measurement.job(job.name, begins = false)
+        }
+        openPage()
+        val texts = ArrayList<TextLayoutResult>()
+        fun look(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(texts)
+            node.children.forEach(::look)
+        }
+        // The page is a window of its own, above the settings.
+        look(compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().last())
+        val said = texts.map { it.layoutInput.text.text }
+        for (line in MeasuredText(context).sections(measurement).flatMap { it.lines }) assertTrue(line.what, line.what in said)
+        assertEquals(emptyList<String>(), texts.filter { it.didOverflowHeight || (0 until it.lineCount).any(it::isLineEllipsized) }.map { it.layoutInput.text.text })
+    }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h891dp-port-420dpi")
+    fun nothingIsCutOffOnAPhone() = assertNothingIsCutOff()
+
+    @Test
+    @Config(qualifiers = "de-w360dp-h740dp-port-xxhdpi", fontScale = 1.5f)
+    fun nothingIsCutOffOnASmallPhoneWithLargeText() = assertNothingIsCutOff()
+
+    @Test
+    @Config(qualifiers = "de-w1280dp-h800dp-land-mdpi")
+    fun nothingIsCutOffOnATablet() = assertNothingIsCutOff()
 
     private fun picture(name: String, dark: Boolean = false) {
         openPage(dark)

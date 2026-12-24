@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -27,7 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
@@ -35,6 +38,8 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.core.ui.components.BnListRowGap
+import de.finnbusse.betternotes.core.ui.components.BnListRowPadding
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
@@ -67,6 +72,7 @@ internal fun MeasuringSheet(onDismiss: () -> Unit) {
                     headline = stringResource(R.string.measure_switch),
                     supporting = stringResource(R.string.measure_switch_text),
                     onClick = { toggle(!isOn) },
+                    supportingMaxLines = Int.MAX_VALUE,
                     trailing = { Switch(checked = isOn, onCheckedChange = toggle) },
                 )
             }
@@ -75,9 +81,7 @@ internal fun MeasuringSheet(onDismiss: () -> Unit) {
                 BnSectionHeader(section.title)
                 Spacer(Modifier.height(4.dp))
                 BnListGroup {
-                    for (line in section.lines) {
-                        BnListRow(headline = line.what, supporting = line.note, trailing = { Value(line.value) })
-                    }
+                    for (line in section.lines) Measured(line)
                 }
             }
             if (sections.isNotEmpty()) {
@@ -96,12 +100,21 @@ internal fun MeasuringSheet(onDismiss: () -> Unit) {
     }
 }
 
+/** A name with its number at the end; below the name where a phone with large text has no room for both. */
 @Composable
-private fun Value(text: String) = Text(
-    text,
-    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+private fun Measured(line: Line) = BoxWithConstraints {
+    val numbers = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    val texts = measurer.measure(line.what, MaterialTheme.typography.titleSmall).size.width + measurer.measure(line.value, numbers).size.width
+    val isRoom = texts <= with(LocalDensity.current) { constraints.maxWidth - BnListRowPadding.roundToPx() * 2 - BnListRowGap.roundToPx() }
+    BnListRow(
+        headline = line.what,
+        supporting = if (isRoom) line.note else listOfNotNull(line.value, line.note).joinToString("\n"),
+        headlineMaxLines = Int.MAX_VALUE,
+        supportingMaxLines = Int.MAX_VALUE,
+        trailing = if (isRoom) ({ Text(line.value, style = numbers, color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+    )
+}
 
 @Suppress("DEPRECATION")
 private fun refreshRate(activity: Activity?): Float = activity?.windowManager?.defaultDisplay?.refreshRate ?: 0f
