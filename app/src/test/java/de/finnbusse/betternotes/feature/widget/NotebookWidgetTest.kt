@@ -240,6 +240,23 @@ class NotebookWidgetTest {
         Thread.sleep(300)
         assertSame(sent, launcher.sent(id))
     }
+
+    @Test
+    fun abovePagesThatBeginLowerTheirPaperGoesOn() = runBlocking {
+        val doc = library.add("Punkte", 1, template = PaperTemplate.DOTTED)
+        val page = app.pages.getPages(doc).single()
+        val width = 400
+        // The strip above the page has rows of dots with bare paper between them, like the page itself.
+        val row = page.spacing * width / page.width
+        val picture = WidgetPictures(app.thumbnails).page(page, width, 400, head = 60)!!
+        fun dark(y: Int) = (0 until width).sumOf { 0xFF - (picture.getPixel(it, y) and 0xFF) }
+        fun dots(from: Int) = (from until from + 58).maxOf(::dark) to (from until from + 58).minOf(::dark)
+        val (most, least) = dots(0)
+        val (mostBelow, leastBelow) = dots(60 + (row * 4).toInt())
+        assertEquals("nothing runs into stripes", 0, least)
+        assertEquals(0, leastBelow)
+        assertTrue("$most, $mostBelow", most > mostBelow / 2 && most < mostBelow * 2)
+    }
 }
 
 /** No line of text is lower than its letters, and nothing reaches out of what holds it. */

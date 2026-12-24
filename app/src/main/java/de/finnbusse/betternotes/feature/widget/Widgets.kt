@@ -298,7 +298,7 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
             val width = (painter.px(area.size.width) * scale).toInt().coerceAtLeast(1)
             val height = (painter.px(area.size.height) * scale).toInt().coerceAtLeast(1)
             val corners = area.corners.scaled(scale)
-            drawn[area] = page?.let { pictures.page(it, width, height, (painter.px(area.foot) * scale).toInt(), corners) }
+            drawn[area] = page?.let { pictures.page(it, width, height, (painter.px(area.foot) * scale).toInt(), (painter.px(area.head) * scale).toInt(), corners) }
                 ?: if (keep && page != null) return null else pictures.paper(face.cover.paperColor, width, height, corners)
         }
         return painter.sized(

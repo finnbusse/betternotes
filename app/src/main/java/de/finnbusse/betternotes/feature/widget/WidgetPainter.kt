@@ -44,8 +44,11 @@ internal data class WidgetInk(val light: Int, val onLight: Int, val dark: Int, v
     }
 }
 
-/** Where a page stands in a widget: its [size], what a label covers of its [foot] (both in dp), and its [corners]. */
-internal data class PageArea(val size: WidgetSize, val foot: Int, val corners: Corners)
+/**
+ * Where a page stands in a widget: its [size], what a label covers of its [foot], how much lower it
+ * begins for the round corner beside its first line ([head]; all in dp), and its [corners].
+ */
+internal data class PageArea(val size: WidgetSize, val foot: Int = 0, val head: Int = 0, val corners: Corners)
 
 /** Puts what a widget shows into views the launcher can draw. Knows nothing about the library. */
 internal class WidgetPainter(private val context: Context, private val ink: WidgetInk?) {
@@ -75,11 +78,15 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     fun pageArea(cover: Cover, plan: NotebookPlan, size: WidgetSize, aspect: Float): PageArea {
         val r = pictureRadius
         return when (plan.style) {
-            NotebookStyle.PAGE -> PageArea(size, if (plan.wide) 0 else LABEL_HEIGHT + LABEL_GAP, Corners(r))
-            NotebookStyle.SMALL -> if (plan.title) PageArea(size.copy(height = size.height - STRIP_HEIGHT), 0, Corners(topLeft = r, topRight = r)) else PageArea(size, 0, Corners(r))
+            NotebookStyle.PAGE -> PageArea(size, foot = if (plan.wide) 0 else LABEL_HEIGHT + LABEL_GAP, corners = Corners(r))
+            NotebookStyle.SMALL -> if (plan.title) {
+                PageArea(size.copy(height = size.height - STRIP_HEIGHT), head = SMALL_HEAD, corners = Corners(topLeft = r, topRight = r))
+            } else {
+                PageArea(size, head = SMALL_HEAD, corners = Corners(r))
+            }
             NotebookStyle.BESIDE -> {
                 val ratio = if (cover.type == DocumentType.WHITEBOARD) 1.33f else aspect.coerceIn(0.7f, 1.3f)
-                PageArea(WidgetSize((size.height * ratio).coerceAtMost(size.width * 0.45f).roundToInt(), size.height), 0, Corners(topLeft = r, bottomLeft = r))
+                PageArea(WidgetSize((size.height * ratio).coerceAtMost(size.width * 0.45f).roundToInt(), size.height), head = SMALL_HEAD, corners = Corners(topLeft = r, bottomLeft = r))
             }
         }
     }
@@ -331,6 +338,9 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         private const val LABEL_GAP = 8
         private const val LABEL_HEIGHT = 56
         private const val STRIP_HEIGHT = 28
+
+        /** A small page has a small margin, but the corner of a widget is as round as on a large one. */
+        private const val SMALL_HEAD = 8
 
         fun isNight(context: Context): Boolean =
             context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
