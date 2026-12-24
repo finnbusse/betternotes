@@ -169,7 +169,7 @@ class PageStore(
         fun resetDamaged(handle: Long): Boolean = false
 
         /** `NativeEngine.pageLog`, `pageDraft` and `pageRecovery`. */
-        fun log(handle: Long, sync: Boolean) = Unit
+        fun log(handle: Long, sync: Boolean): Boolean = false
         fun draft(handle: Long, id: Long, payload: String?, height: Float) = Unit
         fun recovery(handle: Long): Int = 0
 
@@ -186,7 +186,7 @@ class PageStore(
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
         override fun health(handle: Long): Int = NativeEngine.pageHealth(handle)
         override fun resetDamaged(handle: Long): Boolean = NativeEngine.pageResetDamaged(handle)
-        override fun log(handle: Long, sync: Boolean) = NativeEngine.pageLog(handle, sync)
+        override fun log(handle: Long, sync: Boolean): Boolean = NativeEngine.pageLog(handle, sync)
         override fun draft(handle: Long, id: Long, payload: String?, height: Float) = NativeEngine.pageDraft(handle, id, payload, height)
         override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
         override fun moveBegin(handle: Long) = NativeEngine.pageMoveBegin(handle)

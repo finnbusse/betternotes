@@ -223,7 +223,9 @@ native!(fn pageResetDamaged(_env, handle: jlong) -> jboolean = JNI_FALSE; {
     Ok(to_jboolean(page(handle)?.reset_damaged().map_err(fail)?))
 });
 
-native!(fn pageLog(_env, handle: jlong, sync: jboolean) -> () = (); { page(handle)?.log_changes(sync != JNI_FALSE).map_err(fail) });
+native!(fn pageLog(_env, handle: jlong, sync: jboolean) -> jboolean = JNI_FALSE; {
+    Ok(to_jboolean(page(handle)?.log_changes(sync != JNI_FALSE).map_err(fail)?))
+});
 
 native!(fn pageDraft(env, handle: jlong, id: jlong, payload: JString<'l>, height: jfloat) -> () = (); {
     let payload = if payload.is_null() { None } else { Some(string(env, &payload)?) };

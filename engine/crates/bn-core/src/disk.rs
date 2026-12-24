@@ -8,7 +8,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CString, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -73,6 +73,10 @@ pub(crate) trait Appender: Send + Sync {
 
     /// Forces everything written so far to the disk.
     fn sync(&self) -> io::Result<()>;
+
+    /// True while `path` is a name of this file. Whoever deleted or replaced it takes along what is
+    /// written to it from then on.
+    fn is_at(&self, path: &Path) -> bool;
 }
 
 /// `RENAME_EXCHANGE` of the C library, which has a different type on each platform.
@@ -176,6 +180,13 @@ impl Appender for File {
 
     fn sync(&self) -> io::Result<()> {
         self.sync_data()
+    }
+
+    fn is_at(&self, path: &Path) -> bool {
+        match (self.metadata(), fs::metadata(path)) {
+            (Ok(file), Ok(there)) => (file.dev(), file.ino()) == (there.dev(), there.ino()),
+            _ => false,
+        }
     }
 }
 

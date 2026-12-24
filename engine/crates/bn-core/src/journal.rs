@@ -533,6 +533,7 @@ impl Unsynced {
 /// The log of an open page.
 pub(crate) struct PageLog {
     disk: Arc<dyn Disk>,
+    page: PathBuf,
     path: PathBuf,
     /// What the page file and its previous generation can be after a crash at this moment, the
     /// latest last. A log names all of them.
@@ -552,12 +553,13 @@ pub fn log_path(page: &Path) -> PathBuf {
 
 impl PageLog {
     pub fn new(disk: Arc<dyn Disk>, page: &Path, print: FilePrint, file: Content, leftover: bool, foreign: bool) -> PageLog {
-        PageLog { disk, path: log_path(page), files: vec![(print, file)], open: None, leftover, foreign }
+        PageLog { disk, page: page.to_owned(), path: log_path(page), files: vec![(print, file)], open: None, leftover, foreign }
     }
 
     /// Appends whatever `now` has that the log and the page file do not have. The result has to be
     /// synced and confirmed; `None` when everything is on the disk already.
     pub fn write(&mut self, now: &Content) -> Result<Option<Unsynced>> {
+        self.look();
         match &self.open {
             None if !self.leftover && self.files.last().is_some_and(|(_, file)| file.is(now)) => return Ok(None),
             None => self.start(now)?,
@@ -576,6 +578,7 @@ impl PageLog {
     /// [`PageLog::write`]) the new page file may take its place; [`PageLog::saved`] or
     /// [`PageLog::not_saved`] follows.
     pub fn announce(&mut self, print: FilePrint, file: &Content, now: &Content) -> Result<Option<Unsynced>> {
+        self.look();
         let file = file.in_file();
         let written = match &self.open {
             Some(log) => {
@@ -644,15 +647,33 @@ impl PageLog {
         }
     }
 
-    /// `part` is on the disk (or could not be written: `ok` is false, and the log is started again).
-    pub fn confirm(&mut self, part: &Unsynced, ok: bool) {
-        let Some(log) = self.open.as_mut().filter(|log| log.salt == part.salt) else { return };
-        if ok {
-            log.synced = log.synced.max(part.len);
-        } else {
-            // What the disk has of it is anybody's guess, and asking again would not tell.
+    /// `part` is on the disk, or could not be written (`ok` is false): then the log is started again.
+    /// Returns whether everything up to `part` is safe.
+    pub fn confirm(&mut self, part: &Unsynced, ok: bool) -> bool {
+        match self.open.as_mut() {
+            Some(log) if log.salt == part.salt && ok => {
+                log.synced = log.synced.max(part.len);
+                true
+            }
+            Some(log) if log.salt == part.salt => {
+                // What the disk has of it is anybody's guess, and asking again would not tell.
+                self.open = None;
+                self.leftover = true;
+                false
+            }
+            // Started again since, with everything there was.
+            Some(_) => true,
+            // Somebody else was told that the disk does not have it; such an error is told only once.
+            None => false,
+        }
+    }
+
+    /// Notices that the open log was taken away: its page was deleted and came back while it was
+    /// open. Nobody would find what is appended to it.
+    fn look(&mut self) {
+        if self.open.as_ref().is_some_and(|log| !log.file.is_at(&self.path)) {
             self.open = None;
-            self.leftover = true;
+            self.leftover = self.disk.exists(&self.path);
         }
     }
 
@@ -692,6 +713,10 @@ impl PageLog {
             // middle of a save may have left the page file with a name that is not on the disk yet:
             // it has to be before the only log that leads on from its predecessor goes.
             self.disk.sync_dir(&parent_dir(&self.path));
+        }
+        if self.files.iter().all(|(print, _)| print.exists) && !self.disk.exists(&self.page) {
+            // The page file was taken away: the log has to hold all of the page.
+            self.files.insert(0, (FilePrint::NONE, Content::of(&PageData::empty())));
         }
         let salt = new_salt();
         let mut bytes = head(salt);

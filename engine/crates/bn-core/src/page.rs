@@ -465,8 +465,7 @@ impl Page {
         if let Some(part) = unsynced {
             let synced = part.sync().is_ok();
             let mut log = lock(&self.log);
-            log.confirm(&part, synced);
-            if !synced {
+            if !log.confirm(&part, synced) {
                 log.not_saved();
                 prepared.discard();
                 return Ok(false);
@@ -510,24 +509,30 @@ impl Page {
     /// `sync` it survives a power cut as well when this returns. Costs a few hundred bytes for a
     /// stroke. Does nothing on a read-only page. When it fails the page is as safe as it is
     /// without a log: nothing is lost from memory, and the next [`Page::save`] writes everything.
-    pub fn log_changes(&self, sync: bool) -> Result<()> {
-        let unsynced = {
+    ///
+    /// Returns true when everything that is on the page is on the disk now, in its file or in its
+    /// log; not before it was synced, and not while content that moves has to wait
+    /// ([`Page::move_begin`]). Never for a read-only page, of which nothing is kept.
+    pub fn log_changes(&self, sync: bool) -> Result<bool> {
+        let (unsynced, all) = {
             let mut log = lock(&self.log);
-            let now = {
+            let (now, all) = {
                 let state = lock(&self.state);
                 if state.read_only {
-                    return Ok(());
+                    return Ok(false);
                 }
-                state.for_disk().0
+                (state.for_disk().0, state.moves.is_empty())
             };
-            log.write(&now)?
+            (log.write(&now)?, all)
         };
-        let Some(part) = unsynced.filter(|_| sync) else {
-            return Ok(());
-        };
+        let Some(part) = unsynced else { return Ok(all) };
+        if !sync {
+            return Ok(false);
+        }
         let synced = part.sync();
-        lock(&self.log).confirm(&part, synced.is_ok());
-        synced.map_err(|e| storage::io_error(&self.path, e))
+        let safe = lock(&self.log).confirm(&part, synced.is_ok());
+        synced.map_err(|e| storage::io_error(&self.path, e))?;
+        Ok(safe && all)
     }
 
     /// The last user of the page lets go of it. Its log is deleted when the page file has

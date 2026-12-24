@@ -31,10 +31,11 @@ enum Step {
     SyncNames { dir: PathBuf },
 }
 
+/// Shared, because every crash that is looked at has a copy of the disk.
 #[derive(Clone, Default)]
 struct FileState {
-    now: Vec<u8>,
-    synced: Vec<u8>,
+    now: Arc<Vec<u8>>,
+    synced: Arc<Vec<u8>>,
 }
 
 /// What a name stands for.
@@ -67,11 +68,11 @@ impl Contents {
                 self.rename_all(vec![(path.clone(), Some(Entry::File(*file)))]);
             }
             Step::Write { file, at, bytes } => {
-                let now = &mut self.files[*file].now;
+                let now = Arc::make_mut(&mut self.files[*file].now);
                 now.resize(now.len().max(at + bytes.len()), 0);
                 now[*at..at + bytes.len()].copy_from_slice(bytes);
             }
-            Step::Truncate { file, len } => self.files[*file].now.truncate(*len),
+            Step::Truncate { file, len } => Arc::make_mut(&mut self.files[*file].now).truncate(*len),
             Step::SyncFile { file } => {
                 let file = &mut self.files[*file];
                 file.synced = file.now.clone();
@@ -219,7 +220,13 @@ impl SimDisk {
     pub fn work(&self) -> Work {
         let inner = lock(&self.inner);
         let mut work = Work::default();
-        let mut logs = Vec::new();
+        // The files there were at the beginning come first.
+        let mut logs = vec![false; inner.initial.files.len()];
+        for (path, entry) in &inner.initial.names {
+            if let Entry::File(file) = entry {
+                logs[*file] = path.to_string_lossy().contains(".log");
+            }
+        }
         for step in &inner.steps {
             match step {
                 Step::Create { path, .. } => logs.push(path.to_string_lossy().contains(".log")),
@@ -263,15 +270,21 @@ impl SimDisk {
         SimDisk::with(self.contents_at(steps))
     }
 
-    /// The same when the last of the `steps` steps wrote only its first `bytes` bytes.
-    pub fn after_kill_within(&self, steps: usize, bytes: usize) -> SimDisk {
-        let mut contents = self.contents_at(steps - 1);
-        let last = match &lock(&self.inner).steps[steps - 1] {
-            Step::Write { file, at, bytes: all } => Step::Write { file: *file, at: *at, bytes: all[..bytes].to_vec() },
-            other => panic!("{other:?} writes nothing"),
-        };
-        contents.apply(&last);
-        SimDisk::with(contents)
+    /// The same when the last of the `steps` steps wrote only so many of its bytes.
+    pub fn after_kill_within(&self, steps: usize) -> impl Fn(usize) -> SimDisk {
+        let before = self.contents_at(steps - 1);
+        let last = lock(&self.inner).steps[steps - 1].clone();
+        move |written| {
+            let Step::Write { file, at, bytes } = &last else { panic!("{last:?} writes nothing") };
+            let mut contents = before.clone();
+            contents.apply(&Step::Write { file: *file, at: *at, bytes: bytes[..written].to_vec() });
+            SimDisk::with(contents)
+        }
+    }
+
+    /// How many files were created after the first `steps` steps.
+    pub fn files_created_since(&self, steps: usize) -> usize {
+        lock(&self.inner).steps[steps..].iter().filter(|step| matches!(step, Step::Create { .. })).count()
     }
 
     /// How many bytes the last of the `steps` steps wrote.
@@ -318,28 +331,28 @@ impl SimDisk {
         contents.files[*file].now.len() - contents.files[*file].synced.len()
     }
 
-    /// What a power cut after `steps` steps leaves when nothing arrived but what was synced, and the
-    /// rest of the file `path` as `torn` says.
-    pub fn after_power_cut_within(&self, steps: usize, path: &Path, torn: Torn) -> SimDisk {
+    /// What a power cut after `steps` steps leaves when nothing arrived but what was synced, and as
+    /// much of the rest of the file `path` as asked for.
+    pub fn after_power_cut_within(&self, steps: usize, path: &Path) -> impl Fn(Torn) -> SimDisk {
         let contents = self.contents_at(steps);
-        let here = contents.synced_names[path];
-        let files = contents.files.iter().enumerate().map(|(i, file)| {
+        let Some(Entry::File(here)) = contents.synced_names.get(path).copied() else { panic!("{path:?} is not on the disk") };
+        move |torn| {
+            let file = &contents.files[here];
             let from = file.synced.len();
-            if Entry::File(i) != here || file.now[..from] != file.synced[..] {
-                return file.synced.clone();
-            }
-            let mut bytes = file.now.clone();
+            assert_eq!(file.now[..from], file.synced[..], "only appended to");
+            let mut bytes = file.now.to_vec();
             match torn {
                 Torn::After(n) => bytes.truncate(from + n),
                 Torn::ZeroAfter(n) => bytes[from + n..].fill(0),
                 Torn::ZeroBefore(n) => bytes[from..from + n].fill(0),
             }
-            bytes
-        });
-        SimDisk::left(contents.synced_names, files)
+            let mut files: Vec<Arc<Vec<u8>>> = contents.files.iter().map(|file| file.synced.clone()).collect();
+            files[here] = Arc::new(bytes);
+            SimDisk::left(contents.synced_names.clone(), files.into_iter())
+        }
     }
 
-    fn left(mut names: Names, files: impl Iterator<Item = Vec<u8>>) -> SimDisk {
+    fn left(mut names: Names, files: impl Iterator<Item = Arc<Vec<u8>>>) -> SimDisk {
         // In the order of the paths a folder comes before what is in it.
         for path in names.keys().cloned().collect::<Vec<PathBuf>>() {
             let dir = parent_dir(&path);
@@ -365,20 +378,20 @@ impl SimDisk {
 }
 
 /// The bytes of a file after a power cut.
-fn what_is_left(file: &FileState, rng: &mut Rng) -> Vec<u8> {
-    let same = file.synced.iter().zip(&file.now).take_while(|(a, b)| a == b).count();
-    if same == file.now.len() && same == file.synced.len() {
+fn what_is_left(file: &FileState, rng: &mut Rng) -> Arc<Vec<u8>> {
+    if Arc::ptr_eq(&file.synced, &file.now) || file.synced == file.now {
         return file.now.clone();
     }
+    let same = file.synced.iter().zip(file.now.iter()).take_while(|(a, b)| a == b).count();
     let cut = same + (rng.unit() * (file.now.len() - same) as f32) as usize;
     match (rng.unit() * 4.0) as u32 {
         0 => file.synced.clone(),
         1 => file.now.clone(),
-        2 => file.now[..cut].to_vec(),
+        2 => Arc::new(file.now[..cut].to_vec()),
         _ => {
-            let mut bytes = file.now.clone();
+            let mut bytes = file.now.to_vec();
             bytes[cut..].fill(0);
-            bytes
+            Arc::new(bytes)
         }
     }
 }
@@ -387,7 +400,7 @@ impl Disk for SimDisk {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         let inner = lock(&self.inner);
         let file = inner.file(path)?;
-        Ok(inner.now.files[file].now.clone())
+        Ok(inner.now.files[file].now.to_vec())
     }
 
     fn create(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -489,5 +502,9 @@ impl Appender for SimFile {
 
     fn sync(&self) -> io::Result<()> {
         self.disk.step(Step::SyncFile { file: self.file })
+    }
+
+    fn is_at(&self, path: &Path) -> bool {
+        lock(&self.disk.inner).file(path).is_ok_and(|file| file == self.file)
     }
 }
