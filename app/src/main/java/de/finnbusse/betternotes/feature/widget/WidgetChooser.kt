@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +19,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -40,6 +44,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.StartSort
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
@@ -48,6 +53,7 @@ import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
+import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.library.components.DocumentCard
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
@@ -56,6 +62,7 @@ import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
 import de.finnbusse.betternotes.feature.library.sheets.PickRow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
@@ -91,6 +98,18 @@ internal fun WidgetChooser(
             scope.launch { sheet.hide() }.invokeOnCompletion { onGone() }
         }
     }
+    // For someone without a notebook: the first one, and the widget shows it. Made to the end even when the sheet goes.
+    var making by remember { mutableStateOf(false) }
+    val make = {
+        if (!making && !chosen) {
+            making = true
+            scope.launch {
+                val made = app.scope.async { runCatching { QuickCreate.create(app, DocumentType.NOTEBOOK) }.getOrNull() }.await()
+                making = false
+                if (made != null) choose(WidgetSource.Notebook(made))
+            }
+        }
+    }
     val now = LocalLibraryClock.current.millis()
     CompositionLocalProvider(LocalNow provides now) {
         val single = kind == WidgetKind.NOTEBOOK
@@ -104,7 +123,7 @@ internal fun WidgetChooser(
         LibrarySheet(title, onDismiss = { if (!chosen) onDismiss() }, state = sheet, toTheEdge = true) {
             when {
                 !data.loaded -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
-                single -> NotebookChoice(data, (current as? WidgetSource.Notebook)?.docId) { choose(WidgetSource.Notebook(it.id)) }
+                single -> NotebookChoice(data, (current as? WidgetSource.Notebook)?.docId, onCreate = { make() }) { choose(WidgetSource.Notebook(it.id)) }
                 else -> ShelfChoice(data, current, foldersOnly, choose)
             }
         }
@@ -113,7 +132,7 @@ internal fun WidgetChooser(
 
 /** The notebooks as the library shows them, pinned ones first; with a search once there are many. */
 @Composable
-private fun ColumnScope.NotebookChoice(data: LibraryData, current: String?, onChoose: (DocumentEntity) -> Unit) {
+private fun ColumnScope.NotebookChoice(data: LibraryData, current: String?, onCreate: () -> Unit, onChoose: (DocumentEntity) -> Unit) {
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val all = remember(data) { LibraryLogic.pinnedFirst(LibraryLogic.startDocuments(data.documents, null, StartSort.OPENED)) }
     val foot = sheetFoot()
@@ -130,7 +149,11 @@ private fun ColumnScope.NotebookChoice(data: LibraryData, current: String?, onCh
             message = stringResource(R.string.widget_no_notebooks_text),
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = foot),
             titleStyle = MaterialTheme.typography.titleMediumEmphasized,
-        )
+        ) {
+            Button(onClick = onCreate, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.widget_new_notebook))
+            }
+        }
         shown.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
             Text(stringResource(R.string.editor_pages_picker_no_match), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

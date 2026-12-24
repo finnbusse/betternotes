@@ -24,14 +24,42 @@ internal enum class NotebookStyle {
     PAGE,
 }
 
+/** Where the button for a fresh page is. */
+internal enum class PlusPlace {
+    NONE,
+
+    /** At the end of the words. */
+    BESIDE,
+
+    /** On the page above the label: beside the words of a narrow label it would leave them no room. */
+    ABOVE,
+}
+
+/** What the words of a notebook take: the width in dp of its title for a size in sp, and that of the line below it. */
+internal class NotebookWords(val title: (sp: Int) -> Int, val detail: Int)
+
 /**
- * @param title whether there is room to read the title
+ * @param page the room of the page
+ * @param title the size of the title in sp, 0 where there is no room to read it
  * @param lines how many lines the title may have
  * @param detail whether the second line (the page) fits below it
- * @param plus whether there is room for the button for a fresh page
- * @param wide whether the label would be a bar across the page: then it is as wide as its words
+ * @param words the width title and page have
+ * @param label the width of the label where that is only as wide as its words, else 0
+ * @param strip the height of the strip with the title below a small page
+ * @param side the air beside the words
  */
-internal data class NotebookPlan(val style: NotebookStyle, val title: Boolean, val detail: Boolean, val plus: Boolean, val wide: Boolean = false, val lines: Int = 1)
+internal data class NotebookPlan(
+    val style: NotebookStyle,
+    val page: WidgetSize,
+    val title: Int = 14,
+    val lines: Int = 1,
+    val detail: Boolean = false,
+    val words: Int = 0,
+    val plus: PlusPlace = PlusPlace.NONE,
+    val label: Int = 0,
+    val strip: Int = 0,
+    val side: Int = 0,
+)
 
 /**
  * How notebooks stand on a shelf, see [WidgetSizes.shelfPlan].
@@ -70,21 +98,80 @@ internal data class QuickPlan(val style: QuickStyle, val columns: Int, val rows:
 
 /** Which layout a widget of a given size gets. Pure; every number is in dp. */
 internal object WidgetSizes {
-    /** What a label of 56dp has for its lines. */
-    private const val LABEL_ROOM = 48
+    /** The label on a page, the space around it, and what it has for its lines. */
+    const val LABEL_HEIGHT = 56
+    const val LABEL_GAP = 8
+    private const val LABEL_ROOM = 50
 
-    /** The layout of a single notebook. [canAdd] is false for whiteboards, which have no pages to add. */
-    fun notebookPlan(size: WidgetSize, fontScale: Float, canAdd: Boolean = true): NotebookPlan {
+    /** The coloured spine of a notebook. */
+    const val SPINE = 4
+
+    /**
+     * The layout of a single notebook with [words] and a page that is [aspect] times as wide as
+     * high. [canAdd] is false for whiteboards, which have no pages to add.
+     */
+    fun notebookPlan(size: WidgetSize, fontScale: Float, words: NotebookWords, aspect: Float = 0.7f, canAdd: Boolean = true, spine: Boolean = false): NotebookPlan {
         val (w, h) = size
-        val twoLines = lineHeight(14, fontScale) + 2 + lineHeight(12, fontScale)
         return when {
-            w >= 120 && w >= h * 1.6f && h < 150 ->
-                NotebookPlan(NotebookStyle.BESIDE, title = true, detail = twoLines <= h - 16, plus = canAdd && w >= 240 && h >= 64, lines = if (twoLines + lineHeight(14, fontScale) <= h - 24) 2 else 1)
-            w < 120 || h < 120 ->
-                NotebookPlan(NotebookStyle.SMALL, title = w >= 64 && h >= 72 && lineHeight(12, fontScale) <= 24, detail = false, plus = false)
-            else ->
-                NotebookPlan(NotebookStyle.PAGE, title = true, detail = twoLines <= LABEL_ROOM, plus = canAdd && w >= 148 && h >= 140, wide = w >= 320)
+            w >= 120 && w >= h * 1.6f && h < 150 -> beside(size, fontScale, words, aspect, canAdd)
+            w < 120 || h < 150 -> small(size, fontScale, words, if (spine) SPINE else 0)
+            else -> onPage(size, fontScale, words, canAdd, if (spine) SPINE else 0)
         }
+    }
+
+    private fun beside(size: WidgetSize, fontScale: Float, words: NotebookWords, aspect: Float, canAdd: Boolean): NotebookPlan {
+        val (w, h) = size
+        val page = minOf(h * aspect.coerceAtLeast(0.6f), w * 0.45f).roundToInt()
+        val plus = canAdd && w >= 240 && h >= 64
+        val side = if (h < 64) 12 else 16
+        val room = w - page - 12 - if (plus) 16 + 48 + 16 else side
+        val (lines, detail) = lines(words, room, h - 16, fontScale)
+        return NotebookPlan(NotebookStyle.BESIDE, WidgetSize(page, h), lines = lines, detail = detail, words = room, plus = if (plus) PlusPlace.BESIDE else PlusPlace.NONE, side = side)
+    }
+
+    /**
+     * The title as large as it fits on one line; one that is too long for that is set a little
+     * smaller, then on two lines. The page keeps more than half of the height.
+     */
+    private fun small(size: WidgetSize, fontScale: Float, words: NotebookWords, spine: Int): NotebookPlan {
+        val (w, h) = size
+        fun plan(sp: Int, lines: Int, side: Int): NotebookPlan? {
+            val strip = maxOf(if (sp == 14) 32 else 28, lines * lineHeight(sp, fontScale) + 12)
+            return if (strip > h * 0.45f) null else NotebookPlan(NotebookStyle.SMALL, WidgetSize(w, h - strip), sp, lines, words = w - spine - 2 * side, strip = strip, side = side)
+        }
+        fun NotebookPlan.holds() = words.title(title) <= this.words
+        val large = if (w >= 120) 14 else 12
+        val less = if (w >= 120) 12 else 11
+        return plan(large, 1, 8)?.takeIf { it.holds() }
+            ?: plan(less, 1, 6)?.takeIf { it.holds() }
+            ?: plan(less, 2, 6)
+            ?: plan(large, 1, 8)?.takeIf { w >= 64 }
+            ?: NotebookPlan(NotebookStyle.SMALL, size, title = 0)
+    }
+
+    private fun onPage(size: WidgetSize, fontScale: Float, words: NotebookWords, canAdd: Boolean, spine: Int): NotebookPlan {
+        val (w, h) = size
+        val room = w - 2 * LABEL_GAP - spine - 12
+        val plus = when {
+            !canAdd -> PlusPlace.NONE
+            room - 56 >= 76 * fontScale.coerceAtLeast(1f) -> PlusPlace.BESIDE
+            h >= 170 -> PlusPlace.ABOVE
+            room - 56 >= 60 -> PlusPlace.BESIDE
+            else -> PlusPlace.NONE
+        }
+        // On a large page a label from edge to edge would be a bar: there it ends with its words.
+        val wide = w >= 320
+        val end = if (plus != PlusPlace.BESIDE) 12 else if (wide) 64 else 56
+        val (lines, detail) = lines(words, room - end, LABEL_ROOM, fontScale)
+        val label = if (wide) 12 + minOf(room - end, maxOf(words.title(14), if (detail) words.detail else 0)) + end else 0
+        return NotebookPlan(NotebookStyle.PAGE, size, lines = lines, detail = detail, words = room - end, plus = plus, label = label)
+    }
+
+    /** How many lines a title of 14sp gets in [width] x [height], and whether the page fits below: a whole title comes first. */
+    private fun lines(words: NotebookWords, width: Int, height: Int, fontScale: Float): Pair<Int, Boolean> {
+        val title = lineHeight(14, fontScale)
+        val lines = if (words.title(14) > width && 2 * title <= height) 2 else 1
+        return lines to (lines * title + 2 + lineHeight(12, fontScale) <= height)
     }
 
     /** Between two covers on a shelf, in both directions. */

@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.widget
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.ImageView
@@ -15,11 +17,14 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
+import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +40,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -236,6 +240,89 @@ class NotebookWidgetTest {
         }
     }
 
+    /** A long title is read whole before the page is named; for TalkBack nothing is left out. */
+    @Test
+    fun aLongTitleHasTwoLines() {
+        val long = placed(library.add("Physik: Mechanik", 5, pages = 24, last = 11))
+        val short = placed(library.add("Physik", 5, pages = 24, last = 11))
+        fun title(id: Int) = view(id).findViewById<TextView>(R.id.widget_title)
+        assertEquals(2, title(long).lineCount)
+        assertEquals("nothing is cut", 0, title(long).layout.let { it.getEllipsisCount(it.lineCount - 1) })
+        assertEquals(listOf("Physik: Mechanik"), view(long).texts())
+        assertEquals("Physik: Mechanik, Seite 12 von 24", view(long).findViewById<View>(android.R.id.background).contentDescription)
+        assertEquals(1, title(short).lineCount)
+        assertEquals(listOf("Physik", "Seite 12 von 24"), view(short).texts())
+    }
+
+    /** Cells of 57 x 102dp: one of them shows the title, and two in a row have room for the title and for the button. */
+    @Test
+    fun narrowCellsHaveATitleAndAButtonToo() {
+        for (title in listOf("Physik", "Formelsammlung", "Analysis II")) {
+            val id = placed(library.add(title, 5, pages = 3, cover = 4), WidgetSize(57, 102), WidgetSize(130, 220))
+            assertEquals(listOf(title), view(id, WidgetSize(57, 102)).texts())
+            val two = view(id, WidgetSize(130, 220))
+            val name = two.findViewById<TextView>(R.id.widget_title)
+            assertEquals("$title is not cut", 0, name.layout.getEllipsisCount(name.lineCount - 1))
+            assertEquals(if (title == "Formelsammlung") listOf(title) else listOf(title, "Seite 1 von 3"), two.texts())
+            assertEquals(MainActivity.ACTION_NEW_PAGE, started(two.findViewById(R.id.widget_plus)).action)
+        }
+        val board = view(placed(library.add("Ideen", 5, DocumentType.WHITEBOARD), WidgetSize(130, 220)), WidgetSize(130, 220))
+        assertFalse(board.shown().any { it.id == R.id.widget_plus })
+    }
+
+    /** Every row of [picture] from [top] to [bottom]: how many of its pixels are dark. */
+    private fun rows(picture: Bitmap, top: Int, bottom: Int) = (top until bottom).map { y -> (0 until picture.width).count { x -> Color.red(picture.getPixel(x, y)) < 0x90 } }
+
+    private fun picture(docId: String, size: WidgetSize): Bitmap =
+        (view(placed(docId, size), size).findViewById<ImageView>(R.id.widget_page).drawable as BitmapDrawable).bitmap
+
+    /** Cut-off lines around the label are what one saw first: the writing ends under it. */
+    @Test
+    fun theWritingEndsUnderTheLabel() {
+        val full = library.add("Physik", 5, template = PaperTemplate.BLANK) { pen -> for (i in 0..200) pen.line(0f, i * 4f, 595f, i * 4f, 0xFF000000.toInt(), 3f) }
+        val density = context.resources.displayMetrics.density
+        fun px(dp: Int) = (dp * density).toInt()
+        val narrow = picture(full, large)
+        assertTrue(rows(narrow, 0, px(196 - 38)).max() > narrow.width / 2)
+        assertEquals(0, rows(narrow, px(196 - 35), narrow.height).max())
+        // On a wide widget only where the label is.
+        val wide = picture(full, WidgetSize(372, 300))
+        fun dark(from: Int, to: Int) = (px(300 - 35) until wide.height).sumOf { y -> (from until to).count { x -> Color.red(wide.getPixel(x, y)) < 0x90 } }
+        assertEquals(0, dark(0, px(130)))
+        assertTrue(dark(px(300), wide.width) > 1_000)
+    }
+
+    /** Under the label and below its end a page looks as if it were longer: no gap, no line twice. */
+    @Test
+    fun thePatternGoesOnWhereNothingIsWritten() {
+        for (template in listOf(PaperTemplate.GRID, PaperTemplate.DOTTED, PaperTemplate.RULED, PaperTemplate.RULED_MARGIN, PaperTemplate.GRAPH_MM)) {
+            fun spec(height: Float) = PageSpec(842f, height, template, PaperColors.WHITE)
+            val doc = library.add("Quer $template", 5, spec = spec(595f))
+            val period = runBlocking { app.pages.getPages(doc) }.single().spacing * if (template == PaperTemplate.GRAPH_MM) 10 else 1
+            val short = picture(doc, WidgetSize(176, 300))
+            val long = picture(library.add("Hoch $template", 5, spec = spec(595f + 60 * period)), WidgetSize(176, 300))
+            var unlike = 0
+            for (y in 0 until short.height) for (x in 0 until short.width) if (abs(Color.red(short.getPixel(x, y)) - Color.red(long.getPixel(x, y))) > 12) unlike++
+            assertTrue("$template: $unlike", unlike < short.width * short.height / 400)
+        }
+    }
+
+    /** A slide is shown over its whole width, and below it goes on in its own colour. */
+    @Test
+    fun aSlideIsShownWhole() {
+        val light = picture(library.addSlides("Folien", 5), large)
+        val dark = picture(library.addSlides("Keynote", 6, dark = true), large)
+        val red = 0xFFCC4A35.toInt()
+        for (slide in listOf(light, dark)) {
+            val right = (0 until slide.height).maxOf { y -> (0 until slide.width).lastOrNull { x -> abs(Color.green(slide.getPixel(x, y)) - Color.green(red)) < 12 && Color.red(slide.getPixel(x, y)) > 0xB0 } ?: 0 }
+            // The red column ends at 664 of 842.
+            assertEquals(664f / 842f, right / slide.width.toFloat(), 0.02f)
+        }
+        assertEquals(Color.WHITE, light.getPixel(light.width / 2, light.height * 3 / 4))
+        assertEquals(0xFF14233F.toInt(), dark.getPixel(dark.width / 2, dark.height * 3 / 4))
+        assertEquals(0xFF14233F.toInt(), dark.getPixel(dark.width / 2, dark.height - 1))
+    }
+
     /** One widget goes through everything a notebook widget can be: nothing of what it was may be left. */
     @Test
     fun nothingIsLeftOfWhatAWidgetShowedBefore() {
@@ -291,7 +378,7 @@ class NotebookWidgetTest {
         val width = 400
         // The strip above the page has rows of dots with bare paper between them, like the page itself.
         val row = page.spacing * width / page.width
-        val picture = WidgetPictures(app.thumbnails).page(page, width, 400, head = 60)!!
+        val picture = WidgetPictures(app.thumbnails).page(page, PageArea(width, 400, head = 60))!!
         fun dark(y: Int) = (0 until width).sumOf { 0xFF - (picture.getPixel(it, y) and 0xFF) }
         fun dots(from: Int) = (from until from + 58).maxOf(::dark) to (from until from + 58).minOf(::dark)
         val (most, least) = dots(0)

@@ -23,19 +23,13 @@
         android:src="@color/widget_sample_math" />
 
     <LinearLayout
+        style="@style/WidgetLabel"
         android:layout_width="match_parent"
         android:layout_height="56dp"
         android:layout_gravity="bottom"
         android:layout_marginStart="12dp"
         android:layout_marginEnd="8dp"
         android:layout_marginBottom="8dp"
-        android:background="@drawable/widget_label"
-        android:elevation="3dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:outlineAmbientShadowColor="#33000000"
-        android:outlineSpotShadowColor="#4D000000"
-        android:paddingStart="12dp"
         android:paddingEnd="4dp">
 
         <LinearLayout

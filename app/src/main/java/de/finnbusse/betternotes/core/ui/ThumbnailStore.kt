@@ -66,7 +66,7 @@ class ThumbnailStore(
     suspend fun load(page: PageEntity, widthPx: Int, board: BoardFrame? = null): Bitmap? {
         val look = look
         val frame = board?.takeIf { page.isInfinite }
-        val drawn = if (frame == null) look else "${look}_${(frame.ratio * 1000).roundToInt()}-${(frame.foot * 1000).roundToInt()}"
+        val drawn = if (frame == null) look else "${look}_${(frame.ratio * 1000).roundToInt()}-${(frame.head * 1000).roundToInt()}-${(frame.foot * 1000).roundToInt()}"
         val key = key(page, widthPx, drawn)
         memory.get(key)?.let { return it }
         val mutex = synchronized(locks) { locks.getOrPut(key) { Mutex() } }

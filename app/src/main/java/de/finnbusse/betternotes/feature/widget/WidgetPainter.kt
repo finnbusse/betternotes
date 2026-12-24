@@ -45,12 +45,6 @@ internal data class WidgetInk(val light: Int, val onLight: Int, val dark: Int, v
 }
 
 /**
- * Where a page stands in a widget: its [size], what a label covers of its [foot], how much lower it
- * begins for the round corner beside its first line ([head]; all in dp), and its [corners].
- */
-internal data class PageArea(val size: WidgetSize, val foot: Int = 0, val head: Int = 0, val corners: Corners)
-
-/**
  * Puts what a widget shows into views the launcher can draw. Knows nothing about the library.
  *
  * The launcher applies an update to the views it has when their layout is the same. So whatever is
@@ -79,66 +73,84 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
 
     // ----------------------------------------------------------------- one notebook
 
-    /** The page in a notebook widget of [size]; [aspect] is width by height of the page. */
-    fun pageArea(cover: Cover, plan: NotebookPlan, size: WidgetSize, aspect: Float): PageArea {
+    /** The layout for [face] at [size]; [aspect] is width by height of its page. */
+    fun notebookPlan(face: NotebookFace, size: WidgetSize, aspect: Float): NotebookPlan {
+        val board = face.cover.type == DocumentType.WHITEBOARD
+        val words = NotebookWords(title = { sp -> width(face.cover.title, titlePaint(sp.toFloat())) }, detail = width(place(face), detailPaint))
+        return WidgetSizes.notebookPlan(size, resources.configuration.fontScale, words, if (board) 1.33f else aspect, canAdd = !board, spine = face.cover.hasSpine)
+    }
+
+    /** Where the page of [cover] stands in a widget laid out by [plan], in px. */
+    fun pageArea(cover: Cover, plan: NotebookPlan): PageArea {
         val r = pictureRadius
+        val area = PageArea(px(plan.page.width), px(plan.page.height), spine = spineWidth(cover), mirrored = mirrored)
         return when (plan.style) {
-            NotebookStyle.PAGE -> PageArea(size, foot = if (plan.wide) 0 else LABEL_HEIGHT + LABEL_GAP, corners = Corners(r))
-            NotebookStyle.SMALL -> if (plan.title) {
-                PageArea(size.copy(height = size.height - STRIP_HEIGHT), head = SMALL_HEAD, corners = Corners(topLeft = r, topRight = r))
-            } else {
-                PageArea(size, head = SMALL_HEAD, corners = Corners(r))
-            }
-            NotebookStyle.BESIDE -> {
-                val ratio = if (cover.type == DocumentType.WHITEBOARD) 1.33f else aspect.coerceIn(0.7f, 1.3f)
-                PageArea(WidgetSize((size.height * ratio).coerceAtMost(size.width * 0.45f).roundToInt(), size.height), head = SMALL_HEAD, corners = Corners(topLeft = r, bottomLeft = r))
-            }
+            NotebookStyle.PAGE -> area.copy(
+                foot = if (plan.label > 0) 0 else px(WidgetSizes.LABEL_HEIGHT + WidgetSizes.LABEL_GAP),
+                // To the middle of the label.
+                covered = Covered(
+                    width = if (plan.label > 0) plan.label + 2f * WidgetSizes.LABEL_GAP else plan.page.width.toFloat(),
+                    height = WidgetSizes.LABEL_GAP + WidgetSizes.LABEL_HEIGHT / 2f,
+                    fade = 20f,
+                ).scaled(density),
+                corners = Corners(r),
+            )
+            NotebookStyle.SMALL -> area.copy(head = px(SMALL_HEAD), corners = if (plan.strip > 0) Corners(topLeft = r, topRight = r) else Corners(r))
+            NotebookStyle.BESIDE -> area.copy(head = px(SMALL_HEAD), corners = if (mirrored) Corners(topRight = r, bottomRight = r) else Corners(topLeft = r, bottomLeft = r))
         }
     }
 
-    fun notebook(face: NotebookFace, plan: NotebookPlan, size: WidgetSize, page: PageArea, picture: Bitmap, open: PendingIntent?, newPage: PendingIntent?): RemoteViews {
+    fun notebook(face: NotebookFace, plan: NotebookPlan, picture: Bitmap, open: PendingIntent?, newPage: PendingIntent?): RemoteViews {
         val views = RemoteViews(
             context.packageName,
             when {
                 plan.style == NotebookStyle.SMALL -> R.layout.widget_notebook_small
                 plan.style == NotebookStyle.BESIDE -> R.layout.widget_notebook_beside
-                plan.wide -> R.layout.widget_notebook_page_wide
+                plan.label > 0 -> R.layout.widget_notebook_page_wide
+                plan.plus == PlusPlace.ABOVE -> R.layout.widget_notebook_page_narrow
                 else -> R.layout.widget_notebook_page
             },
         )
         views.setImageViewBitmap(R.id.widget_page, picture)
-        val spine = spine(views, face.cover)
+        spine(views, face.cover)
+        val spine = spineWidth(face.cover)
         views.setTextViewText(R.id.widget_title, face.cover.title)
         views.setInt(R.id.widget_title, "setMaxLines", plan.lines)
         if (plan.style == NotebookStyle.SMALL) {
-            views.show(R.id.widget_label, plan.title)
+            views.show(R.id.widget_label, plan.strip > 0)
+            if (plan.strip > 0) {
+                views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, plan.title.toFloat())
+                // The round corners come closest to the lower one of two lines.
+                val lift = if (plan.lines > 1) px(2) else 0
+                views.setViewPadding(R.id.widget_label, px(plan.side) + spine, 0, px(plan.side), lift)
+                views.setInt(R.id.widget_title, "setMinHeight", px(plan.strip) - lift)
+            }
         } else {
-            views.setTextViewText(R.id.widget_detail, place(face, wordsWidth(plan, size, page, spine)))
+            views.setTextViewText(R.id.widget_detail, place(face, plan.words))
             views.show(R.id.widget_detail, plan.detail)
-            views.show(R.id.widget_plus, plan.plus)
-            if (plan.plus) {
+            views.show(R.id.widget_plus, plan.plus != PlusPlace.NONE)
+            if (plan.plus != PlusPlace.NONE) {
                 ink(views, R.id.widget_plus_disc, R.id.widget_plus_icon)
                 views.onTap(R.id.widget_plus, newPage)
                 views.setContentDescription(R.id.widget_plus, context.getString(R.string.widget_new_page_in, face.cover.title))
             }
         }
-        if (plan.style == NotebookStyle.PAGE) {
-            // Without the button the words end where they begin. A label as wide as its words gives them air.
-            views.setViewPadding(R.id.widget_label, px(12), 0, px(if (plan.plus) 4 else 12), 0)
-            views.setViewPadding(R.id.widget_words, 0, 0, px(if (plan.wide && plan.plus) 8 else 0), 0)
-            // The label stands in the middle of the paper, not of paper and spine.
-            val start = px(LABEL_GAP) + if (spine) resources.getDimensionPixelSize(R.dimen.widget_spine_width) else 0
-            views.setViewPadding(R.id.widget_label_space, start, px(LABEL_GAP), px(LABEL_GAP), px(LABEL_GAP))
+        when (plan.style) {
+            NotebookStyle.SMALL -> Unit
+            NotebookStyle.BESIDE -> views.setViewPadding(android.R.id.background, 0, 0, px(plan.side), 0)
+            NotebookStyle.PAGE -> {
+                // Without the button the words end where they begin. A label as wide as its words gives them air.
+                val beside = plan.plus == PlusPlace.BESIDE
+                views.setViewPadding(R.id.widget_label, px(12), 0, px(if (beside) 4 else 12), 0)
+                views.setViewPadding(R.id.widget_words, 0, 0, px(if (plan.label > 0 && beside) 8 else 0), 0)
+                // The label stands in the middle of the paper, not of paper and spine.
+                val gap = px(WidgetSizes.LABEL_GAP)
+                views.setViewPadding(R.id.widget_label_space, gap + spine, gap, gap, gap)
+            }
         }
         views.onTap(android.R.id.background, open)
         views.setContentDescription(android.R.id.background, "${face.cover.title}, ${place(face)}")
         return views
-    }
-
-    /** The width in dp the two lines have; the numbers are those of the layouts. */
-    private fun wordsWidth(plan: NotebookPlan, size: WidgetSize, page: PageArea, spine: Boolean): Int = when {
-        plan.style == NotebookStyle.BESIDE -> size.width - page.size.width - 12 - (if (plan.plus) 80 else 16)
-        else -> size.width - 2 * LABEL_GAP - (if (spine) 4 else 0) - 12 - (if (plan.plus) 56 else 12)
     }
 
     /** A widget without what it is to show: [title] says why, [detail] what a tap does. It keeps the surface of its kind. */
@@ -150,6 +162,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         views.show(R.id.widget_icon, !words)
         views.setTextViewText(R.id.widget_title, title)
         views.setTextViewText(R.id.widget_detail, detail)
+        for (line in listOf(R.id.widget_title, R.id.widget_detail)) views.setInt(line, "setMaxLines", if (size.height >= 90) 2 else 1)
         views.onTap(android.R.id.background, choose)
         views.setContentDescription(android.R.id.background, "$title. $detail")
         return views
@@ -161,10 +174,10 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     private fun coverRadius(plan: ShelfPlan): Float =
         (resources.getDimension(R.dimen.widget_radius) - px(plan.padding)).coerceIn(px(4).toFloat(), maxOf(px(plan.cover.width) / 4f, px(4).toFloat()))
 
-    /** What the picture of a cover is cut to, and the hairline around it, when it is drawn at [scale]. */
-    fun coverShape(plan: ShelfPlan, scale: Float): Pair<Corners, Edge> {
-        val round = Corners(coverRadius(plan)).scaled(scale)
-        return (if (cutsToShape) Corners() else round) to Edge(density * scale, round)
+    /** Where the page of [cover] stands on a shelf laid out by [plan], in px, with a hairline around it. */
+    fun coverArea(cover: Cover, plan: ShelfPlan): PageArea {
+        val round = Corners(coverRadius(plan))
+        return PageArea(px(plan.cover.width), px(plan.cover.height), spine = spineWidth(cover), mirrored = mirrored, corners = if (cutsToShape) Corners() else round, edge = Edge(density, round))
     }
 
     fun shelf(covers: List<Cover>, plan: ShelfPlan, pictures: Map<Cover, Bitmap>, open: (Cover) -> PendingIntent?): RemoteViews {
@@ -284,12 +297,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     }
 
     /** The width in dp of the longest label of the quick access in [sp]. */
-    private fun labelWidth(sp: Float): Int {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
-        paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
-        return ceil(QuickAction.entries.maxOf { paint.measureText(context.getString(it.label)) } / density).toInt()
-    }
+    private fun labelWidth(sp: Float): Int = titlePaint(sp).let { paint -> QuickAction.entries.maxOf { width(context.getString(it.label), paint) } }
 
     // --------------------------------------------------------------------- the rest
 
@@ -298,20 +306,34 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         if (face.cover.type == DocumentType.WHITEBOARD) return context.getString(R.string.type_whiteboard)
         if (face.pageCount == 1) return resources.getQuantityString(R.plurals.page_count, 1, 1)
         val all = context.getString(R.string.widget_page_of, face.pageNumber, face.pageCount)
-        return if (detailPaint.measureText(all) <= width * density) all else context.getString(R.string.widget_page, face.pageNumber)
+        return if (width(all, detailPaint) <= width) all else context.getString(R.string.widget_page, face.pageNumber)
     }
 
-    private val detailPaint = TextPaint().apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics) }
+    private val detailPaint = textPaint(12f, Typeface.DEFAULT)
 
-    /** Colours the spine like the cards of the app do; false for a notebook that has none. */
-    private fun spine(views: RemoteViews, cover: Cover): Boolean {
-        val shown = cover.coverColor != NEUTRAL_COLOR && cover.type != DocumentType.WHITEBOARD
-        views.show(R.id.widget_spine, shown)
-        if (!shown) return false
+    private fun titlePaint(sp: Float) = textPaint(sp, Typeface.create("sans-serif-medium", Typeface.NORMAL))
+
+    private fun textPaint(sp: Float, face: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = face
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+    }
+
+    /** The width in dp [text] needs. */
+    private fun width(text: String, paint: TextPaint): Int = ceil(paint.measureText(text) / density).toInt()
+
+    private val mirrored = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+
+    private val Cover.hasSpine: Boolean get() = coverColor != NEUTRAL_COLOR && type != DocumentType.WHITEBOARD
+
+    private fun spineWidth(cover: Cover): Int = if (cover.hasSpine) resources.getDimensionPixelSize(R.dimen.widget_spine_width) else 0
+
+    /** Colours the spine like the cards of the app do. */
+    private fun spine(views: RemoteViews, cover: Cover) {
+        views.show(R.id.widget_spine, cover.hasSpine)
+        if (!cover.hasSpine) return
         val light = BnPalette.tone(cover.coverColor, dark = false).accent.toArgb()
         val dark = BnPalette.tone(cover.coverColor, dark = true).accent.toArgb()
         tint(views, R.id.widget_spine, light, dark)
-        return true
     }
 
     /** Gives a button the accent of the app, or plain ink. */
@@ -344,10 +366,6 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     }
 
     companion object {
-        private const val LABEL_GAP = 8
-        private const val LABEL_HEIGHT = 56
-        private const val STRIP_HEIGHT = 28
-
         /** A small page has a small margin, but the corner of a widget is as round as on a large one. */
         private const val SMALL_HEAD = 8
 

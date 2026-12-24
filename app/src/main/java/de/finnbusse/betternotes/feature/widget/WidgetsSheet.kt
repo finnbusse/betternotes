@@ -83,53 +83,29 @@ private fun Gallery(onPick: (WidgetKind) -> Unit) {
     val widgets = LocalAppContainer.current.widgets
     val examples by produceState<Map<WidgetKind, WidgetSource?>?>(null) { value = widgets.examples() }
     BoxWithConstraints(Modifier.verticalScroll(rememberScrollState()).padding(bottom = sheetFoot())) {
-        // Two small ones side by side are as wide as a wide one: two wide ones fit on a tablet.
-        val columns = if (maxWidth >= 560.dp) 4 else 2
+        val columns = if (maxWidth >= 560.dp) 2 else 1
         val column = (maxWidth - GAP * (columns - 1)) / columns
         val kinds = examples?.keys ?: WidgetKind.entries
         Column(Modifier.graphicsLayer { alpha = if (examples == null) 0f else 1f }, verticalArrangement = Arrangement.spacedBy(GAP)) {
-            for (row in rows(kinds, columns)) {
-                Row(Modifier.height(row.maxOf { it.size.height }.dp * SCALE + 72.dp), horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                    for ((kind, size, span) in row) {
-                        Tile(kind, size, examples, Modifier.width(column * span + GAP * (span - 1)).fillMaxHeight()) { onPick(kind) }
-                    }
+            for (row in kinds.chunked(columns)) {
+                Row(Modifier.height(row.maxOf { it.usualSize.height }.dp * SCALE + 72.dp), horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                    for (kind in row) Tile(kind, examples, Modifier.width(column).fillMaxHeight()) { onPick(kind) }
                 }
             }
         }
     }
 }
 
-/** A widget in the gallery, over [span] columns. */
-private data class Exhibit(val kind: WidgetKind, val size: WidgetSize, val span: Int)
-
-/** The kinds in rows of [columns]. */
-private fun rows(kinds: Collection<WidgetKind>, columns: Int): List<List<Exhibit>> {
-    val exhibits = kinds.map { kind ->
-        // The notebook and the folder share a row; without a folder the notebook has it alone.
-        when (kind) {
-            WidgetKind.NOTEBOOK -> Exhibit(kind, SMALL, if (WidgetKind.FOLDER in kinds) 1 else 2)
-            WidgetKind.FOLDER -> Exhibit(kind, SMALL, 1)
-            else -> Exhibit(kind, kind.usualSize, 2)
-        }
-    }
-    val rows = ArrayList<ArrayList<Exhibit>>()
-    for (exhibit in exhibits) {
-        val last = rows.lastOrNull()
-        if (last != null && last.sumOf { it.span } + exhibit.span <= columns) last += exhibit else rows += arrayListOf(exhibit)
-    }
-    return rows
-}
-
 @Composable
-private fun Tile(kind: WidgetKind, size: WidgetSize, examples: Map<WidgetKind, WidgetSource?>?, modifier: Modifier, onClick: () -> Unit) {
+private fun Tile(kind: WidgetKind, examples: Map<WidgetKind, WidgetSource?>?, modifier: Modifier, onClick: () -> Unit) {
     val widgets = LocalAppContainer.current.widgets
     val context = LocalContext.current
-    val views by produceState<RemoteViews?>(null, examples, size) {
+    val views by produceState<RemoteViews?>(null, examples) {
         value = when {
             examples == null -> null
             // Nothing of one's own to show yet: samples, as in the launcher's list.
             examples[WidgetKind.NOTEBOOK] == null -> RemoteViews(context.packageName, kind.sample)
-            else -> widgets.preview(kind, examples[kind], size)
+            else -> widgets.preview(kind, examples[kind], kind.usualSize)
         }
     }
     Column(
@@ -141,7 +117,7 @@ private fun Tile(kind: WidgetKind, size: WidgetSize, examples: Map<WidgetKind, W
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.weight(1f), Alignment.Center) {
-            Crossfade(views, label = "widget") { drawn -> if (drawn != null) Picture(drawn, size) }
+            Crossfade(views, label = "widget") { drawn -> if (drawn != null) Picture(drawn, kind.usualSize) }
         }
         Box(Modifier.height(40.dp), Alignment.Center) {
             Text(stringResource(kind.title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -170,4 +146,3 @@ private fun Picture(views: RemoteViews, size: WidgetSize) {
 
 private val GAP = 12.dp
 private const val SCALE = 0.64f
-private val SMALL = WidgetSize(176, 196)

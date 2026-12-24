@@ -15,7 +15,7 @@
 
     <string name="widget_choose_notebook">Welches Heft?</string>
     <string name="widget_no_notebooks">Noch kein Heft</string>
-    <string name="widget_no_notebooks_text">Leg in der App eins an, dann kannst du es hierher holen.</string>
+    <string name="widget_no_notebooks_text">Leg eins an, dann liegt es hier.</string>
 
     <string name="widget_recent">Zuletzt geöffnet</string>
     <string name="widget_recent_text">Die Hefte, die du zuletzt offen hattest.</string>

@@ -1,40 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The paper label at the foot of the page: title, page, and the button for a fresh page. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_label"
+    style="@style/WidgetLabel"
     android:layout_width="match_parent"
     android:layout_height="56dp"
-    android:background="@drawable/widget_label"
-    android:elevation="3dp"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:outlineAmbientShadowColor="#33000000"
-    android:outlineSpotShadowColor="#4D000000"
-    android:paddingStart="12dp"
-    android:paddingEnd="4dp"
-    tools:targetApi="28">
+    android:paddingEnd="4dp">
 
-    <LinearLayout
-        android:id="@+id/widget_words"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/widget_title"
-            style="@style/WidgetTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:id="@+id/widget_detail"
-            style="@style/WidgetDetail"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp" />
-    </LinearLayout>
+    <include layout="@layout/widget_notebook_words" />
 
     <include
         layout="@layout/widget_plus_label"

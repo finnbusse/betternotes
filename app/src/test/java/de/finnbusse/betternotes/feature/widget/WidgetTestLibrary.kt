@@ -1,5 +1,8 @@
 package de.finnbusse.betternotes.feature.widget
 
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.NewPage
 import de.finnbusse.betternotes.core.data.PdfBackground
@@ -12,9 +15,9 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.RealInk
-import kotlinx.coroutines.runBlocking
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.runBlocking
 
 /** The notebooks of a pupil with pages written by hand, for the widgets. Titles by constant, ids by title. */
 internal class WidgetTestLibrary(private val app: AppContainer) {
@@ -35,12 +38,13 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
         template: PaperTemplate = PaperTemplate.GRID,
         paper: Int = PaperColors.WHITE,
         folder: String? = null,
+        spec: PageSpec = PageSpec(595f, 842f, template, paper),
+        pdf: String = "skript.pdf",
         ink: ((Pen) -> Unit)? = null,
     ): String = runBlocking {
-        val spec = PageSpec(595f, 842f, template, paper)
         val doc = app.library.createDocument(type, title, folder?.let(folders::getValue), spec, cover)
         if (type == DocumentType.PDF) {
-            app.pages.addPages(doc.id, 0, List(pages) { NewPage(spec, PdfBackground("skript.pdf", it)) })
+            app.pages.addPages(doc.id, 0, List(pages) { NewPage(spec, PdfBackground(pdf, it)) })
         } else {
             repeat(pages - 1) { app.pages.addPage(doc.id) }
         }
@@ -84,8 +88,31 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
         add(DIARY, 3000, pages = 31, last = 30, cover = 8, paper = PaperColors.SAND, template = PaperTemplate.RULED, ink = ::diary)
         add("Deutsch: Woyzeck", 4000, pages = 9, last = 3, cover = 2, template = PaperTemplate.RULED_MARGIN, ink = ::woyzeck)
         add("Englisch", 5000, pages = 14, last = 8, cover = 7, template = PaperTemplate.RULED_MARGIN, ink = ::vocabulary)
-        add("Erdkunde: Plattentektonik und Vulkane", 5500, pages = 120, last = 101, cover = 2, ink = ::plates)
+        add(LONG, 5500, pages = 120, last = 101, cover = 2, ink = ::plates)
         add("Chemie LK", 6000, pages = 21, last = 20, cover = 4, ink = ::benzene)
+    }
+
+    /** A PDF of slides, light ones or [dark] ones, with a title from edge to edge. */
+    fun addSlides(title: String, ago: Long, dark: Boolean = false): String {
+        Backdrops.fakePdf(app, Backdrops.FakePdf { asset, _, canvas -> if (asset == "skript.pdf") Backdrops.printedPage(canvas, bar = true) else slide(canvas, dark = asset == "dunkel.pdf") })
+        val spec = PageSpec(842f, 474f, PaperTemplate.BLANK, PaperColors.WHITE)
+        return add(title, ago, DocumentType.PDF, pages = 30, last = 11, cover = 5, spec = spec, pdf = if (dark) "dunkel.pdf" else "hell.pdf")
+    }
+
+    private fun slide(canvas: Canvas, dark: Boolean) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(if (dark) 0xFF14233F.toInt() else Color.WHITE)
+        paint.color = if (dark) Color.WHITE else 0xFF14233F.toInt()
+        paint.isFakeBoldText = true
+        paint.textSize = 34f
+        canvas.drawText("Sortieren: Quicksort und Mergesort", 36f, 76f, paint)
+        paint.isFakeBoldText = false
+        paint.textSize = 22f
+        listOf("Pivot wählen, links kleiner, rechts größer", "Beide Hälften einzeln sortieren", "Im Mittel n log n Vergleiche").forEachIndexed { i, line -> canvas.drawText("\u2022 $line", 36f, 156f + i * 46f, paint) }
+        listOf(60f, 130f, 90f, 200f, 40f, 170f, 110f, 150f).forEachIndexed { i, height ->
+            paint.color = if (i == 3) 0xFFCC4A35.toInt() else 0xFF5C6EE0.toInt()
+            canvas.drawRect(536f + i * 34f, 410f - height, 562f + i * 34f, 410f, paint)
+        }
     }
 
     class Pen(private val page: Long) {
@@ -134,6 +161,10 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
         const val FORMULAS = "Formelsammlung"
         const val SHOPPING = "Einkaufsliste"
         const val DIARY = "Tagebuch"
+        const val LONG = "Erdkunde: Plattentektonik und Vulkane"
+        const val WORD = "Geschichtsklausurvorbereitung"
+        const val SLIDES = "Informatik Folien"
+        const val DARK_SLIDES = "Keynote Biologie"
 
         const val NOW = 1_796_066_400_000L
 

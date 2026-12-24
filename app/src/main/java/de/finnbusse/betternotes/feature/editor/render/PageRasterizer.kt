@@ -29,8 +29,9 @@ data class RenderOptions(
  *
  * @param ratio height by width of the picture
  * @param foot the part of its height at the bottom that is covered by something: the content stands above it
+ * @param head the part of its height at the top that stays free in the same way
  */
-data class BoardFrame(val ratio: Float, val foot: Float = 0f)
+data class BoardFrame(val ratio: Float, val foot: Float = 0f, val head: Float = 0f)
 
 /**
  * Draws complete pages (paper, PDF background, images, text, highlighter, ink) outside the

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One cell: a tiny notebook among the app icons, its title on a strip of paper. -->
+<!-- One cell: a tiny notebook among the app icons, its title on a strip below the page. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
@@ -26,16 +26,14 @@
         <FrameLayout
             android:id="@+id/widget_label"
             android:layout_width="match_parent"
-            android:layout_height="28dp"
-            android:background="@drawable/widget_strip"
-            android:paddingHorizontal="8dp">
+            android:layout_height="wrap_content">
 
             <TextView
                 android:id="@+id/widget_title"
                 style="@style/WidgetTitle.Small"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center" />
+                android:gravity="center" />
         </FrameLayout>
     </LinearLayout>
 

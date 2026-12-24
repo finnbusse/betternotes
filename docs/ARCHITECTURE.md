@@ -603,21 +603,34 @@ Other additions in 1.2 (all additive, with defaults):
     repaired: everything waits with `awaitLibrary()`, for eight seconds at most inside of
     `goAsync()`, and the launcher shows the last picture until then. Whatever fails leaves the
     widget as it is.
-  - *When.* `onAppLeft()` is the last line in `MainActivity.onStop`, after the pages are saved and
-    the library is described. It looks a second time a second later, because the editor notes the
-    page it was left at in a step of its own. Else only when the launcher asks (`onUpdate`, a new
-    size, restored), after choosing, and when the language changes. No service, no worker, no alarm,
-    `updatePeriodMillis` is 0.
+  - *When.* `Upkeep.onAppLeft()` brings them up to date once no window of the app is in front and the
+    library is saved and described: `onAppLeft()` first, since the home screen is what the user
+    sees now, and `lookAgain()` a second later at the end, because the editor notes the page it was
+    left at in a step of its own. Both stop when the user is back. Else only when the launcher asks
+    (`onUpdate`, a new size, restored), after choosing, and when the language changes. No service,
+    no worker, no alarm, `updatePeriodMillis` is 0.
     Without widgets it costs one `getAppWidgetIds` per kind in the life of the process.
   - *Signature.* Everything that can be seen of a widget goes into one string: content with page
     versions, sizes, accent, language, font size. Nothing is drawn or sent while it stays the same.
+    A page that could not be drawn is marked in it: the good picture stays once, then the page is
+    paper, and it is tried again each time.
+  - *Old views.* A launcher applies an update to the views it has when the layout is the same. So
+    `WidgetPainter` sets in every case whatever it sets in one; the tests bring one view
+    (`Launcher.Host`) from every state into every other and compare it with a new one.
   - *Sizes.* From Android 12 on a widget gets one `RemoteViews` per size it can have
     (`OPTION_APPWIDGET_SIZES`), before that one for upright and one for lying. The pictures of one
-    update share a budget of half of what the system allows (`WidgetPictures.budget`).
+    update share a budget of half of what the system allows (`WidgetPictures.budget`, by the
+    resolution that is set, like the system).
+  - *Pages.* A page is always drawn over the whole width beside its spine, like in the editor. Where
+    it ends sooner (a slide), and under a label, its paper goes on: with its pattern in the same
+    rhythm, or in the colour a print ends with.
   - *Taps.* `WidgetIntents`: explicit intents to `MainActivity`, each with a URI of its own (widget,
     action, target), so that no two are the same `PendingIntent`. `MainActivity` checks what comes
-    in; an unknown notebook opens the library. Import and search arrive in the library as a
-    `LibraryRequest`, which the launcher shortcuts use as well.
+    in; an unknown notebook opens the library. A second tap right after the first makes nothing
+    twice, and neither do the recent apps, which start the app with the last tap again. Of two
+    notebooks side by side the one that was tapped becomes the active one (`SplitViewState.wanted`).
+    Import and search arrive in the library as a `LibraryRequest`, which the launcher shortcuts use
+    as well.
   - *Placing.* `WidgetChooserActivity` asks which notebook or folder; `Widgets.pin` asks the
     launcher from inside the app (menus of notebooks and folders, Settings › Widgets).
   - *The launcher's list* shows `res/layout/widget_sample_*` with the pages

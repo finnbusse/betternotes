@@ -223,9 +223,14 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   the outer radius minus its distance to the edge. A cover on a shelf is never rounder than a
   quarter of its width.
 - One notebook: its last page fills the widget, with the spine in the colour of the notebook and a
-  paper label (title, page, "+" for a fresh page). Too small for a label, the page stands alone
-  or the words do; whiteboards are shown whole and have no "+". A small page begins a little lower,
-  its paper going on above it, so that no round corner cuts into its first line.
+  paper label (title, page, "+" for a fresh page). Where the label is narrow the "+" stands above
+  it with a rim of the same paper. Too small for a label, the title stands below or beside the page;
+  whiteboards are shown whole and have no "+". A small page begins a little lower, its paper going
+  on above it, so that no round corner cuts into its first line.
+- Nothing cut off looks out around a label: the writing ends under it, the paper goes on. A page
+  that is wider than high is shown over its whole width with its paper below, never a piece of it.
+- The title comes first: too long for one line it gets two, hyphenated, and the page number makes
+  room. In one cell it gets a little smaller before it is cut.
 - Shelves: covers in the shape of a page, the name beneath, or beside when there is height for only
   one line of them. As many as fit without getting small, never stretched.
 - Quick access: the tool pill of the editor. The new notebook is filled with ink; what does not fit
@@ -235,7 +240,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Only what stays true: the page, not "2 hours ago".
 - The press feedback has the shape of what is pressed. TalkBack hears the notebook and the page, and
   "New page in …" on the "+".
-- An empty widget says in one line how it fills, and does it on a tap.
+- An empty widget says in one line how it fills, and does it on a tap. Someone without a notebook
+  gets the button for the first one, in the widget and in the sheet that asks for one.
 
 ## Review checklist (run it on your screenshots before calling a screen done)
 

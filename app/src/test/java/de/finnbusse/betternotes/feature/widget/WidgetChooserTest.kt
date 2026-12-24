@@ -10,11 +10,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -31,6 +33,12 @@ import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.testing.waitFor
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,10 +49,6 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
-import java.time.Clock
-import java.time.Instant
-import java.time.ZoneOffset
-import java.util.concurrent.TimeUnit
 
 /** Choosing what a widget shows (`widget_chooser_*.png`). */
 @RunWith(AndroidJUnit4::class)
@@ -144,6 +148,26 @@ class WidgetChooserTest {
         }
         assertEquals(WidgetSource.Notebook(docId), app.widgets.sourceOf(id, WidgetKind.NOTEBOOK))
         assertEquals("Physik", launcher.draw(id, WidgetSize(176, 196)).texts().first())
+    }
+
+    /** A new user places a widget: the first notebook is made right there, and only one however often one taps. */
+    @Test
+    fun withoutANotebookTheFirstOneIsMadeHere() {
+        val id = launcher.place(WidgetKind.NOTEBOOK)
+        open(id).use { scenario ->
+            compose.waitFor("the button") { compose.onAllNodesWithText("Neues Heft").fetchSemanticsNodes().isNotEmpty() }
+            val button = compose.onNodeWithText("Neues Heft")
+            button.performTouchInput {
+                click()
+                advanceEventTime(60)
+                click()
+            }
+            settle()
+            assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+        }
+        val made = runBlocking { app.library.observeDocuments().first() }.single()
+        assertEquals(WidgetSource.Notebook(made.id), app.widgets.sourceOf(id, WidgetKind.NOTEBOOK))
+        assertEquals(made.title, launcher.draw(id, WidgetSize(176, 196)).texts().first())
     }
 
     @Test

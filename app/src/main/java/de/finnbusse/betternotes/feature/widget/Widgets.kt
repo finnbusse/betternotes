@@ -312,22 +312,18 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
     private suspend fun drawNotebook(id: Int?, face: NotebookFace, page: PageEntity?, sizes: List<WidgetSize>, painter: WidgetPainter): Drawing {
         val fontScale = context.resources.configuration.fontScale
         val aspect = if (page == null || page.height <= 0f) 0.7f else page.width / page.height
-        val plans = sizes.associateWith { WidgetSizes.notebookPlan(it, fontScale, canAdd = face.cover.type != DocumentType.WHITEBOARD) }
-        val areas = plans.mapValues { (size, plan) -> painter.pageArea(face.cover, plan, size, aspect) }
-        val scale = scaleFor(areas.values.distinct().sumOf { painter.px(it.size.width).toLong() * painter.px(it.size.height) })
+        val plans = sizes.associateWith { painter.notebookPlan(face, it, aspect) }
+        val areas = plans.mapValues { (_, plan) -> painter.pageArea(face.cover, plan) }
+        val scale = scaleFor(areas.values.distinct().sumOf { it.width.toLong() * it.height })
         val drawn = HashMap<PageArea, Bitmap>()
         var whole = true
         for (area in areas.values.distinct()) {
-            val width = (painter.px(area.size.width) * scale).toInt().coerceAtLeast(1)
-            val height = (painter.px(area.size.height) * scale).toInt().coerceAtLeast(1)
-            val corners = area.corners.scaled(scale)
-            drawn[area] = page?.let { pictures.page(it, width, height, (painter.px(area.foot) * scale).toInt(), (painter.px(area.head) * scale).toInt(), corners) }
-                ?: pictures.paper(face.cover.paperColor, width, height, corners).also { if (page != null) whole = false }
+            val place = area.scaled(scale)
+            drawn[area] = page?.let { pictures.page(it, place) } ?: pictures.paper(face.cover.paperColor, place).also { if (page != null) whole = false }
         }
         val views = painter.sized(
             plans.mapValues { (size, plan) ->
-                val area = areas.getValue(size)
-                painter.notebook(face, plan, size, area, drawn.getValue(area), id?.let { WidgetIntents.open(context, it, face.cover.docId) }, id?.let { WidgetIntents.newPage(context, it, face.cover.docId) })
+                painter.notebook(face, plan, drawn.getValue(areas.getValue(size)), id?.let { WidgetIntents.open(context, it, face.cover.docId) }, id?.let { WidgetIntents.newPage(context, it, face.cover.docId) })
             },
         )
         return Drawing(views, whole)
@@ -358,13 +354,10 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
         var whole = true
         val scale = scaleFor(plans.values.distinct().sumOf { plan -> painter.px(plan.cover.width).toLong() * painter.px(plan.cover.height) * minOf(plan.count, covers.size) })
         val drawn = plans.values.distinct().associateWith { plan ->
-            val width = (painter.px(plan.cover.width) * scale).toInt().coerceAtLeast(1)
-            val height = (painter.px(plan.cover.height) * scale).toInt().coerceAtLeast(1)
-            val (corners, edge) = painter.coverShape(plan, scale)
             covers.take(plan.count).associateWith { cover ->
                 val page = pages[cover.docId]
-                page?.let { pictures.page(it, width, height, corners = corners, edge = edge) }
-                    ?: pictures.paper(cover.paperColor, width, height, corners, edge).also { if (page != null) whole = false }
+                val place = painter.coverArea(cover, plan).scaled(scale)
+                page?.let { pictures.page(it, place) } ?: pictures.paper(cover.paperColor, place).also { if (page != null) whole = false }
             }
         }
         val views = painter.sized(

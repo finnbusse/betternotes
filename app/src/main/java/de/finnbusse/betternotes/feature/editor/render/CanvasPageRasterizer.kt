@@ -93,10 +93,10 @@ class CanvasPageRasterizer(private val app: AppContainer) : PageRasterizer {
             RectF(0f, 0f, 800f, 600f)
         }
         if (frame == null) return content
-        val seen = frame.ratio * (1f - frame.foot)
+        val seen = frame.ratio * (1f - frame.foot - frame.head)
         val width = max(content.width(), content.height() / seen)
         val left = content.centerX() - width / 2
-        val top = content.centerY() - width * seen / 2
+        val top = content.centerY() - width * (seen / 2 + frame.ratio * frame.head)
         return RectF(left, top, left + width, top + width * frame.ratio)
     }
 
