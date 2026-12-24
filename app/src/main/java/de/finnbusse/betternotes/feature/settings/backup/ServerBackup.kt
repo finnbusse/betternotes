@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.UpkeepState
 import de.finnbusse.betternotes.core.data.DurableFiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -22,6 +24,9 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.UUID
 
 /** How a sync ended. */
@@ -93,21 +98,22 @@ data class RestoreGaps(
  *
  * Never blocks the main thread and never throws; the outcome is in [status].
  */
-class ServerBackup(
+class ServerBackup internal constructor(
     private val app: AppContainer,
     private val cipher: SecretCipher = KeystoreCipher(),
     private val httpClient: OkHttpClient = WebDavClient.defaultHttpClient,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Archives that are there already: those of the copy on this tablet. */
+    private val ready: suspend () -> Map<String, ReadyArchive> = { app.tabletCopy.archives() },
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
     private val manager by lazy { BackupManager(app, io) }
-    private val archives by lazy { LibraryArchives(app, manager, onFileRead = { onFileRead?.invoke(it) }) }
+    private val archives by lazy { LibraryArchives(app, manager, onFileRead = { onFileRead?.invoke(it) }, onBytes = { check() }) }
     private val restorer by lazy { ArchiveRestore(app, manager) }
 
     private val configFile: File get() = File(app.files.docsRoot.parentFile, CONFIG_FILE)
     private val stateFile: File get() = File(app.context.noBackupFilesDir, STATE_FILE)
-    private val recordsFile: File get() = File(app.context.noBackupFilesDir, RECORDS_FILE)
     private val workDir: File get() = File(app.context.cacheDir, "server-backup")
 
     private val fileLock = Any()
@@ -118,6 +124,14 @@ class ServerBackup(
 
     /** One sync or server restore at a time. */
     private val busy = Mutex()
+
+    /** Lets the pen go first in what costs the processor; set for the time of a sync. */
+    @Volatile
+    private var check: () -> Unit = {}
+
+    /** The sync holds the restore lock at the moment ([withLibrary]). */
+    @Volatile
+    private var holding = false
 
     /** Called for every library file a sync reads (tests count them). */
     internal var onFileRead: ((String) -> Unit)? = null
@@ -204,26 +218,20 @@ class ServerBackup(
     /** True while the server may still have [notebook] as one of this device's: until then it has to be told a deletion. */
     fun knows(notebook: String): Boolean = loadState().let { notebook in it.base }
 
-    /**
-     * The app went to the background: queue a sync when switched on and the library changed.
-     * Main-safe: reading the settings waits for a running sync's lock, so it runs on [io].
-     */
-    suspend fun onAppBackground() = withContext(io) {
+    /** What `Upkeep` decides by; null while there is no server backup. [library] is what it is like now ([AutoBackup.fingerprint]). */
+    internal fun need(library: String?): UpkeepState.Server? {
         val config = loadConfig()
-        if (config.enabled && config.configured && libraryChanged()) ServerBackupWorker.schedule(app.context, config.wifiOnly)
+        if (!config.enabled || !config.configured) return null
+        // What was done for another server or folder does not count for this one.
+        val state = loadState().takeIf { it.target == config.target } ?: SyncState()
+        return UpkeepState.Server(state.lastSuccessAt, changed = library == null || library != state.libraryFingerprint, config.wifiOnly)
     }
 
     /** "Back up now": queues a sync that waits only for any network. */
     fun backUpNow() {
         val config = loadConfig()
         if (!config.enabled || !config.configured || _status.value.running) return
-        ServerBackupWorker.schedule(app.context, config.wifiOnly, now = true)
-    }
-
-    /** True when the library changed since the last successful sync (cheap). */
-    internal fun libraryChanged(): Boolean {
-        val fingerprint = runCatching { app.autoBackup.fingerprint() }.getOrNull() ?: return true
-        return fingerprint != loadState().libraryFingerprint
+        app.upkeep.backUpNow()
     }
 
     // ---------------------------------------------------------------- connection
@@ -288,7 +296,10 @@ class ServerBackup(
             // Nor may a library whose lost database could not be rebuilt yet push out what the server has.
             if (!app.librarySafety.isComplete) return SyncOutcome.Busy
             val quick = withContext(io) { runCatching { app.autoBackup.fingerprint() }.getOrNull() }
-            val result = withContext(io) { syncBlocking(client, config) }
+            val generation = loadState().libraryGeneration
+            val job = currentCoroutineContext().job
+            check = { if (app.upkeep.letThePenGoFirst(locked = holding, going = job::ensureActive) && holding && isReplaced(generation)) throw Busy() }
+            val result = withContext(io) { app.libraryRecords.use { syncBlocking(client, config) } }
                 ?: return SyncOutcome.Busy
             updateState {
                 it.copy(
@@ -318,6 +329,7 @@ class ServerBackup(
             Log.w(TAG, "server backup failed: ${e.javaClass.simpleName}")
             return fail(ServerProblem.LOCAL_STORAGE, now)
         } finally {
+            check = {}
             _status.update { it.copy(running = false, progress = null) }
             workDir.deleteRecursively()
             busy.unlock()
@@ -346,9 +358,11 @@ class ServerBackup(
         }
 
         workDir.apply { deleteRecursively(); mkdirs() }
-        val scan = LibraryScan(loadRecords(), clock(), empty = File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) })
+        val scan = LibraryScan(app.libraryRecords, clock(), File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) }, onBytes = { check() })
         try {
             val plan = withLibrary(state) { saved -> archives.localPlan(scan, saved) }
+            // What was read is remembered whatever happens on the way to the server.
+            app.libraryRecords.save()
             var before = startingIndex(client, folder, state, plan)
             val mine = uploadChanges(client, folder, state, before, plan, scan) {
                 makeRoom(client, folder, state, before, plan)?.also { before = it } != null
@@ -364,8 +378,6 @@ class ServerBackup(
             )
         } catch (e: Busy) {
             return null
-        } finally {
-            saveRecords(scan.records)
         }
     }
 
@@ -459,8 +471,8 @@ class ServerBackup(
     )
 
     /**
-     * Uploads what the server does not have yet, one archive at a time (built, uploaded, deleted
-     * locally). When the server is full, [makeRoom] is asked once; what still does not fit waits,
+     * Uploads what the server does not have yet, one archive at a time: as the copy on this tablet has
+     * it already ([ready]), otherwise built, uploaded and deleted locally. When the server is full, [makeRoom] is asked once; what still does not fit waits,
      * and smaller archives are tried.
      */
     private suspend fun uploadChanges(
@@ -491,22 +503,41 @@ class ServerBackup(
         var askedForRoom = false
         var arrived = false
 
-        /** The size of the archive in [file] on the server as [name]; null when there is no room for it. */
-        suspend fun send(dir: List<String>, name: String, step: Int): Long? {
+        /** The size of the archive [parcel] on the server as [name]; null when there is no room for it. */
+        suspend fun send(dir: List<String>, name: String, parcel: Parcel, step: Int): Long? {
             while (true) {
-                if (file.length() >= tooLarge) return null
+                if (parcel.size >= tooLarge) return null
                 try {
-                    return upload(client, dir, name, file, present, state, progress(step)).also { arrived = true }
+                    return upload(client, dir, name, parcel, present, state, progress(step)).also { arrived = true }
                 } catch (e: WebDavException) {
                     if (e.failure != WebDavFailure.QUOTA) throw e
                 }
-                if (askedForRoom || !makeRoom()) tooLarge = file.length()
+                if (askedForRoom || !makeRoom()) tooLarge = parcel.size
                 askedForRoom = true
+            }
+        }
+
+        val ready = if (steps == 0) emptyMap() else ready()
+
+        /** Sends [name] as it is there already; false when it is not, or not whole. [size] gets what [send] returns. */
+        suspend fun sendReady(dir: List<String>, name: String, step: Int, size: (Long?) -> Unit): Boolean {
+            val archive = ready[name] ?: return false
+            try {
+                size(send(dir, name, Parcel(archive.size, archive.sha256, archive.open), step))
+                return true
+            } catch (e: UnreadableException) {
+                Log.w(TAG, "an archive of the copy on this tablet cannot be used")
+                archive.onDamaged()
+                return false
             }
         }
 
         changed.forEachIndexed { step, notebook ->
             currentCoroutineContext().ensureActive()
+            val sent = sendReady(folder.root + DOCS, notebook.archive, step) { size ->
+                if (size != null) notebooks[notebook.id] = notebook.copy(size = size) else waiting += notebook.id
+            }
+            if (sent) return@forEachIndexed
             val built = try {
                 withLibrary(state) { archives.buildNotebook(notebook.id, file, scan) }
             } catch (e: IOException) {
@@ -517,15 +548,14 @@ class ServerBackup(
             if (built == null) {
                 gone += notebook.id
             } else {
-                val size = send(folder.root + DOCS, built.archive, step)
+                val size = send(folder.root + DOCS, built.archive, Parcel(file), step)
                 if (size != null) notebooks[notebook.id] = built.copy(size = size) else waiting += notebook.id
             }
         }
-        val library = if (sameLibrary != null) {
-            plan.library.copy(size = sameLibrary.size)
-        } else {
+        var library = sameLibrary?.let { plan.library.copy(size = it.size) }
+        if (sameLibrary == null && !sendReady(folder.root, plan.library.archive, changed.size) { size -> library = size?.let { plan.library.copy(size = it) } }) {
             val built = withLibrary(state) { archives.buildLibrary(file, scan) }
-            send(folder.root, built.archive, changed.size)?.let { built.copy(size = it) }
+            library = send(folder.root, built.archive, Parcel(file), changed.size)?.let { built.copy(size = it) }
         }
         file.delete()
         _status.update { it.copy(progress = 1f) }
@@ -570,19 +600,21 @@ class ServerBackup(
     private fun Map<String, Long>.has(version: RemoteVersion): Boolean = this[version.archive].let { it != null && (it < 0 || it == version.size) }
 
     /**
-     * Uploads [file] as [name], unless exactly that archive already reached the server in a run
+     * Uploads [parcel] as [name], unless exactly that archive already reached the server in a run
      * that was interrupted; returns its size there. The name is noted before anything is sent, so
      * a later sync knows whose file it is; not when a restore replaced the library since [state]
      * was read: then the archive holds what the restore took away, and belongs to the index.
+     * It gets its name only when what was sent is what it should be.
      */
-    private fun upload(client: WebDavClient, dir: List<String>, name: String, file: File, present: Map<String, Long>, state: SyncState, progress: (Float) -> Unit): Long {
+    private fun upload(client: WebDavClient, dir: List<String>, name: String, parcel: Parcel, present: Map<String, Long>, state: SyncState, progress: (Float) -> Unit): Long {
         fun note(size: Long) = updateState { if (it.libraryGeneration == state.libraryGeneration) it.copy(uploaded = it.uploaded + (name to size)) else it }
         val done = loadState().uploaded[name] ?: 0
         if (done > 0 && present[name] == done) return done
         note(0)
-        val size = file.length()
+        val size = parcel.size
         try {
-            client.put(dir + (name + PART), file) { sent -> progress(sent.toFloat() / size.coerceAtLeast(1)) }
+            client.put(dir + (name + PART), size, parcel::open) { sent -> progress(sent.toFloat() / size.coerceAtLeast(1)) }
+            if (!parcel.isWhole()) throw UnreadableException()
             client.move(dir + (name + PART), dir + name, overwrite = true)
         } catch (e: WebDavException) {
             // On a full server, what did arrive of it takes the room of others.
@@ -591,6 +623,23 @@ class ServerBackup(
         }
         note(size)
         return size
+    }
+
+    /** An archive on its way; with [sha256] it is compared with that while it is read. */
+    private class Parcel(val size: Long, private val sha256: String?, private val source: () -> InputStream) {
+        constructor(file: File) : this(file.length(), null, file::inputStream)
+
+        private val digest = sha256?.let { MessageDigest.getInstance("SHA-256") }
+
+        fun open(): InputStream = source().let { input ->
+            digest?.run {
+                reset()
+                DigestInputStream(input, this)
+            } ?: input
+        }
+
+        /** After it was read to its end. */
+        fun isWhole(): Boolean = digest == null || digest.digest().toHex() == sha256
     }
 
     /** The new index and what this device has to remember about it. */
@@ -709,10 +758,18 @@ class ServerBackup(
      */
     private suspend fun <T> withLibrary(state: SyncState, block: suspend (saved: Boolean) -> T): T = app.upkeep.inTurn {
         app.restoreLock.withLock {
-            if (manager.restorePending || loadState().libraryGeneration != state.libraryGeneration) throw Busy()
-            block(app.pageStore.flushAll())
+            if (isReplaced(state.libraryGeneration)) throw Busy()
+            holding = true
+            try {
+                block(app.pageStore.flushAll())
+            } finally {
+                holding = false
+            }
         }
     }
+
+    /** True when a restore exchanged the library since it was [generation], or is about to. */
+    private fun isReplaced(generation: Int) = manager.restorePending || loadState().libraryGeneration != generation
 
     // ------------------------------------------------------------------ restore
 
@@ -915,14 +972,6 @@ class ServerBackup(
 
     private fun SyncState.forTarget(target: String) = if (this.target == target) this else fresh(target)
 
-    private fun loadRecords(): Map<String, FileRecord> =
-        runCatching { json.decodeFromString<Map<String, FileRecord>>(recordsFile.readText()) }.getOrNull().orEmpty()
-
-    /** Only a cache: losing it costs reading the files again. */
-    private fun saveRecords(records: Map<String, FileRecord>) {
-        runCatching { writeAtomically(recordsFile, json.encodeToString(records)) }
-    }
-
     private fun updateConfig(transform: (ServerConfig) -> ServerConfig) {
         synchronized(fileLock) {
             val next = transform(loadConfig())
@@ -968,7 +1017,6 @@ class ServerBackup(
         const val TAG = "ServerBackup"
         const val CONFIG_FILE = "server_backup.json"
         const val STATE_FILE = "server_backup_state.json"
-        const val RECORDS_FILE = "server_backup_files.json"
         const val INDEX = "index.json"
         const val PART = ".part"
         const val INDEX_PART = INDEX + PART

@@ -1,6 +1,9 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.STICKER_FILES
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.TRASH_FILES
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
@@ -19,24 +22,24 @@ internal data class FileRecord(
 )
 
 /**
- * Looks at the files of the library for the server backup and remembers what it saw, so that a
- * file which did not change is not read again. Failing flash changes neither size nor time of a
- * file, therefore every file is read and verified completely again once a day, and whatever goes
- * into an archive is compared with what was seen here ([agrees]).
+ * Looks at the files of the library for the copies and remembers what it saw, so that a file which
+ * did not change is not read again. Failing flash changes neither size nor time of a file, therefore
+ * every file is read and verified completely again after a day ([recheck]), and whatever goes into an
+ * archive is compared with what was seen here ([agrees]).
  *
- * [records] are those of the sync before; [empty] is an empty file. Not thread-safe.
+ * [known] is what every look before has found, whoever it was for; it has to be open for as long as
+ * this is used ([LibraryRecords.use]). [empty] is an empty file. [onRead] is told every file that is
+ * read, [onBytes] is called for every piece of it and may throw to give up. Not thread-safe.
  */
 internal class LibraryScan(
-    records: Map<String, FileRecord>,
+    private val known: LibraryRecords,
     private val now: Long,
     private val empty: File,
+    private val recheck: Long = RECHECK_MS,
     private val onRead: (File) -> Unit = {},
+    private val onBytes: () -> Unit = {},
 ) {
-    private val known = HashMap(records)
     private val seen = HashSet<String>()
-
-    /** What to remember for the next sync. */
-    val records: Map<String, FileRecord> get() = known
 
     /** One file of an archive: its path there, where its content comes from, and the hash of it. */
     class Item(val name: String, val file: File, val hash: String)
@@ -64,11 +67,19 @@ internal class LibraryScan(
                 else -> null
             }
         }
-        val (sound, broken) = found.map { it.first }.partition { known.getValue(it).sound }
+        val (sound, broken) = found.map { it.first }.partition { known[it]!!.sound }
         // An intact previous generation makes the page whole again wherever the archive is restored.
         val damaged = broken.map { it.removeSuffix(DocumentFiles.PREVIOUS_SUFFIX) }.distinct().filter { it + DocumentFiles.PREVIOUS_SUFFIX !in sound }
         return Content(items, damaged)
     }
+
+    /** The files of a notebook and of what was deleted from it. Damage in the trash is no damage of the notebook. */
+    fun lookAtNotebook(files: DocumentFiles, id: String): Content {
+        val notebook = look(File(files.docsRoot, id), "$DOCUMENT_FILES/$id")
+        return Content(notebook.items + look(files.trashDir(id), "$TRASH_FILES/$id").items, notebook.damaged)
+    }
+
+    fun lookAtStickers(files: DocumentFiles): Content = look(files.stickersDir, STICKER_FILES)
 
     /**
      * True when the archive that was just written holds what [look] saw. [archived] are the
@@ -81,7 +92,7 @@ internal class LibraryScan(
 
     /** Forgets that the files of [content] were verified: the next look reads them again. */
     fun distrust(content: Content) {
-        for (item in content.items) known.computeIfPresent(item.name) { _, record -> record.copy(checkedAt = Long.MAX_VALUE) }
+        for (item in content.items) known[item.name]?.let { known[item.name] = it.copy(checkedAt = Long.MAX_VALUE) }
     }
 
     /**
@@ -94,9 +105,13 @@ internal class LibraryScan(
     }.map { "$prefix/$it" }.onEach { seen += it }
 
     /** After a look at the whole library: forgets files that do not exist any more. */
-    fun retainSeen() {
-        known.keys.retainAll(seen)
-    }
+    fun retainSeen() = known.retain(seen)
+
+    /** True when [file], called [name] in an archive, is whole: as an earlier look found, or read now. */
+    fun isWhole(name: String, file: File): Boolean = record(name, file).sound
+
+    /** True when an earlier look found [file] damaged and it is still that one. Reads nothing. */
+    fun isKnownDamaged(name: String, file: File): Boolean = known[name]?.let { !it.sound && it.matches(file) } == true
 
     private fun isPageFile(file: File) = DocumentFiles.pageIdOf(file.name) != null
 
@@ -105,7 +120,7 @@ internal class LibraryScan(
     private fun record(name: String, file: File): FileRecord {
         seen += name
         val before = known[name]?.takeIf { it.matches(file) }
-        if (before != null && now - before.checkedAt in 0 until RECHECK_MS) return before
+        if (before != null && now - before.checkedAt in 0 until recheck) return before
         val size = file.length()
         val modified = file.lastModified()
         onRead(file)
@@ -119,16 +134,7 @@ internal class LibraryScan(
     }
 
     private fun hashOf(file: File): String? = try {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        digest.digest().toHex()
+        file.inputStream().use { copyAndHash(it, null, onBytes) }
     } catch (e: IOException) {
         null
     }

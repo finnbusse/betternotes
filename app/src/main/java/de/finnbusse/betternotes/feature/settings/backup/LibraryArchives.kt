@@ -6,8 +6,6 @@ import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.LIBRARY_PREFIX
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.SKIP_TABLES
-import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.STICKER_FILES
-import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.TRASH_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.VOLATILE_COLUMNS
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.ZIP
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.documentRows
@@ -56,23 +54,17 @@ internal class LibraryArchives(
         val notebooks = ids.mapNotNull { id ->
             val fingerprinter = Fingerprinter()
             manager.observeRows(documentSelection(id, emptyList()), fingerprinter)
-            val content = lookAtNotebook(scan, id)
+            val content = scan.lookAtNotebook(app.files, id)
             content.items.forEach { fingerprinter.addFile(it.name, it.hash) }
             fingerprinter.document?.let { notebookOf(it, fingerprinter.finish(), damaged = content.damaged + lostFiles(scan, id, fingerprinter)) }
         }
         val library = Fingerprinter()
         manager.observeRows(librarySelection(emptyList()), library)
-        val stickers = scan.look(app.files.stickersDir, STICKER_FILES)
+        val stickers = scan.lookAtStickers(app.files)
         stickers.items.forEach { library.addFile(it.name, it.hash) }
         scan.retainSeen()
         val unsaved = if (saved) emptySet() else ids.filterTo(HashSet(), app.pageStore::hasUnsavedChanges)
         return Plan(notebooks, libraryOf(library.finish(manager.settingsJson()), stickers.damaged), folders, tags, unsaved)
-    }
-
-    /** The files of a notebook and of what was deleted from it. Damage in the trash is no damage of the notebook. */
-    private fun lookAtNotebook(scan: LibraryScan, id: String): LibraryScan.Content {
-        val notebook = scan.look(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id")
-        return LibraryScan.Content(notebook.items + scan.look(app.files.trashDir(id), "$TRASH_FILES/$id").items, notebook.damaged)
     }
 
     /**
@@ -84,13 +76,13 @@ internal class LibraryArchives(
 
     /** Writes the archive of one notebook to [target]. Returns null when the notebook is gone. */
     fun buildNotebook(id: String, target: File, scan: LibraryScan): RemoteDocument? {
-        val built = build(target, scan, look = { lookAtNotebook(scan, id) }) { files -> documentSelection(id, files) }
+        val built = build(target, scan, look = { scan.lookAtNotebook(app.files, id) }) { files -> documentSelection(id, files) }
         return built.rows.document?.let { notebookOf(it, built.fingerprint, damaged = built.damaged + lostFiles(scan, id, built.rows)) }
     }
 
     fun buildLibrary(target: File, scan: LibraryScan): RemoteArchive {
         val settings = manager.settingsJson()
-        val built = build(target, scan, look = { scan.look(app.files.stickersDir, STICKER_FILES) }, settings, ::librarySelection)
+        val built = build(target, scan, look = { scan.lookAtStickers(app.files) }, settings, ::librarySelection)
         return libraryOf(built.fingerprint, built.damaged)
     }
 

@@ -116,7 +116,7 @@ internal data class IndexerTiming(
  *   while and stops at the next line when it is.
  * - **A backlog** (an imported library, a new language, a new model) is worked off in small
  *   portions while the user is idle and the battery charges or is well filled, the rest by
- *   [IndexBacklogWorker] on the charger while the app is not in front. What was typed on those
+ *   `Upkeep` on the charger while the app is not in front. What was typed on those
  *   pages does not wait for that.
  * - **When somebody searches**, [catchUp] does everything that is missing at once, latest change
  *   first. So a search never misses something because of the rules above.
@@ -183,7 +183,7 @@ class ContentIndexer internal constructor(
         memory = LineMemory(File(app.context.cacheDir, "handwriting")),
         playing = { (app.audio.state.value as? AudioState.Playing)?.playing == true },
         powered = { app.context.hasPowerToSpare() },
-        scheduleBacklog = { IndexBacklogWorker.schedule(app.context) },
+        scheduleBacklog = { app.upkeep.onBacklog() },
     )
 
     private val started = AtomicBoolean(false)

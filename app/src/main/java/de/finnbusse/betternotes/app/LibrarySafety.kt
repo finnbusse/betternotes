@@ -403,6 +403,9 @@ class LibrarySafety(
      */
     suspend fun upkeep(): Boolean = app.upkeep.inTurn { checkAndCopy() }
 
+    /** False while [upkeep] has something to do. */
+    val isDoneForToday: Boolean get() = !hasFile || state().day == today().toString()
+
     private suspend fun checkAndCopy(): Boolean = upkeep.withLock {
         val day = today().toString()
         if (!hasFile) return@withLock false

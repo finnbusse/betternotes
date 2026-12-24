@@ -23,8 +23,6 @@ import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.CopyOutcome
 import de.finnbusse.betternotes.feature.settings.backup.ExportStopped
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
-import de.finnbusse.betternotes.feature.settings.backup.TabletCopyWorker
-import de.finnbusse.betternotes.feature.settings.backup.UpkeepWorker
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -97,7 +95,7 @@ class UpkeepTest {
     fun leavingTheAppSavesFirstThenQueuesAndTheShortWorkFollows() = runBlocking {
         runCatching { WorkManager.initialize(library.context, Configuration.Builder().setExecutor { it.run() }.build()) }
         val work = WorkManager.getInstance(library.context)
-        fun queued(name: String) = work.getWorkInfosForUniqueWork(name).get().count { !it.state.isFinished }
+        fun queued() = UpkeepWork.entries.filter { name -> work.getWorkInfosForUniqueWork(name.id).get().any { !it.state.isFinished } }
         library.start(background = false)
         library.app.librarySafety.settleLeftovers()
         library.app.librarySafety.afterStart(settle = 0)
@@ -112,15 +110,14 @@ class UpkeepTest {
         // The user is about to pick a backup to restore: that is another app, and nothing is started.
         app.autoBackup.holdOff(true)
         app.upkeep.onAppLeft()
-        assertEquals(0, queued(UpkeepWorker.WORK_NAME) + queued(TabletCopyWorker.WORK_NAME))
+        assertEquals(emptyList<UpkeepWork>(), queued())
         assertTrue("but everything is saved", library.pageFile(filled.notes, page).length() > 0)
         assertFalse(app.pageStore.hasUnsavedChanges(filled.notes))
         app.autoBackup.holdOff(false)
 
         library.changeState { it.copy(day = "", checked = "") }
         app.upkeep.onAppLeft()
-        assertEquals(1, queued(UpkeepWorker.WORK_NAME))
-        assertEquals(1, queued(TabletCopyWorker.WORK_NAME))
+        assertEquals("what is due, and what waits for the charger", listOf(UpkeepWork.DUE, UpkeepWork.CHARGING), queued())
         assertTrue(app.librarySafety.copies.list().size > copies)
         work.cancelAllWork().result.get()
         Unit
@@ -145,7 +142,7 @@ class UpkeepTest {
         assertTrue(left < 0)
         assertEquals("nothing half done is left", 1, backups().size)
         assertEquals("and nothing went wrong", null, backup.state.value.lastError)
-        assertTrue(backup.isDue(now = day))
+        assertTrue(AutoBackupRules.isDue(backup.state.value, day, backup.fingerprint()))
         assertTrue("it cannot wait any longer", backup.runIfDue(now = 1_000L + AutoBackupRules.LATEST_MS) { false })
         assertEquals(2, backups().size)
     }

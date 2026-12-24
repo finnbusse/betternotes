@@ -62,6 +62,9 @@ enum class WebDavFailure {
     SERVER,
 }
 
+/** What was to be uploaded cannot be read; the server is not to blame. */
+class UnreadableException(cause: IOException? = null) : IOException("cannot be read", cause)
+
 /** A failed WebDAV request. Never carries credentials in its message. */
 class WebDavException(val failure: WebDavFailure, val status: Int = 0) : IOException("WebDAV ${failure.name}${if (status > 0) " ($status)" else ""}")
 
@@ -141,24 +144,39 @@ class WebDavClient(
     }
 
     /** Uploads [file] to [path] (streamed, with its length). */
-    fun put(path: List<String>, file: File, onProgress: (Long) -> Unit = {}) {
+    fun put(path: List<String>, file: File, onProgress: (Long) -> Unit = {}) = put(path, file.length(), file::inputStream, onProgress)
+
+    /**
+     * Uploads the [size] bytes that [open] gives to [path]; it may be opened more than once. Throws
+     * [UnreadableException] when it gives something else, or nothing.
+     */
+    fun put(path: List<String>, size: Long, open: () -> InputStream, onProgress: (Long) -> Unit = {}) {
         val body = object : RequestBody() {
             override fun contentType() = OCTET
-            override fun contentLength() = file.length()
+            override fun contentLength() = size
             override fun writeTo(sink: BufferedSink) {
-                file.source().use { source ->
+                readable(open).use { input ->
+                    val source = input.source()
                     var total = 0L
                     while (true) {
-                        val read = source.read(sink.buffer, 64 * 1024)
+                        val read = readable { source.read(sink.buffer, 64 * 1024) }
                         if (read < 0) break
                         total += read
+                        if (total > size) throw UnreadableException()
                         sink.emitCompleteSegments()
                         onProgress(total)
                     }
+                    if (total < size) throw UnreadableException()
                 }
             }
         }
         execute("PUT", url(path), body, emptyMap()) { }
+    }
+
+    private inline fun <T> readable(read: () -> T): T = try {
+        read()
+    } catch (e: IOException) {
+        throw UnreadableException(e)
     }
 
     /** Uploads a small in-memory document. */
@@ -218,6 +236,8 @@ class WebDavClient(
                 throw WebDavException(WebDavFailure.HOST_NOT_FOUND)
             } catch (e: SSLException) {
                 throw WebDavException(WebDavFailure.CERTIFICATE)
+            } catch (e: UnreadableException) {
+                throw e
             } catch (e: WebDavException) {
                 throw e
             } catch (e: IOException) {

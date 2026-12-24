@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.UpkeepState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +59,9 @@ object AutoBackupRules {
     /** A backup this old does not wait any longer until the user has left the app for long enough. */
     const val LATEST_MS = 36L * 60 * 60 * 1000
 
+    /** On the charger so much time after the last one is enough: whoever charges every evening gets one every evening. */
+    const val EARLY_MS = 18L * 60 * 60 * 1000
+
     /** Automatic backups kept in the folder; older ones are deleted. */
     const val KEEP = 3
 
@@ -69,17 +73,30 @@ object AutoBackupRules {
 
     /**
      * True when a backup should be written now: switched on with a folder, the library changed
-     * since the last backup ([fingerprint] differs), the last backup is at least a day old (or the
-     * clock went backwards), and no failed attempt was made within the last hour.
+     * since the last backup ([fingerprint] differs), the last backup is at least a day old ([interval],
+     * or the clock went backwards), and no failed attempt was made within the last hour.
      */
-    fun isDue(state: AutoBackupState, now: Long, fingerprint: String): Boolean {
+    fun isDue(state: AutoBackupState, now: Long, fingerprint: String, interval: Long = INTERVAL_MS): Boolean {
         if (!state.enabled || state.folderUri == null) return false
         if (fingerprint == state.lastFingerprint) return false
         val sinceSuccess = state.lastSuccessAt?.let { now - it }
-        if (sinceSuccess != null && sinceSuccess in 0 until INTERVAL_MS) return false
+        if (sinceSuccess != null && sinceSuccess in 0 until interval) return false
         val sinceAttempt = state.lastAttemptAt?.let { now - it }
         if (state.lastError != null && sinceAttempt != null && sinceAttempt in 0 until RETRY_MS) return false
         return true
+    }
+
+    /**
+     * From when on a backup is worth it; null when the library did not change. The first one into a
+     * folder is made at once. After that it waits for the charger, because it holds the whole library
+     * each time, and without one until the last is [LATEST_MS] old.
+     */
+    fun dueAt(state: AutoBackupState, now: Long, changed: Boolean, charging: Boolean): Long? {
+        if (!changed) return null
+        val failed = state.lastAttemptAt?.takeIf { state.lastError != null && now - it in 0 until RETRY_MS }
+        if (failed != null) return failed + RETRY_MS
+        val last = state.lastSuccessAt?.takeIf { it <= now } ?: return now
+        return last + if (charging) EARLY_MS else LATEST_MS
     }
 
     /** True when there is no backup in the folder yet, the last one is older than [LATEST_MS], or the clock went back. */
@@ -115,8 +132,8 @@ object AutoBackupRules {
 }
 
 /**
- * Automatic backups into a folder the user chose: after the app was left
- * ([de.finnbusse.betternotes.app.Upkeep]) and when [AutoBackupRules.isDue], a backup is written with
+ * Automatic backups into a folder the user chose: when [AutoBackupRules.dueAt] says so
+ * ([de.finnbusse.betternotes.app.Upkeep]), a backup is written with
  * [BackupManager] and older automatic backups beyond the newest three are removed. While pages of a notebook cannot be read,
  * the last backup that still holds them all stays, however old it gets. Never blocks or crashes
  * the app; the outcome is shown in settings ([state]).
@@ -181,27 +198,23 @@ class AutoBackup(
         }
     }
 
-    /** Whether [runIfDue] would write a backup now (cheap). */
-    suspend fun isDue(now: Long = System.currentTimeMillis()): Boolean {
-        val current = _state.value
-        if (heldOff || !current.enabled || current.folderUri == null) return false
-        val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
-        return AutoBackupRules.isDue(current, now, fingerprint)
-    }
+    /** What [Upkeep] decides by; null while there are no backups into a folder. [library] is what it is like now ([fingerprint]). */
+    internal fun need(library: String?): UpkeepState.Folder? =
+        _state.value.takeIf { it.enabled && it.folderUri != null }?.let { UpkeepState.Folder(it, changed = library != null && library != it.lastFingerprint) }
 
     /**
-     * Writes a backup when one is due. Returns true when one was written. When [mayGoOn] says no
+     * Writes a backup when one is due, [interval] after the last one. Returns true when one was written. When [mayGoOn] says no
      * (the user is back), it stops and begins anew the next time, unless the last backup is older
      * than [AutoBackupRules.LATEST_MS]: on a tablet that is never left alone for long it would
      * otherwise never come to its end.
      */
-    suspend fun runIfDue(now: Long = System.currentTimeMillis(), mayGoOn: () -> Boolean = { true }): Boolean {
+    suspend fun runIfDue(now: Long = System.currentTimeMillis(), interval: Long = AutoBackupRules.INTERVAL_MS, mayGoOn: () -> Boolean = { true }): Boolean {
         if (heldOff || !running.tryLock()) return false
         try {
             val current = _state.value
             if (!current.enabled || current.folderUri == null) return false
             val late = AutoBackupRules.isLate(current, now)
-            return app.upkeep.inTurn { runInTurn(current, now) { late || mayGoOn() } }
+            return app.upkeep.inTurn { runInTurn(current, now, interval) { late || mayGoOn() } }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -212,7 +225,7 @@ class AutoBackup(
         }
     }
 
-    private suspend fun runInTurn(current: AutoBackupState, now: Long, mayGoOn: () -> Boolean): Boolean {
+    private suspend fun runInTurn(current: AutoBackupState, now: Long, interval: Long, mayGoOn: () -> Boolean): Boolean {
         if (!mayGoOn()) return false
         // The whole backup holds the restore lock: a restore waits for it (or it skips while
         // a restore runs), so the archive never mixes two libraries and pages are never
@@ -224,8 +237,10 @@ class AutoBackup(
             // Neither must one whose lost database could not be rebuilt yet.
             if (!app.librarySafety.isComplete) return false
             val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
-            if (!AutoBackupRules.isDue(current, now, fingerprint)) return false
-            return backUp(Uri.parse(current.folderUri), now, fingerprint, mayGoOn)
+            if (!AutoBackupRules.isDue(current, now, fingerprint, interval)) return false
+            val library = app.files.notes.library()
+            // The lock is free while the pen writes: a restore may have exchanged the library then.
+            return backUp(Uri.parse(current.folderUri), now, fingerprint) { mayGoOn() && (!app.upkeep.letThePenGoFirst(locked = true) || app.files.notes.library() == library) }
         } finally {
             app.restoreLock.unlock()
         }

@@ -36,6 +36,8 @@ import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackup
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.settings.backup.LibraryRecords
+import de.finnbusse.betternotes.feature.settings.backup.LibraryVerifier
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -51,6 +53,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
+import java.io.File
 
 /** Whether the library may be opened, see [AppContainer.libraryState]. */
 enum class LibraryState {
@@ -137,8 +140,8 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     }
     val pageHistory: PageHistory by lazy { PageHistory(earlierStates, pageStore) }
 
-    /** Compares database and files once after start-up; `libraryCheck.report` holds the result. */
-    val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity) }
+    /** Compares database and files; `libraryCheck.report` holds the result. Run by [libraryVerifier], which knows what need not be read again. */
+    val libraryCheck: LibraryCheck by lazy { LibraryCheck(db, files, integrity, suspects = { libraryVerifier.suspects(it) }) }
 
     /** Deleted pages and recordings, for as long as they can be put back. */
     val trash: TrashStore by lazy { TrashStore(db, files, pageStore, clock = retentionClock, earlier = earlierStates) { context.getString(R.string.safety_found_title) } }
@@ -182,10 +185,17 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     /** Incremental backups to a WebDAV server (Settings › Data). */
     val serverBackup: ServerBackup by lazy { ServerBackup(this) }
 
+    /** What was seen of the files of the library, for everybody who reads them completely. */
+    internal val libraryRecords: LibraryRecords by lazy {
+        val dir = this.context.noBackupFilesDir
+        LibraryRecords(File(dir, LibraryRecords.FILE), LibraryRecords.EARLIER.map { File(dir, it) })
+    }
+    internal val libraryVerifier: LibraryVerifier by lazy { LibraryVerifier(this) }
+
     /** The copy of the library in the tablet's shared storage, on by default (Settings › Data). */
     val tabletCopy: TabletCopy by lazy { TabletCopy(this) }
 
-    /** Owns the work after the app was left: one thing after the other. */
+    /** Owns everything heavy the app does by itself: one thing after the other. */
     val upkeep: Upkeep by lazy { Upkeep(this) }
 }
 

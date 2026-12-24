@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import kotlinx.serialization.Serializable
+import java.io.InputStream
 
 /** Why the copy on this tablet does not hold everything, in words the settings can explain. */
 enum class CopyProblem {
@@ -60,6 +61,12 @@ data class ArchiveNote(
     /** An index in the folder names it. One that is not is left from an interrupted run. */
     val indexed: Boolean = false,
 )
+
+/**
+ * An archive that need not be made again: [open] reads it, and what comes out has to be [size] bytes
+ * with the checksum [sha256]. Whoever finds something else says so ([onDamaged]).
+ */
+internal class ReadyArchive(val size: Long, val sha256: String, val open: () -> InputStream, val onDamaged: () -> Unit)
 
 /**
  * Bookkeeping of the copy on this tablet (`no_backup/tablet_copy.json`): never copied to another
