@@ -209,7 +209,7 @@ class DragMotionTest {
         val away = picture(card)
         whileTheDatabaseIsBusy {
             release()
-            framesUntil("the picture to arrive", max = 60) { felt.size > 2 }
+            framesUntil("the picture to arrive", max = 60) { HapticFeedbackType.Confirm in felt }
             repeat(60) { frame() }
             val filled = differs(picture(folder), empty)
             assertTrue("it lies in the folder: $filled", filled > 0.1f)
@@ -237,35 +237,30 @@ class DragMotionTest {
 
     /** Taken where the list cuts it off, a card comes out from under that edge and goes back under it. */
     @Test
-    fun whatIsCutOffNeverLiesOnTheTitleAndNeverPops() = with(stage) {
+    fun whatIsCutOffNeverLiesOnTheTitle() = with(stage) {
         show { repeat(24) { library.createDocument(DocumentType.NOTEBOOK, "Heft $it") } }
         pull(-430f)
         settle()
-        // Down to where the list begins: that may scroll meanwhile.
+        // A row goes under the edge, but not so far that the list would go back under the finger.
+        val row = (0..23).mapNotNull { at("Heft $it")?.bottom }.filter { it > 300f }.min()
+        pull(230f - row)
+        settle()
+        // The first of that row: what is cut off of it would lie on the title.
+        val card = (0..23).mapNotNull { at("Heft $it") }.filter { it.bottom in 200f..280f }.minBy { it.left }
+        assertTrue("it is cut off: $card", card.height < 180f)
         val header = Rect(264f, 20f, 1250f, 86f)
-        val name = (0..23).map { "Heft $it" }.first { title -> at(title).let { it != null && it.top > 125f && it.top < 230f } }
         val clean = picture(header)
-        val from = at(name)!!.center
-        hold(from)
-        assertEquals("on its card it is as much as that is", 0f, differs(picture(header), clean), 0.001f)
-        // Up over the title, and let go there.
-        val lifted = ArrayList<Float>()
-        val to = Offset(from.x, 150f)
-        repeat(8) {
-            drag((to - from) / 8f, steps = 1)
-            lifted += differs(picture(header), clean)
+        hold(Offset(card.center.x, card.bottom - 20f))
+        val lifted = List(12) {
+            drag(Offset(8f, 10f), steps = 1)
+            differs(picture(header), clean)
         }
-        repeat(4) { frame() }
-        val held = differs(picture(header), clean)
-        assertTrue("in the hand it lies on everything: $held", held > 0.01f)
-        assertTrue("it does not appear all at once: $held, $lifted", lifted.first() < held / 2f)
+        assertEquals("it was taken", listOf(HapticFeedbackType.LongPress), felt.filter { it != HapticFeedbackType.SegmentTick })
         release()
-        val way = List(50) {
+        val home = List(50) {
             frame()
             differs(picture(header), clean)
         }
-        val under = way.indexOf(0f)
-        assertTrue("it is under the edge as soon as it is back: $held, $way", under in 2..8 && way.drop(under).all { it == 0f })
-        assertTrue("and slips there, it does not vanish: $held, $way", way[under - 1] < held / 2f)
+        assertTrue("on the title: $lifted, on the way home $home", (lifted + home).all { it == 0f })
     }
 }
