@@ -27,6 +27,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,10 +59,11 @@ internal fun RoomTick.constant(sdk: Int = Build.VERSION.SDK_INT): Int = when (th
  * the line hangs on the finger that pulls it and comes to rest on the lines of the paper; what no
  * longer fits on the page goes to a new one behind it. One per canvas, made with it. Main thread.
  *
- * Finding a place: [look] when a menu opens, [canOpen] says whether its row is there, [open] when it
- * is chosen. From then on it is a guest of [guests] until everything has come to rest: there it gets
- * the touches, the frames and the news of the view, and draws the dashed line. The grip is a layer of
- * the editor (`MakeRoomGrip` with [grip]), so is the [pill].
+ * Finding a place: [look] when a menu is about to open, [looked] waits for the answer, [canOpen]
+ * says whether its row is there, [open] when it is chosen. From then on it is a guest of [guests]
+ * until everything has come to rest: there it gets the touches, the frames and the news of the view,
+ * and draws the dashed line. The grip is a layer of the editor (`MakeRoomGrip` with [grip]), so is
+ * the [pill].
  *
  * What the canvas asks for itself, because no guest does it:
  * - [lifts]: the boxes of the page that are selected are drawn here, not with the page
@@ -165,10 +167,20 @@ internal class MakeRoom(
 
     private var gap: Gap? = null
     private var asked = 0
+    private var looking: Job? = null
 
-    /** There is something to pull at the place [look] was called with last. Snapshot state. */
+    /**
+     * There was something to pull at the place [look] was called with last. Snapshot state; it stays
+     * as it is when the line was laid there, so that no row goes from a menu that is fading.
+     */
     var canOpen by mutableStateOf(false)
         private set
+
+    /** Waits for what [look] finds, for a moment at most: a menu that opens then has all of its rows. Gives [canOpen]. */
+    suspend fun looked(): Boolean {
+        withTimeoutOrNull(LOOK_MS) { looking?.join() }
+        return canOpen
+    }
 
     /** Looks for a gap at ([x], [y]) (px); [canOpen] says a moment later what came of it. */
     fun look(x: Float, y: Float) {
@@ -196,6 +208,7 @@ internal class MakeRoom(
     private fun forget() {
         asked++
         gap = null
+        looking = null
         canOpen = false
     }
 
@@ -204,7 +217,7 @@ internal class MakeRoom(
         val page = slot.engine ?: return
         if (busy || c.readOnly || page.readOnly || c.pageText.holds(slot) || c.pageText.frameOn(slot) != null) return
         val ask = asked
-        c.scope.launch {
+        looking = c.scope.launch {
             val found = withContext(RoomInk.WORKER) {
                 c.engineCall {
                     val revision = NativeEngine.pageRevision(page.handle)
@@ -222,7 +235,7 @@ internal class MakeRoom(
     /** Lays the line in the gap that was found. False when there is none any more. */
     fun open(): Boolean {
         val g = gap ?: return false
-        forget()
+        gap = null
         if (busy || g.slot.engine !== g.page || c.readOnly) return false
         c.textEditor.finish()
         c.selectionState.clear()
@@ -461,6 +474,11 @@ internal class MakeRoom(
         return if (going == 0) text else text + SEPARATOR + words.going(p.paper.unit, going, p.onlyLines(p.firstGoing(pulled)))
     }
 
+    /** The pill can still be read for a moment after the line has gone: not any more once something else happens. */
+    private fun hush() {
+        if (pill.isShown && pill.place === place) pill.hide()
+    }
+
     /** The pill says how much, and how many go to a new page. */
     private fun say(p: RoomPull) {
         if (!held && pulled == 0f) return
@@ -482,8 +500,11 @@ internal class MakeRoom(
      * it before the frame is laid out.
      */
     fun reposition() {
-        val slot = on ?: return
-        if (!grip.isShown) return
+        val slot = on
+        if (slot == null) {
+            hush()
+            return
+        }
         val vp = c.viewport
         val paged = !slot.infinite
         val s = vp.scale
@@ -809,6 +830,7 @@ internal class MakeRoom(
     fun step(step: RoomStep, undo: Boolean, then: (Boolean) -> Unit) {
         close(atOnce = true)
         giveBack()
+        hush()
         perform {
             val done = if (undo) commit.undo(step) else commit.redo(step)
             then(done)
@@ -998,6 +1020,9 @@ internal class MakeRoom(
         const val REST_ALPHA = 0.004f
         const val REST_ALPHA_SPEED = 0.05f
         const val MIN_SCALE = 1e-3f
+
+        /** A menu does not wait longer than this for its last row. */
+        const val LOOK_MS = 100L
 
         /** As long the canvas gets to notice that a page has come or gone. */
         const val PATIENCE_MS = 5_000L

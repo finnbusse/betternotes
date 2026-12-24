@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
 import de.finnbusse.betternotes.testing.testContainer
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -113,7 +114,7 @@ internal class MakeRoomTest {
     private fun frame(ms: Int = 16): Boolean {
         h.idle()
         room.drawInk(NOWHERE)
-        return guests.step(ms / 1000f).also { room.reposition() }
+        return guests.step(ms / 1000f)
     }
 
     private fun settle() {
@@ -360,7 +361,7 @@ internal class MakeRoomTest {
     fun nothingAsksForFramesWhileNothingMoves() {
         open(line(6) + 12f)
         pull(1.5f * STEP)
-        while (frame()) Unit
+        waitUntil(message = "what follows the finger") { !frame() }
         redraws = 0
         repeat(10) { assertFalse("held still", frame()) }
         assertEquals(0, redraws)
@@ -418,6 +419,10 @@ internal class MakeRoomTest {
         assertEquals("on the first and second line", top27 - 27 * STEP, top(page = h.slot(1).engine!!.handle, ids = step.copies), 0.05f)
         assertEquals("2 Zeilen auf Seite 2", said.single())
         assertFalse("the line goes at once", room.grip.isShown)
+        assertTrue("what it said can still be read", pill.isShown)
+        c.onViewportChanged()
+        room.reposition()
+        assertFalse("until something else happens", pill.isShown)
         // both pages come from their tiles again
         screen()
         assertFalse(room.isSeen)
@@ -595,8 +600,24 @@ internal class MakeRoomTest {
         rest()
         assertNull("the selection has gone", c.selectionState.slot)
         assertTrue("$lineAt", lineAt > line(18) && lineAt < line(20))
+        assertTrue("the menu that was open is still fading", room.canOpen)
+        assertFalse("but its row does nothing twice", room.open())
         room.close()
         settle()
+    }
+
+    @Test
+    fun aMenuWaitsForItsLastRow() {
+        val answers = ArrayList<Boolean>()
+        fun ask(y: Float) {
+            room.look(h.sx(300f), h.sy(y))
+            c.scope.launch { answers += room.looked() }
+        }
+        ask(line(5))
+        waitUntil(message = "an answer") { answers.size == 1 }
+        ask(line(29))
+        waitUntil(message = "an answer") { answers.size == 2 }
+        assertEquals(listOf(true, false), answers)
     }
 
     // ---------------------------------------------------------------- the edge of the window
