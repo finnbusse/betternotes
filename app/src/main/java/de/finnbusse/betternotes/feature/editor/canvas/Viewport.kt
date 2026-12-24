@@ -201,19 +201,22 @@ class Viewport(var density: Float = 1f) {
         ty = ty.coerceIn(tmp[0], tmp[1])
     }
 
-    /** The first page is as far down as it goes. */
-    fun isAtTop(): Boolean {
+    /** How far (px) the beginning of the first page is above the place it has when it is as far down as it goes. */
+    fun fromTop(): Float {
         tyRange(scale, tmp)
-        return ty >= tmp[1] - 0.5f
+        return tmp[1] - ty
     }
 
-    /** Back into the allowed range at once; a page whose beginning was in sight ([top]) keeps it there. */
-    fun stayWithin(top: Boolean) {
-        clampNow()
-        if (top) {
+    /** Nothing covers the beginning of the first page. */
+    fun isAtTop(): Boolean = fromTop() <= margin
+
+    /** Back into the allowed range at once; a page whose beginning was in sight stays [fromTop] of its place at the top. */
+    fun stayWithin(fromTop: Float?) {
+        if (fromTop != null) {
             tyRange(scale, tmp)
-            ty = tmp[1]
+            ty = tmp[1] - fromTop
         }
+        clampNow()
     }
 
     /** Index of the page at the viewport centre (nearest along the scroll axis). */
@@ -249,6 +252,76 @@ class Viewport(var density: Float = 1f) {
     /** Screen x/y of the centre of the area not covered by chrome. */
     val focusX: Float get() = padLeft + (width - padLeft - padRight) / 2f
     val focusY: Float get() = padTop + (height - padTop - padBottom) / 2f
+}
+
+/**
+ * Where the page stands in a room (size and padding of the [Viewport]) that changes. Every step
+ * starts from the place it had at first, not from the step before: a page that had to give way at
+ * the narrowest point does not end up somewhere else.
+ */
+internal class RoomPlace {
+    private val room = FloatArray(7)
+    private val now = FloatArray(7)
+    private var layout: PageLayout? = null
+    private var scale = 1f
+    private var tx = 0f
+    private var ty = 0f
+    private var zoom = 1f
+    private var x = 0f
+    private var y = 0f
+    private var top = 0f
+    private var fromTop: Float? = null
+
+    private var lastScale = 0f
+    private var lastTx = 0f
+    private var lastTy = 0f
+
+    /** Nothing but its room has moved the page since [take]. */
+    fun isStill(vp: Viewport) = layout === vp.layout && vp.scale == lastScale && vp.tx == lastTx && vp.ty == lastTy
+
+    /** Remembers the page as it stands before the first step. */
+    fun take(vp: Viewport) {
+        read(vp, room)
+        layout = vp.layout
+        scale = vp.scale
+        tx = vp.tx
+        ty = vp.ty
+        zoom = vp.zoom
+        x = vp.docX(vp.focusX)
+        y = vp.docY(vp.height / 2f)
+        top = vp.docY(vp.padTop)
+        fromTop = vp.fromTop().takeIf { vp.isAtTop() }
+    }
+
+    /** Puts the page into the room as it is now; one that [rested] stays within its bounds. */
+    fun put(vp: Viewport, rested: Boolean) {
+        read(vp, now)
+        if (now.contentEquals(room)) {
+            vp.scale = scale
+            vp.tx = tx
+            vp.ty = ty
+        } else {
+            // Only higher or lower: more or less of the page is uncovered at the bottom, it stands still.
+            // Otherwise it gets larger or smaller around its middle.
+            val s = vp.baseScale * zoom
+            val stands = now[1] != room[1] && abs(s - scale) < 1e-4f
+            if (stands) vp.place(s, x, top, vp.focusX, vp.padTop) else vp.place(s, x, y, vp.focusX, vp.height / 2f)
+            if (rested) vp.stayWithin(fromTop)
+        }
+        lastScale = vp.scale
+        lastTx = vp.tx
+        lastTy = vp.ty
+    }
+
+    private fun read(vp: Viewport, out: FloatArray) {
+        out[0] = vp.width.toFloat()
+        out[1] = vp.height.toFloat()
+        out[2] = vp.padLeft
+        out[3] = vp.padTop
+        out[4] = vp.padRight
+        out[5] = vp.padBottom
+        out[6] = vp.padKeyboard
+    }
 }
 
 /** Damped spring for one value; semi-implicit Euler with sub-steps. */
