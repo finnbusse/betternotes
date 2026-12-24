@@ -239,6 +239,90 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
     }
 
     /**
+     * A page with ink in three colours and a line that is marked already, a picture under a part of
+     * it, and the highlighter in the hand. What is wet is compared with what stays.
+     */
+    private fun assertDriesAsItIs(paper: Int, apart: Boolean) {
+        open(paper)
+        image("sheet.png", Backdrops.worksheet(), 300f, 120f, 230f, 160f)
+        for ((i, color) in listOf(0xFF1E4FC2.toInt(), 0xFFB3261E.toInt(), black).withIndex()) {
+            tools { it.copy(active = Tool.PEN, penStyle = PenStyle.FELT, holdToShape = false).withPen(PenConfig(color, 5f)) }
+            h.stroke(word(80f, 150f + 50f * i, letters = 40))
+        }
+        take(Ink.HIGHLIGHTER)
+        h.stroke(marked(80f, 250f))
+        rest().recycle()
+        h.view.ink.covers = if (apart) covers else null
+        val wrong = ArrayList<String>()
+        for ((what, y) in listOf("blue ink" to 150f, "red ink" to 200f, "black ink and a marked line" to 256f, "nothing" to 330f)) {
+            val before = rest()
+            // there and back, beside and over a first one that is still wet itself
+            write(marked(70f, y))
+            lift(marked(70f, y).last())
+            write(marked(96f, y + 7f).reversed())
+            frames.skip()
+            // only the pen has moved
+            h.pen(MotionEvent.ACTION_MOVE, marked(90f, y + 7f).first())
+            val wet = frames.next()
+            assertEquals("on the surface", apart, !frames.overlayDrawn)
+            assertTrue("it is seen", differentPixels(before, wet, 8) > 1_000)
+            lift(marked(90f, y + 7f).first())
+            val dry = rest()
+            val jump = differentPixels(between(wet), between(dry), DRY_EDGE)
+            if (jump > 0) {
+                wrong += "over $what: $jump px"
+                saveForInspection(wet, "highlighter_wet")
+                saveForInspection(dry, "highlighter_dry")
+            }
+            listOf(before, wet, dry).forEach(Bitmap::recycle)
+        }
+        assertEquals("pixels that change when the pen is lifted", emptyList<String>(), wrong)
+    }
+
+    /** The part of a picture between the ends of [marked] lines: the ends of a stroke are finished by a fraction of a pixel when the pen goes. */
+    private fun between(bmp: Bitmap): Bitmap {
+        val x = h.sx(100f).toInt()
+        return Bitmap.createBitmap(bmp, x, 0, h.sx(420f).toInt() - x, bmp.height)
+    }
+
+    private fun marked(x: Float, y: Float) = (0..60).map { Pt(x + 6f * it, y, 0.5f) }
+
+    /** The part of the page that is shown with a wet highlighter costs as little as the ink, and is never older than the page around it. */
+    @Test
+    fun markingInkCostsTheSurroundingsOfThePen() {
+        open()
+        take(Ink.FELT)
+        h.stroke(word(150f, 300f, letters = 30))
+        take(Ink.HIGHLIGHTER)
+        rest().recycle()
+        val way = marked(150f, 300f).take(20)
+        h.pen(MotionEvent.ACTION_DOWN, way.first())
+        frames.skip()
+        var pixels = 0L
+        for (p in way.drop(1)) {
+            h.pen(MotionEvent.ACTION_MOVE, p)
+            frames.skip()
+            assertTrue("the ink view is drawn, and nothing else", frames.inkViewDrawn && !frames.pagesDrawn && !frames.overlayDrawn)
+            pixels += frames.damaged
+        }
+        assertTrue("${pixels / way.size} px a frame, the window has $window", pixels / way.size < window / 8)
+        // a tile, a picture or the PDF below has come: its old pixels may be in use for something else soon
+        h.view.invalidatePages()
+        frames.skip()
+        assertTrue("goes along with the pages", frames.pagesDrawn && frames.inkViewDrawn)
+        lift(way.last())
+    }
+
+    @Test
+    fun aHighlighterDriesAsItIsOnLightPaper() = assertDriesAsItIs(PaperColors.WHITE, apart = true)
+
+    @Test
+    fun aHighlighterDriesAsItIsOnDarkPaper() = assertDriesAsItIs(PaperColors.INK, apart = true)
+
+    @Test
+    fun aHighlighterInTheOverlayDriesAsItIs() = assertDriesAsItIs(PaperColors.WHITE, apart = false)
+
+    /**
      * Pixels of [shown] with a colour that lies outside of what [a] and [b] have there, by more
      * than [EDGE]: how a path is smoothed depends a little on where its layer begins.
      */
@@ -451,5 +535,8 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
     private companion object {
         /** Steps of 255 by which a pixel on a smoothed edge may differ; half a pixel of ink is 127. */
         const val EDGE = 40
+
+        /** The same for the edge of a highlighter that is drawn here by the canvas and there by the engine; twice marked is 54 more, blue ink that is marked 136. */
+        const val DRY_EDGE = 48
     }
 }

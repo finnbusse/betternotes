@@ -36,6 +36,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
     private val white = Paint().apply { color = PaperColors.WHITE }
     private val dst = RectF()
     private val clip = RectF()
+    private val layerLimits = RectF()
     private val visible = FloatArray(4)
     private val inView = FloatArray(4)
     private val pages = IntArray(2)
@@ -87,6 +88,29 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             drawShadow(canvas, sl, st, sr, sb)
             canvas.clipRect(sl, st, sr, sb)
         }
+        drawGround(canvas, ps, visL, visT, visR, visB)
+        // 4. highlighter, 5. ink
+        if (ps.engine != null) {
+            setPageToScreen(ps)
+            drawLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, visL, visT, visR, visB)
+            drawLayer(canvas, ps, TileGrid.LAYER_INK, visL, visT, visR, visB)
+            val ep = ps.engine
+            if (ep != null && ep.readOnly && !ps.infinite) {
+                readOnlyNotice.draw(
+                    canvas, ep.health, PaperColors.isDark(ps.ground.overall),
+                    sl, st, vp.screenX(left + e.width), vp.screenY(top + e.height),
+                )
+            }
+        }
+        canvas.restore()
+    }
+
+    /** Draws what lies under the highlighters and the ink of the page, as far as the page area [visL], [visT], [visR], [visB] shows it. */
+    private fun drawGround(canvas: Canvas, ps: PageSlot, visL: Float, visT: Float, visR: Float, visB: Float) {
+        val s = c.viewport.scale
+        val sl = c.toScreenX(ps, 0f)
+        val st = c.toScreenY(ps, 0f)
+        val e = ps.entity
         // 1. paper or PDF background
         canvas.save()
         canvas.translate(sl, st)
@@ -107,7 +131,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
         canvas.restore()
         if (pdf && TileGrid.levelScale(renderLevel) > previewScale(ps) * 1.2f) {
-            drawLayer(canvas, ps, TileGrid.LAYER_PDF, tilePaint, visL, visT, visR, visB)
+            drawLayer(canvas, ps, TileGrid.LAYER_PDF, visL, visT, visR, visB)
         }
         // 2./3. images and text
         if (ps.boxes.isNotEmpty()) {
@@ -126,21 +150,56 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             }
             canvas.restore()
         }
-        // 4. highlighter, 5. ink
-        if (ps.engine != null) {
-            pageToScreen.setScale(s, s)
-            pageToScreen.postTranslate(sl, st)
-            drawLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, tilePaint, visL, visT, visR, visB)
-            drawLayer(canvas, ps, TileGrid.LAYER_INK, tilePaint, visL, visT, visR, visB)
-            val ep = ps.engine
-            if (ep != null && ep.readOnly && !ps.infinite) {
-                readOnlyNotice.draw(
-                    canvas, ep.health, PaperColors.isDark(ps.ground.overall),
-                    sl, st, vp.screenX(left + e.width), vp.screenY(top + e.height),
-                )
-            }
+    }
+
+    private fun setPageToScreen(ps: PageSlot) {
+        pageToScreen.setScale(c.viewport.scale, c.viewport.scale)
+        pageToScreen.postTranslate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
+    }
+
+    /** True when the tiles show a highlighter or ink on [area] (page pt): what is drawn there now does not simply lie on the ground. */
+    fun isMarked(ps: PageSlot, area: RectF): Boolean {
+        TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
+        for (row in range[1]..range[3]) for (col in range[0]..range[2]) for (layer in TileGrid.LAYER_INK..TileGrid.LAYER_HIGHLIGHT) {
+            pieces.find(ps, layer, renderLevel, col, row)
+            for (i in 0 until pieces.size) if (pieces[i].tile.bitmap != null) return true
         }
+        return false
+    }
+
+    /**
+     * Draws [area] (page pt) of the page once more, together with the highlighters that are not in
+     * the tiles yet ([CanvasInput.drawAmongHighlighters]): under the ink and in one layer with the
+     * others, as the tiles will show them. Drawn on top they would colour the ink as well.
+     */
+    fun drawWithWetHighlighters(canvas: Canvas, ps: PageSlot, area: RectF) {
+        if (!cutToView(ps, area)) return
+        val s = c.viewport.scale
+        canvas.save()
+        if (!ps.infinite) canvas.clipRect(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f), c.toScreenX(ps, ps.entity.width), c.toScreenY(ps, ps.entity.height))
+        layerLimits.set(c.toScreenX(ps, area.left), c.toScreenY(ps, area.top), c.toScreenX(ps, area.right), c.toScreenY(ps, area.bottom))
+        canvas.clipRect(layerLimits.left, layerLimits.top, layerLimits.right, layerLimits.bottom)
+        // the ground reaches a little further, so that no pixel at the edge of the clip is left out
+        val room = 1f / s
+        drawGround(canvas, ps, area.left - room, area.top - room, area.right + room, area.bottom + room)
+        setPageToScreen(ps)
+        parts.highlight(canvas, ps.ground, area.left, area.top, area.right, area.bottom, pageToScreen) { blend ->
+            canvas.saveLayer(layerLimits, blend)
+            showLayer(canvas, ps, TileGrid.LAYER_HIGHLIGHT, area, blended = false)
+            c.input.drawAmongHighlighters(canvas, ps)
+            canvas.restore()
+        }
+        showLayer(canvas, ps, TileGrid.LAYER_INK, area)
         canvas.restore()
+    }
+
+    /** Draws the tiles there are on [area] (page pt) and asks for none. */
+    private fun showLayer(canvas: Canvas, ps: PageSlot, layer: Int, area: RectF, blended: Boolean = true) {
+        TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
+        for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
+            pieces.find(ps, layer, renderLevel, col, row)
+            drawPieces(canvas, ps, layer, blended)
+        }
     }
 
     private fun drawShadow(canvas: Canvas, l: Float, t: Float, r: Float, b: Float) {
@@ -156,7 +215,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    private fun drawLayer(canvas: Canvas, ps: PageSlot, layer: Int, paint: Paint, visL: Float, visT: Float, visR: Float, visB: Float) {
+    private fun drawLayer(canvas: Canvas, ps: PageSlot, layer: Int, visL: Float, visT: Float, visR: Float, visB: Float) {
         val tiles = c.tiles
         val level = renderLevel
         val size = TileGrid.tileSizePt(level)
@@ -171,7 +230,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
                 val key = TileGrid.key(ps.slot, layer, level, col, row)
                 val tile = tiles.get(key)
                 pieces.find(ps, layer, level, col, row)
-                drawPieces(canvas, ps, layer, paint)
+                drawPieces(canvas, ps, layer)
                 if (canRender && (tile == null || !tile.ready || (tile.stale && !isHeld(ps, layer, col * size, row * size, size)))) {
                     tiles.request(key, 0, abs((col + 0.5f) * size - cx) + abs((row + 0.5f) * size - cy))
                 }
@@ -194,8 +253,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** Draws what [pieces] has found. */
-    private fun drawPieces(canvas: Canvas, ps: PageSlot, layer: Int, paint: Paint) {
+    /** Draws what [pieces] has found; [blended]: highlighters with the ground they lie on. */
+    private fun drawPieces(canvas: Canvas, ps: PageSlot, layer: Int, blended: Boolean = true) {
         if (pieces.size == 0) return
         val whole = pieces[0].at == pieces.place
         if (!whole) {
@@ -207,7 +266,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             c.tiles.touch(piece.tile)
             piece.tile.bitmap?.let {
                 dst.set(piece.at)
-                drawTile(canvas, ps, layer, piece.tile, it, paint, piece.left, piece.top, piece.size)
+                drawTile(canvas, ps, layer, piece.tile, it, piece.left, piece.top, piece.size, blended)
             }
             if (i < pieces.size - 1) canvas.clipOutRect(piece.part)
         }
@@ -270,8 +329,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         layer == TileGrid.LAYER_INK && ps.groundHeld.isNotEmpty() && ps.ground.adapts &&
             ps.groundHeld.any { it.left < l + size && it.right > l && it.top < t + size && it.bottom > t }
 
-    /** Draws a tile (page area [l], [t] with edge [size]) to [dst]: highlighter blended with the ground it lies on. */
-    private fun drawTile(canvas: Canvas, ps: PageSlot, layer: Int, tile: Tile, bmp: Bitmap, paint: Paint, l: Float, t: Float, size: Float) {
+    /** Draws a tile (page area [l], [t] with edge [size]) to [dst]. */
+    private fun drawTile(canvas: Canvas, ps: PageSlot, layer: Int, tile: Tile, bmp: Bitmap, l: Float, t: Float, size: Float, blended: Boolean) {
         val hidden = if (layer == TileGrid.LAYER_INK) tile.hidden else ps.ground.unknownIn(l, t, l + size, t + size)
         if (hidden.isNotEmpty()) {
             canvas.save()
@@ -281,10 +340,10 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
                 canvas.clipOutRect(clip)
             }
         }
-        if (layer == TileGrid.LAYER_HIGHLIGHT) {
+        if (layer == TileGrid.LAYER_HIGHLIGHT && blended) {
             parts.highlight(canvas, ps.ground, l, t, l + size, t + size, pageToScreen, tile.cut) { canvas.drawBitmap(bmp, null, dst, it) }
         } else {
-            canvas.drawBitmap(bmp, null, dst, paint)
+            canvas.drawBitmap(bmp, null, dst, tilePaint)
         }
         if (hidden.isNotEmpty()) canvas.restore()
     }
@@ -333,6 +392,8 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
 
     /** Overlay: lasso, laser, flashes and the selection; wet ink and the cursor ([ink]) unless they have a surface of their own. */
     fun drawOverlay(canvas: Canvas, ink: Boolean = true) {
+        // may draw a part of the page once more: before everything that lies above the page
+        if (ink) c.input.drawWetHighlighters(canvas)
         c.selectionState.drawLeaving(canvas)
         c.input.drawOverlay(canvas, ink)
         c.selectionState.draw(canvas)

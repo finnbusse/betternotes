@@ -198,6 +198,15 @@ internal class InkStage(private val host: CanvasHostView, private val c: CanvasE
         }
     }
 
+    /**
+     * The pages are drawn again. Wet highlighters show a part of the page with its tiles, which must
+     * not be older there than around it: the pixels of a tile that is gone are used for another one.
+     */
+    fun onPagesChanged() {
+        if (!c.input.showsPage) return
+        if (at == At.SURFACE) view.invalidate() else host.invalidateOverlay()
+    }
+
     /** What lies around or above the canvas has changed. */
     fun onSurroundingsChanged() {
         if (at == At.SURFACE) host.invalidateOverlay()

@@ -163,7 +163,7 @@ Layers the app composites per page, bottom to top:
 3. text elements (Kotlin, `StaticLayout`)
 4. `LAYER_HIGHLIGHT` tiles – multiply blend on light ground, normal blending at 48 % opacity on dark ground (screen would hide dark text under the highlight); the ground is that of the place, not of the page (§6, "Ink on its ground")
 5. `LAYER_INK` tiles
-6. overlays: wet stroke, selection sprite + handles, eraser cursor, laser pointer, search flashes
+6. overlays: wet stroke (a wet highlighter lies at 4), selection sprite + handles, eraser cursor, laser pointer, search flashes
 
 Box elements (images, text) are stored, selected, transformed, undone and hit-tested by the
 engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.kt`.
@@ -209,6 +209,13 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   waiting for their page) is drawn by `canvas/WetInk.kt` and nowhere else, onto whatever canvas it
   is given in view coordinates. A layer (pencil, highlighter, translucent or two-tone ink) is as
   large as the ink in it, never as the page (`WetInkE2ETest` counts the pixels and compares).
+- **A wet highlighter lies under the ink from the start.** On top of the page it would colour marked
+  ink (blue under yellow is nearly black) and be darker where it crosses another one, until the pen
+  is lifted. Where the tiles show ink or highlighters, the area of the wet one is therefore drawn
+  once more with all that is on it: ground, one layer for the highlighters with the wet one among
+  them, ink (`CanvasRenderer.drawWithWetHighlighters`). What shows a part of the page like this is
+  drawn again with every frame of the pages (`InkStage.onPagesChanged`), because the bitmaps of
+  tiles are reused. Only its smoothed edge differs from the dry one (`InkSurfaceE2ETest`).
 - **Finished ink changes over tile by tile.** A stroke gives only its own layer new tiles, and they
   arrive over several frames, because the uploads of a frame have a limit. Where a tile already
   shows the stroke (`TileCache.shows`: rendered from its revision of the page or a later one, even
