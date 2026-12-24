@@ -68,6 +68,11 @@ class PanelGridTest : EditorMotionBase() {
     @Test
     fun oneFormGoesAndThenTheOtherComes() {
         showStrip()
+        // The pictures of both forms are there: each composes when it arrives, whenever its thread is done.
+        for (label in listOf(toGrid, toStrip)) {
+            toggle(label)
+            settle()
+        }
         for ((label, columns) in listOf(toGrid to 3, toStrip to 2)) {
             val sizes = linkedSetOf(card(3).size.width)
             val edges = mutableListOf(card(1).drawnAt().x)
@@ -90,7 +95,7 @@ class PanelGridTest : EditorMotionBase() {
             assertTrue("the old one has gone after $together frames", together in 1..30)
             assertEquals(columns, columns())
             assertTrue("the edge moves in many steps: $edges", edges.distinct().size > 8)
-            assertTrue("composed in $busy of 60 frames", busy <= 15)
+            assertTrue("composed in $busy of 60 frames", busy <= 10)
         }
     }
 

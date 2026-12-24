@@ -928,10 +928,8 @@ internal fun EditorScaffold(
             val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, barHeight) + ChromeDefaults.Gap else 0.dp
             // Where the chrome goes on below the bar; it stays there while all of it goes.
             val topReserved = topRow + audioRoom
-            // Pills glide out of the way of the bar and back with its edge, which takes its place without a swing; read only while laying out.
-            val withTheBar = MaterialTheme.motionScheme.slowEffectsSpec<Dp>()
-            val pillRoom = animateDpAsState(audioRoom, withTheBar, label = "pillRoom")
-            val noticeRoom = animateDpAsState(if (chromeShown) audioRoom else 0.dp, withTheBar, label = "noticeRoom")
+            val pillRoom = roomForTheBar(audioRoom)
+            val noticeRoom = roomForTheBar(if (chromeShown) audioRoom else 0.dp)
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
@@ -1660,6 +1658,18 @@ private fun PanePageIndicator(
         modifier = modifier,
         quiet = !active,
     )
+}
+
+/**
+ * The [room] the audio bar takes from what is there. That makes way quickly, for the bar comes to
+ * its place, and goes back with the bar's edge; neither swings into the bar.
+ */
+@Composable
+private fun roomForTheBar(room: Dp): State<Dp> {
+    val motion = MaterialTheme.motionScheme
+    val last = remember { arrayOf(room) }
+    val spec = remember(room, motion) { (if (room > last[0]) motion.fastEffectsSpec<Dp>() else motion.slowEffectsSpec()).also { last[0] = room } }
+    return animateDpAsState(room, spec, label = "roomForTheBar")
 }
 
 /** Lower by [room], which is on its way: read only while laying out. */
