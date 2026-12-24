@@ -9,11 +9,17 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,6 +45,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -71,22 +78,26 @@ class WidgetOpensAppTest {
     private fun ActivityScenario<MainActivity>.tapAgain(intent: Intent) =
         onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
 
-    private fun ActivityScenario<MainActivity>.canvas(): CanvasHostView? {
-        fun find(v: View): CanvasHostView? = when (v) {
-            is CanvasHostView -> v
-            is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
-            else -> null
+    /** The canvases on the screen from left to right. */
+    private fun ActivityScenario<MainActivity>.canvases(): List<CanvasHostView> {
+        val found = ArrayList<CanvasHostView>()
+        fun find(v: View) {
+            if (v is CanvasHostView && v.isAttachedToWindow) found += v
+            if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))
         }
-        var host: CanvasHostView? = null
-        onActivity { host = find(it.window.decorView) }
-        return host
+        onActivity { find(it.window.decorView) }
+        return found.sortedBy { IntArray(2).also(it::getLocationInWindow)[0] }
     }
+
+    private fun ActivityScenario<MainActivity>.canvas(): CanvasHostView? = canvases().firstOrNull()
+
+    private fun ActivityScenario<MainActivity>.shown(): List<String> = canvases().map { it.controller.docId }
 
     private fun ActivityScenario<MainActivity>.waitForEditor(docId: String) = compose.waitFor("the notebook") {
         canvas()?.controller?.let { it.docId == docId && it.slots.any { slot -> slot.engine != null } } == true
     }
 
-    private fun settle() = repeat(15) {
+    private fun settle(rounds: Int = 15) = repeat(rounds) {
         compose.waitForIdle()
         Thread.sleep(30)
         ShadowLooper.idleMainLooper(30, TimeUnit.MILLISECONDS)
@@ -149,6 +160,134 @@ class WidgetOpensAppTest {
             compose.waitFor("another page") { runBlocking { app.pages.getPages(physics) }.size == 4 }
             activity.waitForEditor(physics)
         }
+    }
+
+    @Test
+    fun twoQuickTapsMakeOnePage() {
+        val physics = library.add("Physik", 5, ink = WidgetTestLibrary::freeFall)
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_NEW_PAGE, physics)).use { activity ->
+            activity.tapAgain(tap(MainActivity.ACTION_NEW_PAGE, physics))
+            settle(40)
+        }
+        assertEquals(2, runBlocking { app.pages.getPages(physics) }.size)
+    }
+
+    @Test
+    fun twoQuickTapsMakeOneNotebookAndLaterOnesAnother() {
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_NEW_NOTEBOOK)).use { activity ->
+            activity.tapAgain(tap(MainActivity.ACTION_NEW_NOTEBOOK))
+            settle(10)
+            activity.tapAgain(tap(MainActivity.ACTION_NEW_NOTEBOOK))
+            settle(40)
+            assertEquals(1, titles().size)
+            activity.tapAgain(tap(MainActivity.ACTION_NEW_NOTEBOOK))
+            settle(40)
+            assertEquals(2, titles().size)
+        }
+    }
+
+    private fun titles() = runBlocking { app.library.observeDocuments().first() }.map { it.title }
+
+    /** Left with Back and opened again from the list of recent apps: the system sends the first tap once more. */
+    private fun fromRecents(intent: Intent) = ActivityScenario.launch<MainActivity>(intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+
+    @Test
+    fun theRecentAppsMakeNoPageAgain() {
+        val physics = library.add("Physik", 5, ink = WidgetTestLibrary::freeFall)
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_NEW_PAGE, physics)).use { it.waitForEditor(physics) }
+        library.write(physics, page = 1, WidgetTestLibrary::freeFall)
+        fromRecents(tap(MainActivity.ACTION_NEW_PAGE, physics)).use { activity ->
+            activity.waitForEditor(physics)
+            settle()
+        }
+        assertEquals(2, runBlocking { app.pages.getPages(physics) }.size)
+    }
+
+    @Test
+    fun theRecentAppsMakeNoNotebookAgainAndAskForNoFiles() {
+        for (action in listOf(MainActivity.ACTION_NEW_NOTEBOOK, MainActivity.ACTION_NEW_WHITEBOARD, MainActivity.ACTION_IMPORT)) {
+            fromRecents(tap(action)).use { activity ->
+                activity.waitForLibrary()
+                settle(30)
+                assertNull(activity.picker())
+            }
+        }
+        assertEquals(emptyList<String>(), titles())
+    }
+
+    /** [a] and [b] side by side with [b] active, the way the user opens them from the tab named [titleOfB]. */
+    private fun ActivityScenario<MainActivity>.openBeside(a: String, b: String, titleOfB: String) {
+        waitForEditor(a)
+        val tab = hasText(titleOfB) and hasClickAction()
+        compose.waitFor("the tab") { compose.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(tab).onFirst().performTouchInput { longClick() }
+        compose.waitFor("the menu") { compose.onAllNodesWithText("Nebeneinander öffnen").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Nebeneinander öffnen").performClick()
+        compose.waitFor("both") { shown() == listOf(a, b) }
+        settle()
+    }
+
+    private fun sideBySide(more: ActivityScenario<MainActivity>.(physics: String, maths: String) -> Unit) {
+        val physics = library.add("Physik", 5, ink = WidgetTestLibrary::freeFall)
+        val maths = library.add("Mathe", 6, pages = 3, ink = WidgetTestLibrary::integrals)
+        runBlocking { app.library.openTab(physics); app.library.openTab(maths) }
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_OPEN, physics)).use { activity ->
+            activity.openBeside(physics, maths, "Mathe")
+            activity.more(physics, maths)
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.turnUpright() {
+        RuntimeEnvironment.setQualifiers("de-w800dp-h1280dp-port-mdpi")
+        onActivity { it.onConfigurationChanged(it.resources.configuration); it.window.decorView.requestLayout() }
+        compose.waitFor("one of them") { shown().size == 1 }
+    }
+
+    @Test
+    @Config(qualifiers = LYING)
+    fun ofTwoNotebooksSideBySideEachIsBroughtForward() = sideBySide { physics, maths ->
+        val (left, right) = canvases()
+        for (docId in listOf(physics, maths, maths, physics)) {
+            tapAgain(tap(MainActivity.ACTION_OPEN, docId))
+            settle(30)
+            assertEquals("nothing is shown twice", listOf(physics, maths), shown())
+        }
+        assertTrue("both stay as they are", canvases() == listOf(left, right))
+        // Physics was asked for last, so it is what is left when there is room for only one.
+        turnUpright()
+        assertEquals(listOf(physics), shown())
+    }
+
+    @Test
+    @Config(qualifiers = LYING)
+    fun aFreshPageInTheNotebookAtTheRight() = sideBySide { physics, maths ->
+        library.write(maths, page = 2, WidgetTestLibrary::freeFall)
+        tapAgain(tap(MainActivity.ACTION_NEW_PAGE, maths))
+        compose.waitFor("the page") { canvases().getOrNull(1)?.controller?.let { it.pages.value.size == 4 && it.currentPageIndex.value == 3 } == true }
+        assertEquals(listOf(physics, maths), shown())
+        assertEquals(0, canvases()[0].controller.currentPageIndex.value)
+    }
+
+    @Test
+    @Config(qualifiers = LYING)
+    fun aThirdNotebookIsShownAlone() = sideBySide { _, _ ->
+        val third = library.add("Biologie", 7)
+        tapAgain(tap(MainActivity.ACTION_OPEN, third))
+        compose.waitFor("the third") { shown() == listOf(third) }
+    }
+
+    @Test
+    @Config(qualifiers = LYING)
+    fun whereOnlyOneOfTheTwoFitsTheNotebookOfTheWidgetIsIt() = sideBySide { physics, maths ->
+        turnUpright()
+        assertEquals(listOf(maths), shown())
+        tapAgain(tap(MainActivity.ACTION_OPEN, physics))
+        compose.waitFor("the first") { shown() == listOf(physics) }
+        tapAgain(tap(MainActivity.ACTION_OPEN, maths))
+        compose.waitFor("the second") { shown() == listOf(maths) }
+        val third = library.add("Biologie", 7)
+        tapAgain(tap(MainActivity.ACTION_OPEN, third))
+        compose.waitFor("another one") { shown() == listOf(third) }
     }
 
     @Test
@@ -266,5 +405,9 @@ class WidgetOpensAppTest {
                 .toList()
         }
         assertEquals(listOf(MainActivity.ACTION_NEW_NOTEBOOK, MainActivity.ACTION_NEW_WHITEBOARD, MainActivity.ACTION_IMPORT, MainActivity.ACTION_SEARCH), names)
+    }
+
+    private companion object {
+        const val LYING = "de-w1280dp-h800dp-land-mdpi"
     }
 }

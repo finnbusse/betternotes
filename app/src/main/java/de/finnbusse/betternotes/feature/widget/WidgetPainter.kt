@@ -50,7 +50,12 @@ internal data class WidgetInk(val light: Int, val onLight: Int, val dark: Int, v
  */
 internal data class PageArea(val size: WidgetSize, val foot: Int = 0, val head: Int = 0, val corners: Corners)
 
-/** Puts what a widget shows into views the launcher can draw. Knows nothing about the library. */
+/**
+ * Puts what a widget shows into views the launcher can draw. Knows nothing about the library.
+ *
+ * The launcher applies an update to the views it has when their layout is the same. So whatever is
+ * set in one case is set in every case: what is only left out stays as the last update had it.
+ */
 internal class WidgetPainter(private val context: Context, private val ink: WidgetInk?) {
     private val resources = context.resources
     private val density = resources.displayMetrics.density
@@ -117,12 +122,12 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
                 views.setContentDescription(R.id.widget_plus, context.getString(R.string.widget_new_page_in, face.cover.title))
             }
         }
-        // Without the button the words end where they begin. A label as wide as its words gives them air.
-        if (plan.style == NotebookStyle.PAGE && !plan.plus) views.setViewPadding(R.id.widget_label, px(12), 0, px(12), 0)
-        if (plan.wide && plan.plus) views.setViewPadding(R.id.widget_words, 0, 0, px(8), 0)
-        // The label stands in the middle of the paper, not of paper and spine.
-        if (plan.style == NotebookStyle.PAGE && spine) {
-            val start = px(LABEL_GAP) + resources.getDimensionPixelSize(R.dimen.widget_spine_width)
+        if (plan.style == NotebookStyle.PAGE) {
+            // Without the button the words end where they begin. A label as wide as its words gives them air.
+            views.setViewPadding(R.id.widget_label, px(12), 0, px(if (plan.plus) 4 else 12), 0)
+            views.setViewPadding(R.id.widget_words, 0, 0, px(if (plan.wide && plan.plus) 8 else 0), 0)
+            // The label stands in the middle of the paper, not of paper and spine.
+            val start = px(LABEL_GAP) + if (spine) resources.getDimensionPixelSize(R.dimen.widget_spine_width) else 0
             views.setViewPadding(R.id.widget_label_space, start, px(LABEL_GAP), px(LABEL_GAP), px(LABEL_GAP))
         }
         views.onTap(android.R.id.background, open)
@@ -139,7 +144,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     /** A widget without what it is to show: [title] says why, [detail] what a tap does. It keeps the surface of its kind. */
     fun withoutNotebook(size: WidgetSize, title: String, detail: String, shelf: Boolean, choose: PendingIntent?): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_notebook_none)
-        if (shelf) views.setInt(android.R.id.background, "setBackgroundResource", R.drawable.widget_pane)
+        views.setInt(android.R.id.background, "setBackgroundResource", if (shelf) R.drawable.widget_pane else R.drawable.widget_card)
         val words = size.width >= 120
         views.show(R.id.widget_label, words)
         views.show(R.id.widget_icon, !words)
@@ -183,7 +188,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         val views = RemoteViews(context.packageName, if (plan.beside) R.layout.widget_shelf_beside else R.layout.widget_shelf_cover)
         views.setImageViewBitmap(R.id.widget_page, picture)
         views.setTextViewText(R.id.widget_title, cover.title)
-        if (plan.beside && plan.words >= 88) views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 14f)
+        views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (plan.beside && plan.words >= 88) 14f else 12f)
         spine(views, cover)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setViewOutlinePreferredRadius(R.id.widget_cover, coverRadius(plan), TypedValue.COMPLEX_UNIT_PX)
         views.onTap(R.id.widget_cell, open)
@@ -195,27 +200,29 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     fun emptyShelf(size: WidgetSize, line: String, tap: PendingIntent?): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_shelf_empty)
         views.show(R.id.widget_new, false)
+        views.show(R.id.widget_line, true)
         views.setTextViewText(R.id.widget_line, line)
-        if (size.height < 100 || size.width < 180) views.setTextViewTextSize(R.id.widget_line, TypedValue.COMPLEX_UNIT_SP, 12f)
+        views.setTextViewTextSize(R.id.widget_line, TypedValue.COMPLEX_UNIT_SP, if (size.height < 100 || size.width < 180) 12f else 14f)
         views.onTap(android.R.id.background, tap)
         views.setContentDescription(android.R.id.background, line)
         return views
     }
 
-    /** A shelf of someone who has no notebook yet. */
-    fun firstNotebook(size: WidgetSize, create: PendingIntent?): RemoteViews {
+    /** A shelf of someone who has no notebook yet: a button for the first one, and around it the way to the library. */
+    fun firstNotebook(size: WidgetSize, create: PendingIntent?, library: PendingIntent?): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_shelf_empty)
         views.show(R.id.widget_line, false)
+        views.show(R.id.widget_new, true)
         newNotebook(views, label = size.width >= 160, create)
+        views.onTap(android.R.id.background, library)
+        views.setContentDescription(android.R.id.background, context.getString(R.string.widget_none))
         return views
     }
 
     /** The ink button for a new notebook, a pill with its [label] or round without. */
     private fun newNotebook(views: RemoteViews, label: Boolean, create: PendingIntent?) {
-        if (!label) {
-            views.show(R.id.widget_new_label, false)
-            views.setViewPadding(R.id.widget_new_content, px(12), 0, px(12), 0)
-        }
+        views.show(R.id.widget_new_label, label)
+        views.setViewPadding(R.id.widget_new_content, px(if (label) 16 else 12), 0, px(if (label) 20 else 12), 0)
         ink(views, R.id.widget_new_pill, R.id.widget_new_icon)
         inkText(views, R.id.widget_new_label)
         views.onTap(R.id.widget_new, create)
@@ -235,7 +242,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
             views.setContentDescription(android.R.id.background, context.getString(QuickAction.NOTEBOOK.description))
             return views
         }
-        if (plan.style == QuickStyle.TILES) views.setInt(android.R.id.background, "setBackgroundResource", R.drawable.widget_quick_sheet)
+        views.setInt(android.R.id.background, "setBackgroundResource", if (plan.style == QuickStyle.TILES) R.drawable.widget_quick_sheet else R.drawable.widget_quick_pill)
         val padding = px(plan.padding - WidgetSizes.QUICK_GAP / 2)
         views.setViewPadding(android.R.id.background, padding, padding, padding, padding)
         views.removeAllViews(android.R.id.background)
@@ -263,7 +270,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         if (named) {
             views.setTextViewText(R.id.widget_action_label, context.getString(action.label))
             views.show(R.id.widget_action_label, label)
-            if (plan.large) views.setTextViewTextSize(R.id.widget_action_label, TypedValue.COMPLEX_UNIT_SP, 14f)
+            views.setTextViewTextSize(R.id.widget_action_label, TypedValue.COMPLEX_UNIT_SP, if (plan.style == QuickStyle.PILL || plan.large) 14f else 12f)
         }
         if (main) quickInk(views, named)
         views.onTap(R.id.widget_action, tap)
@@ -307,16 +314,18 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         return true
     }
 
-    /** Gives a button the accent of the app; plain ink is what its layout has. */
+    /** Gives a button the accent of the app, or plain ink. */
     private fun ink(views: RemoteViews, shape: Int, icon: Int) {
-        val ink = ink ?: return
-        tint(views, shape, ink.light, ink.dark)
-        tint(views, icon, ink.onLight, ink.onDark)
+        ink(views, shape, "setColorFilter", R.color.widget_ink, ink?.light, ink?.dark)
+        ink(views, icon, "setColorFilter", R.color.widget_on_ink, ink?.onLight, ink?.onDark)
     }
 
-    private fun inkText(views: RemoteViews, label: Int) {
-        val ink = ink ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setColorInt(label, "setTextColor", ink.onLight, ink.onDark)
+    private fun inkText(views: RemoteViews, label: Int) = ink(views, label, "setTextColor", R.color.widget_on_ink, ink?.onLight, ink?.onDark)
+
+    private fun ink(views: RemoteViews, id: Int, method: String, plain: Int, light: Int?, dark: Int?) {
+        // Before Android 12 there is only plain ink, and that is what the layouts have.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (light != null && dark != null) views.setColorInt(id, method, light, dark) else views.setColor(id, method, plain)
     }
 
     private fun tint(views: RemoteViews, id: Int, light: Int, dark: Int) {

@@ -21,8 +21,9 @@ import kotlinx.coroutines.sync.withLock
  *
  * - **At once**, in [onAppLeft]: what is only in memory goes to disk, then the descriptions. After
  *   that nothing can be lost any more, and the rest is queued with the system, which keeps the
- *   process from being frozen meanwhile. Short work follows directly: the copy of the database,
- *   once a day of use, and the age of the replaced libraries.
+ *   process from being frozen meanwhile. Short work follows directly: the widgets, which the user
+ *   may be looking at now, the copy of the database, once a day of use, and the age of the
+ *   replaced libraries.
  * - **Heavy work takes turns** ([inTurn]): the copy of the database, the copy on the tablet, the
  *   backup into a folder and the making of archives for a server never run at the same time,
  *   whoever started them. Only the way to the server is outside of it, because it can take long.
@@ -73,8 +74,10 @@ class Upkeep internal constructor(
             step("the backup to a server") { app.serverBackup.onAppBackground() }
         }
         if (onScreen()) return
+        step("the widgets") { app.widgets.onAppLeft() }
         step("copying the database") { app.librarySafety.upkeep() }
         step("replaced libraries") { BackupManager(app, io).ageReplaced() }
+        step("the widgets once more") { app.widgets.lookAgain() }
     }
 
     /** One step that fails must not keep the next one from its turn. */

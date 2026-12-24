@@ -34,7 +34,7 @@ abstract class WidgetProvider(private val kind: WidgetKind) : AppWidgetProvider(
     override fun onDeleted(context: Context, ids: IntArray) = context.appContainer.widgets.removed(ids)
 
     /** Followed by [onUpdate] for the new ids. */
-    override fun onRestored(context: Context, oldIds: IntArray, newIds: IntArray) = context.appContainer.widgets.moved(oldIds, newIds)
+    override fun onRestored(context: Context, oldIds: IntArray, newIds: IntArray) = context.appContainer.widgets.moved(kind, oldIds, newIds)
 
     /**
      * Keeps the process for as long as a broadcast may take. The library may be about to be

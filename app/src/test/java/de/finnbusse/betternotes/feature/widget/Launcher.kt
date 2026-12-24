@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.widget
 
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
@@ -9,9 +10,11 @@ import android.os.Bundle
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
+import androidx.core.view.drawToBitmap
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAppWidgetManager
 
@@ -52,19 +55,50 @@ internal class Launcher(private val context: Context) {
         return info.javaClass.getDeclaredField("lastRemoteViews").apply { isAccessible = true }.get(info) as RemoteViews?
     }
 
-    fun draw(id: Int, size: WidgetSize): ViewGroup = draw(context, sent(id)!!, size)
+    private val hosts = HashMap<Int, Host>()
+
+    /** The widget [id] as it is on the home screen now, after everything that was drawn before. */
+    fun draw(id: Int, size: WidgetSize): ViewGroup = hosts.getOrPut(id) { Host(context) }.show(sent(id)!!, size)
+
+    /**
+     * The view a home screen has for one widget. It stays for as long as the widget is there: an
+     * update with the same layout is applied to what is there already, so whatever an update does
+     * not say is left as an earlier one had it. [show] makes sure that nothing is.
+     */
+    class Host(private val context: Context) {
+        private val view = AppWidgetHostView(context)
+
+        fun show(views: RemoteViews, size: WidgetSize): ViewGroup {
+            put(view, views, size)
+            val fresh = draw(context, views, size)
+            assertEquals("words of an earlier state", fresh.texts(), view.texts())
+            assertEquals("left of an earlier state", fresh.touchable(), view.touchable())
+            assertTrue("something looks as in an earlier state: ${view.texts()}", fresh.drawToBitmap().sameAs(view.drawToBitmap()))
+            return view
+        }
+
+        private fun View.touchable() = shown().map { listOf(it.id, it.contentDescription, it.hasOnClickListeners(), it.left, it.top, it.width, it.height) }
+    }
 
     companion object {
         /** Inflates [views] the way a launcher does and lays them out at [size]. */
-        fun draw(context: Context, views: RemoteViews, size: WidgetSize): ViewGroup {
-            val density = context.resources.displayMetrics.density
-            val host = FrameLayout(context)
-            host.addView(views.apply(context, host), FrameLayout.LayoutParams(-1, -1))
-            val w = (size.width * density).toInt()
-            val h = (size.height * density).toInt()
-            host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
-            host.layout(0, 0, w, h)
-            return host
+        fun draw(context: Context, views: RemoteViews, size: WidgetSize): ViewGroup = AppWidgetHostView(context).also { put(it, views, size) }
+
+        private fun put(host: AppWidgetHostView, views: RemoteViews, size: WidgetSize) {
+            fun lay() {
+                val density = host.resources.displayMetrics.density
+                val w = (size.width * density).toInt()
+                val h = (size.height * density).toInt()
+                host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                host.layout(0, 0, w, h)
+            }
+            // It takes the views for the size it knows. What Robolectric has for updateAppWidget would
+            // inflate them anew each time; this is what the system does in there.
+            lay()
+            AppWidgetHostView::class.java.getDeclaredMethod("applyRemoteViews", RemoteViews::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+                .invoke(host, views, false)
+            lay()
         }
     }
 }

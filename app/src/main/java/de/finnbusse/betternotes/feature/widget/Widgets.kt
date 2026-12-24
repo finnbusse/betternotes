@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
@@ -84,23 +85,25 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
     private val mutex = Mutex()
     private var asked = false
 
+    /** The app has left the screen and its pages are saved. Stops when the user is back. */
+    suspend fun onAppLeft() = update(placed()) { !app.presence.inFront }
+
     /**
-     * The app has left the screen and its pages are saved. The editor notes the page it was left
-     * at in a step of its own that may end after this one, hence the second look: it reads a few
-     * rows and draws only if they say something else by then.
+     * After [onAppLeft]. The editor notes the page it was left at in a step of its own that may end
+     * later than the saving, hence this second look: it reads a few rows and draws only if they say
+     * something else by now. The pictures in the launcher's list are not urgent at all.
      */
-    suspend fun onAppLeft() {
-        val placed = placed()
-        if (placed.isNotEmpty()) {
-            update(placed)
-            delay(SECOND_LOOK_MS)
-            if (!app.presence.inFront) update(placed)
-        }
+    suspend fun lookAgain() {
+        delay(SECOND_LOOK_MS)
+        onAppLeft()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && !app.presence.inFront) updateGallery()
     }
 
     /** What the launcher asks for: these widgets are [ids] of [kind], and they have to be drawn. */
-    internal suspend fun redraw(kind: WidgetKind, ids: IntArray) = update(ids.associateWith { kind }, always = true)
+    internal suspend fun redraw(kind: WidgetKind, ids: IntArray) {
+        store.add(ids.toList())
+        update(ids.associateWith { kind }, always = true)
+    }
 
     /** The size of a widget changed. */
     internal suspend fun resized(kind: WidgetKind, id: Int) = update(mapOf(id to kind))
@@ -148,7 +151,7 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
     /** How a widget of [kind] with [source] looks at [size], with the user's own pages; null when it cannot be drawn. */
     internal suspend fun preview(kind: WidgetKind, source: WidgetSource?, size: WidgetSize): RemoteViews? = try {
         app.awaitLibrary()
-        look(null, kind, source ?: kind.source, listOf(size), WidgetPainter(context, WidgetInk.of(context, settings()))).draw(false)
+        look(null, kind, source ?: kind.source, listOf(size), WidgetPainter(context, WidgetInk.of(context, settings()))).draw().views
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
@@ -184,9 +187,9 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
                     }
                     val signature = "$by|" + signature(view.content, sizes, settings)
                     if (signature == shown[kind.name]) continue
-                    val views = view.draw(false) ?: continue
+                    val drawn = view.draw()
                     // The system takes only a few in an hour; what it refuses has its turn the next time.
-                    if (manager.setWidgetPreview(provider, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, views)) shown[kind.name] = signature
+                    if (drawn.whole && manager.setWidgetPreview(provider, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, drawn.views)) shown[kind.name] = signature
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -202,7 +205,15 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
 
     internal fun removed(ids: IntArray) = store.remove(ids.toList())
 
-    internal fun moved(from: IntArray, to: IntArray) = store.move(from, to)
+    /** The launcher was restored, on this device or on a new one: [from] are now [to]. */
+    internal fun moved(kind: WidgetKind, from: IntArray, to: IntArray) {
+        store.move(from, to)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        // Those that know what they show need not be set up again.
+        for (id in to) if (kind == WidgetKind.QUICK || sourceOf(id, kind) != null) {
+            manager?.updateAppWidgetOptions(id, Bundle().apply { putBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true) })
+        }
+    }
 
     /** The kind of the widget [id]; null when it is none of ours. */
     internal fun kindOf(id: Int): WidgetKind? {
@@ -218,33 +229,42 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
         val manager = manager ?: return emptyMap()
         if (store.ids.isEmpty() && asked) return emptyMap()
         asked = true
-        return WidgetKind.entries
-            .flatMap { kind -> manager.getAppWidgetIds(ComponentName(context, kind.provider)).map { it to kind } }
-            .toMap()
+        return store.settle {
+            WidgetKind.entries.flatMap { kind -> manager.getAppWidgetIds(ComponentName(context, kind.provider)).map { it to kind } }.toMap()
+        }
     }
 
     /**
-     * Brings [widgets] up to date. Each is drawn only when something about it looks different
-     * from what it showed last, or [always]. Whatever goes wrong leaves it as it is.
+     * Brings [widgets] up to date while [wanted]. Each is drawn only when something about it looks
+     * different from what it showed last, or [always]. Whatever goes wrong leaves it as it is.
      */
-    private suspend fun update(widgets: Map<Int, WidgetKind>, always: Boolean = false) {
+    private suspend fun update(widgets: Map<Int, WidgetKind>, always: Boolean = false, wanted: () -> Boolean = { true }) {
         val manager = manager ?: return
-        if (widgets.isEmpty()) return
-        store.add(widgets.keys)
+        if (widgets.isEmpty() || !wanted()) return
         app.awaitLibrary()
         mutex.withLock {
             val settings = settings()
             val painter = WidgetPainter(context, WidgetInk.of(context, settings))
             val shown = HashMap<Int, String>()
             for ((id, kind) in widgets) {
+                if (!wanted()) break
                 try {
                     val sizes = WidgetSizes.of(manager.getAppWidgetOptions(id), fallback = kind.usualSize)
                     val view = look(id, kind, sourceOf(id, kind), sizes, painter)
                     val signature = signature(view.content, sizes, settings)
-                    if (!always && signature == store.shown(id)) continue
-                    val views = view.draw(!always && store.shown(id) != null) ?: continue
-                    manager.updateAppWidget(id, views)
-                    shown[id] = signature
+                    val before = if (always) null else store.shown(id)
+                    if (signature == before) continue
+                    val drawn = view.draw()
+                    if (drawn.whole) {
+                        manager.updateAppWidget(id, drawn.views)
+                        shown[id] = signature
+                        continue
+                    }
+                    // A page could not be drawn. A good picture that is still there stays until the
+                    // next look; then the page is paper, and it is tried again each time.
+                    val stays = before != null && !before.startsWith(LATER) && !before.startsWith(PAPER)
+                    if (!stays && before != PAPER + signature) manager.updateAppWidget(id, drawn.views)
+                    shown[id] = (if (stays) LATER else PAPER) + signature
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -257,18 +277,20 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
     }
 
     /**
-     * What a widget is about to show, and how to draw it. When a page cannot be drawn and the
-     * launcher still shows the widget as it was (`keep`), null leaves the last good picture there.
+     * What a widget is about to show, and how to draw it.
      *
      * @param real false for a widget that says why it has no notebook to show
      */
-    private class View(val content: Any, val real: Boolean = true, val draw: suspend (keep: Boolean) -> RemoteViews?)
+    private class View(val content: Any, val real: Boolean = true, val draw: suspend () -> Drawing)
+
+    /** @param whole false when a page could not be drawn and is only paper */
+    private class Drawing(val views: RemoteViews, val whole: Boolean = true)
 
     /** What a widget of [kind] with [source] shows in each of [sizes]. Without an [id] it is a picture of one: nothing in it can be tapped. */
     private suspend fun look(id: Int?, kind: WidgetKind, source: WidgetSource?, sizes: List<WidgetSize>, painter: WidgetPainter): View = when (kind) {
         WidgetKind.NOTEBOOK -> notebook(id, source, sizes, painter)
         WidgetKind.RECENT, WidgetKind.PINNED, WidgetKind.FOLDER -> shelf(id, source, sizes, painter)
-        WidgetKind.QUICK -> View(kind) { painter.sized(sizes.associateWith { size -> painter.quick(size) { action -> id?.let { WidgetIntents.action(context, it, action.intent) } } }) }
+        WidgetKind.QUICK -> View(kind) { Drawing(painter.sized(sizes.associateWith { size -> painter.quick(size) { action -> id?.let { WidgetIntents.action(context, it, action.intent) } } })) }
     }
 
     // ----------------------------------------------------------------- one notebook
@@ -277,9 +299,9 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
         val document = (source as? WidgetSource.Notebook)?.let { app.library.getDocument(it.docId) }
         val page = document?.let { app.pages.getPageAt(it.id, WidgetContent.lastPage(it)) ?: app.pages.getFirstPage(it.id) }
         val content = WidgetContent.notebook(source, document, page)
-        return View(content, real = content is NotebookContent.Shown) { keep ->
+        return View(content, real = content is NotebookContent.Shown) {
             when (content) {
-                is NotebookContent.Shown -> drawNotebook(id, content.face, page, sizes, painter, keep && id != null && store.shown(id).orEmpty().contains(content.face.cover.docId))
+                is NotebookContent.Shown -> drawNotebook(id, content.face, page, sizes, painter)
                 NotebookContent.Unset -> withoutNotebook(id, R.string.widget_none, R.string.widget_choose, sizes, painter)
                 NotebookContent.InTrash -> withoutNotebook(id, R.string.widget_in_trash, R.string.widget_choose_other, sizes, painter)
                 NotebookContent.Deleted -> withoutNotebook(id, R.string.widget_deleted, R.string.widget_choose_other, sizes, painter)
@@ -287,30 +309,32 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
         }
     }
 
-    private suspend fun drawNotebook(id: Int?, face: NotebookFace, page: PageEntity?, sizes: List<WidgetSize>, painter: WidgetPainter, keep: Boolean): RemoteViews? {
+    private suspend fun drawNotebook(id: Int?, face: NotebookFace, page: PageEntity?, sizes: List<WidgetSize>, painter: WidgetPainter): Drawing {
         val fontScale = context.resources.configuration.fontScale
         val aspect = if (page == null || page.height <= 0f) 0.7f else page.width / page.height
         val plans = sizes.associateWith { WidgetSizes.notebookPlan(it, fontScale, canAdd = face.cover.type != DocumentType.WHITEBOARD) }
         val areas = plans.mapValues { (size, plan) -> painter.pageArea(face.cover, plan, size, aspect) }
         val scale = scaleFor(areas.values.distinct().sumOf { painter.px(it.size.width).toLong() * painter.px(it.size.height) })
         val drawn = HashMap<PageArea, Bitmap>()
+        var whole = true
         for (area in areas.values.distinct()) {
             val width = (painter.px(area.size.width) * scale).toInt().coerceAtLeast(1)
             val height = (painter.px(area.size.height) * scale).toInt().coerceAtLeast(1)
             val corners = area.corners.scaled(scale)
             drawn[area] = page?.let { pictures.page(it, width, height, (painter.px(area.foot) * scale).toInt(), (painter.px(area.head) * scale).toInt(), corners) }
-                ?: if (keep && page != null) return null else pictures.paper(face.cover.paperColor, width, height, corners)
+                ?: pictures.paper(face.cover.paperColor, width, height, corners).also { if (page != null) whole = false }
         }
-        return painter.sized(
+        val views = painter.sized(
             plans.mapValues { (size, plan) ->
                 val area = areas.getValue(size)
                 painter.notebook(face, plan, size, area, drawn.getValue(area), id?.let { WidgetIntents.open(context, it, face.cover.docId) }, id?.let { WidgetIntents.newPage(context, it, face.cover.docId) })
             },
         )
+        return Drawing(views, whole)
     }
 
-    private fun withoutNotebook(id: Int?, title: Int, detail: Int, sizes: List<WidgetSize>, painter: WidgetPainter, shelf: Boolean = false): RemoteViews =
-        painter.sized(sizes.associateWith { painter.withoutNotebook(it, context.getString(title), context.getString(detail), shelf, id?.let { id -> WidgetIntents.choose(context, id) }) })
+    private fun withoutNotebook(id: Int?, title: Int, detail: Int, sizes: List<WidgetSize>, painter: WidgetPainter, shelf: Boolean = false) =
+        Drawing(painter.sized(sizes.associateWith { painter.withoutNotebook(it, context.getString(title), context.getString(detail), shelf, id?.let { id -> WidgetIntents.choose(context, id) }) }))
 
     // ----------------------------------------------------------------- several notebooks
 
@@ -330,25 +354,35 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
         return View(covers) { drawShelf(id, covers, pages, plans, painter) }
     }
 
-    private suspend fun drawShelf(id: Int?, covers: List<Cover>, pages: Map<String, PageEntity?>, plans: Map<WidgetSize, ShelfPlan>, painter: WidgetPainter): RemoteViews {
+    private suspend fun drawShelf(id: Int?, covers: List<Cover>, pages: Map<String, PageEntity?>, plans: Map<WidgetSize, ShelfPlan>, painter: WidgetPainter): Drawing {
+        var whole = true
         val scale = scaleFor(plans.values.distinct().sumOf { plan -> painter.px(plan.cover.width).toLong() * painter.px(plan.cover.height) * minOf(plan.count, covers.size) })
         val drawn = plans.values.distinct().associateWith { plan ->
             val width = (painter.px(plan.cover.width) * scale).toInt().coerceAtLeast(1)
             val height = (painter.px(plan.cover.height) * scale).toInt().coerceAtLeast(1)
             val (corners, edge) = painter.coverShape(plan, scale)
             covers.take(plan.count).associateWith { cover ->
-                pages[cover.docId]?.let { pictures.page(it, width, height, corners = corners, edge = edge) } ?: pictures.paper(cover.paperColor, width, height, corners, edge)
+                val page = pages[cover.docId]
+                page?.let { pictures.page(it, width, height, corners = corners, edge = edge) }
+                    ?: pictures.paper(cover.paperColor, width, height, corners, edge).also { if (page != null) whole = false }
             }
         }
-        return painter.sized(
+        val views = painter.sized(
             plans.mapValues { (_, plan) ->
                 painter.shelf(covers.take(plan.count), plan, drawn.getValue(plan)) { cover -> id?.let { WidgetIntents.open(context, it, cover.docId) } }
             },
         )
+        return Drawing(views, whole)
     }
 
-    private fun emptyShelf(id: Int?, why: EmptyShelf, folder: FolderEntity?, sizes: List<WidgetSize>, painter: WidgetPainter): RemoteViews = when (why) {
-        EmptyShelf.NEW_USER -> painter.sized(sizes.associateWith { size -> painter.firstNotebook(size, id?.let { WidgetIntents.action(context, it, MainActivity.ACTION_NEW_NOTEBOOK) }) })
+    private fun emptyShelf(id: Int?, why: EmptyShelf, folder: FolderEntity?, sizes: List<WidgetSize>, painter: WidgetPainter): Drawing = when (why) {
+        EmptyShelf.NEW_USER -> Drawing(
+            painter.sized(
+                sizes.associateWith { size ->
+                    painter.firstNotebook(size, id?.let { WidgetIntents.action(context, it, MainActivity.ACTION_NEW_NOTEBOOK) }, id?.let { WidgetIntents.notes(context, it, null) })
+                },
+            ),
+        )
         EmptyShelf.UNSET -> withoutNotebook(id, R.string.widget_nothing_chosen, R.string.widget_choose_source, sizes, painter, shelf = true)
         EmptyShelf.FOLDER_GONE -> withoutNotebook(id, R.string.widget_folder_gone, R.string.widget_choose_other_source, sizes, painter, shelf = true)
         else -> {
@@ -357,7 +391,7 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
                 EmptyShelf.EMPTY_FOLDER -> context.getString(R.string.widget_empty_folder, folder?.name.orEmpty())
                 else -> context.getString(R.string.widget_nothing_opened)
             }
-            painter.sized(sizes.associateWith { size -> painter.emptyShelf(size, line, id?.let { WidgetIntents.notes(context, it, folder?.id) }) })
+            Drawing(painter.sized(sizes.associateWith { size -> painter.emptyShelf(size, line, id?.let { WidgetIntents.notes(context, it, folder?.id) }) }))
         }
     }
 
@@ -374,8 +408,11 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
 
     /** How much smaller pictures with [pixels] have to be so that an update stays small. */
     private fun scaleFor(pixels: Long): Float {
-        val screen = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).mode
-        return WidgetPictures.scaleFor(pixels, WidgetPictures.budget(screen.physicalWidth, screen.physicalHeight))
+        // The system reckons with this size, not with that of the panel, which can have more pixels.
+        val screen = Point()
+        @Suppress("DEPRECATION")
+        context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(screen)
+        return WidgetPictures.scaleFor(pixels, WidgetPictures.budget(screen.x, screen.y))
     }
 
     /** Names everything that can be seen of a widget. */
@@ -388,6 +425,10 @@ class Widgets(private val app: AppContainer, private val clock: () -> Long = Sys
 
     companion object {
         private const val TAG = "Widgets"
+
+        /** In front of what a widget was to show when a page of it could not be drawn: not sent yet, or sent with paper in its place. */
+        private const val LATER = "later|"
+        private const val PAPER = "paper|"
 
         private const val SECOND_LOOK_MS = 1_000L
 

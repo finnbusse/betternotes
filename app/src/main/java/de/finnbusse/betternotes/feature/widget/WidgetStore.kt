@@ -67,6 +67,15 @@ internal class WidgetStore(private val file: File) {
     @Synchronized
     fun add(ids: Collection<Int>) = change { before -> before.copy(widgets = ids.associateWith { Entry() } + before.widgets) }
 
+    /**
+     * The widgets on the home screen are those [named] names: the others are forgotten. It is asked
+     * in here, so that none is missed for which something is chosen at the same moment.
+     */
+    @Synchronized
+    fun <T> settle(named: () -> Map<Int, T>): Map<Int, T> = named().also { now ->
+        change { before -> before.copy(widgets = now.mapValues { (id, _) -> before.widgets[id] ?: Entry() }) }
+    }
+
     /** What the user chose for [id]; null when nothing was chosen. */
     @Synchronized
     fun source(id: Int): WidgetSource? = read().widgets[id]?.source
@@ -78,9 +87,10 @@ internal class WidgetStore(private val file: File) {
     @Synchronized
     fun setSource(id: Int, source: WidgetSource) = change { it.copy(widgets = it.widgets + (id to (it.widgets[id] ?: Entry()).copy(source = source))) }
 
+    /** Notes what each widget shows now, except for those that were taken away while they were drawn. */
     @Synchronized
     fun setShown(signatures: Map<Int, String>) = change { before ->
-        before.copy(widgets = before.widgets + signatures.mapValues { (id, shown) -> (before.widgets[id] ?: Entry()).copy(shown = shown) })
+        before.copy(widgets = before.widgets.mapValues { (id, entry) -> signatures[id]?.let { entry.copy(shown = it) } ?: entry })
     }
 
     /** The pictures in the launcher's list; null when there was none yet. */

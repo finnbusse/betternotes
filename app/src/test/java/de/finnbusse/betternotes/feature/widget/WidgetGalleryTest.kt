@@ -72,7 +72,10 @@ class WidgetGalleryTest {
 
     private fun texts(kind: WidgetKind): List<String> = Launcher.draw(context, picture(kind)!!, kind.usualSize).texts()
 
-    private fun appLeft() = runBlocking { widgets.onAppLeft() }
+    private fun appLeft() = runBlocking {
+        widgets.onAppLeft()
+        widgets.lookAgain()
+    }
 
     private fun aDayLater() {
         now += 25 * 60 * 60 * 1_000L

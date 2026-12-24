@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.widget
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
@@ -12,11 +13,13 @@ import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
+import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -183,6 +186,10 @@ class NotebookWidgetTest {
     @Test
     fun withoutWidgetsNothingIsDoneAtAll() {
         library.add("Physik", 5)
+        fun appLeft() = runBlocking {
+            app.widgets.onAppLeft()
+            app.widgets.lookAgain()
+        }
         // The pictures in the launcher's list have been looked at today ([WidgetGalleryTest]).
         appLeft()
         val file = File(context.noBackupFilesDir, "widgets.json")
@@ -229,16 +236,52 @@ class NotebookWidgetTest {
         }
     }
 
+    /** One widget goes through everything a notebook widget can be: nothing of what it was may be left. */
+    @Test
+    fun nothingIsLeftOfWhatAWidgetShowedBefore() {
+        val shown = listOf(
+            library.add("Physik", 5, pages = 24, last = 11, cover = 4),
+            library.add("Mathe", 6, cover = NEUTRAL_COLOR),
+            library.add("Erdkunde: Plattentektonik und Vulkane", 6, pages = 140, last = 120, paper = PaperColors.INK),
+            library.add("Ideen", 7, DocumentType.WHITEBOARD),
+            "gone",
+        )
+        val accents = listOf(AccentColor.INK, AccentColor.entries.last())
+        val sizes = listOf(large, WidgetSize(130, 220), WidgetSize(80, 90), WidgetSize(57, 102), WidgetSize(130, 130), WidgetSize(176, 90), WidgetSize(372, 90), WidgetSize(372, 300))
+        for (size in sizes) {
+            val looks = accents.flatMap { accent ->
+                runBlocking { app.settings.update { it.copy(dynamicColor = false, accent = accent) } }
+                shown.map { runBlocking { app.widgets.preview(WidgetKind.NOTEBOOK, WidgetSource.Notebook(it), size) }!! }
+            }
+            val host = Launcher.Host(context)
+            for (before in looks) for (after in looks) {
+                host.show(before, size)
+                host.show(after, size)
+            }
+        }
+        resetSettings(app)
+    }
+
     @Test
     fun aSizeForEachWayTheDeviceIsHeld() {
         val portrait = WidgetSize(176, 196)
         val landscape = WidgetSize(269, 100)
         val id = placed(library.add("Physik", 5, pages = 24, last = 11), portrait, landscape)
         val sent = launcher.sent(id)
-        launcher.resize(id, portrait, landscape)
-        NotebookWidget().onAppWidgetOptionsChanged(context, launcher.manager, id, android.os.Bundle())
-        Thread.sleep(300)
+        fun resized(vararg sizes: WidgetSize) {
+            launcher.resize(id, *sizes)
+            runBlocking { app.widgets.resized(WidgetKind.NOTEBOOK, id) }
+        }
+        resized(portrait, landscape)
         assertSame(sent, launcher.sent(id))
+        assertTrue(view(id, portrait).shown().any { it.id == R.id.widget_label })
+        assertFalse(view(id, landscape).shown().any { it.id == R.id.widget_label })
+        // Made larger: it gets pictures for that.
+        val larger = WidgetSize(372, 300)
+        resized(larger, landscape)
+        assertNotSame(sent, launcher.sent(id))
+        val page = view(id, larger).findViewById<ImageView>(R.id.widget_page)
+        assertEquals(page.width, (page.drawable as BitmapDrawable).bitmap.width)
     }
 
     @Test

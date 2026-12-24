@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
@@ -20,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -36,14 +38,17 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.QuickCreate
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var importPdfUri by mutableStateOf<Uri?>(null)
     private var pending by mutableStateOf<EditorRoute?>(null)
     private var request by mutableStateOf<LibraryRequest?>(null)
+    private var making: Making? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -74,9 +79,10 @@ class MainActivity : ComponentActivity() {
                         val navController = rememberNavController()
                         LibraryGate(container) {
                             val route = pending
+                            val split = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() }
                             LaunchedEffect(route) {
                                 if (route != null) {
-                                    navController.openFromOutside(container, route)
+                                    navController.openFromOutside(container, route, split)
                                     pending = null
                                 }
                             }
@@ -85,6 +91,7 @@ class MainActivity : ComponentActivity() {
                                 importPdfUri = importPdfUri,
                                 onImportHandled = { importPdfUri = null },
                                 onOpenInNewWindow = ::openInNewWindow,
+                                split = split,
                                 request = request,
                                 onRequestHandled = { request = null },
                             )
@@ -137,19 +144,17 @@ class MainActivity : ComponentActivity() {
         container.scope.launch {
             container.pageStore.flushAll()
             container.librarySafety.describe()
-            container.widgets.onAppLeft()
         }
     }
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
+        // From the recent apps comes the tap the app was started with. What that made is there by now.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) intent.action = Intent.ACTION_MAIN
         val docId = intent.getStringExtra(EXTRA_DOC_ID)
         if (docId != null && intent.action == ACTION_NEW_PAGE) {
             intent.action = Intent.ACTION_MAIN
-            lifecycleScope.launch {
-                appContainer.awaitLibrary()
-                pending = EditorRoute(docId, runCatching { QuickCreate.freshPage(appContainer, docId) }.getOrNull())
-            }
+            make(ACTION_NEW_PAGE + docId) { EditorRoute(docId, runCatching { QuickCreate.freshPage(appContainer, docId) }.getOrNull()) }
             return
         }
         if (docId != null) pending = EditorRoute(docId)
@@ -161,10 +166,7 @@ class MainActivity : ComponentActivity() {
         shortcutType(intent.action)?.let { type ->
             // Consumed once: a recreated activity must not create a second document.
             intent.action = Intent.ACTION_MAIN
-            lifecycleScope.launch {
-                appContainer.awaitLibrary()
-                pending = runCatching { EditorRoute(QuickCreate.create(appContainer, type)) }.getOrNull()
-            }
+            make(type.name) { runCatching { EditorRoute(QuickCreate.create(appContainer, type)) }.getOrNull() }
             return
         }
         val uri: Uri? = when (intent.action) {
@@ -173,6 +175,22 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (uri != null) importPdfUri = uri
+    }
+
+    private class Making(val what: String, val since: Long, val job: Job)
+
+    /** Opens what [create] makes. Two taps in a row on the same button ask for one of [what], not for two. */
+    private fun make(what: String, create: suspend () -> EditorRoute?) {
+        val now = SystemClock.uptimeMillis()
+        making?.let { if (it.what == what && (it.job.isActive || now - it.since < DOUBLE_TAP_MS)) return }
+        making = Making(
+            what,
+            now,
+            lifecycleScope.launch {
+                appContainer.awaitLibrary()
+                pending = create()
+            },
+        )
     }
 
     /** Opens [docId] in a second task next to this one (split screen / freeform). */
@@ -187,6 +205,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Nobody is back on the home screen and taps a second time on purpose within this time. */
+        private const val DOUBLE_TAP_MS = 1_000L
+
         const val EXTRA_DOC_ID = "de.finnbusse.betternotes.DOC_ID"
 
         /** Launcher shortcut actions (`res/xml/shortcuts.xml`). */

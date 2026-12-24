@@ -39,9 +39,10 @@ data class EditorRoute(
 
 /**
  * Opens what a widget, a shortcut or another window asked for. A notebook that is on screen
- * already stays as it is; one that is gone leads to the library.
+ * already stays as it is; one that is gone leads to the library. Of two side by side in [split]
+ * the one that was asked for becomes the active one; a third takes the place of both.
  */
-suspend fun NavHostController.openFromOutside(app: AppContainer, route: EditorRoute) {
+suspend fun NavHostController.openFromOutside(app: AppContainer, route: EditorRoute, split: SplitViewState) {
     val document = app.library.getDocument(route.docId)
     if (document == null || document.trashedAt != null) {
         popBackStack<LibraryRoute>(inclusive = false)
@@ -49,7 +50,15 @@ suspend fun NavHostController.openFromOutside(app: AppContainer, route: EditorRo
     }
     app.library.openTab(route.docId)
     val entry = currentBackStackEntry?.takeIf { it.destination.hasRoute<EditorRoute>() }
-    if (route.pageId == null && entry?.toRoute<EditorRoute>()?.docId == route.docId) return
+    val open = entry?.toRoute<EditorRoute>()?.docId
+    if (open != null && split.isOpen) {
+        if (route.docId == open || route.docId == split.secondDocId) {
+            split.wanted = SplitViewState.Wanted(route.docId, route.pageId)
+            return
+        }
+        split.close()
+    }
+    if (route.pageId == null && open == route.docId) return
     navigate(route) {
         popUpTo<EditorRoute> { inclusive = true }
         launchSingleTop = true
@@ -65,6 +74,9 @@ fun AppNavHost(
     onImportHandled: () -> Unit,
     onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
+    // The editor's split view outlives switching tabs (each tab is its own destination) and is
+    // saved with the instance state; it ends when the library is shown again.
+    split: SplitViewState = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() },
     request: LibraryRequest? = null,
     onRequestHandled: () -> Unit = {},
 ) {
@@ -72,10 +84,6 @@ fun AppNavHost(
     val scope = rememberCoroutineScope()
     val spatial: FiniteAnimationSpec<Float> = MaterialTheme.motionScheme.defaultSpatialSpec()
     val effects: FiniteAnimationSpec<Float> = MaterialTheme.motionScheme.defaultEffectsSpec()
-    // The editor's split view outlives switching tabs (each tab is its own destination) and is
-    // saved with the instance state; it ends when the library is shown again.
-    val split = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() }
-
     // How the editor is set up outlives switching tabs, too: the page panel and a folded toolbar.
     val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState() }
 

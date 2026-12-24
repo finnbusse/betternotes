@@ -147,7 +147,8 @@ internal object WidgetSizes {
         val most = if (labels > 0) (room - labels * (pill + 12)) / maxOf(4 - labels, 1) else (long - 2 * padding - (count - 1) * QUICK_GAP) / count
         val button = minOf(short - 2 * padding, if (labels == 4) 64 else maxOf(most, 48), 64)
         val along = if (labels > 0) 0 else (long - 2 * padding - count * button - (count - 1) * QUICK_GAP).coerceAtLeast(0) / 2
-        val across = (short - 2 * padding - button).coerceAtLeast(0) / 2
+        // Rounded up, or the buttons would come out a little larger than there is room for all of them.
+        val across = ((short - 2 * padding - button).coerceAtLeast(0) + 1) / 2
         return if (w > h) QuickPlan(QuickStyle.PILL, count, 1, labels, along, across, padding) else QuickPlan(QuickStyle.PILL, 1, count, 0, across, along, padding)
     }
 
@@ -173,8 +174,16 @@ internal object WidgetSizes {
                 .distinct()
             if (exact.isNotEmpty()) return exact.take(MAX_SIZES)
         }
-        val portrait = WidgetSize(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))
-        val landscape = WidgetSize(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH), options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT))
+        // Some launchers name only one end of the range: then it is the other one as well.
+        fun either(key: String, other: String) = options.getInt(key).takeIf { it > 0 } ?: options.getInt(other)
+        val portrait = WidgetSize(
+            either(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH),
+            either(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+        )
+        val landscape = WidgetSize(
+            either(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+            either(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+        )
         return listOf(portrait, landscape).filter { it.width > 0 && it.height > 0 }.distinct().ifEmpty { listOf(fallback) }
     }
 

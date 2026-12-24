@@ -87,6 +87,20 @@ class QuickWidgetTest {
         assertEquals(4, shown(274, 90).size)
     }
 
+    /** Whatever is left over goes to the sides: no button is higher or wider than the place it has. */
+    @Test
+    fun theButtonsFitIntoThePill() {
+        for (w in 50..420) for (h in 50..110) {
+            val plan = WidgetSizes.quickPlan(WidgetSize(w, h), label = 80, tileLabel = 68)
+            if (plan.style != QuickStyle.PILL || plan.labels > 0) continue
+            val width = w - 2 * (plan.side + plan.padding)
+            val height = h - 2 * (plan.above + plan.padding)
+            val disc = if (plan.rows == 1) height else width
+            val room = if (plan.rows == 1) width else height
+            assertTrue("$w x $h: ${plan.count} of $disc in $room", plan.count * disc + (plan.count - 1) * WidgetSizes.QUICK_GAP <= room)
+        }
+    }
+
     @Test
     fun everySizeHasALayoutInWhichNothingIsCut() {
         for (w in 40..760 step 24) for (h in 40..320 step 14) {
@@ -99,6 +113,21 @@ class QuickWidgetTest {
                 // Round buttons are round (there are no tiles in a single low or narrow row).
                 if (view.id == R.id.widget_action_shape && minOf(w, h) < 96 && view.width < 65 * density) assertEquals("$size", view.height.toFloat(), view.width.toFloat(), 1.5f * density)
             }
+        }
+    }
+
+    /** One widget gets every size and every colour, in every order: nothing of what it was may be left. */
+    @Test
+    fun nothingIsLeftOfWhatItLookedLikeBefore() {
+        val sizes = listOf(WidgetSize(372, 90), WidgetSize(372, 196), WidgetSize(176, 196), WidgetSize(372, 64), WidgetSize(80, 196), WidgetSize(80, 90), WidgetSize(60, 60))
+        val looks = listOf(AccentColor.INK, AccentColor.entries.last()).flatMap { accent ->
+            runBlocking { app.settings.update { it.copy(dynamicColor = false, accent = accent) } }
+            sizes.map { runBlocking { app.widgets.preview(WidgetKind.QUICK, null, it) }!! to it }
+        }
+        val host = Launcher.Host(context)
+        for ((before, itsSize) in looks) for ((after, size) in looks) {
+            host.show(before, itsSize)
+            host.show(after, size)
         }
     }
 

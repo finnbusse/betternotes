@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.widget
 import android.content.Context
 import android.content.Intent
 import android.view.View
+import android.widget.RemoteViews
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.MainActivity
@@ -12,6 +13,8 @@ import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
+import de.finnbusse.betternotes.testing.Backdrops
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -131,6 +134,39 @@ class ShelfWidgetTest {
         assertEquals(listOf("Noch kein Ordner", "Ordner aussuchen"), names(placed(WidgetKind.FOLDER)))
     }
 
+    /** One widget is new, empty, full and gone, small and large, in every order: nothing of what it was may be left. */
+    @Test
+    fun nothingIsLeftOfWhatAShelfShowedBefore() {
+        val sizes = listOf(wide, WidgetSize(120, 100), WidgetSize(150, 90), WidgetSize(372, 90))
+        val looks = ArrayList<Pair<RemoteViews, WidgetSize>>()
+        fun look(source: WidgetSource) = sizes.forEach { size -> looks += runBlocking { app.widgets.preview(WidgetKind.FOLDER, source, size) }!! to size }
+        look(WidgetSource.Pinned)
+        library.folder("Physik")
+        library.add("Optik", 5, folder = "Physik")
+        library.add("Erdkunde: Plattentektonik und Vulkane", 6, folder = "Physik", cover = NEUTRAL_COLOR)
+        look(WidgetSource.Pinned)
+        look(WidgetSource.Folder(library.folders.getValue("Physik")))
+        look(WidgetSource.Folder("gone"))
+        val host = Launcher.Host(context)
+        for ((before, itsSize) in looks) for ((after, size) in looks) {
+            host.show(before, itsSize)
+            host.show(after, size)
+        }
+    }
+
+    @Test
+    fun aNewUserLearnsHowItFillsOnceThereIsANotebook() {
+        val id = placed(WidgetKind.PINNED, wide)
+        assertEquals(listOf("Neues Heft"), names(id, wide))
+        library.add("Physik", 5)
+        appLeft()
+        assertEquals(listOf("Halte ein Heft gedrückt und pinne es an."), names(id, wide))
+        runBlocking { app.library.trashDocuments(listOf(library.id("Physik"))) }
+        appLeft()
+        assertEquals(listOf("Neues Heft"), names(id, wide))
+        assertEquals(MainActivity.ACTION_NEW_NOTEBOOK, started(launcher.draw(id, wide).findViewById(R.id.widget_new)).action)
+    }
+
     private fun pictureOfEmptyOnes(name: String, night: Boolean) {
         runBlocking { app.settings.update { it.copy(dynamicColor = false) } }
         fun shelf(kind: WidgetKind, source: WidgetSource?, w: Int, h: Int) = runBlocking { app.widgets.preview(kind, source, WidgetSize(w, h)) }!!
@@ -195,8 +231,58 @@ class ShelfWidgetTest {
         assertNotSame(swapped, launcher.sent(id))
     }
 
+    /** Printed pages that cannot be drawn while [broken], as when there is no memory for them. */
+    private var broken = false
+
+    private fun addPrinted(title: String, ago: Long): String {
+        Backdrops.fakePdf(app, Backdrops.FakePdf { _, _, canvas -> if (broken) error("no memory") else Backdrops.printedPage(canvas) })
+        return library.add(title, ago, DocumentType.PDF)
+    }
+
     @Test
-    fun aPageThatCannotBeReadIsPaper() {
+    fun aPageThatCannotBeDrawnIsPaperUntilItCanBe() {
+        addPrinted("Skript", 5)
+        library.add("Heil", 6, ink = WidgetTestLibrary::freeFall)
+        broken = true
+        val id = placed(WidgetKind.RECENT)
+        assertEquals(listOf("Skript", "Heil"), names(id))
+        val paper = launcher.sent(id)
+        appLeft()
+        assertSame("nothing has become better", paper, launcher.sent(id))
+        broken = false
+        appLeft()
+        assertNotSame("it is tried again", paper, launcher.sent(id))
+        val good = launcher.sent(id)
+        appLeft()
+        assertSame(good, launcher.sent(id))
+    }
+
+    @Test
+    fun aGoodPictureStaysWhenAPageCannotBeDrawnForOnce() {
+        val docId = addPrinted("Skript", 5)
+        val shelf = placed(WidgetKind.RECENT)
+        val single = placed(WidgetSource.Notebook(docId))
+        for (id in listOf(shelf, single)) {
+            broken = false
+            appLeft()
+            val good = launcher.sent(id)
+            library.write(docId, page = 0, WidgetTestLibrary::freeFall)
+            runBlocking { app.library.renameDocument(docId, "Skript $id") }
+            broken = true
+            appLeft()
+            assertSame(good, launcher.sent(id))
+            // Still not: then the page is paper, and the name is right at least.
+            appLeft()
+            assertEquals("Skript $id", names(id).first())
+            val paper = launcher.sent(id)
+            broken = false
+            appLeft()
+            assertNotSame(paper, launcher.sent(id))
+        }
+    }
+
+    @Test
+    fun aDamagedNotebookIsPaper() {
         val docId = library.add("Kaputt", 5, ink = WidgetTestLibrary::freeFall)
         library.add("Heil", 6, ink = WidgetTestLibrary::freeFall)
         app.files.docDir(docId).walk().filter { it.isFile }.forEach { it.writeText("no page") }
