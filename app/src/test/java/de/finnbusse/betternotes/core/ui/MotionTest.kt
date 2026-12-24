@@ -34,6 +34,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -168,7 +169,7 @@ class MotionTest {
         compose.setContent {
             TestApp(app) {
                 Box(Modifier.fillMaxSize())
-                SheetHost(open) { name ->
+                SheetHost(open, which = { it.substringBefore(' ') }) { name ->
                     if (name == "dialog") Text(name) else ModalBottomSheet(
                         onDismissRequest = { open = null },
                         sheetState = rememberLeavingSheetState(dismissible = name != "busy"),
@@ -181,11 +182,14 @@ class MotionTest {
             }
         }
         fun touchable() = window!!.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
+        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
 
         open = "paper"
         compose.waitForIdle()
         assertNotNull(window)
         assertTrue(touchable())
+        val up = top("paper")
+        assertTrue("$up", up in 100f..300f)
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { open = null }
         repeat(3) { frame() }
@@ -206,13 +210,40 @@ class MotionTest {
         assertEquals(1, count("sticker"))
         assertEquals(0, count("paper"))
         assertTrue(touchable())
+        assertEquals("it is all the way up", up, top("sticker"), 0.5f)
+
+        // the same one again: a new one comes while the old one goes on leaving
+        compose.runOnUiThread { open = null }
+        repeat(4) { frame() }
+        compose.runOnUiThread { open = "sticker" }
+        repeat(2) { frame() }
+        assertEquals(2, count("sticker"))
+        assertTrue(touchable())
+        repeat(40) { frame() }
+        assertEquals("it is all the way up", up, top("sticker"), 0.5f)
+
+        // it says something else, then another one is wanted instead of it
+        compose.runOnUiThread { open = "sticker 2" }
+        repeat(2) { frame() }
+        assertEquals(1, count("sticker 2"))
+        assertEquals("the same sheet", up, top("sticker 2"), 0.5f)
+        compose.runOnUiThread { open = "paper" }
+        repeat(4) { frame() }
+        assertEquals("it leaves like any other", listOf(1, 1), listOf(count("sticker 2"), count("paper")))
+        assertTrue(top("sticker 2") > up)
+        repeat(40) { frame() }
+        assertEquals(listOf(0, 1), listOf(count("sticker 2"), count("paper")))
+        assertEquals("it is all the way up", up, top("paper"), 0.5f)
 
         // one that cannot be swiped away leaves when its work is done, and what is no sheet goes at once
         compose.mainClock.autoAdvance = true
+        open = null
+        compose.waitForIdle()
         for (name in listOf("busy", "dialog")) {
             open = name
             compose.waitForIdle()
             assertEquals(1, count(name))
+            if (name == "busy") assertEquals("to be seen", up, top(name), 0.5f)
             open = null
             compose.waitForIdle()
             assertEquals(0, count(name))

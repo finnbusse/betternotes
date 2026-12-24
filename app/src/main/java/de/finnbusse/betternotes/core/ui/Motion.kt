@@ -16,6 +16,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,8 +25,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -157,7 +160,13 @@ class SheetLeave internal constructor() {
     var leaving by mutableStateOf(false)
         internal set
     internal var sheets = 0
-    internal var gone: () -> Unit = {}
+
+    /** It has slid out. */
+    internal var gone by mutableStateOf(false)
+}
+
+private class Opening<T>(val id: Int, var value: T) {
+    val leave = SheetLeave()
 }
 
 val LocalSheetLeave = staticCompositionLocalOf<SheetLeave?> { null }
@@ -166,19 +175,28 @@ val LocalSheetLeave = staticCompositionLocalOf<SheetLeave?> { null }
  * Shows [content] for [open], and when [open] becomes null keeps it until the sheet in it has slid
  * out. Dialogs and anything else without a [rememberLeavingSheetState] go at once. Nobody waits
  * for it: what was chosen has already happened, and a leaving sheet lets touches through.
+ *
+ * @param which tells sheets apart: while it stays the same, the sheet that is there shows the new
+ * [open]; otherwise that one leaves and another one comes
  */
 @Composable
-fun <T : Any> SheetHost(open: T?, content: @Composable (T) -> Unit) {
-    val leave = remember { SheetLeave() }
-    var last by remember { mutableStateOf(open) }
-    if (open != null && last != open) last = open
-    SideEffect {
-        leave.gone = { last = null }
-        if (open == null && last != null && leave.sheets == 0) last = null
-        leave.leaving = open == null && last != null
+fun <T : Any> SheetHost(open: T?, which: (T) -> Any = { Unit }, content: @Composable (T) -> Unit) {
+    // The one that is open is the last one; those before it are leaving. What is opened while
+    // another one leaves is a new one: it comes from below by itself and knows nothing of the old.
+    val openings = remember { ArrayList<Opening<T>>() }
+    val current = openings.lastOrNull()?.takeIf { !it.leave.leaving }
+    if (open != null && current != null && which(open) == which(current.value)) {
+        current.value = open
+    } else {
+        current?.leave?.leaving = true
+        if (open != null) openings += Opening((0..openings.size).first { id -> openings.none { it.id == id } }, open)
     }
-    val shown = open ?: last ?: return
-    CompositionLocalProvider(LocalSheetLeave provides leave) { content(shown) }
+    openings.removeAll { it.leave.gone }
+    for (opening in openings) key(opening.id) {
+        val leave = opening.leave
+        SideEffect { if (leave.leaving && leave.sheets == 0) leave.gone = true }
+        CompositionLocalProvider(LocalSheetLeave provides leave) { content(opening.value) }
+    }
 }
 
 /** State of a bottom sheet that slides out by itself once its [SheetHost] has nothing open any more. */
@@ -186,7 +204,10 @@ fun <T : Any> SheetHost(open: T?, content: @Composable (T) -> Unit) {
 @Composable
 fun rememberLeavingSheetState(dismissible: Boolean = true): SheetState {
     val leave = LocalSheetLeave.current
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { dismissible || leave?.leaving == true })
+    val swipes by rememberUpdatedState(dismissible)
+    // The same function for as long as the sheet lives: with another one Material starts it from below again.
+    val mayGoTo = remember(leave) { { to: SheetValue -> to != SheetValue.Hidden || swipes || leave?.leaving == true } }
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = mayGoTo)
     if (leave != null) {
         DisposableEffect(leave) {
             leave.sheets++
@@ -194,7 +215,7 @@ fun rememberLeavingSheetState(dismissible: Boolean = true): SheetState {
         }
         LaunchedEffect(leave.leaving) {
             if (leave.leaving) {
-                try { state.hide() } finally { if (leave.leaving) leave.gone() }
+                try { state.hide() } finally { leave.gone = true }
             }
         }
     }
