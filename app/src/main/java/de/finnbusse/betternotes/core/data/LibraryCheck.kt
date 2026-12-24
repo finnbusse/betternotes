@@ -65,9 +65,9 @@ data class IntegrityReport(
 }
 
 /**
- * The check of the library that runs once after the app started (`BetterNotesApp`) and after every
- * file was read on the charger (`Upkeep`), off the main thread: compares the database with the
- * files and looks at every page file.
+ * The check of the library that runs once after the app started (`BetterNotesApp`) and whenever every
+ * file was read (`Upkeep`), off the main thread: compares the database with the files and looks at
+ * every page file.
  *
  * - Every page file gets the quick test (header and size: finds empty, cut off and foreign
  *   files). Files changed during the last [FULL_VERIFY_DAYS] days, the newest [FULL_VERIFY_MAX]
