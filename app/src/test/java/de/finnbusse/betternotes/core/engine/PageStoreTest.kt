@@ -2,7 +2,9 @@ package de.finnbusse.betternotes.core.engine
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.DocumentDao
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +40,9 @@ private class FakeEngine : PageStore.Engine {
     @Volatile var blockOpen: CountDownLatch? = null
     @Volatile var blockPathContaining: String = ""
 
+    /** Called at the beginning of every save, on its thread. */
+    @Volatile var onSave: (Long) -> Unit = {}
+
     override fun open(path: String): Long {
         if (blockPathContaining.isNotEmpty() && path.contains(blockPathContaining)) blockOpen?.await(5, TimeUnit.SECONDS)
         return next.getAndIncrement().toLong().also { opened[it] = path }
@@ -48,7 +54,10 @@ private class FakeEngine : PageStore.Engine {
 
     override fun save(handle: Long): Boolean {
         saves.incrementAndGet()
+        onSave(handle)
         if (failSaves) throw IllegalStateException("disk full")
+        // like the engine
+        check(handle !in closed) { "unknown page" }
         return dirty.remove(handle)
     }
 
@@ -114,6 +123,63 @@ class PageStoreTest {
         assertFalse(store.hasUnsavedChanges("d1"))
         assertTrue(store.flushAll())
         assertTrue("an open page stays open", page.handle !in engine.closed)
+        store.release(page)
+    }
+
+    /**
+     * Leaving a notebook saves its pages and gives them back at the same moment. Whoever comes to a page
+     * after it was saved and closed finds nothing to do: that is no failure, and nobody is told of one.
+     */
+    @Test
+    fun aPageThatWasSavedAndClosedMeanwhileIsNoFailedSave() = runBlocking {
+        val failures = CopyOnWriteArrayList<PageSaveFailed>()
+        val watching = launch(start = CoroutineStart.UNDISPATCHED) { store.saveFailed.collect { failures += it } }
+        val pages = listOf(store.acquire("d1", "p1"), store.acquire("d1", "p2"))
+        val saving = CompletableDeferred<Long>()
+        val goOn = CountDownLatch(1)
+        engine.onSave = { handle -> if (saving.complete(handle)) goOn.await(5, TimeUnit.SECONDS) }
+        engine.dirty += pages.map { it.handle }
+
+        val flushed = async(Dispatchers.Default) { store.flushAll() }
+        val first = withTimeout(5_000) { saving.await() }
+        // Its turn has not come yet, and it is saved and closed by whoever gives it back.
+        val other = pages.single { it.handle != first }
+        store.release(other)
+        eventually("closed") { other.handle in engine.closed }
+        assertFalse(engine.isDirty(other.handle))
+        goOn.countDown()
+
+        assertTrue("everything is on disk", withTimeout(5_000) { flushed.await() })
+        assertEquals(emptyList<PageSaveFailed>(), failures.toList())
+        assertEquals(0, store.unsavedPageCount())
+        watching.cancel()
+        store.release(pages.single { it.handle == first })
+    }
+
+    /** Whoever leaves the app or copies the library reads the rows next: they must be as new as the files. */
+    @Test
+    fun aSaveThatIsUnderWayIsOverOnlyWhenItsRowsAreThere() = runBlocking {
+        val writing = CompletableDeferred<Unit>()
+        val written = CompletableDeferred<Unit>()
+        val real = app.db.documentDao()
+        val slow = object : DocumentDao by real {
+            override suspend fun touch(id: String, now: Long) {
+                writing.complete(Unit)
+                written.await()
+            }
+        }
+        val store = PageStore(app.files, app.db.pageDao(), slow, scope, engine = engine)
+        val page = store.acquire("d1", "p1")
+        engine.dirty += page.handle
+        store.markChanged(page, delayMs = 0)
+        withTimeout(5_000) { writing.await() }
+        assertFalse("the file is written", engine.isDirty(page.handle))
+
+        val flushed = async(Dispatchers.Default) { store.flushAll() }
+        delay(200)
+        assertFalse("the rows are still old", flushed.isCompleted)
+        written.complete(Unit)
+        assertTrue(withTimeout(5_000) { flushed.await() })
         store.release(page)
     }
 

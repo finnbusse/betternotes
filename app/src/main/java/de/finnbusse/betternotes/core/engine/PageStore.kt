@@ -86,6 +86,10 @@ class EnginePage internal constructor(
     @Volatile
     internal var discarded: Boolean = false
 
+    /** Set before the engine lets go of the page. What was on it is in its file, or [discarded]. */
+    @Volatile
+    internal var closed: Boolean = false
+
     /** One save at a time, so that [EarlierStates] sees exactly the file each of them replaces. */
     internal val saving = Mutex()
 
@@ -505,7 +509,7 @@ class PageStore(
             entry?.page?.discarded = true
             unsaved.remove(pageId)?.let { stale ->
                 stale.discarded = true
-                runCatching { engine.close(stale.handle) }
+                close(stale)
             }
             // A page that is just being closed is closed by its own job; it only must not save.
             closing.filter { it.pageId == pageId }.forEach { it.discarded = true }
@@ -555,7 +559,7 @@ class PageStore(
         }
         // Other files take the place of these ones.
         logsSettled = false
-        withContext(io) { pages.forEach { runCatching { engine.close(it.handle) } } }
+        withContext(io) { pages.forEach(::close) }
         awaitClosed()
     }
 
@@ -591,7 +595,7 @@ class PageStore(
             pending.forEach { page ->
                 if (saveNow(page)) {
                     val close = synchronized(lock) { unsaved.remove(page.pageId) === page }
-                    if (close) runCatching { engine.close(page.handle) }
+                    if (close) close(page)
                 } else {
                     complete = false
                 }
@@ -643,7 +647,7 @@ class PageStore(
             true
         }
         if (saved) {
-            runCatching { engine.close(page.handle) }
+            close(page)
             synchronized(lock) { closing -= page }
             return
         }
@@ -659,7 +663,7 @@ class PageStore(
             }
         }
         if (!parked) {
-            runCatching { engine.close(page.handle) }
+            close(page)
             return
         }
         var attempt = 0
@@ -669,31 +673,48 @@ class PageStore(
             if (synchronized(lock) { unsaved[page.pageId] !== page }) return
             if (saveNow(page) || !stillDirty(page)) {
                 val mine = synchronized(lock) { unsaved.remove(page.pageId) === page }
-                if (mine) runCatching { engine.close(page.handle) }
+                if (mine) close(page)
                 return
             }
         }
     }
 
+    /** Only for a page that has been saved or is [EnginePage.discarded]. */
+    private fun close(page: EnginePage) {
+        page.closed = true
+        runCatching { engine.close(page.handle) }
+    }
+
     private fun stillDirty(page: EnginePage): Boolean =
-        !page.discarded && (try { engine.isDirty(page.handle) } catch (t: Throwable) { true })
+        !page.discarded && !page.closed && (try { engine.isDirty(page.handle) } catch (t: Throwable) { true })
 
     /**
      * Writes [page] if it is dirty. Returns false when the file could not be written; database
      * errors after a successful write only cost the thumbnail refresh and are not failures.
+     *
+     * A page can be given back, saved and closed between the moment somebody decides to save it and
+     * this one (leaving a notebook does both at once). Then there is nothing left to do.
      */
     private suspend fun saveNow(page: EnginePage): Boolean {
         if (page.discarded) return true
         logs.awaitMoves()
         val written = try {
             page.saving.withLock {
+                if (page.closed) return true
                 val replaced = earlier?.before(page.docId, page.pageId)
-                // The ink first; what it replaced is kept when it is safe.
-                engine.save(page.handle).also { written -> if (written) earlier?.after(page.docId, page.pageId, replaced) }
+                engine.save(page.handle).also { written ->
+                    if (written) {
+                        // The ink first; what it replaced is kept when it is safe.
+                        earlier?.after(page.docId, page.pageId, replaced)
+                        // Whoever waits for this save (leaving the app, a backup) finds the rows as new as the file.
+                        touchRows(page)
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Exception) {
+            if (page.closed) return true
             onSaveFailed(page, t)
             return false
         } catch (t: LinkageError) {
@@ -705,19 +726,20 @@ class PageStore(
             failing.remove(page.pageId)
         }
         if (recovered) integrity?.report(IntegrityEvent.SaveRecovered(page.docId, page.pageId))
-        if (written) {
-            val now = System.currentTimeMillis()
-            try {
-                pageDao.touch(page.pageId, now)
-                documentDao.touch(page.docId, now)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Exception) {
-                Log.w(TAG, "page saved, but updating its row failed: ${t.javaClass.simpleName}")
-            }
-            _saved.tryEmit(PageSaved(page.docId, page.pageId))
-        }
+        if (written) _saved.tryEmit(PageSaved(page.docId, page.pageId))
         return true
+    }
+
+    private suspend fun touchRows(page: EnginePage) {
+        val now = System.currentTimeMillis()
+        try {
+            pageDao.touch(page.pageId, now)
+            documentDao.touch(page.docId, now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Exception) {
+            Log.w(TAG, "page saved, but updating its row failed: ${t.javaClass.simpleName}")
+        }
     }
 
     private fun onSaveFailed(page: EnginePage, t: Throwable) {
