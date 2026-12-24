@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
-use crate::geom::{path_length, point_in_polygon, resample, vec2, Affine, Rect, Vec2};
+use crate::geom::{point_in_polygon, resample, vec2, Affine, Rect, Vec2};
 use crate::hit;
 use crate::model::{BoxElement, Brush, Element, ElementList, Sample, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::{Page, PageState, DIRTY_MARGIN};
@@ -52,11 +52,10 @@ impl Clipboard {
 /// `PROBES` points spread evenly along the centreline of a stroke, a single one for a dot.
 fn probe_points(stroke: &Stroke) -> Vec<Vec2> {
     let path: Vec<Vec2> = stroke.samples.iter().map(Sample::pos).collect();
-    if path_length(&path) <= 0.0 {
-        return path.first().copied().into_iter().collect();
+    let mut points = vec![Vec2::ZERO; if path.is_empty() { 0 } else { PROBES }];
+    if resample(&path, &mut points) <= 0.0 {
+        points.truncate(1);
     }
-    let mut points = vec![Vec2::ZERO; PROBES];
-    resample(&path, &mut points);
     points
 }
 

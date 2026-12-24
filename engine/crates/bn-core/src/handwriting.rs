@@ -7,8 +7,6 @@
 //! ascenders, descenders, dots and commas do not blur neighbouring lines together. Lines are
 //! then put into reading order: top to bottom, side-by-side lines left to right.
 
-use std::collections::HashMap;
-
 use crate::geom::Rect;
 use crate::model::Stroke;
 use crate::page::PageView;
@@ -131,14 +129,16 @@ fn in_reading_order(mut lines: Vec<InkLine>) -> Vec<InkLine> {
 /// in the layout documented at `NativeEngine.handwritingLines`.
 pub fn handwriting_lines(view: &PageView, selection_only: bool) -> Vec<u8> {
     let lines = ink_lines(view, |s| !selection_only || view.is_selected(s.id));
-    let by_id: HashMap<u64, &Stroke> = view.elements.iter().filter_map(|e| e.as_stroke()).map(|s| (s.id, s)).collect();
+    let mut by_id: Vec<&Stroke> = view.elements.iter().filter_map(|e| e.as_stroke()).collect();
+    by_id.sort_unstable_by_key(|s| s.id);
+    let stroke = |id: &u64| by_id.binary_search_by_key(id, |s| s.id).ok().map(|i| by_id[i]);
     let mut out = Vec::new();
     out.extend_from_slice(&(lines.len() as u32).to_le_bytes());
     for line in &lines {
         for value in [line.bounds.l, line.bounds.t, line.bounds.r, line.bounds.b] {
             out.extend_from_slice(&value.to_le_bytes());
         }
-        let strokes: Vec<&Stroke> = line.ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
+        let strokes: Vec<&Stroke> = line.ids.iter().filter_map(stroke).collect();
         out.extend_from_slice(&(strokes.len() as u32).to_le_bytes());
         let start_ms = strokes.first().map_or(0, |s| s.created_ms);
         for stroke in strokes {

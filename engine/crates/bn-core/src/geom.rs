@@ -538,13 +538,13 @@ pub fn path_length(points: &[Vec2]) -> f32 {
 }
 
 /// Fills `out` with points at equal distances along the path through `points`, both of its ends
-/// included. `out` stays as it is when there are no points.
-pub fn resample(points: &[Vec2], out: &mut [Vec2]) {
+/// included. `out` stays as it is when there are no points. Returns the length of the path.
+pub fn resample(points: &[Vec2], out: &mut [Vec2]) -> f32 {
     if let [] | [_] = points {
         if let Some(&point) = points.first() {
             out.fill(point);
         }
-        return;
+        return 0.0;
     }
     let total = path_length(points);
     let pieces = out.len().saturating_sub(1).max(1) as f32;
@@ -562,6 +562,7 @@ pub fn resample(points: &[Vec2], out: &mut [Vec2]) {
             segment += 1;
         };
     }
+    total
 }
 
 /// Hermite smooth step between `e0` and `e1`.
@@ -648,7 +649,7 @@ mod tests {
         let path = [vec2(0.0, 0.0), vec2(3.0, 0.0), vec2(3.0, 0.0), vec2(3.0, 5.0)];
         assert_eq!(path_length(&path), 8.0);
         let mut points = [Vec2::ZERO; 5];
-        resample(&path, &mut points);
+        assert_eq!(resample(&path, &mut points), 8.0);
         assert_eq!(points, [vec2(0.0, 0.0), vec2(2.0, 0.0), vec2(3.0, 1.0), vec2(3.0, 3.0), vec2(3.0, 5.0)]);
         // A dot, a path without length and no path at all.
         resample(&path[..1], &mut points);
