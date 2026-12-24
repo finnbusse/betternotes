@@ -148,15 +148,15 @@ class CanvasReviewItemsE2ETest {
         val cx = (sel.frame[0] + sel.frame[2]) / 2f
         h.stroke(listOf(Pt(h.sx(cx), h.sy(cy)), Pt(h.sx(cx + 50f), h.sy(cy)), Pt(h.sx(cx + 100f), h.sy(cy))), screen = true, batch = 1)
         val moved = boxes().single().bounds
-        assertEquals(250f, moved[0], 2f)
+        assertEquals(250f - h.penSlop, moved[0], 1f)
         // pull the right edge handle 20 pt outwards
         val rx = Affine.mapX(sel.frameM, sel.frame[2], cy)
         val ry = Affine.mapY(sel.frameM, sel.frame[2], cy)
         assertEquals(SelectionGeometry.RIGHT, sel.hit(h.sx(rx), h.sy(ry)))
         h.stroke(listOf(Pt(h.sx(rx), h.sy(ry)), Pt(h.sx(rx + 10f), h.sy(ry)), Pt(h.sx(rx + 20f), h.sy(ry))), screen = true, batch = 1)
         val box = boxes().single()
-        assertEquals("width follows the finger (${box.element.w})", 220f, box.element.w, 2f)
-        assertEquals(250f, box.bounds[0], 2f)
+        assertEquals("width follows the finger (${box.element.w})", 220f - h.penSlop, box.element.w, 1f)
+        assertEquals(250f - h.penSlop, box.bounds[0], 2f)
     }
 
     @Test

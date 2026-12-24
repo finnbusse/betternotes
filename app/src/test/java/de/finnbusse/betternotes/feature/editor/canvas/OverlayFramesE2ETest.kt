@@ -154,6 +154,23 @@ internal class OverlayFramesE2ETest : BackdropCanvas() {
         assertEquals("nothing left to do", 0, wakeUps(HIDDEN_MS))
     }
 
+    @Test
+    fun aPenThatRestsWithTheLassoAsksForNoFrames() {
+        open()
+        tools { it.copy(active = Tool.LASSO) }
+        h.stroke(trace(100f, 100f, 300f, 200f, 120f, 240f), during = {
+            wakeUps(1_000) { frame() }
+            assertTrue("the line is there", ink() > 0)
+            var frames = 0
+            val n = wakeUps(5_000) { if (frame()) frames++ }
+            assertEquals("held still", 0, frames)
+            assertFalse(h.controller.input.overlayAnimating())
+            assertTrue("only the clock for a long press goes on: $n wake-ups", n <= 55)
+        })
+        wakeUps(1_000) { frame() }
+        assertEquals("and gone with the pen", 0, ink())
+    }
+
     // ------------------------------------------------------------------ hover
 
     private fun hover(x: Float, y: Float, button: Boolean = false, action: Int = MotionEvent.ACTION_HOVER_MOVE) {

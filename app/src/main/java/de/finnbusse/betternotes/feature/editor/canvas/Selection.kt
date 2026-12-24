@@ -103,6 +103,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private val startBounds = FloatArray(4)
     private var startX = 0f
     private var startY = 0f
+
+    /** From the pointer to the handle it holds (page pt): a handle keeps its place under the finger. */
+    private var gripX = 0f
+    private var gripY = 0f
     private var startAngle = 0f
     private val snapped = BooleanArray(1)
     private var lastSnapped = false
@@ -463,6 +467,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
         startCy = Affine.mapY(frameM, (frame[0] + frame[2]) / 2f, (frame[1] + frame[3]) / 2f)
         textWidth = 0f
         Affine.identity(live)
+        val atX = SelectionGeometry.handleX(h, frame[0], frame[2])
+        val atY = SelectionGeometry.handleY(h, frame[1], frame[3], 0f)
+        gripX = Affine.mapX(frameM, atX, atY) - startX
+        gripY = Affine.mapY(frameM, atX, atY) - startY
         if (cropping) {
             cropRect.copyInto(cropStart)
             return
@@ -497,14 +505,14 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 // the width is measured in frame space: after a committed move or rotation the
                 // frame keeps its old page rect and frameM carries the offset
                 Affine.invert(frameM, frameInv)
-                val lx = Affine.mapX(frameInv, px, py)
+                val lx = Affine.mapX(frameInv, px + gripX, py + gripY)
                 textWidth = if (handle == SelectionGeometry.RIGHT) max(MIN_TEXT_WIDTH, lx - startBounds[0]) else max(MIN_TEXT_WIDTH, startBounds[2] - lx)
             }
             else -> {
                 // scale along the frame's own axes: live = frameM ∘ scale ∘ frameM⁻¹
                 Affine.invert(frameM, frameInv)
-                val lx = Affine.mapX(frameInv, px, py)
-                val ly = Affine.mapY(frameInv, px, py)
+                val lx = Affine.mapX(frameInv, px + gripX, py + gripY)
+                val ly = Affine.mapY(frameInv, px + gripX, py + gripY)
                 SelectionGeometry.scaleMatrix(handle, startBounds, lx, ly, MIN_SIZE / Affine.meanScale(frameM).coerceAtLeast(1e-3f), scaleLocal)
                 Affine.concat(frameM, scaleLocal, live)
                 Affine.concat(live, frameInv, live)
@@ -726,7 +734,8 @@ internal class SelectionState(private val c: CanvasEditorController) {
             c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, ground = ps.ground)
         }
         canvas.restore()
-        drawChrome(canvas, ps)
+        // a copy and its frame come together
+        if (!lifted || sprite != null) drawChrome(canvas, ps)
     }
 
     private fun drawChrome(canvas: Canvas, ps: PageSlot) {

@@ -118,6 +118,9 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
 
     fun count(kinds: Int = NativeEngine.KIND_ALL, index: Int = 0): Int = NativeEngine.pageElementCount(slot(index).engine!!.handle, kinds)
 
+    /** How far a pen goes (page pt) before the selection it holds comes along; it is not made up for afterwards. */
+    val penSlop: Float get() = controller.input.classifier.touchSlop / 3f / controller.viewport.scale
+
     fun sx(px: Float, index: Int = 0) = controller.toScreenX(slot(index), px)
     fun sy(py: Float, index: Int = 0) = controller.toScreenY(slot(index), py)
 

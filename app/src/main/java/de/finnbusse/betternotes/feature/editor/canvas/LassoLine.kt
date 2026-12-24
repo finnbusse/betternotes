@@ -4,16 +4,14 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
-import android.view.animation.AnimationUtils
 import de.finnbusse.betternotes.core.model.LassoMode
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The line of the lasso under way and how it is drawn: dashes that march around it. They move by
- * the clock, at the same speed on every display, and a frame in which only they have moved draws
- * the path there is with one of [PHASES] dash effects.
+ * The line of the lasso under way and how it is drawn: in dashes that lie still, so that it only grows
+ * with the pen, and a pen that rests asks for no frames.
  */
 internal class LassoLine(private val c: CanvasEditorController) {
     /** The line `[x, y]` in page pt. */
@@ -33,7 +31,7 @@ internal class LassoLine(private val c: CanvasEditorController) {
     private var scale = 0f
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val dashes = arrayOfNulls<DashPathEffect>(PHASES)
+    private var dashes: DashPathEffect? = null
     private var dashDensity = 0f
 
     fun clear() {
@@ -57,7 +55,11 @@ internal class LassoLine(private val c: CanvasEditorController) {
         val dp = c.density
         paint.color = c.colors.ink
         paint.strokeWidth = 1.5f * dp
-        paint.pathEffect = dash(AnimationUtils.currentAnimationTimeMillis(), dp)
+        if (dp != dashDensity) {
+            dashes = DashPathEffect(floatArrayOf(6f * dp, 6f * dp), 0f)
+            dashDensity = dp
+        }
+        paint.pathEffect = dashes
         canvas.drawPath(closed, paint)
     }
 
@@ -89,22 +91,7 @@ internal class LassoLine(private val c: CanvasEditorController) {
         drawn = n
     }
 
-    private fun dash(now: Long, dp: Float): DashPathEffect {
-        if (dp != dashDensity) {
-            dashes.fill(null)
-            dashDensity = dp
-        }
-        // (the nearest phase: frame times are cut to whole ms)
-        val phase = ((now % ROUND_MS * PHASES * ROUNDS + ROUND_MS / 2) / ROUND_MS % PHASES).toInt()
-        return dashes[phase] ?: DashPathEffect(floatArrayOf(6f * dp, 6f * dp), -phase * 12f * dp / PHASES).also { dashes[phase] = it }
-    }
-
     private companion object {
-        /** The dashes move on by a period (12 dp) three times a second, in steps far too small to see. */
-        const val ROUND_MS = 1000L
-        const val ROUNDS = 3
-        const val PHASES = 80
-
         const val MIN_STEP_PX = 2f
     }
 }

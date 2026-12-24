@@ -105,6 +105,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         private set
     private var rawScale = 1f
     private var claimMoved = false
+    private var claimSlop = 0f
     private var claimX = 0f
     private var claimY = 0f
     private var stylusDetectedSent = false
@@ -190,6 +191,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (h == SelectionGeometry.NONE) return false
         c.holdStill()
         claimMoved = false
+        // the tip of a pen says sooner that it means to move
+        claimSlop = if (stylus) classifier.touchSlop / 3f else classifier.touchSlop
         claimX = x
         claimY = y
         sel.beginDrag(h, x, y)
@@ -197,8 +200,15 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onClaimMove(x: Float, y: Float) {
-        if (!claimMoved && hypot(x - claimX, y - claimY) > classifier.touchSlop) claimMoved = true
-        if (claimMoved) c.selectionState.drag(x, y)
+        if (!claimMoved) {
+            val way = hypot(x - claimX, y - claimY)
+            if (way <= claimSlop) return
+            claimMoved = true
+            // it goes from here: the way that told a drag from a tap is not made up for in one jump
+            val k = claimSlop / way
+            c.selectionState.run { beginDrag(handle, claimX + (x - claimX) * k, claimY + (y - claimY) * k) }
+        }
+        c.selectionState.drag(x, y)
     }
 
     override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean) {
@@ -278,7 +288,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 lasso.clear()
                 lasso.add(px, py)
                 c.setDrawing(true)
-                c.requestFrame()
             }
             Tool.TEXT -> op = Op.TEXT
             Tool.PAN, Tool.LASER -> op = Op.TAP
@@ -1180,7 +1189,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ overlay drawing
 
     /** True while the overlay changes with time and not only with input. */
-    fun overlayAnimating(): Boolean = op == Op.LASSO || c.laser.size > 0 || c.flashes.isNotEmpty()
+    fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty()
 
     /** Lets go of what has faded out at [now] (uptime ms). */
     fun expire(now: Long) {
@@ -1201,7 +1210,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     /** The overlay shows something that lies above wet ink. */
-    val drawsAboveInk: Boolean get() = overlayAnimating() || c.laser.down || pull.isDrawnAbove
+    val drawsAboveInk: Boolean get() = op == Op.LASSO || overlayAnimating() || c.laser.down || pull.isDrawnAbove
 
     /** The part of the canvas view (px) that [drawInk] and [drawCursor] paint on now, into [out]; false when there is nothing to draw. */
     fun inkArea(out: Rect): Boolean {
