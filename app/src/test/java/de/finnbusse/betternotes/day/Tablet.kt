@@ -33,10 +33,12 @@ import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
+import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.SelectionState
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
@@ -146,7 +148,11 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         tally.onCount = ::watchWork
         equip()
         Meter.sink = tally
-        VirtualDay.doing { app.settings.update { it.copy(stylusSeen = true, onboardingDone = true) } }
+        // The store of the settings belongs to the process of the tests: it has what the tablet before this one left.
+        VirtualDay.doing {
+            app.settings.update { AppSettings(stylusSeen = true, onboardingDone = true) }
+            app.settings.updateToolState { ToolState() }
+        }
         app.serverBackup.saveAccount(server.url, "anna", "BetterNotes-Backup", server.password)
     }
 

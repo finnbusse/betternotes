@@ -1,9 +1,13 @@
 package de.finnbusse.betternotes.day
 
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -273,6 +277,22 @@ class SchoolDayTest {
         val morning = VirtualDay.doing { tablet.app.upkeep.state() }
         assertEquals("the server has everything", false, morning.server!!.changed)
         assertEquals("the copy on the tablet has everything", false, morning.copy!!.changed)
+    }
+
+    /** The settings outlive a tablet of these tests: the next one would have the laser in its hand that the one before has left. */
+    @Test
+    fun a_new_tablet_has_nothing_of_the_one_before() {
+        Tablet(MORNING).use { tablet ->
+            VirtualDay.doing {
+                tablet.app.settings.update { it.copy(adaptInk = !it.adaptInk) }
+                tablet.app.settings.updateToolState { it.copy(active = Tool.LASER) }
+            }
+        }
+        ApplicationProvider.getApplicationContext<BetterNotesApp>().onCreate()
+        Tablet(MORNING).use { tablet ->
+            assertEquals(ToolState(), tablet.app.settings.toolState.value)
+            assertEquals(AppSettings(stylusSeen = true, onboardingDone = true), tablet.app.settings.settings.value)
+        }
     }
 
     /** How many of the archives made at [times] hold nothing that the one before did not hold. */
