@@ -822,7 +822,9 @@ needs: a page without a log, or with one that is of no use, opens as it always d
   has it open goes on with a new log, which has all of the page when its file is gone as well.
   *Test:* `a_log_that_was_taken_away_is_started_again`.
 - **A log is deleted or replaced only when the page file has everything**, is synced and so is its
-  folder: the names in it may come from a process that was killed before they were on the disk. A log
+  folder: the names in it may come from a process that was killed before they were on the disk. For
+  the same reason the folder is synced before a page gets its first log
+  (`a_log_never_names_a_page_file_that_a_power_cut_takes_back`). A log
   that holds something the page does not have and that cannot be applied is renamed to
   `<page>.bnp.log.damaged-<time>` and reported (`IntegrityEvent.PageChangesKept`, "Letzte Änderungen
   aufbewahrt").
@@ -842,8 +844,8 @@ needs: a page without a log, or with one that is of no use, opens as it always d
 *Tests:* a simulated disk that knows what was synced: every step of random work (strokes, erasing,
 undo, saves, restarts of the log, drafts, full storage) is a power cut and an end of the process
 once, and everything confirmed must be there
-(`whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_every_step`, 67,701
-crashes, in 54,128 of them the log was needed); a real process that writes and is killed with
+(`whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_every_step`, 69,828
+crashes, in 55,534 of them the log was needed; 1,069,512 with 900 seeds instead of 60); a real process that writes and is killed with
 `SIGKILL` 300 times, every third time without ever saving the page file
 (`a_killed_process_leaves_every_finished_stroke`);
 `PageRhythmTest.halfAMinuteWithoutThePageFileIsBackWhenTheAppWasKilled`;
@@ -1175,8 +1177,10 @@ menu of a page: "Frühere Stände", only when there are some.
 - **What was never in a file.** The page file may be half a minute behind while somebody writes
   without a pause (section 3). When ink goes from the page that no page file has had, and it is more
   than about a word, the next save first writes the page as it was before (`pageSaveErased`) and then
-  as it is, so the state is there to be kept. The log leads from the first file to the page, so the
-  app may end between the two. *Tests:* `what_is_erased_before_it_was_saved_is_the_previous_generation`,
+  as it is, so the state is there to be kept. The log has to have the page as it is before that, and
+  leads to it from the first file, so the app may end between the two; without a log only the page as
+  it is gets written. *Tests:* `what_is_erased_before_it_was_saved_is_the_previous_generation`,
+  `the_page_as_it_is_now_is_on_the_disk_before_an_erased_one_is_written`,
   `PageRhythmTest.whatIsClearedRightAfterItWasWrittenIsAnEarlierState`.
 - **The fullest state comes first.** When a page is emptied bit by bit, what counts is the page as it was
   before the first bit went: it is kept as a draft until much is gone, survives a pause, and is kept

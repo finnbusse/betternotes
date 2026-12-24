@@ -206,7 +206,8 @@ class PageRhythmTest {
         override fun open(path: String): Long = NativeEngine.pageOpen(path)
         override fun close(handle: Long) = NativeEngine.pageClose(handle)
         override fun save(handle: Long): Boolean = NativeEngine.pageSave(handle).also { if (it) saves++ }
-        override fun saveErased(handle: Long): Boolean = NativeEngine.pageSaveErased(handle).also { if (it) saves++ }
+        override fun saveErased(handle: Long, until: Long): Boolean = NativeEngine.pageSaveErased(handle, until).also { if (it) saves++ }
+        override fun revision(handle: Long): Long = NativeEngine.pageRevision(handle)
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
         override fun log(handle: Long, sync: Boolean): Boolean = NativeEngine.pageLog(handle, sync)
     }

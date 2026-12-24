@@ -179,8 +179,9 @@ class PageStore(
         fun save(handle: Long): Boolean
         fun isDirty(handle: Long): Boolean
 
-        /** `NativeEngine.pageSaveErased`. */
-        fun saveErased(handle: Long): Boolean = false
+        /** `NativeEngine.pageSaveErased` and `pageRevision`. */
+        fun saveErased(handle: Long, until: Long): Boolean = false
+        fun revision(handle: Long): Long = 0
 
         /** One of `NativeEngine.HEALTH_*`. */
         fun health(handle: Long): Int = NativeEngine.HEALTH_OK
@@ -202,7 +203,8 @@ class PageStore(
         override fun close(handle: Long) = NativeEngine.pageClose(handle)
         override fun save(handle: Long): Boolean = NativeEngine.pageSave(handle)
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
-        override fun saveErased(handle: Long): Boolean = NativeEngine.pageSaveErased(handle)
+        override fun saveErased(handle: Long, until: Long): Boolean = NativeEngine.pageSaveErased(handle, until)
+        override fun revision(handle: Long): Long = NativeEngine.pageRevision(handle)
         override fun health(handle: Long): Int = NativeEngine.pageHealth(handle)
         override fun resetDamaged(handle: Long): Boolean = NativeEngine.pageResetDamaged(handle)
         override fun log(handle: Long, sync: Boolean): Boolean = NativeEngine.pageLog(handle, sync)
@@ -724,7 +726,8 @@ class PageStore(
                 if (page.closed) return true
                 var replaced = earlier?.before(page.docId, page.pageId)
                 // Written and erased since the last save: an earlier state can only be what was in the file.
-                while (earlier != null && runCatching { engine.saveErased(page.handle) }.getOrDefault(false)) {
+                val until = engine.revision(page.handle)
+                while (earlier != null && runCatching { engine.saveErased(page.handle, until) }.getOrDefault(false)) {
                     earlier.after(page.docId, page.pageId, replaced)
                     replaced = earlier.before(page.docId, page.pageId)
                 }

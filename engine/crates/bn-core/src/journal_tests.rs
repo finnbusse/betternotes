@@ -179,7 +179,8 @@ fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize, before: Option<Promises
                         promises.cut.push((disk.steps(), state));
                     })));
                 }
-                while page.save_erased_beyond(3).expect("save") {
+                let until = page.revision();
+                while page.save_erased_beyond(3, until).expect("save") {
                     promise(state, true);
                 }
                 let written = page.save().expect("save");
@@ -190,7 +191,7 @@ fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize, before: Option<Promises
             }
             _ => {
                 // Another page is shown: this one is saved, closed and opened again later.
-                while page.save_erased_beyond(3).expect("save") {}
+                while page.save_erased_beyond(3, u64::MAX).expect("save") {}
                 page.save().expect("save");
                 page.close_log();
                 drop(page);
@@ -1021,10 +1022,10 @@ fn what_is_erased_before_it_was_saved_is_the_previous_generation() {
     };
     let saves = |page: &Page| {
         let mut files = Vec::new();
-        while page.save_erased().expect("save") {
+        while page.save_erased(u64::MAX).expect("save") {
             files.push(elements(Path::new(PAGE)));
         }
-        assert!(page.save().expect("save") && !page.is_dirty() && !page.save_erased().expect("save"));
+        assert!(page.save().expect("save") && !page.is_dirty() && !page.save_erased(u64::MAX).expect("save"));
         files.push(elements(Path::new(PAGE)));
         assert!(files.len() < 2 || elements(&storage::previous_path(Path::new(PAGE))) == files[files.len() - 2]);
         files
@@ -1060,7 +1061,7 @@ fn what_is_erased_before_it_was_saved_is_the_previous_generation() {
     clear();
     word(20.0);
     let now = picture(&page);
-    assert!(page.save_erased().expect("save"));
+    assert!(page.save_erased(u64::MAX).expect("save"));
     for left in [disk.after_kill(disk.steps()), disk.after_power_cut(disk.steps(), &mut Rng(3))] {
         let page = open(&left);
         assert_eq!((picture(&page) == now, page.health()), (true, Health::Ok));
@@ -1070,9 +1071,87 @@ fn what_is_erased_before_it_was_saved_is_the_previous_generation() {
     word(10.0);
     clear();
     disk.fail_after(Some(0));
-    assert!(page.save_erased().is_err());
+    assert!(page.save_erased(u64::MAX).is_err());
     disk.fail_after(None);
     assert_eq!(saves(&page), [16, 0]);
+}
+
+/// A page file may have got its name from a process that was killed before that was on the disk. The
+/// first log of the next process must not be there without it.
+#[test]
+fn a_log_never_names_a_page_file_that_a_power_cut_takes_back() {
+    let mut looked_at = 0;
+    for exchange in EXCHANGES {
+        for refused in 0..3 {
+            let disk = SimDisk::default();
+            let page = open(&disk);
+            for y in [10.0, 20.0] {
+                add(&page, y);
+                page.save().expect("save");
+            }
+            page.close_log();
+            let page = open(&disk);
+            disk.trouble(exchange, refused);
+            let start = disk.steps();
+            add(&page, 30.0);
+            page.save().expect("save");
+            for step in start..=disk.steps() {
+                let next = disk.after_kill(step);
+                let page = open(&next);
+                add(&page, 40.0);
+                page.log_changes(true).expect("log");
+                for later in 0..=next.steps() {
+                    for left in next.after_power_cuts(later) {
+                        let what = format!("{exchange:?}, {refused}, killed at {}, power cut at {later}", step - start);
+                        let page = open(&left);
+                        assert_eq!((page.health(), page.recovery().kept), (Health::Ok, false), "{what}: {:?}", left.names());
+                        looked_at += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{looked_at} power cuts");
+}
+
+/// Somebody who goes on writing and erasing during every write does not hold up the save.
+#[test]
+fn what_is_erased_during_a_save_waits_for_the_next_one() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    let erase = |page: &Page| {
+        page.remove_element(add(page, 10.0));
+    };
+    erase(&page);
+    let busy = page.clone();
+    disk.interrupt_with(Some(Box::new(move |_| erase(&busy))));
+    let until = page.revision();
+    assert!(page.save_erased_beyond(3, until).expect("save"));
+    assert!(!page.save_erased_beyond(3, until).expect("save"));
+    assert!(page.save_erased_beyond(3, page.revision()).expect("save"), "it is not forgotten");
+}
+
+/// The page before is for the earlier states; what is on the page now does not wait for it.
+#[test]
+fn the_page_as_it_is_now_is_on_the_disk_before_an_erased_one_is_written() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    page.save().expect("save");
+    let id = add(&page, 10.0);
+    page.remove_element(id);
+    add(&page, 20.0);
+    let now = picture(&page);
+    let looked = Arc::new(Mutex::new(Vec::new()));
+    let (seen, at) = (looked.clone(), disk.clone());
+    disk.interrupt_with(Some(Box::new(move |path| {
+        if !path.to_string_lossy().contains(".log") {
+            lock(&seen).push(picture(&open(&at.after_power_cut(at.steps(), &mut Rng(5)))));
+        }
+    })));
+    assert!(page.save_erased_beyond(3, u64::MAX).expect("save"));
+    disk.interrupt_with(None);
+    let looked = lock(&looked);
+    assert!(!looked.is_empty() && looked.iter().all(|found| *found == now));
 }
 
 /// The page was deleted while it was open in a second window, and came back.

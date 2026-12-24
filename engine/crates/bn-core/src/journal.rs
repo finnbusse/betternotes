@@ -544,6 +544,9 @@ pub(crate) struct PageLog {
     leftover: bool,
     /// There is a file at the log's place that nobody could read or move. It is not replaced.
     foreign: bool,
+    /// The page file has its name on the disk. The one that was opened may have got it from a
+    /// process that ended in the middle of a save.
+    settled: bool,
 }
 
 /// Path of the log of the page file `page`.
@@ -553,7 +556,7 @@ pub fn log_path(page: &Path) -> PathBuf {
 
 impl PageLog {
     pub fn new(disk: Arc<dyn Disk>, page: &Path, print: FilePrint, file: Content, leftover: bool, foreign: bool) -> PageLog {
-        PageLog { disk, page: page.to_owned(), path: log_path(page), files: vec![(print, file)], open: None, leftover, foreign }
+        PageLog { disk, page: page.to_owned(), path: log_path(page), files: vec![(print, file)], open: None, leftover, foreign, settled: false }
     }
 
     /// What the page file has.
@@ -625,6 +628,7 @@ impl PageLog {
         }
         let older = self.files.len().saturating_sub(2);
         self.files.drain(..older);
+        self.settled = true;
     }
 
     /// The announced page file was not written.
@@ -713,11 +717,12 @@ impl PageLog {
             storage::set_aside_on(&*self.disk, &self.path)?;
             self.foreign = false;
         }
-        if self.leftover {
-            // The log that is replaced names files this one does not. A process that ended in the
-            // middle of a save may have left the page file with a name that is not on the disk yet:
-            // it has to be before the only log that leads on from its predecessor goes.
+        if self.leftover || !self.settled {
+            // The log that is replaced names files this one does not: the page file must have its
+            // name on the disk before the only log that leads on from its predecessor goes. And a
+            // power cut must not leave this log beside a predecessor it does not name.
             self.disk.sync_dir(&parent_dir(&self.path));
+            self.settled = true;
         }
         if self.files.iter().all(|(print, _)| print.exists) && !self.disk.exists(&self.page) {
             // The page file was taken away: the log has to hold all of the page.

@@ -480,13 +480,14 @@ impl Page {
     /// Writes the page as it was before something went from it that never was in a page file, when
     /// that is more than a word: it becomes the previous generation with the next save, and whoever
     /// keeps earlier states finds it there. The log leads from it to the page as it is now.
-    /// Returns true when a file was written; there may be another one to write. [`Page::save`] has
-    /// to follow. Does nothing while the log cannot be written.
-    pub fn save_erased(&self) -> Result<bool> {
-        self.save_erased_beyond(ERASED)
+    /// Returns true when a file was written; there may be another one to write. Only what had gone at
+    /// the revision `until` counts, so this comes to an end however much is erased meanwhile.
+    /// [`Page::save`] has to follow. Does nothing unless the log has what is on the page now: that goes first.
+    pub fn save_erased(&self, until: u64) -> Result<bool> {
+        self.save_erased_beyond(ERASED, until)
     }
 
-    pub(crate) fn save_erased_beyond(&self, limit: usize) -> Result<bool> {
+    pub(crate) fn save_erased_beyond(&self, limit: usize, until: u64) -> Result<bool> {
         let _saving = lock(&self.save_lock);
         let (fuller, now) = {
             let state = lock(&self.state);
@@ -499,10 +500,11 @@ impl Page {
         let (now, filed) = (amounts(&now), amounts(&filed));
         let elsewhere = |id: u64| now.get(&id).max(filed.get(&id)).copied().unwrap_or(0);
         let gone = |content: &Content| content.elements.iter().map(|e| amount(e).saturating_sub(elsewhere(e.id()))).sum::<usize>();
-        let Some((content, revision)) = fuller.iter().find(|(content, _)| gone(content) > limit) else {
+        let Some((content, revision)) = fuller.iter().take_while(|(_, revision)| *revision < until).find(|(content, _)| gone(content) > limit) else {
             return Ok(false);
         };
-        let written = self.replace_file(content)?;
+        // What is on the page now goes first; without a log that is for `save` to do.
+        let written = self.log_changes(true)? && self.replace_file(content)?;
         if written {
             lock(&self.state).saved(*revision);
         }
