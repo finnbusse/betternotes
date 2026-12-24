@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -76,7 +77,9 @@ import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
+import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.dragScroll
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportRow
 import de.finnbusse.betternotes.feature.library.sheets.rememberDocumentActionHandler
@@ -127,12 +130,12 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = grid,
-                    modifier = Modifier.fillMaxSize().dragScroll(actions.drag, grid),
-                    contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, bottom = 32.dp),
+                    modifier = Modifier.fillMaxSize().overhanging(chrome).dragScroll(actions.drag, grid),
+                    contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 32.dp),
                     horizontalArrangement = Arrangement.spacedBy(CardGap),
                 ) {
                     item(key = "greeting", span = { GridItemSpan(maxLineSpan) }, contentType = "greeting") {
-                        Column {
+                        Column(Modifier.toPaneEnd(chrome)) {
                             if (chrome.openDrawer != null) {
                                 Spacer(Modifier.height(16.dp))
                                 Text(greeting(name), style = BnTheme.type.heroSerif, color = MaterialTheme.colorScheme.onSurface)
@@ -161,7 +164,7 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                     documentCards(shelves.next, data, actions)
                     if (shelves.folders.isNotEmpty() || shelves.loose.isNotEmpty()) {
                         item(key = "notes", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                            Column(Modifier.padding(top = 8.dp)) {
+                            Column(Modifier.zIndex(-1f).toPaneEnd(chrome).padding(top = 8.dp)) {
                                 BnSectionHeader(
                                     stringResource(R.string.library_nav_notes),
                                     action = { QuietLink(R.string.library_home_all) { actions.nav.openFolder(null) } },
@@ -291,7 +294,8 @@ private fun StartOptions(
 @Composable
 private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: StartSort, empty: Boolean, actions: LibraryActions) {
     val clear = stringResource(R.string.library_filter_reset)
-    Column {
+    // Cards on their way to another row pass over the words.
+    Column(Modifier.zIndex(-1f).toPaneEnd(LocalShellChrome.current)) {
         BnSectionHeader(
             stringResource(
                 when (sort) {
@@ -337,7 +341,8 @@ private fun QuietLink(label: Int, onClick: () -> Unit) {
 @Composable
 private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Box(modifier.padding(horizontal = LocalShellChrome.current.contentPadding), contentAlignment = Alignment.Center) {
+    val chrome = LocalShellChrome.current
+    Box(Modifier.toPaneEnd(chrome).then(modifier).padding(horizontal = chrome.contentPadding), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).padding(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BnIcon(R.drawable.ms_stylus_note, null, Modifier.size(36.dp), scheme.onSurface)
             Spacer(Modifier.height(20.dp))

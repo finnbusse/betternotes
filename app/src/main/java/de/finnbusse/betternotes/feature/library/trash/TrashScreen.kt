@@ -47,6 +47,7 @@ import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.relativeTime
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 
 /**
  * Papierkorb: deleted documents with the time they have left, restore and delete-for-good per
@@ -83,7 +84,7 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
         // The last one that goes takes the list with it.
         StepContent(deleted, contentKey = { it.isEmpty }) { shown ->
             if (shown.isEmpty) {
-                Box(Modifier.fillMaxSize().padding(bottom = 64.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.toPaneEnd(LocalShellChrome.current).fillMaxSize().padding(bottom = 64.dp), contentAlignment = Alignment.Center) {
                     EmptyState(
                         icon = R.drawable.ms_delete,
                         title = stringResource(R.string.library_trash_none_title),

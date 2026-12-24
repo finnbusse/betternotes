@@ -107,10 +107,13 @@ import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
 import de.finnbusse.betternotes.feature.library.components.PaneTitle
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
+import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
+import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.create.CreateFabMenu
 import de.finnbusse.betternotes.feature.library.dragScroll
 import de.finnbusse.betternotes.feature.library.folderDropTarget
@@ -231,7 +234,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
         AnimatedVisibility(
             // Out of the way while something is dragged: a folder may lie under it.
             visible = !selecting && actions.drag?.payload == null,
-            modifier = Modifier.align(Alignment.BottomEnd),
+            modifier = Modifier.align(Alignment.BottomEnd).atPaneEnd(chrome),
             enter = fadeIn(slow),
             exit = fadeOut(fast),
         ) {
@@ -314,7 +317,7 @@ private fun NotesGrid(
                 doc = doc,
                 tags = data.tagsOf(doc.id),
                 onClick = onClick,
-                modifier = moving(actions.above(doc.id)).padding(bottom = 2.dp).clip(rowShape(position, rows)),
+                modifier = moving(actions.above(doc.id)).toPaneEnd(chrome).padding(bottom = 2.dp).clip(rowShape(position, rows)),
                 selected = isSelected,
                 selecting = selecting,
                 folderName = folderName,
@@ -360,15 +363,15 @@ private fun NotesGrid(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(chrome.cardWidth),
         state = grid,
-        modifier = Modifier.fillMaxSize().dragScroll(drag, grid),
-        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, top = 8.dp, bottom = 104.dp),
+        modifier = Modifier.fillMaxSize().overhanging(chrome).dragScroll(drag, grid),
+        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 8.dp, bottom = 104.dp),
         horizontalArrangement = Arrangement.spacedBy(CardGap),
     ) {
         item(key = "goodnotes", span = { GridItemSpan(maxLineSpan) }, contentType = "goodnotes") {
-            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 12.dp))
+            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.toPaneEnd(chrome).padding(bottom = 12.dp))
         }
         item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
-            FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.padding(bottom = 16.dp))
+            FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.toPaneEnd(chrome).padding(bottom = 16.dp))
         }
         documents(pinned, 0)
         if (list) {
@@ -382,7 +385,7 @@ private fun NotesGrid(
                     node = node,
                     papers = data.folderPapers[node.folder.id].orEmpty(),
                     onClick = { nav.openFolder(node.folder.id) },
-                    modifier = moving().padding(bottom = 2.dp).clip(rowShape(pinned.size + index, rows)),
+                    modifier = moving().toPaneEnd(chrome).padding(bottom = 2.dp).clip(rowShape(pinned.size + index, rows)),
                     menu = { expanded, dismiss -> FolderMenu(expanded, dismiss) { actions.onFolderAction(it, node.folder) } },
                     drag = drag,
                     folders = data.folders,
@@ -397,7 +400,7 @@ private fun NotesGrid(
             val way = if (rows == 0) Modifier.animateItem(placementSpec = null) else moving()
             StepContent(if (rows == 0) filter else null, way, contentKey = { it?.isActive }) { nothingFor ->
                 if (nothingFor != null) {
-                    Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.toPaneEnd(chrome).padding(top = 48.dp), contentAlignment = Alignment.Center) {
                         EmptyNotes(nothingFor, folderId, actions)
                     }
                 }
@@ -664,7 +667,7 @@ private fun SelectionBar(
     val allPinned = any && documents.all { it.favorite }
     val copyFormat = stringResource(R.string.library_copy_title)
     val haptics = rememberHaptics()
-    Box(Modifier.fillMaxWidth().padding(top = chrome.topPadding).padding(horizontal = chrome.contentPadding - 8.dp)) {
+    Box(Modifier.toPaneEnd(chrome).padding(top = chrome.topPadding).padding(horizontal = chrome.contentPadding - 8.dp)) {
         Surface(shape = CircleShape, color = BnTheme.cardSelected, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().height(48.dp)) {
             Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BnIconButton(R.drawable.ms_close, stringResource(R.string.library_selection_close), onClose)

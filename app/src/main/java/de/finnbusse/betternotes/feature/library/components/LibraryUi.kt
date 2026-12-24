@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -60,6 +61,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -71,8 +73,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
@@ -113,6 +117,13 @@ data class ShellChrome(
     val widthClass: WidthClass = WidthClass.EXPANDED,
     /** Opens the navigation drawer; non-null only on compact windows. */
     val openDrawer: (() -> Unit)? = null,
+    /**
+     * How many px the pane reaches beyond what is laid out in it; negative when it cuts that off.
+     * Not 0 only while the navigation column opens or closes: read it while measuring or placing.
+     */
+    val paneAhead: () -> Int = { 0 },
+    /** The most that [paneAhead] can be. */
+    val overhang: Dp = 0.dp,
 ) {
     val compact: Boolean get() = widthClass == WidthClass.COMPACT
 
@@ -130,6 +141,32 @@ data class ShellChrome(
 val CardGap: Dp = 12.dp
 
 val LocalShellChrome = staticCompositionLocalOf { ShellChrome() }
+
+/** Lays the content of the pane out once, for where the pane's end comes to rest. */
+fun Modifier.laidOutAhead(chrome: ShellChrome): Modifier = widened { -chrome.paneAhead() }
+
+/**
+ * Something as wide as the pane, up to where the pane ends right now: what stands at its end stays
+ * there, and what stands in the middle does not leave it.
+ */
+fun Modifier.toPaneEnd(chrome: ShellChrome): Modifier = widened { chrome.paneAhead() }
+
+/** Something that stands at the end of the pane by itself and stays there. */
+fun Modifier.atPaneEnd(chrome: ShellChrome): Modifier = offset { IntOffset(chrome.paneAhead(), 0) }
+
+/**
+ * A list cuts off what reaches beyond its side. This one goes on by [ShellChrome.overhang] there,
+ * beyond the end of the pane, so that its rows can reach [toPaneEnd]; its content padding has to
+ * take that back.
+ */
+fun Modifier.overhanging(chrome: ShellChrome): Modifier = widened { chrome.overhang.roundToPx() }
+
+/** Wider than its place by some px; the place stays what it is. */
+private fun Modifier.widened(by: Density.() -> Int): Modifier = layout { measurable, constraints ->
+    val width = (constraints.maxWidth + by()).coerceAtLeast(0)
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
+}
 
 // ---------------------------------------------------------------------------------------------
 // Words
@@ -256,7 +293,7 @@ fun PaneHeaderRow(
     val openDrawer = chrome.openDrawer
     Row(
         modifier
-            .fillMaxWidth()
+            .toPaneEnd(chrome)
             .padding(top = chrome.topPadding)
             .padding(horizontal = chrome.contentPadding)
             .heightIn(min = 48.dp),
