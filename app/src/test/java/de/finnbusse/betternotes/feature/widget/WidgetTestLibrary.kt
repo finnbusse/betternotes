@@ -4,6 +4,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.NewPage
 import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -69,7 +70,7 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
 
     /** The whole library, as in the pictures. */
     fun seed() {
-        runBlocking { app.settings.update { it.copy(dynamicColor = false) } }
+        runBlocking { app.settings.update { it.copy(dynamicColor = false, accent = AccentColor.INK) } }
         Backdrops.fakePdf(app, Backdrops.FakePdf { _, _, canvas -> Backdrops.printedPage(canvas, bar = true) })
         folder("Physik", 4)
         add(ANALYSIS, 5, pages = 24, last = 11, cover = 6, pinned = true, ink = ::integrals)

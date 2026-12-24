@@ -23,6 +23,8 @@
     <string name="widget_pinned_text">Deine angepinnten Hefte.</string>
     <string name="widget_folder">Ordner</string>
     <string name="widget_folder_text">Die Hefte aus einem Ordner.</string>
+    <string name="widget_quick">Schnellzugriff</string>
+    <string name="widget_quick_text">Neues Heft, Importieren, Suchen, Whiteboard.</string>
     <string name="widget_nothing_opened">Öffne ein Heft, dann steht es hier.</string>
     <string name="widget_nothing_pinned">Halte ein Heft gedrückt und pinne es an.</string>
     <string name="widget_empty_folder">In %1$s ist noch kein Heft.</string>

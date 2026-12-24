@@ -110,6 +110,57 @@ class WidgetPicturesTest {
         place(shelf(WidgetSource.Recent, 1200, 440), 40, 300, 1200, 440)
     }
 
+    private fun quick(w: Int, h: Int): RemoteViews = runBlocking { app.widgets.preview(WidgetKind.QUICK, null, WidgetSize(w, h)) }!!
+
+    private fun quickAccess(name: String, night: Boolean) = HomeScreen.picture(name, night) {
+        place(quick(372, 90), 20, 40, 372, 90)
+        place(quick(372, 196), 20, 150, 372, 196)
+        place(quick(274, 90), 20, 366, 274, 90)
+        place(quick(80, 90), 312, 366, 80, 90)
+        place(quick(176, 196), 20, 476, 176, 196)
+        place(quick(80, 196), 216, 476, 80, 196)
+        icon(322, 486, 0xFF3F7F73.toInt())
+        place(quick(80, 90), 312, 582, 80, 90)
+        place(quick(176, 90), 20, 692, 176, 90)
+        place(quick(372, 120), 20, 790, 372, 120)
+    }
+
+    @Test
+    fun quickAccessLight() = quickAccess("widget_quick", night = false)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun quickAccessDark() = quickAccess("widget_quick_dark", night = true)
+
+    /** With the colour of the wallpaper, as the app has it with the same setting. */
+    private fun coloured(name: String, night: Boolean) {
+        runBlocking { app.settings.update { it.copy(dynamicColor = true) } }
+        HomeScreen.picture(name, night) {
+            place(notebook(WidgetTestLibrary.ANALYSIS, 176, 196), 20, 40, 176, 196)
+            place(quick(176, 196), 216, 40, 176, 196)
+            place(quick(372, 90), 20, 256, 372, 90)
+            place(shelf(WidgetSource.Recent, 372, 196), 20, 366, 372, 196)
+            place(quick(80, 90), 20, 582, 80, 90)
+        }
+    }
+
+    @Test
+    fun colouredLight() = coloured("widget_accent", night = false)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun colouredDark() = coloured("widget_accent_dark", night = true)
+
+    @Test
+    @Config(qualifiers = TABLET)
+    fun quickAccessOnATablet() = HomeScreen.picture("widget_quick_tablet") {
+        place(quick(600, 90), 40, 40, 600, 90)
+        place(quick(480, 90), 680, 40, 480, 90)
+        place(quick(520, 110), 40, 170, 520, 110)
+        place(quick(560, 220), 600, 170, 560, 220)
+        place(quick(640, 300), 40, 420, 640, 300)
+    }
+
     companion object {
         const val TABLET = "de-w1280dp-h800dp-land-xhdpi"
         const val PHONE = "de-w412dp-h915dp-port-xhdpi"

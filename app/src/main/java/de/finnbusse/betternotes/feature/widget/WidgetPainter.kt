@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.text.TextPaint
 import android.util.SizeF
@@ -20,6 +22,7 @@ import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.accentColorScheme
 import de.finnbusse.betternotes.core.ui.theme.brandColorScheme
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** The ink colour of the app with what is written on it, for both looks of the home screen. */
@@ -206,13 +209,72 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
             views.show(R.id.widget_new_label, false)
             views.setViewPadding(R.id.widget_new_content, px(12), 0, px(12), 0)
         }
-        ink?.let {
-            tint(views, R.id.widget_new_pill, it.light, it.dark)
-            tint(views, R.id.widget_new_icon, it.onLight, it.onDark)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setColorInt(R.id.widget_new_label, "setTextColor", it.onLight, it.onDark)
-        }
+        ink(views, R.id.widget_new_pill, R.id.widget_new_icon)
+        inkText(views, R.id.widget_new_label)
         views.onTap(R.id.widget_new, create)
         views.setContentDescription(R.id.widget_new, context.getString(R.string.widget_new_notebook))
+    }
+
+    // ----------------------------------------------------------------- the quick access
+
+    /** The quick access at [size]; [tap] is what an action does. */
+    fun quick(size: WidgetSize, tap: (QuickAction) -> PendingIntent?): RemoteViews {
+        val plan = WidgetSizes.quickPlan(size, label = labelWidth(14f), tileLabel = labelWidth(12f))
+        val views = RemoteViews(context.packageName, if (plan.style == QuickStyle.PLUS) R.layout.widget_quick_plus else R.layout.widget_quick)
+        views.setViewPadding(R.id.widget_space, px(plan.side), px(plan.above), px(plan.side), px(plan.above))
+        if (plan.style == QuickStyle.PLUS) {
+            quickInk(views, label = false)
+            views.onTap(android.R.id.background, tap(QuickAction.NOTEBOOK))
+            views.setContentDescription(android.R.id.background, context.getString(QuickAction.NOTEBOOK.description))
+            return views
+        }
+        if (plan.style == QuickStyle.TILES) views.setInt(android.R.id.background, "setBackgroundResource", R.drawable.widget_quick_sheet)
+        val padding = px(plan.padding - WidgetSizes.QUICK_GAP / 2)
+        views.setViewPadding(android.R.id.background, padding, padding, padding, padding)
+        views.removeAllViews(android.R.id.background)
+        QuickAction.entries.take(plan.count).chunked(plan.columns).forEachIndexed { row, actions ->
+            val line = RemoteViews(context.packageName, R.layout.widget_shelf_row)
+            line.removeAllViews(R.id.widget_row)
+            actions.forEachIndexed { column, action -> line.addView(R.id.widget_row, quickButton(action, plan, row * plan.columns + column < plan.labels, tap(action))) }
+            views.addView(android.R.id.background, line)
+        }
+        return views
+    }
+
+    private fun quickButton(action: QuickAction, plan: QuickPlan, label: Boolean, tap: PendingIntent?): RemoteViews {
+        val main = action == QuickAction.NOTEBOOK
+        val views = RemoteViews(
+            context.packageName,
+            when {
+                plan.style == QuickStyle.TILES -> if (main) R.layout.widget_quick_tile_main else R.layout.widget_quick_tile
+                label -> if (main) R.layout.widget_quick_labelled_main else R.layout.widget_quick_labelled
+                else -> if (main) R.layout.widget_quick_round_main else R.layout.widget_quick_round
+            },
+        )
+        views.setImageViewResource(R.id.widget_action_icon, action.icon)
+        val named = plan.style == QuickStyle.TILES || label
+        if (named) {
+            views.setTextViewText(R.id.widget_action_label, context.getString(action.label))
+            views.show(R.id.widget_action_label, label)
+            if (plan.large) views.setTextViewTextSize(R.id.widget_action_label, TypedValue.COMPLEX_UNIT_SP, 14f)
+        }
+        if (main) quickInk(views, named)
+        views.onTap(R.id.widget_action, tap)
+        views.setContentDescription(R.id.widget_action, context.getString(action.description))
+        return views
+    }
+
+    private fun quickInk(views: RemoteViews, label: Boolean) {
+        ink(views, R.id.widget_action_shape, R.id.widget_action_icon)
+        if (label) inkText(views, R.id.widget_action_label)
+    }
+
+    /** The width in dp of the longest label of the quick access in [sp]. */
+    private fun labelWidth(sp: Float): Int {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+        return ceil(QuickAction.entries.maxOf { paint.measureText(context.getString(it.label)) } / density).toInt()
     }
 
     // --------------------------------------------------------------------- the rest
@@ -238,10 +300,16 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         return true
     }
 
-    private fun ink(views: RemoteViews, disc: Int, icon: Int) {
+    /** Gives a button the accent of the app; plain ink is what its layout has. */
+    private fun ink(views: RemoteViews, shape: Int, icon: Int) {
         val ink = ink ?: return
-        tint(views, disc, ink.light, ink.dark)
+        tint(views, shape, ink.light, ink.dark)
         tint(views, icon, ink.onLight, ink.onDark)
+    }
+
+    private fun inkText(views: RemoteViews, label: Int) {
+        val ink = ink ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setColorInt(label, "setTextColor", ink.onLight, ink.onDark)
     }
 
     private fun tint(views: RemoteViews, id: Int, light: Int, dark: Int) {

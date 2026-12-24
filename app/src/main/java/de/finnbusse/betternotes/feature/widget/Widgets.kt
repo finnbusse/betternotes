@@ -32,13 +32,14 @@ import java.io.File
  * The kinds of widgets.
  *
  * @param usualSize the size one has at first on most devices
- * @param source what one shows until the user chose something else; null: it has to be chosen
+ * @param source what one shows until the user chose something else; null: it has to be chosen (or, for [QUICK], there is nothing to choose)
  */
 enum class WidgetKind(internal val provider: Class<out WidgetProvider>, internal val usualSize: WidgetSize, internal val source: WidgetSource? = null) {
     NOTEBOOK(NotebookWidget::class.java, WidgetSize(176, 196)),
     RECENT(RecentWidget::class.java, WidgetSize(372, 196), WidgetSource.Recent),
     PINNED(PinnedWidget::class.java, WidgetSize(372, 196), WidgetSource.Pinned),
     FOLDER(FolderWidget::class.java, WidgetSize(372, 196)),
+    QUICK(QuickWidget::class.java, WidgetSize(372, 90)),
     ;
 
     companion object {
@@ -201,6 +202,7 @@ class Widgets(private val app: AppContainer) {
     private suspend fun look(id: Int?, kind: WidgetKind, source: WidgetSource?, sizes: List<WidgetSize>, painter: WidgetPainter): View = when (kind) {
         WidgetKind.NOTEBOOK -> notebook(id, source, sizes, painter)
         WidgetKind.RECENT, WidgetKind.PINNED, WidgetKind.FOLDER -> shelf(id, source, sizes, painter)
+        WidgetKind.QUICK -> View(kind) { painter.sized(sizes.associateWith { size -> painter.quick(size) { action -> id?.let { WidgetIntents.action(context, it, action.intent) } } }) }
     }
 
     // ----------------------------------------------------------------- one notebook

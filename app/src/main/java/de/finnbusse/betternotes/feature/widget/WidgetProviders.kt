@@ -67,3 +67,6 @@ class PinnedWidget : WidgetProvider(WidgetKind.PINNED)
 
 /** The notebooks of a folder; placed from the menu of the folder in the app. */
 class FolderWidget : WidgetProvider(WidgetKind.FOLDER)
+
+/** The quick access. */
+class QuickWidget : WidgetProvider(WidgetKind.QUICK)

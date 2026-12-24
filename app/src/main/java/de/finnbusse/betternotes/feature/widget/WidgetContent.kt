@@ -1,5 +1,9 @@
 package de.finnbusse.betternotes.feature.widget
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import de.finnbusse.betternotes.MainActivity
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -53,6 +57,14 @@ internal enum class EmptyShelf {
 
     /** Nothing was chosen for this widget. */
     UNSET,
+}
+
+/** What the quick access offers, the most important first: what does not fit is left out from the end. */
+internal enum class QuickAction(val intent: String, @StringRes val label: Int, @StringRes val description: Int, @DrawableRes val icon: Int) {
+    NOTEBOOK(MainActivity.ACTION_NEW_NOTEBOOK, R.string.widget_new_notebook, R.string.widget_new_notebook, R.drawable.ms_add),
+    IMPORT(MainActivity.ACTION_IMPORT, R.string.shortcut_import_short, R.string.shortcut_import, R.drawable.ms_upload_file),
+    SEARCH(MainActivity.ACTION_SEARCH, R.string.shortcut_search_short, R.string.shortcut_search, R.drawable.ms_search),
+    WHITEBOARD(MainActivity.ACTION_NEW_WHITEBOARD, R.string.shortcut_new_whiteboard_short, R.string.shortcut_new_whiteboard, R.drawable.ms_draw_abstract),
 }
 
 /** Decides what widgets show. Pure: it is handed what the library holds and changes nothing. */

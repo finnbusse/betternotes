@@ -45,6 +45,29 @@ internal data class ShelfPlan(val columns: Int, val rows: Int, val padding: Int,
     val count: Int get() = columns * rows
 }
 
+/** How the quick access is laid out, see [WidgetSizes.quickPlan]. */
+internal enum class QuickStyle {
+    /** The button for a new notebook alone. */
+    PLUS,
+
+    /** A pill, lying or standing, with round buttons; the first ones may have a label. */
+    PILL,
+
+    /** Tiles with an icon and its label below. */
+    TILES,
+}
+
+/**
+ * @param labels how many of the buttons say what they do
+ * @param side the free space left and right of it
+ * @param above the free space above and below it
+ * @param padding from its edge to the buttons
+ * @param large whether tiles have room for a label as large as a title
+ */
+internal data class QuickPlan(val style: QuickStyle, val columns: Int, val rows: Int, val labels: Int, val side: Int, val above: Int, val padding: Int, val large: Boolean = false) {
+    val count: Int get() = columns * rows
+}
+
 /** Which layout a widget of a given size gets. Pure; every number is in dp. */
 internal object WidgetSizes {
     /** What a label of 56dp has for its lines. */
@@ -89,6 +112,47 @@ internal object WidgetSizes {
         val coverWidth = minOf(coverHeight * 0.72f, cell(width, columns) * 0.42f).roundToInt().coerceAtLeast(1)
         return ShelfPlan(columns, rows, padding, WidgetSize(coverWidth, coverHeight), beside = true, words = cell(width, columns) - coverWidth - 10)
     }
+
+    /** Between two buttons of the quick access. */
+    const val QUICK_GAP = 8
+
+    /**
+     * The quick access: a pill in a single row, tiles where there is height for them, and as many
+     * buttons as can be hit well. [label] and [tileLabel] are the widths of the longest label
+     * beside an icon and in a tile.
+     */
+    fun quickPlan(size: WidgetSize, label: Int, tileLabel: Int): QuickPlan {
+        val (w, h) = size
+        if (maxOf(w, h) < 120) {
+            val disc = minOf(w, h, 72)
+            return QuickPlan(QuickStyle.PLUS, 1, 1, 0, (w - disc) / 2, (h - disc) / 2, 0)
+        }
+        fun cell(room: Int, count: Int) = (room - 16 - (count - 1) * QUICK_GAP) / count
+        val named = tileLabel + 12
+        val tiles = buildList {
+            if (cell(w, 4) >= named && (h >= 112 || (w >= 440 && h >= 96))) add(QuickPlan(QuickStyle.TILES, 4, 1, 4, 0, 0, 8))
+            if (cell(w, 2) >= named && cell(h, 2) >= 60) add(QuickPlan(QuickStyle.TILES, 2, 2, 4, 0, 0, 8))
+            if (cell(w, 2) in 48 until named && cell(h, 2) >= 48) add(QuickPlan(QuickStyle.TILES, 2, 2, 0, 0, 0, 8))
+        }
+        tiles.minByOrNull { abs(ln(cell(w, it.columns) / (cell(h, it.rows) * 1.5f))) }?.let { return it.copy(large = cell(w, it.columns) >= label + 40) }
+
+        val long = maxOf(w, h)
+        val short = minOf(w, h)
+        // Half of the gap belongs to the buttons, so they can be hit in 48dp even in a low cell.
+        val padding = ((short - 48) / 2).coerceIn(4, 8)
+        val pill = ICON_AND_LABEL + label
+        val room = long - 2 * padding - 3 * QUICK_GAP
+        val labels = if (w > h) (4 downTo 1).firstOrNull { room >= it * pill + (4 - it) * 48 } ?: 0 else 0
+        val count = if (labels > 0) 4 else ((long - 2 * padding + QUICK_GAP) / (48 + QUICK_GAP)).coerceIn(2, 4)
+        val most = if (labels > 0) (room - labels * (pill + 12)) / maxOf(4 - labels, 1) else (long - 2 * padding - (count - 1) * QUICK_GAP) / count
+        val button = minOf(short - 2 * padding, if (labels == 4) 64 else maxOf(most, 48), 64)
+        val along = if (labels > 0) 0 else (long - 2 * padding - count * button - (count - 1) * QUICK_GAP).coerceAtLeast(0) / 2
+        val across = (short - 2 * padding - button).coerceAtLeast(0) / 2
+        return if (w > h) QuickPlan(QuickStyle.PILL, count, 1, labels, along, across, padding) else QuickPlan(QuickStyle.PILL, 1, count, 0, across, along, padding)
+    }
+
+    /** The icon, the gap to the label and the air at both ends of a pill. */
+    private const val ICON_AND_LABEL = 24 + 6 + 36
 
     private const val MAX_COLUMNS = 16
     private const val MAX_ROWS = 10

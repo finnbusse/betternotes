@@ -23,6 +23,8 @@
     <string name="widget_pinned_text">Your pinned notebooks.</string>
     <string name="widget_folder">Folder</string>
     <string name="widget_folder_text">The notebooks of a folder.</string>
+    <string name="widget_quick">Quick access</string>
+    <string name="widget_quick_text">New notebook, import, search, whiteboard.</string>
     <string name="widget_nothing_opened">Open a notebook and it stands here.</string>
     <string name="widget_nothing_pinned">Touch and hold a notebook in the app and pin it.</string>
     <string name="widget_empty_folder">There is no notebook in %1$s yet.</string>
