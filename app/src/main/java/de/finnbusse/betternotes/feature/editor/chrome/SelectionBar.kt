@@ -1,14 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -44,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
@@ -53,7 +46,7 @@ import de.finnbusse.betternotes.feature.editor.SelectionInfo
 /**
  * Where a contextual bar of [bar] size goes for a selection with [bounds]: centred above it,
  * below it when there is no room above, and as a last resort over its top edge – always fully
- * inside the area left free by [topInset] / [bottomInset].
+ * inside the area left free by [topInset] / [bottomInset]. The distance is [gapAbove] or [gap].
  */
 internal fun placeContextBar(
     bounds: IntRect,
@@ -63,12 +56,13 @@ internal fun placeContextBar(
     gap: Int,
     topInset: Int,
     bottomInset: Int,
+    gapAbove: Int = gap,
 ): IntOffset {
     val maxX = (container.width - margin - bar.width).coerceAtLeast(margin)
     val x = ((bounds.left + bounds.right) / 2 - bar.width / 2).coerceIn(margin, maxX)
     val minY = topInset + margin
     val maxY = (container.height - bottomInset - margin - bar.height).coerceAtLeast(minY)
-    val above = bounds.top - gap - bar.height
+    val above = bounds.top - gapAbove - bar.height
     val below = bounds.bottom + gap
     val y = when {
         above >= minY -> above
@@ -89,11 +83,14 @@ internal fun ContextBarLayout(
     topInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
     gap: Dp = 16.dp,
+    /** Above the content, where something may stick out of it (the knob that turns a selection). */
+    gapAbove: Dp = gap,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val margin = with(density) { ChromeDefaults.CompactMargin.roundToPx() }
     val gapPx = with(density) { gap.roundToPx() }
+    val gapAbovePx = with(density) { gapAbove.roundToPx() }
     val top = with(density) { topInset.roundToPx() }
     val bottom = with(density) { bottomInset.roundToPx() }
     Layout(content, modifier.fillMaxSize()) { measurables, constraints ->
@@ -112,6 +109,7 @@ internal fun ContextBarLayout(
                         gap = gapPx,
                         topInset = top,
                         bottomInset = bottom,
+                        gapAbove = gapAbovePx,
                     ),
                 )
             }
@@ -154,13 +152,8 @@ internal fun SelectionBar(
     BackHandler(enabled = mode != SelectionBarMode.MAIN) { mode = SelectionBarMode.MAIN }
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     val haptics = rememberChromeHaptics()
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     BnFloatingSurface(modifier) {
-        AnimatedContent(
-            targetState = mode,
-            transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-            label = "selectionBar",
-        ) { current ->
+        StepContent(mode, depth = { if (it == SelectionBarMode.MAIN) 0 else 1 }, sized = true) { current ->
             Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
                 when (current) {
                     SelectionBarMode.MAIN -> {
@@ -298,14 +291,12 @@ internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreAction
 /** Fades and scales a contextual bar in and out around its centre. */
 @Composable
 internal fun ContextBarVisibility(visible: Boolean, content: @Composable () -> Unit) {
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     // Starts hidden so the bar also grows in the first time it is shown.
-    val state = remember { MutableTransitionState(false) }
-    state.targetState = visible
-    AnimatedVisibility(
-        visibleState = state,
-        enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.9f, transformOrigin = TransformOrigin.Center),
-        exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.9f, transformOrigin = TransformOrigin.Center),
-    ) { content() }
+    FloatingVisibility(
+        visible,
+        from = 0.9f,
+        comes = MaterialTheme.motionScheme.fastEffectsSpec(),
+        state = remember { MutableTransitionState(false) },
+        content = content,
+    )
 }

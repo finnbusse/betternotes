@@ -62,12 +62,13 @@ class ChromeCoversTest {
         selection: SelectionInfo? = null,
         textEdit: TextEditInfo? = null,
         dark: Boolean = false,
+        leaves: (EditorChromeState.() -> Unit)? = null,
         chrome: EditorChromeState.() -> Unit = {},
     ) {
         val fixture = EditorFixture()
         runBlocking { fixture.container.settings.update { it.copy(pagePanelExpanded = false) } }
         val state = EditorChromeState().apply(chrome)
-        assertCovered(what, fixture, dark) {
+        assertCovered(what, fixture, dark, leaves = leaves?.let { { state.it() } }) {
             EditorScaffold(
                 docId = fixture.document.id,
                 controller = fixture.controller(tool, selection, textEdit),
@@ -82,7 +83,7 @@ class ChromeCoversTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun assertCovered(what: String, fixture: EditorFixture, dark: Boolean = false, content: @Composable () -> Unit) {
+    private fun assertCovered(what: String, fixture: EditorFixture, dark: Boolean = false, leaves: (() -> Unit)? = null, content: @Composable () -> Unit) {
         val covers = CanvasCovers()
         runAndroidComposeUiTest<ComponentActivity> {
             setContent {
@@ -93,6 +94,14 @@ class ChromeCoversTest {
                 mainClock.advanceTimeBy(ms)
                 waitForIdle()
                 assertCovered("$what after $ms ms", activity!!, covers)
+            }
+            if (leaves == null) return@runAndroidComposeUiTest
+            mainClock.autoAdvance = false
+            leaves()
+            repeat(6) {
+                mainClock.advanceTimeByFrame()
+                waitForIdle()
+                assertCovered("$what that goes, frame $it", activity!!, covers)
             }
         }
     }
@@ -139,6 +148,14 @@ class ChromeCoversTest {
         assertCovered("insert") { popover = ChromePopover.Insert }
         assertCovered("more") { popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f)) }
         assertCovered("the menu of the page") { popover = ChromePopover.Context(Offset(520f, 360f), Offset(520f, 360f), false) }
+    }
+
+    @Test
+    fun whatGoes() {
+        assertCovered("a menu", leaves = { popover = null }) { popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f)) }
+        assertCovered("one menu for another", leaves = { popover = ChromePopover.Insert }) { popover = ChromePopover.ToolOptions(Tool.PEN) }
+        assertCovered("everything", leaves = { focusMode = true })
+        assertCovered("search", leaves = { findOpen = false }) { findOpen = true }
     }
 
     @Test

@@ -1,18 +1,8 @@
 package de.finnbusse.betternotes.feature.audio
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +29,7 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,21 +40,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.chrome.FloatingVisibility
+import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 
 /** Everything the audio bar can do; the stateless content composables only talk to this. */
 internal class AudioBarActions(
@@ -82,12 +76,15 @@ internal class AudioBarActions(
  * recording, transport controls (play/pause, scrubber, speed) during playback of a recording of
  * [docId]. Renders nothing while idle. Starting a recording (with the permission flow) is done in
  * [RecordingsSheet]. Place it with [modifier]; it wraps its content while recording and fills the
- * offered width (up to 640 dp) while playing.
+ * offered width (up to 640 dp) while playing. Not [visible] it goes like the chrome around it, and
+ * whatever the recording does then composes nothing.
+ *
+ * @param onHeight how high the bar is while recording or playing: said once, not while it grows
  */
 @Composable
-fun AudioBar(docId: String, modifier: Modifier = Modifier) {
+fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = true, onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> }) {
     val audio = LocalAppContainer.current.audio
-    val state by audio.state.collectAsStateWithLifecycle()
+    val state = audio.state.collectAsStateWithLifecycle()
     val actions = remember(audio) {
         AudioBarActions(
             onPauseRecording = audio::pauseRecording,
@@ -100,12 +97,12 @@ fun AudioBar(docId: String, modifier: Modifier = Modifier) {
             onClose = audio::stopPlayback,
         )
     }
-    val shown = state.barVisibleFor(docId)
+    val shown by remember(state, docId, visible) { derivedStateOf { visible && state.value.barVisibleFor(docId) } }
     LifecycleStartEffect(audio, shown) {
         val watch = if (shown) audio.watch() else null
         onStopOrDispose { watch?.close() }
     }
-    AudioBarContent(state, docId, actions, modifier)
+    AudioBarFrame(shown, state::value, docId, actions, modifier, onHeight = onHeight)
 }
 
 /**
@@ -126,45 +123,29 @@ internal fun AudioBarContent(
     actions: AudioBarActions,
     modifier: Modifier = Modifier,
     levelSeed: List<Float>? = null,
-) {
-    val shown: AudioState? = state.takeIf { it.barVisibleFor(docId) }
-    // Keep the last content around so the pill can animate out instead of vanishing.
-    var lastRecording by remember { mutableStateOf<AudioState.Recording?>(null) }
-    var lastPlaying by remember { mutableStateOf<AudioState.Playing?>(null) }
-    LaunchedEffect(shown) {
-        when (shown) {
-            is AudioState.Recording -> lastRecording = shown
-            is AudioState.Playing -> lastPlaying = shown
-            else -> Unit
-        }
-    }
-    val recording = (shown as? AudioState.Recording) ?: lastRecording
-    val playing = (shown as? AudioState.Playing) ?: lastPlaying
-    val showingRecording = if (shown != null) shown is AudioState.Recording else recording != null && playing == null
+) = AudioBarFrame(state.barVisibleFor(docId), { state }, docId, actions, modifier, levelSeed)
 
-    val motion = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        visible = shown != null,
-        modifier = modifier,
-        enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.85f),
-        exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.9f),
-    ) {
+@Composable
+private fun AudioBarFrame(
+    shown: Boolean,
+    state: () -> AudioState,
+    docId: String,
+    actions: AudioBarActions,
+    modifier: Modifier,
+    levelSeed: List<Float>? = null,
+    onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> },
+) {
+    FloatingVisibility(shown, modifier, origin = Alignment.TopCenter, from = 0.9f) {
+        // What it showed last stays in it while it goes.
+        val last = rememberLastNonNull(state().takeIf { it.barVisibleFor(docId) })
         BnFloatingSurface(shape = RoundedCornerShape(28.dp)) {
-            AnimatedContent(
-                targetState = showingRecording,
-                transitionSpec = {
-                    ContentTransform(
-                        fadeIn(motion.defaultEffectsSpec()),
-                        fadeOut(motion.fastEffectsSpec()),
-                        sizeTransform = SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec<IntSize>() },
-                    )
-                },
-                label = "audioBarKind",
-            ) { isRecording ->
-                if (isRecording) {
-                    recording?.let { RecordingContent(it, actions, levelSeed) }
-                } else {
-                    playing?.let { PlaybackContent(it, actions) }
+            StepContent(last is AudioState.Recording, sized = true) { recording ->
+                Box(Modifier.onSizeChanged { onHeight(recording, it.height) }) {
+                    when (val mine = rememberLastNonNull(last?.takeIf { (it is AudioState.Recording) == recording })) {
+                        is AudioState.Recording -> RecordingContent(mine, actions, levelSeed)
+                        is AudioState.Playing -> PlaybackContent(mine, actions)
+                        else -> Unit
+                    }
                 }
             }
         }

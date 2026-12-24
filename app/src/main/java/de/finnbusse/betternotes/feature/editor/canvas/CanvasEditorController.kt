@@ -572,11 +572,15 @@ class CanvasEditorController internal constructor(
         // (a side panel opening, the split view's divider moving)
         val dx = vp.docX(vp.focusX)
         val dy = vp.docY(vp.height / 2f)
+        val rested = keep && !input.isGesturing && !input.needsStillPage && !animator.isRunning && !input.pull.holdsView && !vp.isOutOfBounds()
+        val atTop = rested && vp.isAtTop()
         vp.padLeft = l; vp.padTop = t; vp.padRight = r; vp.padBottom = b; vp.padKeyboard = keyboard
         if (keep) {
             // keep the zoom relative to the new fit width
             val s = vp.baseScale * zoom
             vp.place(s, dx, dy, vp.focusX, vp.height / 2f)
+            // A page that rested goes on resting: not under a bar at the top, not off its edge.
+            if (rested) vp.stayWithin(atTop)
             animator.onPlaced()
             // The padding often changes on every frame (a side panel sliding in): only move the
             // page now; opening pages, saving the view and a new tile level wait until it settles.

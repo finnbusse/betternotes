@@ -51,4 +51,43 @@ class ContentPaddingE2ETest {
         assertFalse(c.paddingMoving)
         assertEquals((width - 400f) / 2f, centre(), 1f)
     }
+
+    @Test
+    fun aPageThatRestsStaysWithItsBeginningUnderWhatComesAtTheTop() {
+        val app = testContainer()
+        resetSettings(app)
+        val h = CanvasHarness(app, newNotebook(app).id).also { harness = it }
+        val c = h.controller
+        waitUntil(message = "restored") { h.idle(); c.viewport.hasSize && c.slots[0].engine != null }
+        val gap = h.sy(0f)
+
+        // a toolbar takes its room at the top, and gives it back
+        for (top in listOf(8f, 30f, 64f, 64f, 40f, 0f)) {
+            c.setContentPadding(0f, top, 0f, 0f)
+            assertEquals("the page begins below what takes $top px", top + gap, h.sy(0f), 1f)
+            h.advance(16)
+        }
+        // a panel beside the page does not move it up or down
+        for (side in 1..20) {
+            c.setContentPadding(side * 20f, 0f, 0f, 0f)
+            assertEquals("beside ${side * 20} px", gap, h.sy(0f), 1f)
+            h.advance(16)
+        }
+    }
+
+    @Test
+    fun aPageThatIsReadFurtherDownDoesNotJumpToItsBeginning() {
+        val app = testContainer()
+        resetSettings(app)
+        val h = CanvasHarness(app, newNotebook(app).id).also { harness = it }
+        val c = h.controller
+        waitUntil(message = "restored") { h.idle(); c.viewport.hasSize && c.slots[0].engine != null }
+        c.viewport.ty -= 300f
+        assertFalse(c.viewport.isAtTop())
+        val middle = c.viewport.docY(c.viewport.height / 2f)
+
+        c.setContentPadding(0f, 64f, 0f, 0f)
+
+        assertEquals("what is in the middle stays there", middle, c.viewport.docY(c.viewport.height / 2f), 0.5f)
+    }
 }

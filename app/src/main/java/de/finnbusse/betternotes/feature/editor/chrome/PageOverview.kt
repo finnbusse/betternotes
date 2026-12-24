@@ -5,18 +5,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,12 +30,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +54,7 @@ import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,32 +67,30 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.toOffset
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
@@ -112,6 +105,8 @@ import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.ui.PageThumbnail
+import de.finnbusse.betternotes.core.ui.SheetHost
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -120,6 +115,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.library.components.SelectionMark
@@ -131,7 +127,6 @@ import de.finnbusse.betternotes.feature.pdf.tableOfContents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -171,7 +166,10 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
         return app.pages.deletePages(docId, ids, leaveOne = app.pages.defaultSpec(docId, app.pages.getPages(docId).size))
     }
 
-    suspend fun move(from: Int, to: Int) = app.pages.movePage(docId, from, to)
+    suspend fun move(id: String, to: Int) {
+        val from = app.pages.getPages(docId).indexOfFirst { it.id == id }
+        if (from >= 0) app.pages.movePage(docId, from, to)
+    }
 
     suspend fun setBookmarked(ids: List<String>, bookmarked: Boolean) = ids.forEach { app.pages.setBookmarked(it, bookmarked, docId) }
 
@@ -225,8 +223,8 @@ internal sealed interface OverviewLayout {
     /** The bottom sheet of narrow windows. */
     data object Sheet : OverviewLayout
 
-    /** The side panel of wide windows: a narrow strip of thumbnails, or a grid when [expanded]. */
-    data class Panel(val expanded: Boolean, val onToggleExpanded: () -> Unit) : OverviewLayout
+    /** The side panel of wide windows: a narrow strip of thumbnails, or a grid when [expanded]; [place] says how wide it is. */
+    data class Panel(val expanded: Boolean, val place: PagePanelLayout? = null, val onToggleExpanded: () -> Unit) : OverviewLayout
 }
 
 /** One action on the selected pages. */
@@ -364,6 +362,8 @@ private fun NotebookOverview(
     val haptics = rememberChromeHaptics()
     val resources = LocalContext.current.resources
     val panel = layout as? OverviewLayout.Panel
+    /** What takes the whole panel instead of the pages. */
+    val inPanel = Modifier.atTargetWidth(panel?.place)
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -449,7 +449,8 @@ private fun NotebookOverview(
         }
     }
 
-    val selected = selection.orEmpty()
+    // What is about the selection keeps showing it while it goes.
+    val selected = rememberLastNonNull(selection).orEmpty()
     val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
     val hasStates = hasEarlierStates(pages.singleOrNull { it.id in selected })
@@ -491,28 +492,21 @@ private fun NotebookOverview(
         Unit
     }
 
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    AnimatedContent(
-        targetState = mode,
-        modifier = modifier,
-        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-        label = "overviewMode",
-    ) { current ->
+    val all = remember { PagesView() }
+    val marked = remember { PagesView() }
+    StepContent(mode, modifier, depth = { if (it == OverviewMode.Grid) 0 else 1 }, sized = panel == null) { current ->
         when (current) {
             OverviewMode.Grid -> Box {
                 Column {
                     if (panel != null) {
                         PanelHeader(
-                            title = if (selection != null) {
-                                pluralStringResource(R.plurals.editor_pages_selected, selected.size, selected.size)
-                            } else {
-                                stringResource(R.string.editor_pages)
-                            },
                             selecting = selection != null,
+                            selected = selected.size,
                             expanded = panel.expanded,
                             onToggleExpanded = panel.onToggleExpanded,
                         )
                         PanelTools(
+                            modifier = Modifier.atWidthAs(panel.expanded, panel.place),
                             selecting = selection != null,
                             onToggleSelect = { selection = if (selection == null) emptySet() else null },
                             bookmarksOnly = bookmarksOnly,
@@ -575,55 +569,51 @@ private fun NotebookOverview(
                             modifier = messagePadding,
                         )
                     }
-                    val shown = if (bookmarksOnly) pages.filter { it.bookmarked } else pages
-                    if (shown.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
-                            EmptyState(
-                                icon = R.drawable.ms_bookmark,
-                                title = stringResource(R.string.editor_pages_no_bookmarks_title),
-                                message = stringResource(R.string.editor_pages_no_bookmarks_message),
-                                titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+                    // Strip and grid, all pages and those with a bookmark: one goes, the other comes, and each has its own columns all the time.
+                    val none = bookmarksOnly && pages.none { it.bookmarked }
+                    StepContent(PagesForm(expanded = panel?.expanded == true, bookmarksOnly, none)) { form ->
+                        if (form.none) {
+                            Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
+                                EmptyState(
+                                    icon = R.drawable.ms_bookmark,
+                                    title = stringResource(R.string.editor_pages_no_bookmarks_title),
+                                    message = stringResource(R.string.editor_pages_no_bookmarks_message),
+                                    titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+                                )
+                            }
+                        } else {
+                            PageGrid(
+                                pages = if (form.bookmarksOnly) pages.filter { it.bookmarked } else pages,
+                                currentPageId = pages.getOrNull(currentIndex)?.id,
+                                selection = selection,
+                                reorderEnabled = !bookmarksOnly && selection == null,
+                                filtered = form.bookmarksOnly,
+                                view = if (form.bookmarksOnly) marked else all,
+                                columns = when {
+                                    panel == null -> GridCells.Adaptive(136.dp)
+                                    form.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
+                                    else -> GridCells.Adaptive(PagePanelDefaults.NarrowCell)
+                                },
+                                contentPadding = if (panel == null) PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp) else PanelGridPadding,
+                                modifier = Modifier.atWidthAs(form.expanded, panel?.place),
+                                compact = panel != null,
+                                onTap = { page ->
+                                    val current = selection
+                                    if (current == null) {
+                                        onJump(page.position)
+                                    } else {
+                                        haptics.tick()
+                                        selection = if (page.id in current) current - page.id else current + page.id
+                                    }
+                                },
+                                onMove = { id, to -> change { actions.move(id, to) } },
+                                onHold = { id -> selection = setOf(id) },
                             )
                         }
-                    } else {
-                        PageGrid(
-                            pages = shown,
-                            currentPageId = pages.getOrNull(currentIndex)?.id,
-                            selection = selection,
-                            reorderEnabled = !bookmarksOnly && selection == null,
-                            filtered = bookmarksOnly,
-                            columns = when {
-                                panel == null -> GridCells.Adaptive(136.dp)
-                                panel.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
-                                else -> GridCells.Adaptive(PagePanelDefaults.NarrowCell)
-                            },
-                            contentPadding = if (panel != null) {
-                                PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
-                            } else {
-                                PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp)
-                            },
-                            compact = panel != null,
-                            onTap = { page ->
-                                val current = selection
-                                if (current == null) {
-                                    onJump(page.position)
-                                } else {
-                                    haptics.tick()
-                                    selection = if (page.id in current) current - page.id else current + page.id
-                                }
-                            },
-                            onMove = { from, to -> change { actions.move(from, to) } },
-                            onHold = { page -> selection = setOf(page.id) },
-                        )
                     }
                 }
                 if (panel == null) {
-                    AnimatedVisibility(
-                        visible = selection != null,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-                        enter = fadeIn(effects) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.9f),
-                        exit = fadeOut(effects) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.9f),
-                    ) {
+                    FloatingVisibility(selection != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp), origin = Alignment.BottomCenter) {
                         val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 600.dp.roundToPx() }
                         SelectionActionsPill(count = selected.size, actions = selectionActions, slots = if (wide) 7 else 5, enabled = actionsEnabled)
                     }
@@ -635,6 +625,7 @@ private fun NotebookOverview(
                 currentIndex = currentIndex,
                 onBack = { mode = OverviewMode.Grid },
                 onJump = onJump,
+                modifier = inPanel,
             )
             OverviewMode.NewPagePaper -> {
                 val base = pages.getOrNull(currentIndex) ?: pages.lastOrNull()
@@ -651,6 +642,7 @@ private fun NotebookOverview(
                             onJump(page.position)
                         }
                     },
+                    modifier = inPanel,
                 )
             }
             is OverviewMode.EarlierStates -> {
@@ -686,19 +678,17 @@ private fun NotebookOverview(
                             mode = OverviewMode.Grid
                         }
                     },
+                    modifier = inPanel,
                 )
             }
         }
     }
-    statesOf?.let { id ->
-        val page = pages.firstOrNull { it.id == id }
-        if (page == null) {
+    val statesPage = statesOf?.let { id -> pages.firstOrNull { it.id == id } }
+    if (statesPage == null) statesOf = null
+    SheetHost(statesPage) { page ->
+        EarlierStatesSheet(page, onDismiss = { statesOf = null }) { before, message ->
             statesOf = null
-        } else {
-            EarlierStatesSheet(page, onDismiss = { statesOf = null }) { before, message ->
-                statesOf = null
-                restored(before, message)
-            }
+            restored(before, message)
         }
     }
     if (confirmDelete) {
@@ -728,21 +718,37 @@ private fun NotebookOverview(
     }
 }
 
+/** How the pages are shown: a strip or the [expanded] grid of the panel, all or the marked ones, or a word about there being [none]. */
+private data class PagesForm(val expanded: Boolean, val bookmarksOnly: Boolean, val none: Boolean)
+
+/** What the grid of the pages leaves to the one that comes after it. */
+private class PagesView {
+    /** Where it was scrolled to. */
+    var first = 0
+
+    /** The page the notebook was at, and whether that could be seen. */
+    var current: String? = null
+    var currentSeen = true
+}
+
 /** Header of the side panel: the title (or the size of the selection) and the density switch. */
 @Composable
-private fun PanelHeader(title: String, selecting: Boolean, expanded: Boolean, onToggleExpanded: () -> Unit) {
+private fun PanelHeader(selecting: Boolean, selected: Int, expanded: Boolean, onToggleExpanded: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
-            style = if (selecting) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        StepContent(selecting, Modifier.weight(1f)) { counts ->
+            Box(Modifier.heightIn(min = 44.dp), Alignment.CenterStart) {
+                Text(
+                    if (counts) pluralStringResource(R.plurals.editor_pages_selected, selected, selected) else stringResource(R.string.editor_pages),
+                    // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
+                    style = if (counts) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         BnIconButton(
             if (expanded) R.drawable.ms_view_agenda else R.drawable.ms_grid_view,
             stringResource(if (expanded) R.string.editor_pages_panel_strip else R.string.editor_pages_panel_grid),
@@ -758,6 +764,7 @@ private fun PanelHeader(title: String, selecting: Boolean, expanded: Boolean, on
  */
 @Composable
 private fun PanelTools(
+    modifier: Modifier,
     selecting: Boolean,
     onToggleSelect: () -> Unit,
     bookmarksOnly: Boolean,
@@ -769,18 +776,19 @@ private fun PanelTools(
     selectionActions: List<SelectionAction>,
     actionsEnabled: Boolean,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
         val slots = (maxWidth / ChromeDefaults.ButtonSize).toInt().coerceAtLeast(2)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!selecting) AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
-            if (!selecting) {
-                BookmarksButton(bookmarksOnly, onToggleBookmarks)
-            }
-            SelectButton(selecting, onToggleSelect)
-            if (selecting) {
-                SelectionActionButtons(selectionActions, slots - 1, actionsEnabled)
-            } else if (onContents != null) {
-                BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents)
+        StepContent(selecting) { selects ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selects) {
+                    SelectButton(true, onToggleSelect)
+                    SelectionActionButtons(selectionActions, slots - 1, actionsEnabled)
+                } else {
+                    AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
+                    BookmarksButton(bookmarksOnly, onToggleBookmarks)
+                    SelectButton(false, onToggleSelect)
+                    if (onContents != null) BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents)
+                }
             }
         }
     }
@@ -863,7 +871,7 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
  * page marked; a tap jumps to the section's page.
  */
 @Composable
-private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit) {
+private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit, modifier: Modifier) {
     val current = currentTocEntry(entries, currentIndex)
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) {
@@ -872,7 +880,7 @@ private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: ()
         val shown = info.visibleItemsInfo.any { it.index == current && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
         if (current > 0 && !shown) listState.scrollToItem((current - 2).coerceAtLeast(0))
     }
-    Column {
+    Column(modifier) {
         SheetHeader(stringResource(R.string.editor_contents), onBack = onBack)
         Spacer(Modifier.height(8.dp))
         LazyColumn(
@@ -1018,87 +1026,8 @@ internal fun PaperPanel(
 
 // ------------------------------------------------------------------------------------------ grid
 
-/** Long-press drag-and-drop for the page grid: the lifted cell follows the finger, others make room. */
-@Stable
-private class GridReorderState(private val grid: LazyGridState, private val onSwap: (Int, Int) -> Unit) {
-    var draggingIndex by mutableStateOf<Int?>(null)
-        private set
-    private var dragged by mutableStateOf(Offset.Zero)
-    private var initialOffset by mutableStateOf(Offset.Zero)
-
-    private val draggingItem: LazyGridItemInfo?
-        get() = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == draggingIndex }
-
-    /** Translation of the lifted cell relative to the slot it currently occupies. */
-    val draggingOffset: Offset
-        get() = draggingItem?.let { initialOffset + dragged - it.offset.toOffset() } ?: Offset.Zero
-
-    /** Whether the lifted cell stayed where it was, but for a shaky finger. */
-    val still: Boolean get() = dragged.getDistance() < (draggingItem?.size?.width ?: 0) / 8f
-
-    fun start(position: Offset): Boolean {
-        val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.contains(position) } ?: return false
-        draggingIndex = item.index
-        initialOffset = item.offset.toOffset()
-        dragged = Offset.Zero
-        return true
-    }
-
-    /** The middle of the lifted cell in the grid; it stays under the finger while the grid scrolls. */
-    private var centre by mutableStateOf<Offset?>(null)
-
-    fun drag(amount: Offset) {
-        dragged += amount
-        makeRoom()
-    }
-
-    /** Gives the lifted cell the place it is held over. */
-    private fun makeRoom() {
-        val item = draggingItem ?: return
-        val size = item.size.toSize()
-        val centre = item.offset.toOffset() + draggingOffset + Offset(size.width / 2f, size.height / 2f)
-        this.centre = centre
-        val target = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index != item.index && it.contains(centre) } ?: return
-        // The grid holds on to its first cell when cells change places: when that is one of the two it would jump.
-        val first = grid.firstVisibleItemIndex
-        if (item.index == first || target.index == first) grid.requestScrollToItem(first, grid.firstVisibleItemScrollOffset)
-        onSwap(item.index, target.index)
-        draggingIndex = target.index
-    }
-
-    /** Scrolls while the lifted cell is held near the top or bottom, faster towards the edge; until it is let go. */
-    suspend fun scrollAtEdges(edge: Float, fastest: Float) {
-        snapshotFlow { draggingIndex != null && centre?.let { speedAt(it.y, edge, fastest) != 0f } == true }.collectLatest { near ->
-            while (near) {
-                withFrameNanos { }
-                val speed = centre?.let { speedAt(it.y, edge, fastest) } ?: 0f
-                if (speed == 0f || grid.scrollBy(speed) == 0f) break
-                makeRoom()
-            }
-        }
-    }
-
-    private fun speedAt(y: Float, edge: Float, fastest: Float): Float {
-        val top = grid.layoutInfo.viewportStartOffset + edge
-        val bottom = grid.layoutInfo.viewportEndOffset - edge
-        return when {
-            bottom <= top -> 0f
-            y < top -> -fastest * ((top - y) / edge).coerceAtMost(1f)
-            y > bottom -> fastest * ((y - bottom) / edge).coerceAtMost(1f)
-            else -> 0f
-        }
-    }
-
-    fun end() {
-        draggingIndex = null
-        centre = null
-        dragged = Offset.Zero
-        initialOffset = Offset.Zero
-    }
-
-    private fun LazyGridItemInfo.contains(point: Offset): Boolean =
-        point.x >= offset.x && point.x <= offset.x + size.width && point.y >= offset.y && point.y <= offset.y + size.height
-}
+/** Around the pages in the side panel. */
+private val PanelGridPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
 
 @Composable
 private fun PageGrid(
@@ -1107,83 +1036,81 @@ private fun PageGrid(
     selection: Set<String>?,
     reorderEnabled: Boolean,
     filtered: Boolean,
+    /** It goes on where the last one was. */
+    view: PagesView,
     columns: GridCells,
     contentPadding: PaddingValues,
+    modifier: Modifier,
     compact: Boolean,
     onTap: (PageEntity) -> Unit,
-    onMove: (from: Int, to: Int) -> Unit,
+    onMove: (id: String, to: Int) -> Unit,
     /** A page was held and let go where it was. */
-    onHold: (PageEntity) -> Unit,
+    onHold: (id: String) -> Unit,
 ) {
     val haptics = rememberChromeHaptics()
-    val gridState = rememberLazyGridState()
-    // Optimistic order while dragging; the database order replaces it when it arrives.
-    var order by remember(pages) { mutableStateOf(pages) }
-    var dragStart by remember { mutableStateOf<Int?>(null) }
-    val reorder = remember(gridState) {
-        GridReorderState(gridState) { from, to ->
-            order = order.moved(from, to)
-            haptics.tick()
+    val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState(view.first) }
+    // Somebody has scrolled away from the current page: another grid of the same pages stays there.
+    val away = remember(gridState) { view.current == currentPageId && !view.currentSeen }
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo }.collect { seen ->
+            if (seen.isEmpty()) return@collect
+            view.first = seen.first().index
+            view.currentSeen = seen.any { it.key == view.current }
         }
     }
+    val carry = remember(gridState) { PageCarry(gridState) }
+    val shown = remember(pages, carry.order) { pages.arranged(carry.order) }
+    val currentShown by rememberUpdatedState(shown)
+    SideEffect { carry.onArranged() }
+    LaunchedEffect(pages) { carry.onStored(pages.map { it.id }) }
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnHold by rememberUpdatedState(onHold)
     val enabled by rememberUpdatedState(reorderEnabled)
     LaunchedEffect(currentPageId) {
         // Keep the current page in view as the document scrolls; jumps are instant, also in long notebooks.
         val info = snapshotFlow { gridState.layoutInfo }.first { it.totalItemsCount > 0 }
-        if (reorder.draggingIndex != null) return@LaunchedEffect
-        val index = order.indexOfFirst { it.id == currentPageId }
+        val stays = carry.held != null || (away && view.current == currentPageId)
+        view.current = currentPageId
+        if (stays) return@LaunchedEffect
+        val index = currentShown.indexOfFirst { it.id == currentPageId }
         // On the main thread whatever dispatcher the composition uses: scrolling lays out at once.
         currentItemScrollTarget(index, fullyVisibleItems(info))?.let { withContext(Dispatchers.Main.immediate) { gridState.scrollToItem(it) } }
     }
     val density = LocalDensity.current
-    LaunchedEffect(reorder, density) { with(density) { reorder.scrollAtEdges(edge = 64.dp.toPx(), fastest = 12.dp.toPx()) } }
+    val direction = LocalLayoutDirection.current
+    carry.corner = with(density) { Offset(contentPadding.calculateStartPadding(direction).toPx(), contentPadding.calculateTopPadding().toPx()) }
+    LaunchedEffect(carry, density) { with(density) { carry.scrollAtEdges(edge = 56.dp.toPx(), fastest = 900.dp.toPx()) } }
+    val scope = rememberCoroutineScope()
+    val motion = MaterialTheme.motionScheme
     LazyVerticalGrid(
         columns = columns,
         state = gridState,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { position ->
-                        if (enabled && reorder.start(position)) {
-                            dragStart = reorder.draggingIndex
-                            haptics.longPress()
+            .then(
+                carry.onGrid(
+                    enabled = { enabled },
+                    ids = { currentShown.map { it.id } },
+                    onTaken = haptics::longPress,
+                    onSwap = haptics::tick,
+                    onLetGo = { velocity, kept ->
+                        // Decided now, not when the page has landed.
+                        val move = carry.letGo(velocity, scope, motion.fastSpatialSpec(), kept)
+                        if (move != null) {
+                            if (!move.still) haptics.snap()
+                            if (move.from != move.to) currentOnMove(move.id, move.to) else if (move.still) currentOnHold(move.id)
                         }
                     },
-                    onDrag = { change, amount ->
-                        if (reorder.draggingIndex != null) {
-                            change.consume()
-                            reorder.drag(amount)
-                        }
-                    },
-                    onDragEnd = {
-                        val from = dragStart
-                        val to = reorder.draggingIndex
-                        val still = reorder.still
-                        reorder.end()
-                        dragStart = null
-                        if (from != null && to != null && from != to) {
-                            currentOnMove(from, to)
-                        } else if (from != null && still) {
-                            order.getOrNull(from)?.let(currentOnHold)
-                        }
-                    },
-                    onDragCancel = {
-                        reorder.end()
-                        dragStart = null
-                        order = pages
-                    },
-                )
-            },
+                ),
+            ),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
-        itemsIndexed(order, key = { _, page -> page.id }) { index, page ->
-            val dragging = reorder.draggingIndex == index
-            val lift by animateFloatAsState(if (dragging) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
+        itemsIndexed(shown, key = { _, page -> page.id }) { index, page ->
+            val held = carry.held == page.id
+            val flies = carry.flies(page.id)
+            val lift = animateFloatAsState(if (held) 1f else 0f, motion.fastSpatialSpec(), label = "lift")
             PageCell(
                 page = page,
                 number = if (filtered) page.position + 1 else index + 1,
@@ -1191,21 +1118,22 @@ private fun PageGrid(
                 selected = selection?.contains(page.id),
                 onClick = { onTap(page) },
                 modifier = Modifier
-                    .zIndex(if (dragging) 1f else 0f)
-                    .then(if (dragging) Modifier else Modifier.animateItem())
+                    .zIndex(if (held) 2f else if (flies) 1f else 0f)
+                    .then(if (held) Modifier else moving())
+                    .then(if (held || flies) carry.onCard(page.id) else Modifier)
                     .graphicsLayer {
-                        val offset = if (dragging) reorder.draggingOffset else Offset.Zero
-                        translationX = offset.x
-                        translationY = offset.y
-                        scaleX = 1f + 0.05f * lift
-                        scaleY = 1f + 0.05f * lift
-                        shadowElevation = 12.dp.toPx() * lift
+                        scaleX = 1f + 0.05f * lift.value
+                        scaleY = 1f + 0.05f * lift.value
+                        shadowElevation = 12.dp.toPx() * lift.value.coerceAtLeast(0f)
                         shape = RoundedCornerShape(20.dp)
                     },
             )
         }
     }
 }
+
+/** Tag of a card in the grid, followed by the id of its page. */
+internal const val PAGE_CARD_TAG = "page:"
 
 @Composable
 private fun PageCell(
@@ -1217,11 +1145,14 @@ private fun PageCell(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val aspect = if (page.isInfinite) 4f / 3f else (page.width / page.height).coerceIn(0.5f, 2f)
+    val ground = animateColorAsState(if (selected ?: current) BnTheme.cardSelected else BnTheme.card, motion.fastEffectsSpec(), label = "card")
     Column(
         modifier
+            .testTag(PAGE_CARD_TAG + page.id)
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected ?: current) BnTheme.cardSelected else BnTheme.card)
+            .drawBehind { drawRect(ground.value) }
             .clickable(onClick = onClick)
             .padding(10.dp),
     ) {
@@ -1234,7 +1165,14 @@ private fun PageCell(
                     .clip(RoundedCornerShape(12.dp)),
                 widthPx = 360,
             )
-            if (selected != null) SelectionMark(selected, Modifier.align(Alignment.TopEnd).padding(8.dp))
+            // The mark goes as it was.
+            val marked = rememberLastNonNull(selected)
+            androidx.compose.animation.AnimatedVisibility(
+                selected != null,
+                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.4f),
+                exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.4f),
+            ) { SelectionMark(marked == true) }
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -86,6 +86,9 @@ class ChromeLogicTest {
         assertEquals(ToolbarAnchor.START, nearestAnchor(Offset(60f, 400f), window, ToolbarAnchor.BOTTOM))
         assertEquals(ToolbarAnchor.END, nearestAnchor(Offset(1230f, 400f), window, ToolbarAnchor.BOTTOM))
         assertEquals(ToolbarAnchor.END, nearestAnchor(Offset(60f, 400f), window, ToolbarAnchor.BOTTOM, rtl = true))
+        // On a phone the grip lies in the zone of the side: straight up means the top.
+        assertEquals(ToolbarAnchor.TOP, nearestAnchor(Offset(60f, 100f), window, ToolbarAnchor.BOTTOM, without = ToolbarAnchor.START))
+        assertEquals(ToolbarAnchor.END, nearestAnchor(Offset(1230f, 100f), window, ToolbarAnchor.BOTTOM, without = ToolbarAnchor.START))
     }
 
     @Test
@@ -111,16 +114,16 @@ class ChromeLogicTest {
     fun toolsStayWhereTheyAreWhateverToolIsActive() {
         val pen = IntSize(740, 56)
         val lasso = IntSize(500, 56)
-        val left = restingOffset(ToolbarAnchor.BOTTOM, window, pen, 16, 80, 16, length = 740, centred = 0f).x
+        val left = restingOffset(ToolbarAnchor.BOTTOM, window, pen, 16, 80, 16, length = 740).x
         assertEquals(270, left)
-        assertEquals(left, restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, length = 740, centred = 0f).x)
+        assertEquals(left, restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, length = 740).x)
         // Right to left the first tool is at the other end, and that end stays.
-        val right = restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, rtl = true, length = 740, centred = 0f).x + lasso.width
+        val right = restingOffset(ToolbarAnchor.BOTTOM, window, lasso, 16, 80, 16, rtl = true, length = 740).x + lasso.width
         assertEquals(270 + 740, right)
         // Collapsed there is one button, in the middle.
         val button = IntSize(56, 56)
-        assertEquals((1280 - 56) / 2, restingOffset(ToolbarAnchor.BOTTOM, window, button, 16, 80, 16, length = 740, centred = 1f).x)
-        val column = restingOffset(ToolbarAnchor.START, window, IntSize(56, 500), 16, 80, 16, length = 600, centred = 0f)
+        assertEquals((1280 - 56) / 2, restingOffset(ToolbarAnchor.BOTTOM, window, button, 16, 80, 16, length = 56).x)
+        val column = restingOffset(ToolbarAnchor.START, window, IntSize(56, 500), 16, 80, 16, length = 600)
         assertEquals(80 + (800 - 16 - 80 - 600) / 2, column.y)
     }
 
@@ -172,6 +175,9 @@ class ChromeLogicTest {
         val bar = IntSize(320, 56)
         val middle = IntRect(400, 300, 700, 420)
         assertEquals(IntOffset(390, 300 - 16 - 56), placeContextBar(middle, bar, window, 8, 16, 72, 0))
+        // Above a selection it leaves the knob that turns it free; below there is none.
+        assertEquals(300 - 44 - 56, placeContextBar(middle, bar, window, 8, 16, 72, 0, gapAbove = 44).y)
+        assertEquals(200 + 16, placeContextBar(IntRect(400, 150, 700, 200), bar, window, 8, 16, 72, 0, gapAbove = 44).y)
         val nearTop = IntRect(400, 90, 700, 200)
         assertEquals(200 + 16, placeContextBar(nearTop, bar, window, 8, 16, 72, 0).y)
         val huge = IntRect(-200, -50, 2000, 900)

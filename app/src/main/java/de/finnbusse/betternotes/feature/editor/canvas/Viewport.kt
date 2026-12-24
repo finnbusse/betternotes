@@ -201,6 +201,21 @@ class Viewport(var density: Float = 1f) {
         ty = ty.coerceIn(tmp[0], tmp[1])
     }
 
+    /** The first page is as far down as it goes. */
+    fun isAtTop(): Boolean {
+        tyRange(scale, tmp)
+        return ty >= tmp[1] - 0.5f
+    }
+
+    /** Back into the allowed range at once; a page whose beginning was in sight ([top]) keeps it there. */
+    fun stayWithin(top: Boolean) {
+        clampNow()
+        if (top) {
+            tyRange(scale, tmp)
+            ty = tmp[1]
+        }
+    }
+
     /** Index of the page at the viewport centre (nearest along the scroll axis). */
     fun centerPage(): Int {
         if (layout.count == 0) return 0

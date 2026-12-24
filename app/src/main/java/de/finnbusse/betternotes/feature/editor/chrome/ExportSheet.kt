@@ -3,10 +3,6 @@ package de.finnbusse.betternotes.feature.editor.chrome
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
@@ -53,9 +50,18 @@ internal enum class ExportRange { ALL, CURRENT, SELECTION }
 
 /** Progress of one export through the sheet. */
 internal sealed interface ExportStage {
-    data object Options : ExportStage
-    data class Running(val progress: Float) : ExportStage
-    data class Failed(val message: String?) : ExportStage
+    /** How far in it lies: what comes later comes from the end. */
+    val depth: Int
+
+    data object Options : ExportStage {
+        override val depth get() = 0
+    }
+    data class Running(val progress: Float) : ExportStage {
+        override val depth get() = 1
+    }
+    data class Failed(val message: String?) : ExportStage {
+        override val depth get() = 2
+    }
 }
 
 /** The page ids an [ExportRequest] should carry for [range] (null = whole document). */
@@ -180,15 +186,9 @@ internal fun ExportContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Column(modifier) {
         SheetHeader(stringResource(R.string.action_share))
-        AnimatedContent(
-            targetState = stage,
-            contentKey = { it::class },
-            transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-            label = "exportStage",
-        ) { current ->
+        StepContent(stage, depth = ExportStage::depth, contentKey = { it::class }, sized = true) { current ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
                 when (current) {
                     ExportStage.Options -> {
