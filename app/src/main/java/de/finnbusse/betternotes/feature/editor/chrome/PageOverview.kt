@@ -7,7 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -97,6 +100,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -241,8 +245,14 @@ internal sealed interface OverviewLayout {
     data class Panel(val expanded: Boolean, val place: PagePanelLayout? = null, val onToggleExpanded: () -> Unit) : OverviewLayout
 }
 
-/** One action on the selected pages. */
-internal class SelectionAction(@DrawableRes val icon: Int, val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
+/** One action on the selected pages. When it is not possible for these it is not [enabled], but keeps its place. */
+internal class SelectionAction(
+    @DrawableRes val icon: Int,
+    val label: String,
+    val destructive: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
 
 /** Splits [actions] into those shown as buttons in [slots] places and those behind a "more" button. */
 internal fun <T> splitForSlots(actions: List<T>, slots: Int): Pair<List<T>, List<T>> {
@@ -378,7 +388,7 @@ private fun NotebookOverview(
     val resources = LocalContext.current.resources
     val panel = layout as? OverviewLayout.Panel
     /** What takes the whole panel instead of the pages; its title is on the line of theirs. */
-    val inPanel = if (panel != null) Modifier.atTargetWidth(panel.place).padding(top = 6.dp) else Modifier
+    val inPanel = if (panel != null) Modifier.atTargetWidth(panel.place).padding(top = 4.dp) else Modifier
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -432,6 +442,20 @@ private fun NotebookOverview(
     var picking by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
     var transferring by remember { mutableStateOf(false) }
     var transferFailed by remember { mutableStateOf(false) }
+    // Only what is seen is chosen: pages that were deleted elsewhere, or have lost their bookmark
+    // while only those are shown, leave the selection.
+    LaunchedEffect(pages, bookmarksOnly) {
+        val chosen = selection ?: return@LaunchedEffect
+        val seen = pages.mapNotNullTo(HashSet()) { page -> page.id.takeIf { !bookmarksOnly || page.bookmarked } }
+        if (seen.containsAll(chosen)) return@LaunchedEffect
+        selection = (chosen intersect seen).ifEmpty { null }
+        // All of them are gone: what was to be done with them is done, and nobody is asked about it.
+        if (selection == null) {
+            confirmDelete = false
+            picking = null
+            if (mode is OverviewMode.ChangePaper) mode = OverviewMode.Grid
+        }
+    }
     LaunchedEffect(mode) { onNeedsRoom(mode != OverviewMode.Grid) }
     // Back first leaves the inner views and the selection, then closes the overview.
     BackHandler(enabled = mode != OverviewMode.Grid || selection != null) {
@@ -468,7 +492,8 @@ private fun NotebookOverview(
     val selected = rememberLastNonNull(selection).orEmpty()
     val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
-    val hasStates = hasEarlierStates(pages.singleOrNull { it.id in selected })
+    val single = pages.singleOrNull { it.id in selected }
+    val hasStates = hasEarlierStates(single)
     val selectionActions = buildList {
         add(SelectionAction(R.drawable.ms_library_add, stringResource(R.string.action_duplicate)) {
             change {
@@ -488,11 +513,11 @@ private fun NotebookOverview(
             add(SelectionAction(R.drawable.ms_drive_file_move, stringResource(R.string.editor_pages_move_to)) { picking = selected.toList() to true })
             add(SelectionAction(R.drawable.ms_folder_copy, stringResource(R.string.editor_pages_copy_to)) { picking = selected.toList() to false })
         }
-        if (hasStates) {
-            add(SelectionAction(R.drawable.ms_history, stringResource(R.string.undo_states)) {
-                if (panel != null) statesOf = selected.single() else mode = OverviewMode.EarlierStates(selected.single())
-            })
-        }
+        add(
+            SelectionAction(R.drawable.ms_history, stringResource(R.string.undo_states), enabled = single != null && hasStates) {
+                if (panel != null) statesOf = single?.id else single?.let { mode = OverviewMode.EarlierStates(it.id) }
+            },
+        )
         add(SelectionAction(R.drawable.ms_delete, stringResource(R.string.action_delete), destructive = true) { confirmDelete = true })
     }
     val actionsEnabled = selected.isNotEmpty() && !transferring
@@ -510,10 +535,11 @@ private fun NotebookOverview(
     val all = remember { PagesView() }
     val marked = remember { PagesView() }
     val shape = animateFloatAsState(remember(pages) { pictureShape(pages) }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "card shape")
-    // The pill lies over the end of the list, which goes on for as much as that takes. A sheet is as
-    // high as its list and has that room from the start.
-    val pillRoom = animateDpAsState(if (selection != null) ChromeDefaults.PillHeight + PanelPillMargin else 0.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pill room")
-    val panelPadding = remember { AbovePill(PanelPagesPadding, pillRoom) }
+    // The pill lies over the end of the list, which goes on for as much as that takes; messages rise
+    // above it. A sheet is as high as its list and has that room from the start.
+    val pillShare = animateFloatAsState(if (selection != null) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pill")
+    val pillMargin = if (panel != null) PanelPillMargin else ChromeDefaults.Margin
+    val panelPadding = remember { AbovePill(PanelPagesPadding) { (ChromeDefaults.PillHeight + PanelPillMargin) * pillShare.value } }
     StepContent(mode, modifier, depth = { if (it == OverviewMode.Grid) 0 else 1 }, sized = panel == null) { current ->
         when (current) {
             OverviewMode.Grid -> Box {
@@ -529,7 +555,7 @@ private fun NotebookOverview(
                         selecting = selecting,
                         onSelect = { selection = if (selection == null) emptySet() else null },
                     ) {
-                        AddPageMenuButton(addBlank, { mode = OverviewMode.NewPagePaper }, { onPickPdf(docId, behindCurrent) })
+                        AddPageMenuButton(addBlank, { mode = OverviewMode.NewPagePaper }, { onPickPdf(docId, behindCurrent) }, enabled = !selecting)
                     }
                 }
                 Column {
@@ -538,12 +564,13 @@ private fun NotebookOverview(
                         panel = panel,
                         tools = if (inHead && panel?.expanded != false) (if (toc.isEmpty()) 3 else 4) else 0,
                     ) { tools(true) }
-                    // Strip and grid: one goes, the other comes, each with its own columns and with the tools where they belong.
+                    // Where neither form has room for them in the head, both have the same row of tools, and it stands still.
+                    if (panel != null && !inHead) Box(Modifier.atTargetWidth(panel.place).padding(horizontal = 12.dp)) { tools(false) }
+                    // Strip and grid: one goes, the other comes, each with its own columns.
                     StepContent(panel?.expanded == true, if (panel != null) Modifier.weight(1f) else Modifier) { expanded ->
-                        val ownTools = panel != null && !(expanded && inHead)
                         Box(Modifier.atWidthAs(expanded, panel?.place).then(if (panel != null) Modifier.fillMaxHeight() else Modifier)) {
                             Column {
-                                if (ownTools) Box(Modifier.padding(horizontal = 12.dp)) { tools(false) }
+                                if (panel != null && inHead && !expanded) Box(Modifier.padding(horizontal = 12.dp)) { tools(false) }
                                 // What scrolls ends a little below the tools.
                                 if (panel != null) Spacer(Modifier.height(4.dp))
                                 val messagePadding = Modifier.padding(horizontal = if (panel != null) 22.dp else 24.dp, vertical = 8.dp)
@@ -576,6 +603,7 @@ private fun NotebookOverview(
                                             smallestCell = if (panel == null) SheetCell else if (expanded) PagePanelDefaults.GridCell else PagePanelDefaults.NarrowCell,
                                             shape = shape,
                                             contentPadding = if (panel != null) panelPadding else SheetPadding,
+                                            pillRoom = ChromeDefaults.PillHeight + pillMargin,
                                             inPanel = panel != null,
                                             onTap = { page ->
                                                 val current = selection
@@ -596,12 +624,19 @@ private fun NotebookOverview(
                                 visible = selecting,
                                 actions = selectionActions,
                                 enabled = actionsEnabled,
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(if (panel != null) PanelPillMargin else ChromeDefaults.Margin),
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(pillMargin),
                             )
                         }
                     }
                 }
-                BnSnackbarHost(sheetSnackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp))
+                // As wide as the cards; a message brings 12dp around itself.
+                BnSnackbarHost(
+                    sheetSnackbar,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset { IntOffset(0, -(ChromeDefaults.PillHeight * pillShare.value).roundToPx()) }
+                        .padding(horizontal = if (panel != null) 0.dp else 12.dp, vertical = 12.dp),
+                )
             }
             OverviewMode.Contents -> CardsOn(panel) {
                 ContentsPanel(
@@ -801,7 +836,8 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
                 }
             },
         ),
-        modifier = if (panel != null) Modifier.fillMaxWidth().padding(top = 8.dp) else Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        // In the panel its buttons stand on the line of the pill with the actions beside it.
+        modifier = Modifier.fillMaxWidth().padding(top = if (panel != null) ChromeDefaults.PillPadding else 2.dp, bottom = 2.dp),
     ) { (titles, toolRows, switches), constraints ->
         val start = (if (panel != null) HeadStart else 24.dp).roundToPx()
         val loose = Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
@@ -828,9 +864,10 @@ private fun Modifier.cutAtStart(): Modifier = clipToBounds().layout { measurable
 }
 
 /**
- * The tools of the overview; they stand as they are also while pages are chosen. The contents of a
- * PDF are read first and come later than the others, on the free side of their row, so that none of
- * them moves: before them when the row is [atEnd], else behind them.
+ * The tools of the overview; they stand where they are also while pages are chosen, but then only the
+ * one that ends it can be used: the others would hide pages that are chosen, or lead away from them.
+ * The contents of a PDF are read first and come later than the others, on the free side of their row,
+ * so that none of them moves: before them when the row is [atEnd], else behind them.
  */
 @Composable
 private fun OverviewTools(
@@ -844,13 +881,16 @@ private fun OverviewTools(
     add: @Composable () -> Unit,
 ) {
     val contents = @Composable {
-        StepContent(hasContents) { if (it) BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents) }
+        StepContent(hasContents) { if (it) BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents, enabled = !selecting) }
     }
     Row {
         if (atEnd) contents()
         add()
-        BnIconButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), onBookmarks, selected = bookmarksOnly, selectedIcon = R.drawable.ms_bookmark_fill)
-        BnIconButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), onSelect, selected = selecting, selectedIcon = R.drawable.ms_checklist_fill)
+        // Neutral when they are on, like the buttons of the pill beside the panel: the ink belongs to the active tool.
+        // What cannot be used has one grey here: that of the plus. A quiet button alone is a little darker.
+        val grey = if (selecting) Modifier.alpha(0.3f / 0.38f) else Modifier
+        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, grey, R.drawable.ms_bookmark_fill, enabled = !selecting)
+        QuietToggleButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), selecting, onSelect, selectedIcon = R.drawable.ms_checklist_fill)
         if (!atEnd) contents()
     }
 }
@@ -870,10 +910,10 @@ private fun SelectionPill(visible: Boolean, actions: List<SelectionAction>, enab
 
 /** "Add page": the menu of the button offers a blank page, a chosen paper or PDF pages. */
 @Composable
-private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImportPdf: () -> Unit) {
+private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImportPdf: () -> Unit, enabled: Boolean) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
-        BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_pages_add), { menuOpen = true })
+        BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_pages_add), { menuOpen = true }, enabled = enabled)
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
@@ -897,12 +937,14 @@ private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, o
 }
 
 @Composable
-private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean = false, onClick: () -> Unit) {
+private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val dim = if (enabled) 1f else 0.38f
     DropdownMenuItem(
-        text = { Text(label, color = if (destructive) scheme.error else scheme.onSurface) },
+        text = { Text(label, color = (if (destructive) scheme.error else scheme.onSurface).copy(alpha = dim)) },
         onClick = onClick,
-        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp), if (destructive) scheme.error else scheme.onSurfaceVariant) },
+        enabled = enabled,
+        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp), (if (destructive) scheme.error else scheme.onSurfaceVariant).copy(alpha = dim)) },
     )
 }
 
@@ -910,7 +952,7 @@ private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean
 @Composable
 private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, enabled: Boolean) {
     val (inline, rest) = splitForSlots(actions, slots)
-    inline.forEach { BnIconButton(it.icon, it.label, it.onClick, enabled = enabled) }
+    inline.forEach { BnIconButton(it.icon, it.label, it.onClick, enabled = enabled && it.enabled) }
     if (rest.isNotEmpty()) {
         var open by remember { mutableStateOf(false) }
         Box {
@@ -922,7 +964,7 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
                 containerColor = BnTheme.floating,
             ) {
                 rest.forEach { action ->
-                    MenuItem(action.icon, action.label, destructive = action.destructive) {
+                    MenuItem(action.icon, action.label, action.destructive, action.enabled) {
                         open = false
                         action.onClick()
                     }
@@ -1034,8 +1076,20 @@ private val SheetPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp,
 private val PanelPillMargin = 12.dp
 
 /** [base] and below it the [room] of the pill. Read while laying out: the list follows it without composing anything. */
-private class AbovePill(private val base: PaddingValues, private val room: State<Dp>) : PaddingValues by base {
-    override fun calculateBottomPadding(): Dp = base.calculateBottomPadding() + room.value.coerceAtLeast(0.dp)
+private class AbovePill(private val base: PaddingValues, private val room: () -> Dp) : PaddingValues by base {
+    override fun calculateBottomPadding(): Dp = base.calculateBottomPadding() + room().coerceAtLeast(0.dp)
+}
+
+/**
+ * Lifts the item at [index] over what covers the lowest [covered] px of the list, but not beyond its
+ * upper end. The list may still be growing for that: what does not go yet is made up for on the way.
+ */
+private suspend fun LazyGridState.lift(index: Int, covered: Float, spec: AnimationSpec<Float>) {
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val way = min(item.offset.y + item.size.height + covered - layoutInfo.viewportEndOffset, item.offset.y.toFloat())
+    if (way <= 0f) return
+    var gone = 0f
+    scroll { animate(0f, way, animationSpec = spec) { at, _ -> gone += scrollBy(at - gone) } }
 }
 
 /** As many equal columns as have at least [smallest] each; [narrowest] is what all cards have in common when some are a pixel wider. */
@@ -1084,6 +1138,8 @@ private fun PageGrid(
     /** Width to height of the pictures ([pictureShape]). */
     shape: State<Float>,
     contentPadding: PaddingValues,
+    /** What the pill covers of the lower edge once pages are chosen. */
+    pillRoom: Dp,
     inPanel: Boolean,
     onTap: (PageEntity) -> Unit,
     onMove: (id: String, to: Int) -> Unit,
@@ -1142,7 +1198,13 @@ private fun PageGrid(
                         val move = carry.letGo(velocity, scope, motion.fastSpatialSpec(), kept)
                         if (move != null) {
                             if (!move.still) haptics.snap()
-                            if (move.from != move.to) currentOnMove(move.id, move.to) else if (move.still) currentOnHold(move.id)
+                            if (move.from != move.to) {
+                                currentOnMove(move.id, move.to)
+                            } else if (move.still) {
+                                currentOnHold(move.id)
+                                // The pill comes over the last row: what was held stays in sight.
+                                scope.launch { gridState.lift(move.to, with(density) { (pillRoom + 8.dp).toPx() }, motion.defaultSpatialSpec()) }
+                            }
                         }
                     },
                 ),
@@ -1265,7 +1327,7 @@ private fun PageCell(
             Text(
                 number.toString(),
                 style = BnTheme.type.numeral.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                color = if (current || chosen) scheme.onSurface else scheme.onSurfaceVariant,
+                color = if (chosen) scheme.onSurface else scheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             if (page.bookmarked) {

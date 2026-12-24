@@ -202,6 +202,20 @@ class OverviewScreenshotTest {
     fun noBookmarks() = panel("grid_no_bookmarks", fixture = EditorFixture(written = WrittenPage.squares)) { press(R.string.editor_pages_bookmarks) }
 
     @Test
+    fun bookmarksSelecting() = panel("grid_bookmarks_selecting", fixture = contents) {
+        press(R.string.editor_pages_bookmarks)
+        settle()
+        choose(2, 5)(it)
+    }
+
+    @Test
+    fun moreOfTheStrip() = panel("strip_more", expanded = false) {
+        choose(2, 4)(it)
+        settle()
+        press(R.string.action_more)
+    }
+
+    @Test
     fun contentsDark() = panel("contents_dark", dark = true, fixture = contents) { press(R.string.editor_contents) }
 
     @Test
@@ -234,6 +248,18 @@ class OverviewScreenshotTest {
     @Test
     @Config(qualifiers = "de-$PH")
     fun phoneSelectingDark() = sheet("phone_selecting_dark", dark = true, act = choose(2, 3))
+
+    /** One page is deleted, and the next one chosen while that can still be taken back. */
+    @Test
+    @Config(qualifiers = "de-$PH")
+    fun phoneMessage() = sheet("phone_message") {
+        choose(2)(it)
+        settle()
+        press(R.string.action_delete)
+        onAllNodesWithText(activity!!.getString(R.string.action_delete)).onLast().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(activity!!.getString(R.string.action_undo)).fetchSemanticsNodes().isNotEmpty() }
+        choose(1)(it)
+    }
 
     @Test
     @Config(qualifiers = "de-w360dp-h740dp-port-xhdpi", fontScale = 1.3f)

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.Tool
@@ -66,6 +67,11 @@ internal class MovableController(fixture: EditorFixture, tool: Tool, page: Int) 
 
     override fun undo() {
         undone++
+    }
+
+    /** The notebook has other pages now. */
+    fun nowHas(pages: List<PageEntity>) {
+        mutablePages.value = pages
     }
 
     fun tell(event: EditorEvent) {

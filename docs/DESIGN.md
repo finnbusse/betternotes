@@ -109,7 +109,8 @@ Rules:
 - The same task has the same component everywhere, and nothing looks like a button or a switch that
   is none.
 - Cards: `BnTheme.card`, radius 20dp, 10–12dp inner padding, no border, no shadow. Thumbnails
-  inside: radius 12dp, the page's own paper colour, 1dp soft shadow.
+  inside: radius 12dp (10dp on the cards of the page overview, see there), the page's own paper colour,
+  1dp soft shadow.
 - Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow).
 - Empty states: `EmptyState` (icon, serif headline, one sentence, one action).
 - Loading: nothing for the first 300ms, then `LoadingIndicator`; long tasks get a wavy progress
@@ -210,11 +211,17 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Everything that lies over the page keeps its distance by one shared value (`topReserved`).
 - The page panel opens as a strip and grows to a grid on demand. The strip has the title above its
   tools; the grid has room for both in one row, so its pages begin a row higher. While it grows, the
-  title and the switch stand still and the tools come out from behind the title.
+  title and the switch stand still and the tools come out from behind the title. Where the window is too
+  narrow for that, the grid has its tools below the title too, and nothing but the pages changes. The
+  buttons of the panel stand on the line of the pill beside it and are as neutral when they are on.
 - **The overview of the pages is one thing** in the strip, in the grid and in the sheet of a phone.
-  While pages are chosen, the number stands where the title stood, the tools stay where they are, and
-  what can be done with the pages floats in one pill at the lower edge: all of it at once from an
-  11 inch tablet on, only what does not fit waits behind "more". The end of the list rises above it.
+  While pages are chosen, the number stands where the title stood, the tools stay where they are (only
+  the one that ends it can be used), and what can be done with the pages floats in one pill at the lower
+  edge: all of it at once from an 11 inch tablet on, only what does not fit waits behind "more". Nothing
+  in the pill changes its place; what these pages cannot do is grey. The end of the list, a page that is
+  held and messages rise above it.
+- **Only what is seen is chosen.** A page that goes away or out of sight leaves the selection, and with
+  the last one the selection ends.
 - **A page card has the same border of 10dp on all sides**, and the corners of the picture are those
   of the card minus the border. The place of the picture has the shape of the pages of this notebook
   (slides make low cards), a page of another shape lies in its middle. All cards are equally high, and

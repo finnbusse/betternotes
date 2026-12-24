@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
@@ -118,6 +120,25 @@ class OverviewLayoutTest : EditorMotionBase() {
         }
     }
 
+    /** The panel begins beside the pill with the actions, at the same height: one row for the eye. */
+    @Test
+    fun theHeadStandsOnTheLineOfThePillBesideIt() {
+        open(expanded = false)
+        fun line(label: Int) = compose.onAllNodesWithContentDescription(string(label)).onLast().fetchSemanticsNode().boundsInRoot.center.y
+        val pill = placeOf(R.string.action_undo).center.y
+        assertEquals("the switch of the strip", pill, line(R.string.editor_pages_panel_grid), 1f)
+        button(R.string.editor_contents).performClick()
+        settle()
+        assertEquals("the way back from the contents", pill, line(R.string.action_back), 1f)
+        back()
+        settle()
+        button(R.string.editor_pages_panel_grid).performClick()
+        settle()
+        for (label in listOf(R.string.editor_contents, R.string.editor_pages_add, R.string.editor_pages_select, R.string.editor_pages_panel_strip)) {
+            assertEquals(string(label), pill, line(label), 1f)
+        }
+    }
+
     /** The row of the title holds the tools too, on every frame beside the title and before the switch. */
     @Test
     fun theToolsComeAndGoWithoutLyingOnTheTitle() {
@@ -156,7 +177,7 @@ class OverviewLayoutTest : EditorMotionBase() {
         }
         compose.onNodeWithTag(PAGE_CARD_TAG + fixture.pages[1].id).performClick()
         settle()
-        val offered = listOf(R.string.action_duplicate, R.string.editor_menu_bookmark_remove, R.string.editor_menu_export, R.string.editor_pages_paper, R.string.editor_pages_move_to, R.string.editor_pages_copy_to, R.string.action_delete)
+        val offered = listOf(R.string.action_duplicate, R.string.editor_menu_bookmark_remove, R.string.editor_menu_export, R.string.editor_pages_paper, R.string.editor_pages_move_to, R.string.editor_pages_copy_to, R.string.undo_states, R.string.action_delete)
         val pill = offered.map(::placeOf)
         assertEquals("in one row", 1, pill.map { it.top }.distinct().size)
         assertTrue("they are as large as every button", pill.all { it.width >= dp(44f) - 1f })
