@@ -143,6 +143,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** The stroke in progress began by closing something: if it ends as a tap, it leaves no ink. */
     private var closing = false
 
+    /** The page a tapped link leads to. The way there begins when the pen is off the page, which stands still until then. */
+    private var linked: PageSlot? = null
+
     val isBusy: Boolean get() = op != Op.NONE
 
     /** Something on the page is being written, pointed at or dragged: the page stands still under it. */
@@ -874,6 +877,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.setOverrideTool(null)
         c.letGo()
         if (waiting.isNotEmpty()) replayWaiting()
+        linked?.let { c.scrollToPage(it.index, animate = true) }
+        linked = null
     }
 
     /** Ends whatever is in progress (view detached, undo, document closing); what was written by now stays. */
@@ -961,7 +966,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             } else if (link.targetPage != null) {
                 val target = c.slots.firstOrNull { it.entity.pdfAsset == ps.entity.pdfAsset && it.entity.pdfPageIndex == link.targetPage }
                     ?: c.slots.getOrNull(link.targetPage)
-                target?.let { c.scrollToPage(it.index, animate = true) }
+                if (isBusy) linked = target else target?.let { c.scrollToPage(it.index, animate = true) }
             }
             return true
         }

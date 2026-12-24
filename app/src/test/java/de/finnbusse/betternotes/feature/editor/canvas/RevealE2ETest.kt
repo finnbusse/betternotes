@@ -3,11 +3,14 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
+import de.finnbusse.betternotes.feature.pdf.PdfLink
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
@@ -252,6 +255,38 @@ class RevealE2ETest {
         h.lift()
         h.advance(3_000)
         assertTrue(c.flashes.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ a link in the document
+
+    /** Page 1 has a link to page 9, which is tapped with [tool]; the page sets off when the tap is over. */
+    private fun follow(tool: Tool, kind: PointerKind, fingerDraws: Boolean = false) {
+        h.configure(settings = { it.copy(fingerDrawing = fingerDraws) }, tools = { it.copy(active = tool) })
+        c.scrollToPage(1, animate = false)
+        h.advance(1_000)
+        waitUntil(message = "open") { h.advance(1); h.slot(1).engine != null }
+        h.slot(1).links = listOf(PdfLink(RectF(60f, 60f, 260f, 90f), uri = null, targetPage = 9))
+        h.press(h.sx(100f, 1), h.sy(75f, 1), kind)
+        assertFalse(c.animator.isRunning)
+        h.advance(40)
+        h.lift()
+        val case = "$tool with $kind"
+        assertTrue("$case: on its way", c.animator.isRunning)
+        rest()
+        assertEquals("$case: there", 9, c.currentPageIndex.value)
+        h.advance(1_000)
+        assertEquals("$case: and there it stays", 9, c.currentPageIndex.value)
+        assertFalse("$case: no dot", c.canUndo.value)
+        assertFalse(vp.isOutOfBounds())
+    }
+
+    @Test
+    fun aLinkThatIsTappedIsFollowed() {
+        open(12)
+        for (tool in listOf(Tool.PEN, Tool.LASSO, Tool.TEXT)) follow(tool, PointerKind.STYLUS)
+        follow(Tool.PEN, PointerKind.FINGER, fingerDraws = true)
+        follow(Tool.PEN, PointerKind.FINGER)
+        follow(Tool.PAN, PointerKind.FINGER)
     }
 
     // ------------------------------------------------------------------ undo
