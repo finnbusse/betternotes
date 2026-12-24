@@ -151,7 +151,8 @@ private class TouchesGoThroughNode : Modifier.Node(), PointerInputModifierNode {
 
 /**
  * Where the pill of making room stands: on the dashed line, to the left of the grip, so that it
- * grows to the left. A line too short for it lies below it. All numbers are px of the canvas.
+ * grows to the left. When the line is too short for it, or it would lie on the words that are
+ * pulled, it stands above the line. All numbers are px of the canvas.
  */
 @Stable
 internal class PlaceOnLine(private val onMoved: () -> Unit) : PillPlace {
@@ -160,6 +161,11 @@ internal class PlaceOnLine(private val onMoved: () -> Unit) : PillPlace {
     var y by mutableFloatStateOf(0f)
     var start by mutableFloatStateOf(0f)
 
+    /** The first of the lines that are pulled: how far below the dashed line it begins, and from where to where it goes. */
+    var firstBelow by mutableFloatStateOf(Float.POSITIVE_INFINITY)
+    var firstLeft by mutableFloatStateOf(0f)
+    var firstRight by mutableFloatStateOf(0f)
+
     /** The left edge of the pill as it was laid out last; NaN when it does not stand on the line. */
     var edge = Float.NaN
         private set
@@ -167,7 +173,8 @@ internal class PlaceOnLine(private val onMoved: () -> Unit) : PillPlace {
     override fun at(size: IntSize, room: PillRoom): Offset = with(room.density) {
         val right = gripX - FromGrip.toPx()
         val left = right - size.width
-        val above = left - LineClearance.toPx() <= start
+        val covers = firstBelow < size.height / 2f && firstLeft < right && firstRight > left
+        val above = covers || left - LineClearance.toPx() <= start
         val middle = if (above) y - AboveLine.toPx() - size.height / 2f else y
         val way = room.slide(left + size.width / 2f, middle, 0f, 1f, size)
         val now = if (above) Float.NaN else left

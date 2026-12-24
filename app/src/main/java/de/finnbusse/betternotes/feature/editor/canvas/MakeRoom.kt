@@ -507,6 +507,12 @@ internal class MakeRoom(
         if (!left.isNaN()) from = max(from, vp.screenX(pageLeft + left))
         if (!right.isNaN()) to = min(to, vp.screenX(pageLeft + right) - GRIP_INSET * dp)
         val y = vp.screenY(c.pageTop(slot) + split + (ink?.offset ?: 0f))
+        // it stays as it was while the pill can still be read
+        pull?.plan?.blocks?.firstOrNull()?.let {
+            place.firstBelow = (it.top - split) * s
+            place.firstLeft = vp.screenX(pageLeft + it.left)
+            place.firstRight = vp.screenX(pageLeft + it.right)
+        }
         if (s <= 0f || (to == grip.x && y == grip.y && from == place.start)) return
         grip.x = to
         grip.y = y

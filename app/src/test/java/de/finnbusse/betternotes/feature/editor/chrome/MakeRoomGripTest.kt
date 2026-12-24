@@ -117,6 +117,18 @@ class MakeRoomGripTest {
         place.start = 455f
         assertEquals(Offset(458f, 244f), place.at(IntSize(110, 44), room))
         assertTrue(place.edge.isNaN())
+        // and so it does where words that are pulled begin close below the line
+        place.start = 100f
+        place.firstBelow = 10f
+        place.firstLeft = 120f
+        place.firstRight = 470f
+        assertEquals(Offset(458f, 244f), place.at(IntSize(110, 44), room))
+        place.firstRight = 450f
+        assertEquals("they end before it", Offset(458f, 278f), place.at(IntSize(110, 44), room))
+        place.firstRight = 470f
+        place.firstBelow = 24f
+        assertEquals("they begin below it", Offset(458f, 278f), place.at(IntSize(110, 44), room))
+        place.start = 455f
         // at the top it cannot go up any further
         place.y = 20f
         assertEquals(Offset(458f, 12f), place.at(IntSize(110, 44), room))
