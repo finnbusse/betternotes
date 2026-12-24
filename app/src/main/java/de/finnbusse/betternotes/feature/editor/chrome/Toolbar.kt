@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -58,6 +59,7 @@ import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import java.util.Locale
@@ -205,6 +207,8 @@ internal fun ToolPill(
     // The grip reaches the edge of the pill; without it the button keeps the padding of all pills.
     val beforeGrip by animateDpAsState(if (collapsed) ChromeDefaults.PillPadding else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "grip")
 
+    val disc = rememberInkDisc(tool)
+    val haptics = rememberChromeHaptics()
     val toolsPill = @Composable {
         BnFloatingSurface {
             val padding = ChromeDefaults.PillPadding
@@ -219,7 +223,8 @@ internal fun ToolPill(
                             vertical -> Modifier.heightIn(max = maxHeight - ChromeDefaults.PillPadding * 2).verticalScroll(rememberScrollState())
                             else -> Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2).horizontalScroll(rememberScrollState())
                         },
-                    ),
+                    )
+                    .inkDisc(disc),
             ) {
                 Collapsible(!collapsed, vertical) {
                     Grip(vertical, actions.onToggleCollapsed)
@@ -227,23 +232,35 @@ internal fun ToolPill(
                 ToolbarTools.forEach { item ->
                     val active = item == tool
                     Collapsible(active || !collapsed, vertical) {
-                        BnIconButton(
+                        ToolButton(
+                            tool = item,
+                            disc = disc,
                             icon = toolIcon(item, toolState.penStyle, filled = false),
+                            selectedIcon = toolIcon(item, toolState.penStyle, filled = true),
                             label = if (collapsed) stringResource(R.string.editor_toolbar_expand) else stringResource(toolLabel(item)),
-                            onClick = { if (collapsed) actions.onToggleCollapsed() else actions.onToolTap(item) },
+                            onClick = {
+                                if (collapsed) {
+                                    actions.onToggleCollapsed()
+                                } else {
+                                    if (!active) {
+                                        haptics.tick()
+                                        disc.onTapped(item)
+                                    }
+                                    actions.onToolTap(item)
+                                }
+                            },
                             modifier = Modifier
                                 .padding(if (vertical) PaddingVerticalGap else PaddingHorizontalGap)
                                 .then(if (active) Modifier.onGloballyPositioned { actions.onActiveToolBounds(it.boundsInRoot()) } else Modifier),
-                            selected = active,
-                            selectedIcon = toolIcon(item, toolState.penStyle, filled = true),
                             size = buttonSize,
                         )
                     }
                 }
+                val strip = rememberLastNonNull(QuickSettings(tool, inline).takeIf { inline.isNotEmpty() })
                 Collapsible(inline.isNotEmpty(), vertical) {
                     Axis(vertical) {
                         Hairline(vertical)
-                        inline.forEach { StripItemView(it, vertical) }
+                        strip?.let { QuickStrip(it, vertical) }
                     }
                 }
                 Collapsible(!collapsed, vertical) {
@@ -261,6 +278,7 @@ internal fun ToolPill(
             }
         }
     }
+    val detachedStrip = rememberLastNonNull(QuickSettings(tool, detached).takeIf { detached.isNotEmpty() })
     val stripPill = @Composable {
         AnimatedVisibility(
             visible = detached.isNotEmpty(),
@@ -282,7 +300,7 @@ internal fun ToolPill(
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        detached.forEach { StripItemView(it, vertical = false) }
+                        detachedStrip?.let { QuickStrip(it, vertical = false) }
                     }
                 }
             }
@@ -495,6 +513,18 @@ private fun stripItems(state: ToolState, compact: Boolean, actions: ToolbarActio
     }
 }
 
+/** The quick settings of [tool]. */
+private class QuickSettings(val tool: Tool, val items: List<StripItem>)
+
+/** [strip] along the toolbar; those of another tool take their place softly. */
+@Composable
+private fun QuickStrip(strip: QuickSettings, vertical: Boolean) {
+    StepContent(strip.tool, sized = true) { tool ->
+        val items = rememberLastNonNull(strip.items.takeIf { strip.tool == tool })
+        Axis(vertical) { items?.forEach { StripItemView(it, vertical) } }
+    }
+}
+
 @Composable
 private fun StripItemView(item: StripItem, vertical: Boolean) {
     val haptics = rememberChromeHaptics()
@@ -548,6 +578,7 @@ internal fun WidthDot(
     val description = stringResource(R.string.editor_width_value, formatWidth(widthPt))
     val dotColor = MaterialTheme.colorScheme.onSurface
     val discColor = ChromeDefaults.wellSelectedColor
+    val disc = animateFloatAsState(if (selected) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "widthDot")
     Box(
         modifier
             .semantics { contentDescription = description }
@@ -560,7 +591,7 @@ internal fun WidthDot(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(32.dp)) {
-            if (selected) drawCircle(discColor)
+            drawCircle(discColor, alpha = disc.value)
             drawWidthDot(widthPt, dotColor)
         }
     }
