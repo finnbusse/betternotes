@@ -272,11 +272,30 @@ internal class MakeRoomTest {
         assertEquals("room", 0, ink(picture, gap.first, lineY.toInt() - 3))
         assertEquals(ink(plain, 0, gap.first), ink(picture, 0, gap.first))
         assertTrue(ink(picture, gap.last, picture.height) > 1000)
-        guests.end(x, from, 0f, 0f, tap = false, cancelled = true)
+        guests.move(x, from + 2f)
+        guests.end(x, from + 2f, 0f, 0f, tap = false, cancelled = true)
         settle()
-        assertEquals("it was not let go: everything is where it was", y, lineAt, 0.01f)
+        assertEquals("the hand only lay there: everything is where it was", y, lineAt, 0.01f)
         assertFalse(c.history.canUndo)
         assertFalse(pill.isShown)
+    }
+
+    @Test
+    fun whatThePenFindsPulledStays() {
+        shorter()
+        open(line(6) + 12f)
+        val was = top(7, 9)
+        pull(2 * STEP)
+        assertEquals("+2 Zeilen", pill.text)
+        // the finger is still on the grip when the pen writes into the gap
+        guests.end(room.grip.x, at, 0f, 0f, tap = false, cancelled = true)
+        guests.onStrokeStarting(h.slot())
+        settle()
+        assertEquals(was + 2 * STEP, top(7, 9), 0.05f)
+        assertTrue("one step", c.history.canUndo)
+        assertFalse("the line goes with the first stroke", room.grip.isShown)
+        c.undo()
+        assertEquals(was, top(7, 9), 0f)
     }
 
     @Test

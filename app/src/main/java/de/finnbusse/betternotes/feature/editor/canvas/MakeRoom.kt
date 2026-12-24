@@ -338,13 +338,15 @@ internal class MakeRoom(
         feel = null
         if (scrolled) c.onViewportSettled()
         val p = pull
-        if (p == null || cancelled) {
-            settle(0f, 0f)
-            pill.hide()
-        } else {
-            release(if (p.moves(pulled)) vy / c.viewport.scale else 0f)
-        }
+        if (cancelled || p == null) keep() else release(if (p.moves(pulled)) vy / c.viewport.scale else 0f)
         c.requestFrame()
+    }
+
+    /** The pull ends without being let go: the pen has come. What the pill has said counts, less than that was no pull. */
+    private fun keep() {
+        if (pull.let { it != null && it.amount(pulled) != 0 }) return release(0f)
+        settle(0f, 0f)
+        pill.hide()
     }
 
     /** Where they are shown now, from where they lie on the page. */
@@ -656,12 +658,11 @@ internal class MakeRoom(
      */
     fun close(atOnce: Boolean = false) {
         if (state != State.OPEN) return
-        if (held) {
+        if (held || pulled != 0f) {
             held = false
             look.held = false
-            settle(0f, 0f)
-        } else if (pulled != 0f) {
-            release(0f)
+            feel = null
+            keep()
             if (state != State.OPEN) return
         }
         state = State.AWAY
