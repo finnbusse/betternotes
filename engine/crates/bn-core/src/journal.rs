@@ -46,7 +46,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::disk::{Appender, Disk};
+use crate::disk::{parent_dir, Appender, Disk};
 use crate::error::{EngineError, Result};
 use crate::model::{BoxElement, Element, ElementList};
 use crate::storage::{self, io_error, sibling, PageData, Reader, Writer as Encoder};
@@ -96,6 +96,11 @@ pub(crate) struct Content {
 impl Content {
     pub fn of(data: &PageData) -> Content {
         Content { elements: data.elements.clone(), next_id: data.next_id, drafts: Arc::default() }
+    }
+
+    /// What of it a page file has: text that is being typed is never in one.
+    fn in_file(&self) -> Content {
+        Content { drafts: Arc::default(), ..self.clone() }
     }
 
     /// True when `other` is the same content, compared by identity of the elements.
@@ -401,6 +406,11 @@ impl Log {
         log
     }
 
+    /// True when the log leads on from the page file with print `print`.
+    pub fn names(&self, print: &FilePrint) -> bool {
+        self.records.iter().any(|r| matches!(r, Record::Mark(p, _) if p == print))
+    }
+
     /// What the page was at the end of the log, given the page file with print `print` and
     /// content `file`. `None` when the log does not name that file.
     pub fn replay(&self, print: &FilePrint, file: &PageData) -> Option<Content> {
@@ -561,11 +571,12 @@ impl PageLog {
         Ok(self.unsynced())
     }
 
-    /// Announces that the page file is about to be replaced by one with print `print` and content
-    /// `file`, while the page is `now`. Once this is on the disk (see [`PageLog::write`]) the new
-    /// page file may take its place; [`PageLog::saved`] or [`PageLog::not_saved`] follows.
+    /// Announces that the page file is about to be replaced by one with print `print` that is
+    /// written from `file`, while the page is `now`. Once this is on the disk (see
+    /// [`PageLog::write`]) the new page file may take its place; [`PageLog::saved`] or
+    /// [`PageLog::not_saved`] follows.
     pub fn announce(&mut self, print: FilePrint, file: &Content, now: &Content) -> Result<Option<Unsynced>> {
-        self.files.push((print, file.clone()));
+        let file = file.in_file();
         let written = match &self.open {
             Some(log) => {
                 let mut bytes = Vec::new();
@@ -574,11 +585,22 @@ impl PageLog {
                     push_record(&mut bytes, log.salt, log.sequence, &change_body(&log.content.elements, now));
                     records = 1;
                 }
-                push_record(&mut bytes, log.salt, log.sequence + records, &mark_body(&print, file, now));
+                push_record(&mut bytes, log.salt, log.sequence + records, &mark_body(&print, &file, now));
+                self.files.push((print, file));
                 self.append(&bytes, records + 1, now)
             }
-            None if self.leftover => self.start(now),
-            None => Ok(()),
+            None => {
+                let complete = file.is(now);
+                self.files.push((print, file));
+                if self.leftover || !complete {
+                    self.start(now)
+                } else {
+                    // No log will name the new file. One that was deleted before must not come back
+                    // beside it when the power fails.
+                    self.disk.sync_dir(&parent_dir(&self.path));
+                    Ok(())
+                }
+            }
         };
         if let Err(e) = written {
             self.files.pop();
@@ -587,8 +609,12 @@ impl PageLog {
         Ok(self.unsynced())
     }
 
-    /// The page file is the announced one. Its predecessor is the previous generation now.
-    pub fn saved(&mut self) {
+    /// The page file is the announced one. Its predecessor is the previous generation now, or, when
+    /// that did not work (`kept` is false), the previous generation is what it was before.
+    pub fn saved(&mut self, kept: bool) {
+        if !kept {
+            self.files.remove(self.files.len() - 2);
+        }
         let older = self.files.len().saturating_sub(2);
         self.files.drain(..older);
     }
@@ -598,12 +624,12 @@ impl PageLog {
         self.files.pop();
     }
 
-    /// The page file was replaced by one with everything the log holds, without telling the log
-    /// (it could not be written).
-    pub fn overtaken(&mut self, print: FilePrint, file: Content) {
-        let drafts = !file.drafts.is_empty();
-        self.files.push((print, file));
-        self.saved();
+    /// The page file was replaced by one that was written from `page`, with everything the log
+    /// holds, without telling the log (it could not be written).
+    pub fn overtaken(&mut self, print: FilePrint, page: Content, kept: bool) {
+        let drafts = !page.drafts.is_empty();
+        self.files.push((print, page.in_file()));
+        self.saved(kept);
         self.open = None;
         self.leftover = drafts || !self.delete();
     }
@@ -660,6 +686,12 @@ impl PageLog {
         if self.foreign {
             storage::set_aside_on(&*self.disk, &self.path)?;
             self.foreign = false;
+        }
+        if self.leftover {
+            // The log that is replaced names files this one does not. A process that ended in the
+            // middle of a save may have left the page file with a name that is not on the disk yet:
+            // it has to be before the only log that leads on from its predecessor goes.
+            self.disk.sync_dir(&parent_dir(&self.path));
         }
         let salt = new_salt();
         let mut bytes = head(salt);

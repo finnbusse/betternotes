@@ -723,7 +723,9 @@ pub(crate) fn open_on(disk: &dyn Disk, path: &Path) -> Result<Opened> {
         }
     }
     // The page file is damaged or missing: is there a readable previous generation?
-    match read_optional(disk, &previous_path(path)).unwrap_or(None) {
+    let replaced = if main.is_some() { interrupted_save(disk, path) } else { None };
+    let previous = replaced.or_else(|| read_optional(disk, &previous_path(path)).unwrap_or(None));
+    match previous {
         Some(previous) => match classify(&previous) {
             Ok(data) => {
                 let opened = with_log(disk, path, data, FilePrint::of(&previous), Health::Restored);
@@ -752,6 +754,20 @@ pub(crate) fn open_on(disk: &dyn Disk, path: &Path) -> Result<Opened> {
         },
         None => Ok(with_log(disk, path, PageData::empty(), FilePrint::NONE, Health::Ok)),
     }
+}
+
+/// The file a save replaced when it ended right before that became the previous generation: it still
+/// has the temporary name then. It counts only when the log leads on from it and not from the
+/// previous generation.
+fn interrupted_save(disk: &dyn Disk, path: &Path) -> Option<Vec<u8>> {
+    let log = Log::parse(&disk.read(&journal::log_path(path)).ok()?);
+    let named = |file: &Path| disk.read(file).ok().filter(|bytes| container(bytes).is_ok() && log.names(&FilePrint::of(bytes)));
+    if named(&previous_path(path)).is_some() {
+        return None;
+    }
+    let dir = parent_dir(path);
+    let prefix = format!("{}{TEMP_SUFFIX}", path.file_name()?.to_str()?);
+    disk.list(&dir).iter().filter(|name| name.to_str().is_some_and(|name| name.starts_with(&prefix))).find_map(|name| named(&dir.join(name)))
 }
 
 /// The page from its log alone, when no page file can be read: that is possible while the log goes
@@ -880,11 +896,15 @@ pub(crate) fn set_aside_damaged(disk: &dyn Disk, path: &Path) -> Result<usize> {
 ///
 /// 1. The new content is written to a temporary file next to `path` and synced. If that fails
 ///    (storage full), nothing else has happened.
-/// 2. The current page file is read and verified. Intact, it is copied to `<path>.prev` (best
-///    effort: a failure here does not stop the save). Unverifiable, it is renamed to
+/// 2. The current page file is read and verified. Unverifiable, it is renamed to
 ///    `…damaged-<time>`; if that fails, so does the save. A file with a newer format version is
 ///    never replaced.
-/// 3. The temporary file is renamed over `path` and the directory is synced.
+/// 3. The temporary file and the page file change places, and the replaced file, which has the
+///    temporary name now, is renamed to `<path>.prev`. The directory is synced.
+///
+/// Where the platform cannot exchange two files (before Android 11, and whenever it reports an
+/// error) step 3 is: the current file is copied to `<path>.prev` (best effort: a failure here does
+/// not stop the save), the temporary file is renamed over `path`, and the directory is synced.
 ///
 /// At every instant `path` is either the complete old or the complete new file. With `sweep`,
 /// temporary files that an earlier, interrupted save of this page left behind are removed after
@@ -897,41 +917,67 @@ pub fn save(path: &Path, bytes: &[u8], sweep: bool) -> Result<()> {
     Ok(())
 }
 
-/// A save between its steps 2 and 3: the new file is on the disk under a temporary name, the
-/// previous generation is kept, the page file is still the old one.
+/// A save between its steps 2 and 3: the new file is on the disk under a temporary name, the page
+/// file is still the old one.
 pub(crate) struct Prepared<'a> {
     disk: &'a dyn Disk,
     path: &'a Path,
     temp: PathBuf,
+    /// The bytes of the page file when there is one that can be read.
+    current: Option<Vec<u8>>,
 }
 
 /// Steps 1 and 2 of [`save`].
 pub(crate) fn prepare<'a>(disk: &'a dyn Disk, path: &'a Path, bytes: &[u8]) -> Result<Prepared<'a>> {
-    let prepared = Prepared { disk, path, temp: write_temp(disk, path, bytes)? };
-    let keep_current = || -> Result<()> {
+    let temp = write_temp(disk, path, bytes)?;
+    let look_at_current = || -> Result<Option<Vec<u8>>> {
         let Some(current) = read_optional(disk, path)? else {
-            return Ok(());
+            return Ok(None);
         };
         match container(&current) {
-            Ok(_) => {
-                let _ = write_atomic_on(disk, &previous_path(path), &current);
-                Ok(())
-            }
+            Ok(_) => Ok(Some(current)),
             Err(EngineError::UnsupportedVersion(version)) => Err(EngineError::UnsupportedVersion(version)),
-            Err(_) => set_aside_on(disk, path).map(|_| ()),
+            Err(_) => set_aside_on(disk, path).map(|_| None),
         }
     };
-    if let Err(e) = keep_current() {
-        prepared.discard();
-        return Err(e);
+    match look_at_current() {
+        Ok(current) => Ok(Prepared { disk, path, temp, current }),
+        Err(e) => {
+            let _ = disk.remove(&temp);
+            Err(e)
+        }
     }
-    Ok(prepared)
 }
 
 impl Prepared<'_> {
-    /// Step 3 of [`save`].
-    pub fn commit(self) -> Result<()> {
-        commit_temp(self.disk, &self.temp, self.path)
+    /// Step 3 of [`save`]. Returns false when the file that was replaced could not be kept as the
+    /// previous generation; the page is saved all the same.
+    pub fn commit(self) -> Result<bool> {
+        let Prepared { disk, path, temp, current } = self;
+        let Some(current) = current else {
+            commit_temp(disk, &temp, path)?;
+            return Ok(true);
+        };
+        let previous = previous_path(path);
+        let exchanged = match disk.exchange(&temp, path) {
+            Ok(()) => true,
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => false,
+            // An error is not taken for a proof that nothing was done.
+            Err(e) => disk.read(&temp).map_err(|_| io_error(path, e))? == current,
+        };
+        if !exchanged {
+            let kept = write_atomic_on(disk, &previous, &current).is_ok();
+            commit_temp(disk, &temp, path)?;
+            return Ok(kept);
+        }
+        // The page is saved. The replaced file only needs its name; should it not get it, its
+        // bytes are still here.
+        let kept = disk.rename(&temp, &previous).is_ok() || {
+            let _ = disk.remove(&temp);
+            write_atomic_on(disk, &previous, &current).is_ok()
+        };
+        disk.sync_dir(&parent_dir(path));
+        Ok(kept)
     }
 
     /// The page file stays as it is.

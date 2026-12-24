@@ -475,7 +475,7 @@ impl Page {
         let replaced = prepared.commit();
         let mut log = lock(&self.log);
         match replaced {
-            Ok(()) => log.saved(),
+            Ok(kept) => log.saved(kept),
             Err(e) => {
                 log.not_saved();
                 return Err(e);
@@ -491,8 +491,8 @@ impl Page {
         let mut log = lock(&self.log);
         let (content, revision) = lock(&self.state).for_disk();
         let bytes = storage::encode(&content.elements, content.next_id);
-        storage::prepare(&*self.disk, &self.path, &bytes)?.commit()?;
-        log.overtaken(FilePrint::of(&bytes), content);
+        let kept = storage::prepare(&*self.disk, &self.path, &bytes)?.commit()?;
+        log.overtaken(FilePrint::of(&bytes), content, kept);
         self.sweep();
         Ok(revision)
     }

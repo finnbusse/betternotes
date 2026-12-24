@@ -97,21 +97,38 @@ length, packed length, CRC-32 of the packed body) followed by an LZ4 block.
 
 1. The new content is written to a temporary file next to the page file and synced. Storage
    full: the save fails here and nothing else has happened.
-2. The current page file is read and verified. Intact: it is copied to `<page>.bnp.prev`
-   (best effort). Not verifiable: it is renamed to `<page>.bnp.damaged-<time>`, and if that
-   fails the save fails. Written by a newer format version: the save fails; such a file is
-   never replaced.
-3. The temporary file is renamed over the page file and the directory is synced.
+2. The current page file is read and verified. Not verifiable: it is renamed to
+   `<page>.bnp.damaged-<time>`, and if that fails the save fails. Written by a newer format version:
+   the save fails; such a file is never replaced.
+3. The temporary file and the page file change places in one step (`renameat2` with
+   `RENAME_EXCHANGE`), the replaced file, which has the temporary name now, is renamed to
+   `<page>.bnp.prev`, and the directory is synced.
 
-At every instant the page file is either the complete old or the complete new file.
+At every instant the page file is either the complete old or the complete new file, and there is a
+previous generation. If the save ends between the two renames of step 3 the replaced file still has
+the temporary name; `open` finds it there through the page log when the page file is damaged.
+
+The previous generation is the very file that was replaced: it is not written a second time. A hard
+link would do the same, but Android forbids those to apps, and moving the page file away first would
+leave a moment without one. The C library has `renameat2` from Android 11 on. It is looked up once
+(`disk.rs`); the system call is never made without it, because an older Android ends an app that
+tries. There, and whenever the exchange reports an error, step 3 is what it was: the current file is
+copied to `<page>.bnp.prev` (best effort), the temporary file is renamed over the page file, and the
+directory is synced. An error is not taken for a proof that nothing was done; what the temporary
+name stands for decides.
+
+The previous generation is the state before the *last save*, so it protects against a damaged file,
+not against a mistake the user made minutes ago; that is what undo and backups are for.
+
 *Tests:* `a_save_interrupted_at_any_point_leaves_a_complete_page_file`,
 `every_save_keeps_the_file_it_replaces`, `a_save_never_overwrites_a_file_it_cannot_verify`,
-`a_failed_save_loses_nothing_and_can_be_repeated`.
-
-The previous generation is a copy, not a hard link (Android forbids hard links to apps) and not
-a rename (the page file must never be absent). It is the state before the *last save*, so it
-protects against a damaged file, not against a mistake the user made minutes ago; that is what
-undo and backups are for.
+`a_failed_save_loses_nothing_and_can_be_repeated`,
+`the_replaced_file_becomes_the_previous_generation_without_being_written_again`,
+`two_files_change_places_or_nothing_happens`; on the simulated disk of section 14, with an exchange
+that works, is missing, fails, or is done and reports an error, and with a previous generation that
+cannot get its name: `at_every_cut_of_a_save_the_page_and_a_previous_generation_are_whole` (every
+choice of the names a power cut may leave between two operations),
+`a_page_file_that_is_damaged_after_a_cut_in_a_save_costs_nothing_the_log_has`.
 
 ### Opening (`storage::open`) and what the user sees
 
@@ -569,8 +586,9 @@ Plain statements of what is not guaranteed today.
   automatically. Nothing is lost, but the user is told to update.
 - **An I/O error while reading** a page file makes opening fail (the editor shows that the page
   could not be opened); it is not treated as damage because it may pass.
-- **The previous generation is best effort on full storage:** if the copy fails, the save still
-  goes on and `.prev` stays one generation older.
+- **The previous generation is best effort before Android 11**, where it is a copy: if that fails
+  (full storage), the save still goes on and `.prev` stays one generation older. The log goes on
+  naming the generation that is there.
 - **Set-aside files are never cleaned up.** `.damaged-<time>` files, of pages and of logs, stay until
   their page or document is deleted. They are counted by the library check; there is no screen to
   inspect or remove them.
@@ -782,7 +800,8 @@ needs: a page without a log, or with one that is of no use, opens as it always d
   replaced, a synced record in the log names the new one as well. So the old file, the new file and
   the previous generation (after damage) all lead to the newest state, and the log is **never applied
   to any other file**: not to one an older version of the app wrote, not to one from a backup.
-- **A log is deleted only when the page file has everything**, is synced and so is its folder. A log
+- **A log is deleted or replaced only when the page file has everything**, is synced and so is its
+  folder: the names in it may come from a process that was killed before they were on the disk. A log
   that holds something the page does not have and that cannot be applied is renamed to
   `<page>.bnp.log.damaged-<time>` and reported (`IntegrityEvent.PageChangesKept`, "Letzte Änderungen
   aufbewahrt").
