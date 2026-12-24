@@ -115,6 +115,7 @@ fn faults_of_terms_carry_code_and_place() {
         assert_eq!(check(term), expected, "{term:?}");
     }
     assert_eq!(check(&"(".repeat(100)) & 0xFF, 7);
+    assert_eq!(check(&format!("x{}", "ˣ".repeat(2_000))) & 0xFF, 7);
     // The place still fits when a whole book has been pasted.
     let long = " ".repeat(1 << 23) + "$";
     assert_eq!((check(&long) & 0xFF, check(&long) >> 8), (4, (1 << 23) - 1));

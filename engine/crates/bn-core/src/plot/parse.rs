@@ -13,7 +13,10 @@
 //! What a book leaves to the eye is settled like this:
 //! - A product without a sign binds like one with it: `1/2x` is `(1/2)·x`.
 //! - Without brackets a function reaches over the numbers, constants and x that follow
-//!   (`sin 2πx`, `ln x²`), a root over one factor (`√2x` is `√2·x`).
+//!   (`sin 2πx`, `ln x²`), and over brackets and roots right behind them (`sin 2(x+1)`). A space
+//!   ends it: `sin x (x+1)` is a product. Only behind a number nobody can tell what that means
+//!   (`sin 2 (x+1)`), so the bracket is a mistake there. A root reaches over one factor (`√2x` is
+//!   `√2·x`).
 //! - `sin²(x)` is `(sin x)²`, `sin⁻¹(x)` the inverse function.
 //! - A `|` closes the innermost open `|` wherever that is possible.
 //! - A number never follows a factor without a sign: `x2` is a mistake, not `2x`.
@@ -189,6 +192,9 @@ impl Parser<'_> {
     fn raised(&mut self) -> Parsed<Ref> {
         let mut value = self.primary()?;
         while let Token::Raised { factor, x } = self.token {
+            if self.program.len() >= MAX_OPS {
+                return self.fault(Fault::TooDeep);
+            }
             self.advance()?;
             let exponent = self.raised_exponent(factor, x);
             value = self.program.pow(value, exponent);
@@ -284,7 +290,20 @@ impl Parser<'_> {
     /// The argument of a function without brackets.
     fn factors(&mut self, function: Function) -> Parsed<Ref> {
         let mut left = self.power()?;
-        while let (false, Token::X | Token::Constant(_)) = (function.is_root(), self.token) {
+        while !function.is_root() {
+            match self.token {
+                Token::X | Token::Constant(_) => {}
+                Token::Bar if self.in_bars => break,
+                Token::Function(next) if !next.is_root() => break,
+                Token::Open(_) | Token::Bar | Token::Function(_) => {
+                    if self.lexer.spaced && self.program.constant_value(left).is_none() {
+                        break;
+                    } else if self.lexer.spaced {
+                        return self.fault(Fault::Unexpected);
+                    }
+                }
+                _ => break,
+            }
             let right = self.power()?;
             left = self.program.mul(left, right);
         }
@@ -358,6 +377,21 @@ mod tests {
             ("2sin(x)", 2.0 * x.sin()),
             ("sin x + 1", x.sin() + 1.0),
             ("sin 2πx", (2.0 * PI * x).sin()),
+            ("sin 2(x+1)", (2.0 * (x + 1.0)).sin()),
+            ("cos π(x−1)", (PI * (x - 1.0)).cos()),
+            ("ln 2x(x+1)", (2.0 * x * (x + 1.0)).ln()),
+            ("sin² 2(x+1)", (2.0 * (x + 1.0)).sin().powi(2)),
+            ("sin 2(x+1)(x-1)x + 1", (2.0 * (x + 1.0) * (x - 1.0) * x).sin() + 1.0),
+            ("sin 2(x+1) cos x", (2.0 * (x + 1.0)).sin() * x.cos()),
+            ("ln 2|x-3|", (2.0 * (3.0 - x)).ln()),
+            ("sin 2√x", (2.0 * x.sqrt()).sin()),
+            ("|sin 2|", 2f64.sin()),
+            ("sin x (x+1)", x.sin() * (x + 1.0)),
+            ("sin 2x (x+1)", (2.0 * x).sin() * (x + 1.0)),
+            ("sin(2)(x+1)", 2f64.sin() * (x + 1.0)),
+            ("sin(x)(x+1)", x.sin() * (x + 1.0)),
+            ("√2(x+1)", 2f64.sqrt() * (x + 1.0)),
+            ("ln 2 · (x+1)", LN_2 * (x + 1.0)),
             ("sinx cosx", x.sin() * x.cos()),
             ("xsin(x)", x * x.sin()),
             ("sin(x)^2", x.sin().powi(2)),
@@ -460,6 +494,9 @@ mod tests {
             ("x+😀", Unexpected, 2),
             ("x,", Unexpected, 1),
             ("ln⁻¹(x)", Unexpected, 2),
+            ("sin 2 (x+1)", Unexpected, 6),
+            ("ln 2 |x|", Unexpected, 5),
+            ("cos π √x", Unexpected, 6),
             ("log_x", Unexpected, 4),
             ("ax²+bx+c", Name, 0),
             ("x²+bx+c", Name, 3),
@@ -487,10 +524,16 @@ mod tests {
         let nested = |n: usize| format!("{}x{}", "(".repeat(n), ")".repeat(n));
         assert_eq!(value(&nested(MAX_DEPTH), 3.0), 3.0);
         assert_eq!(Term::parse(&nested(MAX_DEPTH + 1)).err().map(|e| e.fault), Some(Fault::TooDeep));
-        for endless in ["(", "|", "-(", "sin ", "x^", "√", "2^-", "1+", "x", "x*", "((x)"] {
+        for endless in ["(", "|", "-(", "sin ", "x^", "√", "2^-", "1+", "x", "x*", "((x)", "sin 2(", "sin 2(x)"] {
             let error = Term::parse(&endless.repeat(100_000)).err().unwrap_or_else(|| panic!("{endless}"));
             assert!(matches!(error.fault, Fault::TooDeep | Fault::Unexpected), "{endless}: {error:?}");
         }
+        // Raised signs are operations like any others.
+        for (start, raised) in [("x", "² "), ("x", "ˣ"), ("(2+tan(tan(9x)))", "⁻¹ "), ("sin", "² "), ("2", "³ ")] {
+            let error = Term::parse(&format!("{start}{}", raised.repeat(2_000))).err();
+            assert!(matches!(error, Some(TermError { fault: Fault::TooDeep | Fault::Unexpected, .. })), "{start}{raised}…: {error:?}");
+        }
+        assert_value(&format!("x{}", "² ".repeat(8)), 1.01, 1.01f64.powi(256));
         assert_eq!(value(&format!("{}x", "-".repeat(100_000)), 3.0), 3.0, "signs cost nothing");
     }
 

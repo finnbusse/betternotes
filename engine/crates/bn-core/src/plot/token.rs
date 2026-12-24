@@ -65,6 +65,8 @@ pub(super) struct Lexer<'a> {
     rest: &'a str,
     /// Position of `rest` in the term, counted like a Java string (UTF-16 units).
     at: usize,
+    /// True when there is a space in front of the last token.
+    pub spaced: bool,
 }
 
 fn is_separator(c: char) -> bool {
@@ -99,7 +101,7 @@ fn definition_len(text: &str) -> usize {
 
 impl<'a> Lexer<'a> {
     pub fn new(term: &'a str) -> Lexer<'a> {
-        let mut lexer = Lexer { rest: term, at: 0 };
+        let mut lexer = Lexer { rest: term, at: 0, spaced: false };
         lexer.skip(definition_len(term));
         lexer
     }
@@ -129,7 +131,7 @@ impl<'a> Lexer<'a> {
 
     /// The next token and where it starts; [`Token::End`] once nothing is left.
     pub fn next(&mut self) -> Result<(Token, usize), TermError> {
-        self.take_while(char::is_whitespace);
+        self.spaced = !self.take_while(char::is_whitespace).is_empty();
         let at = self.at;
         let Some(c) = self.peek() else {
             return Ok((Token::End, at));

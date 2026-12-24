@@ -1201,6 +1201,9 @@ object NativeEngine {
      * Checks a term in x as it is typed (`0,5x^2 - 3x + 1`, `2sin(x)`, `|x|`, `√x`, `e^(-x²)`,
      * `f(x) = 1/(x-2)`). Comma and point are decimal signs, signs of multiplication may be left
      * out, function names are German or English; the grammar is at `bn-core/src/plot/parse.rs`.
+     * Without brackets a function reaches as far as things stand together: `sin 2(x+1)` is
+     * `sin(2(x+1))`, `sin x (x+1)` is `sin(x)·(x+1)`, and in `sin 2 (x+1)` the bracket is
+     * [PLOT_UNEXPECTED], because it could mean either.
      * @return [PLOT_OK], or `code or (position shl 8)` with one of the other `PLOT_*` codes in the
      *   low 8 bits and the index of the character it is about (the length of [expr] when
      *   something is missing at the end). Never throws for a term, whatever it contains. A term
