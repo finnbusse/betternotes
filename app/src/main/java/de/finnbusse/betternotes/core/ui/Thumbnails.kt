@@ -1,19 +1,25 @@
 package de.finnbusse.betternotes.core.ui
 
 import android.graphics.Bitmap
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -21,7 +27,8 @@ import de.finnbusse.betternotes.core.data.db.PageEntity
 import java.io.File
 
 /**
- * Live thumbnail of a page. Shows the paper colour until the bitmap is ready, then cross-fades.
+ * Live thumbnail of a page. What is in memory of the page is shown at once, a newer picture takes its
+ * place; only where there was none, the paper colour is seen first and the picture fades in.
  * Size and clip it from outside; [contentScale] decides how the page fills the box.
  */
 @Composable
@@ -31,15 +38,17 @@ fun PageThumbnail(
     widthPx: Int = 480,
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.TopCenter,
-) {
+) = PagePicture(rememberThumbnail(page, widthPx), page, modifier, contentScale, alignment)
+
+@Composable
+private fun rememberThumbnail(page: PageEntity, widthPx: Int): Bitmap? {
     val app = LocalAppContainer.current
     val store = app.thumbnails
     val settings by app.settings.settings.collectAsStateWithLifecycle()
     val look = remember(settings.adaptInk) { store.look }
-    val bitmap by produceState(store.peek(page, widthPx), page.id, page.thumbVersion, widthPx, look) {
-        value = store.load(page, widthPx)
-    }
-    PagePicture(bitmap, page, modifier, contentScale, alignment)
+    var bitmap by remember(page.id) { mutableStateOf(store.peekAny(page, widthPx)) }
+    LaunchedEffect(page.id, page.thumbVersion, widthPx, look) { bitmap = store.load(page, widthPx) }
+    return bitmap
 }
 
 /**
@@ -65,21 +74,30 @@ fun PageFileThumbnail(
 @Composable
 private fun PagePicture(bitmap: Bitmap?, page: PageEntity, modifier: Modifier, contentScale: ContentScale, alignment: Alignment) {
     Box(modifier.background(Color(page.paperColor))) {
-        Crossfade(bitmap, label = "thumbnail") { current ->
-            if (current != null) {
-                Image(
-                    bitmap = remember(current) { current.asImageBitmap() },
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = contentScale,
-                    alignment = alignment,
-                )
-            }
+        val fading = fadingIn(bitmap != null)
+        if (bitmap != null) {
+            Image(
+                bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().then(fading),
+                contentScale = contentScale,
+                alignment = alignment,
+            )
         }
     }
 }
 
-/** Thumbnail of the first page of a document (empty box for documents without pages). */
+/** What is there from the start is simply there; what comes later fades in. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun fadingIn(there: Boolean): Modifier {
+    val late = remember { !there }
+    if (!late) return Modifier
+    val shown = animateFloatAsState(if (there) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "thumbnail")
+    return Modifier.graphicsLayer { alpha = shown.value }
+}
+
+/** Thumbnail of the first page of a document (empty box for documents without pages); in the library the page lifts out of it when it opens. */
 @Composable
 fun DocumentThumbnail(
     docId: String,
@@ -89,5 +107,11 @@ fun DocumentThumbnail(
 ) {
     val firstPages by LocalAppContainer.current.firstPages.collectAsStateWithLifecycle()
     val page = firstPages[docId]
-    if (page != null) PageThumbnail(page, modifier, widthPx, contentScale) else Box(modifier)
+    if (page == null) {
+        Box(modifier)
+        return
+    }
+    val bitmap = rememberThumbnail(page, widthPx)
+    val aspect = if (bitmap != null) bitmap.width.toFloat() / bitmap.height else page.width / page.height.coerceAtLeast(1f)
+    PagePicture(bitmap, page, modifier.flightPicture(docId, bitmap, Color(page.paperColor), aspect), contentScale, Alignment.TopCenter)
 }

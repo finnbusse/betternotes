@@ -1,0 +1,581 @@
+package de.finnbusse.betternotes.core.ui
+
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+// A notebook opens out of its card: the page lifts off the small picture in the library and grows
+// into the editor, and goes home into the card, wherever that lies by then. The library stands still
+// underneath. Without a card in sight the editor comes and goes with a fade.
+//
+// What flies is only drawn elsewhere. The editor is composed once and laid out where it belongs from
+// the first frame on, so a pen that touches on the way ends the flight and writes where it is; and
+// while the editor leaves, the touches go to the library.
+
+/** Knows the pictures of notebooks in the library, and the change of screens that is under way. */
+@Stable
+class PageFlights {
+    internal val pictures = ArrayList<FlightPictureNode>()
+
+    /** The library as it is laid out now; pictures in windows of their own (menus, sheets) lie in another tree. */
+    internal var library: LayoutCoordinates? = null
+
+    /** Where the library was touched last. */
+    internal var touched = Offset.Zero
+
+    /** Where the page lay that opened last: of several pictures of a notebook it goes home into the nearest. */
+    internal var openedAt = Offset.Zero
+
+    /** One notebook takes the place of another, without the library. */
+    internal var overEditor = false
+        private set
+
+    /** The back gesture is under way: the finger is the clock. */
+    internal var pulled = false
+        private set
+
+    private var tapped: FlightPictureNode? = null
+
+    /** The notebook [docId] is about to open by a touch in the library: out of the picture nearest to it. */
+    fun openFromCard(docId: String) {
+        tapped = find(docId, touched)
+    }
+
+    /** Screens begin to change: from one editor to another one ([overEditor]), or [pulled] by a back gesture. */
+    fun begin(overEditor: Boolean, pulled: Boolean = false) {
+        this.overEditor = overEditor
+        this.pulled = pulled
+    }
+
+    /** The picture the notebook [docId] opens out of, or null when no card was touched for it. */
+    internal fun take(docId: String): FlightPictureNode? = tapped?.takeIf { it.docId == docId && it.isAttached }.also { tapped = null }
+
+    /** The picture of the notebook that is nearest to [near], of those one can see. */
+    internal fun find(docId: String, near: Offset): FlightPictureNode? {
+        var best: FlightPictureNode? = null
+        var distance = Float.MAX_VALUE
+        for (picture in pictures) {
+            if (picture.docId != docId) continue
+            val at = picture.rect() ?: continue
+            val d = (at.center - near).getDistanceSquared()
+            if (d < distance) {
+                best = picture
+                distance = d
+            }
+        }
+        return best
+    }
+
+    /** The library shows notebooks: one that is not among them has no card there. */
+    internal val showsCards: Boolean get() = pictures.any { it.rect() != null }
+}
+
+/** Around the library: the pictures of notebooks in it tell where they are. */
+val LocalPageFlights = staticCompositionLocalOf<PageFlights?> { null }
+
+/** Around the editor: where it shows the page a notebook opens with. */
+val LocalFlightPage = staticCompositionLocalOf<FlightPage?> { null }
+
+/** What a flight asks the canvas that shows the notebook [docId]. */
+@Stable
+class FlightPage internal constructor(val docId: String) {
+    /** The canvas in the editor. */
+    var canvas: LayoutCoordinates? = null
+
+    /** Where the page lies on the canvas (px), and beyond it: what its small picture shows. Null before it is laid out. */
+    var rect: () -> Rect? = { null }
+
+    /** The page is drawn with everything on it: the small picture need not stand in for it any more. */
+    var isShown by mutableStateOf(false)
+
+    internal var editor: LayoutCoordinates? = null
+
+    /** [rect] in px of the editor. */
+    internal fun inEditor(): Rect? {
+        val canvas = canvas?.takeIf { it.isAttached } ?: return null
+        val editor = editor?.takeIf { it.isAttached } ?: return null
+        val at = rect() ?: return null
+        if (at.width < 1f) return null
+        return at.translate(editor.localPositionOf(canvas, Offset.Zero))
+    }
+}
+
+/** The finger draws the page along: a spring would be home at half the way. */
+private val Pulled = tween<Float>(300, easing = CubicBezierEasing(0.3f, 0f, 0.6f, 1f))
+
+/** 0 while the screen is not there, 1 when it is. As long as it moves, the screen below stays as well. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AnimatedVisibilityScope.flightProgress(flights: PageFlights): State<Float> {
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    return transition.animateFloat({ flights.spec(spatial, effects) }, label = "flight") { if (it == EnterExitState.Visible) 1f else 0f }
+}
+
+private fun PageFlights.spec(normal: FiniteAnimationSpec<Float>, overEditor: FiniteAnimationSpec<Float>) = when {
+    pulled -> Pulled
+    this.overEditor -> overEditor
+    else -> normal
+}
+
+/** The library: stands still under the pages that fly, and knows where its pictures are. */
+@Composable
+fun AnimatedVisibilityScope.UnderFlights(flights: PageFlights, content: @Composable () -> Unit) {
+    flightProgress(flights)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPlaced { flights.library = it }
+            .then(PressElement { flights.touched = it }),
+        propagateMinConstraints = true,
+    ) { CompositionLocalProvider(LocalPageFlights provides flights, content = content) }
+}
+
+/**
+ * The editor of the notebook [docId]: grows out of the card it was opened with, and goes back into it.
+ * [isGone] when it is not what one is at any more: a way that is turned back is played backwards, and
+ * the change of screens itself knows nothing of it.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AnimatedVisibilityScope.Flying(flights: PageFlights, docId: String, isGone: Boolean, content: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val progress = flightProgress(flights)
+    val fadeIn = motion.defaultEffectsSpec<Float>()
+    val fadeOver = motion.fastEffectsSpec<Float>()
+    val fade = transition.animateFloat({ flights.spec(fadeIn, fadeOver) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
+    val flight = remember(flights, docId) { Flight(flights, docId) }
+    val leaving = isGone || transition.targetState != EnterExitState.Visible
+    val here = !leaving && transition.currentState == EnterExitState.Visible
+    // The small picture stays in the place of the page until that has its ink.
+    val cover = animateFloatAsState(if (flight.page.isShown || here) 0f else 1f, motion.defaultEffectsSpec(), label = "cover")
+    val backdrop = BnTheme.backdrop
+    SideEffect { flight.onState(here, leaving, progress.value) }
+    DisposableEffect(flight) { onDispose { flight.end() } }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawWithContent {
+                if (here) drawContent() else with(flight) { draw(leaving, progress, fade, cover, backdrop) }
+            },
+        propagateMinConstraints = true,
+    ) {
+        // While leaving, the editor lies far away and is drawn back: what is under it gets the touches.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationX = if (leaving) AWAY else 0f }
+                .then(PressElement { flight.land() })
+                .onPlaced { flight.page.editor = it },
+            propagateMinConstraints = true,
+        ) { CompositionLocalProvider(LocalFlightPage provides flight.page, content = content) }
+    }
+}
+
+/** How far (px) an editor that leaves lies from where it is drawn. */
+private const val AWAY = 8192f
+
+/** One editor on its way out of a card and into it. */
+private class Flight(private val flights: PageFlights, private val docId: String) {
+    val page = FlightPage(docId)
+
+    /** The picture in the library that belongs to the page, empty while the page is away. */
+    private var home: FlightPictureNode? = null
+        set(value) {
+            if (value === field) return
+            field?.isAway = false
+            field = value
+            value?.isAway = true
+        }
+
+    /** Where that picture lies (px of the window), and what it shows. Null: there is none, or it is not known yet. */
+    private var card: Rect? = null
+    private var shown: Bitmap? = null
+    private var picture: ImageBitmap? = null
+    private var paper = Color.White
+    private var aspect = 1f
+
+    /** The progress at which the page fills the window. It is less than 1 when it was touched or found its card on the way ([waited]). */
+    private var full = 1f
+    private var waited = false
+
+    /** Where on the way (in parts of it) it turned back, and the card it came from. */
+    private var turnedAt = 0f
+    private var cameFrom: Rect? = null
+
+    private var isLeaving = false
+    private var isHere = false
+    private var hasLeft = false
+
+    /** No card for it in the library: it fades, on the way back perhaps only from the moment that is known ([late]). */
+    private var plain = false
+    private var late = false
+
+    /** It came over another editor, or goes away under one. */
+    private val replaces = flights.overEditor
+    private var isReplaced = false
+
+    /** A touch wants the editor where it is. */
+    private var landed by mutableStateOf(false)
+
+    /** Where the editor shows the page, as long as that is only guessed, and from which part of the way on it is known. */
+    private var known: Rect? = null
+    private var knownFrom = 0f
+
+    private val path = Path()
+    private val shade = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val veil = Paint()
+
+    private var start = flights.take(docId)
+
+    init {
+        // Once: the library puts what was opened in another place while the page still comes out of here.
+        card = start?.rect()?.also { flights.openedAt = it.center }
+        if (card != null) start?.let(::look)
+        plain = card == null
+    }
+
+    private fun look(at: FlightPictureNode) {
+        if (at.picture !== shown) {
+            shown = at.picture
+            picture = shown?.asImageBitmap()
+        }
+        paper = at.paper
+        aspect = at.aspect
+    }
+
+    /** The state of the change of screens, before the frame in which it is seen; [progress] of the way. */
+    fun onState(here: Boolean, leaving: Boolean, progress: Float) {
+        start?.let { if (card != null) home = it }
+        start = null
+        if (here) {
+            if (!isHere) end()
+        } else if (leaving && !isLeaving) {
+            isReplaced = flights.overEditor
+            if (isHere || landed) {
+                // sets out from where it lies, for a card that is still to be found
+                full = if (landed) progress.coerceAtLeast(MIN_WAY) else 1f
+                waited = false
+                plain = false
+                card = null
+                turnedAt = 0f
+            } else if (!plain) {
+                turnedAt = progress / full
+                cameFrom = card
+                home = null
+            }
+            landed = false
+            hasLeft = true
+            // the page stands still in the editor as far as the flight is concerned
+            known = page.inEditor() ?: known
+            knownFrom = 0f
+        }
+        isHere = here
+        isLeaving = leaving
+    }
+
+    /** The editor is touched while it comes: it is where it belongs from this moment on. */
+    fun land() {
+        if (!isHere && !isLeaving) landed = true
+    }
+
+    /** The way is over: the editor is there, or gone. */
+    fun end() {
+        home = null
+        card = null
+        cameFrom = null
+        picture = null
+        shown = null
+        known = null
+        knownFrom = 0f
+        full = 1f
+        waited = false
+        turnedAt = 0f
+        plain = false
+        late = false
+        hasLeft = false
+        landed = false
+    }
+
+    fun ContentDrawScope.draw(leaving: Boolean, progress: State<Float>, fade: State<Float>, cover: State<Float>, backdrop: Color) {
+        val away = if (leaving) AWAY else 0f
+        if (landed && !leaving) return drawContent()
+        if (leaving && isReplaced) return drawAt(away)
+        if (replaces && !hasLeft) return faded(fade.value) { drawContent() }
+        val p = progress.value
+        if (leaving && !plain) findHome(p)
+        val card = card
+        if (card == null) {
+            if (plain) {
+                val part = (p / full).coerceIn(0f, if (hasLeft) 1f else 2f)
+                faded(if (late) part else fade.value) {
+                    val s = lerp(0.96f, 1f, part)
+                    withTransform({ scale(s, s) }) { this@draw.drawAt(away) }
+                }
+            } else {
+                waited = true
+                drawAt(away)
+            }
+            return
+        }
+        // arrived: the card has its picture back, in the frame before this one
+        if (leaving && p <= 0f) {
+            if (home?.isAway == false) return
+            home?.isAway = false
+        } else {
+            home?.isAway = true
+        }
+        // out of the card it may swing a little beyond its place; a page that was pulled lies back down in it
+        val q = (p / full).coerceIn(0f, if (hasLeft) 1f else 2f)
+        val at = if (turnedAt > 0f) lerp(card, cameFrom ?: card, (q / turnedAt).coerceIn(0f, 1f)) else card
+        fly(q, at, away, max(cover.value, if (hasLeft) 1f - q / 0.4f else 0f).coerceIn(0f, 1f), backdrop)
+    }
+
+    /** Looks where the page belongs in the library, in every frame: the list may still be coming, or move. */
+    private fun findHome(p: Float) {
+        val from = home?.takeIf { it.rect() != null } ?: flights.find(docId, flights.openedAt)
+        if (from != null) {
+            if (card == null && waited) full = p.coerceAtLeast(MIN_WAY)
+            home = from
+            card = from.rect()
+            look(from)
+        } else if (card == null && (flights.showsCards || p < full * WAIT)) {
+            plain = true
+            late = true
+            if (waited) full = p.coerceAtLeast(MIN_WAY)
+        }
+    }
+
+    /** The page a part [q] of the way from the [card] to where the editor shows it. */
+    private fun ContentDrawScope.fly(q: Float, card: Rect, away: Float, cover: Float, backdrop: Color) {
+        val inside = q.coerceIn(0f, 1f)
+        // where the whole page would lie, of which the card shows the upper part, and where it goes
+        val guess = Rect(Offset(12.dp.toPx(), 88.dp.toPx()), Size(size.width - 24.dp.toPx(), (size.width - 24.dp.toPx()) / aspect))
+        if (!isLeaving) page.inEditor()?.let {
+            if (known == null) knownFrom = inside
+            known = it
+        }
+        val real = known ?: guess
+        val target = if (knownFrom > 0f && inside < 1f) lerp(guess, real, ((inside - knownFrom) / (1f - knownFrom)).coerceIn(0f, 1f)) else real
+        val width = max(card.width, card.height * aspect)
+        val left = lerp(card.center.x - width / 2f, target.left, q)
+        val top = lerp(card.top, target.top, q)
+        val wide = lerp(width, target.width, q)
+        val box = lerp(card, size.toRect(), inside)
+        val radius = lerp(min(12.dp.toPx(), card.height * 0.16f), 0f, inside)
+        drawIntoCanvas {
+            // soft, and gone at both ends: in the card it lies on the paper, in the end it is the window
+            val alpha = 44f * min(1f, inside / 0.1f) * (1f - inside)
+            shade.color = backdrop.toArgb()
+            shade.setShadowLayer(18.dp.toPx(), 0f, 5.dp.toPx(), alpha.roundToInt() shl 24)
+            it.nativeCanvas.drawRoundRect(box.left, box.top, box.right, box.bottom, radius, radius, shade)
+        }
+        path.rewind()
+        path.addRoundRect(RoundRect(box, CornerRadius(radius)))
+        clipPath(path) {
+            if (cover < 1f) {
+                val s = wide / real.width
+                // what of the page lies beyond the canvas is not drawn there
+                drawRect(paper, Offset(left, top), Size(wide, real.height * s))
+                withTransform({
+                    translate(left - real.left * s, top - real.top * s)
+                    scale(s, s, Offset.Zero)
+                }) { this@fly.drawAt(away) }
+            }
+            if (cover > 0f) drawPicture(left, top, wide, cover)
+        }
+    }
+
+    /** The small picture, as large as the page. */
+    private fun DrawScope.drawPicture(left: Float, top: Float, width: Float, alpha: Float) {
+        val height = width / aspect
+        val picture = picture ?: return drawRect(paper, Offset(left, top), Size(width, height), alpha)
+        drawImage(
+            picture,
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(width.roundToInt(), height.roundToInt()),
+            alpha = alpha,
+        )
+    }
+
+    private fun ContentDrawScope.drawAt(away: Float) {
+        if (away == 0f) drawContent() else withTransform({ translate(-away, 0f) }) { this@drawAt.drawContent() }
+    }
+
+    private inline fun ContentDrawScope.faded(alpha: Float, block: ContentDrawScope.() -> Unit) {
+        if (alpha >= 1f) return block()
+        drawIntoCanvas {
+            veil.alpha = alpha.coerceIn(0f, 1f)
+            it.saveLayer(size.toRect(), veil)
+            block()
+            it.restore()
+        }
+    }
+
+    private companion object {
+        /** So much of the way back is left to a library that still reads what is in it. */
+        const val WAIT = 0.7f
+        const val MIN_WAY = 0.05f
+    }
+}
+
+/**
+ * The small picture of the first page of [docId] in the library: a page that opens lifts out of it.
+ * [picture] is what it shows at the moment, on [paper] and with the [aspect] of the page.
+ */
+internal fun Modifier.flightPicture(docId: String, picture: Bitmap?, paper: Color, aspect: Float): Modifier =
+    this then FlightPictureElement(docId, picture, paper, aspect)
+
+private data class FlightPictureElement(val docId: String, val picture: Bitmap?, val paper: Color, val aspect: Float) : ModifierNodeElement<FlightPictureNode>() {
+    override fun create() = FlightPictureNode(docId, picture, paper, aspect)
+    override fun update(node: FlightPictureNode) {
+        node.docId = docId
+        node.picture = picture
+        node.paper = paper
+        node.aspect = aspect
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "flightPicture"
+        properties["docId"] = docId
+    }
+}
+
+/** Plain fields, asked while a page flies: nothing is composed or laid out for them. */
+internal class FlightPictureNode(var docId: String, var picture: Bitmap?, var paper: Color, var aspect: Float) :
+    Modifier.Node(), LayoutAwareModifierNode, DrawModifierNode, CompositionLocalConsumerModifierNode {
+    private var flights: PageFlights? = null
+    private var coordinates: LayoutCoordinates? = null
+
+    /** The page is on its way: it is not in its card as well. */
+    var isAway = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (isAttached) invalidateDraw()
+        }
+
+    override fun onAttach() {
+        flights = currentValueOf(LocalPageFlights)?.also { it.pictures += this }
+    }
+
+    override fun onDetach() {
+        flights?.pictures?.remove(this)
+        flights = null
+        coordinates = null
+        isAway = false
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+    }
+
+    override fun ContentDrawScope.draw() {
+        if (!isAway) drawContent()
+    }
+
+    /** Where it lies in the window of the library; null when less than half of it is seen, or it lies askew (in a folder, in the hand). */
+    fun rect(): Rect? {
+        val at = coordinates?.takeIf { it.isAttached } ?: return null
+        val library = flights?.library?.takeIf { it.isAttached } ?: return null
+        val root = at.findRootCoordinates()
+        if (root !== library.findRootCoordinates()) return null
+        val w = at.size.width.toFloat()
+        val h = at.size.height.toFloat()
+        val a = root.localPositionOf(at, Offset.Zero)
+        val b = root.localPositionOf(at, Offset(w, h))
+        val c = root.localPositionOf(at, Offset(w, 0f))
+        if (abs(a.y - c.y) > 0.5f || b.x - a.x < 1f || b.y - a.y < 1f) return null
+        val seen = at.boundsInRoot()
+        if (seen.width * seen.height < (b.x - a.x) * (b.y - a.y) / 2f) return null
+        return Rect(a, b)
+    }
+}
+
+/** Tells where a finger or pen comes down, before anybody else hears of it; a pen that hovers is about to. */
+private data class PressElement(val onPress: (Offset) -> Unit) : ModifierNodeElement<PressNode>() {
+    override fun create() = PressNode(onPress)
+    override fun update(node: PressNode) {
+        node.onPress = onPress
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "press"
+    }
+}
+
+private class PressNode(var onPress: (Offset) -> Unit) : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass != PointerEventPass.Initial) return
+        val change = pointerEvent.changes.firstOrNull() ?: return
+        val pen = change.type == PointerType.Stylus || change.type == PointerType.Eraser
+        if (pointerEvent.type == PointerEventType.Press || pen) onPress(change.position)
+    }
+
+    override fun onCancelPointerInput() = Unit
+}

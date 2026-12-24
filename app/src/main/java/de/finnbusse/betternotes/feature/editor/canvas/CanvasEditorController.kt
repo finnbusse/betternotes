@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.engine.PageHealth
+import de.finnbusse.betternotes.core.ui.FlightPage
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,6 +13,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
@@ -803,6 +805,30 @@ class CanvasEditorController internal constructor(
         return sr > 0 && sl < vp.width && sb > 0 && st < vp.height
     }
 
+    /** The way of this notebook out of its card and back; null when it is shown some other way. */
+    internal var flight: FlightPage? = null
+
+    /**
+     * Where the page in the middle lies (px of the canvas, on and beyond it); of a whiteboard the part
+     * its thumbnail shows. When that begins far out of sight it is the free area instead: what is seen
+     * comes and goes for the whole page then. Null before the pages are laid out.
+     */
+    internal fun pageInView(): Rect? {
+        val vp = viewport
+        if (!restored || !vp.hasSize) return null
+        val free = Rect(vp.padLeft, vp.padTop, vp.width - vp.padRight, vp.height - vp.padBottom)
+        fun near(at: Rect) = at.left in -vp.width / 2f..vp.width.toFloat() && at.top in -vp.height / 2f..vp.height.toFloat() && at.right > 0f && at.bottom > 0f
+        val l = vp.layout
+        if (l.infinite) {
+            val b = boardContent() ?: return free
+            return Rect(vp.screenX(b[0]), vp.screenY(b[1]), vp.screenX(b[2]), vp.screenY(b[3])).takeIf(::near) ?: free
+        }
+        if (l.count == 0) return free
+        val i = vp.centerPage().coerceIn(0, l.count - 1)
+        val page = Rect(vp.screenX(l.left(i)), vp.screenY(l.top(i)), vp.screenX(l.right(i)), vp.screenY(l.bottom(i)))
+        return if (near(page)) page else Rect(max(page.left, free.left), free.top, min(page.right, free.right), free.bottom)
+    }
+
     // ------------------------------------------------------------------ frame loop
 
     private var frameScheduled = false
@@ -1014,11 +1040,10 @@ class CanvasEditorController internal constructor(
         val vp = viewport
         if (!vp.hasSize || vp.layout.count == 0) return
         if (vp.layout.infinite) {
-            val ep = slots.firstOrNull()?.engine
-            val b = FloatArray(4)
-            if (ep != null && engineCall { NativeEngine.pageContentBounds(ep.handle, b) } == true) {
-                val w = max(b[2] - b[0], 1f) + 48f
-                val h = max(b[3] - b[1], 1f) + 48f
+            val b = boardContent()
+            if (b != null) {
+                val w = b[2] - b[0]
+                val h = b[3] - b[1]
                 val s = vp.clampScale(min((vp.width - vp.padLeft - vp.padRight) / w, (vp.height - vp.padTop - vp.padBottom) / h))
                 moveTo(s, (b[0] + b[2]) / 2f, (b[1] + b[3]) / 2f, animate)
             } else {
@@ -1032,6 +1057,18 @@ class CanvasEditorController internal constructor(
         val cx = if (l.mode == ScrollMode.VERTICAL) l.centerX(i) else l.centerX(i)
         val cy = if (l.mode == ScrollMode.VERTICAL) vp.docY(vp.focusY) else l.centerY(i)
         moveTo(s, cx, cy, animate)
+    }
+
+    /** What is on a whiteboard with a margin around it (left, top, right, bottom in pt), as its thumbnail shows it; null when that is empty. */
+    private fun boardContent(): FloatArray? {
+        val ep = slots.firstOrNull()?.engine ?: return null
+        val b = FloatArray(4)
+        if (engineCall { NativeEngine.pageContentBounds(ep.handle, b) } != true) return null
+        b[0] -= BOARD_MARGIN
+        b[1] -= BOARD_MARGIN
+        b[2] += BOARD_MARGIN
+        b[3] += BOARD_MARGIN
+        return b
     }
 
     override suspend fun startOverOnDamagedPage(pageId: String): Boolean {
@@ -1681,6 +1718,9 @@ class CanvasEditorController internal constructor(
         /** The pen is not coming back at once: what waited for it moves, as the chrome does. */
         const val REST_AFTER_PEN_MS = 500L
         const val DUPLICATE_OFFSET = 16f
+
+        /** The space (pt) a whiteboard's thumbnail leaves around what is on it. */
+        const val BOARD_MARGIN = 24f
         const val STICKER_SIZE = 140f
 
         /** Dirty rect covering a whole page. */

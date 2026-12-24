@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.LocalFlightPage
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.EditorController
@@ -89,12 +90,22 @@ fun EditorCanvas(
     val covers = LocalCanvasCovers.current
     val ime = WindowInsets.ime
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    // a notebook that opens or closes flies with the page it shows
+    val flight = LocalFlightPage.current?.takeIf { it.docId == canvas.docId }
+    DisposableEffect(flight, canvas) {
+        if (flight != null) {
+            flight.rect = canvas::pageInView
+            canvas.flight = flight
+        }
+        onDispose { canvas.flight = null }
+    }
     key(canvas) {
         AndroidView(
             factory = { ctx -> CanvasHostView(ctx, canvas) },
             // The padding is read while laying out, not while composing: a padding that changes on
             // every frame (the page panel sliding in) moves the page without recomposing anything.
             modifier = modifier.then(CancelledInputElement(canvas)).onGloballyPositioned {
+                flight?.canvas = it
                 canvas.host?.ink?.onSurroundingsChanged()
             }.layout { measurable, constraints ->
                 val p = contentPadding

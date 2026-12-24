@@ -66,6 +66,18 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         c.input.checkCommittedWet()
         c.input.requestTilesOutOfView()
         c.selectionState.checkLeaving()
+        c.flight?.let { if (!it.isShown && isComplete()) c.host?.post { it.isShown = true } }
+    }
+
+    /** The page in the middle is drawn with everything that is on it, as far as one sees it. */
+    private fun isComplete(): Boolean {
+        val ps = c.slots.getOrNull(c.viewport.centerPage()) ?: return false
+        if (ps.engine == null || ps.entity.pdfAsset != null && !ps.infinite && ps.pdfPreview == null) return false
+        clip.set(0f, 0f, ps.clipW, ps.clipH)
+        if (!cutToView(ps, clip)) return true
+        return (TileGrid.LAYER_INK..TileGrid.LAYER_HIGHLIGHT).all { layer ->
+            c.tiles.isCurrent(ps.slot, layer, renderLevel, clip.left, clip.top, clip.right, clip.bottom, ps.clipW, ps.clipH, 0L, range)
+        }
     }
 
     private fun drawPage(canvas: Canvas, ps: PageSlot) {
