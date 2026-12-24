@@ -279,4 +279,7 @@ class LaserTrail {
 }
 
 /** A search hit highlight (page coordinates) that fades out from [startMs] (uptime) on. */
-class Flash(val pageId: String, val rects: List<RectF>, val startMs: Long)
+class Flash(val pageId: String, val rects: List<RectF>, val quiet: Boolean = false) {
+    /** When it lit up (uptime ms); 0 while the page is still on its way there. */
+    var startMs = 0L
+}

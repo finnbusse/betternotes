@@ -987,7 +987,7 @@ class CanvasEditorController internal constructor(
         vp.pageTarget(i, t)
         // keep the current zoom when zoomed in on paged documents
         val s = if (vp.zoom > 1.01f && !vp.layout.infinite) vp.scale else t[0]
-        moveTo(s, t[1], t[2], animate)
+        if (animate) travelTo(s, t[1], t[2]) else moveTo(s, t[1], t[2], animate = false)
     }
 
     /** Takes doc point ([docX], [docY]) to screen ([fx], [fy]) with [scale], but never while something is written: the page stands still under the pen. */
@@ -1091,8 +1091,20 @@ class CanvasEditorController internal constructor(
 
     override fun flashRegions(pageId: String, regions: List<RectF>) {
         val ps = slotsById[pageId] ?: return
-        if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
-        flashes += Flash(pageId, regions.map { RectF(it) }, SystemClock.uptimeMillis())
+        if (regions.isEmpty()) return
+        val all = RectF(regions[0])
+        for (r in regions) all.union(r)
+        // when they are too far apart to be seen together, the first one is
+        val free = FloatArray(4).also { viewport.freeArea(it) }
+        val shown = if (all.height() * viewport.scale <= free[3] - free[1]) all else regions.minBy { it.top }
+        if (restored) reveal(ps, shown) else scrollToPage(ps.index, animate = false)
+        light(Flash(pageId, regions.map { RectF(it) }))
+    }
+
+    /** Lights [flash] up, now or when the page has come there. */
+    private fun light(flash: Flash) {
+        flashes += flash
+        input.expire(SystemClock.uptimeMillis())
         requestFrame()
         invalidate()
     }
@@ -1166,7 +1178,15 @@ class CanvasEditorController internal constructor(
         SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(union)) union else EVERYWHERE.copyOf(), this))
         updateHistoryFlags()
         invalidate()
-        if (!isPageVisible(ps)) scrollToPage(ps.index, animate = true)
+        if (isDirty(union)) {
+            val changed = RectF(union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
+            if (isNoticed(ps, changed)) return
+            reveal(ps, changed)
+            flashes.removeAll { it.quiet }
+            light(Flash(ps.id, listOf(changed), quiet = true))
+        } else if (!isPageVisible(ps)) {
+            scrollToPage(ps.index, animate = true)
+        }
     }
 
     /** Runs [steps] engine undo (or redo) steps on [ps] with all bookkeeping (page text undo). */

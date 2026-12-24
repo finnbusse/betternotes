@@ -223,6 +223,14 @@ class Viewport(var density: Float = 1f) {
         }
     }
 
+    /** The part of the window (px) that nothing covers, a keyboard on its way up included, into [out] `[l, t, r, b]`. */
+    fun freeArea(out: FloatArray) {
+        out[0] = padLeft
+        out[1] = padTop
+        out[2] = max(padLeft + 1f, width - padRight)
+        out[3] = max(padTop + 1f, height - padBottom + padKeyboard - max(padKeyboard, keyboardDue))
+    }
+
     /** Screen x/y of the centre of the area not covered by chrome. */
     val focusX: Float get() = padLeft + (width - padLeft - padRight) / 2f
     val focusY: Float get() = padTop + (height - padTop - padBottom) / 2f
@@ -283,6 +291,13 @@ class ViewportAnimator(private val vp: Viewport, private val motionAllowed: () -
             spring.target = target
             spring.velocity = velocity
             way = if (abs(target - at) < REST_PX && abs(velocity) < REST_SPEED) Way.REST else Way.SPRING
+        }
+
+        /** Where it comes to rest within [range], from [at]. */
+        fun restsAt(at: Float, range: FloatArray): Float = when (way) {
+            Way.REST -> at
+            Way.GLIDE -> (at + spring.velocity / FRICTION).coerceIn(range[0], range[1])
+            Way.SPRING -> spring.target
         }
 
         /** Advances from [at] within [range]; returns where the axis is now. */
@@ -461,6 +476,22 @@ class ViewportAnimator(private val vp: Viewport, private val motionAllowed: () -
         a.value = value
         a.target = target
         a.velocity = velocity
+    }
+
+    /** Where the page comes to rest: scale and translation, into [out] `[scale, tx, ty]`. */
+    fun restsAt(out: FloatArray) {
+        if (zooming) {
+            val s = exp(logScale.target)
+            out[0] = s
+            out[1] = anchorX - docX.target * s
+            out[2] = anchorY - docY.target * s
+            return
+        }
+        out[0] = vp.scale
+        vp.txRange(vp.scale, range)
+        out[1] = x.restsAt(vp.tx, range)
+        vp.tyRange(vp.scale, range)
+        out[2] = y.restsAt(vp.ty, range)
     }
 
     /** Springs scale and translation back into the allowed range, anchored at ([fx], [fy]). */

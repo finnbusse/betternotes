@@ -22,9 +22,11 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkTone
 import de.finnbusse.betternotes.feature.editor.render.TextLinks
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 
 /**
@@ -1183,7 +1185,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Lets go of what has faded out at [now] (uptime ms). */
     fun expire(now: Long) {
         c.laser.expire(now, LASER_FADE_MS)
-        if (c.flashes.isNotEmpty()) c.flashes.removeAll { now - it.startMs > FLASH_MS }
+        if (c.flashes.isEmpty()) return
+        // what a move brings into the window lights up when the eye has arrived
+        if (!c.animator.isSeenMoving) for (f in c.flashes) if (f.startMs == 0L) f.startMs = now
+        c.flashes.removeAll { it.startMs != 0L && now - it.startMs > if (it.quiet) PULSE_MS else FLASH_MS }
     }
 
     /** The overlay, with the wet ink and the cursor ([ink]) unless they are drawn elsewhere ([InkStage]). */
@@ -1361,12 +1366,11 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private fun drawFlashes(canvas: Canvas) {
         if (c.flashes.isEmpty()) return
         val now = AnimationUtils.currentAnimationTimeMillis()
+        val moves = c.motionAllowed()
         for (f in c.flashes) {
+            if (f.startMs == 0L) continue
             val ps = c.slot(f.pageId) ?: continue
-            val t = ((now - f.startMs) / FLASH_MS.toFloat()).coerceIn(0f, 1f)
-            // two soft pulses, then fade out
-            val pulse = 0.65f + 0.35f * kotlin.math.cos(t * 4f * Math.PI.toFloat())
-            val a = (1f - t * t) * pulse
+            val a = (if (f.quiet) PULSE_ALPHA else 1f) * if (moves) glow(now - f.startMs, f.quiet) else 1f
             flashPaint.color = c.colors.flash
             flashPaint.alpha = (((c.colors.flash ushr 24) and 0xFF) * a).toInt().coerceIn(0, 255)
             for (r in f.rects) {
@@ -1376,9 +1380,25 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         }
     }
 
+    /** How bright a flash is [ms] after it lit up: it is there quickly, dips once and goes; a [quiet] one only comes and goes. */
+    private fun glow(ms: Long, quiet: Boolean): Float {
+        if (quiet) return sin(Math.PI.toFloat() * (ms / PULSE_MS.toFloat()).coerceIn(0f, 1f))
+        val come = (ms / FLASH_IN_MS).coerceIn(0f, 1f)
+        val dip = ((ms - FLASH_IN_MS) / FLASH_DIP_MS).coerceIn(0f, 1f)
+        val go = ((ms - FLASH_IN_MS - FLASH_DIP_MS) / (FLASH_MS - FLASH_IN_MS - FLASH_DIP_MS)).coerceIn(0f, 1f)
+        return come * (1f - FLASH_DIP * (1f - cos(2f * Math.PI.toFloat() * dip)) / 2f) * (1f - go * go)
+    }
+
     companion object {
         const val LASER_FADE_MS = 700L
-        const val FLASH_MS = 1800L
+
+        /** How long a search hit is lit, and how long what an undo changed out of sight. */
+        const val FLASH_MS = 1200L
+        const val PULSE_MS = 500L
+        private const val PULSE_ALPHA = 0.6f
+        private const val FLASH_IN_MS = 120f
+        private const val FLASH_DIP_MS = 480f
+        private const val FLASH_DIP = 0.4f
 
         /** A pinch that ends this close to fit width ends at it. */
         private val FIT_RANGE = ViewportAnimator.FIT_FROM..1.03f
