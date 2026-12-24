@@ -11,8 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
+import kotlin.random.Random
 
-/** Records silence, and plays it. */
+/** Stands in a room in which somebody speaks. What it records is silent. */
 internal class Microphone : AudioPlatform {
     fun controller(app: AppContainer): DefaultAudioController {
         val watched = MutableStateFlow(false)
@@ -24,6 +25,7 @@ internal class Microphone : AudioPlatform {
     }
 
     private var recorded = 0L
+    private val voice = Random(3)
 
     private inner class Recorder : RecorderEngine {
         private var since = 0L
@@ -33,7 +35,7 @@ internal class Microphone : AudioPlatform {
             since = System.currentTimeMillis()
         }
 
-        override fun maxAmplitude() = 0
+        override fun maxAmplitude() = voice.nextInt(500, 20_000)
 
         override fun stop() {
             recorded = System.currentTimeMillis() - since

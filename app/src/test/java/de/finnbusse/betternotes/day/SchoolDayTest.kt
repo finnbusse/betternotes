@@ -4,11 +4,15 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.core.Count
+import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.safety.DatabaseCopies
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
+import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +43,7 @@ class SchoolDayTest {
         VirtualDay.advance(10_000)
 
         var lines = 0
+        val began = VirtualDay.now
         val before = tablet.costs()
         while (pen.strokes < STROKES_OF_A_LESSON / 2) {
             pen.line(canvas, random, Pen.LINES[lines % LINES_OF_A_PAGE])
@@ -50,6 +55,7 @@ class SchoolDayTest {
             }
         }
         val lesson = tablet.costs() - before
+        val minutes = (VirtualDay.now - began) / MINUTE
         tablet.back()
         VirtualDay.advance(2 * MINUTE)
         val afterwards = tablet.costs() - before
@@ -59,10 +65,16 @@ class SchoolDayTest {
             atMost("saves of page files", lesson[Count.SAVE], 110, "a stroke waits five seconds for the page file at most: a line that takes longer has two or three of them")
             atMost("bytes of page files and logs", lesson.pageBytes, 4_000_000)
             atMost("forced writes of them", lesson.forced, pen.strokes + 5 * lesson[Count.SAVE])
+            atLeast("forced writes of them", lesson.forced, pen.strokes, "every stroke has its own")
+            atMost("descriptions of the notebook", lesson.ownFiles[DocumentFiles.DESCRIPTION] ?: 0, 1 + lines / LINES_OF_A_PAGE + minutes / 5, "one with each page that is new, and every five minutes")
+            atMost("other files of the app itself", lesson.ownFiles.filterKeys { it != DocumentFiles.DESCRIPTION }.values.sum(), minutes / 20, "an earlier state of a page every twenty minutes")
             atMost("commits of the database", lesson.commits, lesson[Count.SAVE] + 5)
             atMost("the pages are drawn anew", lesson[Count.DRAW_PAGES], 3 * pen.strokes)
             atMost("the pages are drawn anew while nobody touches them", pen.redrawnAtRest, 0)
             atMost("percent of the canvas that is drawn in a frame of a stroke", 100 * pen.strokePixels / pen.strokeFrames / area, 3)
+            atMost("percent of the canvas that is drawn for a stroke, all its frames together", 100.0 * pen.strokePixels / pen.strokes / area, 7)
+            atMost("the window is drawn", lesson.frames, 10 * pen.strokes)
+            atMost("compositions", lesson.compositions, lesson[Count.SAVE] + 5)
             atMost("tiles", lesson[Count.TILE], pen.touchedTiles)
             atMost("lines read while the page is open", lesson[Count.LINE], 0)
             atMost("lines read after it was closed", afterwards[Count.LINE], 1.2 * lines)
@@ -71,6 +83,32 @@ class SchoolDayTest {
         }
         assertTrue("every line can be found", afterwards[Count.LINE] >= lines)
         tablet.checkInk()
+    }
+
+    /** A word with everything that follows the pen: ink, and what is gone when the pen has left. */
+    @Test
+    fun a_word_with_each_tool() = Tablet(MORNING).use { tablet ->
+        val doc = tablet.notebook("Physik")
+        tablet.launch()
+        val canvas = tablet.open(doc)
+        val area = canvas.width.toDouble() * canvas.height
+        val budget = Budget("A word with each tool")
+        for ((i, tool) in listOf(Tool.PEN, Tool.HIGHLIGHTER, Tool.SHAPE, Tool.LASER, Tool.LASSO).withIndex()) {
+            canvas.controller.selectTool(tool)
+            VirtualDay.advance(10_000)
+            val before = tablet.costs()
+            tablet.pen.word(canvas, random, Pen.LINES[2 * i], ink = tool != Tool.LASER && tool != Tool.LASSO)
+            VirtualDay.advance(3_000)
+            val word = tablet.costs() - before
+            val percent = 100 * word[Count.OVERLAY_PIXELS] / word[Count.DRAW_OVERLAY].toDouble() / area
+            if (tool == Tool.LASSO) {
+                budget.atMost("$tool: percent of the canvas that is drawn in a frame", percent, 5, "its line lies around all that is caught")
+            } else {
+                budget.atMost("$tool: percent of the canvas that is drawn in a frame", percent, 3)
+            }
+            budget.atLeast("$tool: is drawn", word[Count.DRAW_OVERLAY], 20)
+        }
+        budget.check()
     }
 
     /** What is on the screen while somebody listens, thinks or is somewhere else. */
@@ -140,7 +178,13 @@ class SchoolDayTest {
         tablet.dismiss()
 
         app.audio.startRecording(first, null)
-        VirtualDay.advance(MINUTE)
+        rest(
+            "a recording of somebody who speaks", wakeUps = 36_600, frames = 12_001,
+            because = "the time and the level twenty times a second: a timer and the frame, and once a second what was recorded is forced to the disk",
+        )
+        tablet.cover()
+        rest("a recording with the display off", wakeUps = 600, because = "once a second what was recorded is forced to the disk")
+        tablet.uncover()
         app.audio.stopRecording()
         VirtualDay.advance(1_000)
         val recording = VirtualDay.doing { app.db.recordingDao().getForDocument(first) }.single()
@@ -156,6 +200,10 @@ class SchoolDayTest {
         tablet.wait("two notebooks") { tablet.canvases.size == 2 }
         rest("two notebooks side by side", wakeUps = 1, because = index)
 
+        // What was written and recorded goes into the copy on the tablet, an hour after the last one.
+        tablet.cover()
+        VirtualDay.advance(HOUR)
+        tablet.uncover()
         controller.selectTool(Tool.LASER)
         tablet.pen.tap(canvas, 300f, 300f)
         VirtualDay.advance(300)
@@ -257,9 +305,16 @@ class SchoolDayTest {
         VirtualDay.advance(10 * HOUR)
 
         tablet.checkInk()
+        val day = tablet.costs() - before
         Budget("A day at school, ${pen.strokes} strokes").apply {
             atMost("ink on the disk after the pen has left the paper, ms", pen.longestUnsafe, 200)
             atMost("requests without a network", tablet.requestsWithoutNetwork, 0)
+            atMost("requests to the server for a backup", day[Count.REQUEST].toDouble() / tablet.syncs, 11)
+            val files = HashMap(day.ownFiles)
+            atMost("copies of the database", files.remove(DatabaseCopies.INFO) ?: 0, 1)
+            atMost("descriptions of a notebook", files.remove(DocumentFiles.DESCRIPTION) ?: 0, 36, "one with something new in it each time the app is left, and every five minutes")
+            atMost("states of the backups", listOf(ServerBackup.STATE_FILE, TabletCopy.STATE_FILE).sumOf { files.remove(it) ?: 0 }, 140, "after each archive: it is not sent once more when the process ends")
+            atMost("other files of the app itself", files.values.sum(), 70)
             atMost("backups to the server on battery", onBattery, 15, "one each time the tablet is covered in the network of the school: it may leave it the next minute")
             for ((forServer, name, inAnHour) in listOf(Triple(true, "uploads to the server", 3), Triple(false, "copies on the tablet", 1))) {
                 val all = tablet.archives.filter { it.forServer == forServer }.groupBy { it.doc }
@@ -268,7 +323,7 @@ class SchoolDayTest {
             }
             atMost("page files looked at again on battery although they have not changed", again, 0)
             atMost("looks at a page file that has not changed, with those at the charger", tablet.looks.values.max(), 2, "at the charger once more what nobody has read for 8 hours: damage has to be found while there are copies")
-            atMost("lines of handwriting read", (tablet.costs() - before)[Count.LINE], 1.2 * lines)
+            atMost("lines of handwriting read", day[Count.LINE], 1.2 * lines)
             atMost("a widget is drawn when the app is left", tablet.widgetUpdates, withWidget)
             atMost("heavy work beside the pen", tablet.besideThePen, 0)
             atMost("heavy work outside of its turn", tablet.outOfTurn, 1, "after the process was killed the page that was being written on is looked at before anything else")

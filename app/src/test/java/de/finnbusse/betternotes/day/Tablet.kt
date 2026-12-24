@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.LibrarySafety
 import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.app.Network
 import de.finnbusse.betternotes.app.SystemRig
@@ -28,6 +29,8 @@ import de.finnbusse.betternotes.app.Upkeep
 import de.finnbusse.betternotes.app.UpkeepWork
 import de.finnbusse.betternotes.core.Count
 import de.finnbusse.betternotes.core.Meter
+import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.NewPage
 import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.AppDatabase
@@ -74,6 +77,8 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import kotlin.random.Random
@@ -89,6 +94,7 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
     val app: AppContainer get() = process.container
     val screen = Screen()
     val tally = Tally()
+    private val ownFiles = OwnFiles()
     val server = FakeWebDav()
     val sharedStorage = FakeSharedFolder()
     private val homeScreen = Launcher(process)
@@ -148,6 +154,7 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         tally.onCount = ::watchWork
         equip()
         Meter.sink = tally
+        DurableFiles.watcher = ownFiles
         // The store of the settings belongs to the process of the tests: it has what the tablet before this one left.
         VirtualDay.doing {
             app.settings.update { AppSettings(stylusSeen = true, onboardingDone = true) }
@@ -160,12 +167,13 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
     private fun equip() {
         val app = app
         fun put(part: String, value: Any) = AppContainer::class.java.getDeclaredField("$part\$delegate").apply { isAccessible = true }.set(app, lazyOf(value))
+        put("librarySafety", LibrarySafety(app, today = { Instant.ofEpochMilli(System.currentTimeMillis()).atZone(ZoneId.systemDefault()).toLocalDate() }))
         put("handwriting", HandwritingRecognizer(app.scope, MutableStateFlow("de-DE"), FakeBackend(downloaded = setOf("de-DE"))))
         put("serverBackup", ServerBackup(app, FakeCipher(), server.client).apply { onFileRead = ::read })
         put("tabletCopy", TabletCopy(app, sharedStorage).apply { onFileRead = ::read })
         put("upkeep", Upkeep(app, queue = this, sleep = Turns::sleep))
         put("audio", microphone.controller(app))
-        watchLogs()
+        watchPages()
         Backdrops.fakePdf(app, Backdrops.FakePdf { _, _, canvas -> Backdrops.printedPage(canvas) })
         app.libraryVerifier.onFileRead = ::read
         // Pictures go to the GPU over several frames, for which the threads wait: here each has a frame of its own.
@@ -173,20 +181,35 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         GpuUploads::class.java.getDeclaredField("nanoTime").apply { isAccessible = true }.set(GpuUploads.shared, { frame += GpuUploads.FRAME_NANOS; frame })
     }
 
-    private fun watchLogs() {
-        val logs = PageStore::class.java.getDeclaredField("logs").apply { isAccessible = true }.get(app.pageStore)
-        val field = logs.javaClass.getDeclaredField("engine").apply { isAccessible = true }
-        val engine = field.get(logs) as PageStore.Engine
-        field.set(
-            logs,
-            object : PageStore.Engine by engine {
+    private fun watchPages() {
+        val store = app.pageStore
+        val logs = PageStore::class.java.getDeclaredField("logs").apply { isAccessible = true }.get(store)
+        for (user in listOf(store, logs)) {
+            val field = user.javaClass.getDeclaredField("engine").apply { isAccessible = true }
+            val engine = field.get(user) as PageStore.Engine
+            val watched = object : PageStore.Engine by engine {
+                override fun save(handle: Long): Boolean = inTheTimeOfTheDay { engine.save(handle) }
+                override fun saveErased(handle: Long, until: Long): Boolean = inTheTimeOfTheDay { engine.saveErased(handle, until) }
                 override fun log(handle: Long, sync: Boolean) {
                     val revision = NativeEngine.pageRevision(handle)
                     engine.log(handle, sync)
                     if (sync) logged.merge(handle, revision, ::maxOf)
                 }
-            },
-        )
+            }
+            field.set(user, watched)
+        }
+    }
+
+    /**
+     * The storage gives files the time of the machine. A page that was saved in another year has not
+     * been written on for long: each save would keep an earlier state of it.
+     */
+    private fun inTheTimeOfTheDay(save: () -> Boolean): Boolean {
+        val began = Instant.now().toEpochMilli() - CLOCK_OF_FILES_MS
+        return save().also {
+            val pages = app.files.docsRoot.walk().filter { it.name.endsWith(DocumentFiles.PAGE_EXTENSION) && it.lastModified() >= began }
+            pages.forEach { it.setLastModified(VirtualDay.now) }
+        }
     }
 
     /** A library file is read: by its path when it is looked at, by its name when it goes into an archive. */
@@ -392,7 +415,7 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         app.db.close()
     }
 
-    fun costs(): Costs = Costs.now(tally, process.getDatabasePath(AppDatabase.NAME), screen.frames)
+    fun costs(): Costs = Costs.now(tally, ownFiles, process.getDatabasePath(AppDatabase.NAME), screen.frames)
 
     /** How many strokes the files of a page have, as another process would find them. */
     fun strokesOnDisk(docId: String, pageId: String): Int {
@@ -423,6 +446,7 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
 
     override fun close() {
         Meter.sink = null
+        DurableFiles.watcher = null
         end()
         workers.cancel()
         VirtualDay.settle()
@@ -463,6 +487,9 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
 
         /** 120 Hz. */
         const val FRAME_MS = 8L
+
+        /** So coarse is the time of a file. */
+        private const val CLOCK_OF_FILES_MS = 20
 
         private const val THREADS = 500
         private val NOTEBOOK_ARCHIVE = Regex("([0-9a-f-]{36})-[0-9a-f]{24}")

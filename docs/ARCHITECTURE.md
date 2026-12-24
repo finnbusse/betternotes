@@ -39,9 +39,12 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
   composition stay on the main thread, as in the app) and wait with `compose.waitFor`.
   **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
 - What the app may cost is a test: `SchoolDayTest` (`app/src/test/.../day/`) plays half a lesson of
-  writing, ten idle minutes in every state and a whole school day with the whole app, and compares
-  counts with budgets (saves, bytes, forced writes, commits, draws, pixels, tiles, lines read,
-  wake-ups, archives, requests), never times. When one is over, the table with all of them is printed.
+  writing, a word with each tool, ten idle minutes in every state (a recording among them) and a whole
+  school day with the whole app, and compares counts with budgets (saves, bytes, forced writes,
+  files the app writes itself, commits, copies of the database, draws, compositions, pixels, tiles,
+  lines read, wake-ups, archives, requests), never times. When one is over, the table with all of them
+  is printed; a few have to be reached (`atLeast`), so that a day on which nothing happened is not a
+  cheap one.
   A change that needs more changes the number there and says why beside it; the first line, ink on the
   disk within 200 ms, is the condition for all others and is not changed. The time of these tests is
   virtual (`VirtualTimeRunner`, `VirtualDay`): clocks, handlers, `delay`, frames and what the system

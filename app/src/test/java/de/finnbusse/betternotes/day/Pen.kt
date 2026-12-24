@@ -76,20 +76,20 @@ internal class Pen(private val tablet: Tablet) {
         if (random.nextInt(100) < 3) VirtualDay.advance(random.nextLong(120_000, 300_000))
     }
 
-    /** A word; its last stroke has just been written. */
-    fun word(canvas: CanvasHostView, random: Random, top: Float, left: Float = LEFT) {
+    /** A word; its last stroke has just been written. Without [ink]: the same with a tool that leaves none. */
+    fun word(canvas: CanvasHostView, random: Random, top: Float, left: Float = LEFT, ink: Boolean = true) {
         val page = canvas.shownPage
         val strokes = random.nextInt(4, 9)
         repeat(strokes) { i ->
             if (i > 0) VirtualDay.advance(random.nextLong(80, 250))
-            stroke(canvas, page, random, left + i * LETTER, top, random.nextLong(120, 350))
+            stroke(canvas, page, random, left + i * LETTER, top, random.nextLong(120, 350), ink)
         }
     }
 
     /** One stroke of a letter that takes [ms], from ([x], [y]) on. */
-    fun stroke(canvas: CanvasHostView, page: PageSlot, random: Random, x: Float, y: Float, ms: Long) {
+    fun stroke(canvas: CanvasHostView, page: PageSlot, random: Random, x: Float, y: Float, ms: Long, ink: Boolean = true) {
         val controller = canvas.controller
-        expected.getOrPut(page.id) { strokesOn(page) }
+        if (ink) expected.getOrPut(page.id) { strokesOn(page) }
         notebooks[page.id] = controller.docId
         val at = IntArray(2).also(canvas::getLocationInWindow)
         val height = 5f + random.nextFloat() * 6f
@@ -124,12 +124,13 @@ internal class Pen(private val tablet: Tablet) {
         }
         VirtualDay.advance(Tablet.FRAME_MS)
         val drawn = tablet.costs() - before
-        strokeFrames += drawn.frames
-        strokePixels += drawn[Count.OVERLAY_PIXELS]
         val handle = page.engine!!.handle
         val revision = NativeEngine.pageRevision(handle)
         send(event(MotionEvent.ACTION_UP, samples, SystemClock.uptimeMillis()))
         isDown = false
+        if (!ink) return
+        strokeFrames += drawn.frames
+        strokePixels += drawn[Count.OVERLAY_PIXELS]
         check(NativeEngine.pageRevision(handle) > revision) { "the stroke is not on the page" }
         unsafe += Unsafe(handle, NativeEngine.pageRevision(handle), SystemClock.uptimeMillis())
         strokes++
