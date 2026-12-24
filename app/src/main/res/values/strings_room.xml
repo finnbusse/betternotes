@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pulling apart what is written on a page -->
+    <string name="room_make">Make room</string>
+    <!-- What was added or taken away; %1$s: a number with its sign, like +2 or −1 -->
+    <plurals name="room_lines">
+        <item quantity="one">%1$s line</item>
+        <item quantity="other">%1$s lines</item>
+    </plurals>
+    <plurals name="room_squares">
+        <item quantity="one">%1$s square</item>
+        <item quantity="other">%1$s squares</item>
+    </plurals>
+    <string name="room_centimetres">%1$s cm</string>
+    <!-- What no longer fits on the page; the first one stands behind "+3 lines · " -->
+    <string name="room_to_new_page">%1$d to new page</string>
+    <plurals name="room_lines_to_new_page">
+        <item quantity="one">%1$d line to new page</item>
+        <item quantity="other">%1$d lines to new page</item>
+    </plurals>
+    <plurals name="room_parts_to_new_page">
+        <item quantity="one">%1$d item to new page</item>
+        <item quantity="other">%1$d items to new page</item>
+    </plurals>
+    <!-- Where it went -->
+    <plurals name="room_lines_on_page">
+        <item quantity="one">%1$d line on page %2$d</item>
+        <item quantity="other">%1$d lines on page %2$d</item>
+    </plurals>
+    <plurals name="room_parts_on_page">
+        <item quantity="one">%1$d item on page %2$d</item>
+        <item quantity="other">%1$d items on page %2$d</item>
+    </plurals>
+    <string name="room_not_saved">Couldn\'t save, nothing was moved</string>
+    <!-- For screen readers: the grip and what it says, "Make room, +2 lines" -->
+    <string name="room_grip_value">Make room, %1$s</string>
+</resources>
