@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PageGuest
 import de.finnbusse.betternotes.feature.editor.canvas.PageHandle
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.chrome.PillSide
@@ -88,17 +89,6 @@ internal interface PlotCanvas {
 internal class InsertedInk(val left: Float, val top: Float, val right: Float, val bottom: Float, val revision: Long)
 
 /**
- * The printed lines of a page, for a graph that is moved: [x0] + i · [dx] and [y0] + k · [dy] in pt.
- * A distance of 0 where there are no lines in that direction.
- */
-internal class PlotGrid(val x0: Float, val dx: Float, val y0: Float, val dy: Float) {
-    companion object {
-        /** Paper without lines. */
-        val PLAIN = PlotGrid(0f, 0f, 0f, 0f)
-    }
-}
-
-/**
  * A graph that is being built, on its page: its ink before it is ink, the four handles at the ends
  * of the axes and the points of tangents. One is made for each [GraphSession] and thrown away with
  * it; [GraphBuilder] does that.
@@ -123,7 +113,7 @@ internal class PlotGuest(
     val session: GraphSession,
     private val canvas: PlotCanvas,
     private val pill: MeasurePillState,
-    private val grid: PlotGrid,
+    private val grid: PrintedGrid,
     private val drawn: PlotArea? = null,
     private val exact: Boolean = false,
     background: Executor = Dispatchers.Default.limitedParallelism(1).asExecutor(),
@@ -176,6 +166,10 @@ internal class PlotGuest(
     private var startX0 = 0.0
     private var numbersOf: PlotArea? = null
 
+    /** Distances of the lines it can fall into; 0 where nothing is printed. */
+    private val columns = if (grid.printedX) grid.dx else 0f
+    private val rows = if (grid.printedY) grid.dy else 0f
+
     /** What it has fallen into last: a crossing, or a tick for a tangent. NaN: nothing. */
     private var caughtX = Float.NaN
     private var caughtY = Float.NaN
@@ -189,8 +183,7 @@ internal class PlotGuest(
     var nodes: List<Offset> by mutableStateOf(emptyList())
         private set
 
-    /** The page may be zoomed with two fingers although one of them holds this. */
-    val letsPinch: Boolean get() = held == Held.Graph
+    override val letsPinch: Boolean get() = held == Held.Graph
 
     /** With "Remove animations" everything is there at once, and while the pen writes nothing takes its time. */
     private val glides: Boolean get() = held == null && ValueAnimator.areAnimatorsEnabled() && !canvas.isWriting
@@ -411,8 +404,8 @@ internal class PlotGuest(
                 startOriginX = session.originX
                 startOriginY = session.originY
                 // where it lies already it is not caught once more
-                val gx = lineNear(startOriginX, grid.x0, grid.dx)
-                val gy = lineNear(startOriginY, grid.y0, grid.dy)
+                val gx = lineNear(startOriginX, grid.x0, columns)
+                val gy = lineNear(startOriginY, grid.y0, rows)
                 if (away(startOriginX, gx) + away(startOriginY, gy) < THERE_PT) {
                     caughtX = gx
                     caughtY = gy
@@ -507,8 +500,8 @@ internal class PlotGuest(
     private fun carry(dx: Float, dy: Float) {
         var x = insideX(startOriginX + dx)
         var y = insideY(startOriginY + dy)
-        var gx = lineNear(x, grid.x0, grid.dx)
-        var gy = lineNear(y, grid.y0, grid.dy)
+        var gx = lineNear(x, grid.x0, columns)
+        var gy = lineNear(y, grid.y0, rows)
         if (insideX(gx) != gx) gx = Float.NaN
         if (insideY(gy) != gy) gy = Float.NaN
         val caught = hypot(away(x, gx), away(y, gy)) <= CATCH_PT && !(gx.isNaN() && gy.isNaN())

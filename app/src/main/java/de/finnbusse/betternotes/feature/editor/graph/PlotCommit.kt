@@ -15,7 +15,9 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
+import de.finnbusse.betternotes.feature.editor.canvas.feel
 import de.finnbusse.betternotes.feature.editor.canvas.takeTo
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.render.InkGround
@@ -47,11 +49,11 @@ internal class GraphBuilder(
     private val pill: MeasurePillState,
     private val onDiscarded: () -> Unit,
     private val onRefused: () -> Unit,
-    private val makeGuest: (GraphSession, PlotCanvas, PlotGrid, PlotArea?, Boolean) -> PlotGuest =
+    private val makeGuest: (GraphSession, PlotCanvas, PrintedGrid, PlotArea?, Boolean) -> PlotGuest =
         { session, canvas, grid, drawn, exact -> PlotGuest(session, canvas, pill, grid, drawn, exact) },
 ) {
     /** A graph with all that is needed to show it again. */
-    private class Build(val session: GraphSession, val canvas: PlotCanvas, val grid: PlotGrid, val drawn: PlotArea?, val exact: Boolean)
+    private class Build(val session: GraphSession, val canvas: PlotCanvas, val grid: PrintedGrid, val drawn: PlotArea?, val exact: Boolean)
 
     private var build: Build? = null
     private var discarded: Build? = null
@@ -65,6 +67,9 @@ internal class GraphBuilder(
     var guest: PlotGuest? by mutableStateOf(null)
         private set
 
+    /** The page of the graph; null when there is none. */
+    val pageId: String? get() = build?.canvas?.pageId
+
     /** There is something [bringBack] can bring back. */
     val canBringBack: Boolean get() = discarded != null
 
@@ -75,7 +80,7 @@ internal class GraphBuilder(
      * @param drawn the axes the functions are added to, when they are ink already
      * @param exact the pen is set to keep its colours (`!ToolState.adaptInk`)
      */
-    fun start(session: GraphSession, canvas: PlotCanvas, grid: PlotGrid, drawn: DrawnAxes? = null, exact: Boolean = false) {
+    fun start(session: GraphSession, canvas: PlotCanvas, grid: PrintedGrid, drawn: DrawnAxes? = null, exact: Boolean = false) {
         cancel()
         show(Build(session, canvas, grid, drawn?.area, exact))
     }
@@ -122,7 +127,7 @@ internal class GraphBuilder(
     }
 
     /** The page [pageId] is needed: a graph is being built on it. It stays open however far somebody leafs on. */
-    fun holds(pageId: String): Boolean = build?.canvas?.pageId == pageId
+    fun holds(pageId: String): Boolean = this.pageId == pageId
 
     /**
      * "Abbrechen", Back, another page, reading: the graph goes. If more than some signs were typed
@@ -241,9 +246,7 @@ internal class ControllerPlotCanvas(
         c.host?.invalidateOverlay()
     }
 
-    override fun tick(tick: Tick) {
-        if (c.settings.hapticFeedback) c.host?.performHapticFeedback(tick.constant())
-    }
+    override fun tick(tick: Tick) = c.feel(tick)
 
     override fun excludeGestures(areas: List<Rect>) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) c.host?.systemGestureExclusionRects = areas

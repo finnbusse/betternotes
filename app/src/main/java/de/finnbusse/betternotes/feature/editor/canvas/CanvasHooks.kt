@@ -61,6 +61,9 @@ internal interface PageGuest {
     /** Two fingers hold it, in the order in which they came. */
     fun pairMove(x0: Float, y0: Float, x1: Float, y1: Float) = Unit
 
+    /** While one finger holds it like this, a second one zooms the page: the first is taken back, as everywhere. */
+    val letsPinch: Boolean get() = false
+
     /** One of the two fingers was lifted; the other one, at ([x], [y]), goes on dragging. */
     fun pairEnd(x: Float, y: Float) = Unit
 
@@ -105,6 +108,9 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
 
     /** A pointer holds one of them. */
     val isHeld: Boolean get() = held != null
+
+    /** Two fingers zoom the page although one of them holds a guest. */
+    val letsPinch: Boolean get() = held?.letsPinch ?: false
 
     /** Lays [guest] on the page, above those of the same height. */
     fun add(guest: PageGuest) {
@@ -477,6 +483,11 @@ internal enum class Tick {
         REJECT -> if (sdk >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
         STRONG -> HapticFeedbackConstants.LONG_PRESS
     }
+}
+
+/** The hand feels [tick], unless that is switched off in the settings. */
+internal fun CanvasEditorController.feel(tick: Tick) {
+    if (settings.hapticFeedback) host?.performHapticFeedback(tick.constant())
 }
 
 /** The springs of the app's motion scheme, for what is drawn on the canvas and moves with its frames. */

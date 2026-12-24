@@ -34,7 +34,7 @@ class PlotHandlesTest {
     private val page = TestPlotCanvas()
     private val guests = PageGuests({ false }, { page.requestFrame() })
     private val session = testSession().press("x² − 3")
-    private val guest = PlotGuest(session, page, MeasurePillState(), PlotGrid.PLAIN, background = AtOnce, main = AtOnce)
+    private val guest = PlotGuest(session, page, MeasurePillState(), PLAIN, background = AtOnce, main = AtOnce)
 
     @Before
     fun setUp() = warmUpNativeGraphics()

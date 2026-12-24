@@ -43,7 +43,7 @@ class PlotCommitTest {
 
     private fun start(typed: String): GraphSession {
         val session = testSession()
-        builder.start(session, page, PlotGrid.PLAIN)
+        builder.start(session, page, PLAIN)
         session.press(typed)
         Snapshot.sendApplyNotifications()
         page.frames(guests)

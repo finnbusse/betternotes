@@ -67,6 +67,7 @@ import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -103,6 +104,7 @@ class GraphCardTest {
 
     private fun onCard(place: GraphCardPlace = this.place, fontScale: Float = 1f, block: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
         val container = testContainer()
+        runBlocking { container.settings.update { it.copy(hapticFeedback = true) } }
         val haptics = object : HapticFeedback {
             override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
                 felt += hapticFeedbackType
@@ -361,10 +363,12 @@ class GraphCardTest {
             runAndroidComposeUiTest<ComponentActivity> {
                 setContent {
                     TestApp(testContainer()) {
-                        FormulaLine(
-                            rememberFormulaType(), Lead.Function('f'), long.at(cursor), ',', 300.dp, Modifier.height(48.dp).testTag("line"),
-                            cursor = true, marked = marked, ground = BnTheme.backdrop,
-                        )
+                        Box {
+                            FormulaLine(
+                                rememberFormulaType(), Lead.Function('f'), long.at(cursor), ',', 300.dp, Modifier.height(48.dp).testTag("line"),
+                                cursor = true, marked = marked, ground = BnTheme.backdrop,
+                            )
+                        }
                     }
                 }
                 waitForIdle()

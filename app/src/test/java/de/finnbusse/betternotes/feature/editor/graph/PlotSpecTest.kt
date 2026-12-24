@@ -102,7 +102,8 @@ class PlotSpecTest {
         assertArrayEquals("as one picture", ink, NativeEngine.plotPreview(s.inkText()))
         // and as it is seen: the axes once, each curve by itself
         val strokes = ByteBuffer.wrap(ink).also { it.position(4) }.let { b -> ByteArray(b.remaining()).also(b::get) }
-        val parts = listOf(s.axesText()) + s.curves.map { s.curveText(it) }
+        val opaque = s.names.fold(s.axesText()) { text, n -> text.replaceFirst(Regex("name f[0-9a-e]"), "name ff").also { assertTrue("${n.function.letter}", it != text) } }
+        val parts = listOf(opaque) + s.curves.map { s.curveText(it) }
         val seen = parts.map { NativeEngine.plotPreview(it).drop(4).toByteArray() }
         // names of graphs come last on the page and with the axes in the preview
         val curves = seen.drop(1).fold(ByteArray(0)) { a, b -> a + b }

@@ -1,7 +1,9 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
 import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ToolState
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 
 /** The keys of the card by what they show; `|` is a held "(". */
 internal val KEYS = mapOf(
@@ -52,6 +54,9 @@ internal fun seen(formula: Formula) = buildString {
     }
     close(formula.openAt(formula.signs.size))
 }
+
+/** Nothing is printed on this paper. */
+internal val PLAIN = PrintedGrid.of(PaperTemplate.BLANK, 0f, 595f, 842f)
 
 internal const val BLACK = 0xFF1F1F1F.toInt()
 internal const val BLUE = 0xFF1B4FD8.toInt()

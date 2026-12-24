@@ -24,7 +24,7 @@ import kotlin.math.sqrt
 // 2. a worker: InkMap.addPage lets the engine draw the ink, addBox adds images and text boxes,
 //    then FreePlace.forSetSquare or forRect answers;
 // 3. main thread: the thing appears there.
-// Nothing here knows the canvas or Compose, and nothing is kept for the next time.
+// Only `inkInView` and `printedLines` at the end know the canvas, and nothing is kept for the next time.
 
 /** pt per mm of the page. */
 private const val PT_PER_MM = 72f / 25.4f
@@ -420,3 +420,23 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea) {
         private const val EDGE = 0.01f
     }
 }
+
+/** What new things should not cover on the part of [ps] in view: its ink, its images, its text boxes. Main thread; workers draw it. */
+internal suspend fun CanvasEditorController.inkInView(ps: PageSlot): InkMap {
+    val map = InkMap.of(viewport.width, viewport.height, density)
+    val scale = viewport.scale
+    val left = toPageX(ps, 0f)
+    val top = toPageY(ps, 0f)
+    refreshBoxes(ps)
+    for (box in ps.boxes) {
+        val b = box.bounds
+        map.addBox(Rect((b[0] - left) * scale, (b[1] - top) * scale, (b[2] - left) * scale, (b[3] - top) * scale))
+    }
+    // held while it is drawn: it may scroll out of sight meanwhile
+    if (ps.engine != null) app.pageStore.withPage(docId, ps.id, allowReadOnly = true) { map.addPage(it.handle, left, top, scale) }
+    return map
+}
+
+/** The lines printed on this page. One with a PDF has none of its own. */
+internal val PageSlot.printedLines: PrintedGrid
+    get() = PrintedGrid.of(if (entity.pdfAsset != null) PaperTemplate.BLANK else entity.template, entity.spacing, clipW, clipH)

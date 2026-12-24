@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
@@ -36,7 +38,10 @@ class PlotGuestTest {
     @Before
     fun setUp() = warmUpNativeGraphics()
 
-    private fun guest(session: GraphSession, grid: PlotGrid = PlotGrid(200f, 14.17325f, 300f, 14.17325f), background: Executor = AtOnce, main: Executor = AtOnce) =
+    /** Squares of half a centimetre with a crossing at (200, 300), the origin of [testSession]. */
+    private val squares = PrintedGrid.of(PaperTemplate.GRID, TICK / 2, 400f, 600f)
+
+    private fun guest(session: GraphSession, grid: PrintedGrid = squares, background: Executor = AtOnce, main: Executor = AtOnce) =
         PlotGuest(session, page, pill, grid, background = background, main = main, engine = engine).also {
             guests.add(it)
             it.sync()
@@ -71,7 +76,7 @@ class PlotGuestTest {
     @Test
     fun itComesOnceAndThenNothingMoves() {
         val session = testSession().press("x² − 3")
-        val g = PlotGuest(session, page, pill, PlotGrid.PLAIN, background = AtOnce, main = AtOnce, engine = engine)
+        val g = PlotGuest(session, page, pill, PLAIN, background = AtOnce, main = AtOnce, engine = engine)
         guests.add(g)
         g.sync()
         val frames = page.frames(guests)
@@ -195,9 +200,10 @@ class PlotGuestTest {
         assertFalse("beside it", g.take(page.screenX(500f) to page.screenY(700f)))
         assertTrue("the pen takes a handle", g.take(session.handle(AxisEnd.LEFT), PointerKind.STYLUS))
         g.letGo()
-        assertTrue(g.take(on))
+        assertFalse(guests.letsPinch)
+        assertTrue(guests.claim(on.first, on.second, PointerKind.FINGER))
         assertEquals(Held.Graph, session.held)
-        assertTrue(g.letsPinch)
+        assertTrue(guests.letsPinch)
         engine.asked.clear()
         page.ticks.clear()
         // 7 pt lie between two crossings and 4.25 pt are 1.5 mm: at 1.2 pt it is held, half-way it is not
@@ -409,7 +415,7 @@ class PlotGuestTest {
     @Test
     fun functionsForAxesThatAreInkHaveNoHandles() {
         val session = testSession(drawn = 1).press("x² − 3")
-        val g = PlotGuest(session, page, pill, PlotGrid.PLAIN, PlotArea.of(200f, 300f, TICK, TICK, GraphRange()), background = AtOnce, main = AtOnce, engine = engine)
+        val g = PlotGuest(session, page, pill, PLAIN, PlotArea.of(200f, 300f, TICK, TICK, GraphRange()), background = AtOnce, main = AtOnce, engine = engine)
         guests.add(g)
         g.sync()
         page.frames(guests)

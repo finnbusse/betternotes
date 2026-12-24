@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.core.engine.NativeEngine
-import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.chrome.MeasureSign
 import de.finnbusse.betternotes.feature.editor.chrome.PlaceAlong
@@ -525,7 +524,7 @@ internal class SetSquare(
         look(look)
         painter.prepareInk(look)
         pillAt(edge, drawing = true)
-        if (!silent) canvas.feel(Tick.SOFT.constant())
+        if (!silent) canvas.feel(Tick.SOFT)
     }
 
     /** The line along [edge] covers [from] to [to] mm, counted from the middle of the edge. */
@@ -697,10 +696,7 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         canvas.sight(ps, sight)
         val width = canvas.width
         val height = canvas.height
-        val e = ps.entity
-        // a page of a PDF has no lines of its own
-        val template = if (e.pdfAsset != null) PaperTemplate.BLANK else e.template
-        val grid = PrintedGrid.of(template, e.spacing, ps.clipW, ps.clipH)
+        val grid = ps.printedLines
         val ink = canvas.ink(ps)
         val spot = withContext(canvas.worker) { freeSpot(sight, width, height, grid, ink, taken) }
         // the view may have moved meanwhile: the place on the page counts
@@ -752,18 +748,7 @@ internal class SetSquareOnController(private val c: CanvasEditorController) : Se
         into.set(vp.screenX(c.pageLeft(ps)), vp.screenY(c.pageTop(ps)), vp.scale, vp.width.toFloat(), vp.height.toFloat(), ps.clipW, ps.clipH)
     }
 
-    override suspend fun ink(ps: PageSlot): InkMap {
-        val map = InkMap.of(width, height, density)
-        val scale = c.viewport.scale
-        val left = c.toPageX(ps, 0f)
-        val top = c.toPageY(ps, 0f)
-        for (box in ps.boxes) {
-            val b = box.bounds
-            map.addBox(Rect((b[0] - left) * scale, (b[1] - top) * scale, (b[2] - left) * scale, (b[3] - top) * scale))
-        }
-        if (ps.engine != null) c.app.pageStore.withPage(c.docId, ps.id, allowReadOnly = true) { map.addPage(it.handle, left, top, scale) }
-        return map
-    }
+    override suspend fun ink(ps: PageSlot): InkMap = c.inkInView(ps)
 
     override fun redraw(pages: Boolean) {
         if (pages) c.invalidate() else c.host?.invalidateOverlay()
@@ -771,9 +756,7 @@ internal class SetSquareOnController(private val c: CanvasEditorController) : Se
 
     override fun requestFrame() = c.requestFrame()
 
-    override fun feel(tick: Tick) {
-        if (c.settings.hapticFeedback) c.host?.performHapticFeedback(tick.constant())
-    }
+    override fun feel(tick: Tick) = c.feel(tick)
 
     override val isPenNear: Boolean get() = c.stylus.isNear(SystemClock.uptimeMillis())
 }

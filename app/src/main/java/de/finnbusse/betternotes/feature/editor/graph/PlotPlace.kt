@@ -9,8 +9,11 @@ import de.finnbusse.betternotes.feature.editor.canvas.PageHandle
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
+import de.finnbusse.betternotes.feature.editor.canvas.inkInView
+import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.canvas.takeTo
 import de.finnbusse.betternotes.feature.editor.canvas.viewOf
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -219,28 +222,12 @@ internal object PlotPlace {
     /** px per pt and dp: smaller than this nothing of a graph can be read. */
     private const val LEAST_SCALE = 0.2f
 
-    /**
-     * The place for new axes on the page [pageId] of [c], with 1 cm for each unit. Null when the page
-     * is not open. Main thread; the work is done elsewhere.
-     *
-     * @param taken as in [PlotRoom]
-     * @param grid the lines of its paper
-     */
-    suspend fun look(c: CanvasEditorController, pageId: String, taken: List<Rect>, grid: PrintedGrid, tickX: Float, tickY: Float, isPhone: Boolean): PlotSpot? {
-        val ps = c.slot(pageId) ?: return null
-        val page = ps.engine ?: return null
+    /** The place for new axes on the page [ps] of [c], with a tick each centimetre; [taken] as in [PlotRoom]. Main thread; the work is done elsewhere. */
+    suspend fun look(c: CanvasEditorController, ps: PageSlot, taken: List<Rect>, isPhone: Boolean): PlotSpot {
         val room = roomOf(c, ps, c.viewOf(ps), taken, isPhone)
-        val view = room.view
-        val map = InkMap.of(c.viewport.width, c.viewport.height, c.density)
-        c.refreshBoxes(ps)
-        val boxes = ps.boxes.map { b -> Rect(b.bounds[0], b.bounds[1], b.bounds[2], b.bounds[3]) }
-        return withContext(Dispatchers.Default) {
-            map.addPage(page.handle, c.toPageX(ps, 0f), c.toPageY(ps, 0f), view.scale)
-            for (b in boxes) {
-                map.addBox(Rect(view.left + b.left * view.scale, view.top + b.top * view.scale, view.left + b.right * view.scale, view.top + b.bottom * view.scale))
-            }
-            find(room, map, grid, tickX, tickY)
-        }
+        val lines = ps.printedLines
+        val map = c.inkInView(ps)
+        return withContext(Dispatchers.Default) { find(room, map, lines, CENTIMETRE, CENTIMETRE) }
     }
 
     /** What there is around the page [ps] when it lies at [view]. */

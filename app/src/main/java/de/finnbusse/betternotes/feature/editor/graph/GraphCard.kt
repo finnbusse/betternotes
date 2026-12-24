@@ -216,6 +216,9 @@ internal data class GraphCardPlace(val width: Dp, val keyHeight: Dp, val end: Dp
     /** What the lines can take before they have to be scrolled. */
     val maxLines: Dp get() = maxHeight - heightWithout(keyHeight)
 
+    /** How high the card is with [lines] lines. */
+    fun heightOf(lines: Int): Dp = heightWithout(keyHeight) + minOf(LineHeight * lines, maxLines)
+
     companion object {
         /** A window lower than this has no room for a card between its bars: a phone lying down. */
         val LowWindow = 480.dp

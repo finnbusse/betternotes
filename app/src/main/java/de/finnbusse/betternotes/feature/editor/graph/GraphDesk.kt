@@ -1,0 +1,94 @@
+package de.finnbusse.betternotes.feature.editor.graph
+
+import androidx.compose.ui.geometry.Rect
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
+import de.finnbusse.betternotes.feature.editor.canvas.printedLines
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import java.text.DecimalFormatSymbols
+
+/**
+ * "Koordinatensystem" and "Funktion ergänzen" on the canvas [c]: puts together what a graph begins
+ * with, the pen, the paper and a free place, gives it to [graphs], and sees to it that the page
+ * does not lie below the card. One per canvas; main thread.
+ *
+ * [GraphOnCanvas] says what happens to the card: [cardIs] when it has come and each time it has
+ * grown, [closed] when it is gone. `taken` is what covers the canvas in px ([GraphRoom.taken]).
+ */
+internal class GraphDesk(private val c: CanvasEditorController, val graphs: GraphBuilder) {
+    private var glide: PageGlide? = null
+
+    /** Where the page goes as soon as the card is there. */
+    private var first: PageView? = null
+
+    /**
+     * New axes on the page in the middle of the view, where they cover the least. False when nothing
+     * can be drawn there. A graph that is being built already stays the only one.
+     */
+    suspend fun start(taken: List<Rect>, isPhone: Boolean): Boolean {
+        val ps = c.slots.getOrNull(c.viewport.centerPage()) ?: return false
+        if (graphs.session != null) return true
+        if (!canDraw(ps)) return false
+        val spot = PlotPlace.look(c, ps, taken, isPhone)
+        // somebody may have been faster than the worker
+        if (graphs.session != null) return true
+        if (c.slot(ps.id) !== ps || !canDraw(ps)) return false
+        closed(animate = false)
+        first = spot.view
+        show(ps, isPhone, null, spot.originX, spot.originY, spot.range)
+        return true
+    }
+
+    /** The axes in the selection, once it has settled; null when there are none, and then nothing can be added. */
+    fun drawnAxes(): DrawnAxes? {
+        val page = c.selectionState.slot?.engine?.takeIf { !it.readOnly } ?: return null
+        return c.engineCall { DrawnAxes.read(page.handle) }
+    }
+
+    /** Functions for the [axes] that were found in the selection. */
+    fun add(axes: DrawnAxes, isPhone: Boolean): Boolean {
+        val ps = c.selectionState.slot ?: return false
+        if (!canDraw(ps)) return false
+        closed(animate = false)
+        c.selectionState.clear()
+        show(ps, isPhone, axes, axes.originX, axes.originY, axes.range)
+        return true
+    }
+
+    private fun canDraw(ps: PageSlot): Boolean {
+        val page = ps.engine
+        if (page?.readOnly == true) c.readOnlyPageTouched(ps)
+        return page != null && !page.readOnly && !c.readOnly
+    }
+
+    private fun show(ps: PageSlot, isPhone: Boolean, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange) {
+        val tools = c.tools
+        val session = GraphSession(
+            NativePlotEngine, tools.pen.color, tools.pen.width, tools.penPalette, InkContrast.paperOf(ps.entity),
+            decimal = if (DecimalFormatSymbols.getInstance().decimalSeparator == '.') '.' else ',',
+            adaptInk = tools.adaptInk, drawn = axes?.functions, originX = originX, originY = originY,
+            tickX = axes?.tickX ?: CENTIMETRE, tickY = axes?.tickY ?: CENTIMETRE, range = range,
+            unitX = if (axes == null) TickUnit.ONE else axes.unitX, unitY = if (axes == null) TickUnit.ONE else axes.unitY,
+        )
+        graphs.start(session, ControllerPlotCanvas(c, ps.id, isPhone), ps.printedLines, axes, exact = !tools.adaptInk)
+    }
+
+    /** The card lies where [taken] says and covers nothing of the graph from here on. */
+    fun cardIs(taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
+        val session = graphs.session ?: return
+        val pageId = graphs.pageId ?: return
+        val glide = glide ?: PageGlide(c, pageId).also { glide = it }
+        first?.let { glide.to(it, animate) }
+        first = null
+        glide.makeWay(session, taken, isPhone, animate)
+    }
+
+    /** The card is gone. The page glides back to where it was, unless somebody has moved it. */
+    fun closed(animate: Boolean) {
+        glide?.back(animate)
+        glide = null
+        first = null
+    }
+}

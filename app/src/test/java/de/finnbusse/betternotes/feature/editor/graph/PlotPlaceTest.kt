@@ -88,9 +88,9 @@ class PlotPlaceTest {
         // beside the card nothing happens, however high it is
         assertNull(PlotPlace.viewOf(room(tablet, grown), session(270f, 250f)))
         // above it they are in its way
-        val above = session(430f, 40f)
-        val far = tablet.copy(left = tablet.left + 300 * d, top = 280 * d)
-        assertTrue(PlotPlace.isClear(room(far, listOf(pills, card(904f, 480f, 1264f, 716f))), above.apply { startWith(GraphRange(-3, 3, -2, 2)) }))
+        val above = session(430f, 40f).apply { startWith(GraphRange(-3, 3, -2, 2)) }
+        val far = tablet.copy(left = tablet.left + 200 * d, top = 270 * d)
+        assertTrue(PlotPlace.isClear(room(far, listOf(pills, card(904f, 490f, 1264f, 716f))), above))
         val view = PlotPlace.viewOf(room(far, grown), above)!!
         assertEquals("the page keeps its size", far.scale, view.scale, 0f)
         assertTrue(PlotPlace.isClear(room(view, grown), above))
