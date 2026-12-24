@@ -100,7 +100,6 @@
     <string name="editor_pages_select">Auswählen</string>
     <string name="editor_pages_add_short">Seite</string>
     <string name="editor_pages_add">Seite hinzufügen</string>
-    <string name="editor_pages_add_more">Weitere Möglichkeiten</string>
     <string name="editor_pages_add_paper">Papier wählen …</string>
     <string name="editor_pages_add_pdf">PDF-Seiten importieren …</string>
     <string name="editor_pages_new_with_paper">Neue Seite</string>

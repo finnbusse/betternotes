@@ -106,8 +106,8 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
         }
     }
 
-    internal fun show(anchor: ToolbarAnchor = ToolbarAnchor.BOTTOM, tool: Tool = Tool.PEN, page: Int = 2, before: EditorChromeState.() -> Unit = {}) {
-        fixture = EditorFixture()
+    internal fun show(anchor: ToolbarAnchor = ToolbarAnchor.BOTTOM, tool: Tool = Tool.PEN, page: Int = 2, notebook: EditorFixture = EditorFixture(), before: EditorChromeState.() -> Unit = {}) {
+        fixture = notebook
         // Settings outlive a test within a process.
         runBlocking { fixture.container.settings.update { it.copy(hapticFeedback = true) } }
         controller = MovableController(fixture, tool, page)

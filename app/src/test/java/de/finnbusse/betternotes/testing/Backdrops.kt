@@ -11,6 +11,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.feature.pdf.PdfLink
+import de.finnbusse.betternotes.feature.pdf.PdfOutlineItem
 import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import java.io.File
 import java.util.Random
@@ -125,7 +126,7 @@ object Backdrops {
         return source
     }
 
-    class FakePdf(private val draw: (asset: String, page: Int, canvas: Canvas) -> Unit) : PdfPageSource {
+    class FakePdf(private val outline: List<PdfOutlineItem> = emptyList(), private val draw: (asset: String, page: Int, canvas: Canvas) -> Unit) : PdfPageSource {
         @Volatile var renders = 0
 
         override suspend fun render(docId: String, asset: String, pageIndex: Int, region: RectF, dst: Bitmap): Boolean {
@@ -139,6 +140,7 @@ object Backdrops {
         }
 
         override suspend fun links(docId: String, asset: String, pageIndex: Int): List<PdfLink> = emptyList()
+        override suspend fun outline(docId: String, asset: String): List<PdfOutlineItem> = outline
         override fun release(docId: String) = Unit
     }
 

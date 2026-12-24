@@ -208,7 +208,19 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - A popover shows only what the strip beside it does not. A tap that closes a popover, a selection or
   a text box does nothing else; the pen writes at once.
 - Everything that lies over the page keeps its distance by one shared value (`topReserved`).
-- The page panel opens as a strip and grows to a grid on demand.
+- The page panel opens as a strip and grows to a grid on demand. The strip has the title above its
+  tools; the grid has room for both in one row, so its pages begin a row higher. While it grows, the
+  title and the switch stand still and the tools come out from behind the title.
+- **The overview of the pages is one thing** in the strip, in the grid and in the sheet of a phone.
+  While pages are chosen, the number stands where the title stood, the tools stay where they are, and
+  what can be done with the pages floats in one pill at the lower edge: all of it at once from an
+  11 inch tablet on, only what does not fit waits behind "more". The end of the list rises above it.
+- **A page card has the same border of 10dp on all sides**, and the corners of the picture are those
+  of the card minus the border. The place of the picture has the shape of the pages of this notebook
+  (slides make low cards), a page of another shape lies in its middle. All cards are equally high, and
+  number and bookmark share one line. In the panel the cards are wells, in light and in dark.
+- The mark of a chosen page is drawn in the ink of its paper, dark on light paper and light on dark
+  paper whatever the theme: a ring is empty, a full disc with a tick is chosen.
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
 
