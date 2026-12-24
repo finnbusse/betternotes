@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,7 +68,9 @@ import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.Swatch
 import de.finnbusse.betternotes.feature.library.components.TextInputDialog
+import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
@@ -122,12 +122,10 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
         Column(
             Modifier
                 .fillMaxSize()
+                .overhanging(chrome)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = chrome.contentPadding)
-                .padding(bottom = 40.dp)
-                .wrapContentWidth(Alignment.Start)
-                .widthIn(max = 720.dp)
-                .fillMaxWidth(),
+                .padding(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 40.dp)
+                .toPaneEnd(chrome, max = 720.dp),
         ) {
             Group(R.string.settings_appearance, first = true) {
                 Block(stringResource(R.string.settings_theme)) {

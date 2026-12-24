@@ -12,8 +12,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.library.components.ShellChrome
 import de.finnbusse.betternotes.feature.library.components.laidOutAhead
@@ -150,6 +156,65 @@ class NavColumnMotionTest {
         }
         assertEquals("half of what the column gives away", way.first() - (232f - 54f) / 2f, way.last(), 1f)
         assertTrue("without a jump, and never the wrong way: $way", way.zipWithNext().all { (a, b) -> b < a + 3f && a - b < 25f })
+    }
+
+    /** Upright the pane is narrower than what the pages want at most, so everything in them moves with its end. */
+    @Test
+    @Config(qualifiers = "de-w800dp-h1280dp-port-mdpi")
+    fun uprightEveryPageKeepsToTheEndOfThePane() = with(stage) {
+        show(LibraryNavigator(LibrarySection.TRASH))
+        val pages = listOf(
+            LibrarySection.TRASH to { at("Alte Mitschrift")!!.right },
+            LibrarySection.SETTINGS to { compose.onAllNodes(isToggleable()).fetchSemanticsNodes().maxOf { it.boundsInRoot.right } },
+            LibrarySection.SEARCH to { compose.onAllNodes(hasText("Ableitungen üben") and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.right },
+        )
+        val retention = "Was du löschst, bleibt ${LibraryLogic.TRASH_RETENTION_DAYS} Tage hier. Danach wird es endgültig entfernt."
+        for ((page, end) in pages) {
+            compose.runOnUiThread { nav.open(page) }
+            settle()
+            if (page == LibrarySection.SEARCH) {
+                compose.onNode(hasSetTextAction()).performTextInput("Ableit")
+                settle()
+            }
+            val rest = end()
+            val lines = at(retention)
+            for (toggle in listOf("Seitenleiste ausklappen", "Seitenleiste einklappen")) {
+                button(toggle).performClick()
+                repeat(50) {
+                    frame()
+                    assertEquals("$page, $toggle, frame $it", rest, end(), 1f)
+                    if (page == LibrarySection.TRASH) {
+                        val words = at(retention)!!
+                        assertEquals("its lines stay as they are, frame $it", lines!!.size, words.size)
+                        val row = at("Alte Mitschrift")!!
+                        assertTrue("no row lies on the text, frame $it: $words, $row", words.bottom < row.top)
+                    }
+                }
+                settle()
+            }
+        }
+    }
+
+    /** What Start greets with is about as long as the pane is wide. */
+    @Test
+    @Config(qualifiers = "de-w800dp-h1280dp-port-mdpi")
+    fun uprightTheGreetingKeepsItsLine() = with(stage) {
+        show(LibraryNavigator(LibrarySection.HOME))
+        val greeting = compose.onNode(hasText("Guten", substring = true))
+        val size = greeting.fetchSemanticsNode().size
+        assertTrue("one line: $size", size.height < 60)
+        val heading = at("Weiterarbeiten")!!
+        val search = button("Suche").fetchSemanticsNode().boundsInRoot
+        for (toggle in listOf("Seitenleiste ausklappen", "Seitenleiste einklappen")) {
+            button(toggle).performClick()
+            repeat(50) {
+                frame()
+                assertEquals("$toggle, frame $it", size, greeting.fetchSemanticsNode().size)
+                assertEquals("nothing under it moves down, $toggle, frame $it", heading.top, at("Weiterarbeiten")!!.top, 0.5f)
+                assertEquals("$toggle, frame $it", search.right, button("Suche").fetchSemanticsNode().boundsInRoot.right, 1f)
+            }
+            settle()
+        }
     }
 
     @Test

@@ -36,6 +36,9 @@ internal class NavEdge(private val density: Density, private val at: State<Dp>, 
 
     /** How far the pane reaches beyond what is laid out in it; negative when it cuts that off. */
     val ahead: Int get() = with(density) { rest.value.roundToPx() } - px
+
+    /** How much more there is for what is laid out in the pane than with the column open. */
+    val spare: Int get() = with(density) { (NavExpandedWidth - rest.value).roundToPx() }
 }
 
 @Composable

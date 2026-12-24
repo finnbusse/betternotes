@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
@@ -46,8 +45,10 @@ import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.relativeTime
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
+import de.finnbusse.betternotes.feature.library.components.withLinesThatStay
 
 /**
  * Papierkorb: deleted documents with the time they have left, restore and delete-for-good per
@@ -109,15 +110,16 @@ private fun DeletedList(deleted: Deleted, actions: LibraryActions) {
     val now = LocalNow.current
     val (documents, groups) = deleted
     LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, top = 4.dp, bottom = 32.dp),
+        Modifier.fillMaxSize().overhanging(chrome),
+        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 4.dp, bottom = 32.dp),
     ) {
         item(key = "retention") {
             Text(
                 stringResource(R.string.library_trash_retention, LibraryLogic.TRASH_RETENTION_DAYS),
-                style = MaterialTheme.typography.bodyMedium,
+                // Where one line is not enough, each of its sentences gets one.
+                style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.widthIn(max = RowWidth).fillMaxWidth().padding(bottom = 16.dp),
+                modifier = Modifier.withLinesThatStay(chrome, RowWidth).padding(bottom = 16.dp),
             )
         }
         itemsIndexed(documents, key = { _, doc -> doc.id }) { index, doc ->
@@ -141,7 +143,7 @@ private fun DeletedList(deleted: Deleted, actions: LibraryActions) {
                 doc = doc,
                 tags = emptyList(),
                 onClick = {},
-                modifier = moving(Modifier.widthIn(max = RowWidth)).padding(bottom = 2.dp).clip(shape),
+                modifier = moving().toPaneEnd(chrome, RowWidth).padding(bottom = 2.dp).clip(shape),
                 meta = meta,
                 clickOpensMenu = true,
                 menu = { expanded, dismiss ->
@@ -176,7 +178,7 @@ private fun DeletedList(deleted: Deleted, actions: LibraryActions) {
         }
         if (groups.isNotEmpty() && documents.isNotEmpty()) {
             item(key = "items") {
-                BnSectionHeader(stringResource(R.string.trash_items_header), moving().padding(top = 24.dp, bottom = 8.dp))
+                BnSectionHeader(stringResource(R.string.trash_items_header), moving().toPaneEnd(chrome, RowWidth).padding(top = 24.dp, bottom = 8.dp))
             }
         }
         items(groups, key = { "items_" + it.docId }) { group ->
@@ -185,7 +187,7 @@ private fun DeletedList(deleted: Deleted, actions: LibraryActions) {
                 daysLeft = { LibraryLogic.trashDaysLeft(now - actions.vm.trashAge(it.deletedAt, now), now) },
                 onRestore = actions.vm::restoreItems,
                 onDelete = { actions.show(Overlay.DeleteItems(it)) },
-                modifier = moving(Modifier.widthIn(max = RowWidth)).fillMaxWidth().padding(bottom = 12.dp),
+                modifier = moving().toPaneEnd(chrome, RowWidth).padding(bottom = 12.dp),
             )
         }
     }

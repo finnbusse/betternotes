@@ -260,7 +260,7 @@ internal fun LibraryShell(
             if (widthClass == WidthClass.COMPACT) {
                 ShellChrome(widthClass, openDrawer = { scope.launch { drawer.open() } })
             } else {
-                ShellChrome(widthClass, paneAhead = { edge.ahead }, overhang = NavExpandedWidth - NavCollapsedWidth)
+                ShellChrome(widthClass, paneAhead = { edge.ahead }, overhang = NavExpandedWidth - NavCollapsedWidth, spare = { edge.spare })
             }
         }
         val places = rememberSaveableStateHolder()

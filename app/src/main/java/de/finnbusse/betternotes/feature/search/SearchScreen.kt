@@ -90,6 +90,8 @@ import de.finnbusse.betternotes.feature.library.components.DocumentPreview
 import de.finnbusse.betternotes.feature.library.components.HeaderButton
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
+import de.finnbusse.betternotes.feature.library.components.overhanging
+import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.components.typeLabel
 
 /**
@@ -158,7 +160,7 @@ fun SearchScreen(
                         keyboard?.hide()
                     },
                     modifier = Modifier
-                        .widthIn(max = 760.dp)
+                        .widthIn(max = MaxWidth)
                         .fillMaxWidth()
                         .focusRequester(focus)
                         .onPreviewKeyEvent { event ->
@@ -195,7 +197,7 @@ fun SearchScreen(
                     onDownloadModel = vm::downloadModel,
                 )
                 Below.WAITING -> DelayedLoading(Modifier.fillMaxSize())
-                Below.NOTHING -> Column(Modifier.padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp).fillMaxSize()) {
+                Below.NOTHING -> Column(Modifier.padding(horizontal = chrome.contentPadding).toPaneEnd(chrome, MaxWidth).fillMaxSize()) {
                     // Handwriting that was never read cannot be found: say so instead of "not there".
                     if (indexing && modelStatus != HwrModelStatus.READY) {
                         Spacer(Modifier.height(16.dp))
@@ -214,6 +216,9 @@ fun SearchScreen(
         }
     }
 }
+
+/** Of the field and everything under it. */
+private val MaxWidth = 760.dp
 
 /** What is below the field. */
 private enum class Below { IDLE, WAITING, NOTHING, RESULTS }
@@ -283,7 +288,7 @@ private fun Idle(
     val chrome = LocalShellChrome.current
     val scheme = MaterialTheme.colorScheme
     val hint = showModelHint && modelStatus != HwrModelStatus.READY
-    Column(Modifier.padding(horizontal = chrome.contentPadding).widthIn(max = 760.dp).fillMaxSize()) {
+    Column(Modifier.padding(horizontal = chrome.contentPadding).toPaneEnd(chrome, MaxWidth).fillMaxSize()) {
         if (hint) {
             Spacer(Modifier.height(16.dp))
             ModelHint(modelStatus, onDownloadModel)
@@ -367,8 +372,8 @@ private const val COLLAPSED_HITS = 4
 private fun Results(state: SearchUiState, folderNames: Map<String, String>, onOpen: (String, String?) -> Unit) {
     val chrome = LocalShellChrome.current
     LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding, top = 16.dp, bottom = 32.dp),
+        Modifier.fillMaxSize().overhanging(chrome),
+        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "summary") {
@@ -384,7 +389,7 @@ private fun Results(state: SearchUiState, folderNames: Map<String, String>, onOp
             )
         }
         items(state.groups, key = { it.document.id }) { group ->
-            GroupCard(group, folderNames[group.document.folderId], onOpen, moving().widthIn(max = 760.dp))
+            GroupCard(group, folderNames[group.document.folderId], onOpen, moving().toPaneEnd(chrome, MaxWidth))
         }
     }
 }

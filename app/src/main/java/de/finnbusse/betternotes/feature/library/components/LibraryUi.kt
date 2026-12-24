@@ -125,6 +125,8 @@ data class ShellChrome(
     val paneAhead: () -> Int = { 0 },
     /** The most that [paneAhead] can be. */
     val overhang: Dp = 0.dp,
+    /** How many px more there are for what is laid out in the pane than with the navigation column open. */
+    val spare: () -> Int = { 0 },
 ) {
     val compact: Boolean get() = widthClass == WidthClass.COMPACT
 
@@ -147,10 +149,16 @@ val LocalShellChrome = staticCompositionLocalOf { ShellChrome() }
 fun Modifier.laidOutAhead(chrome: ShellChrome): Modifier = widened { -chrome.paneAhead() }
 
 /**
- * Something as wide as the pane, up to where the pane ends right now: what stands at its end stays
- * there, and what stands in the middle does not leave it.
+ * Something as wide as the pane, up to where the pane ends right now, but no wider than [max]: what
+ * stands at its end stays there, and what stands in the middle does not leave it.
  */
-fun Modifier.toPaneEnd(chrome: ShellChrome): Modifier = widened { chrome.paneAhead() }
+fun Modifier.toPaneEnd(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(max) { chrome.paneAhead() }
+
+/**
+ * A text as wide as it is with the navigation column open, but no wider than [max]: when the column
+ * opens or closes, its lines stay as they are and nothing under it has to move.
+ */
+fun Modifier.withLinesThatStay(chrome: ShellChrome, max: Dp = Dp.Infinity): Modifier = widened(max) { -chrome.spare() }
 
 /** Something that stands at the end of the pane by itself and stays there. */
 fun Modifier.atPaneEnd(chrome: ShellChrome): Modifier = offset { IntOffset(chrome.paneAhead(), 0) }
@@ -163,8 +171,9 @@ fun Modifier.atPaneEnd(chrome: ShellChrome): Modifier = offset { IntOffset(chrom
 fun Modifier.overhanging(chrome: ShellChrome): Modifier = widened { chrome.overhang.roundToPx() }
 
 /** Wider than its place by some px; the place stays what it is. */
-private fun Modifier.widened(by: Density.() -> Int): Modifier = layout { measurable, constraints ->
-    val width = (constraints.maxWidth + by()).coerceAtLeast(0)
+private fun Modifier.widened(max: Dp = Dp.Infinity, by: Density.() -> Int): Modifier = layout { measurable, constraints ->
+    val most = if (max == Dp.Infinity) Int.MAX_VALUE else max.roundToPx()
+    val width = (constraints.maxWidth + by()).coerceIn(0, most)
     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
     layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
 }

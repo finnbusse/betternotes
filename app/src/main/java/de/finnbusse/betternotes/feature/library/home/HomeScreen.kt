@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -40,7 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.zIndex
@@ -75,11 +80,13 @@ import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
+import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
 import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
+import de.finnbusse.betternotes.feature.library.components.withLinesThatStay
 import de.finnbusse.betternotes.feature.library.dragScroll
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportRow
 import de.finnbusse.betternotes.feature.library.sheets.rememberDocumentActionHandler
@@ -135,25 +142,29 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                     horizontalArrangement = Arrangement.spacedBy(CardGap),
                 ) {
                     item(key = "greeting", span = { GridItemSpan(maxLineSpan) }, contentType = "greeting") {
-                        Column(Modifier.toPaneEnd(chrome)) {
+                        Column {
                             if (chrome.openDrawer != null) {
                                 Spacer(Modifier.height(16.dp))
                                 Text(greeting(name), style = BnTheme.type.heroSerif, color = MaterialTheme.colorScheme.onSurface)
                             } else {
                                 Row(Modifier.padding(top = chrome.topPadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    val style = BnTheme.type.heroSerif
                                     Text(
                                         greeting(name),
-                                        style = BnTheme.type.heroSerif,
+                                        style = style,
+                                        autoSize = OnOneLine(style.fontSize),
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f).padding(top = 4.dp),
+                                        modifier = Modifier.weight(1f).withLinesThatStay(chrome).padding(top = 4.dp),
                                     )
-                                    options()
+                                    Box(Modifier.atPaneEnd(chrome)) { options() }
                                 }
                             }
-                            Spacer(Modifier.height(20.dp))
-                            QuickCreate(actions)
-                            Spacer(Modifier.height(20.dp))
-                            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 20.dp))
+                            Column(Modifier.toPaneEnd(chrome)) {
+                                Spacer(Modifier.height(20.dp))
+                                QuickCreate(actions)
+                                Spacer(Modifier.height(20.dp))
+                                GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 20.dp))
+                            }
                         }
                     }
                     if (shelves.next.isNotEmpty() || type != null) {
@@ -221,6 +232,14 @@ private fun greeting(name: String): String {
             name,
         )
     }
+}
+
+/** At [size], or down to three quarters of it where that takes one line. What is still longer gets more lines, at [size]. */
+private data class OnOneLine(val size: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        (0..10).firstNotNullOfOrNull { step ->
+            (size * (1f - step * 0.025f)).takeIf { performLayout(constraints, text, it).lineCount == 1 }
+        } ?: size
 }
 
 /** The one filled button of Start plus its two quiet siblings. */
