@@ -96,12 +96,19 @@ import de.finnbusse.betternotes.feature.library.components.typeLabel
  * Suche: opened from the top right corner of the library. One field in place of the title, instant
  * results grouped by document. Each hit says where it was found
  * (text, handwriting, PDF), shows the passage with the match emphasised and opens its page.
+ *
+ * @param open false while it only is still to be seen on its way out
  */
 @Composable
-fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchScreen(
+    onOpenDocument: (docId: String, pageId: String?, query: String?) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    open: Boolean = true,
+) {
     val app = LocalAppContainer.current
     val vm: SearchViewModel = viewModel(factory = SearchViewModel.factory(app))
-    remember(vm) { vm.apply { enter() } }
+    remember(vm, open) { vm.apply { if (open) enter() } }
     val chrome = LocalShellChrome.current
     val query by vm.query.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -113,13 +120,18 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(open) {
+        if (!open) return@LaunchedEffect
         vm.refreshModel()
-        if (vm.query.value.isEmpty()) runCatching { focus.requestFocus() }
+        if (vm.query.value.isEmpty()) {
+            runCatching { focus.requestFocus() }
+            // Coming back before it was gone, the field still has the focus, but no keyboard.
+            keyboard?.show()
+        }
     }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(vm, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.keepComplete() } }
-    val open: (String, String?) -> Unit = { docId, pageId ->
+    val openHit: (String, String?) -> Unit = { docId, pageId ->
         vm.commit()
         // A page is opened for the words on it, a document for its name.
         onOpenDocument(docId, pageId, if (pageId != null) query else null)
@@ -132,7 +144,7 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?
         keyboard?.hide()
         onBack()
     }
-    BackHandler(onBack = leave)
+    BackHandler(enabled = open, onBack = leave)
 
     Column(modifier.fillMaxSize().imePadding()) {
         PaneHeaderRow(
@@ -197,7 +209,7 @@ fun SearchScreen(onOpenDocument: (docId: String, pageId: String?, query: String?
                         )
                     }
                 }
-                Below.RESULTS -> Results(found.state, folderNames, open)
+                Below.RESULTS -> Results(found.state, folderNames, openHit)
             }
         }
     }

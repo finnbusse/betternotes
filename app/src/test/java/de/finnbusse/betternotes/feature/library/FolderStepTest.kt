@@ -1,6 +1,9 @@
 package de.finnbusse.betternotes.feature.library
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -84,6 +87,30 @@ class FolderStepTest {
         assertNull(nav.folderId)
         assertFalse(has("Projektplan Bachelorarbeit"))
         assertEquals(0, says("Zurück"))
+    }
+
+    @Test
+    fun aSearchThatIsOpenedAgainBeforeItWasGoneIsANewOne() = with(stage) {
+        show(LibraryNavigator())
+        for (frames in listOf(1, 3, 10)) {
+            compose.runOnUiThread { nav.open(LibrarySection.SEARCH) }
+            settle()
+            compose.onNode(hasSetTextAction()).performTextInput("Ableit")
+            settle()
+            assertTrue(has("Ableitungen üben"))
+            button("Zurück").performClick()
+            repeat(frames) { frame() }
+            compose.runOnUiThread { nav.open(LibrarySection.SEARCH) }
+            repeat(3) { frame() }
+            compose.onNode(hasSetTextAction()).assert(hasText("Ableit").not())
+            settle(4)
+            compose.onNode(hasSetTextAction()).assert(hasText("Ableit").not())
+            assertFalse(has("Ableitungen üben"))
+            // Left with back it is over, once.
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+            assertEquals(LibrarySection.HOME, nav.section)
+        }
     }
 
     private suspend fun AppContainer.fill(count: Int) = repeat(count) {

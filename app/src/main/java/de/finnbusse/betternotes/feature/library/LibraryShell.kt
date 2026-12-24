@@ -273,7 +273,11 @@ internal fun LibraryShell(
                             when (section) {
                                 LibrarySection.HOME -> HomeScreen(data, actions)
                                 LibrarySection.NOTES -> NotesScreen(data, actions)
-                                LibrarySection.SEARCH -> SearchScreen(onOpenHit, onBack = { nav.back(data.foldersById) })
+                                LibrarySection.SEARCH -> SearchScreen(
+                                    onOpenHit,
+                                    onBack = { nav.back(data.foldersById) },
+                                    open = nav.section == LibrarySection.SEARCH,
+                                )
                                 LibrarySection.TRASH -> TrashScreen(data, actions)
                                 LibrarySection.SETTINGS -> SettingsScreen(restoreFrom, onRestoreHandled = { restoreFrom = null })
                             }
