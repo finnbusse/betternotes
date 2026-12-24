@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,6 +32,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -55,6 +54,7 @@ import de.finnbusse.betternotes.feature.library.LibraryDragState
 import de.finnbusse.betternotes.feature.library.folderDropTarget
 import de.finnbusse.betternotes.feature.library.sheets.onFolderAction
 import de.finnbusse.betternotes.feature.library.spot
+import kotlin.math.roundToInt
 
 /**
  * A folder as a thing one can put paper into: the sheets of the notebooks in it stick out behind
@@ -95,8 +95,9 @@ fun FolderPicture(
                 key(paper.id) {
                     // One that comes in front of it sends it a place further back.
                     val back = animateFloatAsState(index.toFloat(), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "sheet")
+                    // One that comes in behind it rises from the pocket; the front one is there with its picture.
                     val away = paper.id in coming
-                    val seen = animateFloatAsState(if (away) 0f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "coming")
+                    val down = animateFloatAsState(if (away) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "coming")
                     DocumentPreview(
                         paper,
                         Modifier
@@ -105,10 +106,10 @@ fun FolderPicture(
                             .aspectRatio(PictureRatio)
                             .graphicsLayer {
                                 val sheet = sheetAt(back.value)
+                                val hidden = if (!away && index == 0 && mouth?.takesInFront == true) 0f else down.value
                                 translationX = sheet.x * size.width
-                                translationY = (sheet.y - Lift * open()) * size.height
+                                translationY = (sheet.y + Behind * hidden - Lift * open()) * size.height
                                 rotationZ = sheet.turn * (1f + Askew * open())
-                                alpha = if (away) 0f else if (index == 0 && mouth?.takesInFront == true) 1f else seen.value
                             },
                         radius = radius / 2,
                         widthPx = widthPx,
@@ -116,13 +117,17 @@ fun FolderPicture(
                 }
             }
         }
-        val height by animateFloatAsState(if (papers.isEmpty()) 0.8f else 0.54f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pocket")
+        val height = animateFloatAsState(if (papers.isEmpty()) 0.8f else 0.54f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pocket")
         val pocket = RoundedCornerShape(radius)
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .fillMaxHeight(height)
+                .layout { measurable, constraints ->
+                    val high = (constraints.maxHeight * height.value).roundToInt()
+                    val placeable = measurable.measure(constraints.copy(minHeight = high, maxHeight = high))
+                    layout(placeable.width, high) { placeable.place(0, 0) }
+                }
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     cameraDistance = 14f * density
@@ -150,6 +155,9 @@ private class Sheet(val x: Float, val y: Float, val turn: Float)
 /** How much an open folder lifts its sheets, in parts of their size, and by how much more askew they stand. */
 private const val Lift = 0.07f
 private const val Askew = 0.6f
+
+/** How much further down one stands that is hidden by the pocket. */
+private const val Behind = 0.6f
 
 /** Where the sheets stand, in parts of their own size; the first is the front one. */
 private val Sheets = listOf(Sheet(-0.01f, 0.24f, -1.6f), Sheet(0.035f, 0.16f, 3.2f), Sheet(-0.03f, 0.115f, -4.2f))
@@ -206,6 +214,12 @@ private fun folderBackPath(size: Size, radius: Float): Path {
 private fun folderMeta(count: Int): String =
     if (count == 0) stringResource(R.string.library_folder_empty) else pluralStringResource(R.plurals.library_folder_count, count, count)
 
+/** What lies in [folder]: [papers], and from the moment it is let go over it what is dropped there. */
+private fun LibraryDragState?.papersIn(folder: FolderEntity, papers: List<DocumentEntity>): List<DocumentEntity> {
+    val dropped = this?.droppedInto(folder.id).orEmpty()
+    return if (dropped.isEmpty()) papers else (dropped + papers).distinctBy { it.id }.sortedByDescending { it.modifiedAt }.take(Sheets.size)
+}
+
 /** Those of [papers] that something let go is still bringing in. */
 @Composable
 private fun comingPapers(folder: FolderEntity, papers: List<DocumentEntity>, drag: LibraryDragState?, mouth: DropMouth): Set<String> {
@@ -246,7 +260,8 @@ fun FolderCard(
         dragPayload = { DragLogic.payload(folder, folders, papers) },
         dragSource = remember { DragSource(12.dp, widthPx = 320) },
     ) {
-        FolderPicture(folder, papers, Modifier.fillMaxSize(), mouth = mouth, coming = comingPapers(folder, papers, drag, mouth)) { open.value }
+        val shown = drag.papersIn(folder, papers)
+        FolderPicture(folder, shown, Modifier.fillMaxSize(), mouth = mouth, coming = comingPapers(folder, shown, drag, mouth)) { open.value }
     }
 }
 
@@ -277,7 +292,7 @@ fun FolderRow(
         dragPayload = { DragLogic.payload(folder, folders, papers.take(2)) },
         dragSource = remember { DragSource(6.dp, widthPx = 160) },
     ) {
-        val shown = papers.take(2)
+        val shown = drag.papersIn(folder, papers).take(2)
         FolderPicture(folder, shown, Modifier.fillMaxSize(), radius = 6.dp, widthPx = 160, mouth = mouth, coming = comingPapers(folder, shown, drag, mouth)) { open.value }
     }
 }

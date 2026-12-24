@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -90,9 +91,14 @@ internal class Spot {
     val here: Boolean get() = coordinates?.isAttached == true
 
     /** In root coordinates, whole even where it is cut off; once it is gone, where it was seen last. */
-    fun box(): Rect? {
+    fun box(): Rect? = look(cut = false)
+
+    /** As much of it as is to be seen. */
+    fun sight(): Rect? = look(cut = true)
+
+    private fun look(cut: Boolean): Rect? {
         val at = coordinates
-        if (at != null && at.isAttached) last = at.findRootCoordinates().localBoundingBoxOf(at, clipBounds = false)
+        if (at != null && at.isAttached) last = at.findRootCoordinates().localBoundingBoxOf(at, clipBounds = cut)
         return last
     }
 }
@@ -174,7 +180,13 @@ object DragLogic {
 
 /** Something that was taken out of its place: the finger holds it until it has a [landing]. */
 @Stable
-class Carried internal constructor(val payload: DragPayload, internal val source: DragSource?, private var onEnd: (() -> Unit)?) {
+class Carried internal constructor(
+    val payload: DragPayload,
+    internal val source: DragSource?,
+    /** The list it was taken from; the picture lies in it as far as that shows it. */
+    internal val list: Spot?,
+    private var onEnd: (() -> Unit)?,
+) {
     /** Where the picture was when it was taken, in root coordinates. */
     internal val from: Rect? = source?.picture?.box()
 
@@ -194,6 +206,18 @@ class Landing internal constructor(val target: DropTarget?, internal val speed: 
     /** It is there; what is left of the movement only comes to rest. */
     var arrived by mutableStateOf(false)
         internal set
+
+    /** The list it was let go over is no longer the one on the screen: the picture goes with it. */
+    internal var over by mutableStateOf(false)
+}
+
+/** [payload] was let go over the folder [folderId]; the lists show it there once the database has written it. */
+internal class Dropped(val payload: DragPayload, val folderId: String?) {
+    fun showsIn(data: LibraryData): Boolean = if (payload.folder != null) {
+        data.foldersById[payload.folder.id].let { it == null || it.parentId == folderId }
+    } else {
+        data.documents.none { it.id in payload.ids && it.folderId != folderId }
+    }
 }
 
 /**
@@ -204,7 +228,8 @@ class Landing internal constructor(val target: DropTarget?, internal val speed: 
  * every move.
  *
  * Letting go drops at once. The picture then flies on by itself (`DragLabel`) and says when it
- * has [arrived][arrive]; nobody waits for it, and a new drag ends it.
+ * has [arrived][arrive]; nobody waits for it, and a new drag ends it. Until the lists show what was
+ * dropped where it is now ([heard]), it is away from where it was and in the picture of its folder.
  */
 @Stable
 class LibraryDragState(
@@ -228,6 +253,10 @@ class LibraryDragState(
         private set
 
     private val targets = ArrayList<DropTarget>()
+    private val lists = ArrayList<Spot>()
+
+    /** What was dropped and is not in the lists yet. */
+    internal val dropped = mutableStateListOf<Dropped>()
 
     /** Whether letting go now drops into [folderId] (null = the top level), or something let go is about to arrive there. */
     fun isOver(folderId: String?): Boolean =
@@ -236,10 +265,24 @@ class LibraryDragState(
     private fun hovers(folderId: String?): Boolean = hovered.let { it != null && it.folderId == folderId }
 
     /** Whether the notebook or folder [id] is away from its place in the list. */
-    fun isAway(id: String): Boolean = carried.let { it != null && id in it.payload.ids && it.landing?.arrived != true }
+    fun isAway(id: String): Boolean =
+        carried.let { it != null && id in it.payload.ids && it.landing?.arrived != true } || dropped.any { id in it.payload.ids }
 
     /** Whether something is still to be seen on its way into [folderId]. */
     fun landsIn(folderId: String): Boolean = carried?.landing?.target?.folderId == folderId
+
+    /** The notebooks that were let go over [folderId] and are not in the lists there yet. */
+    fun droppedInto(folderId: String): List<DocumentEntity> = dropped.filter { it.folderId == folderId }.flatMap { it.payload.documents }
+
+    /** What the lists show now. */
+    fun heard(data: LibraryData) {
+        dropped.removeAll { it.showsIn(data) }
+    }
+
+    /** Another list takes the place of the one that is shown: what is still flying in it goes with it. */
+    fun leaveList() {
+        carried?.landing?.over = true
+    }
 
     internal fun register(target: DropTarget) {
         if (target !in targets) targets += target
@@ -250,6 +293,14 @@ class LibraryDragState(
         if (hovered === target) hovered = null
     }
 
+    internal fun register(list: Spot) {
+        lists += list
+    }
+
+    internal fun unregister(list: Spot) {
+        lists -= list
+    }
+
     /**
      * @param onEnd called when nothing is to be seen of it any more
      * @return false when another finger holds something already
@@ -257,7 +308,7 @@ class LibraryDragState(
     fun start(payload: DragPayload, at: Offset, source: DragSource? = null, onEnd: () -> Unit = {}): Boolean {
         if (this.payload != null) return false
         carried?.let(::finish)
-        carried = Carried(payload, source, onEnd)
+        carried = Carried(payload, source, lists.lastOrNull { it.sight()?.contains(at) == true } ?: lists.lastOrNull(), onEnd)
         pointer = at
         hovered = null
         update()
@@ -280,7 +331,11 @@ class LibraryDragState(
         val dragged = payload ?: return
         carried?.landing = Landing(target, speed)
         hovered = null
-        if (target != null) onDrop(dragged, target.folderId)
+        if (target != null) {
+            dropped.removeAll { last -> last.payload.ids.any { it in dragged.ids } }
+            dropped += Dropped(dragged, target.folderId)
+            onDrop(dragged, target.folderId)
+        }
     }
 
     /** [carried] has reached the place it was let go for. */
@@ -324,19 +379,23 @@ fun Modifier.folderDropTarget(state: LibraryDragState?, folderId: String?, mouth
 }
 
 /**
- * While something is held near the upper or lower end of this list, the list goes on, so a folder
- * out of sight can be reached. Frames are only asked for while it does.
+ * A list things are dragged in. While something is held near its upper or lower end the list goes
+ * on, so a folder out of sight can be reached. Frames are only asked for while it does.
  */
 fun Modifier.dragScroll(state: LibraryDragState?, list: ScrollableState): Modifier = if (state == null) {
     this
 } else {
     composed {
-        val holder = remember { arrayOf(Rect.Zero) }
+        val spot = remember { Spot() }
         val density = LocalDensity.current
         val edge = with(density) { 88.dp.toPx() }
         val fastest = with(density) { 900.dp.toPx() }
+        DisposableEffect(state, spot) {
+            state.register(spot)
+            onDispose { state.unregister(spot) }
+        }
         LaunchedEffect(state, list) {
-            fun speed() = if (state.payload == null) 0f else DragLogic.edgeSpeed(state.pointer, holder[0], edge)
+            fun speed() = if (state.payload == null) 0f else DragLogic.edgeSpeed(state.pointer, spot.sight() ?: Rect.Zero, edge)
             // At the end of the list there is nothing to go on to, and no frame to ask for.
             snapshotFlow { speed().let { (it < 0f && list.canScrollBackward) || (it > 0f && list.canScrollForward) } }.collectLatest { onward ->
                 if (!onward) return@collectLatest
@@ -351,7 +410,7 @@ fun Modifier.dragScroll(state: LibraryDragState?, list: ScrollableState): Modifi
                 }
             }
         }
-        onGloballyPositioned { holder[0] = it.boundsInRoot() }
+        spot(spot)
     }
 }
 

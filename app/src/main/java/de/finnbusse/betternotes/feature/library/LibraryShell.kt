@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -179,6 +180,9 @@ internal fun LibraryShell(
     val drag = remember(vm) {
         LibraryDragState(onDrop = vm::drop, onEnterTarget = haptics::tick, onLanded = haptics::confirm)
     }
+
+    LaunchedEffect(drag, data) { drag.heard(data) }
+    DisposableEffect(drag, nav.section, nav.folderId) { onDispose(drag::leaveList) }
 
     val actions = remember(vm, nav) {
         LibraryActions(
