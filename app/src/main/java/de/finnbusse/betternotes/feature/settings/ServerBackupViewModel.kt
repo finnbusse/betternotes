@@ -6,12 +6,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.BackupManifest
 import de.finnbusse.betternotes.feature.settings.backup.ConnectionResult
 import de.finnbusse.betternotes.feature.settings.backup.IServ
 import de.finnbusse.betternotes.feature.settings.backup.RemoteBackup
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
 import de.finnbusse.betternotes.feature.settings.backup.RemoteVersion
+import de.finnbusse.betternotes.feature.settings.backup.ReplacedPlan
 import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackupStatus
@@ -37,7 +39,9 @@ sealed interface ServerRestoreState {
     data object Loading : ServerRestoreState
     data class Failed(val problem: ServerProblem) : ServerRestoreState
     data class Ready(val remote: RemoteBackup) : ServerRestoreState
-    data class Confirm(val remote: RemoteBackup) : ServerRestoreState
+
+    /** [replaced]: what happens to the library that is here now. */
+    data class Confirm(val remote: RemoteBackup, val replaced: ReplacedPlan = ReplacedPlan.KEPT) : ServerRestoreState
     data class Restoring(val progress: Float, val cancellable: Boolean) : ServerRestoreState
     data class Restored(val manifest: BackupManifest, val gaps: RestoreGaps = RestoreGaps()) : ServerRestoreState
     data class RestoreFailed(val problem: ServerProblem, val remote: RemoteBackup) : ServerRestoreState
@@ -132,14 +136,14 @@ class ServerBackupViewModel(private val app: AppContainer, private val server: S
     }
 
     fun confirmRestore(remote: RemoteBackup) {
-        _restore.value = ServerRestoreState.Confirm(remote)
+        viewModelScope.launch { _restore.value = ServerRestoreState.Confirm(remote, BackupManager(app).planForReplaced(remote.index.size)) }
     }
 
     fun backToList(remote: RemoteBackup) {
         _restore.value = ServerRestoreState.Ready(remote)
     }
 
-    fun restoreAll(remote: RemoteBackup) {
+    fun restoreAll(remote: RemoteBackup, replaced: ReplacedPlan) {
         _restore.value = ServerRestoreState.Restoring(0f, cancellable = true)
         restoreJob = viewModelScope.launch {
             var cancellable = true
@@ -149,6 +153,7 @@ class ServerBackupViewModel(private val app: AppContainer, private val server: S
                 onProgress = { _restore.value = ServerRestoreState.Restoring(it, cancellable) },
                 onSwapping = { cancellable = false },
                 onGaps = { gaps = it },
+                keepReplaced = replaced != ReplacedPlan.NO_ROOM,
             )
             _restore.value = if (problem == null) {
                 ServerRestoreState.Restored(BackupManifest(createdAt = remote.index.createdAt, documents = remote.index.liveDocuments.size), gaps)

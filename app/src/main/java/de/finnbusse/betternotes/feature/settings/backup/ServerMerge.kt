@@ -18,7 +18,8 @@ import kotlin.math.abs
  * - **Damaged pages.** When a page cannot be read any more, the archive that still holds it goes
  *   to the kept versions, and their time only starts once the notebook is whole again.
  * - **Missing notebooks** are marked deleted only when the server's entry is exactly the version
- *   this device had, and stay restorable for [RETENTION_MS]. Everything else is carried over.
+ *   this device had and the user deleted them, and stay restorable for [RETENTION_MS]. Everything
+ *   else is carried over.
  *   While the user is asked about many, the folders and tags they were in stay as well.
  */
 internal object ServerMerge {
@@ -141,6 +142,10 @@ internal object ServerMerge {
      * they are marked. Many others at once, measured by what this device had, or all of them are
      * more likely a damaged database than the user's wish: they stay as they are until the user
      * answers ([asked]: the question is open already). The rest is not this device's to judge.
+     *
+     * [noted] are the notebooks the library itself knows to be deleted on purpose
+     * (`DeletionNotes`): one that is gone without being noted got lost, and is asked about even
+     * when it is a single one. Null when nobody can say.
      */
     fun elsewhere(
         before: List<RemoteDocument>,
@@ -149,6 +154,7 @@ internal object ServerMerge {
         asked: Set<String>,
         confirmed: Set<String>,
         now: Long?,
+        noted: Set<String>? = null,
     ): Elsewhere {
         val absent = before.filter { it.id !in local }
         val gone = absent.filter { !it.deleted && base[it.id] == it.archive }
@@ -156,7 +162,12 @@ internal object ServerMerge {
         val had = before.filter { !it.deleted && !it.trashed && it.id !in confirmed && (it.id in base || it.id in local) }
         val many = vanished.isNotEmpty() &&
             (had.none { it.id in local } || (vanished.size >= 2 && vanished.size * 2 > had.size) || vanished.size >= MANY_MISSING)
-        val question = if (many || vanished.any { it in asked }) vanished else emptySet()
+        val question = when {
+            many -> vanished
+            noted != null -> vanished.filterTo(HashSet()) { it in asked || it !in noted }
+            vanished.any { it in asked } -> vanished
+            else -> emptySet()
+        }
         val marked = gone.mapTo(HashSet()) { it.id } - question
         val documents = absent.mapNotNull { doc ->
             val entry = (if (doc.id in marked) doc.copy(deleted = true, deletedAt = now, trashed = false, damaged = emptyList()) else doc).aged(now)

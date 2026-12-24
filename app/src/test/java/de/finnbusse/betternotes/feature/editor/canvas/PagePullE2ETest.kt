@@ -254,8 +254,7 @@ class PagePullE2ETest {
         open(2)
         rest()
         c.insertText()
-        h.idle()
-        assertTrue(c.textEditor.isEditing)
+        waitUntil(message = "the page may still be opening") { c.textEditor.isEditing }
         // beside the text box (in the middle of the view)
         pull(150f, x = 0.2f)
         nothingAdded(2)

@@ -37,6 +37,26 @@ object CommitDurability {
     @Synchronized
     fun flushLog(database: RoomDatabase): Boolean = ask(database, ::flush)
 
+    /**
+     * True when a transaction that ended with an error is over for good, so that the files it was
+     * about may go if no row has them. A commit whose sync failed is taken back for this process
+     * only: its frames are still in the log and the next start would read them, with rows whose
+     * files are gone. One commit that succeeds overwrites them. False (keep the files, and what
+     * was noted about them) while the storage does not take one. Blocking.
+     */
+    @Synchronized
+    fun failedCommitIsGone(database: RoomDatabase): Boolean = ask(database) { db ->
+        db.beginTransactionNonExclusive()
+        try {
+            // Changes nothing, but SQLite writes the row all the same.
+            db.execSQL("UPDATE room_master_table SET identity_hash = identity_hash")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        syncsEveryCommit(db) || flush(db)
+    }
+
     private inline fun ask(database: RoomDatabase, test: (SupportSQLiteDatabase) -> Boolean): Boolean = try {
         val db = database.openHelper.writableDatabase
         (!db.inTransaction() && test(db)).also { if (!it) Log.w(TAG, "the last commit may not be on disk yet; files are kept") }

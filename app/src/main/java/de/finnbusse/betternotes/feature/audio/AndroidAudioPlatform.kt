@@ -18,6 +18,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import de.finnbusse.betternotes.R
 import java.io.File
+import java.io.RandomAccessFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
@@ -25,19 +26,26 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** `MediaRecorder`: AAC in MPEG-4 (.m4a), mono, 44.1 kHz, 96 kbit/s. */
+/**
+ * `MediaRecorder`: AAC, mono, 44.1 kHz, 96 kbit/s, frame by frame ([AdtsAudio]). An MPEG-4 file
+ * (.m4a, versions up to 1.1) gets its index when it is stopped and cannot be played without.
+ */
 internal class AndroidRecorder(context: Context, private val onError: () -> Unit) : RecorderEngine {
     private val recorder: MediaRecorder =
         if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
 
+    /** The file the system writes into, held open to force it to the disk. */
+    @Volatile private var output: RandomAccessFile? = null
+
     override fun start(file: File) {
+        val output = RandomAccessFile(file, "rw").also { output = it }
         recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-        recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        recorder.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
         recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
         recorder.setAudioChannels(1)
         recorder.setAudioSamplingRate(44_100)
         recorder.setAudioEncodingBitRate(96_000)
-        recorder.setOutputFile(file.absolutePath)
+        recorder.setOutputFile(output.fd)
         recorder.setOnErrorListener { _, _, _ -> onError() }
         recorder.setOnInfoListener { _, what, _ ->
             if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED ||
@@ -51,15 +59,25 @@ internal class AndroidRecorder(context: Context, private val onError: () -> Unit
         recorder.maxAmplitude // reset the peak counter
     }
 
+    override fun sync() {
+        output?.fd?.sync()
+    }
+
     override fun maxAmplitude(): Int = recorder.maxAmplitude
 
     override fun stop() = recorder.stop()
 
-    override fun release() = recorder.release()
+    override fun release() = try {
+        recorder.release()
+    } finally {
+        output?.close()
+    }
 }
 
 /** `MediaPlayer` with speed handled around the "setting a speed starts playback" quirk. */
-internal class AndroidPlayer(private val player: MediaPlayer) : PlayerEngine {
+internal class AndroidPlayer(private val player: MediaPlayer, framesOnly: Boolean) : PlayerEngine {
+    /** In a file of frames the system can only go to a frame that exists; the end of the last one is an error. */
+    private val lastPosition = if (framesOnly) (durationMs - END_MARGIN_MS).coerceAtLeast(0) else Long.MAX_VALUE
     private var speed = 1f
     private var started = false
 
@@ -77,7 +95,8 @@ internal class AndroidPlayer(private val player: MediaPlayer) : PlayerEngine {
     }
 
     override fun seekTo(ms: Long) {
-        if (Build.VERSION.SDK_INT >= 26) player.seekTo(ms, MediaPlayer.SEEK_CLOSEST) else player.seekTo(ms.toInt())
+        val to = ms.coerceAtMost(lastPosition)
+        if (Build.VERSION.SDK_INT >= 26) player.seekTo(to, MediaPlayer.SEEK_CLOSEST) else player.seekTo(to.toInt())
     }
 
     override fun setSpeed(speed: Float) {
@@ -91,6 +110,11 @@ internal class AndroidPlayer(private val player: MediaPlayer) : PlayerEngine {
     }
 
     override fun release() = player.release()
+
+    private companion object {
+        /** A little more than one frame (23 ms). */
+        const val END_MARGIN_MS = 50L
+    }
 }
 
 internal class AndroidAudioPlatform(
@@ -136,10 +160,11 @@ internal class AndroidAudioPlatform(
             onError()
             true
         }
-        return AndroidPlayer(player)
+        return AndroidPlayer(player, framesOnly = AdtsAudio.isAdts(file))
     }
 
     override fun probeDurationMs(file: File): Long {
+        if (AdtsAudio.isAdts(file)) return AdtsAudio.durationMs(file)
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)
@@ -203,12 +228,14 @@ internal class AndroidAudioPlatform(
         runCatching { context.stopService(Intent(context, RecordingService::class.java)) }
     }
 
-    override fun defaultTitle(index: Int, startedAt: Long): String {
-        val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(startedAt))
-        return context.getString(R.string.audio_default_title, index, time)
-    }
+    override fun defaultTitle(index: Int, startedAt: Long): String = recordingTitle(context, index, startedAt)
 
     override fun wallClockMs(): Long = System.currentTimeMillis()
 
     override fun monotonicMs(): Long = SystemClock.elapsedRealtime()
+}
+
+internal fun recordingTitle(context: Context, index: Int, startedAt: Long): String {
+    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(startedAt))
+    return context.getString(R.string.audio_default_title, index, time)
 }

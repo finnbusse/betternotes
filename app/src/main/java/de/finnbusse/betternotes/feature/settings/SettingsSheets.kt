@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.settings
 
+import androidx.compose.foundation.layout.widthIn
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import android.content.Context
 import android.content.Intent
@@ -72,6 +73,7 @@ internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> 
                 ),
                 selected = settings.defaultScrollMode,
                 onSelect = { mode -> update { it.copy(defaultScrollMode = mode) } },
+                modifier = Modifier.widthIn(max = 420.dp),
             )
         }
         Spacer(Modifier.height(20.dp))
@@ -167,7 +169,11 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
     when (val current = state) {
         BackupState.Idle -> Unit
         is BackupState.Exporting -> ProgressSheet(R.string.settings_backup_exporting, R.string.settings_backup_exporting_text, current.progress)
-        is BackupState.Restoring -> ProgressSheet(R.string.settings_backup_restoring, R.string.settings_backup_restoring_text, current.progress)
+        is BackupState.Restoring -> ProgressSheet(
+            if (current.back) R.string.copy_replaced_running else R.string.settings_backup_restoring,
+            if (current.back) R.string.copy_replaced_running_text else R.string.settings_backup_restoring_text,
+            current.progress,
+        )
         is BackupState.Exported -> InfoDialog(
             R.string.settings_backup_done_title,
             backupDoneText(current.content),
@@ -178,17 +184,13 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
             val date = remember(current) { DateFormat.getMediumDateFormat(context).format(Date(current.manifest.createdAt)) }
             ConfirmDialog(
                 title = stringResource(R.string.settings_restore_confirm_title),
-                message = stringResource(
-                    R.string.settings_restore_confirm_text,
-                    date,
-                    pluralStringResource(R.plurals.library_document_count, current.manifest.documents, current.manifest.documents),
-                ),
+                message = restoreConfirmText(date, current.manifest.documents, current.replaced),
                 confirmLabel = stringResource(R.string.settings_restore_confirm_action),
                 onDismiss = vm::dismissBackup,
-                onConfirm = { vm.restoreBackup(current.uri) },
+                onConfirm = { vm.restoreBackup(current.uri, current.replaced) },
             )
         }
-        is BackupState.Restored -> RestoredDialog()
+        is BackupState.Restored -> RestoredDialog(title = if (current.back) R.string.copy_replaced_done else R.string.settings_restore_done_title)
         is BackupState.RestoreFailed -> InfoDialog(
             title = R.string.settings_restore_failed_title,
             message = stringResource(
@@ -223,18 +225,22 @@ internal fun titleList(titles: List<String>): String {
 
 /** The library was replaced: the app restarts so every cache starts from the restored data. [gaps] are told first. */
 @Composable
-internal fun RestoredDialog(gaps: RestoreGaps = RestoreGaps()) {
+internal fun RestoredDialog(
+    gaps: RestoreGaps = RestoreGaps(),
+    title: Int = R.string.settings_restore_done_title,
+    missing: Int = R.string.settings_restore_done_missing,
+) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = {},
         shape = RoundedCornerShape(28.dp),
         containerColor = BnTheme.pane,
         tonalElevation = 0.dp,
-        title = { Text(stringResource(R.string.settings_restore_done_title), style = BnTheme.type.headlineSerif) },
+        title = { Text(stringResource(title), style = BnTheme.type.headlineSerif) },
         text = {
             Text(
                 listOfNotNull(
-                    if (gaps.missing.isEmpty()) null else stringResource(R.string.settings_restore_done_missing, titleList(gaps.missing)),
+                    if (gaps.missing.isEmpty()) null else stringResource(missing, titleList(gaps.missing)),
                     if (gaps.older.isEmpty()) null else stringResource(R.string.settings_restore_done_older, titleList(gaps.older)),
                     stringResource(R.string.settings_restore_done_text),
                 ).joinToString("\n\n"),

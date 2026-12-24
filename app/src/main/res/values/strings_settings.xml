@@ -41,7 +41,7 @@
     <string name="settings_size_a5">A5</string>
     <string name="settings_size_a3">A3</string>
     <string name="settings_size_letter">Letter</string>
-    <string name="settings_size_tablet">Screen</string>
+    <string name="settings_size_tablet">Tablet</string>
     <string name="settings_size_square">Square</string>
     <string name="settings_scroll">Page direction</string>
     <string name="settings_scroll_vertical">Vertical</string>
@@ -55,8 +55,8 @@
     <string name="settings_hwr_ready">Ready, works offline</string>
     <string name="settings_hwr_failed">Could not be loaded</string>
     <string name="settings_hwr_delete">Remove</string>
-    <string name="settings_hwr_index">Index handwriting</string>
-    <string name="settings_hwr_index_text">Makes handwritten notes findable in the search</string>
+    <string name="settings_hwr_index">Make handwriting searchable</string>
+    <string name="settings_hwr_index_text">Search then also finds what you write by hand</string>
     <string name="settings_personal">Personal</string>
     <string name="settings_name">Your name</string>
     <string name="settings_name_text">For the greeting on Start</string>
@@ -83,7 +83,7 @@
     <string name="settings_backup_failed_title">Backup failed</string>
     <string name="settings_backup_failed_text">The file could not be written. Check the free storage at the chosen location.</string>
     <string name="settings_restore_confirm_title">Replace your library?</string>
-    <string name="settings_restore_confirm_text">The backup from %1$s with %2$s replaces everything that is in BetterNotes right now. This cannot be undone.</string>
+    <string name="settings_restore_confirm_text">The backup from %1$s with %2$s replaces everything that is in BetterNotes right now.</string>
     <string name="settings_restore_confirm_action">Replace</string>
     <string name="settings_restore_done_title">Backup restored</string>
     <string name="settings_restore_done_text">BetterNotes restarts now so everything is loaded fresh.</string>
@@ -103,10 +103,8 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_licenses">Open-source licences</string>
     <string name="settings_licenses_text">Fonts and libraries BetterNotes is built with</string>
-    <string name="settings_finger_no_stylus">Fingers draw until you use a pen, then you can choose</string>
     <string name="settings_accent_text">Colours the main button, switches and the active tool</string>
     <string name="settings_accent_dynamic_text">Taken from your wallpaper while dynamic colour is on</string>
-    <string name="settings_accent_preview">Preview</string>
     <string name="settings_auto_backup">Automatic backup</string>
     <string name="settings_auto_backup_off">Once a day into a folder you choose; the newest three are kept</string>
     <string name="settings_auto_backup_running">Backing up…</string>
@@ -118,9 +116,9 @@
     <string name="settings_auto_backup_folder">Backup folder</string>
     <string name="settings_auto_backup_folder_none">No folder chosen</string>
     <!-- Backup destinations (1.2) -->
-    <string name="settings_folder_backup">Backup to a folder</string>
+    <string name="settings_folder_backup">Automatically to a folder</string>
     <string name="settings_folder_backup_text">Once a day, when the library changed, a complete backup is saved into a folder you choose. The newest three are kept.</string>
-    <string name="settings_server_backup">Backup to a server</string>
+    <string name="settings_server_backup">Automatically to a server</string>
     <string name="settings_server_backup_text">Saves changed notebooks to your school server (IServ) or another WebDAV server such as Nextcloud. Only what changed is uploaded, and the version before stays on the server.</string>
     <string name="settings_backup_off">Off</string>
     <string name="settings_server_off">Off – for example to IServ or Nextcloud</string>
@@ -179,10 +177,11 @@
     <string name="settings_server_password">Password</string>
     <string name="settings_server_password_keep">Unchanged</string>
     <string name="settings_server_folder">Folder on the server</string>
-    <string name="settings_server_test">Test connection</string>
     <string name="settings_server_testing">Testing…</string>
     <string name="settings_server_test_ok">Connected. The backup can be written.</string>
     <string name="settings_server_remove">Remove server</string>
+    <string name="settings_server_remove_title">Remove the server?</string>
+    <string name="settings_server_remove_text">What is there stays on the server. New changes are no longer backed up to it.</string>
     <string name="settings_server_password_note">The password is stored encrypted on this device only and is never part of a backup.</string>
 
     <string name="settings_server_restore_loading">Looking at the server…</string>

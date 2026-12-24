@@ -16,6 +16,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ToolState
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.fail
 import org.robolectric.Robolectric
@@ -62,10 +63,13 @@ fun warmUpNativeGraphics() {
 
 /** Sets settings/tools and waits until the hot flows show them. For a canvas that is open already: [CanvasHarness.configure]. */
 fun configure(app: AppContainer, settings: (AppSettings) -> AppSettings = { it }, tools: (ToolState) -> ToolState = { it }) {
-    runBlocking {
+    // not blocking: a tool change still on its way to the same store needs the main thread to be done
+    val stored = app.scope.async {
         app.settings.update(settings)
         app.settings.updateToolState(tools)
     }
+    waitUntil(message = "settings stored") { stored.isCompleted }
+    runBlocking { stored.await() }
     val wantS = settings(app.settings.settings.value)
     val wantT = tools(app.settings.toolState.value)
     waitUntil(message = "settings") { app.settings.settings.value == wantS && app.settings.toolState.value == wantT }
@@ -104,7 +108,7 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         waitUntil(message = "the canvas works with the settings") {
             val classifier = controller.input.classifier
             controller.toolState.value == app.settings.toolState.value &&
-                classifier.fingerDraws == (s.fingerDrawing || !s.stylusSeen) && classifier.palmRejection == s.palmRejection &&
+                classifier.fingerDraws == s.fingersDraw && classifier.palmRejection == s.palmRejection &&
                 controller.slots.all { it.ground.adapts == s.adaptInk }
         }
     }
@@ -137,12 +141,12 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         if (tilt != 0f) setAxisValue(MotionEvent.AXIS_TILT, tilt)
     }
 
-    private fun obtain(downTime: Long, time: Long, action: Int, ids: IntArray, kinds: Array<PointerKind>, xs: FloatArray, ys: FloatArray, p: Float, major: Float, buttons: Int = 0, tilt: Float = 0f): MotionEvent {
+    private fun obtain(downTime: Long, time: Long, action: Int, ids: IntArray, kinds: Array<PointerKind>, xs: FloatArray, ys: FloatArray, p: Float, major: Float, buttons: Int = 0, tilt: Float = 0f, flags: Int = 0): MotionEvent {
         val props = Array(ids.size) { i -> MotionEvent.PointerProperties().apply { id = ids[i]; toolType = toolType(kinds[i]) } }
         val cs = Array(ids.size) { i -> coords(xs[i], ys[i], p, major, tilt) }
         val stylus = kinds.any { it == PointerKind.STYLUS || it == PointerKind.ERASER }
         val source = if (stylus) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
-        return MotionEvent.obtain(downTime, time, action, ids.size, props, cs, 0, buttons, 1f, 1f, 0, 0, source, 0)
+        return MotionEvent.obtain(downTime, time, action, ids.size, props, cs, 0, buttons, 1f, 1f, 0, 0, source, flags)
     }
 
     fun dispatch(e: MotionEvent) {
@@ -202,6 +206,23 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         idle()
     }
 
+    /**
+     * One event of a pen at page points, now: [action] happens at the last of [pts], what comes
+     * before it are its historical samples. [flags]: `MotionEvent.FLAG_*`.
+     */
+    fun pen(action: Int, vararg pts: Pt, flags: Int = 0, kind: PointerKind = PointerKind.STYLUS) {
+        val now = SystemClock.uptimeMillis()
+        if (action == MotionEvent.ACTION_DOWN) penDown = now
+        val (ids, kinds) = intArrayOf(0) to arrayOf(kind)
+        val p = pts.first()
+        val e = obtain(penDown, now - pts.size + 1, action, ids, kinds, floatArrayOf(sx(p.x)), floatArrayOf(sy(p.y)), p.pressure, 4f, 0, p.tilt, flags)
+        for (i in 1 until pts.size) e.addBatch(now - pts.size + 1 + i, arrayOf(coords(sx(pts[i].x), sy(pts[i].y), pts[i].pressure, 4f, pts[i].tilt)), 0)
+        dispatch(e)
+        clock = maxOf(clock, now)
+    }
+
+    private var penDown = 0L
+
     /** A short tap of one pointer at page point. */
     fun tap(x: Float, y: Float, kind: PointerKind = PointerKind.FINGER) {
         val down = clock + 1
@@ -236,9 +257,10 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
 
     /**
      * A two-finger pinch around screen point ([cx], [cy]): the fingers start [fromSpan] px apart
-     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`).
+     * on a horizontal line and end [toSpan] px apart (zoom factor `toSpan / fromSpan`). [afterEvent]
+     * runs after every move and after the fingers are lifted.
      */
-    fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16) {
+    fun pinch(cx: Float, cy: Float, fromSpan: Float, toSpan: Float, steps: Int = 12, stepMs: Long = 16, afterEvent: () -> Unit = {}) {
         val down = clock + 1
         var t = down
         val ids = intArrayOf(0, 1)
@@ -251,12 +273,14 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         for (k in 1..steps) {
             t += stepMs
             dispatch(obtain(down, t, MotionEvent.ACTION_MOVE, ids, kinds, xs(fromSpan + (toSpan - fromSpan) * k / steps), ys, 0.5f, 4f))
+            afterEvent()
         }
         t += stepMs
         dispatch(obtain(down, t, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), ids, kinds, xs(toSpan), ys, 0f, 4f))
         t += 5
         dispatch(obtain(down, t, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(PointerKind.FINGER), floatArrayOf(cx - toSpan / 2f), floatArrayOf(cy), 0f, 4f))
-        clock = t + 1000
+        afterEvent()
+        clock = maxOf(clock, t) + 1000
         idle()
     }
 

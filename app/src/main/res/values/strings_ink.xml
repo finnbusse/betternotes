@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What was written or recorded just before the app ended (docs/DATA-SAFETY.md). -->
+<resources>
+    <string name="ink_page_changes_kept">Some of the last changes to a page could not be put back. They are kept in a separate file; nothing was deleted.</string>
+</resources>

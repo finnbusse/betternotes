@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = appContainer
-        container.autoBackup.watchAppBackground()
+        container.upkeep.watch()
         container.presence.follow(ProcessLifecycleOwner.get())
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
         val container = appContainer
         container.scope.launch {
             container.pageStore.flushAll()
+            container.librarySafety.describe()
             container.widgets.onAppLeft()
         }
     }

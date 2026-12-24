@@ -92,6 +92,9 @@ internal class PageText(private val c: CanvasEditorController) {
     private val recreating = HashMap<String, Pair<FrameRecord, FlowPart>>()
     private var recreatingJobs = 0
 
+    /** Pages page text no longer needs that are still on their way into the trash. */
+    private var deletingJobs = 0
+
     private val overflowCheck = Runnable { checkOverflow() }
     /** True while the pause pull-back of the edited frame is due (text changed, [idlePull] not yet run). */
     private var pullDue = false
@@ -113,7 +116,7 @@ internal class PageText(private val c: CanvasEditorController) {
     fun wants(id: String): Boolean = session?.pendingPage == id || recreating.containsKey(id)
 
     /** True while a page is being inserted or re-created for page text (the flow continues once it is there). */
-    val busy: Boolean get() = session?.let { it.pendingPage != null || it.pendingAfter != null } == true || recreating.isNotEmpty() || recreatingJobs > 0
+    val busy: Boolean get() = session?.let { it.pendingPage != null || it.pendingAfter != null } == true || recreating.isNotEmpty() || recreatingJobs > 0 || deletingJobs > 0
 
     val canUndoInSession: Boolean get() = isEditing && session?.undo?.isNotEmpty() == true
     val canRedoInSession: Boolean get() = isEditing && session?.redo?.isNotEmpty() == true
@@ -202,7 +205,16 @@ internal class PageText(private val c: CanvasEditorController) {
     private fun deletePage(ps: PageSlot) {
         if (c.slots.size <= 1) return
         val id = ps.id
-        c.scope.launch { c.app.pages.deletePages(c.docId, listOf(id)) }
+        deletingJobs++
+        c.scope.launch {
+            try {
+                // What was on it is safe on the page it went to.
+                c.app.pageStore.awaitMoved()
+                c.app.pages.deletePages(c.docId, listOf(id))
+            } finally {
+                deletingJobs--
+            }
+        }
     }
 
     // ------------------------------------------------------------------ starting
@@ -440,25 +452,31 @@ internal class PageText(private val c: CanvasEditorController) {
             }
         }
         val caretStory = caret ?: if (editing) ed.caret() else -1
-        // other pages: the new slices, then the pages whose text moved up entirely
-        val written = if (unchangedFrom >= 0) unchangedFrom else consumed
-        for (k in 1 until written) {
-            val (ps, item) = links[k]
-            val old = item.text ?: continue
-            val slice = slices.getOrNull(k) ?: vacant(base)
-            write(ps, item, slice.copy(flow = slice.flow?.copy(ownsPage = old.flow?.ownsPage == true), padding = old.padding))
-        }
         val first = slices[0]
         val target = if (caretStory >= 0) Pagination.locate(caretStory, cuts, prefer) else null
-        if (editing) {
-            internal = true
-            try {
-                ed.replaceContent(first, if (target != null && target.first == 0) target.second else null)
-            } finally {
-                internal = false
+        val written = if (unchangedFrom >= 0) unchangedFrom else consumed
+        val changed = links.take(written)
+        c.app.pageStore.moveContent(changed.mapNotNull { it.first.engine }) {
+            // other pages: the new slices, then the pages whose text moved up entirely
+            for (k in 1 until written) {
+                val (ps, item) = links[k]
+                val old = item.text ?: continue
+                val slice = slices.getOrNull(k) ?: vacant(base)
+                write(ps, item, slice.copy(flow = slice.flow?.copy(ownsPage = old.flow?.ownsPage == true), padding = old.padding))
             }
-        } else {
-            write(start, startItem, first.copy(flow = first.flow?.copy(ownsPage = startItem.text?.flow?.ownsPage == true)))
+            if (editing) {
+                internal = true
+                try {
+                    ed.replaceContent(first, if (target != null && target.first == 0) target.second else null)
+                } finally {
+                    internal = false
+                }
+                if (written > 1) ed.keepDraft()
+            } else {
+                write(start, startItem, first.copy(flow = first.flow?.copy(ownsPage = startItem.text?.flow?.ownsPage == true)))
+            }
+            val before = changed.mapIndexed { k, (_, item) -> if (k == 0) base.text else item.text?.text.orEmpty() }
+            safeOrder(before, List(written) { k -> slices.getOrNull(k)?.text.orEmpty() }).mapNotNull { changed[it].first.engine }
         }
         if (target != null && (target.first != 0 || !editing)) {
             val (ps, _) = links.getOrNull(target.first) ?: return true
@@ -694,21 +712,23 @@ internal class PageText(private val c: CanvasEditorController) {
         }
         var editSlot: PageSlot? = null
         var editId = 0L
-        for (ps in c.slots) {
-            if (ps.engine == null) continue
-            val item = frameOn(ps, s.story) ?: continue
-            val json = target.frames[ps.id]
-            val payload = when {
-                json != null -> decode(json)
-                // not open when the snapshot was taken: as before the session's first change (a
-                // page the flow inserted had no frame then); pages the session never changed stay
-                ps.id in s.before -> s.before[ps.id]?.let { decode(it.json) } ?: item.text?.let { vacant(it) }
-                else -> null
-            }
-            if (payload != null) write(ps, item, payload)
-            if (ps.id == target.pageId) {
-                editSlot = ps
-                editId = item.id
+        moving(s.story) {
+            for (ps in c.slots) {
+                if (ps.engine == null) continue
+                val item = frameOn(ps, s.story) ?: continue
+                val json = target.frames[ps.id]
+                val payload = when {
+                    json != null -> decode(json)
+                    // not open when the snapshot was taken: as before the session's first change (a
+                    // page the flow inserted had no frame then); pages the session never changed stay
+                    ps.id in s.before -> s.before[ps.id]?.let { decode(it.json) } ?: item.text?.let { vacant(it) }
+                    else -> null
+                }
+                if (payload != null) write(ps, item, payload)
+                if (ps.id == target.pageId) {
+                    editSlot = ps
+                    editId = item.id
+                }
             }
         }
         val ps = editSlot
@@ -781,8 +801,14 @@ internal class PageText(private val c: CanvasEditorController) {
 
     /** Undoes or redoes [group] (one page-text editing session). */
     fun step(group: FlowGroup, undo: Boolean) {
-        val parts = if (undo) group.parts.asReversed() else group.parts
         val missing = ArrayList<Pair<FlowPart, FrameRecord>>()
+        for (part in group.parts) c.slot(part.pageId)?.let(c::loadNow)
+        moving(group.story) { stepParts(group, undo, missing) }
+        if (missing.isNotEmpty()) recreate(missing.sortedBy { it.first.position })
+    }
+
+    private fun stepParts(group: FlowGroup, undo: Boolean, missing: MutableList<Pair<FlowPart, FrameRecord>>) {
+        val parts = if (undo) group.parts.asReversed() else group.parts
         for (part in parts) {
             val target = if (undo) part.before else part.after
             val ps = c.slot(part.pageId)
@@ -801,7 +827,19 @@ internal class PageText(private val c: CanvasEditorController) {
                 deletePage(ps)
             }
         }
-        if (missing.isNotEmpty()) recreate(missing.sortedBy { it.first.position })
+    }
+
+    /**
+     * Runs [change], which moves lines of [story] from page to page, so that they are on the disk
+     * with at least one of the pages at every moment (`PageStore.moveContent`).
+     */
+    private fun moving(story: String, change: () -> Unit) = c.app.pageStore.moveContent(c.slots.mapNotNull { it.engine }) {
+        fun texts() = c.slots.filter { it.engine != null }.associateWith { frameOn(it, story)?.text?.text.orEmpty() }
+        val before = texts()
+        change()
+        val after = texts()
+        val pages = before.keys.filter { before[it] != after[it] }.sortedBy { it.index }
+        safeOrder(pages.map(before::getValue), pages.map { after[it].orEmpty() }).mapNotNull { pages[it].engine }
     }
 
     /** Sets the story frame of [ps] to [record] (or removes it) directly, outside any undo step. */
@@ -853,6 +891,30 @@ internal class PageText(private val c: CanvasEditorController) {
     // ------------------------------------------------------------------ geometry
 
     companion object {
+        /**
+         * In which order pages of a story that follow one another are written after lines moved
+         * between them, by their texts [before] and [after]: of two neighbours always first the
+         * one that got lines from the other. Returns indices.
+         */
+        fun safeOrder(before: List<String>, after: List<String>): List<Int> {
+            val order = ArrayList<Int>()
+            for (k in before.indices) {
+                if (k > 0 && !gaveToFront(before, after, k)) order.add(order.indexOf(k - 1), k) else order += k
+            }
+            return order
+        }
+
+        /** True when the first lines of page [k] are now on the page in front of it. */
+        private fun gaveToFront(before: List<String>, after: List<String>, k: Int): Boolean {
+            val lastBefore = before[k - 1].takeLast(LOOK)
+            if (lastBefore.isNotEmpty() && lastBefore in after[k] && lastBefore !in after[k - 1]) return false
+            val first = before[k].take(LOOK)
+            return first.isNotEmpty() && (k until after.size).none { first in after[it] }
+        }
+
+        /** Characters by which lines are recognised on another page. */
+        private const val LOOK = 32
+
         /** Page margin of page text (2 cm). */
         const val MARGIN = 56.7f
         const val IDLE_MS = 700L

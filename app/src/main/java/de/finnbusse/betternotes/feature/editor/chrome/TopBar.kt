@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.chrome
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -294,6 +295,8 @@ internal class OverflowActions(
     val onRemovePageText: () -> Unit = {},
     /** Opens the choice of a second notebook beside this one, or closes the split; null = not offered (narrow windows). */
     val onSplit: (() -> Unit)? = null,
+    /** A whiteboard has no page overview, so its earlier states are found here; null = there are none. */
+    val onEarlierStates: (() -> Unit)? = null,
 )
 
 /**
@@ -311,7 +314,6 @@ internal fun OverflowMenu(
     scrollMode: ScrollMode,
     bookmarked: Boolean,
     fingerDrawing: Boolean,
-    fingerDrawingLocked: Boolean = false,
     readMode: Boolean = false,
     pageText: Boolean = false,
     splitOpen: Boolean = false,
@@ -326,7 +328,7 @@ internal fun OverflowMenu(
     ) { rare ->
         PopoverMenu {
             if (rare) {
-                RareOptions(actions, compact, paged, scrollMode, fingerDrawing, fingerDrawingLocked, pageText, onBack = { more = false })
+                RareOptions(actions, compact, paged, scrollMode, fingerDrawing, pageText, onBack = { more = false })
             } else {
                 OverflowTiles(actions, compact, paged, paperEditable, bookmarked, splitOpen)
                 BnListGroup {
@@ -337,6 +339,7 @@ internal fun OverflowMenu(
                         onClick = actions.onToggleReadMode,
                         trailing = { Switch(checked = readMode, onCheckedChange = null) },
                     )
+                    actions.onEarlierStates?.let { MenuRow(stringResource(R.string.undo_states), icon = R.drawable.ms_history, onClick = it) }
                     MenuRow(
                         stringResource(R.string.editor_menu_more),
                         supporting = stringResource(R.string.editor_menu_more_hint),
@@ -414,7 +417,6 @@ private fun RareOptions(
     paged: Boolean,
     scrollMode: ScrollMode,
     fingerDrawing: Boolean,
-    fingerDrawingLocked: Boolean,
     pageText: Boolean,
     onBack: () -> Unit,
 ) {
@@ -442,10 +444,10 @@ private fun RareOptions(
         // show that effective state and keep the switch disabled.
         MenuRow(
             stringResource(R.string.editor_menu_finger),
-            supporting = stringResource(if (fingerDrawingLocked) R.string.editor_menu_finger_no_stylus else R.string.editor_menu_finger_hint),
+            supporting = stringResource(R.string.editor_menu_finger_hint),
             icon = R.drawable.ms_touch_app,
-            onClick = if (fingerDrawingLocked) null else actions.onToggleFingerDrawing,
-            trailing = { Switch(checked = fingerDrawing || fingerDrawingLocked, onCheckedChange = null, enabled = !fingerDrawingLocked) },
+            onClick = actions.onToggleFingerDrawing,
+            trailing = { Switch(checked = fingerDrawing, onCheckedChange = null) },
         )
         MenuRow(stringResource(R.string.editor_menu_new_window), icon = R.drawable.ms_new_window, onClick = actions.onNewWindow)
         if (compact) {
@@ -469,6 +471,8 @@ internal fun PageIndicator(
     infinite: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The one of the resting half of the split view: its text steps back, the surface stays solid. */
+    quiet: Boolean = false,
 ) {
     val label = if (infinite) {
         stringResource(R.string.editor_zoom_percent, (zoom * 100).toInt())
@@ -476,6 +480,8 @@ internal fun PageIndicator(
         stringResource(R.string.editor_page_of, pageIndex + 1, pageCount.coerceAtLeast(1))
     }
     val action = stringResource(if (infinite) R.string.editor_menu_zoom_fit else R.string.editor_pages)
+    val scheme = MaterialTheme.colorScheme
+    val color by animateColorAsState(if (quiet) scheme.onSurfaceVariant else scheme.onSurface, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "indicator")
     BnFloatingSurface(modifier) {
         Box(
             Modifier
@@ -488,7 +494,7 @@ internal fun PageIndicator(
             Text(
                 label,
                 style = BnTheme.type.numeral.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = color,
                 maxLines = 1,
             )
         }

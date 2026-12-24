@@ -130,17 +130,24 @@ impl StrokeSession {
         self.stroke_data(id, shapes::shape_samples(&shape), Some(shape))
     }
 
-    /// Feeds `n` samples (and `m` predicted ones) and returns the wet geometry delta
-    /// `[reset, frozenCount, tailCount, contour…]` documented at `NativeEngine.strokeAdd`.
-    pub fn add(&mut self, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
-        let samples = parse_samples(points, n, "points")?;
-        let predicted = parse_samples(predicted, m, "predicted")?;
-        for sample in samples {
+    /// Feeds `n` samples. The stroke is complete with them whether or not anybody asks what it
+    /// looks like: every decision about its ink is made sample by sample, here.
+    pub fn feed(&mut self, points: &[f32], n: usize) -> Result<()> {
+        for sample in parse_samples(points, n, "points")? {
             self.builder.add(sample);
             if let Mode::Snapped(draft) = &mut self.mode {
                 draft.follow(sample.pos());
             }
         }
+        Ok(())
+    }
+
+    /// Feeds `n` samples and returns the wet geometry delta since the last call, with a tip that
+    /// goes on along `m` predicted samples: `[reset, frozenCount, tailCount, contour…]`,
+    /// documented at `NativeEngine.strokeAdd`.
+    pub fn add(&mut self, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
+        let predicted = parse_samples(predicted, m, "predicted")?;
+        self.feed(points, n)?;
         let reset = if std::mem::take(&mut self.reset_pending) { 1.0 } else { 0.0 };
         let mut out = Vec::new();
         match self.current_shape() {

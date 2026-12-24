@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import de.finnbusse.betternotes.core.data.TrashItem
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -121,6 +122,7 @@ sealed interface Overlay {
     data class Export(val doc: DocumentEntity) : Overlay
     data class DeleteFolder(val folder: FolderEntity) : Overlay
     data class DeleteForever(val ids: Set<String>) : Overlay
+    data class DeleteItems(val items: List<TrashItem>) : Overlay
     data object EmptyTrash : Overlay
 }
 
@@ -135,6 +137,8 @@ class LibraryActions(
     val importFiles: (folderId: String?) -> Unit,
     /** Shows how the import that runs in the background is doing. */
     val showImport: () -> Unit = {},
+    /** Opens the sheet that brings notebooks back from a copy on this tablet. */
+    val bringBackNotebooks: () -> Unit = {},
     /** Notebooks and folders being dragged into folders. */
     val drag: LibraryDragState? = null,
 )

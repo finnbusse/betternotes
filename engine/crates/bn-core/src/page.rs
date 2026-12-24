@@ -7,19 +7,24 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
+use crate::disk::{Disk, RealDisk};
 use crate::error::{EngineError, Result};
 use crate::geom::{Affine, Rect, Vec2};
 use crate::hit;
+use crate::journal::{Content, Draft, FilePrint, PageLog};
 use crate::model::{kind, BoxElement, Element, ElementList, Stroke};
-use crate::storage::{self, Health};
+use crate::storage::{self, Health, Recovery};
 
 /// Maximum number of undo steps kept per page.
 pub const UNDO_LIMIT: usize = 100;
 /// Margin added to dirty rectangles so anti-aliased edges are always covered.
 pub const DIRTY_MARGIN: f32 = 1.0;
+/// How many views a page remembers, the current one included ([`Page::view_with`]). They share
+/// almost everything with each other and with the undo steps.
+const VIEWS_KEPT: usize = 128;
 
 /// Replay dimming window (`NativeEngine.replaySet`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +49,11 @@ impl Replay {
 /// Immutable state of a page as seen by readers.
 #[derive(Debug)]
 pub struct PageView {
+    /// Tells this view from every other one of any page since the program started; never 0.
+    pub id: u64,
+    /// The `id` of the first of the views that show the same box elements in the same state as
+    /// this one: as long as it stays, nothing but ink has changed.
+    pub boxes: u64,
     /// Elements in z-order, bottom first.
     pub elements: ElementList,
     /// Ids of the selected elements, sorted ascending.
@@ -53,6 +63,11 @@ pub struct PageView {
 }
 
 impl PageView {
+    fn next_id() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
     /// True when the element with `id` is selected.
     #[inline]
     pub fn is_selected(&self, id: u64) -> bool {
@@ -71,6 +86,8 @@ pub(crate) struct PageState {
     pub elements: ElementList,
     undo: VecDeque<ElementList>,
     redo: Vec<ElementList>,
+    /// Set by a mutation that added, changed and removed nothing but strokes.
+    pub only_ink: bool,
     pub selection: Arc<Vec<u64>>,
     pub replay: Option<Replay>,
     next_id: u64,
@@ -82,6 +99,12 @@ pub(crate) struct PageState {
     /// Set while the page file could not be read (see [`Health::is_read_only`]): the content
     /// never changes, so the page is never dirty and never saved.
     pub(crate) read_only: bool,
+    /// Text in open text boxes, see [`Page::set_draft`].
+    drafts: Arc<Vec<Draft>>,
+    /// While content moves to another page: what may be on the disk of this one until its turn
+    /// comes, then what comes next, each with its revision. See [`Page::move_begin`].
+    moves: VecDeque<(Content, u64)>,
+    moving: bool,
 }
 
 impl PageState {
@@ -163,14 +186,37 @@ impl PageState {
     pub fn is_selected(&self, id: u64) -> bool {
         self.selection.binary_search(&id).is_ok()
     }
+
+    /// The text box `id` got its final text or went away.
+    fn drop_draft(&mut self, id: u64) {
+        if self.drafts.iter().any(|draft| draft.id == id) {
+            self.drafts = Arc::new(self.drafts.iter().filter(|draft| draft.id != id).cloned().collect());
+        }
+    }
+
+    /// What must not get lost.
+    fn content(&self) -> Content {
+        Content { elements: self.elements.clone(), next_id: self.next_id, drafts: self.drafts.clone() }
+    }
+
+    /// What may be written to the disk now, with its revision.
+    fn for_disk(&self) -> (Content, u64) {
+        self.moves.front().cloned().unwrap_or_else(|| (self.content(), self.revision))
+    }
 }
 
 /// A page of a document, shared between the page handle and running sessions.
 pub struct Page {
     path: PathBuf,
+    disk: Arc<dyn Disk>,
     state: Mutex<PageState>,
-    view: RwLock<Arc<PageView>>,
+    /// The latest views, the current one last (there always is one).
+    views: RwLock<VecDeque<Arc<PageView>>>,
     save_lock: Mutex<()>,
+    /// What is on disk beside the page file. Locked before `state`, never after it, and never
+    /// touched by input.
+    log: Mutex<PageLog>,
+    recovery: Recovery,
     /// A [`Health`] as `u8`; only [`Page::reset_damaged`] changes it after opening.
     health: AtomicU8,
     /// Set once leftovers of interrupted saves were removed (first successful save).
@@ -183,62 +229,79 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The elements in which two lists differ: added, removed, replaced or, when the common ones are
+/// not in the same order, everything between the first and the last difference.
+pub(crate) fn difference<'a>(old: &[&'a Arc<Element>], new: &[&'a Arc<Element>]) -> Vec<&'a Element> {
+    let same = |(a, b): &(&&Arc<Element>, &&Arc<Element>)| Arc::ptr_eq(a, b);
+    let prefix = old.iter().zip(new).take_while(same).count();
+    let (old, new) = (&old[prefix..], &new[prefix..]);
+    let suffix = old.iter().rev().zip(new.iter().rev()).take_while(same).count();
+    let (old, new) = (&old[..old.len() - suffix], &new[..new.len() - suffix]);
+
+    // Elements present on both sides in the same relative order did not change.
+    let key = |e: &&Arc<Element>| Arc::as_ptr(e) as usize;
+    let old_keys: std::collections::HashSet<usize> = old.iter().map(key).collect();
+    let new_keys: std::collections::HashSet<usize> = new.iter().map(key).collect();
+    let common_old = old.iter().map(key).filter(|k| new_keys.contains(k));
+    let common_new = new.iter().map(key).filter(|k| old_keys.contains(k));
+    let reordered = !common_old.eq(common_new);
+
+    let gone = old.iter().filter(|e| reordered || !new_keys.contains(&key(e)));
+    let come = new.iter().filter(|e| reordered || !old_keys.contains(&key(e)));
+    gone.chain(come).copied().map(Arc::as_ref).collect()
+}
+
 /// Area in which two element lists render differently.
 fn diff_bounds(old: &ElementList, new: &ElementList) -> Rect {
-    let same = |a: &Arc<Element>, b: &Arc<Element>| Arc::ptr_eq(a, b);
-    let prefix = old.iter().zip(new.iter()).take_while(|(a, b)| same(a, b)).count();
-    let old_mid = old.len() - prefix;
-    let new_mid = new.len() - prefix;
-    let suffix = old.iter().rev().zip(new.iter().rev()).take(old_mid.min(new_mid)).take_while(|(a, b)| same(a, b)).count();
-    let old_range: Vec<&Arc<Element>> = old.iter().skip(prefix).take(old_mid - suffix).collect();
-    let new_range: Vec<&Arc<Element>> = new.iter().skip(prefix).take(new_mid - suffix).collect();
-
-    // Elements present on both sides in the same relative order did not change; everything
-    // else (added, removed, replaced, reordered) is dirty.
-    let key = |e: &&Arc<Element>| Arc::as_ptr(e) as usize;
-    let old_keys: std::collections::HashSet<usize> = old_range.iter().map(key).collect();
-    let new_keys: std::collections::HashSet<usize> = new_range.iter().map(key).collect();
-    let common_old: Vec<usize> = old_range.iter().map(key).filter(|k| new_keys.contains(k)).collect();
-    let common_new: Vec<usize> = new_range.iter().map(key).filter(|k| old_keys.contains(k)).collect();
-    let reordered = common_old != common_new;
-
-    let mut dirty = Rect::EMPTY;
-    for element in old_range.iter().filter(|e| reordered || !new_keys.contains(&key(e))) {
-        dirty.extend(&element.bounds());
-    }
-    for element in new_range.iter().filter(|e| reordered || !old_keys.contains(&key(e))) {
-        dirty.extend(&element.bounds());
-    }
-    dirty.inflate(DIRTY_MARGIN)
+    let (old, new): (Vec<_>, Vec<_>) = (old.iter().collect(), new.iter().collect());
+    difference(&old, &new).iter().fold(Rect::EMPTY, |dirty, e| dirty.union(&e.bounds())).inflate(DIRTY_MARGIN)
 }
 
 impl Page {
     /// Opens the page stored at `path`; a missing file yields an empty page. A damaged page
     /// file never makes this fail: the page is restored from its previous generation or opens
-    /// read-only, see [`storage::open`] and [`Page::health`].
+    /// read-only, see [`Page::health`]. What was finished after the last save comes back from the
+    /// log of the page ([`crate::journal`], [`Page::recovery`]); the page is dirty then.
     pub fn open(path: &Path) -> Result<Arc<Page>> {
-        let storage::Opened { data, health } = storage::open(path)?;
+        Page::open_on(RealDisk::shared(), path)
+    }
+
+    pub(crate) fn open_on(disk: Arc<dyn Disk>, path: &Path) -> Result<Arc<Page>> {
+        let storage::Opened { content, health, file, print, recovery, log_left, log_foreign } = storage::open_on(&*disk, path)?;
         let state = PageState {
-            elements: data.elements,
+            elements: content.elements,
             undo: VecDeque::new(),
             redo: Vec::new(),
+            only_ink: false,
             selection: Arc::new(Vec::new()),
             replay: None,
-            next_id: data.next_id,
-            revision: 0,
+            next_id: content.next_id,
+            revision: u64::from(recovery.recovered),
             saved_revision: 0,
             epoch: 0,
             read_only: health.is_read_only(),
+            drafts: Arc::default(),
+            moves: VecDeque::new(),
+            moving: false,
         };
-        let view = Arc::new(PageView { elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
+        let id = PageView::next_id();
+        let view = Arc::new(PageView { id, boxes: id, elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
         Ok(Arc::new(Page {
             path: path.to_owned(),
+            log: Mutex::new(PageLog::new(disk.clone(), path, print, file, log_left, log_foreign)),
+            disk,
             state: Mutex::new(state),
-            view: RwLock::new(view),
+            views: RwLock::new(VecDeque::from([view])),
             save_lock: Mutex::new(()),
+            recovery,
             health: AtomicU8::new(health as u8),
             swept: AtomicBool::new(false),
         }))
+    }
+
+    /// What the log of the page did for its content when the page was opened.
+    pub fn recovery(&self) -> Recovery {
+        self.recovery
     }
 
     /// What opening the page file found, see [`Health`].
@@ -274,10 +337,28 @@ impl Page {
         if self.health() != Health::Damaged {
             return Ok(false);
         }
-        storage::set_aside_damaged(&self.path)?;
+        storage::set_aside_damaged(&*self.disk, &self.path)?;
         self.mutate(|state| state.read_only = false);
         self.health.store(Health::Ok as u8, Ordering::Relaxed);
         Ok(true)
+    }
+
+    /// Makes what is in the page file at `path` (an earlier state of this page) the content of
+    /// this page, as one undo step like any other change. The file is only read. Returns the
+    /// changed area. Fails, changing nothing, when the file is missing or cannot be read whole,
+    /// or when this page is read-only.
+    pub fn take_over(&self, path: &Path) -> Result<Rect> {
+        self.ensure_writable()?;
+        let data = storage::load_existing(path)?;
+        Ok(self.mutate(|state| {
+            // Ids stay unique across everything this page ever held (undo leads back there).
+            state.next_id = state.next_id.max(data.next_id);
+            let before = state.elements.clone();
+            state.commit(data.elements);
+            let mut dirty = diff_bounds(&before, &state.elements);
+            dirty.extend(&state.set_selection(Vec::new()));
+            dirty
+        }))
     }
 
     /// File the page is stored in.
@@ -287,19 +368,42 @@ impl Page {
 
     /// The current immutable view. Never blocks on a mutation.
     pub fn view(&self) -> Arc<PageView> {
-        self.view.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+        let views = self.views.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        views[views.len() - 1].clone()
     }
 
-    /// Runs a mutation under the page lock and publishes the resulting view.
+    /// The view with `id` when it is one of the latest of this page.
+    pub fn view_with(&self, id: u64) -> Option<Arc<PageView>> {
+        let views = self.views.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        views.iter().rev().find(|view| view.id == id).cloned()
+    }
+
+    /// Runs a mutation under the page lock and publishes the resulting view. A mutation that
+    /// changed nothing publishes nothing.
     pub(crate) fn mutate<R>(&self, f: impl FnOnce(&mut PageState) -> R) -> R {
         let mut state = lock(&self.state);
+        let revision = state.revision;
+        state.only_ink = false;
         let result = f(&mut state);
+        let last = self.view();
+        let same_boxes = state.selection == last.selection && state.replay == last.replay;
+        // Whatever replaces the elements also moves the revision on.
+        if same_boxes && state.revision == revision {
+            return result;
+        }
+        let id = PageView::next_id();
         let view = Arc::new(PageView {
+            id,
+            boxes: if same_boxes && state.only_ink { last.boxes } else { id },
             elements: state.elements.clone(),
             selection: state.selection.clone(),
             replay: state.replay,
         });
-        *self.view.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = view;
+        let mut views = self.views.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if views.len() == VIEWS_KEPT {
+            views.pop_front();
+        }
+        views.push_back(view);
         result
     }
 
@@ -312,19 +416,189 @@ impl Page {
     /// read-only page is never written.
     pub fn save(&self) -> Result<bool> {
         let _saving = lock(&self.save_lock);
-        let (elements, next_id, revision) = {
-            let state = lock(&self.state);
-            if state.read_only || state.revision == state.saved_revision {
-                return Ok(false);
-            }
-            (state.elements.clone(), state.next_id, state.revision)
+        let Some((content, revision)) = self.unsaved() else {
+            return Ok(false);
         };
         // Encoding and I/O happen outside the page lock so input is never blocked by a save.
-        let sweep = !self.swept.load(Ordering::Relaxed);
-        storage::save(&self.path, &storage::encode(&elements, next_id), sweep)?;
-        self.swept.store(true, Ordering::Relaxed);
-        lock(&self.state).saved_revision = revision;
+        let revision = match self.replace_file(&content)? {
+            true => revision,
+            // The log cannot be written (storage full). It may hold strokes finished since: they
+            // go into this file too, and the log goes when it is in place.
+            false => self.replace_file_and_log()?,
+        };
+        let mut state = lock(&self.state);
+        state.saved_revision = state.saved_revision.max(revision);
         Ok(true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn content_for_tests(&self) -> Content {
+        lock(&self.state).content()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn undo_depth_for_tests(&self) -> usize {
+        lock(&self.state).undo.len()
+    }
+
+    /// The content with its revision when it is not in the page file yet.
+    fn unsaved(&self) -> Option<(Content, u64)> {
+        let state = lock(&self.state);
+        let (content, revision) = state.for_disk();
+        (!state.read_only && revision != state.saved_revision).then_some((content, revision))
+    }
+
+    /// Replaces the page file by one with `content`. The log is told before, so it leads from the
+    /// new file to whatever else was written. Returns false, changing nothing, when it cannot be.
+    fn replace_file(&self, content: &Content) -> Result<bool> {
+        let bytes = storage::encode(&content.elements, content.next_id);
+        let prepared = storage::prepare(&*self.disk, &self.path, &bytes)?;
+        let announced = {
+            let mut log = lock(&self.log);
+            let (now, _) = lock(&self.state).for_disk();
+            log.announce(FilePrint::of(&bytes), content, &now)
+        };
+        let Ok(unsynced) = announced else {
+            prepared.discard();
+            return Ok(false);
+        };
+        if let Some(part) = unsynced {
+            let synced = part.sync().is_ok();
+            let mut log = lock(&self.log);
+            log.confirm(&part, synced);
+            if !synced {
+                log.not_saved();
+                prepared.discard();
+                return Ok(false);
+            }
+        }
+        let replaced = prepared.commit();
+        let mut log = lock(&self.log);
+        match replaced {
+            Ok(()) => log.saved(),
+            Err(e) => {
+                log.not_saved();
+                return Err(e);
+            }
+        }
+        self.sweep();
+        Ok(true)
+    }
+
+    /// Replaces the page file by one with everything on the page while nothing is logged, and
+    /// deletes the log. Returns the revision that was written.
+    fn replace_file_and_log(&self) -> Result<u64> {
+        let mut log = lock(&self.log);
+        let (content, revision) = lock(&self.state).for_disk();
+        let bytes = storage::encode(&content.elements, content.next_id);
+        storage::prepare(&*self.disk, &self.path, &bytes)?.commit()?;
+        log.overtaken(FilePrint::of(&bytes), content);
+        self.sweep();
+        Ok(revision)
+    }
+
+    /// Removes what interrupted saves left behind, once. The log must be locked: its own
+    /// temporary files are among them.
+    fn sweep(&self) {
+        if !self.swept.swap(true, Ordering::Relaxed) {
+            storage::sweep_temp_files(&*self.disk, &self.path);
+        }
+    }
+
+    /// Puts everything that changed since the last call into the log of the page, so that it
+    /// survives the end of the process although the page file is only written after a pause. With
+    /// `sync` it survives a power cut as well when this returns. Costs a few hundred bytes for a
+    /// stroke. Does nothing on a read-only page. When it fails the page is as safe as it is
+    /// without a log: nothing is lost from memory, and the next [`Page::save`] writes everything.
+    pub fn log_changes(&self, sync: bool) -> Result<()> {
+        let unsynced = {
+            let mut log = lock(&self.log);
+            let now = {
+                let state = lock(&self.state);
+                if state.read_only {
+                    return Ok(());
+                }
+                state.for_disk().0
+            };
+            log.write(&now)?
+        };
+        let Some(part) = unsynced.filter(|_| sync) else {
+            return Ok(());
+        };
+        let synced = part.sync();
+        lock(&self.log).confirm(&part, synced.is_ok());
+        synced.map_err(|e| storage::io_error(&self.path, e))
+    }
+
+    /// The last user of the page lets go of it. Its log is deleted when the page file has
+    /// everything; otherwise it stays for the next [`Page::open`].
+    pub fn close_log(&self) {
+        let _saving = lock(&self.save_lock);
+        let mut log = lock(&self.log);
+        let clean = {
+            let state = lock(&self.state);
+            !state.read_only && state.revision == state.saved_revision && state.drafts.is_empty()
+        };
+        log.close(clean);
+    }
+
+    /// Remembers the text `payload` that is being typed into the text box `id` (`height`: what the
+    /// box would need, 0 to leave it). It is not on the page yet: nothing is drawn, no undo step
+    /// is made and [`Page::save`] does not write it. It is in the log with the next
+    /// [`Page::log_changes`], and when the app ends before the box is left it is on the page when
+    /// the page opens again. An empty payload stands for a box that would go. `None` forgets the
+    /// text; so does [`Page::set_box_payload`] and [`Page::remove_element`] of the box.
+    pub fn set_draft(&self, id: u64, payload: Option<String>, height: f32) {
+        let mut state = lock(&self.state);
+        if state.read_only {
+            return;
+        }
+        match payload {
+            None => state.drop_draft(id),
+            Some(payload) => {
+                let draft = Draft { id, payload, height: if height.is_finite() { height.max(0.0) } else { 0.0 } };
+                if !state.drafts.contains(&draft) {
+                    let others = state.drafts.iter().filter(|other| other.id != id).cloned();
+                    state.drafts = Arc::new(others.chain([draft]).collect());
+                }
+            }
+        }
+    }
+
+    /// Content is about to move between this page and others. Every page has a file and a log of
+    /// its own, which anybody may write at any time; until [`Page::move_done`] they get the page as
+    /// it is now, so that nothing is gone from here on the disk before it is safe there.
+    pub fn move_begin(&self) {
+        let mut state = lock(&self.state);
+        if std::mem::replace(&mut state.moving, true) {
+            return;
+        }
+        let now = (state.content(), state.revision);
+        match state.moves.back_mut() {
+            // An earlier move is not written yet. What was done after it belongs to its end.
+            Some(last) => *last = now,
+            None => state.moves.push_back(now),
+        }
+    }
+
+    /// The content has moved ([`Page::move_begin`]).
+    pub fn move_end(&self) {
+        let mut state = lock(&self.state);
+        if std::mem::replace(&mut state.moving, false) {
+            let now = (state.content(), state.revision);
+            state.moves.push_back(now);
+        }
+    }
+
+    /// Whatever this page gave away in the oldest move that is not written yet is safe on the
+    /// other pages: from now on this page may be written as it was after that move, or later.
+    /// Called once per page and move, in the order of the moves.
+    pub fn move_done(&self) {
+        let mut state = lock(&self.state);
+        state.moves.pop_front();
+        if state.moves.len() < 2 && !state.moving {
+            state.moves.clear();
+        }
     }
 
     /// True when there are unsaved changes.
@@ -366,6 +640,7 @@ impl Page {
             let mut elements = state.elements.clone();
             elements.push_back(Arc::new(Element::Stroke(stroke)));
             state.commit(elements);
+            state.only_ink = true;
             (id, dirty)
         })
     }
@@ -391,10 +666,13 @@ impl Page {
         }))
     }
 
-    /// Replaces the box with `id` by `change(box)`. Returns false when there is no such box or
-    /// nothing changed.
-    fn update_box(&self, id: u64, change: impl FnOnce(&BoxElement) -> BoxElement) -> bool {
+    /// Replaces the box with `id` by `change(box)`, together with `text_done` forgetting the text
+    /// being typed into it. Returns false when there is no such box or nothing changed.
+    fn update_box(&self, id: u64, text_done: bool, change: impl FnOnce(&BoxElement) -> BoxElement) -> bool {
         self.mutate(|state| {
+            if text_done {
+                state.drop_draft(id);
+            }
             let Some(index) = state.index_of(id) else {
                 return false;
             };
@@ -414,7 +692,7 @@ impl Page {
 
     /// Replaces the payload of a box element.
     pub fn set_box_payload(&self, id: u64, payload: String) -> bool {
-        self.update_box(id, |old| BoxElement { payload, ..old.clone() })
+        self.update_box(id, true, |old| BoxElement { payload, ..old.clone() })
     }
 
     /// Changes the local box and optionally the placement of a box element.
@@ -422,12 +700,13 @@ impl Page {
         if !(w.is_finite() && h.is_finite() && matrix.is_none_or(|m| m.is_finite())) {
             return Err(EngineError::arg("non-finite box geometry"));
         }
-        Ok(self.update_box(id, |old| BoxElement { w, h, matrix: matrix.unwrap_or(old.matrix), ..old.clone() }))
+        Ok(self.update_box(id, false, |old| BoxElement { w, h, matrix: matrix.unwrap_or(old.matrix), ..old.clone() }))
     }
 
     /// Removes the element with `id`. Returns the dirty area, empty when there was none.
     pub fn remove_element(&self, id: u64) -> Rect {
         self.mutate(|state| {
+            state.drop_draft(id);
             let Some(index) = state.index_of(id) else {
                 return Rect::EMPTY;
             };
@@ -645,6 +924,61 @@ mod tests {
         assert!(c > b && b > a, "ids are monotonic: {a} {b} {c}");
         assert!(!p.can_redo(), "a new edit clears the redo stack");
         assert_eq!(p.revision(), 8);
+    }
+
+    #[test]
+    fn ink_leaves_the_boxes_as_they_are_and_everything_else_does_not() {
+        let p = page("page-boxes");
+        let text = p.add_box(kind::TEXT, Affine::IDENTITY, 50.0, 20.0, "a".into(), 5).expect("add");
+        let boxes = |p: &Page| p.view().boxes;
+        let mut seen = boxes(&p);
+        let mut ids = Vec::new();
+        for i in 0..5 {
+            ids.push(add(&p, 100.0, 100.0 * i as f32).0);
+        }
+        let mut eraser = crate::erase::EraseSession::new(p.clone(), crate::erase::EraseMode::Pixel, 4.0, kind::STROKES).expect("session");
+        assert!(!eraser.move_to(&[130.0, 0.0, 130.0, 20.0], 2).expect("move").is_empty());
+        assert!(!eraser.move_to(&[130.0, 120.0], 1).expect("move").is_empty());
+        assert_eq!(boxes(&p), seen, "strokes come and go, the boxes stay");
+        assert!(p.element_count(kind::STROKES) > 5);
+
+        let mut changed = |what: &str| {
+            let now = boxes(&p);
+            assert_ne!(now, seen, "{what}");
+            seen = now;
+        };
+        assert!(p.undo().is_some());
+        changed("undo may bring boxes back");
+        assert!(p.redo().is_some());
+        changed("redo");
+        assert_eq!(p.select_ids(&[text]).0, 1);
+        changed("the box is selected");
+        p.selection_transform(&Affine::translation(5.0, 0.0)).expect("finite");
+        changed("the box moved");
+        p.set_replay(Some(Replay { start_ms: 0, end_ms: 10, cursor_ms: 2 }));
+        changed("the box is dimmed");
+        assert!(p.set_box_payload(text, "b".into()));
+        changed("the text changed");
+        assert!(!p.remove_element(text).is_empty());
+        changed("the box is gone");
+        assert!(p.set_replay(Some(Replay { start_ms: 0, end_ms: 10, cursor_ms: 2 })).is_empty());
+        assert_eq!(boxes(&p), seen, "nothing happened");
+    }
+
+    #[test]
+    fn views_are_told_apart_and_the_latest_are_kept() {
+        let p = page("page-views");
+        let first = p.view();
+        for i in 0..VIEWS_KEPT - 1 {
+            add(&p, i as f32, 0.0);
+        }
+        assert!(Arc::ptr_eq(&p.view_with(first.id).expect("still there"), &first));
+        assert!(Arc::ptr_eq(&p.view_with(p.view().id).expect("the current one"), &p.view()));
+        let other = page("page-views-other");
+        assert!(other.view_with(first.id).is_none(), "a view belongs to one page");
+        assert!(p.view_with(0).is_none());
+        add(&p, 0.0, 50.0);
+        assert!(p.view_with(first.id).is_none(), "old views are let go");
     }
 
     #[test]

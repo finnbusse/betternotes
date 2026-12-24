@@ -9,6 +9,7 @@
     <string name="editor_read_mode_hint">Only scroll and zoom, nothing changes</string>
     <string name="editor_read_mode_end">End</string>
     <string name="editor_recording_failed">Recording stopped: the microphone failed. What was recorded so far is kept.</string>
+    <string name="editor_recording_saved">Recording saved</string>
 
     <string name="shortcut_new_notebook">New notebook</string>
     <string name="shortcut_new_notebook_short">Notebook</string>

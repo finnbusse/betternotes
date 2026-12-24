@@ -103,7 +103,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @Composable
 fun SearchScreen(
-    onOpenDocument: (docId: String, pageId: String?) -> Unit,
+    onOpenDocument: (docId: String, pageId: String?, query: String?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     anew: Boolean = false,
@@ -140,7 +140,8 @@ fun SearchScreen(
     LaunchedEffect(vm, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.keepComplete() } }
     val open: (String, String?) -> Unit = { docId, pageId ->
         vm.commit()
-        onOpenDocument(docId, pageId)
+        // A page is opened for the words on it, a document for its name.
+        onOpenDocument(docId, pageId, if (pageId != null) query else null)
     }
 
     // Leaving is the end of this search; the next one starts with an empty field. Opening a result

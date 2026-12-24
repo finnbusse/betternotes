@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.audio
 
+import de.finnbusse.betternotes.feature.editor.chrome.SheetHeader
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LibraryMenu
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
@@ -42,7 +43,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -91,6 +94,10 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
     val snackbar = remember { SnackbarHostState() }
     val startFailed = stringResource(R.string.audio_start_failed)
     val shareTitle = stringResource(R.string.audio_share_chooser)
+    val deleted = stringResource(R.string.undo_recording_deleted)
+    val deleteFailed = stringResource(R.string.undo_not_deleted)
+    val restoreFailed = stringResource(R.string.trash_msg_restore_failed)
+    val undo = stringResource(R.string.action_undo)
     var dialog by remember { mutableStateOf<PermissionDialog?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -124,12 +131,34 @@ fun RecordingsSheet(docId: String, currentPageId: String?, onDismiss: () -> Unit
         },
         onStopRecording = audio::stopRecording,
         onPlay = {
-            audio.play(it.id, 0)
-            onDismiss()
+            val current = audio.state.value as? AudioState.Playing
+            when {
+                // The place in a long recording is kept: its row pauses it and goes on.
+                current?.recording?.id != it.id -> {
+                    audio.play(it.id, 0)
+                    onDismiss()
+                }
+                current.playing -> audio.pause()
+                else -> {
+                    audio.resume()
+                    onDismiss()
+                }
+            }
         },
         onRename = { rec, title -> scope.launch { audio.rename(rec.id, title) } },
         onShare = { rec -> shareRecording(context, container.files.audioFile(rec.docId, rec.fileName), rec.title, shareTitle) },
-        onDelete = { rec -> scope.launch { audio.delete(rec.id) } },
+        onDelete = { rec ->
+            scope.launch {
+                audio.delete(rec.id)
+                val item = container.trash.items.value.firstOrNull { it.id == rec.id }
+                if (item == null) {
+                    // Still in the list: its way back could not be written, so it was not deleted.
+                    snackbar.showSnackbar(deleteFailed)
+                } else if (snackbar.showSnackbar(deleted, actionLabel = undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                    if (container.trash.restore(listOf(item)).failed > 0) snackbar.showSnackbar(restoreFailed)
+                }
+            }
+        },
     )
 
     ModalBottomSheet(
@@ -199,26 +228,18 @@ internal fun RecordingsSheetContent(
                 )
             }
         } else {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    stringResource(R.string.audio_recordings),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                NewRecordingButton(recordingHere != null, actions)
-            }
+            SheetHeader(stringResource(R.string.audio_recordings), Modifier.padding(bottom = 12.dp)) { NewRecordingButton(recordingHere != null, actions) }
             BnListGroup(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             ) {
                 recordings.forEach { rec ->
                     key(rec.id) {
                         RecordingRow(
                             rec = rec,
                             current = rec.id == playingId,
+                            playing = rec.id == playingId && (audioState as? AudioState.Playing)?.playing == true,
+                            // While one is made none is played: that would end it.
+                            enabled = audioState !is AudioState.Recording,
                             actions = actions,
                             onRename = { renameTarget = rec },
                             onDelete = { deleteTarget = rec },
@@ -275,6 +296,8 @@ private fun NewRecordingButton(recording: Boolean, actions: RecordingsActions) {
 private fun RecordingRow(
     rec: RecordingEntity,
     current: Boolean,
+    playing: Boolean,
+    enabled: Boolean,
     actions: RecordingsActions,
     onRename: () -> Unit,
     onDelete: () -> Unit,
@@ -284,9 +307,9 @@ private fun RecordingRow(
         headline = rec.title,
         supporting = "${formatRecordedAt(rec.startedAt)} · ${formatClock(rec.durationMs)}",
         icon = R.drawable.ms_graphic_eq,
-        selectedIcon = R.drawable.ms_play_arrow_fill,
+        selectedIcon = if (playing) R.drawable.ms_pause_fill else R.drawable.ms_play_arrow_fill,
         selected = current,
-        onClick = { actions.onPlay(rec) },
+        onClick = if (enabled) ({ actions.onPlay(rec) }) else null,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (current) {
@@ -299,7 +322,7 @@ private fun RecordingRow(
                             menu = false
                             onRename()
                         })
-                        LibraryMenuItem(stringResource(R.string.action_share), R.drawable.ms_share, {
+                        LibraryMenuItem(stringResource(R.string.action_share), R.drawable.ms_ios_share, {
                             menu = false
                             actions.onShare(rec)
                         })
@@ -348,7 +371,7 @@ private fun openAppSettings(context: Context) {
 private fun shareRecording(context: Context, file: java.io.File, title: String, chooserTitle: String) {
     val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", file) }.getOrNull() ?: return
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = "audio/mp4"
+        type = if (AdtsAudio.isAdts(file)) "audio/aac" else "audio/mp4"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_TITLE, title)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

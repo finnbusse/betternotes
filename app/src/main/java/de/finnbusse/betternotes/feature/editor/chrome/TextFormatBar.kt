@@ -183,7 +183,7 @@ private fun MenuButton(
         )
         if (underline != null) {
             // The current text colour as a small bar under the glyph.
-            Canvas(Modifier.padding(bottom = 7.dp).size(width = 18.dp, height = 4.dp)) {
+            Canvas(Modifier.padding(bottom = 11.dp).size(width = 18.dp, height = 4.dp)) {
                 drawRoundRect(Color(underline), cornerRadius = CornerRadius(size.height / 2f))
                 drawRoundRect(ring, Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2f), style = Stroke(1.dp.toPx()))
             }

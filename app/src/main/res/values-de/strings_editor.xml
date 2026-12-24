@@ -73,7 +73,7 @@
     <string name="editor_rename_title">Umbenennen</string>
     <string name="editor_rename_hint">Titel</string>
     <string name="editor_documents_title">Dokument öffnen</string>
-    <string name="editor_audio">Audioaufnahmen</string>
+    <string name="editor_audio">Aufnahmen</string>
     <string name="editor_pages">Seiten</string>
     <string name="editor_menu_export">Teilen</string>
     <string name="editor_menu_find">Im Dokument suchen</string>
@@ -89,7 +89,7 @@
     <string name="editor_menu_bookmark_add">Lesezeichen setzen</string>
     <string name="editor_menu_bookmark_remove">Lesezeichen entfernen</string>
     <string name="editor_menu_remove_page_text">Seitentext entfernen</string>
-    <string name="editor_menu_finger">Mit Finger zeichnen</string>
+    <string name="editor_menu_finger">Mit dem Finger zeichnen</string>
     <string name="editor_menu_finger_hint">Aus: Finger verschieben die Seite</string>
     <string name="editor_menu_focus">Fokusmodus</string>
     <string name="editor_menu_new_window">In neuem Fenster öffnen</string>
@@ -108,8 +108,8 @@
     <string name="editor_pages_bookmarked">Mit Lesezeichen</string>
     <string name="editor_pages_no_bookmarks_title">Noch keine Lesezeichen</string>
     <string name="editor_pages_no_bookmarks_message">Setze über das Menü Lesezeichen, um Seiten hier schnell zu finden.</string>
-    <string name="editor_pages_delete_message">Die Seiten und alles darauf werden entfernt. Das lässt sich nicht rückgängig machen.</string>
-    <string name="editor_pages_delete_all_message">Alles wird entfernt und das Heft beginnt wieder mit einer leeren Seite. Das lässt sich nicht rückgängig machen.</string>
+    <string name="editor_pages_delete_message">Was gelöscht ist, liegt noch 30 Tage im Papierkorb.</string>
+    <string name="editor_pages_delete_all_message">Das Heft beginnt wieder mit einer leeren Seite. Was gelöscht ist, liegt noch 30 Tage im Papierkorb.</string>
     <string name="editor_paper_title">Papier</string>
     <string name="editor_paper_template">Vorlage</string>
     <string name="editor_paper_color">Papierfarbe</string>
@@ -158,7 +158,7 @@
     <string name="editor_hwr_message">Für die Umwandlung wird einmalig ein Sprachmodell (ca. 20 MB) geladen. Danach funktioniert alles offline.</string>
     <string name="editor_hwr_failed">Der Download ist fehlgeschlagen. Prüfe deine Internetverbindung und versuch es noch einmal.</string>
     <string name="editor_hwr_download">Laden</string>
-    <string name="editor_hwr_downloading">Sprachmodell wird geladen …</string>
+    <string name="editor_hwr_downloading">Erkennungsmodell wird geladen …</string>
     <string name="editor_hwr_recognizing">Handschrift wird gelesen …</string>
     <string name="editor_hwr_nothing">In der Auswahl wurde kein Text erkannt.</string>
     <string name="editor_text_bold">Fett</string>
@@ -191,12 +191,12 @@
     <string name="editor_export_paper">Papier einbeziehen</string>
     <string name="editor_export_paper_hint">Mit Papierfarbe und Linien</string>
     <string name="editor_export_running">Deine Seiten werden vorbereitet … %1$d %%</string>
-    <string name="editor_export_done">Bereit zum Teilen</string>
-    <string name="editor_export_saved">Gespeichert</string>
+    <string name="editor_export_saved">Export gespeichert</string>
+    <string name="editor_recording_show">Anzeigen</string>
     <string name="editor_export_save">Speichern unter …</string>
     <string name="editor_export_failed">Das Teilen hat nicht geklappt</string>
     <string name="editor_export_failed_hint">Prüfe den freien Speicher auf deinem Gerät und versuch es noch einmal.</string>
-    <string name="editor_export_retry">Noch einmal versuchen</string>
+    <string name="editor_export_retry">Erneut versuchen</string>
     <string name="editor_find_hint">Im Dokument suchen</string>
     <string name="editor_find_none">Keine Treffer. Neue Handschrift wird noch gelesen und ist gleich auffindbar.</string>
     <string name="editor_find_kind_handwriting">Handschrift</string>
@@ -226,10 +226,9 @@
         <item quantity="one">%d ausgewählt</item>
         <item quantity="other">%d ausgewählt</item>
     </plurals>
-    <string name="editor_menu_finger_no_stylus">Finger zeichnen, bis du einen Stift benutzt</string>
     <string name="editor_pages_blank">Leere Seite</string>
-    <string name="editor_pages_panel_grid">Als Raster zeigen</string>
-    <string name="editor_pages_panel_strip">Als Leiste zeigen</string>
+    <string name="editor_pages_panel_grid">Als Raster anzeigen</string>
+    <string name="editor_pages_panel_strip">Als Leiste anzeigen</string>
     <string name="editor_pages_move_to">In anderes Heft verschieben …</string>
     <string name="editor_pages_copy_to">In anderes Heft kopieren …</string>
     <string name="editor_pages_picker_search">Hefte suchen</string>

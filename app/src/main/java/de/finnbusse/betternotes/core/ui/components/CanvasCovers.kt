@@ -1,0 +1,101 @@
+package de.finnbusse.betternotes.core.ui.components
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * What the chrome lays over the canvases of an editor, in the same window: pills, panels, popovers,
+ * messages, the handle of the split view ([coversCanvas]). Ink that is still wet lies under all of
+ * it, and is drawn beside the chrome instead of below it only where nothing covers the canvas.
+ */
+class CanvasCovers {
+    internal class Cover {
+        var left = 0f
+        var top = 0f
+        var right = 0f
+        var bottom = 0f
+    }
+
+    private val covers = ArrayList<Cover>()
+
+    /** Called after something has come to lie at another place. */
+    internal val onMoved = ArrayList<() -> Unit>()
+
+    /** True when something lies over a part of the area (px of the window). */
+    fun touch(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        for (i in covers.indices) {
+            val c = covers[i]
+            if (left < c.right && right > c.left && top < c.bottom && bottom > c.top) return true
+        }
+        return false
+    }
+
+    internal fun put(cover: Cover, left: Float, top: Float, right: Float, bottom: Float) {
+        cover.left = left
+        cover.top = top
+        cover.right = right
+        cover.bottom = bottom
+        if (cover !in covers) covers += cover
+        for (i in onMoved.indices) onMoved[i]()
+    }
+
+    internal fun remove(cover: Cover) {
+        covers -= cover
+    }
+}
+
+/** The covers of the canvases around this place; null outside of an editor. */
+val LocalCanvasCovers = staticCompositionLocalOf<CanvasCovers?> { null }
+
+/**
+ * Marks what may lie over a canvas, where it is now and with every move; [margin] is how far its
+ * shadow reaches beyond it. Everything the editor draws above its canvases needs this;
+ * [BnFloatingSurface] brings it along.
+ */
+fun Modifier.coversCanvas(margin: Dp = 0.dp): Modifier = this then CoverElement(margin)
+
+private data class CoverElement(val margin: Dp) : ModifierNodeElement<CoverNode>() {
+    override fun create() = CoverNode(margin)
+    override fun update(node: CoverNode) {
+        node.margin = margin
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "coversCanvas"
+        properties["margin"] = margin
+    }
+}
+
+private class CoverNode(var margin: Dp) : Modifier.Node(), GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
+    private var covers: CanvasCovers? = null
+    private val cover = CanvasCovers.Cover()
+
+    override fun onAttach() {
+        covers = currentValueOf(LocalCanvasCovers)
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val covers = covers ?: return
+        // where it is seen: with the layers around it, which move and scale what they hold
+        val a = coordinates.localToWindow(Offset.Zero)
+        val b = coordinates.localToWindow(Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+        val m = with(requireDensity()) { margin.toPx() }
+        covers.put(cover, min(a.x, b.x) - m, min(a.y, b.y) - m, max(a.x, b.x) + m, max(a.y, b.y) + m)
+    }
+
+    override fun onDetach() {
+        covers?.remove(cover)
+        covers = null
+    }
+}

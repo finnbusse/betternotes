@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -280,5 +281,15 @@ class BackupManagerTest {
         seed()
         assertTrue(backup.suggestedFileName(0L).matches(Regex("BetterNotes-Backup-\\d{4}-\\d{2}-\\d{2}\\.zip")))
         assertTrue(backup.storageUsed() >= 2048)
+    }
+
+    /** The system starts the process for a backup: what is in memory are the defaults until the settings were read. */
+    @Test
+    fun aBackupHasTheSettingsOnDiskAlsoRightAfterTheStart() {
+        runBlocking { app.settings.update { it.copy(displayName = "Kim") } }
+        val started = AppContainer(app.context, app.db)
+        started.scope.cancel() // nobody reads them in the background
+        assertEquals("", started.settings.settings.value.displayName)
+        assertTrue("Kim" in BackupManager(started).settingsJson())
     }
 }

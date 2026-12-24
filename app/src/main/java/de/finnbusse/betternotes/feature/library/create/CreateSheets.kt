@@ -1,5 +1,8 @@
 package de.finnbusse.betternotes.feature.library.create
 
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
+import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
+import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,11 +64,10 @@ import de.finnbusse.betternotes.feature.library.PdfImportState
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
-import de.finnbusse.betternotes.feature.library.components.LibraryTextField
 import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
-import de.finnbusse.betternotes.feature.library.components.Swatch
+import de.finnbusse.betternotes.feature.library.components.SuggestedNameField
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
-import de.finnbusse.betternotes.feature.library.components.rememberSelectedText
+import de.finnbusse.betternotes.feature.library.components.rememberSuggestedName
 import de.finnbusse.betternotes.feature.library.sheets.FolderPickerSheet
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 
@@ -184,7 +185,7 @@ fun NewNotebookSheet(
 ) {
     val base = stringResource(R.string.type_notebook)
     val suggestion = remember(base) { LibraryLogic.nextTitle(base, data.documents.map { it.title } + data.trash.map { it.title }) }
-    var title by rememberSelectedText(suggestion)
+    var title by rememberSuggestedName(suggestion)
     var cover by remember { mutableIntStateOf(DEFAULT_COVER_COLOR) }
     var folderId by remember { mutableStateOf(initialFolderId) }
     var spec by remember { mutableStateOf(actions.vm.defaultSpec()) }
@@ -196,7 +197,7 @@ fun NewNotebookSheet(
     }
     LibrarySheet(stringResource(R.string.library_new_notebook), onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            LibraryTextField(title, { title = it }, placeholder = suggestion, onDone = { create() })
+            SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
             FieldLabel(stringResource(R.string.library_field_color))
             PaletteSwatches(cover, { cover = it })
             FieldLabel(stringResource(R.string.library_field_folder))
@@ -229,7 +230,7 @@ fun NewWhiteboardSheet(
 ) {
     val base = stringResource(R.string.type_whiteboard)
     val suggestion = remember(base) { LibraryLogic.nextTitle(base, data.documents.map { it.title } + data.trash.map { it.title }) }
-    var title by rememberSelectedText(suggestion)
+    var title by rememberSuggestedName(suggestion)
     var template by remember { mutableStateOf(PaperTemplate.DOTTED) }
     var paper by remember { mutableIntStateOf(PaperColors.WHITE) }
     var folderId by remember { mutableStateOf(initialFolderId) }
@@ -242,8 +243,10 @@ fun NewWhiteboardSheet(
     }
     LibrarySheet(stringResource(R.string.library_new_whiteboard), onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            LibraryTextField(title, { title = it }, placeholder = suggestion, onDone = { create() })
-            FieldLabel(stringResource(R.string.library_field_background))
+            SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
+            FieldLabel(stringResource(R.string.library_field_folder))
+            FolderField(data, actions, folderId) { folderId = it }
+            FieldLabel(stringResource(R.string.editor_paper_template))
             ChoiceRow(
                 options = listOf(
                     PaperTemplate.BLANK to stringResource(R.string.template_blank),
@@ -255,20 +258,21 @@ fun NewWhiteboardSheet(
             )
             FieldLabel(stringResource(R.string.library_field_paper_color))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PaperColors.all.forEachIndexed { index, argb ->
-                    Swatch(
-                        color = Color(argb),
+                PaperColors.all.forEach { argb ->
+                    ColorSwatch(
+                        color = argb,
                         selected = paper == argb,
-                        label = stringResource(R.string.library_color_n, index + 1),
                         onClick = {
                             haptics.tick()
                             paper = argb
                         },
+                        label = stringResource(R.string.editor_color_value, colorToHex(argb)),
+                        dotSize = 30.dp,
+                        width = 48.dp,
+                        height = 48.dp,
                     )
                 }
             }
-            FieldLabel(stringResource(R.string.library_field_folder))
-            FolderField(data, actions, folderId) { folderId = it }
         }
         Spacer(Modifier.height(20.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
@@ -277,7 +281,10 @@ fun NewWhiteboardSheet(
     }
 }
 
-/** Connected toggle buttons for a small set of exclusive options; the chosen one is ink. */
+/**
+ * Connected toggle buttons for a small set of exclusive options. The chosen one is the darker
+ * tone of its surface, as in the editor (`ConnectedChoice`): ink belongs to the main action.
+ */
 @Composable
 fun <T> ChoiceRow(
     options: List<Pair<T, String>>,
@@ -307,12 +314,16 @@ fun <T> ChoiceRow(
                 },
                 colors = ToggleButtonDefaults.colors(
                     containerColor = if (onCard) BnTheme.pane else BnTheme.card,
-                    contentColor = scheme.onSurface,
-                    checkedContainerColor = scheme.primary,
-                    checkedContentColor = scheme.onPrimary,
+                    contentColor = scheme.onSurfaceVariant,
+                    checkedContainerColor = ChromeDefaults.wellSelectedColor,
+                    checkedContentColor = scheme.onSurface,
                 ),
             ) {
-                Text(label, maxLines = 1)
+                Text(
+                    label,
+                    style = if (value == selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
             }
         }
     }

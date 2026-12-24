@@ -56,7 +56,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -85,7 +88,9 @@ import de.finnbusse.betternotes.feature.library.shell.NavExpandedWidth
 import de.finnbusse.betternotes.feature.library.trash.TrashScreen
 import de.finnbusse.betternotes.feature.search.SearchScreen
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
+import de.finnbusse.betternotes.feature.settings.TabletCopySheet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -94,12 +99,14 @@ import kotlinx.coroutines.launch
  * search at their top right, Papierkorb and Einstellungen.
  *
  * @param onOpenDocument open a notebook / whiteboard / PDF in the editor, optionally at a page
+ * @param onOpenHit the same for a search hit, with the words that were searched for
  * @param importPdfUri a file handed to the app by another app (VIEW/SEND intent) to import, or null
  * @param request what a widget or a launcher shortcut asked for, or null
  */
 @Composable
 fun LibraryShell(
     onOpenDocument: (docId: String, pageId: String?) -> Unit,
+    onOpenHit: (docId: String, pageId: String?, query: String?) -> Unit = { docId, pageId, _ -> onOpenDocument(docId, pageId) },
     importPdfUri: Uri? = null,
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -107,7 +114,7 @@ fun LibraryShell(
     onRequestHandled: () -> Unit = {},
 ) {
     val nav = rememberSaveable(saver = LibraryNavigator.Saver) { LibraryNavigator() }
-    LibraryShell(nav, onOpenDocument, importPdfUri, onImportHandled, modifier, request, onRequestHandled)
+    LibraryShell(nav, onOpenDocument, onOpenHit, importPdfUri, onImportHandled, modifier, request, onRequestHandled)
 }
 
 /** The shell around a given [nav] state (tests start it in any section). */
@@ -115,6 +122,7 @@ fun LibraryShell(
 internal fun LibraryShell(
     nav: LibraryNavigator,
     onOpenDocument: (docId: String, pageId: String?) -> Unit,
+    onOpenHit: (docId: String, pageId: String?, query: String?) -> Unit = { docId, pageId, _ -> onOpenDocument(docId, pageId) },
     importPdfUri: Uri? = null,
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -133,10 +141,19 @@ internal fun LibraryShell(
     val resources = LocalContext.current.resources
 
     val clock = LocalLibraryClock.current
-    val now by produceState(clock.millis(), clock) {
-        while (true) {
-            delay(30_000)
-            value = clock.millis()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(clock.millis(), clock, vm, lifecycle) {
+        // Only while somebody sees it, and no more often than some label changes: with nothing
+        // written today that is once an hour. Half a minute is close enough for "5 min ago".
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.data.collectLatest { data ->
+                while (true) {
+                    val at = clock.millis()
+                    value = at
+                    val next = LibraryLogic.nextTimeLabel(at, data.documents.map { it.modifiedAt }, data.trash.mapNotNull { it.trashedAt }, clock.zone)
+                    delay((next - at).coerceAtLeast(30_000))
+                }
+            }
         }
     }
 
@@ -165,6 +182,7 @@ internal fun LibraryShell(
 
     // The background import is created here so a run the process did not finish is cleaned up early.
     remember(app) { GoodNotesImport.of(app) }
+    var copiesOpen by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val drag = remember(vm) {
         LibraryDragState(onDrop = vm::drop, onEnterTarget = haptics::tick)
@@ -181,6 +199,7 @@ internal fun LibraryShell(
                 runCatching { filePicker.launch(PickedFiles.PICKER_TYPES) }
             },
             showImport = { importOpen = true },
+            bringBackNotebooks = { copiesOpen = true },
             drag = drag,
         )
     }
@@ -204,7 +223,8 @@ internal fun LibraryShell(
             snackbar.currentSnackbarData?.dismiss()
             launch {
                 val undoable = event is LibraryEvent.Trashed || (event is LibraryEvent.Moved && event.undo != null) || event is LibraryEvent.FolderMoved
-                val undo = if (undoable) resources.getString(R.string.action_undo) else null
+                val inCopy = (event as? LibraryEvent.DeletedForever)?.inCopy == true || (event as? LibraryEvent.TrashEmptied)?.inCopy == true
+                val undo = if (undoable) resources.getString(R.string.action_undo) else if (inCopy) resources.getString(R.string.trash_bring_back) else null
                 val result = snackbar.showSnackbar(
                     message = event.message(resources),
                     actionLabel = undo,
@@ -214,6 +234,7 @@ internal fun LibraryShell(
                     if (event is LibraryEvent.Trashed) vm.restore(event.ids, announce = false)
                     if (event is LibraryEvent.Moved) event.undo?.let(vm::undoMove)
                     if (event is LibraryEvent.FolderMoved) vm.moveFolder(event.id, event.from, announce = false)
+                    if (inCopy) copiesOpen = true
                 }
             }
         }
@@ -270,7 +291,7 @@ internal fun LibraryShell(
                                 LibrarySection.HOME -> HomeScreen(data, actions)
                                 LibrarySection.NOTES -> NotesScreen(data, actions)
                                 LibrarySection.SEARCH -> SearchScreen(
-                                    onOpenDocument,
+                                    onOpenHit,
                                     onBack = { nav.back(data.foldersById) },
                                     anew = nav.searchesAnew,
                                     onAnew = { nav.searchesAnew = false },
@@ -348,6 +369,7 @@ internal fun LibraryShell(
             DragLabel(drag)
             PdfImportSheet(vm, onPickAnother = { actions.importFiles(importFolder) })
             if (importOpen) GoodNotesImportSheet(onDismiss = { importOpen = false })
+            if (copiesOpen) TabletCopySheet(offer = true, onDismiss = { copiesOpen = false })
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }
     }
@@ -356,7 +378,14 @@ internal fun LibraryShell(
 private fun LibraryEvent.message(resources: android.content.res.Resources): String = when (this) {
     is LibraryEvent.Trashed -> resources.getQuantityString(R.plurals.library_msg_trashed, ids.size, ids.size)
     is LibraryEvent.Restored -> resources.getQuantityString(R.plurals.library_msg_restored, count, count)
-    is LibraryEvent.DeletedForever -> resources.getQuantityString(R.plurals.library_msg_deleted, count, count)
+    is LibraryEvent.DeletedForever -> resources.getQuantityString(if (inCopy) R.plurals.trash_msg_in_copy else R.plurals.library_msg_deleted, count, count)
+    is LibraryEvent.ItemsRestored -> when {
+        failed -> resources.getString(R.string.trash_msg_restore_failed)
+        pages > 0 -> resources.getQuantityString(R.plurals.trash_msg_pages_restored, pages, pages, title)
+        else -> resources.getQuantityString(R.plurals.trash_msg_recordings_restored, recordings, recordings, title)
+    }
+    is LibraryEvent.ItemsDeleted -> resources.getString(R.string.trash_msg_deleted)
+    is LibraryEvent.TrashEmptied -> resources.getString(R.string.trash_msg_emptied)
     is LibraryEvent.Moved -> if (folderName != null) {
         resources.getQuantityString(R.plurals.library_msg_moved_to, count, count, folderName)
     } else {

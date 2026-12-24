@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -240,6 +241,7 @@ internal fun SplitPanes(
             Box(
                 Modifier
                     .size(width = 4.dp, height = handleHeight)
+                    .coversCanvas()
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f * handleAlpha)),
             )

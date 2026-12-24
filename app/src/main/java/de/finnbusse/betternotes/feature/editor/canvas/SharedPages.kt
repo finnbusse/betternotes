@@ -17,8 +17,11 @@ import de.finnbusse.betternotes.core.engine.EnginePage
  * Main thread only.
  */
 internal object SharedPages {
-    /** A page changed through [source]. [dirty] is the page area (pt) or null for "selection only". */
-    class Change(val pageId: String, val dirty: FloatArray?, val source: CanvasEditorController)
+    /**
+     * A page changed through [source]. [dirty] is the page area (pt) or null for "selection only",
+     * [layer] the only layer of tiles that changed there or null for both.
+     */
+    class Change(val pageId: String, val dirty: FloatArray?, val source: CanvasEditorController, val layer: Int? = null)
 
     private class SharedHistory(val history: History) {
         var users = 0
@@ -65,6 +68,13 @@ internal object SharedPages {
 
     /** Number of live controllers of [docId] (tests, diagnostics). */
     fun controllerCount(docId: String): Int = controllers.count { it.docId == docId }
+
+    /** The controller that speaks for all that show the page [pageId]. */
+    fun holder(docId: String, pageId: String): CanvasEditorController? =
+        controllers.firstOrNull { it.docId == docId && it.loadedEngine(pageId) != null }
+
+    /** Text that is just being typed on one of [pageIds] goes onto its page, before something happens to the page. */
+    fun finishTyping(docId: String, pageIds: Collection<String>) = controllers.toList().forEach { if (it.docId == docId) it.finishTyping(pageIds) }
 
     fun publish(change: Change) {
         for (c in controllers.toList()) {

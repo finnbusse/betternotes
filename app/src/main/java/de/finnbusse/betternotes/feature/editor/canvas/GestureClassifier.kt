@@ -24,7 +24,13 @@ interface GestureListener {
 
     /** [tap] is true when the pointer barely moved and was lifted quickly. */
     fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean)
-    fun onDrawCancel()
+
+    /**
+     * The pointer was not lifted, it was taken away. [written]: by then it had drawn something that
+     * was meant, and ink that was meant stays; otherwise it had only touched, or was a finger that
+     * turned out to be a gesture or the hand.
+     */
+    fun onDrawCancel(written: Boolean)
 
     fun onPanBegin()
 
@@ -67,6 +73,10 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     var multiTapMs = 350L
     var fingerDrawTakeoverMs = 260L
 
+    /** After this time or way a pen has written; before that it has only touched. */
+    var writtenMs = 100L
+    var writtenPx = 40f
+
     var state = State.IDLE
         private set
 
@@ -87,6 +97,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private var downY = 0f
     private var gestureStart = 0L
     private var moved = false
+    private var written = false
     private var maxFingers = 0
     private var lastStylusTime = Long.MIN_VALUE / 2
     private var lastTapTime = Long.MIN_VALUE / 2
@@ -205,7 +216,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             State.PAN -> enterMulti()
             State.FINGER_DRAW -> {
                 if (timeMs - gestureStart < fingerDrawTakeoverMs) {
-                    listener.onDrawCancel()
+                    listener.onDrawCancel(false)
                     listener.onPanBegin()
                     moved = false
                     enterMulti()
@@ -228,6 +239,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         downY = y
         gestureStart = timeMs
         moved = false
+        written = false
         longPressFired = false
         committed = false
     }
@@ -269,10 +281,14 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         px[id] = x
         py[id] = y
         if (ignored[id]) return
-        if (id == primaryId && !moved && hypot(x - downX, y - downY) > touchSlop) {
-            moved = true
-            // two fingers commit together (see endMove)
-            if (state != State.MULTI) commit()
+        if (id == primaryId && !(moved && written)) {
+            val way = hypot(x - downX, y - downY)
+            if (way > writtenPx) written = true
+            if (!moved && way > touchSlop) {
+                moved = true
+                // two fingers commit together (see endMove)
+                if (state != State.MULTI) commit()
+            }
         }
         when (state) {
             State.CLAIMED -> if (id == primaryId) listener.onClaimMove(x, y)
@@ -385,12 +401,12 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     }
 
     /** A pointer was cancelled by the system (`FLAG_CANCELED`). */
-    fun cancelPointer(id: Int, timeMs: Long = 0L) {
+    fun cancelPointer(id: Int, timeMs: Long) {
         if (id !in 0 until maxIds || !active[id]) return
         active[id] = false
         if (kinds[id] == PointerKind.STYLUS || kinds[id] == PointerKind.ERASER) presence.penUp(this, timeMs)
         if (!ignored[id] && id == primaryId) {
-            abortCurrent()
+            abortCurrent(hasWritten(timeMs))
             state = State.IGNORE
         }
         ignored[id] = false
@@ -405,9 +421,12 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         for (i in 0 until maxIds) if (active[i] && ids and (1 shl i) == 0) cancelPointer(i, timeMs)
     }
 
-    /** The whole gesture was cancelled (`ACTION_CANCEL` at [timeMs], or by the app). */
-    fun cancel(timeMs: Long = 0L) {
-        abortCurrent()
+    /**
+     * The whole gesture was cancelled at [timeMs]: by the system (`ACTION_CANCEL`), or [byApp],
+     * which goes on to something else and calls nothing a mistake.
+     */
+    fun cancel(timeMs: Long, byApp: Boolean = false) {
+        abortCurrent(hasWritten(timeMs, byApp))
         presence.penUp(this, timeMs)
         for (i in 0 until maxIds) { active[i] = false; ignored[i] = false }
         state = State.IDLE
@@ -427,7 +446,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             State.FINGER_DRAW -> if (longPressWhileDrawing) {
                 longPressFired = true
                 commit()
-                listener.onDrawCancel()
+                listener.onDrawCancel(false)
                 listener.onLongPress(px[primaryId], py[primaryId], false)
                 state = State.IGNORE
             }
@@ -442,10 +461,18 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         }
     }
 
-    private fun abortCurrent() {
+    /** The gesture under way has drawn something that was meant, see [GestureListener.onDrawCancel]. */
+    private fun hasWritten(timeMs: Long, byApp: Boolean = false): Boolean = when (state) {
+        State.STYLUS_DRAW -> written || timeMs - gestureStart >= writtenMs
+        // Until the takeover time is over a second finger may still make a pinch of it.
+        State.FINGER_DRAW -> byApp && timeMs - gestureStart >= fingerDrawTakeoverMs
+        else -> false
+    }
+
+    private fun abortCurrent(written: Boolean = false) {
         when (state) {
             State.CLAIMED -> listener.onClaimEnd(px.getOrElse(primaryId) { 0f }, py.getOrElse(primaryId) { 0f }, true)
-            State.STYLUS_DRAW, State.FINGER_DRAW -> listener.onDrawCancel()
+            State.STYLUS_DRAW, State.FINGER_DRAW -> listener.onDrawCancel(written)
             State.STYLUS_PAN, State.PAN, State.MULTI -> listener.onPanEnd(false)
             else -> Unit
         }

@@ -78,10 +78,16 @@ class BoxItem(val element: BoxElement) {
 
 /**
  * Decoded images keyed by asset and size bucket (power of two ≥ on-screen size), plus built-in
- * sticker drawables. Decoding runs on a background thread; [onLoaded] is posted to the main
- * thread when a requested image arrives.
+ * sticker drawables. Decoding runs on a background thread, and what was requested for the screen
+ * goes to the GPU from there ([GpuUploads]); [onLoaded] is posted to the main thread when a
+ * requested image arrives.
  */
-class ImageCache(private val context: Context, private val files: DocumentFiles, maxBytes: Int) {
+class ImageCache(
+    private val context: Context,
+    private val files: DocumentFiles,
+    maxBytes: Int,
+    private val uploads: GpuUploads = GpuUploads.shared,
+) {
     private val lru = object : LruCache<String, Bitmap>(maxBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -93,6 +99,9 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
 
     /** Called on the main thread with the name of an asynchronously requested image that was decoded. */
     var onLoaded: ((asset: String) -> Unit)? = null
+
+    /** True when no image is being loaded. */
+    val isIdle: Boolean get() = synchronized(loading) { loading.isEmpty() }
 
     fun key(docId: String, asset: String, bucket: Int): String = "$docId/$asset@$bucket"
 
@@ -118,6 +127,7 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
                 if (bmp == null) failed += key
             }
             if (bmp != null) {
+                uploads.upload(bmp)
                 lru.put(key, bmp)
                 main.post { onLoaded?.invoke(asset) }
             }

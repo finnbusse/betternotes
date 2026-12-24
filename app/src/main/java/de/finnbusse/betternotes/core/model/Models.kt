@@ -206,9 +206,11 @@ data class AppSettings(
     /** Wallpaper-tinted accent (Android 12+). On by default (product decision). */
     val dynamicColor: Boolean = true,
     val accent: AccentColor = AccentColor.INK,
-    /** When false only the stylus draws and fingers pan/zoom. Enabled automatically until a stylus is seen. */
+    /** When false only the stylus draws and fingers pan/zoom. What applies is [fingersDraw]. */
     val fingerDrawing: Boolean = false,
-    /** Set once any stylus event was received; until then fingers always draw. */
+    /** The switch for [fingerDrawing] was used: it then counts also on a device without a pen. */
+    val fingerChosen: Boolean = false,
+    /** Set once any stylus event was received; until then fingers draw, unless [fingerChosen]. */
     val stylusSeen: Boolean = false,
     val palmRejection: Boolean = true,
     val stylusButtonAction: StylusButtonAction = StylusButtonAction.ERASER,
@@ -242,6 +244,11 @@ data class AppSettings(
     val displayName: String = "",
     val onboardingDone: Boolean = false,
 ) {
+    /** Whether a finger draws now: by default until a pen was seen, then only when switched on. */
+    val fingersDraw: Boolean get() = if (stylusSeen || fingerChosen) fingerDrawing else true
+
+    fun withFingersDrawing(on: Boolean): AppSettings = copy(fingerDrawing = on, fingerChosen = true)
+
     /** The paper new notebooks start with. */
     fun defaultPageSpec(): PageSpec {
         val (w, h) = if (defaultLandscape) defaultPaperSize.landscape() else defaultPaperSize.width to defaultPaperSize.height

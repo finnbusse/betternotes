@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.graphics.Shader
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.render.InkTone
@@ -36,12 +37,12 @@ internal class WetPencil {
     private var grainBitmap: Bitmap? = null
     private var lastGain = Float.NaN
 
-    /** [tone] holds the colour (or the two) that [w] is shown in. */
-    fun draw(canvas: Canvas, w: WetStroke, scale: Float, tone: InkTone) {
+    /** [tone] holds the colour (or the two) that [w] is shown in; [canvas] is clipped to [limits], the surroundings of the stroke. */
+    fun draw(canvas: Canvas, w: WetStroke, scale: Float, tone: InkTone, limits: RectF) {
         val gain = NativeEngine.pencilGain(w.argb)
         updateLayer(gain)
         ensureGrain(grainSizeFor(scale))
-        canvas.saveLayer(null, layer)
+        canvas.saveLayer(limits, layer)
         fill.color = tone.argb or (0xFF shl 24)
         for (p in w.chunks) canvas.drawPath(p, fill)
         canvas.drawPath(w.current, fill)

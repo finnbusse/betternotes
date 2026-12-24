@@ -20,7 +20,7 @@
     <string name="search_model_downloading">Das Erkennungsmodell wird geladen …</string>
     <string name="search_model_failed">Das Modell konnte nicht geladen werden. Prüfe deine Verbindung.</string>
     <string name="search_model_download">Laden</string>
-    <string name="search_model_retry">Erneut</string>
+    <string name="search_model_retry">Erneut versuchen</string>
     <plurals name="search_hits">
         <item quantity="one">%1$d Treffer</item>
         <item quantity="other">%1$d Treffer</item>

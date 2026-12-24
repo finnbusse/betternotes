@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.layout
 import android.graphics.Bitmap
@@ -140,8 +141,10 @@ fun PaperPicker(
         Column {
             header(stringResource(R.string.editor_paper_template), inset)
             LazyRow(
+                // Starts where the chosen template can be seen, with the one before it.
+                state = rememberLazyListState((PaperTemplate.entries.indexOf(spec.template) - 1).coerceAtLeast(0)),
                 modifier = Modifier.bleed(bleed),
-                contentPadding = PaddingValues(horizontal = (contentPadding - 4.dp).coerceAtLeast(0.dp) + bleed),
+                contentPadding = PaddingValues(horizontal = contentPadding + bleed),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(PaperTemplate.entries, key = { it.name }) { template ->

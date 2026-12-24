@@ -28,6 +28,9 @@ import java.nio.ByteBuffer
  *   deletes a file it cannot verify, it renames it to `<page>.bnp.damaged-<unix ms>`. What
  *   [pageOpen] found on disk is the page's health ([pageHealth]). A page whose file cannot be
  *   read is **read-only**: it is empty, every mutation is ignored and [pageSave] writes nothing.
+ * - **Page log** (`<page>.bnp.log`): what was finished since the page file was written. [pageLog]
+ *   appends to it, [pageOpen] brings it back onto the page, [pageSave] and closing the page make
+ *   it superfluous.
  * - **Undo**: each mutating call (or session) creates exactly one undo step of its page unless
  *   noted. Selection is not part of the undo history and is cleared by [undo]/[redo].
  * - **Time**: `timeMs` are wall clock epoch milliseconds (`System.currentTimeMillis()`); they are
@@ -35,7 +38,21 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 5
+    const val ABI = 10
+
+    // What the log did when the page was opened (pageRecovery), as bits
+
+    /**
+     * The page has something the page file does not: the app ended before it was written. The page
+     * is dirty and has to be saved.
+     */
+    const val RECOVERY_RECOVERED = 1
+
+    /**
+     * A log held something that could not be brought onto the page (it belongs to another version
+     * of the page file, or it is damaged). It was kept as `<page>.bnp.log.damaged-<unix ms>`.
+     */
+    const val RECOVERY_KEPT = 2
 
     // Page health (pageHealth)
 
@@ -188,6 +205,22 @@ object NativeEngine {
     const val AREA_OUTLINED = 2
     const val AREA_UNSEEN = 3
 
+    // Results of updateTile
+    /** Nothing is drawn on the tile: all pixels are transparent. */
+    const val TILE_EMPTY = 0
+
+    /** The tile has new pixels. */
+    const val TILE_DRAWN = 1
+
+    /** The tile shows the same as before; its pixels were not touched. */
+    const val TILE_SAME = 2
+
+    /** Of the selected strokes ([renderSelectionOver]) only those of [LAYER_INK]. */
+    const val RENDER_ONLY_INK = 4
+
+    /** Of the selected strokes ([renderSelectionOver]) only those of [LAYER_HIGHLIGHT]. */
+    const val RENDER_ONLY_HIGHLIGHT = 8
+
     /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
     const val RENDER_PAPER_SHIFT = 8
 
@@ -237,7 +270,10 @@ object NativeEngine {
      */
     @JvmStatic external fun pageOpen(path: String): Long
 
-    /** Releases one reference; the page is dropped from memory at zero. Does NOT save. */
+    /**
+     * Releases one reference; the page is dropped from memory at zero. Does NOT save. The log of
+     * the page is deleted then when the page file has everything, and stays when it does not.
+     */
     @JvmStatic external fun pageClose(page: Long)
 
     /**
@@ -252,6 +288,47 @@ object NativeEngine {
 
     @JvmStatic external fun pageIsDirty(page: Long): Boolean
 
+    /**
+     * Appends everything that changed since the last call (any mutation, undo and redo included,
+     * and the text of [pageDraft]) to the log of the page: a few hundred bytes for a stroke, however
+     * large the page is. When this returns it survives the end of the process, with [sync] a power
+     * cut as well. Does nothing when nothing changed and on a read-only page. Never call it on the
+     * main thread. Throws when it cannot be written (storage full): the page is as safe then as it
+     * is without a log, and [pageSave] writes everything.
+     */
+    @JvmStatic external fun pageLog(page: Long, sync: Boolean)
+
+    /**
+     * Remembers what is being typed into the text element [id]: [payload] as [elementSetPayload]
+     * would get it now, the empty string when the element would go, and the [height] its box would
+     * need (0: as it is). Nothing on the page changes, there is no undo step and [pageSave] does
+     * not write it. With the next [pageLog] it is in the log, and if the app ends before the
+     * element is left it is on the page when the page is opened again. `null` forgets it; so does
+     * [elementSetPayload] and [elementRemove] of the element.
+     */
+    @JvmStatic external fun pageDraft(page: Long, id: Long, payload: String?, height: Float)
+
+    /** What the log did for the page when it was opened: the sum of the `RECOVERY_*` bits. */
+    @JvmStatic external fun pageRecovery(page: Long): Int
+
+    /**
+     * Content is about to move between this page and others (call it for each of them, then change
+     * them, then [pageMoveEnd] for each). Until [pageMoveDone] the page keeps changing in memory,
+     * but [pageLog] and [pageSave] write it as it was before, so that nothing is gone from its file
+     * and its log before it is safe with another page.
+     */
+    @JvmStatic external fun pageMoveBegin(page: Long)
+
+    /** See [pageMoveBegin]. */
+    @JvmStatic external fun pageMoveEnd(page: Long)
+
+    /**
+     * What this page gave away in the oldest move that is not written yet is safe with the others:
+     * [pageLog] and [pageSave] write the page as it was after that move, or later. Exactly one
+     * call per page and move, in the order of the moves.
+     */
+    @JvmStatic external fun pageMoveDone(page: Long)
+
     /** What [pageOpen] found on disk: one of the `HEALTH_*` constants. */
     @JvmStatic external fun pageHealth(page: Long): Int
 
@@ -263,6 +340,17 @@ object NativeEngine {
     @JvmStatic external fun pageResetDamaged(page: Long): Boolean
 
     /**
+     * Makes what is in the page file at [path] (an earlier state of [page]) the content of the page,
+     * as one undo step; the selection is cleared. The file is only read. [outDirty] receives the
+     * changed area. Throws, changing nothing, when the file is missing or cannot be read whole and
+     * when the page is read-only.
+     */
+    @JvmStatic external fun pageTakeOver(page: Long, path: String, outDirty: FloatArray): Boolean
+
+    /** Whether two page files show the same content; false when one of them cannot be read whole. */
+    @JvmStatic external fun pageFilesAlike(path: String, other: String): Boolean
+
+    /**
      * Classifies the file at [path] without opening a page: one of the `FILE_*` constants.
      * With [full] the whole file is read and verified (checksum, unpacked size); without, only
      * the 20 byte header is read and compared with the file size, which finds truncated, empty
@@ -272,6 +360,17 @@ object NativeEngine {
 
     /** Monotonic counter, incremented by every content change (including undo/redo). */
     @JvmStatic external fun pageRevision(page: Long): Long
+
+    /**
+     * Stays the same as long as the image and text boxes ([elementsJson]) do: their content and
+     * place, whether they are selected, whether the replay dims them. Ink that is written or
+     * erased does not change it. The numbers of two opened pages are never the same.
+     *
+     * It is the number of the first state of the page that has them so, and states are numbered
+     * upwards: a tile whose `view` ([updateTile]) is this number or a greater one knows of the
+     * selection as it is now.
+     */
+    @JvmStatic external fun pageBoxesRevision(page: Long): Long
 
     /** Number of elements matching [kindMask]. */
     @JvmStatic external fun pageElementCount(page: Long, kindMask: Int): Int
@@ -301,10 +400,21 @@ object NativeEngine {
     ): Long
 
     /**
-     * Feeds input samples and returns the geometry delta of the wet stroke.
+     * Feeds input samples: call it with every event, as it comes. The stroke is complete with
+     * them; what it looks like is asked for with [strokeAdd] (n = 0), once per frame. How often
+     * that happens makes no difference to the ink: the committed stroke depends on the samples
+     * and their order alone.
      *
      * @param points `n * 5` floats: `x, y, pressure (0..1), tilt (rad, 0 = perpendicular), dtMs`
      *   where `dtMs` is the time since [strokeBegin]. Use pressure 0.5 for devices without pressure.
+     */
+    @JvmStatic external fun strokeFeed(stroke: Long, points: FloatArray, n: Int)
+
+    /**
+     * Feeds input samples like [strokeFeed] and returns the geometry delta of the wet stroke since
+     * the last call.
+     *
+     * @param points `n * 5` floats as for [strokeFeed]; `n = 0` only asks for the geometry
      * @param predicted optional `m * 5` floats of predicted samples; they only affect the returned
      *   tail geometry and are never stored.
      * @return wet geometry delta: `[reset, frozenCount, tailCount, contour…]` where each contour
@@ -649,7 +759,33 @@ object NativeEngine {
         backdrop: ByteBuffer?,
     ): Int
 
-    /** [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]). */
+    /**
+     * [renderTileOver] for a tile that was rendered before. [view] (one element) names the state
+     * of the page the pixels in [dst] are from, as this function left it there; the other
+     * arguments must be those of that call. The tile is brought to the current state, which is
+     * written to [view], by drawing only what lies around the strokes that came, went or changed
+     * in between; the pixels are exactly those of a new tile. With 0, or a state the engine no
+     * longer knows, everything is drawn and it does not matter what [dst] holds.
+     * @return one of `TILE_*`
+     */
+    @JvmStatic external fun updateTile(
+        page: Long,
+        layer: Int,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+        backdrop: ByteBuffer?,
+        view: LongArray,
+    ): Int
+
+    /**
+     * [renderSelectionOn] with the colours the ink has where it lies on its page ([renderTileOver]),
+     * both layers in one picture or, with [RENDER_ONLY_INK] or [RENDER_ONLY_HIGHLIGHT], one of them.
+     */
     @JvmStatic external fun renderSelectionOver(
         page: Long,
         originX: Float,

@@ -23,13 +23,20 @@
 //! a stroke on one side of a border is drawn like any other, one that crosses it changes its
 //! colour from pixel to pixel. Strokes marked as exact
 //! ([`STROKE_EXACT_COLOR`](crate::model::STROKE_EXACT_COLOR)) are always drawn as stored.
+//!
+//! What a pixel shows depends only on the strokes that touch it, so a tile that was rendered
+//! before is brought up to date ([`update_tile`]) by drawing again what lies around the strokes
+//! that came, went or changed. Clipping leaves out pixels, it never changes one: contours are
+//! accumulated in the same frame, in integers, whatever part of the tile is drawn.
+
+use std::sync::Arc;
 
 use crate::backdrop::{band, Backdrop, Place, LEVELS};
 use crate::error::{EngineError, Result};
 use crate::geom::{Rect, Vec2};
 use crate::grain;
-use crate::model::{Brush, Stroke};
-use crate::page::PageView;
+use crate::model::{Brush, Element, Stroke};
+use crate::page::{difference, PageView};
 use crate::raster::{even_odd_mask, Rasterizer};
 use crate::stroke::{Contours, Outline};
 
@@ -39,6 +46,11 @@ pub const RENDER_SKIP_SELECTED: u32 = 1;
 /// onto, and ink is drawn by [`Paper::ink`] (`NativeEngine.RENDER_PAPER`). Without it every
 /// colour is drawn as stored.
 pub const RENDER_PAPER: u32 = 2;
+/// Render flags for [`render_selection_over`]: only one layer of the selected strokes
+/// (`NativeEngine.RENDER_ONLY_INK`, `RENDER_ONLY_HIGHLIGHT`). Tiles are of one layer anyway.
+pub const RENDER_ONLY_INK: u32 = 4;
+/// See [`RENDER_ONLY_INK`].
+pub const RENDER_ONLY_HIGHLIGHT: u32 = 8;
 /// Position of the paper colour in the render flags.
 pub const RENDER_PAPER_SHIFT: u32 = 8;
 
@@ -109,13 +121,47 @@ impl Viewport {
 
     /// The page area covered by the tile, grown by one pixel for anti-aliasing.
     fn page_rect(&self) -> Rect {
+        self.page_rect_of(&Part::whole(self))
+    }
+
+    /// The page area covered by some of the pixels, grown by one pixel for anti-aliasing.
+    fn page_rect_of(&self, part: &Part) -> Rect {
         let pixel = 1.0 / self.scale;
         Rect {
-            l: self.origin.x - pixel,
-            t: self.origin.y - pixel,
-            r: self.origin.x + (self.width as f32 + 1.0) * pixel,
-            b: self.origin.y + (self.height as f32 + 1.0) * pixel,
+            l: self.origin.x + (part.l as f32 - 1.0) * pixel,
+            t: self.origin.y + (part.t as f32 - 1.0) * pixel,
+            r: self.origin.x + (part.r as f32 + 1.0) * pixel,
+            b: self.origin.y + (part.b as f32 + 1.0) * pixel,
         }
+    }
+
+    /// The pixels of the tile that ink inside `area` can touch, with one more on every side.
+    /// `None` when that is outside of the tile.
+    fn part(&self, area: &Rect) -> Option<Part> {
+        let first = |v: f32, origin: f32| (((v - origin) * self.scale).floor() - 1.0).max(0.0) as usize;
+        let last = |v: f32, origin: f32, size: u32| ((((v - origin) * self.scale).ceil() + 1.0).max(0.0) as usize).min(size as usize);
+        let part = Part {
+            l: first(area.l, self.origin.x),
+            t: first(area.t, self.origin.y),
+            r: last(area.r, self.origin.x, self.width),
+            b: last(area.b, self.origin.y, self.height),
+        };
+        (!area.is_empty() && part.l < part.r && part.t < part.b).then_some(part)
+    }
+}
+
+/// Some of the pixels of a tile: the columns `l..r` of the rows `t..b`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Part {
+    l: usize,
+    t: usize,
+    r: usize,
+    b: usize,
+}
+
+impl Part {
+    fn whole(viewport: &Viewport) -> Part {
+        Part { l: 0, t: 0, r: viewport.width as usize, b: viewport.height as usize }
     }
 }
 
@@ -321,7 +367,9 @@ struct Canvas<'a> {
     pixels: &'a mut [u8],
     raster: Rasterizer,
     viewport: Viewport,
+    /// The page area of the tile, and of the part of it that is drawn.
     clip: Rect,
+    area: Rect,
     /// Paint of the accumulated coverage and whether more strokes may be united with it.
     pending: Option<(Paint, bool)>,
     /// The paper grain as seen through the viewport, set up by the first pencil stroke.
@@ -335,14 +383,24 @@ struct Canvas<'a> {
 impl<'a> Canvas<'a> {
     /// Validates the viewport, clears the tile and wraps it.
     fn new(viewport: &Viewport, backdrop: Option<&'a Backdrop<'a>>, dst: &'a mut [u8]) -> Result<Canvas<'a>> {
+        Canvas::part(viewport, &Part::whole(viewport), backdrop, dst)
+    }
+
+    /// Like [`Canvas::new`] for some of the pixels; the others keep what they show.
+    fn part(viewport: &Viewport, part: &Part, backdrop: Option<&'a Backdrop<'a>>, dst: &'a mut [u8]) -> Result<Canvas<'a>> {
         viewport.validate(dst.len())?;
         let pixels = &mut dst[..viewport.byte_len()];
-        pixels.fill(0);
+        for row in pixels.chunks_exact_mut(viewport.width as usize * 4).take(part.b).skip(part.t) {
+            row[part.l * 4..part.r * 4].fill(0);
+        }
+        let mut raster = Rasterizer::new(viewport.width as usize, viewport.height as usize);
+        raster.clip(part.l, part.t, part.r, part.b);
         Ok(Canvas {
             pixels,
-            raster: Rasterizer::new(viewport.width as usize, viewport.height as usize),
+            raster,
             viewport: *viewport,
             clip: viewport.page_rect(),
+            area: viewport.page_rect_of(part),
             pending: None,
             grain: None,
             backdrop,
@@ -351,7 +409,7 @@ impl<'a> Canvas<'a> {
         })
     }
 
-    /// Adds the contours of one stroke that intersect the tile. With `unite`, the stroke is
+    /// Adds the contours of one stroke that intersect what is drawn. With `unite`, the stroke is
     /// filled as one shape together with adjacent strokes of the same paint.
     fn add(&mut self, contours: &Contours, contour_bounds: Option<&[Rect]>, paint: Paint, unite: bool) {
         if self.pending != Some((paint, true)) || !unite {
@@ -359,7 +417,7 @@ impl<'a> Canvas<'a> {
         }
         let (ox, oy, scale) = (self.viewport.origin.x, self.viewport.origin.y, self.viewport.scale);
         for (index, contour) in contours.iter().enumerate() {
-            if contour_bounds.is_some_and(|bounds| !bounds[index].intersects(&self.clip)) {
+            if contour_bounds.is_some_and(|bounds| !bounds[index].intersects(&self.area)) {
                 continue;
             }
             let points = contour.chunks_exact(2).map(|p| ((p[0] - ox) * scale, (p[1] - oy) * scale));
@@ -369,8 +427,26 @@ impl<'a> Canvas<'a> {
     }
 
     fn add_outline(&mut self, outline: &Outline, paint: Paint, unite: bool) {
-        if outline.bounds.intersects(&self.clip) {
+        if outline.bounds.intersects(&self.area) {
             self.add(&outline.contours, Some(&outline.contour_bounds), paint, unite);
+        }
+    }
+
+    /// Draws `strokes`, which belong to `layer` of `view`, one onto the other.
+    fn draw<'s>(&mut self, view: &PageView, layer: Layer, flags: u32, strokes: impl Iterator<Item = (&'s Arc<Element>, &'s Stroke)>) {
+        let ground = Ground { paper: Paper::from_flags(flags), backdrop: self.backdrop };
+        for (element, stroke) in strokes {
+            // Highlighters are drawn opaque: the app multiplies the tile onto the paper, and
+            // overlapping strokes of one colour must not darken.
+            let tone = match layer {
+                Layer::Highlight => Tone::uniform(stroke.argb | 0xFF00_0000),
+                Layer::Ink => ground.shown(stroke, layer, || intersection(&stroke.outline().bounds, &self.clip)),
+            };
+            let dimmed = view.is_dimmed(element);
+            let paint = Paint::of(stroke, tone, dimmed);
+            // Dimmed opaque ink is united so the dimming does not reveal overlaps (pencil strokes
+            // show theirs anyway).
+            self.add_outline(stroke.outline(), paint, dimmed && tone.argb() >> 24 == 0xFF && !paint.grain);
         }
     }
 
@@ -432,36 +508,70 @@ pub fn render_tile_over(
     dst: &mut [u8],
 ) -> Result<bool> {
     let mut canvas = Canvas::new(viewport, backdrop, dst)?;
-    let skip_selected = flags & RENDER_SKIP_SELECTED != 0 && !view.selection.is_empty();
-    let ground = Ground { paper: Paper::from_flags(flags), backdrop };
-    for element in &view.elements {
-        let Some(stroke) = element.as_stroke() else {
-            continue;
-        };
-        if !layer.contains(stroke) || !stroke.bounds().intersects(&canvas.clip) {
-            continue;
-        }
-        if skip_selected && view.is_selected(stroke.id) {
-            continue;
-        }
-        // Highlighters are drawn opaque: the app multiplies the tile onto the paper, and
-        // overlapping strokes of one colour must not darken.
-        let tone = match layer {
-            Layer::Highlight => Tone::uniform(stroke.argb | 0xFF00_0000),
-            Layer::Ink => ground.shown(stroke, layer, || intersection(&stroke.outline().bounds, &canvas.clip)),
-        };
-        let dimmed = view.is_dimmed(element);
-        let paint = Paint::of(stroke, tone, dimmed);
-        // Dimmed opaque ink is united so the dimming does not reveal overlaps (pencil strokes
-        // show theirs anyway).
-        canvas.add_outline(stroke.outline(), paint, dimmed && tone.argb() >> 24 == 0xFF && !paint.grain);
-    }
+    canvas.draw(view, layer, flags, strokes_in(view, layer, flags, viewport));
     Ok(canvas.finish())
 }
 
+/// What [`update_tile`] made of a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileUpdate {
+    /// Nothing is drawn on it (all pixels are transparent).
+    Empty,
+    /// It has new pixels.
+    Drawn,
+    /// It shows the same as before; nothing was written.
+    Same,
+}
+
+/// [`render_tile_over`] for a tile that was rendered before: `dst` holds what the same call made
+/// of the view `old` of the same page (anything when there is none), and afterwards what it makes
+/// of `view`, to the bit. Only the pixels around the strokes that came, went or changed since are
+/// drawn again.
+pub fn update_tile(
+    old: Option<&PageView>,
+    view: &PageView,
+    layer: Layer,
+    viewport: &Viewport,
+    flags: u32,
+    backdrop: Option<&Backdrop>,
+    dst: &mut [u8],
+) -> Result<TileUpdate> {
+    let drawn = |drew| if drew { TileUpdate::Drawn } else { TileUpdate::Empty };
+    // The replay unites strokes, so what a stroke looks like depends on the ones next to it.
+    let Some(old) = old.filter(|old| old.replay.is_none() && view.replay.is_none()) else {
+        return Ok(drawn(render_tile_over(view, layer, viewport, flags, backdrop, dst)?));
+    };
+    viewport.validate(dst.len())?;
+    let before: Vec<_> = strokes_in(old, layer, flags, viewport).map(|(element, _)| element).collect();
+    let after: Vec<_> = strokes_in(view, layer, flags, viewport).map(|(element, _)| element).collect();
+    let changed = difference(&before, &after).into_iter().filter_map(Element::as_stroke);
+    let area = changed.fold(Rect::EMPTY, |area, stroke| area.union(&stroke.outline().bounds));
+    let Some(part) = viewport.part(&area) else {
+        return Ok(TileUpdate::Same);
+    };
+    let mut canvas = Canvas::part(viewport, &part, backdrop, dst)?;
+    canvas.draw(view, layer, flags, strokes_in(view, layer, flags, viewport));
+    canvas.finish();
+    let clip = viewport.page_rect();
+    let shown = |(_, stroke): (_, &Stroke)| stroke.outline().contour_bounds.iter().any(|bounds| bounds.intersects(&clip));
+    Ok(drawn(strokes_in(view, layer, flags, viewport).any(shown)))
+}
+
+/// The strokes of `layer` that a tile can show, bottom first.
+fn strokes_in<'a>(view: &'a PageView, layer: Layer, flags: u32, viewport: &Viewport) -> impl Iterator<Item = (&'a Arc<Element>, &'a Stroke)> {
+    let clip = viewport.page_rect();
+    let skip_selected = flags & RENDER_SKIP_SELECTED != 0 && !view.selection.is_empty();
+    view.elements.iter().filter_map(move |element| {
+        let stroke = element.as_stroke()?;
+        let shown = layer.contains(stroke) && stroke.bounds().intersects(&clip) && !(skip_selected && view.is_selected(stroke.id));
+        shown.then_some((element, stroke))
+    })
+}
+
 /// Like [`render_tile`] but draws only the selected strokes of both layers, highlighters
-/// first and at half opacity (the floating selection sprite). Of `flags` only the paper
-/// ([`RENDER_PAPER`]) matters: with it the sprite shows the ink as the tiles of that paper do.
+/// first and at half opacity (the floating selection sprite). Of `flags` the paper
+/// ([`RENDER_PAPER`]) matters: with it the sprite shows the ink as the tiles of that paper do;
+/// and [`RENDER_ONLY_INK`] and [`RENDER_ONLY_HIGHLIGHT`], which leave the other layer out.
 pub fn render_selection(view: &PageView, viewport: &Viewport, flags: u32, dst: &mut [u8]) -> Result<bool> {
     render_selection_over(view, viewport, flags, None, dst)
 }
@@ -473,7 +583,10 @@ pub fn render_selection_over(view: &PageView, viewport: &Viewport, flags: u32, b
         return Ok(false);
     }
     let ground = Ground { paper: Paper::from_flags(flags), backdrop };
-    for layer in [Layer::Highlight, Layer::Ink] {
+    for (layer, left_out) in [(Layer::Highlight, RENDER_ONLY_INK), (Layer::Ink, RENDER_ONLY_HIGHLIGHT)] {
+        if flags & left_out != 0 {
+            continue;
+        }
         for element in &view.elements {
             let Some(stroke) = element.as_stroke() else {
                 continue;

@@ -14,12 +14,14 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.EditorController
 
@@ -67,6 +69,7 @@ fun EditorCanvas(
     val colors = CanvasColors(
         backdrop = BnTheme.backdrop.toArgb(),
         pageShadow = scheme.scrim.copy(alpha = if (dark) 0.5f else 0.16f).toArgb(),
+        pageEdge = if (dark) scheme.outlineVariant.toArgb() else 0,
         ink = scheme.primary.toArgb(),
         handleFill = (if (dark) scheme.onSurface else scheme.surfaceContainerLowest).toArgb(),
         flash = scheme.tertiary.copy(alpha = 0.32f).toArgb(),
@@ -78,12 +81,15 @@ fun EditorCanvas(
         pullShadow = Color.Black.copy(alpha = if (dark) 0.5f else 0.22f).toArgb(),
         onInk = scheme.onPrimary.toArgb(),
     )
+    val covers = LocalCanvasCovers.current
     key(canvas) {
         AndroidView(
             factory = { ctx -> CanvasHostView(ctx, canvas) },
             // The padding is read while laying out, not while composing: a padding that changes on
             // every frame (the page panel sliding in) moves the page without recomposing anything.
-            modifier = modifier.then(CancelledInputElement(canvas)).layout { measurable, constraints ->
+            modifier = modifier.then(CancelledInputElement(canvas)).onGloballyPositioned {
+                canvas.host?.ink?.onSurroundingsChanged()
+            }.layout { measurable, constraints ->
                 val p = contentPadding
                 canvas.setContentPadding(
                     p.calculateLeftPadding(layoutDirection).toPx(),
@@ -95,6 +101,7 @@ fun EditorCanvas(
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
             update = {
+                it.ink.covers = covers
                 if (canvas.colors != colors) {
                     canvas.colors = colors
                     canvas.invalidate()

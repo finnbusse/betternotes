@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +78,7 @@ import de.finnbusse.betternotes.feature.widget.WidgetsSheet
 import de.finnbusse.betternotes.feature.widget.canPinWidgets
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -88,7 +90,8 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
     val storage by vm.storage.collectAsStateWithLifecycle()
     val chrome = LocalShellChrome.current
     val context = LocalContext.current
-    var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    // Survives a turn of the tablet: a sheet may be in the middle of bringing notebooks back.
+    var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     var editingName by remember { mutableStateOf(false) }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupManager.MIME_TYPE)) { uri ->
@@ -100,6 +103,8 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
     }
     val autoBackup by vm.autoBackup.collectAsStateWithLifecycle()
     val serverBackup by app.serverBackup.status.collectAsStateWithLifecycle()
+    val tabletCopy by app.tabletCopy.status.collectAsStateWithLifecycle()
+    val replaced by vm.replaced.collectAsStateWithLifecycle()
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.setAutoBackupFolder(uri)
     }
@@ -121,7 +126,9 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = chrome.contentPadding)
                 .padding(bottom = 40.dp)
-                .widthIn(max = 720.dp),
+                .wrapContentWidth(Alignment.Start)
+                .widthIn(max = 720.dp)
+                .fillMaxWidth(),
         ) {
             Group(R.string.settings_appearance, first = true) {
                 Block(stringResource(R.string.settings_theme)) {
@@ -144,13 +151,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
             }
 
             Group(R.string.settings_input) {
-                // Until a pen has been used fingers always draw; show that and keep the switch disabled.
-                SwitchRow(
-                    R.string.settings_finger,
-                    if (settings.stylusSeen) R.string.settings_finger_text else R.string.settings_finger_no_stylus,
-                    settings.fingerDrawing || !settings.stylusSeen,
-                    enabled = settings.stylusSeen,
-                ) { on -> vm.update { it.copy(fingerDrawing = on) } }
+                SwitchRow(R.string.settings_finger, R.string.settings_finger_text, settings.fingersDraw) { on -> vm.update { it.withFingersDrawing(on) } }
                 SwitchRow(R.string.settings_palm, R.string.settings_palm_text, settings.palmRejection) { on -> vm.update { it.copy(palmRejection = on) } }
                 Block(stringResource(R.string.settings_stylus_button)) {
                     ChoiceRow(
@@ -249,6 +250,8 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                             .onFailure { vm.holdOffAutoBackup(false) }
                     },
                 )
+                ReplacedLibraryRow(replaced) { sheet = SettingsSheet.REPLACED }
+                TabletCopyRow(tabletCopy) { sheet = SettingsSheet.TABLET_COPY }
                 BackupDestinationRows(
                     folder = autoBackup,
                     server = serverBackup,
@@ -263,8 +266,10 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                 )
                 BnListRow(
                     headline = stringResource(R.string.settings_storage),
-                    supporting = storage?.let { stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it)) }
-                        ?: stringResource(R.string.settings_storage_measuring),
+                    supporting = storage?.let {
+                        val used = stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it))
+                        if (tabletCopy.bytes > 0) stringResource(R.string.copy_storage, used, Formatter.formatShortFileSize(context, tabletCopy.bytes)) else used
+                    } ?: stringResource(R.string.settings_storage_measuring),
                     icon = R.drawable.ms_inventory_2,
                 )
             }
@@ -289,12 +294,21 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
         SettingsSheet.PAPER -> DefaultPaperSheet(settings, vm::update) { sheet = null }
         SettingsSheet.LANGUAGE -> LanguageSheet(vm.languages, settings.handwritingLanguage, { tag -> vm.update { it.copy(handwritingLanguage = tag) } }) { sheet = null }
         SettingsSheet.LICENSES -> LicensesSheet { sheet = null }
+        SettingsSheet.REPLACED -> ReplacedLibrarySheet(
+            replaced,
+            onRestore = {
+                sheet = null
+                vm.restoreReplaced(it)
+            },
+            onDelete = vm::deleteReplaced,
+        ) { sheet = null }
+        SettingsSheet.TABLET_COPY -> TabletCopySheet(onUseFolder = { sheet = SettingsSheet.FOLDER_BACKUP }) { sheet = null }
         SettingsSheet.FOLDER_BACKUP -> FolderBackupSheet(
             state = autoBackup,
             onToggle = { on -> if (on && autoBackup.folderUri == null) chooseFolder() else vm.setAutoBackupEnabled(on) },
             onChooseFolder = { chooseFolder() },
         ) { sheet = null }
-        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet { sheet = null }
+        SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
         SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
         SettingsSheet.WIDGETS -> WidgetsSheet { sheet = null }
         null -> Unit
@@ -376,7 +390,7 @@ private fun PressureBlock(value: Float, onChange: (Float) -> Unit) {
 }
 
 /**
- * Accent swatches with a small live preview of the resulting look. A line says what the accent
+ * Accent swatches; the whole app is their preview. A line says what the accent
  * colours and, while dynamic colour decides it, why the swatches cannot be chosen.
  */
 @Composable
@@ -407,14 +421,6 @@ internal fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (Acc
                         },
                     )
                 }
-            }
-            // With wallpaper colours the running theme is the preview.
-            val preview = if (enabled) brandColorScheme(settings.accent, dark) else MaterialTheme.colorScheme
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.height(32.dp).background(preview.primary, CircleShape).padding(horizontal = 14.dp), Alignment.Center) {
-                    Text(stringResource(R.string.settings_accent_preview), style = MaterialTheme.typography.labelLarge, color = preview.onPrimary)
-                }
-                MaterialTheme(colorScheme = preview) { Switch(checked = true, onCheckedChange = null) }
             }
         }
     }

@@ -73,7 +73,7 @@
     <string name="editor_rename_title">Rename</string>
     <string name="editor_rename_hint">Title</string>
     <string name="editor_documents_title">Open a document</string>
-    <string name="editor_audio">Audio recordings</string>
+    <string name="editor_audio">Recordings</string>
     <string name="editor_pages">Pages</string>
     <string name="editor_menu_export">Share</string>
     <string name="editor_menu_find">Find in document</string>
@@ -89,7 +89,7 @@
     <string name="editor_menu_bookmark_add">Bookmark this page</string>
     <string name="editor_menu_bookmark_remove">Remove bookmark</string>
     <string name="editor_menu_remove_page_text">Remove page text</string>
-    <string name="editor_menu_finger">Draw with finger</string>
+    <string name="editor_menu_finger">Draw with a finger</string>
     <string name="editor_menu_finger_hint">Off: fingers move and zoom</string>
     <string name="editor_menu_focus">Focus mode</string>
     <string name="editor_menu_new_window">Open in new window</string>
@@ -108,8 +108,8 @@
     <string name="editor_pages_bookmarked">Bookmarked</string>
     <string name="editor_pages_no_bookmarks_title">No bookmarks yet</string>
     <string name="editor_pages_no_bookmarks_message">Bookmark pages from the menu to find them here quickly.</string>
-    <string name="editor_pages_delete_message">The pages and everything on them are removed. This can\'t be undone.</string>
-    <string name="editor_pages_delete_all_message">Everything is removed and the notebook starts again with one blank page. This can\'t be undone.</string>
+    <string name="editor_pages_delete_message">What you delete stays in the trash for 30 days.</string>
+    <string name="editor_pages_delete_all_message">The notebook starts again with one blank page. What you delete stays in the trash for 30 days.</string>
     <string name="editor_paper_title">Paper</string>
     <string name="editor_paper_template">Template</string>
     <string name="editor_paper_color">Paper colour</string>
@@ -191,8 +191,8 @@
     <string name="editor_export_paper">Include paper</string>
     <string name="editor_export_paper_hint">With paper colour and lines</string>
     <string name="editor_export_running">Getting your pages ready… %1$d%%</string>
-    <string name="editor_export_done">Ready to share</string>
-    <string name="editor_export_saved">Saved</string>
+    <string name="editor_export_saved">Export saved</string>
+    <string name="editor_recording_show">Show</string>
     <string name="editor_export_save">Save as…</string>
     <string name="editor_export_failed">Sharing did not work</string>
     <string name="editor_export_failed_hint">Please check the free storage on your device and try again.</string>
@@ -226,7 +226,6 @@
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
     </plurals>
-    <string name="editor_menu_finger_no_stylus">Fingers draw until you use a pen</string>
     <string name="editor_pages_blank">Blank page</string>
     <string name="editor_pages_panel_grid">Show as grid</string>
     <string name="editor_pages_panel_strip">Show as strip</string>
