@@ -249,15 +249,52 @@ class NativeEngine13Test {
         val added = NativeEngine.plotCommit(page, spec, 5_000, dirty)
         assertTrue("two axes, their ticks and numbers, a graph", added > 20)
         assertEquals("as many strokes as were shown", added, preview.int)
-        assertEquals(added, NativeEngine.selectionIds(page).size)
         assertTrue(dirty[0] < 1f && dirty[2] > 339f)
-
-        val axes = FloatArray(10)
+        val axes = FloatArray(11)
+        assertEquals("nothing is selected", 0, NativeEngine.selectionIds(page).size)
+        assertFalse(NativeEngine.plotReadAxes(page, axes))
+        assertEquals(added, NativeEngine.selectAll(page, NativeEngine.KIND_ALL, dirty))
         assertTrue(NativeEngine.plotReadAxes(page, axes))
-        assertArrayEquals(floatArrayOf(170.04f, 226.72f, 28.34f, 28.34f, 1f, 0.5f, 0f, 113.36f, 340.08f, 340.08f), axes, 0.05f)
+        assertArrayEquals(floatArrayOf(170.04f, 226.72f, 28.34f, 28.34f, 1f, 0.5f, 0f, 113.36f, 340.08f, 340.08f, 1f), axes, 0.05f)
         assertTrue(NativeEngine.selectionClear(page, dirty))
-        assertFalse("nothing selected", NativeEngine.plotReadAxes(page, axes))
+        assertFalse(NativeEngine.plotReadAxes(page, axes))
         assertTrue(axes.all { it.isNaN() })
+    }
+
+    @Test
+    fun axesAreDrawnOnceForAGraphThatChanges() {
+        val frame = "origin 170.04 226.72\nticks 28.34 28.34\nunits 1 1\narea 23.34 99.36 325.74 345.08\n"
+        fun strokes(plot: String) = ByteBuffer.wrap(NativeEngine.plotPreview(frame + plot)).order(ByteOrder.LITTLE_ENDIAN).int
+        val named = "name ff1f1f1f f x^(2)-3\n"
+        val whole = strokes("axes ff1f1f1f 0.7\ngraph ff1f1f1f 1.4 solid x^(2)-3\n$named")
+        val axes = strokes("axes ff1f1f1f 0.7\navoid 1.4 x^(2)-3\n$named")
+        assertEquals("all but the graph", whole - 1, axes)
+        assertEquals(1, strokes("graph ff1f1f1f 1.4 solid (1-0.250)*(x)+0.250*(x^(2)-3)\n"))
+    }
+
+    @Test
+    fun aFunctionTellsItsTangentItsDerivativeAndItsHeights() {
+        val line = DoubleArray(2)
+        assertTrue(NativeEngine.plotTangent("x^(2)-3", 1.0, line))
+        assertArrayEquals(doubleArrayOf(2.0, -4.0), line, 0.0)
+        assertFalse("a corner", NativeEngine.plotTangent("|x|", 0.0, line))
+        assertTrue(line.all { it.isNaN() })
+        assertFalse("no term", NativeEngine.plotTangent("x+", 0.0, line))
+        assertThrows(IllegalStateException::class.java) { NativeEngine.plotTangent("x", 0.0, DoubleArray(1)) }
+
+        assertEquals("2x", NativeEngine.plotDerivative("x^(2)-3"))
+        assertEquals("π*cos(π*x)", NativeEngine.plotDerivative("sin(π*x)"))
+        assertNull(NativeEngine.plotDerivative("x+"))
+
+        val reach = DoubleArray(4)
+        assertTrue(NativeEngine.plotReach("2x+1", -5.0, 5.0, reach))
+        assertArrayEquals(doubleArrayOf(-9.0, 11.0, -8.0, 10.0), reach, 0.03)
+        assertFalse("no values", NativeEngine.plotReach("ln(x)", -5.0, -1.0, reach))
+        assertTrue(reach.all { it.isNaN() })
+
+        assertTrue(NativeEngine.plotIsEverywhere("x^(2)-3"))
+        assertFalse("not at 0", NativeEngine.plotIsEverywhere("1/x"))
+        assertFalse("no term", NativeEngine.plotIsEverywhere("x+"))
     }
 
     @Test

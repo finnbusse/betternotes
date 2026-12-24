@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Zeile im Popover der Formen -->
+    <string name="graph_axes_title">Koordinatensystem</string>
+    <string name="graph_axes_text">Achsen und Funktionen</string>
+
+    <!-- Die Karte -->
+    <string name="graph_units">Einheiten</string>
+    <string name="graph_units_x">1 cm auf der x-Achse sind</string>
+    <string name="graph_units_y">1 cm auf der y-Achse sind</string>
+    <string name="graph_fit">Einpassen</string>
+    <string name="graph_tangent">Tangente</string>
+    <string name="graph_insert">Einfügen</string>
+    <string name="graph_axes_only">Ohne Funktion nur die Achsen</string>
+    <string name="graph_no_tangent">Hier gibt es keine Tangente</string>
+    <string name="graph_outside">Die Kurve liegt außerhalb</string>
+    <string name="graph_no_values">Hat hier keine Werte</string>
+    <string name="graph_discarded">Graph verworfen</string>
+    <string name="graph_add_function">Funktion ergänzen</string>
+    <string name="graph_units_unreadable">Einheit nicht lesbar</string>
+    <string name="graph_units_set">Festlegen</string>
+
+    <!-- Fehler in einem Term -->
+    <string name="graph_mistake_bracket">Eine Klammer ist zu viel</string>
+    <string name="graph_mistake_empty">In der Klammer fehlt etwas</string>
+    <string name="graph_mistake_exponent">Im Exponenten fehlt etwas</string>
+    <string name="graph_mistake_between">Zwischen %1$s und %2$s fehlt etwas</string>
+    <string name="graph_mistake_start">%1$s kann nicht am Anfang stehen</string>
+    <string name="graph_mistake_sign">„%1$s“ passt hier nicht</string>
+    <string name="graph_mistake_name">„%1$s“ ist keine Funktion</string>
+    <string name="graph_mistake_number">Die Zahl ist nicht lesbar</string>
+    <string name="graph_mistake_long">Der Term ist zu lang</string>
+
+    <!-- Was vorgelesen wird: Tasten -->
+    <string name="graph_key_square">x Quadrat</string>
+    <string name="graph_key_power">x hoch</string>
+    <string name="graph_key_root">Wurzel</string>
+    <string name="graph_key_open">Klammer auf</string>
+    <string name="graph_key_close">Klammer zu</string>
+    <string name="graph_key_bar">Betrag</string>
+    <string name="graph_key_times">mal</string>
+    <string name="graph_key_over">geteilt durch</string>
+    <string name="graph_key_plus">plus</string>
+    <string name="graph_key_minus">minus</string>
+    <string name="graph_key_comma">Komma</string>
+    <string name="graph_key_delete">Löschen</string>
+    <string name="graph_key_clear">Ganze Zeile löschen</string>
+    <string name="graph_key_sin">Sinus</string>
+    <string name="graph_key_cos">Kosinus</string>
+    <string name="graph_key_tan">Tangens</string>
+    <string name="graph_key_ln">natürlicher Logarithmus</string>
+    <string name="graph_key_pi">Pi</string>
+
+    <!-- Was vorgelesen wird: Formeln und Farben -->
+    <string name="graph_spoken_squared">Quadrat</string>
+    <string name="graph_spoken_power">hoch</string>
+    <string name="graph_spoken_power_end">Ende des Exponenten</string>
+    <string name="graph_spoken_function">%1$s von x gleich %2$s</string>
+    <string name="graph_spoken_derivative">%1$s Strich von x gleich %2$s</string>
+    <string name="graph_spoken_derivative_alone">%1$s Strich von x</string>
+    <string name="graph_spoken_tangent">Tangente an %1$s bei x gleich %2$s</string>
+    <string name="graph_spoken_empty">leer</string>
+    <string name="graph_spoken_add">%1$s von x ergänzen</string>
+    <string name="graph_spoken_add_derivative">Ableitung von %1$s</string>
+    <string name="graph_spoken_add_tangent">Tangente an %1$s</string>
+    <string name="graph_color_of">Farbe von %1$s</string>
+
+    <!-- Was vorgelesen wird: die Enden der Achsen auf der Seite -->
+    <string name="graph_end_right">Rechtes Ende der x-Achse, %1$s</string>
+    <string name="graph_end_left">Linkes Ende der x-Achse, %1$s</string>
+    <string name="graph_end_top">Oberes Ende der y-Achse, %1$s</string>
+    <string name="graph_end_bottom">Unteres Ende der y-Achse, %1$s</string>
+</resources>

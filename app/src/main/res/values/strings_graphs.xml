@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Row in the popover of the shapes tool -->
+    <string name="graph_axes_title">Coordinate system</string>
+    <string name="graph_axes_text">Axes and functions</string>
+
+    <!-- The card -->
+    <string name="graph_units">Units</string>
+    <string name="graph_units_x">1 cm on the x-axis is</string>
+    <string name="graph_units_y">1 cm on the y-axis is</string>
+    <string name="graph_fit">Fit</string>
+    <string name="graph_tangent">Tangent</string>
+    <string name="graph_insert">Insert</string>
+    <string name="graph_axes_only">Axes only without a function</string>
+    <string name="graph_no_tangent">There is no tangent here</string>
+    <string name="graph_outside">The curve lies outside</string>
+    <string name="graph_no_values">Has no values here</string>
+    <string name="graph_discarded">Graph discarded</string>
+    <string name="graph_add_function">Add function</string>
+    <string name="graph_units_unreadable">Unit can’t be read</string>
+    <string name="graph_units_set">Set</string>
+
+    <!-- Mistakes in a term -->
+    <string name="graph_mistake_bracket">There is one bracket too many</string>
+    <string name="graph_mistake_empty">Something is missing in the brackets</string>
+    <string name="graph_mistake_exponent">Something is missing in the exponent</string>
+    <string name="graph_mistake_between">Something is missing between %1$s and %2$s</string>
+    <string name="graph_mistake_start">%1$s can’t stand at the beginning</string>
+    <string name="graph_mistake_sign">“%1$s” doesn’t fit here</string>
+    <string name="graph_mistake_name">“%1$s” is not a function</string>
+    <string name="graph_mistake_number">This number can’t be read</string>
+    <string name="graph_mistake_long">The term is too long</string>
+
+    <!-- What a screen reader says: keys -->
+    <string name="graph_key_square">x squared</string>
+    <string name="graph_key_power">x to the power</string>
+    <string name="graph_key_root">root</string>
+    <string name="graph_key_open">open bracket</string>
+    <string name="graph_key_close">close bracket</string>
+    <string name="graph_key_bar">absolute value</string>
+    <string name="graph_key_times">times</string>
+    <string name="graph_key_over">divided by</string>
+    <string name="graph_key_plus">plus</string>
+    <string name="graph_key_minus">minus</string>
+    <string name="graph_key_comma">decimal point</string>
+    <string name="graph_key_delete">delete</string>
+    <string name="graph_key_clear">delete the whole line</string>
+    <string name="graph_key_sin">sine</string>
+    <string name="graph_key_cos">cosine</string>
+    <string name="graph_key_tan">tangent</string>
+    <string name="graph_key_ln">natural logarithm</string>
+    <string name="graph_key_pi">pi</string>
+
+    <!-- What a screen reader says: formulas and colours -->
+    <string name="graph_spoken_squared">squared</string>
+    <string name="graph_spoken_power">to the power of</string>
+    <string name="graph_spoken_power_end">end of the exponent</string>
+    <string name="graph_spoken_function">%1$s of x equals %2$s</string>
+    <string name="graph_spoken_derivative">%1$s prime of x equals %2$s</string>
+    <string name="graph_spoken_derivative_alone">%1$s prime of x</string>
+    <string name="graph_spoken_tangent">Tangent to %1$s at x equals %2$s</string>
+    <string name="graph_spoken_empty">empty</string>
+    <string name="graph_spoken_add">Add %1$s of x</string>
+    <string name="graph_spoken_add_derivative">Derivative of %1$s</string>
+    <string name="graph_spoken_add_tangent">Tangent to %1$s</string>
+    <string name="graph_color_of">Colour of %1$s</string>
+
+    <!-- What a screen reader says: the ends of the axes on the page -->
+    <string name="graph_end_right">Right end of the x-axis, %1$s</string>
+    <string name="graph_end_left">Left end of the x-axis, %1$s</string>
+    <string name="graph_end_top">Upper end of the y-axis, %1$s</string>
+    <string name="graph_end_bottom">Lower end of the y-axis, %1$s</string>
+</resources>

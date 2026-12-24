@@ -41,6 +41,14 @@ pub(super) struct Graph {
     pub term: Term,
 }
 
+/// The name of a graph.
+#[derive(Clone, Debug)]
+pub(super) struct Name {
+    pub argb: u32,
+    pub letter: &'static str,
+    pub term: Term,
+}
+
 /// Everything a description asks for.
 #[derive(Clone, Debug)]
 pub(super) struct Spec {
@@ -50,7 +58,17 @@ pub(super) struct Spec {
     /// Decimal sign of the numbers.
     pub decimal: char,
     pub graphs: Vec<Graph>,
+    /// Graphs with the width of their line that are not drawn, but keep writing away.
+    pub avoided: Vec<(f64, Term)>,
+    /// Left, top, right and bottom of where writing gives way to those, relative to the origin.
+    pub within: Option<[f64; 4]>,
+    pub names: Vec<Name>,
+    /// The ink keeps its colours on every ground.
+    pub exact: bool,
 }
+
+/// Letters that name graphs.
+const LETTERS: [&str; 3] = ["f", "g", "h"];
 
 /// The words of a line, and what is left of it as text.
 struct Words<'a> {
@@ -106,32 +124,35 @@ impl<'a> Words<'a> {
         Ok(numbers)
     }
 
-    fn ink(&mut self) -> Result<Ink> {
+    fn colour(&mut self) -> Result<u32> {
         let word = self.word()?;
         let is_colour = word.len() == 8 && word.bytes().all(|b| b.is_ascii_hexdigit());
-        let Some(argb) = is_colour.then_some(word).and_then(|w| u32::from_str_radix(w, 16).ok()) else {
-            return self.fail("no colour");
-        };
+        match is_colour.then_some(word).and_then(|w| u32::from_str_radix(w, 16).ok()) {
+            Some(argb) => Ok(argb),
+            None => self.fail("no colour"),
+        }
+    }
+
+    fn width(&mut self) -> Result<f32> {
         let width = self.number()? as f32;
         if !(width.is_finite() && width > 0.0) {
             return self.fail("no width");
         }
-        Ok(Ink { argb, width: width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1) })
+        Ok(width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1))
+    }
+
+    fn ink(&mut self) -> Result<Ink> {
+        Ok(Ink { argb: self.colour()?, width: self.width()? })
     }
 
     fn term(&self, text: &str) -> Result<Term> {
         Term::parse(text).or_else(|e| self.fail(&format!("{:?} at {} of the term", e.fault, e.at)))
     }
 
-    /// Ink, style and what the graph shows. `None` for a tangent where there is none.
-    fn graph(mut self, kind: &str) -> Result<Option<Graph>> {
-        let ink = self.ink()?;
-        let dashed = match self.word()? {
-            "solid" => false,
-            "dashed" => true,
-            _ => return self.fail("neither solid nor dashed"),
-        };
-        let term = match kind {
+    /// What a graph shows that is described by the rest of the line. `None` for a tangent where
+    /// there is none.
+    fn shown(&self, kind: &str) -> Result<Option<Term>> {
+        Ok(match kind {
             "tangent" => {
                 let Some((place, term)) = self.rest.split_once(';') else {
                     return self.fail("no place and term");
@@ -141,8 +162,34 @@ impl<'a> Words<'a> {
             }
             "derivative" => Some(self.term(self.rest)?.derivative()),
             _ => Some(self.term(self.rest)?),
+        })
+    }
+
+    /// Ink, style and what the graph shows.
+    fn graph(mut self, kind: &str) -> Result<Option<Graph>> {
+        let ink = self.ink()?;
+        let dashed = match self.word()? {
+            "solid" => false,
+            "dashed" => true,
+            _ => return self.fail("neither solid nor dashed"),
         };
-        Ok(term.map(|term| Graph { ink, dashed, term }))
+        Ok(self.shown(kind)?.map(|term| Graph { ink, dashed, term }))
+    }
+
+    /// Width and what the graph shows.
+    fn avoided(mut self, kind: &str) -> Result<Option<(f64, Term)>> {
+        let width = f64::from(self.width()?);
+        Ok(self.shown(kind)?.map(|term| (width, term)))
+    }
+
+    /// Colour, letter and the graph that is named.
+    fn name(mut self) -> Result<Name> {
+        let argb = self.colour()?;
+        let word = self.word()?;
+        let Some(letter) = LETTERS.into_iter().find(|letter| *letter == word) else {
+            return self.fail("no name");
+        };
+        Ok(Name { argb, letter, term: self.term(self.rest)? })
     }
 }
 
@@ -153,10 +200,11 @@ fn once<T>(value: Option<T>, name: &str) -> Result<T> {
 
 impl Spec {
     pub fn parse(text: &str) -> Result<Spec> {
-        let (mut origin, mut ticks, mut units, mut area) = (None, None, None, None);
+        let (mut origin, mut ticks, mut units, mut area, mut within) = (None, None, None, None, None);
+        let mut exact = false;
         let mut axes = None;
         let mut decimal = ',';
-        let mut graphs = Vec::new();
+        let (mut graphs, mut avoided, mut names) = (Vec::new(), Vec::new(), Vec::new());
         for line in text.lines().filter(|line| !line.trim().is_empty()) {
             let mut words = Words::new(line);
             let name = words.word()?;
@@ -165,6 +213,11 @@ impl Spec {
                 "ticks" => ticks.replace(words.numbers::<2>()?).is_some(),
                 "units" => units.replace(words.numbers::<2>()?).is_some(),
                 "area" => area.replace(words.numbers::<4>()?).is_some(),
+                "within" => within.replace(words.numbers::<4>()?).is_some(),
+                "exact" => {
+                    words.end()?;
+                    std::mem::replace(&mut exact, true)
+                }
                 "axes" => {
                     let ink = words.ink()?;
                     words.end()?;
@@ -183,6 +236,14 @@ impl Spec {
                     graphs.extend(words.graph(name)?);
                     false
                 }
+                "avoid" | "avoid-derivative" | "avoid-tangent" => {
+                    avoided.extend(words.avoided(name.trim_start_matches("avoid-"))?);
+                    false
+                }
+                "name" => {
+                    names.push(words.name()?);
+                    false
+                }
                 _ => return words.fail("an unknown word"),
             };
             if twice {
@@ -195,7 +256,8 @@ impl Spec {
         let frame =
             Frame { origin: dvec2(x, y), tick: dvec2(dx, dy), unit: dvec2(ux, uy), left: l - x, top: t - y, right: r - x, bottom: b - y };
         frame.validate(axes.is_some())?;
-        Ok(Spec { frame, axes, decimal, graphs })
+        let within = within.map(|[l, t, r, b]| [l - x, t - y, r - x, b - y]);
+        Ok(Spec { frame, axes, decimal, graphs, avoided, within, names, exact })
     }
 }
 
