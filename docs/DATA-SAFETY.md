@@ -35,7 +35,7 @@ names its own.
 | --- | --- | --- | --- | --- |
 | **The notes** | | | | |
 | Page content (ink, text, image placement) | `files/docs/<doc>/pages/<page>.bnp` | engine (`storage.rs`) through `PageStore` | until the page is deleted | the page |
-| Page log: what is not in the page file yet (section 14) | `…/<page>.bnp.log` | engine (`journal.rs`) through `PageLogs` | until the page is closed; 256 KB or four times the page | the last seconds of writing |
+| Page log: what is not in the page file yet (section 14) | `…/<page>.bnp.log` | engine (`journal.rs`) through `PageLogs` | until the page is closed; 256 KB or four times the page | the last half minute of writing |
 | Library: folders, documents, page list, tags, tabs, recordings, search index | `databases/betternotes.db` (Room, WAL) | repositories | | what does not fit into the descriptions; it is rebuilt (section 15) |
 | Images and imported PDF files | `files/docs/<doc>/assets/` | canvas, PDF importer | with the notebook | the image / PDF background |
 | Recordings | `files/docs/<doc>/audio/<id>.aac` (`.m4a` up to 1.1) | audio | until deleted | the recording |
@@ -169,9 +169,18 @@ choice of the names a power cut may leave between two operations),
 
 ### When pages are written
 
-- `PageStore.SAVE_DEBOUNCE_MS` (1.2 s) after the last change of a page, and at the latest
-  `PageStore.SAVE_MAX_WAIT_MS` (5 s) after a change was made, even while the user keeps writing
-  without a pause. *Test:* `PageStoreTest.changesThatKeepComingDoNotPutTheSaveOffForEver`.
+- `PageStore.SAVE_DEBOUNCE_MS` (1.2 s) after the last change of a page.
+- While the user keeps writing without a pause, at the latest `PageStore.SAVE_MAX_WAIT_MS` (5 s)
+  after a change was made that is not known to be in the log of the page and forced to the disk
+  (section 14): there is no log, it cannot be written, a sync does not come back, or content that
+  moves has to wait. What the log has is safe already; the page file follows at the latest
+  `PageStore.SAVE_MAX_WAIT_LOGGED_MS` (30 s) after the first change it does not have.
+  `NativeEngine.pageLog` says which of the two it is after every sync, and every stroke asks again.
+  *Tests:* `PageStoreTest.changesThatKeepComingDoNotPutTheSaveOffForEver`, `PageRhythmTest`
+  (`…withoutALogNoStrokeWaitsLongerThanItAlwaysDid`,
+  `…aLogThatFailsInTheMiddleOfALineIsNotWaitedFor`, `…aSyncThatHangsIsNotTakenForOneThatIsDone`),
+  `a_page_is_called_safe_only_when_the_disk_has_all_of_it`,
+  `a_sync_that_works_after_one_that_failed_proves_nothing`.
 - At once (`PageStore.flushAll`) when: the app is left (`Upkeep.onAppLeft`, section 18), an activity
   stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
   edited), the system reports low memory
@@ -628,9 +637,9 @@ Plain statements of what is not guaranteed today.
   copy; no note depends on them.
 - **Deleted for ever is for ever.** "Delete for ever", "empty trash" and the end of the 30 days
   delete the files. Only a backup helps then.
-- **What earlier states do not hold.** A state is what a save replaced: ink of the last seconds
-  before a page is cleared was never in a file on its own and is only in the undo of the editor. A
-  page that is rewritten for hours has a state every 20 minutes, not every change. With less than
+- **What earlier states do not hold.** A state is what a save replaced. What was written and erased
+  before a save is put into a file for that, but not a word or less of it (section 16): that is only
+  in the undo of the editor. A page that is rewritten for hours has a state every 20 minutes, not every change. With less than
   50 MB free no new state is kept, and the oldest ones go first when storage gets low. Images of a
   state are those in its notebook: after a restore of an older backup a state may show a gap where
   an image was added since.
@@ -776,7 +785,7 @@ the index it found is a set of pure functions (`ServerMerge`).
 
 ## 14. While the user is still writing
 
-A page file is written a moment after the pen rests, text reached the page when its box was left, a
+A page file is written a moment after the pen rests, half a minute later when it does not, text reached the page when its box was left, a
 recording was finished when it was stopped. All of that is a promise about the future, and a tablet
 whose battery is empty does not keep it. So everything the user makes is on the disk while it is
 being made.
@@ -800,6 +809,18 @@ needs: a page without a log, or with one that is of no use, opens as it always d
   replaced, a synced record in the log names the new one as well. So the old file, the new file and
   the previous generation (after damage) all lead to the newest state, and the log is **never applied
   to any other file**: not to one an older version of the app wrote, not to one from a backup.
+- **It is enough on its own.** A page file may be 30 seconds old while the log has everything
+  (section 3), so the log is all there is of that half minute. That is checked on five kinds of pages
+  (a new one, one that was saved once, one with a previous generation, one that opened with the log of
+  an ended process, a large one whose log starts again at its limit): after a kill and after a power
+  cut at every operation and between every two bytes, everything promised is there
+  (`half_a_minute_without_the_page_file_comes_back_from_the_log_at_every_byte`: 17,135 kills and
+  60,009 power cuts in every run, 161,929 and 575,268 with `BN_TEST_HALF_MINUTES=60`). What remains
+  is a flash that loses the end of a log it had confirmed: the page file behind it may be 30 seconds
+  old then, not 5.
+- **It notices when it was taken away.** A page that is deleted and brought back while a second window
+  has it open goes on with a new log, which has all of the page when its file is gone as well.
+  *Test:* `a_log_that_was_taken_away_is_started_again`.
 - **A log is deleted or replaced only when the page file has everything**, is synced and so is its
   folder: the names in it may come from a process that was killed before they were on the disk. A log
   that holds something the page does not have and that cannot be applied is renamed to
@@ -821,9 +842,11 @@ needs: a page without a log, or with one that is of no use, opens as it always d
 *Tests:* a simulated disk that knows what was synced: every step of random work (strokes, erasing,
 undo, saves, restarts of the log, drafts, full storage) is a power cut and an end of the process
 once, and everything confirmed must be there
-(`whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_every_step`, 69,378
-crashes, in 56,332 of them the log was needed); a real process that writes and is killed with
-`SIGKILL` 300 times (`a_killed_process_leaves_every_finished_stroke`);
+(`whatever_was_confirmed_survives_a_power_cut_or_the_end_of_the_process_at_every_step`, 67,701
+crashes, in 54,128 of them the log was needed); a real process that writes and is killed with
+`SIGKILL` 300 times, every third time without ever saving the page file
+(`a_killed_process_leaves_every_finished_stroke`);
+`PageRhythmTest.halfAMinuteWithoutThePageFileIsBackWhenTheAppWasKilled`;
 `a_log_is_never_applied_to_a_page_file_it_does_not_name`,
 `damage_to_a_log_never_harms_the_page_and_never_deletes_anything`,
 `a_damaged_page_file_loses_nothing_while_the_log_is_there`,
@@ -831,8 +854,8 @@ crashes, in 56,332 of them the log was needed); a real process that writes and i
 `PageLogTest.theStoreWorksAsBeforeWhenNoLogCanBeWritten`.
 
 **Why a log and not simply more saves.** Measured on the build machine (`what_saving_costs`; a
-tablet's flash is slower, the relations stay). A save writes the page twice, because the file it
-replaces is kept as the previous generation:
+tablet's flash is slower, the relations stay). A save writes the whole page; these times are from when
+it wrote it twice, because the previous generation was a copy, as it still is before Android 11:
 
 | Page | File | Encoding | One save (median / worst) | One stroke in the log |
 | --- | --- | --- | --- | --- |
@@ -840,8 +863,18 @@ replaces is kept as the previous generation:
 | 300 strokes | 91 KB | 0.9 ms | 4.0 / 10.1 ms | same |
 | 5,000 strokes | 1.4 MB | 12.4 ms | 11.8 / 13.0 ms | same |
 
-A lesson of some 2,200 strokes on pages of 600 strokes would write about 780 MB if every pen-up
-saved the page, against 36 MB for the saves as they are plus 0.9 MB of log.
+What a lesson of 45 minutes costs, counted on the simulated disk for the same 2,165 strokes on two
+pages (`a_lesson_costs_few_bytes_and_one_forced_write_for_each_stroke`):
+
+| | Saves | Page files | Their syncs | Log | Its appends, each synced |
+| --- | --- | --- | --- | --- | --- |
+| Previous generation copied, at most 5 s apart | 214 | 83.1 MB | 426 | 0.91 MB | 2,379 |
+| Exchanged, at most 5 s apart (no log to rely on) | 214 | 41.9 MB | 214 | 0.91 MB | 2,379 |
+| Exchanged, at most 30 s apart | 48 | 9.8 MB | 48 | 0.97 MB | 2,213 |
+
+The log gets one append and one sync for every finished stroke, and one for every save: the line that
+names the new page file has to be on the disk before that file takes its place. A save also syncs
+the folder once.
 
 **Whoever touches page files** treats the log like this:
 
@@ -1139,6 +1172,12 @@ menu of a page: "Frühere Stände", only when there are some.
   fail. Cost on the build machine, for a page with 1,200 strokes: 0.07 ms per save (median) next
   to 4.7 ms for the save itself; 1 ms when a state is kept, 14 ms at worst. Nothing runs between
   saves.
+- **What was never in a file.** The page file may be half a minute behind while somebody writes
+  without a pause (section 3). When ink goes from the page that no page file has had, and it is more
+  than about a word, the next save first writes the page as it was before (`pageSaveErased`) and then
+  as it is, so the state is there to be kept. The log leads from the first file to the page, so the
+  app may end between the two. *Tests:* `what_is_erased_before_it_was_saved_is_the_previous_generation`,
+  `PageRhythmTest.whatIsClearedRightAfterItWasWrittenIsAnEarlierState`.
 - **The fullest state comes first.** When a page is emptied bit by bit, what counts is the page as it was
   before the first bit went: it is kept as a draft until much is gone, survives a pause, and is kept
   before the state that the save at hand replaces. *Tests:*
@@ -1187,7 +1226,7 @@ dialog that says in plain words what will be gone.
 | --- | --- | --- |
 | Delete pages (panel, overview) | asks; "Rückgängig" | trash, 30 days |
 | Erase, delete or cut a selection, clear by erasing | undo of the editor | earlier states |
-| Undo, then write on (redo is gone) | | earlier states, if a save lay in between and much is gone |
+| Undo, then write on (redo is gone) | | earlier states, if much is gone |
 | Remove page text | undo of the editor | earlier states; pages it gives back also in the trash |
 | Paper of a page or of all pages, also its size | "Rückgängig"; ink outside a smaller page stays in the file | choose the old paper again |
 | Go back to an earlier state | "Rückgängig", undo of the editor | the state before is an earlier state |

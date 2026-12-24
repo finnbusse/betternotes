@@ -215,6 +215,8 @@ native!(fn pageClose(_env, handle: jlong) -> () = (); { engine().page_close(hand
 
 native!(fn pageSave(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolean(page(handle)?.save().map_err(fail)?)) });
 
+native!(fn pageSaveErased(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolean(page(handle)?.save_erased().map_err(fail)?)) });
+
 native!(fn pageIsDirty(_env, handle: jlong) -> jboolean = JNI_FALSE; { Ok(to_jboolean(page(handle)?.is_dirty())) });
 
 native!(fn pageHealth(_env, handle: jlong) -> jint = 0; { Ok(page(handle)?.health() as jint) });

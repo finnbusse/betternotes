@@ -5,7 +5,7 @@
 //! published `Arc` and never wait for a mutation in progress; the only shared lock they touch
 //! is held for the duration of a pointer copy.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -20,6 +20,11 @@ use crate::storage::{self, Health, Recovery};
 
 /// Maximum number of undo steps kept per page.
 pub const UNDO_LIMIT: usize = 100;
+/// How often something may go from a page between two saves until the oldest of the pages before is
+/// forgotten ([`Page::save_erased`]).
+const FULLER_LIMIT: usize = 32;
+/// About a word, in [`amount`]s.
+const ERASED: usize = 300;
 /// Margin added to dirty rectangles so anti-aliased edges are always covered.
 pub const DIRTY_MARGIN: f32 = 1.0;
 /// How many views a page remembers, the current one included ([`Page::view_with`]). They share
@@ -105,6 +110,11 @@ pub(crate) struct PageState {
     /// comes, then what comes next, each with its revision. See [`Page::move_begin`].
     moves: VecDeque<(Content, u64)>,
     moving: bool,
+    /// The page each time before something went from it, with its revision, since it was written to
+    /// its file. See [`Page::save_erased`].
+    fuller: VecDeque<(Content, u64)>,
+    /// Something was added since the last of `fuller`.
+    grown: bool,
 }
 
 impl PageState {
@@ -121,6 +131,7 @@ impl PageState {
             return;
         }
         let previous = std::mem::replace(&mut self.elements, elements);
+        self.replaced(&previous);
         if self.undo.len() == UNDO_LIMIT {
             self.undo.pop_front();
         }
@@ -136,8 +147,30 @@ impl PageState {
         if self.read_only {
             return;
         }
-        self.elements = elements;
+        let previous = std::mem::replace(&mut self.elements, elements);
+        self.replaced(&previous);
         self.revision += 1;
+    }
+
+    /// The elements were `previous` until now, at the present revision.
+    fn replaced(&mut self, previous: &ElementList) {
+        let last = previous.len().wrapping_sub(1);
+        // What comes on top of the page leaves the one that was the last in its place.
+        if previous.is_empty() || self.elements.get(last).is_some_and(|e| Arc::ptr_eq(e, &previous[last])) {
+            self.grown = true;
+        } else if std::mem::take(&mut self.grown) && self.revision != self.saved_revision {
+            if self.fuller.len() == FULLER_LIMIT {
+                self.fuller.pop_front();
+            }
+            self.fuller.push_back((Content { elements: previous.clone(), ..self.content() }, self.revision));
+        }
+    }
+
+    /// The page file has the page as it was at `revision`.
+    fn saved(&mut self, revision: u64) {
+        self.saved_revision = self.saved_revision.max(revision);
+        let saved = self.saved_revision;
+        self.fuller.retain(|(_, revision)| *revision > saved);
     }
 
     /// See the field documentation.
@@ -257,6 +290,18 @@ fn diff_bounds(old: &ElementList, new: &ElementList) -> Rect {
     difference(&old, &new).iter().fold(Rect::EMPTY, |dirty, e| dirty.union(&e.bounds())).inflate(DIRTY_MARGIN)
 }
 
+/// How much there is to an element: the samples of a stroke, the payload of a box.
+fn amount(element: &Element) -> usize {
+    match element {
+        Element::Stroke(stroke) => stroke.samples.len(),
+        Element::Box(b) => b.payload.len(),
+    }
+}
+
+fn amounts(elements: &ElementList) -> HashMap<u64, usize> {
+    elements.iter().map(|e| (e.id(), amount(e))).collect()
+}
+
 impl Page {
     /// Opens the page stored at `path`; a missing file yields an empty page. A damaged page
     /// file never makes this fail: the page is restored from its previous generation or opens
@@ -283,6 +328,8 @@ impl Page {
             drafts: Arc::default(),
             moves: VecDeque::new(),
             moving: false,
+            fuller: VecDeque::new(),
+            grown: true,
         };
         let id = PageView::next_id();
         let view = Arc::new(PageView { id, boxes: id, elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
@@ -426,9 +473,40 @@ impl Page {
             // go into this file too, and the log goes when it is in place.
             false => self.replace_file_and_log()?,
         };
-        let mut state = lock(&self.state);
-        state.saved_revision = state.saved_revision.max(revision);
+        lock(&self.state).saved(revision);
         Ok(true)
+    }
+
+    /// Writes the page as it was before something went from it that never was in a page file, when
+    /// that is more than a word: it becomes the previous generation with the next save, and whoever
+    /// keeps earlier states finds it there. The log leads from it to the page as it is now.
+    /// Returns true when a file was written; there may be another one to write. [`Page::save`] has
+    /// to follow. Does nothing while the log cannot be written.
+    pub fn save_erased(&self) -> Result<bool> {
+        self.save_erased_beyond(ERASED)
+    }
+
+    pub(crate) fn save_erased_beyond(&self, limit: usize) -> Result<bool> {
+        let _saving = lock(&self.save_lock);
+        let (fuller, now) = {
+            let state = lock(&self.state);
+            if state.read_only || !state.moves.is_empty() || state.fuller.is_empty() {
+                return Ok(false);
+            }
+            (state.fuller.clone(), state.elements.clone())
+        };
+        let filed = lock(&self.log).page_file().elements.clone();
+        let (now, filed) = (amounts(&now), amounts(&filed));
+        let elsewhere = |id: u64| now.get(&id).max(filed.get(&id)).copied().unwrap_or(0);
+        let gone = |content: &Content| content.elements.iter().map(|e| amount(e).saturating_sub(elsewhere(e.id()))).sum::<usize>();
+        let Some((content, revision)) = fuller.iter().find(|(content, _)| gone(content) > limit) else {
+            return Ok(false);
+        };
+        let written = self.replace_file(content)?;
+        if written {
+            lock(&self.state).saved(*revision);
+        }
+        Ok(written)
     }
 
     #[cfg(test)]
@@ -691,6 +769,7 @@ impl Page {
             let mut elements = state.elements.clone();
             elements.set(index, Arc::new(Element::Box(new)));
             state.commit(elements);
+            state.grown = true;
             true
         })
     }
@@ -780,6 +859,7 @@ impl Page {
         self.mutate(|state| {
             let previous = state.undo.pop_back()?;
             let current = std::mem::replace(&mut state.elements, previous);
+            state.replaced(&current);
             let mut dirty = diff_bounds(&current, &state.elements);
             state.redo.push(current);
             Self::after_history_jump(state, &mut dirty);
@@ -792,6 +872,7 @@ impl Page {
         self.mutate(|state| {
             let next = state.redo.pop()?;
             let current = std::mem::replace(&mut state.elements, next);
+            state.replaced(&current);
             let mut dirty = diff_bounds(&current, &state.elements);
             state.undo.push_back(current);
             Self::after_history_jump(state, &mut dirty);

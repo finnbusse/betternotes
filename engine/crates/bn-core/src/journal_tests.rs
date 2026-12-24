@@ -179,6 +179,9 @@ fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize, before: Option<Promises
                         promises.cut.push((disk.steps(), state));
                     })));
                 }
+                while page.save_erased_beyond(3).expect("save") {
+                    promise(state, true);
+                }
                 let written = page.save().expect("save");
                 disk.interrupt_with(None);
                 if written {
@@ -187,6 +190,7 @@ fn use_page(disk: &SimDisk, rng: &mut Rng, turns: usize, before: Option<Promises
             }
             _ => {
                 // Another page is shown: this one is saved, closed and opened again later.
+                while page.save_erased_beyond(3).expect("save") {}
                 page.save().expect("save");
                 page.close_log();
                 drop(page);
@@ -997,6 +1001,78 @@ fn something_else_in_the_place_of_the_log_changes_nothing() {
     page.close_log();
     assert_eq!(ids(&Page::open(&path).expect("open")), [1]);
     assert_eq!(kept_logs(&path).len(), 1);
+}
+
+/// Ink that went before the page file ever had it is in one all the same, for the earlier states.
+#[test]
+fn what_is_erased_before_it_was_saved_is_the_previous_generation() {
+    let disk = SimDisk::default();
+    let page = open(&disk);
+    let elements = |path: &Path| storage::decode(&disk.shared().read(path).expect("file")).expect("intact").elements.len();
+    let word = |y: f32| {
+        for x in (0..8).map(|k| 9.0 * k as f32) {
+            page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Fountain, 1.4, line_samples(vec2(x, y), vec2(x + 8.0, y), 0.1))));
+        }
+    };
+    let clear = || {
+        page.select_rect(crate::geom::Rect { l: -1e4, t: -1e4, r: 1e4, b: 1e4 }, kind::ALL);
+        page.selection_delete();
+        page.log_changes(true).expect("log");
+    };
+    let saves = |page: &Page| {
+        let mut files = Vec::new();
+        while page.save_erased().expect("save") {
+            files.push(elements(Path::new(PAGE)));
+        }
+        assert!(page.save().expect("save") && !page.is_dirty() && !page.save_erased().expect("save"));
+        files.push(elements(Path::new(PAGE)));
+        assert!(files.len() < 2 || elements(&storage::previous_path(Path::new(PAGE))) == files[files.len() - 2]);
+        files
+    };
+    word(10.0);
+    word(20.0);
+    assert_eq!(saves(&page), [16], "nothing went");
+    // A letter that is written again is not worth a file.
+    word(30.0);
+    page.undo();
+    word(40.0);
+    assert_eq!(saves(&page), [31]);
+    // What the page file has does not need another one.
+    clear();
+    assert_eq!(saves(&page), [0]);
+    // Two words, then everything goes, one more, and that goes stroke by stroke.
+    word(10.0);
+    word(20.0);
+    clear();
+    word(30.0);
+    for _ in 0..8 {
+        page.undo();
+    }
+    word(40.0);
+    assert_eq!(saves(&page), [16, 8, 8]);
+    // It comes on top of what is there, whether that stays or not.
+    word(50.0);
+    page.remove_element(ids(&page)[0]);
+    clear();
+    assert_eq!(saves(&page), [16, 0]);
+    // The app ends between the two: the log has what the page is.
+    word(10.0);
+    clear();
+    word(20.0);
+    let now = picture(&page);
+    assert!(page.save_erased().expect("save"));
+    for left in [disk.after_kill(disk.steps()), disk.after_power_cut(disk.steps(), &mut Rng(3))] {
+        let page = open(&left);
+        assert_eq!((picture(&page) == now, page.health()), (true, Health::Ok));
+    }
+    // A full disk changes nothing, and the page before is not forgotten.
+    saves(&page);
+    word(10.0);
+    clear();
+    disk.fail_after(Some(0));
+    assert!(page.save_erased().is_err());
+    disk.fail_after(None);
+    assert_eq!(saves(&page), [16, 0]);
 }
 
 /// The page was deleted while it was open in a second window, and came back.

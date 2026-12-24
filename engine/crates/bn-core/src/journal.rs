@@ -556,6 +556,11 @@ impl PageLog {
         PageLog { disk, page: page.to_owned(), path: log_path(page), files: vec![(print, file)], open: None, leftover, foreign }
     }
 
+    /// What the page file has.
+    pub fn page_file(&self) -> &Content {
+        &self.files.last().expect("the page file is always known").1
+    }
+
     /// Appends whatever `now` has that the log and the page file do not have. The result has to be
     /// synced and confirmed; `None` when everything is on the disk already.
     pub fn write(&mut self, now: &Content) -> Result<Option<Unsynced>> {

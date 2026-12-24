@@ -203,7 +203,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `ShellCompositionTest` counts it: a stroke composes nothing at all.
 - The page panel shows what a save changed on the page the pen is on (`drawnPageId`) once the pen has
   rested for two seconds or has gone on to another page, one picture for all the saves until then,
-  and one every 15 s if somebody writes on and on (`pagesOnceThePenRests`); everything else, the
+  and one every 15 s if somebody writes on and on (`pagesOnceThePenRests`), or with the next save if
+  that comes later: without a pause of 1.2 s it takes up to 30 s; everything else, the
   other pages included, at once (`PagePanelWhileWritingTest`).
 - Behind another app a screen asks for nothing: whatever comes from the database, the settings or
   the recorder is collected with `collectAsStateWithLifecycle`. Saving does not hang on it:
@@ -330,12 +331,14 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   ignores changes to it (`strokeBegin`/`eraseBegin` throw, `elementAdd` returns 0, `pageSave`
   writes nothing).
 - `NativeEngine` (ABI 7), the page log: `pageLog` (everything that changed, appended and synced;
-  never on the main thread), `pageDraft` (text that is being typed), `pageRecovery` and the
+  never on the main thread; since ABI 11 it returns whether the disk has all of the page now, which
+  is what lets `PageStore` write the page file 30 s instead of 5 s apart), `pageDraft` (text that is being typed), `pageRecovery` and the
   `RECOVERY_*` constants, `pageMoveBegin` / `pageMoveEnd` / `pageMoveDone` (content that moves
   between pages). Features do not call them: `PageStore.markChanged` writes the log (`PageLogs`),
   `PageStore.draft` is for an open text editor, and whoever takes content from one page and puts it
   on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
-  page). `PageStore.settleLogs` looks after the logs an earlier process left; `flushAll` does it too.
+  page). `pageSaveErased` (ABI 11) belongs to a save: `PageStore` calls it before `pageSave`, so that
+  what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the logs an earlier process left; `flushAll` does it too.
 - `LeftoverRecordings` (`feature/audio`) completes recordings that ended with the process, once
   after the start. New recordings are ADTS files (`AdtsAudio`, `.aac`).
 - A new file a page or a row refers to is written with `DurableFiles.write` / `copy`, never in place.

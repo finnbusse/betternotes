@@ -16,12 +16,15 @@ import kotlinx.coroutines.launch
  * makes the disk do more than one thing after the other.
  *
  * A log that cannot be written (storage full) is not reported: saving the page fails then, too,
- * and tells the user ([PageStore]).
+ * and tells the user ([PageStore]). But it is known ([changed]), so that the page file does not
+ * wait for a log that does not have the ink.
  */
 internal class PageLogs(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val engine: PageStore.Engine,
+    /** Monotonic milliseconds. */
+    private val clock: () -> Long,
 ) {
     private val lock = Any()
     private val waiting = LinkedHashSet<EnginePage>()
@@ -35,7 +38,16 @@ internal class PageLogs(
     private val moves = ArrayDeque<List<EnginePage>>()
     private var writingMoves = false
 
-    /** [page] has changed. Cheap; may be called on the main thread. */
+    /**
+     * [page] has changed; [request] follows. Returns when the oldest change was made that the disk is
+     * not known to have in the log.
+     */
+    fun changed(page: EnginePage): Long = synchronized(lock) {
+        page.changes++
+        page.unloggedSince ?: clock().also { page.unloggedSince = it }
+    }
+
+    /** Writes what is new on [page]. Cheap; may be called on the main thread. */
     fun request(page: EnginePage) {
         scope.launch(io) {
             write(page, sync = false)
@@ -101,19 +113,28 @@ internal class PageLogs(
     }
 
     private fun write(page: EnginePage, sync: Boolean) {
+        val started: Long
+        val changes: Int
         synchronized(lock) {
             // Whoever deletes the files of a page marks it first and then asks writesDiscarded.
             if (page.discarded) return
             writing.merge(page, 1, Int::plus)
+            started = clock()
+            changes = page.changes
         }
+        var safe = false
         try {
-            engine.log(page.handle, sync)
+            safe = engine.log(page.handle, sync)
         } catch (t: Exception) {
             warn(t)
         } catch (t: LinkageError) {
             warn(t)
         } finally {
-            synchronized(lock) { writing.computeIfPresent(page) { _, count -> (count - 1).takeIf { it > 0 } } }
+            synchronized(lock) {
+                writing.computeIfPresent(page) { _, count -> (count - 1).takeIf { it > 0 } }
+                // What came while it was written has its own turn.
+                if (safe) page.unloggedSince = if (page.changes == changes) null else started
+            }
         }
     }
 

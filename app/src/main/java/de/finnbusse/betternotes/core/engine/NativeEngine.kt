@@ -286,6 +286,15 @@ object NativeEngine {
      */
     @JvmStatic external fun pageSave(page: Long): Boolean
 
+    /**
+     * Writes the page as it was before something went from it that never was in the page file, when
+     * that is more than a word, and returns true if a file was written: there may be another one to
+     * write then. [pageSave] has to follow; what is written here becomes the previous generation,
+     * where the earlier states find it. The page itself does not change and stays dirty, and its log
+     * leads from this file to what it is now. Throws when writing fails; nothing has changed then.
+     */
+    @JvmStatic external fun pageSaveErased(page: Long): Boolean
+
     @JvmStatic external fun pageIsDirty(page: Long): Boolean
 
     /**

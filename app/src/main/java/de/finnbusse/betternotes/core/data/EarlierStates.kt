@@ -57,7 +57,9 @@ internal data class PageFileHead(val rawLength: Long, val packedLength: Long, va
  * ```
  *
  * `PageStore` asks around every save ([before], [after]). After the new ink is on disk, the file it
- * replaced (the engine's `.prev`) is copied when it is worth keeping:
+ * replaced (the engine's `.prev`) is copied when it is worth keeping. What was written and erased
+ * between two saves goes into the page file first (`NativeEngine.pageSaveErased`), so it is a file
+ * that is replaced, too. Kept is a file when
  * - it had stood for [Limits.sessionGapMs]: the page as it was before this session;
  * - somebody has been writing on the page for [Limits.everyMs] since the last kept state;
  * - much is gone from it at once, or little by little without anything new in between ([isMuchLess]).
