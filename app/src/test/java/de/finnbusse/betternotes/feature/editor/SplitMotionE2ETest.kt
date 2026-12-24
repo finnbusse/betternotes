@@ -17,12 +17,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.Devices
+import java.time.Duration
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,8 +38,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Duration
-import kotlin.math.abs
 
 /** Two halves on their way, looked at frame by frame. */
 internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
@@ -48,6 +50,8 @@ internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
     /** The document the app has the editor show as its own. */
     protected var own by mutableStateOf("")
     protected val felt = mutableListOf<HapticFeedbackType>()
+    protected lateinit var keys: InputModeManager
+        private set
     protected val window: View get() = compose.activity.window.decorView
     protected val dp get() = compose.activity.resources.displayMetrics.density
 
@@ -63,6 +67,7 @@ internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
             }
         }
         show(split, dark) {
+            keys = LocalInputModeManager.current
             CompositionLocalProvider(LocalHapticFeedback provides hand) {
                 EditorScreen(own, null, onBack = {}, onSwitchDocument = { switched += it; own = it }, split = split)
             }
