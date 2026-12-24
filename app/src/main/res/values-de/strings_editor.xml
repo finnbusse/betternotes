@@ -269,4 +269,10 @@
     <string name="editor_split_narrower">Linkes Heft schmaler</string>
     <string name="editor_split_close_left">Linkes Heft schließen</string>
     <string name="editor_split_close_right">Rechtes Heft schließen</string>
+    <string name="editor_split_state_stacked">Oben %1$d %%, unten %2$d %%</string>
+    <string name="editor_split_taller">Oberes Heft höher</string>
+    <string name="editor_split_shorter">Oberes Heft niedriger</string>
+    <string name="editor_split_close_top">Oberes Heft schließen</string>
+    <string name="editor_split_close_bottom">Unteres Heft schließen</string>
+    <string name="editor_split_swap">Hefte tauschen</string>
 </resources>

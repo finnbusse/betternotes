@@ -269,4 +269,10 @@
     <string name="editor_split_narrower">Make left notebook narrower</string>
     <string name="editor_split_close_left">Close left notebook</string>
     <string name="editor_split_close_right">Close right notebook</string>
+    <string name="editor_split_state_stacked">Top %1$d%%, bottom %2$d%%</string>
+    <string name="editor_split_taller">Make top notebook taller</string>
+    <string name="editor_split_shorter">Make top notebook shorter</string>
+    <string name="editor_split_close_top">Close top notebook</string>
+    <string name="editor_split_close_bottom">Close bottom notebook</string>
+    <string name="editor_split_swap">Swap notebooks</string>
 </resources>

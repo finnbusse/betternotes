@@ -29,15 +29,17 @@ import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.runBlocking
 import de.finnbusse.betternotes.testing.waitFor
 import org.junit.Rule
 import org.robolectric.Shadows.shadowOf
 
 /** Two notebooks in the real editor; touches go to the activity's window, as on a device. */
-internal abstract class SplitViewTestBase {
+internal abstract class SplitViewTestBase(effects: CoroutineContext = EmptyCoroutineContext) {
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = createAndroidComposeRule<ComponentActivity>(effects)
 
     protected lateinit var app: AppContainer
     protected lateinit var a: DocumentEntity
@@ -93,6 +95,7 @@ internal abstract class SplitViewTestBase {
         compose.waitForIdle()
     }
 
+    /** The canvases on the screen from left to right, from top to bottom. */
     protected fun canvases(): List<CanvasHostView> {
         val out = ArrayList<CanvasHostView>()
         fun find(v: View) {
@@ -100,7 +103,8 @@ internal abstract class SplitViewTestBase {
             if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))
         }
         find(compose.activity.window.decorView)
-        return out.sortedBy { IntArray(2).also(it::getLocationInWindow)[0] }
+        fun place(v: View) = IntArray(2).also(v::getLocationInWindow)
+        return out.sortedWith(compareBy({ place(it)[1] }, { place(it)[0] }))
     }
 
     protected fun left() = canvases()[0]

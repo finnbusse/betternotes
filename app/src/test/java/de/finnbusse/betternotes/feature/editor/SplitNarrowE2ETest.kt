@@ -2,7 +2,6 @@ package de.finnbusse.betternotes.feature.editor
 
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,23 +40,21 @@ internal class SplitNarrowE2ETest : SplitViewTestBase() {
     private var route by mutableStateOf("")
     private lateinit var split: SplitViewState
 
-    /** The editor as the app hosts it: the route follows the document switched to. */
+    /** The editor as the app hosts it: it stays, and shows the document switched to. */
     private fun open(secondActive: Boolean, hitPage: String? = null) {
         split = SplitViewState(b.id, secondActive = secondActive)
         route = a.id
         width = narrow
         compose.setContent {
             TestApp(app) {
-                key(route) {
-                    EditorScreen(
-                        route,
-                        hitPage.takeIf { route == a.id },
-                        onBack = {},
-                        onSwitchDocument = { switched += it; route = it },
-                        modifier = Modifier.requiredWidth(width),
-                        split = split,
-                    )
-                }
+                EditorScreen(
+                    route,
+                    hitPage,
+                    onBack = {},
+                    onSwitchDocument = { switched += it; route = it },
+                    modifier = Modifier.requiredWidth(width),
+                    split = split,
+                )
             }
         }
         waitForCanvases(1)

@@ -331,13 +331,9 @@ class SplitViewNarrowTest {
     @Config(qualifiers = Devices.SPLIT)
     fun narrowWindow() = check()
 
+    /** Narrowed while writing in the right half: that notebook stays on screen. */
     @Test
-    @Config(qualifiers = Devices.TABLET_PORTRAIT)
-    fun portraitTabletBelowTheExpandedWidth() = check()
-
-    /** Turned to portrait while writing in the right pane: that notebook stays on screen. */
-    @Test
-    @Config(qualifiers = Devices.TABLET_PORTRAIT)
+    @Config(qualifiers = Devices.SPLIT)
     fun narrowingKeepsTheActiveNotebookOnScreen() {
         warmUpNativeGraphics()
         val app = testContainer()

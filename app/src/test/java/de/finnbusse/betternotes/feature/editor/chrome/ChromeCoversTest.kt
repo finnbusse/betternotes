@@ -6,21 +6,29 @@ import android.os.Looper
 import android.view.PixelCopy
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.Tool
@@ -28,11 +36,16 @@ import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
+import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.SplitPanes
+import de.finnbusse.betternotes.feature.editor.SplitSide
 import de.finnbusse.betternotes.feature.editor.SplitViewState
+import de.finnbusse.betternotes.feature.editor.SplitWish
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
+import de.finnbusse.betternotes.feature.editor.rememberSplitDesk
+import de.finnbusse.betternotes.feature.editor.splitGapColor
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import kotlinx.coroutines.runBlocking
@@ -53,6 +66,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = Devices.TABLET)
 class ChromeCoversTest {
     private val paper = Color(0xFF00FF00)
+
+    /** What is seen where there is no canvas. */
+    private var between = Color.Unspecified
 
     /** The editor with a canvas of one colour. */
     private fun assertCovered(
@@ -82,8 +98,9 @@ class ChromeCoversTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun assertCovered(what: String, fixture: EditorFixture, dark: Boolean = false, leaves: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    private fun assertCovered(what: String, fixture: EditorFixture, dark: Boolean = false, leaves: (() -> Unit)? = null, frames: Int = 6, content: @Composable () -> Unit) {
         val covers = CanvasCovers()
+        between = Color.Unspecified
         runAndroidComposeUiTest<ComponentActivity> {
             setContent {
                 TestApp(fixture.container, dark) { CompositionLocalProvider(LocalCanvasCovers provides covers, content = content) }
@@ -97,7 +114,7 @@ class ChromeCoversTest {
             if (leaves == null) return@runAndroidComposeUiTest
             mainClock.autoAdvance = false
             leaves()
-            repeat(6) {
+            repeat(frames) {
                 mainClock.advanceTimeByFrame()
                 waitForIdle()
                 assertCovered("$what that goes, frame $it", activity!!, covers)
@@ -111,9 +128,10 @@ class ChromeCoversTest {
         PixelCopy.request(activity.window, bmp, {}, Handler(Looper.getMainLooper()))
         val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
         val plain = paper.value.shr(32).toInt()
+        val none = between.takeIf { it.isSpecified }?.toArgb() ?: plain
         var seen = 0
         val bare = px.indices.filter { i ->
-            if (px[i] == plain) return@filter false
+            if (px[i] == plain || px[i] == none) return@filter false
             seen++
             val x = (i % bmp.width).toFloat()
             val y = (i / bmp.width).toFloat()
@@ -178,12 +196,39 @@ class ChromeCoversTest {
         }
     }
 
+    /** Two halves of one colour; between them is the desk, which is no canvas. */
+    @Composable
+    private fun Halves(split: SplitViewState, axis: Orientation) {
+        val desk = rememberSplitDesk()
+        val wish = SplitWish("own", split, axis)
+        val scene = remember(wish, desk.scene) { desk.scene.next(wish) }
+        val fraction = split.fraction
+        SideEffect { desk.show(scene, fraction) }
+        Box(Modifier.fillMaxSize()) {
+            SplitPanes(desk, scene, fraction, PaddingValues(), {}, { _, _ -> Box(Modifier.fillMaxSize().background(paper)) }, chooser = { Text("?") })
+            // one that is alone has nothing above it
+            Box(Modifier.size(20.dp).coversCanvas().background(Color.Red))
+        }
+        between = splitGapColor()
+    }
+
     @Test
-    fun theHandleOfTheSplitView() {
-        assertCovered("the split view", EditorFixture()) {
-            Box(Modifier.fillMaxSize().background(paper)) {
-                SplitPanes(SplitViewState("other", 0.5f), PaddingValues(), {}, { _, _ -> }, { _, _ -> })
-            }
+    fun theHalvesOfTheSplitView() {
+        for (axis in Orientation.entries) for (dark in listOf(false, true)) for (secondActive in listOf(false, true)) {
+            val split = SplitViewState("other", 1f / 3f, secondActive)
+            assertCovered("two notebooks, $axis, $secondActive", EditorFixture(), dark) { Halves(split, axis) }
+        }
+    }
+
+    @Test
+    fun theHalvesOnTheirWay() {
+        for (axis in Orientation.entries) {
+            fun check(what: String, split: SplitViewState, change: SplitViewState.() -> Unit) =
+                assertCovered("$what, $axis", EditorFixture(), leaves = { split.change() }, frames = 40) { Halves(split, axis) }
+            check("one more comes", SplitViewState()) { open("other") }
+            check("the last goes", SplitViewState("other")) { closeSide(SplitSide.END, "own") }
+            check("they change places", SplitViewState("other")) { swap() }
+            check("one asks for a notebook", SplitViewState("other")) { choose(SplitSide.END) }
         }
     }
 

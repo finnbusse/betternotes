@@ -88,7 +88,7 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
     }
 
     /** Draws a line through the window; returns in how many frames the ink was apart, and in how many below. */
-    private fun line(x0: Float, y0: Float, x1: Float, y1: Float, steps: Int = 24, what: String): Pair<Int, Int> {
+    private fun line(x0: Float, y0: Float, x1: Float, y1: Float, steps: Int = 24, limit: Int = 0, what: String): Pair<Int, Int> {
         pen(MotionEvent.ACTION_DOWN, x0, y0)
         frames.skip()
         var apart = 0
@@ -97,11 +97,11 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
             pen(MotionEvent.ACTION_MOVE, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
             val shown = frames.next()
             if (frames.overlayDrawn) below++ else if (frames.inkViewDrawn) apart++
-            assertAsInTheCanvas("$what, step $i", shown)
+            assertAsInTheCanvas("$what, step $i", shown, limit)
         }
         assertTrue("$what is wet", frames.canvases().any(::wetIn))
         pen(MotionEvent.ACTION_UP, x1, y1)
-        assertAsInTheCanvas("$what, finished")
+        assertAsInTheCanvas("$what, finished", limit = limit)
         rest()
         return apart to below
     }
@@ -153,12 +153,12 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         rest()
         assertEquals(2, frames.inkViews().size)
         val gap = frames.place(frames.canvases()[1]).left
-        assertEquals("free in the left pane", 24 to 0, line(200f, 300f, 420f, 380f, what = "left"))
-        assertEquals("free in the right pane", 24 to 0, line(gap + 100f, 300f, gap + 320f, 380f, what = "right"))
+        assertEquals("free in the left pane", 24 to 0, line(200f, 300f, 420f, 380f, limit = SHADE, what = "left"))
+        assertEquals("free in the right pane", 24 to 0, line(gap + 100f, 300f, gap + 320f, 380f, limit = SHADE, what = "right"))
         // out of the pane, over the gap and into the other one; past the handle
-        val (_, over) = line(gap - 120f, 250f, gap + 120f, 260f, what = "over the gap")
+        val (_, over) = line(gap - 120f, 250f, gap + 120f, 260f, limit = SHADE, what = "over the gap")
         assertTrue("$over", over > 5)
-        line(gap - 60f, 400f, gap + 60f, 402f, what = "over the handle")
+        line(gap - 60f, 400f, gap + 60f, 402f, limit = SHADE, what = "over the handle")
         assertEquals(3, count(frames.canvases()[0]))
         assertEquals(1, count(frames.canvases()[1]))
         // the divider is moved: the panes take their ink with them
@@ -166,8 +166,8 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         rest()
         val moved = frames.place(frames.canvases()[1]).left
         assertTrue("$gap -> $moved", moved > gap + 100)
-        assertEquals("free where the other pane was", 24 to 0, line(gap - 40f, 500f, gap + 60f, 560f, what = "left, wider"))
-        assertEquals("free in the narrow pane", 24 to 0, line(moved + 60f, 300f, moved + 260f, 380f, what = "right, narrower"))
+        assertEquals("free where the other pane was", 24 to 0, line(gap - 40f, 500f, gap + 60f, 560f, limit = SHADE, what = "left, wider"))
+        assertEquals("free in the narrow pane", 24 to 0, line(moved + 60f, 300f, moved + 260f, 380f, limit = SHADE, what = "right, narrower"))
     }
 
     @Test
@@ -193,5 +193,13 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         assertFalse("and it goes", wetIn(frames.canvases()[0]))
         line(560f, 290f, 640f, 330f, what = "where the dot was")
         assertEquals(4, count(frames.canvases()[0]))
+    }
+
+    private companion object {
+        /**
+         * What a half of the split view draws is cut by round corners. Without a GPU that takes another
+         * way through the edges of a line, which come out a shade lighter or darker.
+         */
+        const val SHADE = 8
     }
 }

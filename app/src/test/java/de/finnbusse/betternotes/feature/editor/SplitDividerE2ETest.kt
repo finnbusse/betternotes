@@ -181,11 +181,11 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         assertEquals(2f / 3f, split.fraction, 0.001f)
         assertEquals(compose.activity.getString(R.string.editor_split_state, 67, 33), state())
         // Nothing is offered that would do nothing.
-        assertEquals(listOf(R.string.editor_split_narrower, R.string.editor_split_close_left, R.string.editor_split_close_right).map(::text), actions().map { it.label })
+        assertEquals(listOf(R.string.editor_split_narrower, R.string.editor_split_swap, R.string.editor_split_close_left, R.string.editor_split_close_right).map(::text), actions().map { it.label })
         act(R.string.editor_split_narrower)
         act(R.string.editor_split_narrower)
         assertEquals(1f / 3f, split.fraction, 0.001f)
-        assertEquals(listOf(R.string.editor_split_wider, R.string.editor_split_close_left, R.string.editor_split_close_right).map(::text), actions().map { it.label })
+        assertEquals(listOf(R.string.editor_split_wider, R.string.editor_split_swap, R.string.editor_split_close_left, R.string.editor_split_close_right).map(::text), actions().map { it.label })
 
         act(R.string.editor_split_close_right)
         assertNull(split.secondDocId)
@@ -205,7 +205,7 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
     fun theActionsSpeakGerman() {
         open()
         assertEquals(
-            listOf("Linkes Heft breiter", "Linkes Heft schmaler", "Linkes Heft schließen", "Rechtes Heft schließen"),
+            listOf("Linkes Heft breiter", "Linkes Heft schmaler", "Hefte tauschen", "Linkes Heft schließen", "Rechtes Heft schließen"),
             actions().map { it.label },
         )
         assertEquals("Links 50 %, rechts 50 %", state())
