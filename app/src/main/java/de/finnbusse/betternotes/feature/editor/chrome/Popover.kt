@@ -9,12 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -110,16 +110,36 @@ internal fun placePopover(
     )
 }
 
-private class OriginHolder {
-    var x = 0.5f
-    var y = 0.5f
+/** Where a popover hangs as long as it is wanted; when it goes it stays there, whatever becomes of its button. */
+private class PopoverHold {
+    var anchor = Rect.Zero
+    var avoid = Rect.Zero
+    var origin = TransformOrigin.Center
+}
+
+/** The popover of the moment and the one of another kind that goes while it comes; there are never more. */
+internal class PopoverSlots {
+    private var current: ChromePopover? = null
+    private var leaving: ChromePopover? = null
+
+    /** Both, the one in front last, now that [open] is wanted. */
+    fun with(open: ChromePopover?): List<ChromePopover> {
+        val last = current
+        if (open != null) {
+            if (last != null && last::class != open::class) leaving = last
+            if (leaving?.let { it::class } == open::class) leaving = null
+            current = open
+        }
+        return listOfNotNull(leaving, current)
+    }
 }
 
 /**
  * An anchored popover drawn inside the editor's own layout (no window), so it animates together
  * with the chrome, never steals focus from the canvas and lets pen strokes pass by.
  *
- * Must be placed in a box that fills the editor. [anchor] and [avoid] are in root coordinates.
+ * Must be placed in a box that fills the editor. [anchor] and [avoid] are in root coordinates and
+ * read while laying out: a button that moves takes its popover along.
  * The popover grows out of the anchor with the spatial spring and fades with the effects spec.
  * Dismissal is driven from outside (see `EditorChromeState.onRootPress`).
  *
@@ -128,10 +148,10 @@ private class OriginHolder {
 @Composable
 internal fun AnchoredPopover(
     visible: Boolean,
-    anchor: Rect,
+    anchor: () -> Rect,
     side: PopoverSide,
     modifier: Modifier = Modifier,
-    avoid: Rect = anchor,
+    avoid: () -> Rect = anchor,
     shape: Shape = ChromeDefaults.PopoverShape,
     gap: Dp = 12.dp,
     margin: Dp = ChromeDefaults.Margin,
@@ -141,15 +161,14 @@ internal fun AnchoredPopover(
 ) {
     val visibleState = remember { MutableTransitionState(false) }
     visibleState.targetState = visible
-    if (!visibleState.currentState && !visibleState.targetState) {
-        return
-    }
+    // Told first: turned round half way it goes on from there, and only then it is known whether anything is seen.
     val transition = rememberTransition(visibleState, label = "popover")
+    if (!visibleState.currentState && !visibleState.targetState) return
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val scale by transition.animateFloat({ spatial }, label = "popoverScale") { if (it) 1f else 0.82f }
     val alpha by transition.animateFloat({ effects }, label = "popoverAlpha") { if (it) 1f else 0f }
-    val origin = remember { OriginHolder() }
+    val hold = remember { PopoverHold() }
     val density = LocalDensity.current
     val gapPx = with(density) { gap.roundToPx() }
     val marginPx = with(density) { margin.roundToPx() }
@@ -159,12 +178,8 @@ internal fun AnchoredPopover(
         content = {
             BnFloatingSurface(
                 modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
-                        transformOrigin = TransformOrigin(origin.x, origin.y)
-                    }
+                    .then(if (visible) Modifier else Modifier.outOfReach())
+                    .floatingLayer({ hold.origin }, { alpha }, { scale })
                     .onGloballyPositioned { onBounds(it.boundsInRoot()) },
                 shape = shape,
                 content = content,
@@ -183,9 +198,13 @@ internal fun AnchoredPopover(
         layout(width, height) {
             // Anchor rects are in root coordinates; this layer may be inset (system bars, IME).
             val layer = coordinates?.positionInRoot() ?: Offset.Zero
+            if (visible) {
+                hold.anchor = anchor()
+                hold.avoid = avoid()
+            }
             val placement = placePopover(
-                anchor = anchor.translate(-layer.x, -layer.y).roundToIntRect(),
-                avoid = avoid.translate(-layer.x, -layer.y).roundToIntRect(),
+                anchor = hold.anchor.translate(-layer.x, -layer.y).roundToIntRect(),
+                avoid = hold.avoid.translate(-layer.x, -layer.y).roundToIntRect(),
                 content = IntSize(placeable.width, placeable.height),
                 container = IntSize(width, height),
                 side = side,
@@ -193,12 +212,12 @@ internal fun AnchoredPopover(
                 gap = gapPx,
                 topMargin = topMarginPx,
             )
-            origin.x = placement.originX
-            origin.y = placement.originY
+            hold.origin = TransformOrigin(placement.originX, placement.originY)
             placeable.place(placement.offset)
         }
     }
-    DisposableEffect(Unit) { onDispose { onBounds(null) } }
+    val currentOnBounds by rememberUpdatedState(onBounds)
+    DisposableEffect(Unit) { onDispose { currentOnBounds(null) } }
 }
 
 /** Keeps the content of a closing popover or sheet alive until its exit animation has finished. */

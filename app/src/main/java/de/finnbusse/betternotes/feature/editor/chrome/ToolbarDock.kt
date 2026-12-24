@@ -316,6 +316,7 @@ internal class DockLength(val placed: Dp, val seen: Dp)
  * Places [content] at the edge given by [state] and lets the user drag it: the finger holds the
  * point it took, wherever it goes and however small the toolbar becomes; a quiet capsule shows
  * where it would land, every other edge ticks, and let go it flies there with the speed it has.
+ * Not [inUse] (it is going) it is taken away from the finger that has it.
  * [content] receives the edge to lay itself out for and the space it may use.
  */
 @Composable
@@ -327,6 +328,7 @@ internal fun ToolbarDock(
     bottomReserved: Dp,
     modifier: Modifier = Modifier,
     collapsed: Boolean = false,
+    inUse: Boolean = true,
     length: (anchor: ToolbarAnchor, maxWidth: Dp, maxHeight: Dp) -> DockLength = { _, _, _ -> DockLength(0.dp, ChromeDefaults.PillHeight) },
     onBounds: (Rect) -> Unit = {},
     onTaken: () -> Unit = {},
@@ -377,7 +379,8 @@ internal fun ToolbarDock(
         val anchor = state.anchor
         val toolbar = Modifier
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .pointerInput(state) {
+            .pointerInput(state, inUse) {
+                if (!inUse) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val taken = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture

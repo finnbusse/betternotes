@@ -2,6 +2,10 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -42,13 +46,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -56,10 +65,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -385,6 +397,78 @@ internal fun Modifier.repeatOnHold(enabled: Boolean, onRepeat: () -> Unit): Modi
 
 private const val RepeatInitialDelayMs = 420L
 private const val RepeatIntervalMs = 110L
+
+/** How far around a floating surface its layer reaches: as far as its shadow is seen. */
+private val ShadowRoom = 40.dp
+
+/** Farther (px) than any window reaches. */
+private const val OutOfReach = 10_000
+
+/**
+ * What leaves takes no touches, they go to what lies under it: for fingers and pens it lies far
+ * away from now on, it is only drawn where it was.
+ */
+internal fun Modifier.outOfReach(): Modifier = this
+    .coversCanvas(ShadowRoom)
+    .drawWithContent { translate(left = -OutOfReach.toFloat()) { this@drawWithContent.drawContent() } }
+    .layout { measurable, constraints ->
+        val leaving = measurable.measure(constraints)
+        layout(leaving.width, leaving.height) { leaving.place(OutOfReach, 0) }
+    }
+
+/**
+ * The layer of a floating surface that comes or goes. It is larger than the surface on every side,
+ * so that a surface that is not opaque yet keeps its whole soft shadow; for everyone else it has the
+ * size of the surface, and [origin] is a point of the surface. [alpha] and [scale] are read by the
+ * layer alone. At rest it is opaque and costs nothing but its place.
+ */
+internal fun Modifier.floatingLayer(origin: () -> TransformOrigin, alpha: () -> Float, scale: () -> Float): Modifier = this
+    .layout { measurable, constraints ->
+        val room = ShadowRoom.roundToPx()
+        val large = measurable.measure(constraints.offset(room * 2, room * 2))
+        val width = large.width - room * 2
+        val height = large.height - room * 2
+        layout(width, height) {
+            large.placeWithLayer(-room, -room) {
+                this.alpha = alpha()
+                scaleX = scale()
+                scaleY = scaleX
+                val (x, y) = origin().let { it.pivotFractionX to it.pivotFractionY }
+                transformOrigin = TransformOrigin((room + x * width) / large.width, (room + y * height) / large.height)
+            }
+        }
+    }
+    .padding(ShadowRoom)
+
+/**
+ * Lets something that floats over the page come and go, its shadow with it: it fades and grows the
+ * last bit from [origin], the corner or the edge it belongs to. While it goes it is in nobody's way.
+ */
+@Composable
+internal fun FloatingVisibility(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    origin: Alignment = Alignment.Center,
+    from: Float = 0.94f,
+    comes: FiniteAnimationSpec<Float> = MaterialTheme.motionScheme.defaultEffectsSpec(),
+    state: MutableTransitionState<Boolean> = remember { MutableTransitionState(visible) },
+    content: @Composable () -> Unit,
+) {
+    state.targetState = visible
+    // Told first: turned round half way it goes on from there, and only then it is known whether anything is seen.
+    val transition = rememberTransition(state, label = "floating")
+    if (!state.currentState && !state.targetState) return
+    val goes = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val alpha = transition.animateFloat({ if (targetState) comes else goes }, label = "alpha") { if (it) 1f else 0f }
+    val scale = transition.animateFloat({ spatial }, label = "scale") { if (it) 1f else from }
+    val direction = LocalLayoutDirection.current
+    val pivot = remember(origin, direction) {
+        val (x, y) = origin.align(IntSize.Zero, IntSize(100, 100), direction)
+        TransformOrigin(x / 100f, y / 100f)
+    }
+    Box(modifier.then(if (visible) Modifier else Modifier.outOfReach()).floatingLayer({ pivot }, { alpha.value }, { scale.value })) { content() }
+}
 
 /** Haptic vocabulary of the chrome; silent when the user switched haptics off. */
 @Stable

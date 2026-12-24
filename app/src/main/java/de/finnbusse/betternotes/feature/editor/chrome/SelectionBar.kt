@@ -1,12 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -292,14 +286,12 @@ internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreAction
 /** Fades and scales a contextual bar in and out around its centre. */
 @Composable
 internal fun ContextBarVisibility(visible: Boolean, content: @Composable () -> Unit) {
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     // Starts hidden so the bar also grows in the first time it is shown.
-    val state = remember { MutableTransitionState(false) }
-    state.targetState = visible
-    AnimatedVisibility(
-        visibleState = state,
-        enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.9f, transformOrigin = TransformOrigin.Center),
-        exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.9f, transformOrigin = TransformOrigin.Center),
-    ) { content() }
+    FloatingVisibility(
+        visible,
+        from = 0.9f,
+        comes = MaterialTheme.motionScheme.fastEffectsSpec(),
+        state = remember { MutableTransitionState(false) },
+        content = content,
+    )
 }

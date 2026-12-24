@@ -2,12 +2,8 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -37,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -50,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -127,6 +125,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.EditorLayoutState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorShortcut
 import de.finnbusse.betternotes.feature.editor.chrome.ExportSheet
 import de.finnbusse.betternotes.feature.editor.chrome.FindPanel
+import de.finnbusse.betternotes.feature.editor.chrome.FloatingVisibility
 import de.finnbusse.betternotes.feature.editor.chrome.FocusRestoreHandle
 import de.finnbusse.betternotes.feature.editor.chrome.HandwritingModelDialog
 import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
@@ -146,6 +145,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverMenu
 import de.finnbusse.betternotes.feature.editor.chrome.PopoverSide
+import de.finnbusse.betternotes.feature.editor.chrome.PopoverSlots
 import de.finnbusse.betternotes.feature.editor.chrome.RenameDialog
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionActions
 import de.finnbusse.betternotes.feature.editor.chrome.SelectionBar
@@ -843,7 +843,6 @@ internal fun EditorScaffold(
     val imeVisible = WindowInsets.isImeVisible
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     BoxWithConstraints(
         modifier
@@ -905,10 +904,14 @@ internal fun EditorScaffold(
             val chromeShown = !chrome.focusMode
             // In the split view the bar of a recording or playback in either pane stays.
             val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
-            val audioShown = chromeShown && audioState.barVisibleFor(audioDoc)
             // Measured: the player is higher than a pill, and wraps on a phone.
             var audioBarHeight by remember { mutableIntStateOf(0) }
-            val topReserved = topRow + if (audioShown) maxOf(ChromeDefaults.PillHeight, with(density) { audioBarHeight.toDp() }) + ChromeDefaults.Gap else 0.dp
+            val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, with(density) { audioBarHeight.toDp() }) + ChromeDefaults.Gap else 0.dp
+            // Where the chrome goes on below the bar; it stays there while all of it goes.
+            val topReserved = topRow + audioRoom
+            // Pills glide out of the way of the bar and back; read only while laying out.
+            val pillRoom = animateDpAsState(audioRoom, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pillRoom")
+            val noticeRoom = animateDpAsState(if (chromeShown) audioRoom else 0.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "noticeRoom")
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
@@ -918,16 +921,14 @@ internal fun EditorScaffold(
                     anchor == ToolbarAnchor.BOTTOM && (windowWidth - sideInsets - pagePanel.targetSpace - toolbarAlong(windowWidth).length) / 2 < 112.dp
                 }
             }
-            val fade = fadeIn(effects) + scaleIn(spatial, initialScale = 0.94f)
-            val fadeAway = fadeOut(effects) + scaleOut(spatial, targetScale = 0.94f)
 
-            // Top row: document pill and actions pill.
-            AnimatedVisibility(chromeShown, Modifier.align(Alignment.TopCenter), enter = fade, exit = fadeAway) {
-                Row(
-                    Modifier.fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha() },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.weight(1f)) {
+            // Top row: document pill and actions pill, each from its corner.
+            Row(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    FloatingVisibility(chromeShown, origin = Alignment.TopStart) {
                         DocumentPill(
                             title = title,
                             activeDocId = docId,
@@ -941,7 +942,9 @@ internal fun EditorScaffold(
                             compact = compact,
                         )
                     }
-                    Spacer(Modifier.width(ChromeDefaults.Gap))
+                }
+                Spacer(Modifier.width(ChromeDefaults.Gap))
+                FloatingVisibility(chromeShown, origin = Alignment.TopEnd) {
                     ActionsPill(
                         canUndo = canUndo && !chrome.readMode,
                         canRedo = canRedo && !chrome.readMode,
@@ -958,22 +961,20 @@ internal fun EditorScaffold(
             }
 
             // Second row: audio transport, find panel, running work.
-            if (chromeShown) {
-                AudioBar(
-                    audioDoc,
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = topRow, start = margin, end = margin)
-                        .onSizeChanged { if (it.height > 0) audioBarHeight = it.height }
-                        .graphicsLayer { alpha = secondaryAlpha() },
-                )
-            }
-            AnimatedVisibility(
+            AudioBar(
+                audioDoc,
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topRow, start = margin, end = margin)
+                    .onSizeChanged { if (it.height > 0) audioBarHeight = it.height }
+                    .graphicsLayer { alpha = secondaryAlpha() },
+                visible = chromeShown,
+            )
+            FloatingVisibility(
                 chrome.findOpen && chromeShown,
                 // Below the audio bar when one is shown, so the two never overlap.
                 Modifier.align(Alignment.TopEnd).padding(top = topReserved, start = margin, end = margin).padding(dockRoom.beside),
-                enter = fade,
-                exit = fadeAway,
+                origin = Alignment.TopEnd,
             ) {
                 FindPanel(
                     docId = docId,
@@ -991,7 +992,11 @@ internal fun EditorScaffold(
                 recognizing -> stringResource(R.string.editor_hwr_recognizing)
                 else -> null
             }
-            AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = topReserved).offset { IntOffset(0, dockRoom.top.roundToPx()) }, enter = fade, exit = fadeAway) {
+            FloatingVisibility(
+                notice != null,
+                Modifier.align(Alignment.TopCenter).padding(top = topRow).offset { IntOffset(0, (noticeRoom.value + dockRoom.top).roundToPx()) },
+                origin = Alignment.TopCenter,
+            ) {
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
             }
 
@@ -1000,15 +1005,14 @@ internal fun EditorScaffold(
                 splitPanes.forEachIndexed { index, pane ->
                     val second = index == 1
                     // It has two places and is never on its way between them: it goes at one and comes at the other.
-                    for (onTop in TopAndBottom) AnimatedVisibility(
+                    for (onTop in TopAndBottom) FloatingVisibility(
                         chromeShown && onTop == indicatorOnTop && !(textEditing && imeVisible) && !(onTop && chrome.findOpen && second),
                         if (onTop) {
-                            Modifier.align(if (second) Alignment.TopEnd else Alignment.TopStart).padding(top = topReserved, start = margin, end = margin)
+                            Modifier.align(if (second) Alignment.TopEnd else Alignment.TopStart).padding(top = topRow, start = margin, end = margin).below(pillRoom)
                         } else {
                             Modifier.align(if (second) Alignment.BottomEnd else Alignment.BottomStart).padding(margin)
                         },
-                        enter = fade,
-                        exit = fadeAway,
+                        origin = BiasAlignment(if (second) 1f else -1f, if (onTop) -1f else 1f),
                     ) {
                         PanePageIndicator(
                             controller = pane.controller,
@@ -1025,11 +1029,10 @@ internal fun EditorScaffold(
                     }
                 }
             }
-            for (onTop in TopAndBottom) AnimatedVisibility(
+            for (onTop in TopAndBottom) FloatingVisibility(
                 splitPanes == null && chromeShown && onTop == indicatorOnTop && pageCount > 0 && !(textEditing && imeVisible) && !(onTop && chrome.findOpen),
-                if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topReserved, end = margin) else Modifier.align(Alignment.BottomEnd).padding(margin),
-                enter = fade,
-                exit = fadeAway,
+                if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
+                origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
             ) {
                 PageIndicator(
                     pageIndex = pageIndex,
@@ -1048,7 +1051,18 @@ internal fun EditorScaffold(
             }
 
             // The tool pill; it steps back entirely while reading.
-            AnimatedVisibility(chromeShown && !(textEditing && imeVisible) && !chrome.readMode, enter = fadeIn(effects), exit = fadeOut(effects)) {
+            val toolbarShown = chromeShown && !(textEditing && imeVisible) && !chrome.readMode
+            FloatingVisibility(
+                toolbarShown,
+                origin = when (anchor) {
+                    ToolbarAnchor.TOP -> Alignment.TopCenter
+                    ToolbarAnchor.BOTTOM -> Alignment.BottomCenter
+                    ToolbarAnchor.START -> Alignment.CenterStart
+                    ToolbarAnchor.END -> Alignment.CenterEnd
+                },
+            ) {
+                // Reading begins with the hand: the toolbar that goes still looks as it was used.
+                val tools = rememberLastNonNull(toolState.takeUnless { chrome.readMode || it.active == Tool.PAN }) ?: toolState
                 val toolbarActions = ToolbarActions(
                     onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
                     onInsert = chrome::toggleInsert,
@@ -1061,8 +1075,8 @@ internal fun EditorScaffold(
                     onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
                     onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
                     onPageText = if (infinite) null else ({ controller.startPageText() }),
-                    onActiveToolBounds = { chrome.activeToolBounds = it },
-                    onInsertBounds = { chrome.insertBounds = it },
+                    onActiveToolBounds = { if (toolbarShown) chrome.activeToolBounds = it },
+                    onInsertBounds = { if (toolbarShown) chrome.insertBounds = it },
                     onFullStrip = { chrome.fullStrip = it },
                 )
                 ToolbarDock(
@@ -1074,15 +1088,16 @@ internal fun EditorScaffold(
                     bottomReserved = margin + ChromeDefaults.PillHeight,
                     modifier = Modifier.graphicsLayer { alpha = toolbarAlpha() },
                     collapsed = chrome.toolbarCollapsed,
-                    length = { edge, maxWidth, maxHeight -> toolbarLength(edge.isVertical, maxWidth, maxHeight, toolState, toolbarActions) },
-                    onBounds = { chrome.dockBounds = it },
+                    length = { edge, maxWidth, maxHeight -> toolbarLength(edge.isVertical, maxWidth, maxHeight, tools, toolbarActions) },
+                    inUse = toolbarShown,
+                    onBounds = { if (toolbarShown) chrome.dockBounds = it },
                     onTaken = { chrome.popover = null },
                 ) { edge, maxWidth, maxHeight ->
                     ToolPill(
                         anchor = edge,
                         maxWidth = maxWidth,
                         maxHeight = maxHeight,
-                        toolState = toolState,
+                        toolState = tools,
                         // On the finger it is one button: the page stays in sight, and it need not turn at the sides.
                         collapsed = chrome.toolbarCollapsed || dockState.isDragging,
                         actions = toolbarActions,
@@ -1092,11 +1107,10 @@ internal fun EditorScaffold(
             }
 
             // Read mode: a quiet pill in place of the tool pill, which also ends it.
-            AnimatedVisibility(
+            FloatingVisibility(
                 chrome.readMode && chromeShown,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = margin),
-                enter = fade,
-                exit = fadeAway,
+                origin = Alignment.BottomCenter,
             ) {
                 NoticePill(
                     stringResource(R.string.editor_read_mode),
@@ -1108,11 +1122,10 @@ internal fun EditorScaffold(
             }
 
             // Stylus hint, just above a bottom toolbar.
-            AnimatedVisibility(
+            FloatingVisibility(
                 chrome.stylusHint,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = messageRoom + ChromeDefaults.Gap),
-                enter = fade,
-                exit = fadeAway,
+                origin = Alignment.BottomCenter,
             ) {
                 NoticePill(
                     stringResource(R.string.editor_stylus_hint),
@@ -1177,7 +1190,7 @@ internal fun EditorScaffold(
             }
 
             // Focus mode: only this small handle remains.
-            AnimatedVisibility(chrome.focusMode, Modifier.align(Alignment.TopEnd).padding(margin), enter = fade, exit = fadeAway) {
+            FloatingVisibility(chrome.focusMode, Modifier.align(Alignment.TopEnd).padding(margin), origin = Alignment.TopEnd) {
                 FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
             }
 
@@ -1203,9 +1216,8 @@ internal fun EditorScaffold(
 
         // ------------------------------------------------------------- popover
         val open = chrome.popover
-        val shown = rememberLastNonNull(open)
-        if (shown != null) {
-            val anchorRect = chrome.anchorOf(shown)
+        val popovers = remember { PopoverSlots() }
+        popovers.with(open).forEach { shown ->
             val fromDock = shown is ChromePopover.ToolOptions || shown == ChromePopover.Insert
             val side = when {
                 fromDock -> when (dockState.anchor) {
@@ -1219,13 +1231,14 @@ internal fun EditorScaffold(
             }
             key(shown::class) {
                 AnchoredPopover(
-                    visible = open != null,
-                    anchor = anchorRect,
+                    visible = shown == open,
+                    anchor = { chrome.anchorOf(shown) },
                     side = side,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-                    avoid = if (fromDock) chrome.dockBounds else anchorRect,
+                    avoid = { if (fromDock) chrome.dockBounds else chrome.anchorOf(shown) },
                     topMargin = if (side == PopoverSide.START || side == PopoverSide.END) topChrome else ChromeDefaults.Margin,
-                    onBounds = { chrome.popoverBounds = it },
+                    // One that makes room for another has no say any more.
+                    onBounds = { if (chrome.popover == null || chrome.popover == shown) chrome.popoverBounds = it },
                 ) {
                     when (shown) {
                         is ChromePopover.ToolOptions -> ToolOptions(
@@ -1618,6 +1631,9 @@ private fun PanePageIndicator(
         quiet = !active,
     )
 }
+
+/** Lower by [room], which is on its way: read only while laying out. */
+private fun Modifier.below(room: State<Dp>): Modifier = offset { IntOffset(0, room.value.roundToPx()) }
 
 /** What this has once [known] says that it is something, and what is [stored] until then. */
 @OptIn(ExperimentalCoroutinesApi::class)

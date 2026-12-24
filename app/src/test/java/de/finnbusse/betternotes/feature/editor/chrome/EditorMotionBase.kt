@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsNode
@@ -76,13 +79,17 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
     /** How often "back" went through to what lies under the editor. */
     internal var leftTheEditor = 0
 
+    /** Where the page was touched: that is, nothing lay above it. */
+    internal val touched = mutableListOf<Offset>()
+
     /** The room the canvas was given, whenever it was laid out anew. */
     internal var padding: PaddingValues = PaddingValues(0.dp)
 
     @Composable
     private fun Page(modifier: Modifier, room: PaddingValues) {
         padding = room
-        Box(modifier.background(BnTheme.backdrop).padding(room).padding(horizontal = 60.dp)) {
+        val touches = Modifier.pointerInput(Unit) { awaitEachGesture { touched += awaitFirstDown().position } }
+        Box(modifier.then(touches).background(BnTheme.backdrop).padding(room).padding(horizontal = 60.dp)) {
             Box(Modifier.fillMaxSize().background(Color.White))
         }
     }
@@ -165,6 +172,7 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
     private fun SemanticsNode.place(): Rect = layoutInfo.coordinates.let { it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false) }
     internal fun SemanticsNode.drawnAt(): Offset = place().topLeft
     internal fun placeOf(label: Int): Rect = button(label).fetchSemanticsNode("").place()
+    internal fun placeOf(text: String): Rect = compose.onAllNodesWithText(text).onFirst().fetchSemanticsNode("").place()
 
     /** What is seen of the editor. */
     internal class Picture(private val width: Int, private val px: IntArray) {
