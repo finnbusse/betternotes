@@ -157,6 +157,9 @@ One exception: during the back gesture the finger is the clock. Only there `twee
 | Selected tool | the one ink disc travels. Every other selected state fades in its place |
 | Tick, pin | springs into its place |
 | Dragged thing | lifts out of its own place, hangs on the finger, flies on into the target with the finger's speed; nothing takes it: home again |
+| A second notebook comes / goes | comes in at its edge while the other one makes room, goes out there; it slides, it does not grow |
+| Two notebooks change places | the sheets pass each other, the active one above |
+| The divider | both pages follow the finger, as in a pinch; let go it springs to a third, half or two thirds. A half that would close fades before one lets go |
 | Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
 | Page on the canvas | each axis by itself; every move ends at a place the page may rest at; far jumps show only the last screen |
 | Something found, undone or redone out of sight | comes into view first, then lights up once |
@@ -211,6 +214,26 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - The page panel opens as a strip and grows to a grid on demand.
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
+
+## Two notebooks at once
+
+Two sheets of paper on one desk, not two windows.
+
+- Side by side on windows from 840dp width, one above the other where the window is higher than wide.
+  Turning the tablet turns the arrangement and nothing else.
+- **The sheets.** Their inner corners are round (20dp), their outer edges are those of the window. The desk
+  shows between them, 12dp wide, in a tone of its own (`splitGapColor`). No line, no shadow.
+- **The handle** in the gap is a pill of 5 x 48dp; it grows under a finger. The grip around it is 32 x 72dp
+  and shares its input with the pages below: only a pull along the axis moves the divider, the pen always writes.
+- **The active half** has a thin line of ink colour along its edge at the gap that runs out behind the
+  corners. It fades over when the pen lands in the other half. Nothing else says "active", and nothing is filled.
+- **The chrome exists once** and acts on the active half. Only the page number is there twice, each at the
+  outer corner of its half.
+- What lies at an edge of the window takes its room from the half at that edge: one above the other the
+  bar at the top belongs to the upper one, the toolbar at the bottom to the lower one.
+- A tick at every place where the divider can rest, a threshold where letting go would close a half.
+- The notebook that is alone beside an open question cannot be pushed out of the window.
+- Everything a finger can do here is offered to TalkBack as an action, and the arrow keys move the divider.
 
 ## Widgets
 
