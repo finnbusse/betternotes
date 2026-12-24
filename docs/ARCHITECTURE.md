@@ -210,7 +210,9 @@ Rules of single features:
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
 - **Making room**: `spreadPlan` first settles what belongs together (lines with their dots,
   exponents and highlighter, fractions, drawings with their labels, frames with their text), all
-  measured in heights of the writing, and only then looks for a gap between these blocks. In
+  measured in heights of the writing, and only then looks for a gap between these blocks. Where
+  the place leaves it open, the order of writing decides (`spread/order.rs`): a pen that goes up
+  or down right next to its last stroke is within a formula, a new line begins at the left. In
   doubt things stay together: a gap a line too far away can be corrected by hand, a torn formula
   cannot. Beside a wide gap only the pressed column moves, unless the writing order shows a list
   that grew row by row (vocabulary). `spreadApply` moves strokes by whole steps of the storage
@@ -233,7 +235,7 @@ can be changed independently:
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
 | `strokeMorph`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`), `scratch.rs` |
-| `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, columns) |
+| `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
 | `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
 | `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` (catching: `snapping.rs`) |
 | `plotCheck`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |

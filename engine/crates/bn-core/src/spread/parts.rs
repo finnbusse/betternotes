@@ -11,7 +11,7 @@ const DEFAULT_UNIT: f32 = 10.0;
 /// Strokes lower than this many units are marks: dots, accents, commas.
 const MARK_HEIGHT: f32 = 0.4;
 /// Strokes higher than this many units are drawn, not written.
-const TALL: f32 = 3.5;
+pub(super) const TALL: f32 = 3.5;
 /// Something this tall (pt, about 14 cm) is what is written on, not something between the lines:
 /// a photographed worksheet, a frame around the page, a margin line.
 const PAPER_HEIGHT: f32 = 400.0;

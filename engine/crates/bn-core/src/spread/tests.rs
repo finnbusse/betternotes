@@ -128,6 +128,105 @@ fn formulas_stay_whole() {
     sheet.sweep(f32::NAN);
 }
 
+/// The heights of the page at which a press cuts the item in two.
+fn cuts(sheet: &Sheet, item: &str) -> Vec<f32> {
+    let ids: HashSet<u64> = sheet.ids(item).iter().copied().collect();
+    let area = sheet.area(item);
+    let is_cut = |y: &f32| {
+        let count = sheet.plan(area.center().x, *y).below.iter().filter(|id| ids.contains(id)).count();
+        count > 0 && count < ids.len()
+    };
+    ((area.t - 40.0) as i32..(area.b + 40.0) as i32).map(|y| y as f32).filter(is_cut).collect()
+}
+
+/// Exponents of a quick hand hang clear of their letter, up to more than a letter above it.
+#[test]
+fn high_exponents_stay_with_their_letter() {
+    let mut torn = Vec::new();
+    for up in [0.7f32, 0.8, 0.9, 1.0, 1.1, 1.2, 1.6, 2.0] {
+        for (base, exponent) in [("y = 3e", "2x"), ("y = x", "2"), ("m = a", "n+1"), ("s = v", "2"), ("x", "2")] {
+            for rest in ["", "+ 3x", "- 1"] {
+                let mut sheet = Sheet::new("spread-exponent");
+                sheet.write("above", vec2(60.0, 80.0), H, "Rechne nun aus wie man es");
+                let end = sheet.write("formula", vec2(60.0, 125.0), H, base);
+                let end = sheet.write("formula", vec2(end - 1.0, 125.0 - up * H), 0.6 * H, exponent);
+                sheet.write("formula", vec2(end + 2.0, 125.0), H, rest);
+                sheet.write("after", vec2(60.0, 160.0), H, "also passt es genau");
+                let places = cuts(&sheet, "formula");
+                if let (Some(from), Some(to)) = (places.first(), places.last()) {
+                    torn.push(format!("{base}^{exponent} {rest}, {up} letter heights up: from {from} to {to}"));
+                }
+            }
+        }
+    }
+    assert!(torn.is_empty(), "{torn:#?}");
+}
+
+/// Fractions of a quick hand: the bar is aslant, shorter than what stands above and below it, and
+/// clear of both. The parts are written in any order.
+#[test]
+fn loose_fractions_stay_whole() {
+    let mut torn = Vec::new();
+    for (top, bottom, bar) in [("7", "34", 0.9), ("10", "42", 1.0), ("a+b", "c", 0.8), ("3", "x+12", 0.7)] {
+        for (gap, slope) in [(0.5, 0.0), (0.9, 0.0), (1.1, 0.0), (0.7, 0.12), (0.7, -0.12)] {
+            for order in ["top bar bottom", "bar top bottom", "top bottom bar"] {
+                for exponent in ["", "2"] {
+                    let mut sheet = Sheet::new("spread-loose-fraction");
+                    sheet.write("above", vec2(60.0, 80.0), H, "Rechne nun aus wie man es");
+                    let long = 0.8 * H * top.len().max(bottom.len()) as f32;
+                    let (x, y) = (110.0 + 0.5 * long, 130.0);
+                    for part in order.split(' ') {
+                        match part {
+                            "top" => {
+                                let base = y - (gap + 0.1) * H;
+                                let end = sheet.write("fraction", vec2(x - 0.4 * H * top.len() as f32, base), H, top);
+                                sheet.write("fraction", vec2(end - 1.0, base - 0.7 * H), 0.6 * H, exponent);
+                            }
+                            "bar" => {
+                                let half = vec2(0.5 * bar * long, 0.5 * bar * long * slope);
+                                drop(sheet.line("fraction", vec2(x, y) - half, vec2(x, y) + half));
+                            }
+                            _ => drop(sheet.write("fraction", vec2(x - 0.4 * H * bottom.len() as f32, y + (gap + 1.0) * H), H, bottom)),
+                        }
+                    }
+                    sheet.write("after", vec2(60.0, 185.0), H, "also passt es genau");
+                    let places = cuts(&sheet, "fraction");
+                    if let (Some(from), Some(to)) = (places.first(), places.last()) {
+                        torn.push(format!("{top}^{exponent}/{bottom}, {order}, gap {gap}, slope {slope}: from {from} to {to}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(torn.is_empty(), "{} torn: {torn:#?}", torn.len());
+}
+
+/// A short heading with a line below it looks like a numerator with its bar.
+#[test]
+fn the_line_below_an_underlined_word_is_a_line_of_its_own() {
+    let mut wrong = Vec::new();
+    for (heading, text) in [("Aufgabe", "Rechne aus"), ("a)", "Rechne nun aus wie man es"), ("Satz", "Es gilt"), ("Nr 3", "x = 4 und y = 2")] {
+        for spacing in [2.4, 3.0] {
+            for double in [false, true] {
+                let mut sheet = Sheet::new("spread-heading");
+                let end = sheet.write("heading", vec2(60.0, 100.0), H, heading);
+                sheet.line("heading", vec2(59.0, 100.0 + 0.4 * H), vec2(end, 100.0 + 0.42 * H));
+                if double {
+                    sheet.line("heading", vec2(59.0, 100.0 + 0.6 * H), vec2(end, 100.0 + 0.62 * H));
+                }
+                let base = 100.0 + spacing * H;
+                sheet.write("text", vec2(60.0, base), H, text);
+                sheet.write("next", vec2(60.0, base + 2.4 * H), H, "und noch eine Zeile");
+                let below = sheet.below(70.0, base - 1.1 * H);
+                if below != ["text", "next"] {
+                    wrong.push(format!("{heading}, {text}, {spacing}, {double}: {below:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Limits below `lim` and clear of the ends of an integral sign, between two lines of text.
 #[test]
 fn limits_stay_with_their_sign() {
@@ -502,6 +601,107 @@ fn slanted_lines_are_split_along_their_slope() {
             assert_eq!(sheet.below(x, y).len(), 5 - line, "above line {} at {x}", line + 1);
         }
     }
+}
+
+/// Drawings no higher than two or three lines of writing, with their labels.
+#[test]
+fn small_drawings_stay_whole() {
+    type Lines = Vec<[f32; 4]>;
+    let ring = |x: f32, y: f32, r: f32, n: usize| -> Lines {
+        let corner = |i: usize| vec2(x, y) + vec2(0.0, r).rotated(2.0 * std::f32::consts::PI * i as f32 / n as f32);
+        (0..n).map(|i| (corner(i), corner(i + 1))).map(|(a, b)| [a.x, a.y, b.x, b.y]).collect()
+    };
+    let circuit: Lines = vec![
+        [70.0, 110.0, 120.0, 110.0],
+        [120.0, 106.0, 150.0, 106.0],
+        [150.0, 106.0, 150.0, 114.0],
+        [150.0, 114.0, 120.0, 114.0],
+        [120.0, 114.0, 120.0, 106.0],
+        [150.0, 110.0, 220.0, 110.0],
+        [220.0, 110.0, 220.0, 132.0],
+        [70.0, 110.0, 70.0, 132.0],
+        [70.0, 132.0, 138.0, 132.0],
+        [138.0, 124.0, 138.0, 140.0],
+        [142.0, 128.0, 142.0, 136.0],
+        [142.0, 132.0, 220.0, 132.0],
+    ];
+    // Two atoms of carbon and six of hydrogen, with a bond between each two of them.
+    let ethane: Lines = vec![
+        [112.0, 126.0, 124.0, 126.0],
+        [84.0, 126.0, 96.0, 126.0],
+        [140.0, 126.0, 152.0, 126.0],
+        [104.0, 107.0, 104.0, 117.0],
+        [104.0, 134.0, 104.0, 144.0],
+        [132.0, 107.0, 132.0, 117.0],
+        [132.0, 134.0, 132.0, 144.0],
+    ];
+    let mut benzene = ring(110.0, 126.0, 16.0, 6);
+    benzene.extend([[100.0, 122.0, 100.0, 131.0], [112.0, 138.0, 121.0, 133.0], [112.0, 114.0, 121.0, 119.0], [124.0, 118.0, 134.0, 112.0]]);
+    // A box on the ground with three forces.
+    let mut forces: Lines = vec![[80.0, 138.0, 170.0, 138.0], [110.0, 122.0, 134.0, 122.0], [134.0, 122.0, 134.0, 138.0], [110.0, 138.0, 110.0, 122.0]];
+    forces.extend([[122.0, 122.0, 122.0, 104.0], [122.0, 104.0, 119.0, 108.0], [122.0, 104.0, 125.0, 108.0]]);
+    forces.extend([[134.0, 130.0, 156.0, 130.0], [156.0, 130.0, 151.0, 127.0], [156.0, 130.0, 151.0, 133.0]]);
+    let tree: Lines = vec![
+        [70.0, 126.0, 110.0, 110.0],
+        [70.0, 126.0, 110.0, 142.0],
+        [122.0, 107.0, 156.0, 100.0],
+        [122.0, 108.0, 156.0, 118.0],
+        [122.0, 144.0, 156.0, 136.0],
+        [122.0, 145.0, 156.0, 154.0],
+    ];
+    let mut axis: Lines = vec![[70.0, 126.0, 250.0, 126.0], [250.0, 126.0, 245.0, 122.0], [250.0, 126.0, 245.0, 130.0]];
+    axis.extend((0..8).map(|i| 80.0 + 20.0 * i as f32).map(|x| [x, 122.0, x, 130.0]));
+
+    let drawings: [(&str, Lines, Vec<(&str, f32, f32, f32)>); 6] = [
+        ("circuit", circuit, vec![("R", 130.0, 102.0, H), ("U", 146.0, 146.0, H)]),
+        (
+            "ethane",
+            ethane,
+            vec![
+                ("C", 101.0, 130.0, H),
+                ("C", 129.0, 130.0, H),
+                ("H", 75.0, 130.0, H),
+                ("H", 154.0, 130.0, H),
+                ("H", 101.0, 104.0, H),
+                ("H", 101.0, 158.0, H),
+                ("H", 129.0, 104.0, H),
+                ("H", 129.0, 158.0, H),
+            ],
+        ),
+        ("benzene", benzene, vec![("OH", 136.0, 112.0, H)]),
+        ("forces", forces, vec![("F", 126.0, 112.0, H), ("F", 158.0, 128.0, 0.8 * H)]),
+        ("tree", tree, vec![("A", 112.0, 112.0, H), ("B", 112.0, 150.0, H), ("A", 158.0, 102.0, H), ("B", 158.0, 122.0, H), ("A", 158.0, 139.0, H), ("B", 158.0, 158.0, H)]),
+        (
+            "axis",
+            axis,
+            vec![("0", 78.0, 140.0, 0.6 * H), ("1", 98.0, 140.0, 0.6 * H), ("2", 118.0, 140.0, 0.6 * H), ("3", 138.0, 140.0, 0.6 * H), ("4", 158.0, 140.0, 0.6 * H)],
+        ),
+    ];
+    let mut torn = Vec::new();
+    for (name, lines, labels) in &drawings {
+        for labels_first in [false, true] {
+            let mut sheet = Sheet::new("spread-small-drawing");
+            sheet.write("above", vec2(60.0, 74.0), H, "Zeichne nun alles auf");
+            let write = |sheet: &mut Sheet| labels.iter().for_each(|(text, x, y, size)| drop(sheet.write(name, vec2(*x, *y), *size, text)));
+            if labels_first {
+                write(&mut sheet);
+            }
+            for [ax, ay, bx, by] in lines {
+                sheet.line(name, vec2(*ax, *ay), vec2(*bx, *by));
+            }
+            if !labels_first {
+                write(&mut sheet);
+            }
+            sheet.write("below", vec2(60.0, sheet.area(name).b + 24.0), H, "und rechne es aus");
+            let places = cuts(&sheet, name);
+            if let (Some(from), Some(to)) = (places.first(), places.last()) {
+                torn.push(format!("{name}, labels first {labels_first}: from {from} to {to}"));
+            }
+            assert_eq!(sheet.below(100.0, sheet.area(name).b + 6.0), ["below"], "{name}");
+            assert_eq!(sheet.below(100.0, sheet.area(name).t - 6.0), [*name, "below"], "{name}");
+        }
+    }
+    assert!(torn.is_empty(), "{torn:#?}");
 }
 
 #[test]
