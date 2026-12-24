@@ -36,10 +36,13 @@ internal fun CanvasEditorController.travelTo(scale: Float, docX: Float, docY: Fl
     glideTo(scale, docX, docY, fx, fy)
 }
 
+/** So many places further down are tried for what would lie under a panel. */
+private const val PLACES = 6
+
 /**
  * Brings [rect] (page pt) of [ps] into the free part of the window, a third of the way down and as large
- * as it is. The page stays, or goes on to where it is going, when [rect] can be seen there; each
- * direction moves only if it has to.
+ * as it is; further down, or beside it, when a panel lies there. The page stays, or goes on to where it
+ * is going, when [rect] can be seen there; each direction moves only if it has to.
  */
 internal fun CanvasEditorController.reveal(ps: PageSlot, rect: RectF) {
     val vp = viewport
@@ -49,19 +52,22 @@ internal fun CanvasEditorController.reveal(ps: PageSlot, rect: RectF) {
     animator.restsAt(rest)
     vp.freeArea(free)
     val s = rest[0]
+    val x = pageLeft(ps) + rect.centerX()
+    val y = pageTop(ps) + rect.centerY()
 
     val halfX = rect.width() * s / 2f
     val freeX = free[2] - free[0]
     val airX = min(AIR_DP * density, freeX / 2f - halfX).coerceAtLeast(0f)
-    val atX = (pageLeft(ps) + rect.centerX()) * s + rest[1]
+    val atX = x * s + rest[1]
     val restX = (vp.focusX - rest[1]) / s
     var docX = when {
         atX - halfX >= free[0] + airX && atX + halfX <= free[2] - airX -> restX
         halfX * 2 > freeX -> pageLeft(ps) + rect.left + freeX / 2f / s // from its beginning
-        else -> pageLeft(ps) + rect.centerX()
+        else -> x
     }
     val l = vp.layout
-    if (l.mode == ScrollMode.HORIZONTAL && !l.infinite) {
+    val turned = l.mode == ScrollMode.HORIZONTAL && !l.infinite
+    if (turned) {
         // pages that are turned come to rest one at a time, never between two
         val spare = l.width(ps.index) - freeX / s
         docX = if (spare <= 0f) l.centerX(ps.index) else docX.coerceIn(l.centerX(ps.index) - spare / 2f, l.centerX(ps.index) + spare / 2f)
@@ -70,14 +76,47 @@ internal fun CanvasEditorController.reveal(ps: PageSlot, rect: RectF) {
     val halfY = rect.height() * s / 2f
     val freeY = free[3] - free[1]
     val airY = min(AIR_DP * density, freeY / 2f - halfY).coerceAtLeast(0f)
-    val atY = (pageTop(ps) + rect.centerY()) * s + rest[2]
+    val atY = y * s + rest[2]
+    val restY = (vp.focusY - rest[2]) / s
     val staysY = atY - halfY >= free[1] + airY && atY + halfY <= free[3] - airY
-    if (staysY && abs(docX - restX) * s < 1f) return
-    if (staysY) {
-        travelTo(s, docX, (vp.focusY - rest[2]) / s)
-    } else {
-        travelTo(s, docX, pageTop(ps) + rect.centerY(), fy = free[1] + max(freeY / 3f, airY + halfY))
+
+    val end = FloatArray(2)
+    /** Whether [rect] can be seen when doc point ([dx], [dy]) has come as near to ([fx], [fy]) as it can. */
+    fun isSeen(dx: Float, dy: Float, fx: Float, fy: Float): Boolean {
+        vp.clampTarget(s, dx, dy, fx, fy, end)
+        val cx = (x - end[0]) * s + fx
+        val cy = (y - end[1]) * s + fy
+        return !isUnderPanel(cx - halfX, cy - halfY, cx + halfX, cy + halfY, free)
     }
+
+    if (staysY && isSeen(docX, restY, vp.focusX, vp.focusY)) {
+        if (abs(docX - restX) * s >= 1f) travelTo(s, docX, restY)
+        return
+    }
+    val third = free[1] + max(freeY / 3f, airY + halfY)
+    val low = max(third, free[3] - airY - halfY)
+    val beside = if (turned || halfX * 2 > freeX) floatArrayOf() else floatArrayOf(free[0] + airX + halfX, free[2] - airX - halfX)
+    for (side in -1..beside.lastIndex) {
+        val dx = if (side < 0) docX else x
+        val fx = if (side < 0) vp.focusX else beside[side]
+        for (k in 0..PLACES) {
+            val fy = third + (low - third) * k / PLACES
+            if (isSeen(dx, y, fx, fy)) return travelTo(s, dx, y, fx, fy)
+        }
+    }
+    // there is no place beside the panel
+    if (staysY) travelTo(s, docX, restY) else travelTo(s, docX, y, fy = third)
+}
+
+/**
+ * Whether a panel at a side lies over a part of [l], [t], [r], [b] (px of the canvas). One that reaches right
+ * across the [free] part of the window, on a phone, is put away when it has been answered.
+ */
+private fun CanvasEditorController.isUnderPanel(l: Float, t: Float, r: Float, b: Float, free: FloatArray): Boolean {
+    val ink = host?.ink ?: return false
+    if (!ink.isCovered(l, t, r, b)) return false
+    val edge = (free[2] - free[0]) / 4f
+    return !(ink.isCovered(free[0], t, free[0] + edge, b) && ink.isCovered(free[2] - edge, t, free[2], b))
 }
 
 /** Whether so much of [rect] (page pt) of [ps] lies in the free part of the window that one sees it change. */

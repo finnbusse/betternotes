@@ -7,6 +7,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
@@ -135,6 +136,49 @@ class RevealE2ETest {
                 assertFalse(vp.isOutOfBounds())
             }
         }
+    }
+
+    @Test
+    fun aHitDoesNotEndUnderAPanel() {
+        open(4)
+        val covers = CanvasCovers().also { h.view.ink.covers = it }
+        val panel = CanvasCovers.Cover()
+        val window = IntArray(2).also { h.view.getLocationInWindow(it) }
+        /** Lays the panel for searching over the canvas. */
+        fun cover(l: Float, t: Float, r: Float, b: Float) = covers.put(panel, window[0] + l, window[1] + t, window[0] + r, window[1] + b)
+        c.setContentPadding(0f, 76f, 0f, 84f)
+        h.advance(400)
+        val w = h.view.width.toFloat()
+        val out = RectF(w - 392f, 84f, w - 12f, 500f)
+        cover(out.left, out.top, out.right, out.bottom)
+        for (zoom in listOf(1f, 2.5f)) for (page in listOf(0, 2)) for (y in listOf(4f, 120f, 400f, 818f)) for (x in listOf(20f, 480f)) {
+            if (page == 0 && y < 400f) continue // the beginning of a notebook cannot come further down
+            c.scrollToPage(0, animate = false)
+            c.setZoom(zoom, animate = false)
+            h.advance(50)
+            val hit = RectF(x, y, x + 90f, y + 20f)
+            find(page, hit)
+            rest()
+            val at = onScreen(page, hit)
+            assertTrue("zoom $zoom, page $page, ($x, $y): $at in ${free()}", free().apply { inset(-1f, -1f) }.contains(at))
+            assertFalse("zoom $zoom, page $page, ($x, $y): $at beside $out", RectF.intersects(out, at))
+            assertFalse(vp.isOutOfBounds())
+        }
+        // in the window, but under the panel: that is not in sight
+        c.setZoom(2.5f, animate = false)
+        c.scrollToPage(1, animate = false)
+        h.advance(50)
+        val under = RectF(c.toPageX(h.slot(1), out.centerX()), c.toPageY(h.slot(1), 300f), c.toPageX(h.slot(1), out.centerX() + 60f), c.toPageY(h.slot(1), 330f))
+        find(1, under)
+        rest()
+        assertFalse(RectF.intersects(out, onScreen(1, under)))
+        // a panel as wide as the window folds up when a hit is chosen: nothing makes room for it
+        cover(12f, 84f, w - 12f, 500f)
+        val was = vp.ty
+        val here = RectF(c.toPageX(h.slot(1), 300f), c.toPageY(h.slot(1), 300f), c.toPageX(h.slot(1), 360f), c.toPageY(h.slot(1), 330f))
+        c.flashRegions(h.slot(1).id, listOf(here))
+        assertFalse(c.animator.isRunning)
+        assertEquals(was, vp.ty, 0f)
     }
 
     @Test
