@@ -3,8 +3,6 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.RectF
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.feature.editor.render.BackdropSource
@@ -57,29 +55,6 @@ class PageSlot(var entity: PageEntity, val slot: Int) {
     /** Width/height for tile clipping (0 for infinite pages). */
     val clipW: Float get() = if (infinite) 0f else entity.width
     val clipH: Float get() = if (infinite) 0f else entity.height
-}
-
-/** What the hand feels when something happens on the canvas: one event, one of these. */
-enum class CanvasHaptic {
-    /** Something falls into place: a turn that is straight, a shape that is recognised, a step back. */
-    TICK,
-
-    /** Letting go does something from here on. */
-    THRESHOLD,
-
-    /** It is done. */
-    CONFIRM,
-    LONG_PRESS,
-    ;
-
-    /** The nearest there is on this version of Android. */
-    val constant: Int
-        get() = when (this) {
-            TICK -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
-            THRESHOLD -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK
-            CONFIRM -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
-            LONG_PRESS -> HapticFeedbackConstants.LONG_PRESS
-        }
 }
 
 /**

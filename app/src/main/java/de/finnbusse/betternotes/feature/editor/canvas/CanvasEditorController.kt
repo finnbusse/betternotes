@@ -369,9 +369,9 @@ class CanvasEditorController internal constructor(
 
     internal fun message(res: Int) = emit(EditorEvent.Message(context.getString(res)))
 
-    internal fun haptic(feel: CanvasHaptic) {
-        if (!settings.hapticFeedback) return
-        host?.performHapticFeedback(feel.constant)
+    /** The hand feels [tick], unless that is switched off in the settings. */
+    internal fun feel(tick: Tick) {
+        if (settings.hapticFeedback) host?.performHapticFeedback(tick.constant())
     }
 
     internal fun setDrawing(drawing: Boolean) {

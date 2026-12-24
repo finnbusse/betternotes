@@ -134,7 +134,7 @@ class PagePullE2ETest {
             feel = shadowOf(h.view).lastHapticFeedbackPerformed()
         }
         assertEquals(PagePull.Phase.ARMED, phase)
-        assertEquals("one feels from where on letting go adds a page", CanvasHaptic.THRESHOLD.constant, feel)
+        assertEquals("one feels from where on letting go adds a page", Tick.THRESHOLD.constant(), feel)
         added(3)
         assertEquals(2, c.currentPageIndex.value)
         // the new page has the paper of the page before it (the document's default for that position)
@@ -295,7 +295,7 @@ class PagePullE2ETest {
         letGoOfAPage()
         assertTrue("it begins as the circle that was let go", indicatorPixels(h.renderScreen()) { isDark(it) } > 600)
         val feel = shadowOf(h.view).lastHapticFeedbackPerformed()
-        assertEquals("felt when the page is there", CanvasHaptic.CONFIRM.constant, feel)
+        assertEquals("felt when the page is there", Tick.CONFIRM.constant(), feel)
         var last = 0
         var frames = 0
         val seen = ArrayList<Int>()

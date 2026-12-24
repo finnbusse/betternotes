@@ -163,7 +163,7 @@ One exception: during the back gesture the finger is the clock. Only there `twee
 
 Pressed states morph their shape (comes with the `shapes` parameters of the Material components).
 
-**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised.
+**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here.
 
 **Delight has five places and no more:** a notebook opens, a page is added by pulling, a pin goes in, a folder takes a notebook, a tool is picked up.
 

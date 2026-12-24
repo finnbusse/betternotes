@@ -769,7 +769,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.assists.hold(1)) return
         val shape = c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) } ?: NativeEngine.SHAPE_NONE
         if (shape != NativeEngine.SHAPE_NONE) {
-            c.haptic(CanvasHaptic.TICK)
+            c.feel(Tick.SNAP)
             repeatLast()
         }
     }
@@ -1108,13 +1108,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     override fun onLongPress(x: Float, y: Float, onClaim: Boolean) {
         if (c.readOnly) return
-        c.haptic(CanvasHaptic.LONG_PRESS)
+        c.feel(Tick.LONG_PRESS)
         c.emit(EditorEvent.ContextMenu(Offset(x, y), onClaim || c.selectionState.hit(x, y) != SelectionGeometry.NONE))
     }
 
     override fun onMultiFingerTap(fingers: Int) {
         if (c.readOnly || fingers !in 2..3) return
-        c.haptic(CanvasHaptic.TICK)
+        c.feel(Tick.SNAP)
         if (fingers == 2) c.undo() else c.redo()
     }
 

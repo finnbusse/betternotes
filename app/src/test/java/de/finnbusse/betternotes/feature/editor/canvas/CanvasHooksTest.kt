@@ -180,7 +180,7 @@ class CanvasHooksTest {
 
     @Test
     fun ticksExistOnEveryVersion() {
-        for ((sdk, kinds) in listOf(26 to 3, 30 to 4, 33 to 4, 34 to 6, 36 to 6)) assertEquals("$sdk", kinds, Tick.entries.map { it.constant(sdk) }.distinct().size)
+        for ((sdk, kinds) in listOf(26 to 3, 30 to 5, 33 to 5, 34 to 7, 36 to 7)) assertEquals("$sdk", kinds, Tick.entries.map { it.constant(sdk) }.distinct().size)
         assertEquals(HapticFeedbackConstants.SEGMENT_TICK, Tick.SNAP.constant(34))
         assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, Tick.SNAP.constant(33))
         assertEquals(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE, Tick.THRESHOLD.constant(34))
@@ -188,6 +188,8 @@ class CanvasHooksTest {
         assertEquals(HapticFeedbackConstants.TOGGLE_OFF, Tick.OFF.constant(34))
         assertEquals(HapticFeedbackConstants.CLOCK_TICK, Tick.OFF.constant(33))
         assertEquals(HapticFeedbackConstants.LONG_PRESS, Tick.REJECT.constant(29))
+        assertEquals(HapticFeedbackConstants.CONFIRM, Tick.CONFIRM.constant(30))
+        assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, Tick.CONFIRM.constant(29))
     }
 
     @Test
