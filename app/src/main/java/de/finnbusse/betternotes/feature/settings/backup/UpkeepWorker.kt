@@ -34,7 +34,7 @@ internal interface UpkeepQueue {
     /** [fixed]: it runs, waits for its next attempt, or the user asked for it. Nothing takes its place. */
     data class Queued(val at: Long, val network: Network, val fixed: Boolean)
 
-    /** What is queued as [work]; null when nothing is. */
+    /** What is queued as [work]; null when nothing is, or only work of an earlier version that has not begun. */
     fun queued(work: UpkeepWork): Queued?
 
     /** Queues [work] in place of what is queued as it. */
@@ -71,6 +71,7 @@ open class UpkeepWorker(context: Context, params: WorkerParameters) : CoroutineW
 internal class SystemQueue(private val context: Context) : UpkeepQueue {
     override fun queued(work: UpkeepWork): UpkeepQueue.Queued? = runCatching {
         val info = WorkManager.getInstance(context).getWorkInfosForUniqueWork(work.id).get().lastOrNull { !it.state.isFinished } ?: return null
+        if (info.state != WorkInfo.State.RUNNING && UpkeepWorker::class.java.name !in info.tags) return null
         UpkeepQueue.Queued(
             at = info.nextScheduleTimeMillis,
             network = when (info.constraints.requiredNetworkType) {

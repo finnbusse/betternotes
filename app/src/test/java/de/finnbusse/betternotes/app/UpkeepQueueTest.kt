@@ -5,10 +5,14 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.Configuration
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackupWorker
 import de.finnbusse.betternotes.feature.settings.backup.SystemQueue
 import de.finnbusse.betternotes.feature.settings.backup.UpkeepQueue
 import de.finnbusse.betternotes.feature.settings.backup.UpkeepWorker
@@ -21,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** What the system is told to wait for. */
 @RunWith(AndroidJUnit4::class)
@@ -106,5 +111,24 @@ class UpkeepQueueTest {
             assertNotNull(name, worker.getConstructor(Context::class.java, WorkerParameters::class.java))
         }
         assertEquals("the server backup keeps its name, so what waits is not queued twice", "server-backup", UpkeepWork.SERVER.id)
+    }
+
+    /** Nothing in the app names them any more, so R8 takes them out of a release unless a rule keeps them. */
+    @Test
+    fun theReleaseKeepsTheClassesThatEarlierWorkNames() {
+        val rules = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/proguard-rules.pro") }.first { it.isFile }.readLines()
+        assertTrue("-keep class * extends ${UpkeepWorker::class.java.name} { <init>(...); }" in rules)
+    }
+
+    /** The first lesson after the update has the times of this version, not those of what an earlier one queued. */
+    @Test
+    fun whatAnEarlierVersionQueuedMakesRoomForTheNextOne() {
+        fun earlier() = OneTimeWorkRequestBuilder<ServerBackupWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+        manager.enqueueUniqueWork(UpkeepWork.SERVER.id, ExistingWorkPolicy.KEEP, earlier().build()).result.get()
+        assertNull("nothing of this version is queued", queue.queued(UpkeepWork.SERVER))
+        queue.enqueue(UpkeepWork.SERVER, UpkeepQueue.Request(at = now, network = Network.UNMETERED), now)
+        assertTrue(UpkeepWorker::class.java.name in info(UpkeepWork.SERVER).tags)
+        assertNotNull(queue.queued(UpkeepWork.SERVER))
     }
 }
