@@ -117,8 +117,22 @@ class LibraryVerifierTest : ServerBackupTestBase() {
         assertEquals(0, read.size)
         assertEquals(emptySet<String>(), verifier(uptime = 10 * 60_000, ahead = hour).start(ids))
         assertEquals("switched on ten minutes ago", 2, read.size)
-        assertEquals("a week at the latest", emptySet<String>(), verifier(ahead = 8 * day).start(ids))
-        assertEquals(2, read.size)
+    }
+
+    /**
+     * The flash may lose a page any time after it was read. Nobody else would find it without a charger
+     * and without a copy or a backup: the start of the app does, on the next day.
+     */
+    @Test
+    fun whatTheFlashHasLostSinceItWasReadIsFoundAtTheFirstStartOfTheNextDay() {
+        val ids = listOf(notebook("Mathe"), notebook("Deutsch"))
+        assertEquals(emptySet<String>(), verifier().start(ids))
+        assertEquals("nobody has read them yet", 2, read.size)
+        assertEquals(emptySet<String>(), verifier(ahead = 9 * hour).start(ids))
+        assertEquals("all through a day of school they are read once", 0, read.size)
+        damage(pageFile(ids[0]))
+        assertEquals(setOf(pageFile(ids[0]).path), verifier(ahead = 23 * hour).start(ids))
+        assertEquals("each evening it is told anew", setOf(pageFile(ids[0]).path), verifier(ahead = 24 * hour).start(ids))
     }
 
     @Test
@@ -133,8 +147,9 @@ class LibraryVerifierTest : ServerBackupTestBase() {
         val before = told()
         assertTrue(verifier(ahead = 18 * hour).all())
         assertEquals("not every night", before, told())
-        // And the start of the app after that knows it without reading the file again.
-        assertEquals(setOf(pageFile(ids[0]).path), verifier(ahead = 18 * hour).start(ids))
+        // And the start of the app after that knows it without reading the file again: the check that
+        // has just told it goes by the clock of the app, for which it is seventeen hours earlier.
+        assertEquals(setOf(pageFile(ids[0]).path), verifier(ahead = 17 * hour).start(ids))
         assertEquals(emptyList<String>(), read)
     }
 

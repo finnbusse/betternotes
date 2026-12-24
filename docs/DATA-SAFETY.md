@@ -397,11 +397,11 @@ there. *Tests:* `BackupIntegrityTest.foldersThatAppearDuringTheRollBackDoNotStan
 Once per process, in the background, after restore recovery and after lost pages were looked for
 (section 15), and as soon as the app is on the screen: a process the system started for a backup has
 nobody to tell. Every page file gets a header and size test. Files changed in the last 14 days (300 at
-most) are read and verified completely, unless that was done since they were written *and* since the
-tablet was switched on: a power cut hits the last writes, and what was read before it may have come out
-of the memory. After a week it no longer counts either. Whoever reads a file for a copy or a backup
-notes the result for everybody (`LibraryRecords`), so a file is read once and not at every start; one
-that is known to be damaged is looked at each time.
+most) are read and verified completely, unless that was done since they were written, since the tablet
+was switched on *and* within the last 18 hours: a power cut hits the last writes, what was read before
+it may have come out of the memory, and the storage may lose a page at any time later. Whoever reads a
+file for a copy or a backup notes the result for everybody (`LibraryRecords`), so a file is read once a day
+and not at every start; one that is known to be damaged is looked at each time.
 The same check runs after every file was read in the background (section 18, "Reading every file"), and
 tells only what it has not told since the start.
 It also looks for PDF files and recordings the database refers to and that are gone, for folders
@@ -411,6 +411,7 @@ what was typed or written on them (`missingPages`). **The check reports and neve
 *Tests:* `DataSafetyTest.theLibraryCheckReportsWhatIsWrongAndChangesNothing`,
 `…aWrittenPageWhoseFileIsGoneIsNotPassedOverSilently`, `…aHealthyLibraryPassesTheCheckSilently`,
 `LibraryVerifierTest.afterTheTabletWasSwitchedOnWhatWasReadBeforeDoesNotCount`,
+`…whatTheFlashHasLostSinceItWasReadIsFoundAtTheFirstStartOfTheNextDay`,
 `…whatTheFlashHasLostIsFoundAndToldOnce`, `ProcessStartTest.theLibraryIsCheckedOnceTheAppIsOnTheScreen`,
 `UpkeepBudgetTest.startingTheAppReadsEveryPageOnceAndNotTenTimes`.
 

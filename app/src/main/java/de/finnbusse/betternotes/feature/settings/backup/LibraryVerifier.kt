@@ -19,8 +19,9 @@ import java.io.File
  * on a server, which then read nothing but what changed since.
  *
  * - After the start of the app ([check]) only what nobody has read since it was written is read, or
- *   not since the tablet was switched on: a power cut hits the last writes, and what was read
- *   before it came out of the memory, not off the storage.
+ *   not since the tablet was switched on, or not for [FRESH_MS]: a power cut hits the last writes,
+ *   what was read before it came out of the memory and not off the storage, and that may lose a page
+ *   at any time later.
  * - On the charger ([verifyAll]) it is the turn of everything else, one notebook after the other.
  *
  * The restore lock is held for one notebook at a time and is free while somebody writes; the pen
@@ -91,7 +92,7 @@ internal class LibraryVerifier(
     fun suspects(files: List<LibraryCheck.PageFile>): Set<String> {
         val library = app.files.notes.libraryName
         return app.libraryRecords.use {
-            val scan = scan(olderThan = minOf(WEEK_MS, uptime())) { rest(library) }
+            val scan = scan(olderThan = minOf(FRESH_MS, uptime())) { rest(library) }
             files.filterNot { page ->
                 val name = "$DOCUMENT_FILES/${page.docId}/pages/${page.file.name}"
                 if (page.due) scan.isWhole(name, page.file) else !scan.isKnownDamaged(name, page.file)
@@ -133,8 +134,8 @@ internal class LibraryVerifier(
     }
 
     companion object {
-        /** After so long every file is read again, whatever else has read it. */
-        const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
+        /** What was read within this time is not read again by the start of the app: once on a day of school, not each time. */
+        const val FRESH_MS = 18L * 60 * 60 * 1000
 
         /** What at most has to be read again when the process is stopped in the middle of it. */
         private const val SAVE_AFTER_BYTES = 64L * 1024 * 1024
