@@ -895,8 +895,9 @@ class CanvasEditorController internal constructor(
     /** The pen stopped the page on its way. */
     private var stopped = false
     private val goHome = Runnable {
-        // a gesture or move that began meanwhile finds its own end
-        if (disposed || input.needsStillPage || input.isGesturing || animator.isRunning) return@Runnable
+        // a gesture that began meanwhile finds its own end; a page that only springs back is not home yet
+        if (disposed || input.needsStillPage || input.isGesturing) return@Runnable
+        if (animator.isRunning) return@Runnable letGo()
         stopped = false
         if (animator.isBetweenPages()) {
             animator.fling(0f, 0f)

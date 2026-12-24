@@ -176,6 +176,27 @@ class PageInHandE2ETest {
     }
 
     @Test
+    fun aPageStoppedHalfTurnedGoesHomeEvenWhenTheRoomAroundItChanges() {
+        open(pages = 8, mode = ScrollMode.HORIZONTAL, start = 6)
+        c.scrollToPage(1)
+        while (!c.animator.isBetweenPages() || c.currentPageIndex.value > 2) h.advance(16)
+        h.press(300f, 600f, PointerKind.STYLUS)
+        for (i in 1..5) { h.advance(8); h.slide(300f + i * 8f, 600f) }
+        h.lift()
+        assertTrue("stopped between two pages", c.animator.isBetweenPages())
+        // a bar comes and goes at the bottom, while it is not decided yet whether the pen comes back
+        h.advance(100)
+        c.setContentPadding(0f, 76f, 0f, 400f)
+        h.advance(200)
+        c.setContentPadding(0f, 76f, 0f, 84f)
+        h.advance(3_000)
+        rest()
+        assertFalse("one page lies in the middle", c.animator.isBetweenPages())
+        assertFalse(vp.isOutOfBounds())
+        assertEquals(vp.focusX, vp.screenX(vp.layout.centerX(vp.centerPage())), 0.5f)
+    }
+
+    @Test
     fun nothingMovesThePageWhileThePenIsDown() {
         open()
         h.press(200f, 600f, PointerKind.STYLUS)
