@@ -238,9 +238,9 @@ class AutoBackup(
             if (!app.librarySafety.isComplete) return false
             val fingerprint = withContext(io) { runCatching { fingerprint() }.getOrNull() } ?: return false
             if (!AutoBackupRules.isDue(current, now, fingerprint, interval)) return false
-            val library = app.files.notes.library()
+            val library = app.files.notes.libraryName
             // The lock is free while the pen writes: a restore may have exchanged the library then.
-            return backUp(Uri.parse(current.folderUri), now, fingerprint) { mayGoOn() && (!app.upkeep.letThePenGoFirst(locked = true) || app.files.notes.library() == library) }
+            return backUp(Uri.parse(current.folderUri), now, fingerprint) { mayGoOn() && (!app.upkeep.letThePenGoFirst(locked = true) || app.files.notes.libraryName == library) }
         } finally {
             app.restoreLock.unlock()
         }

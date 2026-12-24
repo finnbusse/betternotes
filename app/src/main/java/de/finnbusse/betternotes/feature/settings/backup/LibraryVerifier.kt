@@ -58,7 +58,7 @@ internal class LibraryVerifier(
      */
     suspend fun verifyAll(olderThan: Long, mayGoOn: () -> Boolean): Boolean = withContext(io) {
         val job = currentCoroutineContext().job
-        val library = app.files.notes.library()
+        val library = app.files.notes.libraryName
         var unsaved = 0L
         val scan = scan(olderThan, onRead = { unsaved += it.length() }) {
             rest(library) {
@@ -89,7 +89,7 @@ internal class LibraryVerifier(
      * read. What is due is read for that, unless it was not long ago. See [LibraryCheck].
      */
     fun suspects(files: List<LibraryCheck.PageFile>): Set<String> {
-        val library = app.files.notes.library()
+        val library = app.files.notes.libraryName
         return app.libraryRecords.use {
             val scan = scan(olderThan = minOf(WEEK_MS, uptime())) { rest(library) }
             files.filterNot { page ->
@@ -112,18 +112,18 @@ internal class LibraryVerifier(
     )
 
     /** Lets the pen go first. After a pause the library may be another one: then nothing that was seen means anything. */
-    private fun rest(library: String?, going: () -> Unit = {}) {
+    private fun rest(library: String, going: () -> Unit = {}) {
         val locked = holding
         if (!app.upkeep.letThePenGoFirst(locked, going)) return
         // Somebody else may have used the pause for a check of his own.
         if (locked) holding = true
-        if (app.files.notes.library() != library) throw Stopped()
+        if (app.files.notes.libraryName != library) throw Stopped()
     }
 
     /** Runs [work] while no restore can replace the library, unless it is not whole, or not [library] any more (null: whichever it is). */
     private suspend fun <T> withLibrary(library: String?, work: suspend () -> T): T = app.restoreLock.withLock {
         // Nothing may be concluded from a database that does not know everything.
-        if (!app.librarySafety.isComplete || (library != null && library != app.files.notes.library())) throw Stopped()
+        if (!app.librarySafety.isComplete || (library != null && library != app.files.notes.libraryName)) throw Stopped()
         holding = true
         try {
             work()
