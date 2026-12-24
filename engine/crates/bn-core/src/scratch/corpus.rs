@@ -258,7 +258,7 @@ pub struct Scene {
 
 impl Scene {
     /// The same with everything as one, of which nothing may go.
-    fn as_drawing(self) -> Scene {
+    fn into_drawing(self) -> Scene {
         Scene { older: [self.older, self.around].concat(), around: Vec::new(), ..self }
     }
 }
@@ -853,7 +853,7 @@ pub fn drawings(rng: &mut Rng) -> Vec<Scene> {
 
     let hurry = rng.range(0.0, 1.0);
     scenes.push(labelled_frame(rng, hurry));
-    scenes.extend(shaded_fields(rng, 1.5 * hurry).into_iter().map(Scene::as_drawing));
+    scenes.extend(shaded_fields(rng, 1.5 * hurry).into_iter().map(Scene::into_drawing));
     let mut add = |name, older: Vec<Vec<Vec2>>, stroke: Vec<Vec2>| scenes.push(Scene { name, older, around: Vec::new(), stroke });
 
     // Strokes that are drawn over again and again to make them bolder.

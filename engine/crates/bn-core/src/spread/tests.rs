@@ -184,9 +184,11 @@ fn loose_fractions_stay_whole() {
                             }
                             "bar" => {
                                 let half = vec2(0.5 * bar * long, 0.5 * bar * long * slope);
-                                drop(sheet.line("fraction", vec2(x, y) - half, vec2(x, y) + half));
+                                sheet.line("fraction", vec2(x, y) - half, vec2(x, y) + half);
                             }
-                            _ => drop(sheet.write("fraction", vec2(x - 0.4 * H * bottom.len() as f32, y + (gap + 1.0) * H), H, bottom)),
+                            _ => {
+                                sheet.write("fraction", vec2(x - 0.4 * H * bottom.len() as f32, y + (gap + 1.0) * H), H, bottom);
+                            }
                         }
                     }
                     sheet.write("after", vec2(60.0, 185.0), H, "also passt es genau");
@@ -607,6 +609,7 @@ fn slanted_lines_are_split_along_their_slope() {
 #[test]
 fn small_drawings_stay_whole() {
     type Lines = Vec<[f32; 4]>;
+    type Labels<'a> = Vec<(&'a str, f32, f32, f32)>;
     let ring = |x: f32, y: f32, r: f32, n: usize| -> Lines {
         let corner = |i: usize| vec2(x, y) + vec2(0.0, r).rotated(2.0 * std::f32::consts::PI * i as f32 / n as f32);
         (0..n).map(|i| (corner(i), corner(i + 1))).map(|(a, b)| [a.x, a.y, b.x, b.y]).collect()
@@ -652,7 +655,7 @@ fn small_drawings_stay_whole() {
     let mut axis: Lines = vec![[70.0, 126.0, 250.0, 126.0], [250.0, 126.0, 245.0, 122.0], [250.0, 126.0, 245.0, 130.0]];
     axis.extend((0..8).map(|i| 80.0 + 20.0 * i as f32).map(|x| [x, 122.0, x, 130.0]));
 
-    let drawings: [(&str, Lines, Vec<(&str, f32, f32, f32)>); 6] = [
+    let drawings: [(&str, Lines, Labels); 6] = [
         ("circuit", circuit, vec![("R", 130.0, 102.0, H), ("U", 146.0, 146.0, H)]),
         (
             "ethane",
@@ -682,7 +685,11 @@ fn small_drawings_stay_whole() {
         for labels_first in [false, true] {
             let mut sheet = Sheet::new("spread-small-drawing");
             sheet.write("above", vec2(60.0, 74.0), H, "Zeichne nun alles auf");
-            let write = |sheet: &mut Sheet| labels.iter().for_each(|(text, x, y, size)| drop(sheet.write(name, vec2(*x, *y), *size, text)));
+            let write = |sheet: &mut Sheet| {
+                for (text, x, y, size) in labels {
+                    sheet.write(name, vec2(*x, *y), *size, text);
+                }
+            };
             if labels_first {
                 write(&mut sheet);
             }
