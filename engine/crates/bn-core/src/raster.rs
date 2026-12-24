@@ -369,7 +369,8 @@ impl Rasterizer {
 
     /// Accumulates an edge with `ya < yb` inside the row range, clipping it horizontally: parts
     /// left of the tile still count with their full cover at column 0, parts right of it do
-    /// not influence any cell.
+    /// not influence any cell. An edge exactly at the right border of the frame does count: the
+    /// frame may end with the contour, and the edge closes it.
     fn clip_columns(&mut self, xa: f32, ya: f32, xb: f32, yb: f32, dir: i32) {
         let w = self.frame.width as f32;
         let (lo, hi) = if xa < xb { (xa, xb) } else { (xb, xa) };
@@ -378,7 +379,7 @@ impl Rasterizer {
         let mut inner = |xa: f32, ya: f32, xb: f32, yb: f32| self.span(to_fixed(xa), to_fixed(ya), to_fixed(xb), to_fixed(yb), dir);
         if hi <= 0.0 {
             inner(0.0, ya, 0.0, yb);
-        } else if lo >= w {
+        } else if lo > w {
             // nothing to do
         } else if lo < 0.0 {
             let ym = (ya + (yb - ya) * (-xa / (xb - xa))).clamp(ya, yb);
@@ -795,6 +796,23 @@ mod tests {
         let poisoned = render(6, 5, &[vec![(1.0, 1.0), (f32::NAN, 2.0), (3.0, f32::INFINITY)], rect(1.0, 1.0, 2.0, 2.0)], 0xFF00_0000);
         assert_eq!(poisoned, render(6, 5, &[rect(1.0, 1.0, 2.0, 2.0)], 0xFF00_0000));
         assert!(render(6, 5, &[], 0xFF00_0000).iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn a_shape_that_ends_on_a_cell_border_is_whole_beyond_the_tile() {
+        // Upright bars that leave the tile above, below, or on both sides.
+        for right in 5..=16 {
+            let right = right as f32 / 2.0;
+            for (top, bottom) in [(-3.0, 9.0), (-3.0, 5.0), (2.0, 9.0), (2.0, 5.0)] {
+                let bar = render(8, 6, &[rect(1.0, top, right, bottom)], 0xFF00_0000);
+                for (x, y) in (0..8).flat_map(|x| (0..6).map(move |y| (x, y))) {
+                    let across = (right.min(x as f32 + 1.0) - (x as f32).max(1.0)).max(0.0);
+                    let want = if (y as f32) >= top && (y as f32) < bottom { across * 255.0 } else { 0.0 };
+                    let got = f32::from(alpha(&bar, 8, x, y));
+                    assert!((got - want).abs() <= 1.0, "right {right}, {top}..{bottom}: {got} at {x} {y}, not {want}");
+                }
+            }
+        }
     }
 
     #[test]
