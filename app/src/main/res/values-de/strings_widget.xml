@@ -17,5 +17,26 @@
     <string name="widget_no_notebooks">Noch kein Heft</string>
     <string name="widget_no_notebooks_text">Leg in der App eins an, dann kannst du es hierher holen.</string>
 
+    <string name="widget_recent">Zuletzt geöffnet</string>
+    <string name="widget_recent_text">Die Hefte, die du zuletzt offen hattest.</string>
+    <string name="widget_pinned">Angepinnt</string>
+    <string name="widget_pinned_text">Deine angepinnten Hefte.</string>
+    <string name="widget_folder">Ordner</string>
+    <string name="widget_folder_text">Die Hefte aus einem Ordner.</string>
+    <string name="widget_nothing_opened">Öffne ein Heft, dann steht es hier.</string>
+    <string name="widget_nothing_pinned">Halte ein Heft gedrückt und pinne es an.</string>
+    <string name="widget_empty_folder">In %1$s ist noch kein Heft.</string>
+    <string name="widget_folder_gone">Ordner gelöscht</string>
+    <string name="widget_nothing_chosen">Noch kein Ordner</string>
+    <string name="widget_choose_source">Ordner aussuchen</string>
+    <string name="widget_choose_other_source">Etwas anderes aussuchen</string>
+    <string name="widget_choose_shelf">Welche Hefte?</string>
+    <string name="widget_new_notebook">Neues Heft</string>
+
     <string name="widget_add">Auf den Startbildschirm</string>
+
+    <string name="shortcut_import">Dateien importieren</string>
+    <string name="shortcut_import_short">Importieren</string>
+    <string name="shortcut_search">Notizen durchsuchen</string>
+    <string name="shortcut_search_short">Suchen</string>
 </resources>

@@ -26,6 +26,13 @@ internal object WidgetIntents {
     fun newPage(context: Context, widgetId: Int, docId: String): PendingIntent =
         app(context, widgetId, MainActivity.ACTION_NEW_PAGE, docId)
 
+    /** A new notebook or whiteboard, ready to write ([MainActivity.ACTION_NEW_NOTEBOOK] and the like), the import or the search. */
+    fun action(context: Context, widgetId: Int, action: String): PendingIntent = app(context, widgetId, action)
+
+    /** The library, at [folderId] or at the top. */
+    fun notes(context: Context, widgetId: Int, folderId: String?): PendingIntent =
+        app(context, widgetId, MainActivity.ACTION_NOTES, folderId, MainActivity.EXTRA_FOLDER_ID)
+
     /** Lets the user choose what [widgetId] shows. */
     fun choose(context: Context, widgetId: Int): PendingIntent = pending(
         context,
@@ -44,12 +51,12 @@ internal object WidgetIntents {
     }
 
     /** An app that is already open is told ([MainActivity.onNewIntent]) instead of started a second time. */
-    private fun app(context: Context, widgetId: Int, action: String, docId: String): PendingIntent = pending(
+    private fun app(context: Context, widgetId: Int, action: String, target: String? = null, extra: String = MainActivity.EXTRA_DOC_ID): PendingIntent = pending(
         context,
         Intent(context, MainActivity::class.java)
             .setAction(action)
-            .setData(address(widgetId, action.substringAfterLast('.'), docId))
-            .putExtra(MainActivity.EXTRA_DOC_ID, docId)
+            .setData(address(widgetId, action.substringAfterLast('.'), target.orEmpty()))
+            .apply { if (target != null) putExtra(extra, target) }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
     )
 

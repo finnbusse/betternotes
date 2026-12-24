@@ -4,6 +4,8 @@
     <dimen name="widget_radius">28dp</dimen>
     <!-- 8dp inside of the edge. -->
     <dimen name="widget_inner_radius">20dp</dimen>
+    <!-- Of a cover on a shelf, 12dp inside of the edge. From Android 12 on covers are cut to shape instead. -->
+    <dimen name="widget_cover_radius">16dp</dimen>
     <!-- As on the cards of the app. -->
     <dimen name="widget_spine_width">4dp</dimen>
     <!-- The part of a spine drawable that reaches beyond its view, see widget_spine.xml. -->

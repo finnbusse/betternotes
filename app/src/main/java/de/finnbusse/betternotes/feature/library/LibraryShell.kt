@@ -95,6 +95,7 @@ import kotlinx.coroutines.launch
  *
  * @param onOpenDocument open a notebook / whiteboard / PDF in the editor, optionally at a page
  * @param importPdfUri a file handed to the app by another app (VIEW/SEND intent) to import, or null
+ * @param request what a widget or a launcher shortcut asked for, or null
  */
 @Composable
 fun LibraryShell(
@@ -102,9 +103,11 @@ fun LibraryShell(
     importPdfUri: Uri? = null,
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
+    request: LibraryRequest? = null,
+    onRequestHandled: () -> Unit = {},
 ) {
     val nav = rememberSaveable(saver = LibraryNavigator.Saver) { LibraryNavigator() }
-    LibraryShell(nav, onOpenDocument, importPdfUri, onImportHandled, modifier)
+    LibraryShell(nav, onOpenDocument, importPdfUri, onImportHandled, modifier, request, onRequestHandled)
 }
 
 /** The shell around a given [nav] state (tests start it in any section). */
@@ -115,6 +118,8 @@ internal fun LibraryShell(
     importPdfUri: Uri? = null,
     onImportHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
+    request: LibraryRequest? = null,
+    onRequestHandled: () -> Unit = {},
 ) {
     val app = LocalAppContainer.current
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
@@ -178,6 +183,20 @@ internal fun LibraryShell(
             showImport = { importOpen = true },
             drag = drag,
         )
+    }
+
+    LaunchedEffect(request) {
+        if (request == null) return@LaunchedEffect
+        overlay = null
+        when (request) {
+            is LibraryRequest.Notes -> nav.openFolder(request.folderId)
+            LibraryRequest.Import -> actions.importFiles(null)
+            LibraryRequest.Search -> {
+                nav.searchesAnew = true
+                nav.open(LibrarySection.SEARCH)
+            }
+        }
+        onRequestHandled()
     }
 
     LaunchedEffect(vm) {
@@ -250,7 +269,12 @@ internal fun LibraryShell(
                             when (section) {
                                 LibrarySection.HOME -> HomeScreen(data, actions)
                                 LibrarySection.NOTES -> NotesScreen(data, actions)
-                                LibrarySection.SEARCH -> SearchScreen(onOpenDocument, onBack = { nav.back(data.foldersById) })
+                                LibrarySection.SEARCH -> SearchScreen(
+                                    onOpenDocument,
+                                    onBack = { nav.back(data.foldersById) },
+                                    anew = nav.searchesAnew,
+                                    onAnew = { nav.searchesAnew = false },
+                                )
                                 LibrarySection.TRASH -> TrashScreen(data, actions)
                                 LibrarySection.SETTINGS -> SettingsScreen(restoreFrom, onRestoreHandled = { restoreFrom = null })
                             }

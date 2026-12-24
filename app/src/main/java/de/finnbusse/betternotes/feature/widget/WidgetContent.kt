@@ -3,19 +3,29 @@ package de.finnbusse.betternotes.feature.widget
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.LibrarySort
+import de.finnbusse.betternotes.core.model.StartSort
+import de.finnbusse.betternotes.feature.library.DocumentFilter
+import de.finnbusse.betternotes.feature.library.LibraryData
+import de.finnbusse.betternotes.feature.library.LibraryLogic
 
-/** What is seen of one notebook: nothing in here changes unless the picture of it has to. */
-internal data class NotebookFace(
+/** The cover of a notebook: nothing in here changes unless the picture of it has to. */
+internal data class Cover(
     val docId: String,
     val title: String,
     val type: DocumentType,
     val coverColor: Int,
     val paperColor: Int,
+    val pageId: String?,
+    val pageVersion: Long,
+)
+
+/** What is seen of a single notebook: its cover shows the page the user was on last. */
+internal data class NotebookFace(
+    val cover: Cover,
     /** Counted from 1. */
     val pageNumber: Int,
     val pageCount: Int,
-    val pageId: String?,
-    val pageVersion: Long,
 )
 
 /** What a widget for a single notebook has to show. */
@@ -30,6 +40,21 @@ internal sealed interface NotebookContent {
     data object Deleted : NotebookContent
 }
 
+/** Why there is no notebook on a shelf. */
+internal enum class EmptyShelf {
+    /** There is no notebook at all yet. */
+    NEW_USER,
+    NOTHING_OPENED,
+    NOTHING_PINNED,
+    EMPTY_FOLDER,
+
+    /** The folder was deleted. */
+    FOLDER_GONE,
+
+    /** Nothing was chosen for this widget. */
+    UNSET,
+}
+
 /** Decides what widgets show. Pure: it is handed what the library holds and changes nothing. */
 internal object WidgetContent {
     /**
@@ -40,21 +65,41 @@ internal object WidgetContent {
         source !is WidgetSource.Notebook -> NotebookContent.Unset
         document == null -> NotebookContent.Deleted
         document.trashedAt != null -> NotebookContent.InTrash
-        else -> NotebookContent.Shown(face(document, page))
+        else -> NotebookContent.Shown(NotebookFace(cover(document, page), (page?.position ?: 0) + 1, maxOf(document.pageCount, 1)))
     }
 
-    fun face(document: DocumentEntity, page: PageEntity?) = NotebookFace(
+    fun cover(document: DocumentEntity, page: PageEntity?) = Cover(
         docId = document.id,
         title = document.title,
         type = document.type,
         coverColor = document.coverColor,
         paperColor = page?.paperColor ?: document.defaultPaperColor,
-        pageNumber = (page?.position ?: 0) + 1,
-        pageCount = maxOf(document.pageCount, 1),
         pageId = page?.id,
         pageVersion = page?.thumbVersion ?: 0,
     )
 
     /** The index of the page the user was on last, within the pages there are. */
     fun lastPage(document: DocumentEntity): Int = document.lastPageIndex.coerceIn(0, maxOf(document.pageCount - 1, 0))
+
+    /**
+     * The notebooks on a shelf in their order. Opened last: only what was ever opened, whether it
+     * is pinned or not. Pinned ones and those of a folder stand as the app shows them.
+     */
+    fun shelf(source: WidgetSource?, library: LibraryData, startSort: StartSort, folderSort: LibrarySort, nameOrder: Comparator<String>): List<DocumentEntity> = when (source) {
+        WidgetSource.Recent -> LibraryLogic.startDocuments(library.documents, null, StartSort.OPENED).filter { it.lastOpenedAt != null }
+        WidgetSource.Pinned -> LibraryLogic.startDocuments(library.documents, null, startSort, nameOrder).filter { it.favorite }
+        is WidgetSource.Folder ->
+            if (source.folderId in library.foldersById) LibraryLogic.visibleDocuments(library, source.folderId, DocumentFilter(), folderSort, nameOrder) else emptyList()
+        is WidgetSource.Notebook, null -> emptyList()
+    }
+
+    /** Why [shelf] has no notebook for [source]. */
+    fun whyEmpty(source: WidgetSource?, library: LibraryData): EmptyShelf = when {
+        source == null || source is WidgetSource.Notebook -> EmptyShelf.UNSET
+        source is WidgetSource.Folder && source.folderId !in library.foldersById -> EmptyShelf.FOLDER_GONE
+        library.documents.isEmpty() -> EmptyShelf.NEW_USER
+        source is WidgetSource.Folder -> EmptyShelf.EMPTY_FOLDER
+        source == WidgetSource.Pinned -> EmptyShelf.NOTHING_PINNED
+        else -> EmptyShelf.NOTHING_OPENED
+    }
 }

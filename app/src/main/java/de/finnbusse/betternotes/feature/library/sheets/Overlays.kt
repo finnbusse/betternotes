@@ -111,6 +111,7 @@ fun LibraryActions.onFolderAction(action: FolderAction, folder: FolderEntity) = 
     FolderAction.RENAME -> show(Overlay.RenameFolder(folder))
     FolderAction.COLOR -> show(Overlay.FolderColor(folder))
     FolderAction.MOVE -> show(Overlay.MoveFolder(folder))
+    FolderAction.HOME_SCREEN -> vm.addToHomeScreen(WidgetSource.Folder(folder.id))
     FolderAction.DELETE -> show(Overlay.DeleteFolder(folder))
 }
 
@@ -296,8 +297,9 @@ fun FolderPickerSheet(
     }
 }
 
+/** Row of a [BnListGroup] that offers a place, [depth] steps below the top; [selected] is where one is. */
 @Composable
-private fun PickRow(label: String, depth: Int, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+internal fun PickRow(label: String, depth: Int, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier

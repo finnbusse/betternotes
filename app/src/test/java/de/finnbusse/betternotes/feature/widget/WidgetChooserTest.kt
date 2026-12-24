@@ -27,6 +27,7 @@ import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
+import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.testing.waitFor
@@ -62,6 +63,7 @@ class WidgetChooserTest {
     fun setUp() {
         warmUpNativeGraphics()
         app = context.appContainer
+        resetSettings(app)
         library = WidgetTestLibrary(app)
         launcher = Launcher(context)
     }
@@ -83,7 +85,7 @@ class WidgetChooserTest {
                     AndroidView({ HomeScreen.Wallpaper(it, night) }, Modifier.fillMaxSize())
                     BetterNotesTheme(if (night) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false, accent = AccentColor.INK) {
                         CompositionLocalProvider(LocalAppContainer provides app, LocalLibraryClock provides Clock.fixed(Instant.ofEpochMilli(WidgetTestLibrary.NOW), ZoneOffset.UTC)) {
-                            WidgetChooser(kind, onChoose = {}, onDismiss = {})
+                            WidgetChooser(kind, kind.source, onChoose = {}, onDismiss = {})
                         }
                     }
                 }
@@ -116,6 +118,14 @@ class WidgetChooserTest {
     @Test
     fun pictureOfAnEmptyLibrary() = picture("widget_chooser_empty")
 
+    @Test
+    fun pictureOfTheShelves() {
+        library.seed()
+        library.folder("Schule", 6)
+        library.folder("Projekt mit einem langen Namen", 1)
+        picture("widget_chooser_shelf", kind = WidgetKind.RECENT)
+    }
+
     private fun open(id: Int): ActivityScenario<WidgetChooserActivity> =
         ActivityScenario.launchActivityForResult(WidgetChooserActivity.intent(context, id))
 
@@ -127,13 +137,29 @@ class WidgetChooserTest {
         open(id).use { scenario ->
             compose.waitFor("the notebooks") { compose.onAllNodesWithText("Physik").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Physik").performClick()
-            compose.waitFor("the end") { scenario.state == Lifecycle.State.DESTROYED || app.widgets.sourceOf(id) != null }
+            compose.waitFor("the end") { scenario.state == Lifecycle.State.DESTROYED || app.widgets.sourceOf(id, WidgetKind.NOTEBOOK) != null }
             settle()
             assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
             assertEquals(id, scenario.result.resultData.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0))
         }
-        assertEquals(WidgetSource.Notebook(docId), app.widgets.sourceOf(id))
+        assertEquals(WidgetSource.Notebook(docId), app.widgets.sourceOf(id, WidgetKind.NOTEBOOK))
         assertEquals("Physik", launcher.draw(id, WidgetSize(176, 196)).texts().first())
+    }
+
+    @Test
+    fun aShelfCanShowAFolderInstead() {
+        library.folder("Physik")
+        library.add("Optik", 5, folder = "Physik")
+        library.add("Mathe", 6)
+        val id = launcher.place(WidgetKind.RECENT)
+        open(id).use { scenario ->
+            compose.waitFor("the folders") { compose.onAllNodesWithText("Physik").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Physik").performClick()
+            settle()
+            assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+        }
+        assertEquals(WidgetSource.Folder(library.folders.getValue("Physik")), app.widgets.sourceOf(id, WidgetKind.RECENT))
+        assertEquals(listOf("Optik"), launcher.draw(id, WidgetSize(176, 196)).texts())
     }
 
     @Test
@@ -145,7 +171,7 @@ class WidgetChooserTest {
             scenario.onActivity { it.finish() }
             assertEquals(Activity.RESULT_CANCELED, scenario.result.resultCode)
         }
-        assertNull(app.widgets.sourceOf(id))
+        assertNull(app.widgets.sourceOf(id, WidgetKind.NOTEBOOK))
     }
 
     @Test

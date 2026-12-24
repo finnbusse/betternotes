@@ -170,10 +170,12 @@ fun filterLabel(type: DocumentType?): Int = when (type) {
 @Composable
 fun rememberNameOrder(): Comparator<String> {
     val locale = LocalConfiguration.current.locales[0]
-    return remember(locale) {
-        val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
-        Comparator { a, b -> collator.compare(a, b) }
-    }
+    return remember(locale) { nameOrder(locale) }
+}
+
+fun nameOrder(locale: Locale): Comparator<String> {
+    val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
+    return Comparator { a, b -> collator.compare(a, b) }
 }
 
 @DrawableRes

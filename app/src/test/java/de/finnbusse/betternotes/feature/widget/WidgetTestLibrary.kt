@@ -62,6 +62,9 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
         RealInk.fill(app, docId, app.pages.getPages(docId)[page].id) { ink(Pen(it)) }
     }
 
+    /** [docId] was opened [ago] minutes ago. */
+    fun open(docId: String, ago: Long) = runBlocking { app.library.updateDocument(app.library.getDocument(docId)!!.copy(lastOpenedAt = NOW - ago * 60_000)) }
+
     fun folder(name: String, color: Int = 3) = runBlocking { folders[name] = app.library.createFolder(name, colorIndex = color).id }
 
     /** The whole library, as in the pictures. */
@@ -258,13 +261,13 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
         }
 
         fun woyzeck(p: Pen) {
-            p.write("Szene 5: Der Hauptmann", 96f, 74f, 13f, INK, 1.8f)
+            p.write("Szene 1: Der Hauptmann", 96f, 74f, 13f, INK, 1.8f)
             listOf(
-                "Woyzeck rasiert den Hauptmann.", "Er sagt fast nur: Jawohl, Herr", "Hauptmann. Dann der Bruch:", "Tugend muss man sich leisten",
-                "koennen, wer arm ist, kann es nicht.",
+                "Woyzeck rasiert den Hauptmann.", "Er sagt fast nur: Ist gut, Herr", "Hauptmann. Dann der Bruch:", "Tugend muss man sich erst leisten",
+                "wollen, wer arm ist, hat keine Wahl.",
             ).forEachIndexed { i, text -> p.write(text, 96f, 117f + i * 25.5f, 9.5f) }
             p.mark(96f, 291f, 350f)
-            p.write("Frage: Wer ist hier der Dumme?", 96f, 296f, 9.5f, RED, 1.6f)
+            p.write("Frage: Wer ist hier der Dumme", 96f, 296f, 9.5f, RED, 1.6f)
             p.write("Sprache: Dialekt gegen Phrasen", 96f, 346f, 9.5f)
         }
 
@@ -283,12 +286,12 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
             p.arrow(90f, 252f, 160f, 262f, BLUE, 1.6f)
             p.write("Magma", 346f, 340f, 10f, RED)
             p.write("Ozean", 112f, 222f, 10f, BLUE)
-            p.write("Hier entstehen die meisten Vulkane", 54f, 452f, 10.5f)
+            p.write("Hier entstehen die meisten Feuerberge", 54f, 452f, 10.5f)
         }
 
         fun benzene(p: Pen) {
             p.write("Benzol", 54f, 70f, 16f, 0xFF8B4A9E.toInt(), 2f)
-            p.write("Sechs C-Atome im Kreis, die Elektronen", 54f, 114f, 10.5f)
+            p.write("Ein Kreis aus Kohlenstoff, die Elektronen", 54f, 114f, 10.5f)
             p.write("sind auf alle verteilt.", 54f, 140f, 10.5f)
             fun corner(cx: Float, i: Int, r: Float) = cx + r * cos(i * 1.0472f + 0.5236f) to 260f + r * sin(i * 1.0472f + 0.5236f)
             for (cx in listOf(160f, 390f)) for (i in 0..5) {

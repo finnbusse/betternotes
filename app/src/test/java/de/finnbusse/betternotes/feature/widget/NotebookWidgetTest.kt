@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -46,6 +47,7 @@ class NotebookWidgetTest {
     fun setUp() {
         warmUpNativeGraphics()
         app = context.appContainer
+        resetSettings(app)
         library = WidgetTestLibrary(app)
         launcher = Launcher(context)
     }
@@ -194,12 +196,12 @@ class NotebookWidgetTest {
         val provider = NotebookWidget()
         // Restored on another home screen: 1 is 12 now, and 2 is 11.
         provider.onRestored(context, ids, intArrayOf(12, 11))
-        assertEquals(WidgetSource.Notebook(physics), app.widgets.sourceOf(12))
-        assertEquals(WidgetSource.Notebook(maths), app.widgets.sourceOf(11))
-        assertNull(app.widgets.sourceOf(ids[0]))
+        assertEquals(WidgetSource.Notebook(physics), app.widgets.sourceOf(12, WidgetKind.NOTEBOOK))
+        assertEquals(WidgetSource.Notebook(maths), app.widgets.sourceOf(11, WidgetKind.NOTEBOOK))
+        assertNull(app.widgets.sourceOf(ids[0], WidgetKind.NOTEBOOK))
         provider.onDeleted(context, intArrayOf(12))
-        assertNull(app.widgets.sourceOf(12))
-        assertEquals(WidgetSource.Notebook(maths), app.widgets.sourceOf(11))
+        assertNull(app.widgets.sourceOf(12, WidgetKind.NOTEBOOK))
+        assertEquals(WidgetSource.Notebook(maths), app.widgets.sourceOf(11, WidgetKind.NOTEBOOK))
     }
 
     @Test

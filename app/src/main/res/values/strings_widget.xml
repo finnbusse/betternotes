@@ -17,5 +17,26 @@
     <string name="widget_no_notebooks">No notebook yet</string>
     <string name="widget_no_notebooks_text">Create one in the app first, then you can put it here.</string>
 
+    <string name="widget_recent">Opened last</string>
+    <string name="widget_recent_text">The notebooks you opened last.</string>
+    <string name="widget_pinned">Pinned</string>
+    <string name="widget_pinned_text">Your pinned notebooks.</string>
+    <string name="widget_folder">Folder</string>
+    <string name="widget_folder_text">The notebooks of a folder.</string>
+    <string name="widget_nothing_opened">Open a notebook and it stands here.</string>
+    <string name="widget_nothing_pinned">Touch and hold a notebook in the app and pin it.</string>
+    <string name="widget_empty_folder">There is no notebook in %1$s yet.</string>
+    <string name="widget_folder_gone">Folder deleted</string>
+    <string name="widget_nothing_chosen">No folder yet</string>
+    <string name="widget_choose_source">Choose a folder</string>
+    <string name="widget_choose_other_source">Choose something else</string>
+    <string name="widget_choose_shelf">Which notebooks?</string>
+    <string name="widget_new_notebook">New notebook</string>
+
     <string name="widget_add">Add to home screen</string>
+
+    <string name="shortcut_import">Import files</string>
+    <string name="shortcut_import_short">Import</string>
+    <string name="shortcut_search">Search your notes</string>
+    <string name="shortcut_search_short">Search</string>
 </resources>

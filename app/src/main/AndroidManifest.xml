@@ -89,6 +89,39 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_notebook" />
         </receiver>
+        <receiver
+            android:name=".feature.widget.RecentWidget"
+            android:exported="false"
+            android:label="@string/widget_recent">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_recent" />
+        </receiver>
+        <receiver
+            android:name=".feature.widget.PinnedWidget"
+            android:exported="false"
+            android:label="@string/widget_pinned">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pinned" />
+        </receiver>
+        <receiver
+            android:name=".feature.widget.FolderWidget"
+            android:exported="false"
+            android:label="@string/widget_folder">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_folder" />
+        </receiver>
 
         <!--
             ML Kit is started when handwriting is recognised, a model is loaded or the document

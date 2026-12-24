@@ -1,35 +1,49 @@
 package de.finnbusse.betternotes.feature.widget
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.finnbusse.betternotes.MainActivity
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.feature.library.importing.PickedFiles
 import de.finnbusse.betternotes.testing.waitFor
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
-import java.util.concurrent.TimeUnit
+import org.xmlpull.v1.XmlPullParser
 
 /** What the app does when a widget is tapped, closed and while something else is open. */
 @RunWith(AndroidJUnit4::class)
@@ -144,5 +158,113 @@ class WidgetOpensAppTest {
             activity.waitForEditor(board)
             assertEquals(1, runBlocking { app.pages.getPages(board) }.size)
         }
+    }
+
+    /** What the app asked the system for: the file picker. */
+    private fun ActivityScenario<MainActivity>.picker(): Intent? {
+        var intent: Intent? = null
+        onActivity { intent = shadowOf(it).nextStartedActivityForResult?.intent }
+        return intent
+    }
+
+    private fun ActivityScenario<MainActivity>.waitForPicker(): Intent {
+        var intent: Intent? = null
+        compose.waitFor("the file picker") { picker()?.also { intent = it } != null }
+        return intent!!
+    }
+
+    @Test
+    fun importAsksForFilesAtOnceAndCancellingLeavesTheLibrary() {
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_IMPORT)).use { activity ->
+            val picker = activity.waitForPicker()
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.action)
+            assertArrayEquals(PickedFiles.PICKER_TYPES, picker.getStringArrayExtra(Intent.EXTRA_MIME_TYPES))
+            activity.onActivity { shadowOf(it).receiveResult(picker, Activity.RESULT_CANCELED, null) }
+            settle()
+            activity.waitForLibrary()
+            assertNull(activity.picker())
+            // Only once: turning the device asks for nothing again.
+            activity.recreate()
+            settle()
+            assertNull(activity.picker())
+        }
+    }
+
+    @Test
+    fun importWhileANotebookIsOpenSavesItFirst() {
+        val physics = library.add("Physik", 5)
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_OPEN, physics)).use { activity ->
+            activity.waitForEditor(physics)
+            val pageId = runBlocking { app.pages.getPages(physics) }.single().id
+            val file = app.files.pageFile(physics, pageId)
+            val before = file.length()
+            activity.onActivity {
+                val page = app.pageStore.acquire(physics, pageId)
+                WidgetTestLibrary.freeFall(WidgetTestLibrary.Pen(page.handle))
+                app.pageStore.markChanged(page, 0)
+                app.pageStore.release(page)
+            }
+            activity.tapAgain(tap(MainActivity.ACTION_IMPORT))
+            activity.waitForPicker()
+            activity.waitForLibrary()
+            compose.waitFor("the page on the disk") { file.length() > before + 1_000 }
+        }
+    }
+
+    private fun searchField() = compose.onNode(hasSetTextAction())
+
+    private fun keyboard(): Boolean = shadowOf(context.getSystemService(InputMethodManager::class.java)).isSoftInputVisible
+
+    @Test
+    fun searchIsReadyToType() {
+        library.add("Physik", 5)
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_SEARCH)).use { activity ->
+            compose.waitFor("the keyboard") { keyboard() }
+            searchField().assertIsFocused().performTextInput("Phy")
+            settle()
+            // Once more from the home screen, with the last search still there.
+            activity.tapAgain(tap(MainActivity.ACTION_SEARCH))
+            settle()
+            searchField().assertIsFocused().assert(hasText("Phy").not())
+        }
+    }
+
+    @Test
+    fun searchWhileANotebookIsOpen() {
+        val physics = library.add("Physik", 5)
+        ActivityScenario.launch<MainActivity>(tap(MainActivity.ACTION_OPEN, physics)).use { activity ->
+            activity.waitForEditor(physics)
+            activity.tapAgain(tap(MainActivity.ACTION_SEARCH))
+            compose.waitFor("the search") { activity.canvas() == null && compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitFor("the keyboard") { keyboard() }
+            searchField().assertIsFocused()
+        }
+    }
+
+    @Test
+    fun aFolderOpensInTheLibrary() {
+        library.folder("Schule")
+        library.add("Physik", 5, folder = "Schule")
+        library.add("Tagebuch", 6)
+        val notes = tap(MainActivity.ACTION_NOTES).putExtra(MainActivity.EXTRA_FOLDER_ID, library.folders.getValue("Schule"))
+        ActivityScenario.launch<MainActivity>(notes).use { activity ->
+            compose.waitFor("the folder") { compose.onAllNodesWithText("Physik").fetchSemanticsNodes().isNotEmpty() }
+            settle()
+            compose.onAllNodesWithText("Tagebuch").assertCountEquals(0)
+            // A folder that is gone by now leads to all of them.
+            activity.tapAgain(tap(MainActivity.ACTION_NOTES).putExtra(MainActivity.EXTRA_FOLDER_ID, "gone"))
+            compose.waitFor("all notebooks") { compose.onAllNodesWithText("Tagebuch").fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    @Test
+    fun theLauncherShortcutsAreThoseOfTheQuickAccess() {
+        val names = context.resources.getXml(R.xml.shortcuts).use { xml ->
+            generateSequence { xml.next().takeIf { it != XmlPullParser.END_DOCUMENT } }
+                .filter { it == XmlPullParser.START_TAG && xml.name == "intent" }
+                .map { xml.getAttributeValue("http://schemas.android.com/apk/res/android", "action") }
+                .toList()
+        }
+        assertEquals(listOf(MainActivity.ACTION_NEW_NOTEBOOK, MainActivity.ACTION_NEW_WHITEBOARD, MainActivity.ACTION_IMPORT, MainActivity.ACTION_SEARCH), names)
     }
 }

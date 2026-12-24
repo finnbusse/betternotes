@@ -66,7 +66,7 @@ import de.finnbusse.betternotes.feature.library.libraryDrag
 /** What can be done with a document from its context menu or the selection bar. */
 enum class DocumentAction { SELECT, PIN, RENAME, TAGS, COLOR, MOVE, DUPLICATE, HOME_SCREEN, EXPORT, DELETE }
 
-enum class FolderAction { RENAME, COLOR, MOVE, DELETE }
+enum class FolderAction { RENAME, COLOR, MOVE, HOME_SCREEN, DELETE }
 
 /** "vor 5 Min. · 12 Seiten", "Gestern · PDF · 86 Seiten", "Sa. · Whiteboard" (+ folder when given). */
 @Composable
@@ -471,6 +471,7 @@ fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, onAction: (FolderAction
             MenuTile(R.drawable.ms_palette, stringResource(R.string.library_action_color), pick(FolderAction.COLOR))
         }
         BnListGroup {
+            if (canPinWidgets()) LibraryMenuItem(stringResource(R.string.widget_add), R.drawable.ms_add_to_home_screen, pick(FolderAction.HOME_SCREEN))
             LibraryMenuItem(stringResource(R.string.action_delete), R.drawable.ms_delete, pick(FolderAction.DELETE), destructive = true)
         }
     }

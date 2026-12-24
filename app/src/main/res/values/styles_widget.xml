@@ -22,6 +22,14 @@
         <item name="android:textSize">12sp</item>
     </style>
 
+    <!-- The one line of an empty widget. -->
+    <style name="WidgetLine" parent="WidgetDetail">
+        <item name="android:gravity">center</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+        <item name="android:maxLines">3</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
     <style name="WidgetDetail">
         <item name="android:ellipsize">end</item>
         <item name="android:fontFamily">sans-serif</item>

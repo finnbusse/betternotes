@@ -51,8 +51,9 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
 
     fun px(dp: Int): Int = (dp * density).roundToInt()
 
-    /** Before Android 12 the launcher does not cut widgets to shape: their pictures are round themselves. */
-    private val pictureRadius: Float = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) resources.getDimension(R.dimen.widget_radius) else 0f
+    /** From Android 12 on the launcher cuts widgets and what is in them to shape; before, their pictures are round themselves. */
+    private val cutsToShape = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    private val pictureRadius: Float = if (cutsToShape) 0f else resources.getDimension(R.dimen.widget_radius)
 
     /** One set of views for each size the widget has; the launcher takes the one that fits. */
     fun sized(views: Map<WidgetSize, RemoteViews>): RemoteViews {
@@ -68,13 +69,13 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     // ----------------------------------------------------------------- one notebook
 
     /** The page in a notebook widget of [size]; [aspect] is width by height of the page. */
-    fun pageArea(face: NotebookFace, plan: NotebookPlan, size: WidgetSize, aspect: Float): PageArea {
+    fun pageArea(cover: Cover, plan: NotebookPlan, size: WidgetSize, aspect: Float): PageArea {
         val r = pictureRadius
         return when (plan.style) {
             NotebookStyle.PAGE -> PageArea(size, if (plan.wide) 0 else LABEL_HEIGHT + LABEL_GAP, Corners(r))
             NotebookStyle.SMALL -> if (plan.title) PageArea(size.copy(height = size.height - STRIP_HEIGHT), 0, Corners(topLeft = r, topRight = r)) else PageArea(size, 0, Corners(r))
             NotebookStyle.BESIDE -> {
-                val ratio = if (face.type == DocumentType.WHITEBOARD) 1.33f else aspect.coerceIn(0.7f, 1.3f)
+                val ratio = if (cover.type == DocumentType.WHITEBOARD) 1.33f else aspect.coerceIn(0.7f, 1.3f)
                 PageArea(WidgetSize((size.height * ratio).coerceAtMost(size.width * 0.45f).roundToInt(), size.height), 0, Corners(topLeft = r, bottomLeft = r))
             }
         }
@@ -91,8 +92,9 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
             },
         )
         views.setImageViewBitmap(R.id.widget_page, picture)
-        val spine = spine(views, face)
-        views.setTextViewText(R.id.widget_title, face.title)
+        val spine = spine(views, face.cover)
+        views.setTextViewText(R.id.widget_title, face.cover.title)
+        views.setInt(R.id.widget_title, "setMaxLines", plan.lines)
         if (plan.style == NotebookStyle.SMALL) {
             views.show(R.id.widget_label, plan.title)
         } else {
@@ -102,7 +104,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
             if (plan.plus) {
                 ink(views, R.id.widget_plus_disc, R.id.widget_plus_icon)
                 views.onTap(R.id.widget_plus, newPage)
-                views.setContentDescription(R.id.widget_plus, context.getString(R.string.widget_new_page_in, face.title))
+                views.setContentDescription(R.id.widget_plus, context.getString(R.string.widget_new_page_in, face.cover.title))
             }
         }
         // Without the button the words end where they begin. A label as wide as its words gives them air.
@@ -114,7 +116,7 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
             views.setViewPadding(R.id.widget_label_space, start, px(LABEL_GAP), px(LABEL_GAP), px(LABEL_GAP))
         }
         views.onTap(android.R.id.background, open)
-        views.setContentDescription(android.R.id.background, "${face.title}, ${place(face)}")
+        views.setContentDescription(android.R.id.background, "${face.cover.title}, ${place(face)}")
         return views
     }
 
@@ -124,9 +126,10 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         else -> size.width - 2 * LABEL_GAP - (if (spine) 4 else 0) - 12 - (if (plan.plus) 56 else 12)
     }
 
-    /** A widget without its notebook: [title] says why, [detail] what a tap does. */
-    fun withoutNotebook(size: WidgetSize, title: String, detail: String, choose: PendingIntent?): RemoteViews {
+    /** A widget without what it is to show: [title] says why, [detail] what a tap does. It keeps the surface of its kind. */
+    fun withoutNotebook(size: WidgetSize, title: String, detail: String, shelf: Boolean, choose: PendingIntent?): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_notebook_none)
+        if (shelf) views.setInt(android.R.id.background, "setBackgroundResource", R.drawable.widget_pane)
         val words = size.width >= 120
         views.show(R.id.widget_label, words)
         views.show(R.id.widget_icon, !words)
@@ -137,9 +140,86 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
         return views
     }
 
+    // ----------------------------------------------------------------- several notebooks
+
+    /** Of a cover on a shelf in px: concentric with the widget's corners, but a small cover still has the shape of a page. */
+    private fun coverRadius(plan: ShelfPlan): Float =
+        (resources.getDimension(R.dimen.widget_radius) - px(plan.padding)).coerceIn(px(4).toFloat(), maxOf(px(plan.cover.width) / 4f, px(4).toFloat()))
+
+    /** What the picture of a cover is cut to, and the hairline around it, when it is drawn at [scale]. */
+    fun coverShape(plan: ShelfPlan, scale: Float): Pair<Corners, Edge> {
+        val round = Corners(coverRadius(plan)).scaled(scale)
+        return (if (cutsToShape) Corners() else round) to Edge(density * scale, round)
+    }
+
+    fun shelf(covers: List<Cover>, plan: ShelfPlan, pictures: Map<Cover, Bitmap>, open: (Cover) -> PendingIntent?): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_shelf)
+        val around = px(plan.padding) - px(WidgetSizes.SHELF_GAP) / 2
+        views.setViewPadding(android.R.id.background, around, around, around, around)
+        views.removeAllViews(android.R.id.background)
+        for (row in 0 until plan.rows) {
+            val shelf = RemoteViews(context.packageName, R.layout.widget_shelf_row)
+            shelf.removeAllViews(R.id.widget_row)
+            for (column in 0 until plan.columns) {
+                val cover = covers.getOrNull(row * plan.columns + column)
+                shelf.addView(R.id.widget_row, if (cover == null) RemoteViews(context.packageName, R.layout.widget_shelf_space) else onShelf(cover, plan, pictures.getValue(cover), open(cover)))
+            }
+            views.addView(android.R.id.background, shelf)
+        }
+        return views
+    }
+
+    private fun onShelf(cover: Cover, plan: ShelfPlan, picture: Bitmap, open: PendingIntent?): RemoteViews {
+        val views = RemoteViews(context.packageName, if (plan.beside) R.layout.widget_shelf_beside else R.layout.widget_shelf_cover)
+        views.setImageViewBitmap(R.id.widget_page, picture)
+        views.setTextViewText(R.id.widget_title, cover.title)
+        if (plan.beside && plan.words >= 88) views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 14f)
+        spine(views, cover)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setViewOutlinePreferredRadius(R.id.widget_cover, coverRadius(plan), TypedValue.COMPLEX_UNIT_PX)
+        views.onTap(R.id.widget_cell, open)
+        views.setContentDescription(R.id.widget_cell, cover.title)
+        return views
+    }
+
+    /** A shelf without notebooks: a [line] that says how it fills, with what a tap on it does. */
+    fun emptyShelf(size: WidgetSize, line: String, tap: PendingIntent?): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_shelf_empty)
+        views.show(R.id.widget_new, false)
+        views.setTextViewText(R.id.widget_line, line)
+        if (size.height < 100 || size.width < 180) views.setTextViewTextSize(R.id.widget_line, TypedValue.COMPLEX_UNIT_SP, 12f)
+        views.onTap(android.R.id.background, tap)
+        views.setContentDescription(android.R.id.background, line)
+        return views
+    }
+
+    /** A shelf of someone who has no notebook yet. */
+    fun firstNotebook(size: WidgetSize, create: PendingIntent?): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_shelf_empty)
+        views.show(R.id.widget_line, false)
+        newNotebook(views, label = size.width >= 160, create)
+        return views
+    }
+
+    /** The ink button for a new notebook, a pill with its [label] or round without. */
+    private fun newNotebook(views: RemoteViews, label: Boolean, create: PendingIntent?) {
+        if (!label) {
+            views.show(R.id.widget_new_label, false)
+            views.setViewPadding(R.id.widget_new_content, px(12), 0, px(12), 0)
+        }
+        ink?.let {
+            tint(views, R.id.widget_new_pill, it.light, it.dark)
+            tint(views, R.id.widget_new_icon, it.onLight, it.onDark)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setColorInt(R.id.widget_new_label, "setTextColor", it.onLight, it.onDark)
+        }
+        views.onTap(R.id.widget_new, create)
+        views.setContentDescription(R.id.widget_new, context.getString(R.string.widget_new_notebook))
+    }
+
+    // --------------------------------------------------------------------- the rest
+
     /** Where one is in the notebook: "Seite 12 von 24", or "Seite 12" when [width] dp are too few for it. */
     private fun place(face: NotebookFace, width: Int = Int.MAX_VALUE): String {
-        if (face.type == DocumentType.WHITEBOARD) return context.getString(R.string.type_whiteboard)
+        if (face.cover.type == DocumentType.WHITEBOARD) return context.getString(R.string.type_whiteboard)
         if (face.pageCount == 1) return resources.getQuantityString(R.plurals.page_count, 1, 1)
         val all = context.getString(R.string.widget_page_of, face.pageNumber, face.pageCount)
         return if (detailPaint.measureText(all) <= width * density) all else context.getString(R.string.widget_page, face.pageNumber)
@@ -148,12 +228,12 @@ internal class WidgetPainter(private val context: Context, private val ink: Widg
     private val detailPaint = TextPaint().apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics) }
 
     /** Colours the spine like the cards of the app do; false for a notebook that has none. */
-    private fun spine(views: RemoteViews, face: NotebookFace): Boolean {
-        val shown = face.coverColor != NEUTRAL_COLOR && face.type != DocumentType.WHITEBOARD
+    private fun spine(views: RemoteViews, cover: Cover): Boolean {
+        val shown = cover.coverColor != NEUTRAL_COLOR && cover.type != DocumentType.WHITEBOARD
         views.show(R.id.widget_spine, shown)
         if (!shown) return false
-        val light = BnPalette.tone(face.coverColor, dark = false).accent.toArgb()
-        val dark = BnPalette.tone(face.coverColor, dark = true).accent.toArgb()
+        val light = BnPalette.tone(cover.coverColor, dark = false).accent.toArgb()
+        val dark = BnPalette.tone(cover.coverColor, dark = true).accent.toArgb()
         tint(views, R.id.widget_spine, light, dark)
         return true
     }

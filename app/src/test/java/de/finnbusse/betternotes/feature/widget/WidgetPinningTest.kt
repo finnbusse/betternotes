@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -15,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
+import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
@@ -53,6 +55,7 @@ class WidgetPinningTest {
     fun setUp() {
         warmUpNativeGraphics()
         app = context.appContainer
+        resetSettings(app)
         library = WidgetTestLibrary(app)
         launcher = Launcher(context)
         launcher.shadow.setRequestPinAppWidgetSupported(true)
@@ -79,7 +82,7 @@ class WidgetPinningTest {
     }
 
     private fun menuOf(name: String) {
-        compose.onNodeWithText(name).performTouchInput { longClick() }
+        compose.onAllNodesWithText(name).onLast().performTouchInput { longClick() }
         settle()
     }
 
@@ -94,8 +97,21 @@ class WidgetPinningTest {
         compose.onNodeWithText("Auf den Startbildschirm").performClick()
         compose.waitFor("the widget") { launcher.ids(WidgetKind.NOTEBOOK).any { launcher.sent(it) != null } }
         val id = launcher.ids(WidgetKind.NOTEBOOK).single()
-        assertEquals(WidgetSource.Notebook(library.id(WidgetTestLibrary.BIOLOGY)), app.widgets.sourceOf(id))
+        assertEquals(WidgetSource.Notebook(library.id(WidgetTestLibrary.BIOLOGY)), app.widgets.sourceOf(id, WidgetKind.NOTEBOOK))
         assertEquals(listOf(WidgetTestLibrary.BIOLOGY, "Seite 5 von 12"), launcher.draw(id, WidgetSize(176, 196)).texts())
+    }
+
+    @Test
+    fun aFolderGoesToTheHomeScreenFromItsMenu() {
+        library.seed()
+        show(LibrarySection.NOTES)
+        menuOf("Physik")
+        capture("widget_menu_folder")
+        compose.onNodeWithText("Auf den Startbildschirm").performClick()
+        compose.waitFor("the widget") { launcher.ids(WidgetKind.FOLDER).any { launcher.sent(it) != null } }
+        val id = launcher.ids(WidgetKind.FOLDER).single()
+        assertEquals(WidgetSource.Folder(library.folders.getValue("Physik")), app.widgets.sourceOf(id, WidgetKind.FOLDER))
+        assertEquals(listOf(WidgetTestLibrary.PHYSICS, WidgetTestLibrary.SCRIPT), launcher.draw(id, WidgetSize(176, 196)).texts())
     }
 
     @Test
@@ -105,6 +121,16 @@ class WidgetPinningTest {
         show(LibrarySection.NOTES)
         menuOf(WidgetTestLibrary.BIOLOGY)
         compose.onNodeWithText("Duplizieren").assertExists()
+        compose.onAllNodesWithText("Auf den Startbildschirm").assertCountEquals(0)
+    }
+
+    @Test
+    fun norInTheMenuOfAFolder() {
+        launcher.shadow.setRequestPinAppWidgetSupported(false)
+        library.seed()
+        show(LibrarySection.NOTES)
+        menuOf("Physik")
+        compose.onNodeWithText("Löschen").assertExists()
         compose.onAllNodesWithText("Auf den Startbildschirm").assertCountEquals(0)
     }
 }

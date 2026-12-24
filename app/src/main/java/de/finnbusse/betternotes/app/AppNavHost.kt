@@ -20,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import de.finnbusse.betternotes.feature.editor.EditorScreen
 import de.finnbusse.betternotes.feature.editor.SplitViewState
+import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.LibraryShell
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -58,6 +59,8 @@ fun AppNavHost(
     onImportHandled: () -> Unit,
     onOpenInNewWindow: (docId: String) -> Unit,
     modifier: Modifier = Modifier,
+    request: LibraryRequest? = null,
+    onRequestHandled: () -> Unit = {},
 ) {
     val app = LocalAppContainer.current
     val scope = rememberCoroutineScope()
@@ -75,6 +78,9 @@ fun AppNavHost(
         }
     }
 
+    // The library answers it: a notebook that is open is closed first, and saved with that.
+    LaunchedEffect(request) { if (request != null) navController.popBackStack<LibraryRoute>(inclusive = false) }
+
     NavHost(
         navController = navController,
         startDestination = LibraryRoute,
@@ -90,6 +96,8 @@ fun AppNavHost(
                 onOpenDocument = ::openEditor,
                 importPdfUri = importPdfUri,
                 onImportHandled = onImportHandled,
+                request = request,
+                onRequestHandled = onRequestHandled,
             )
         }
         composable<EditorRoute> { entry ->

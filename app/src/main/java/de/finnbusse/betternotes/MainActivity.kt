@@ -36,12 +36,14 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.QuickCreate
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var importPdfUri by mutableStateOf<Uri?>(null)
     private var pending by mutableStateOf<EditorRoute?>(null)
+    private var request by mutableStateOf<LibraryRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -83,6 +85,8 @@ class MainActivity : ComponentActivity() {
                                 importPdfUri = importPdfUri,
                                 onImportHandled = { importPdfUri = null },
                                 onOpenInNewWindow = ::openInNewWindow,
+                                request = request,
+                                onRequestHandled = { request = null },
                             )
                         }
                     }
@@ -148,6 +152,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (docId != null) pending = EditorRoute(docId)
+        libraryRequest(intent)?.let {
+            intent.action = Intent.ACTION_MAIN
+            request = it
+            return
+        }
         shortcutType(intent.action)?.let { type ->
             // Consumed once: a recreated activity must not create a second document.
             intent.action = Intent.ACTION_MAIN
@@ -186,6 +195,20 @@ class MainActivity : ComponentActivity() {
         /** Widgets: open the notebook [EXTRA_DOC_ID] where it was left, or at a fresh page at its end. */
         const val ACTION_OPEN = "de.finnbusse.betternotes.action.OPEN"
         const val ACTION_NEW_PAGE = "de.finnbusse.betternotes.action.NEW_PAGE"
+
+        /** Widgets and launcher shortcuts: the library (at [EXTRA_FOLDER_ID]), its file picker, its search. */
+        const val ACTION_NOTES = "de.finnbusse.betternotes.action.NOTES"
+        const val ACTION_IMPORT = "de.finnbusse.betternotes.action.IMPORT"
+        const val ACTION_SEARCH = "de.finnbusse.betternotes.action.SEARCH"
+        const val EXTRA_FOLDER_ID = "de.finnbusse.betternotes.FOLDER_ID"
+
+        /** What [intent] asks of the library, or null. */
+        fun libraryRequest(intent: Intent): LibraryRequest? = when (intent.action) {
+            ACTION_NOTES -> LibraryRequest.Notes(intent.getStringExtra(EXTRA_FOLDER_ID))
+            ACTION_IMPORT -> LibraryRequest.Import
+            ACTION_SEARCH -> LibraryRequest.Search
+            else -> null
+        }
 
         /** The document type a launcher shortcut [action] creates, or null. */
         fun shortcutType(action: String?): DocumentType? = when (action) {

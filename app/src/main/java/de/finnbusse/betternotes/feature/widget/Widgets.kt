@@ -11,11 +11,15 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Display
 import android.widget.RemoteViews
+import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.feature.library.LibraryData
+import de.finnbusse.betternotes.feature.library.components.nameOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -24,9 +28,28 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
-/** The kinds of widgets, each with its entry in the launcher's list and the size it has at first on most devices. */
-enum class WidgetKind(internal val provider: Class<out WidgetProvider>, internal val usualSize: WidgetSize) {
+/**
+ * The kinds of widgets.
+ *
+ * @param usualSize the size one has at first on most devices
+ * @param source what one shows until the user chose something else; null: it has to be chosen
+ */
+enum class WidgetKind(internal val provider: Class<out WidgetProvider>, internal val usualSize: WidgetSize, internal val source: WidgetSource? = null) {
     NOTEBOOK(NotebookWidget::class.java, WidgetSize(176, 196)),
+    RECENT(RecentWidget::class.java, WidgetSize(372, 196), WidgetSource.Recent),
+    PINNED(PinnedWidget::class.java, WidgetSize(372, 196), WidgetSource.Pinned),
+    FOLDER(FolderWidget::class.java, WidgetSize(372, 196)),
+    ;
+
+    companion object {
+        /** The kind to place for [source]. */
+        internal fun of(source: WidgetSource): WidgetKind = when (source) {
+            is WidgetSource.Notebook -> NOTEBOOK
+            WidgetSource.Recent -> RECENT
+            WidgetSource.Pinned -> PINNED
+            is WidgetSource.Folder -> FOLDER
+        }
+    }
 }
 
 /**
@@ -86,7 +109,7 @@ class Widgets(private val app: AppContainer) {
      * It learns what it shows when the launcher says that it is there ([WidgetProvider]).
      */
     suspend fun pin(source: WidgetSource) {
-        val kind = WidgetKind.NOTEBOOK
+        val kind = WidgetKind.of(source)
         val manager = manager ?: return
         val extras = Bundle()
         preview(kind, source, kind.usualSize)?.let { extras.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, it) }
@@ -101,7 +124,7 @@ class Widgets(private val app: AppContainer) {
     /** How a widget of [kind] with [source] looks at [size], with the user's own pages; null when it cannot be drawn. */
     internal suspend fun preview(kind: WidgetKind, source: WidgetSource?, size: WidgetSize): RemoteViews? = try {
         app.awaitLibrary()
-        look(null, kind, source, listOf(size), WidgetPainter(context, WidgetInk.of(context, settings()))).draw(false)
+        look(null, kind, source ?: kind.source, listOf(size), WidgetPainter(context, WidgetInk.of(context, settings()))).draw(false)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
@@ -109,7 +132,8 @@ class Widgets(private val app: AppContainer) {
         null
     }
 
-    internal fun sourceOf(id: Int): WidgetSource? = store.source(id)
+    /** What the widget [id] of [kind] shows; null when that has to be chosen first. */
+    internal fun sourceOf(id: Int, kind: WidgetKind): WidgetSource? = store.source(id) ?: kind.source
 
     internal fun removed(ids: IntArray) = store.remove(ids.toList())
 
@@ -150,7 +174,7 @@ class Widgets(private val app: AppContainer) {
             for ((id, kind) in widgets) {
                 try {
                     val sizes = WidgetSizes.of(manager.getAppWidgetOptions(id), fallback = kind.usualSize)
-                    val view = look(id, kind, store.source(id), sizes, painter)
+                    val view = look(id, kind, sourceOf(id, kind), sizes, painter)
                     val signature = signature(view.content, sizes, settings)
                     if (!always && signature == store.shown(id)) continue
                     val views = view.draw(!always && store.shown(id) != null) ?: continue
@@ -176,6 +200,7 @@ class Widgets(private val app: AppContainer) {
     /** What a widget of [kind] with [source] shows in each of [sizes]. Without an [id] it is a picture of one: nothing in it can be tapped. */
     private suspend fun look(id: Int?, kind: WidgetKind, source: WidgetSource?, sizes: List<WidgetSize>, painter: WidgetPainter): View = when (kind) {
         WidgetKind.NOTEBOOK -> notebook(id, source, sizes, painter)
+        WidgetKind.RECENT, WidgetKind.PINNED, WidgetKind.FOLDER -> shelf(id, source, sizes, painter)
     }
 
     // ----------------------------------------------------------------- one notebook
@@ -186,7 +211,7 @@ class Widgets(private val app: AppContainer) {
         val content = WidgetContent.notebook(source, document, page)
         return View(content) { keep ->
             when (content) {
-                is NotebookContent.Shown -> drawNotebook(id, content.face, page, sizes, painter, keep && id != null && store.shown(id).orEmpty().contains(content.face.docId))
+                is NotebookContent.Shown -> drawNotebook(id, content.face, page, sizes, painter, keep && id != null && store.shown(id).orEmpty().contains(content.face.cover.docId))
                 NotebookContent.Unset -> withoutNotebook(id, R.string.widget_none, R.string.widget_choose, sizes, painter)
                 NotebookContent.InTrash -> withoutNotebook(id, R.string.widget_in_trash, R.string.widget_choose_other, sizes, painter)
                 NotebookContent.Deleted -> withoutNotebook(id, R.string.widget_deleted, R.string.widget_choose_other, sizes, painter)
@@ -197,8 +222,8 @@ class Widgets(private val app: AppContainer) {
     private suspend fun drawNotebook(id: Int?, face: NotebookFace, page: PageEntity?, sizes: List<WidgetSize>, painter: WidgetPainter, keep: Boolean): RemoteViews? {
         val fontScale = context.resources.configuration.fontScale
         val aspect = if (page == null || page.height <= 0f) 0.7f else page.width / page.height
-        val plans = sizes.associateWith { WidgetSizes.notebookPlan(it, fontScale, canAdd = face.type != DocumentType.WHITEBOARD) }
-        val areas = plans.mapValues { (size, plan) -> painter.pageArea(face, plan, size, aspect) }
+        val plans = sizes.associateWith { WidgetSizes.notebookPlan(it, fontScale, canAdd = face.cover.type != DocumentType.WHITEBOARD) }
+        val areas = plans.mapValues { (size, plan) -> painter.pageArea(face.cover, plan, size, aspect) }
         val scale = scaleFor(areas.values.distinct().sumOf { painter.px(it.size.width).toLong() * painter.px(it.size.height) })
         val drawn = HashMap<PageArea, Bitmap>()
         for (area in areas.values.distinct()) {
@@ -206,18 +231,67 @@ class Widgets(private val app: AppContainer) {
             val height = (painter.px(area.size.height) * scale).toInt().coerceAtLeast(1)
             val corners = area.corners.scaled(scale)
             drawn[area] = page?.let { pictures.page(it, width, height, (painter.px(area.foot) * scale).toInt(), corners) }
-                ?: if (keep && page != null) return null else pictures.paper(face.paperColor, width, height, corners)
+                ?: if (keep && page != null) return null else pictures.paper(face.cover.paperColor, width, height, corners)
         }
         return painter.sized(
             plans.mapValues { (size, plan) ->
                 val area = areas.getValue(size)
-                painter.notebook(face, plan, size, area, drawn.getValue(area), id?.let { WidgetIntents.open(context, it, face.docId) }, id?.let { WidgetIntents.newPage(context, it, face.docId) })
+                painter.notebook(face, plan, size, area, drawn.getValue(area), id?.let { WidgetIntents.open(context, it, face.cover.docId) }, id?.let { WidgetIntents.newPage(context, it, face.cover.docId) })
             },
         )
     }
 
-    private fun withoutNotebook(id: Int?, title: Int, detail: Int, sizes: List<WidgetSize>, painter: WidgetPainter): RemoteViews =
-        painter.sized(sizes.associateWith { painter.withoutNotebook(it, context.getString(title), context.getString(detail), id?.let { id -> WidgetIntents.choose(context, id) }) })
+    private fun withoutNotebook(id: Int?, title: Int, detail: Int, sizes: List<WidgetSize>, painter: WidgetPainter, shelf: Boolean = false): RemoteViews =
+        painter.sized(sizes.associateWith { painter.withoutNotebook(it, context.getString(title), context.getString(detail), shelf, id?.let { id -> WidgetIntents.choose(context, id) }) })
+
+    // ----------------------------------------------------------------- several notebooks
+
+    private suspend fun shelf(id: Int?, source: WidgetSource?, sizes: List<WidgetSize>, painter: WidgetPainter): View {
+        val library = LibraryData(loaded = true, folders = app.library.getFolders(), documents = app.library.observeDocuments().first())
+        val settings = settings()
+        val fontScale = context.resources.configuration.fontScale
+        val plans = sizes.associateWith { WidgetSizes.shelfPlan(it, fontScale) }
+        val documents = WidgetContent.shelf(source, library, settings.startSort, settings.librarySort, nameOrder(context.resources.configuration.locales[0])).take(plans.values.maxOf { it.count })
+        if (documents.isEmpty()) {
+            val why = WidgetContent.whyEmpty(source, library)
+            val folder = (source as? WidgetSource.Folder)?.let { library.foldersById[it.folderId] }
+            return View(listOf(why, folder?.id, folder?.name)) { emptyShelf(id, why, folder, sizes, painter) }
+        }
+        val pages = documents.associate { it.id to app.pages.getFirstPage(it.id) }
+        val covers = documents.map { WidgetContent.cover(it, pages[it.id]) }
+        return View(covers) { drawShelf(id, covers, pages, plans, painter) }
+    }
+
+    private suspend fun drawShelf(id: Int?, covers: List<Cover>, pages: Map<String, PageEntity?>, plans: Map<WidgetSize, ShelfPlan>, painter: WidgetPainter): RemoteViews {
+        val scale = scaleFor(plans.values.distinct().sumOf { plan -> painter.px(plan.cover.width).toLong() * painter.px(plan.cover.height) * minOf(plan.count, covers.size) })
+        val drawn = plans.values.distinct().associateWith { plan ->
+            val width = (painter.px(plan.cover.width) * scale).toInt().coerceAtLeast(1)
+            val height = (painter.px(plan.cover.height) * scale).toInt().coerceAtLeast(1)
+            val (corners, edge) = painter.coverShape(plan, scale)
+            covers.take(plan.count).associateWith { cover ->
+                pages[cover.docId]?.let { pictures.page(it, width, height, corners = corners, edge = edge) } ?: pictures.paper(cover.paperColor, width, height, corners, edge)
+            }
+        }
+        return painter.sized(
+            plans.mapValues { (_, plan) ->
+                painter.shelf(covers.take(plan.count), plan, drawn.getValue(plan)) { cover -> id?.let { WidgetIntents.open(context, it, cover.docId) } }
+            },
+        )
+    }
+
+    private fun emptyShelf(id: Int?, why: EmptyShelf, folder: FolderEntity?, sizes: List<WidgetSize>, painter: WidgetPainter): RemoteViews = when (why) {
+        EmptyShelf.NEW_USER -> painter.sized(sizes.associateWith { size -> painter.firstNotebook(size, id?.let { WidgetIntents.action(context, it, MainActivity.ACTION_NEW_NOTEBOOK) }) })
+        EmptyShelf.UNSET -> withoutNotebook(id, R.string.widget_nothing_chosen, R.string.widget_choose_source, sizes, painter, shelf = true)
+        EmptyShelf.FOLDER_GONE -> withoutNotebook(id, R.string.widget_folder_gone, R.string.widget_choose_other_source, sizes, painter, shelf = true)
+        else -> {
+            val line = when (why) {
+                EmptyShelf.NOTHING_PINNED -> context.getString(R.string.widget_nothing_pinned)
+                EmptyShelf.EMPTY_FOLDER -> context.getString(R.string.widget_empty_folder, folder?.name.orEmpty())
+                else -> context.getString(R.string.widget_nothing_opened)
+            }
+            painter.sized(sizes.associateWith { size -> painter.emptyShelf(size, line, id?.let { WidgetIntents.notes(context, it, folder?.id) }) })
+        }
+    }
 
     // --------------------------------------------------------------------- the rest
 

@@ -43,7 +43,7 @@ class WidgetChooserActivity : ComponentActivity() {
             settings?.let {
                 BetterNotesTheme(it) {
                     CompositionLocalProvider(LocalAppContainer provides app) {
-                        WidgetChooser(kind, onChoose = { source -> choose(id, source) }, onDismiss = ::finish)
+                        WidgetChooser(kind, app.widgets.sourceOf(id, kind), onChoose = { source -> choose(id, source) }, onDismiss = ::finish)
                     }
                 }
             }

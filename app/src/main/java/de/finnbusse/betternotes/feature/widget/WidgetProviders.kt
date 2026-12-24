@@ -58,3 +58,12 @@ abstract class WidgetProvider(private val kind: WidgetKind) : AppWidgetProvider(
 
 /** One notebook. */
 class NotebookWidget : WidgetProvider(WidgetKind.NOTEBOOK)
+
+/** The notebooks opened last. */
+class RecentWidget : WidgetProvider(WidgetKind.RECENT)
+
+/** The pinned notebooks. */
+class PinnedWidget : WidgetProvider(WidgetKind.PINNED)
+
+/** The notebooks of a folder; placed from the menu of the folder in the app. */
+class FolderWidget : WidgetProvider(WidgetKind.FOLDER)
