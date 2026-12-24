@@ -94,6 +94,9 @@ class ImageCache(private val context: Context, private val files: DocumentFiles,
     /** Called on the main thread with the name of an asynchronously requested image that was decoded. */
     var onLoaded: ((asset: String) -> Unit)? = null
 
+    /** True when no image is being loaded. */
+    val isIdle: Boolean get() = synchronized(loading) { loading.isEmpty() }
+
     fun key(docId: String, asset: String, bucket: Int): String = "$docId/$asset@$bucket"
 
     /** Returns the bitmap at [bucket] or any cached neighbour, requesting the exact bucket in the background. */

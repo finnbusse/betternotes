@@ -125,6 +125,11 @@ internal abstract class BackdropCanvas {
     protected fun screen(): Bitmap {
         h.idle()
         waitUntil(message = "ground") { h.controller.isRenderIdle }
+        // Drawing asks for the images it needs; they are there a moment later.
+        h.renderPages()
+        waitUntil(message = "images") { h.controller.images.isIdle }
+        h.idle()
+        waitUntil(message = "ground under the images") { h.controller.isRenderIdle }
         return h.renderPages()
     }
 }
