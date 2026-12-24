@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Row of the shapes popover -->
+    <string name="set_square">Set square</string>
+    <string name="set_square_text">True to scale, guides the pen</string>
+
+    <!-- TalkBack: the set square on the page. An angle, and how it lies to the line that was drawn last -->
+    <plurals name="set_square_spoken">
+        <item quantity="one">Set square, %1$d degree</item>
+        <item quantity="other">Set square, %1$d degrees</item>
+    </plurals>
+    <string name="set_square_perpendicular">perpendicular to the last line</string>
+    <string name="set_square_parallel">parallel to the last line</string>
+    <string name="set_square_left">Turn 1 degree left</string>
+    <string name="set_square_right">Turn 1 degree right</string>
+    <string name="set_square_right_more">Turn 15 degrees right</string>
+    <string name="set_square_put_away">Put away</string>
+    <string name="set_square_cross">Put set square away</string>
+</resources>
