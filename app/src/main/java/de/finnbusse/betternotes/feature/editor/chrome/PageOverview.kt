@@ -92,9 +92,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -821,6 +828,7 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
                             style = if (counts) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { if (counts) liveRegion = LiveRegionMode.Polite else heading() },
                         )
                     }
                 }
@@ -887,10 +895,11 @@ private fun OverviewTools(
         if (atEnd) contents()
         add()
         // Neutral when they are on, like the buttons of the pill beside the panel: the ink belongs to the active tool.
+        val switch = Modifier.semantics { role = Role.Checkbox }
         // What cannot be used has one grey here: that of the plus. A quiet button alone is a little darker.
         val grey = if (selecting) Modifier.alpha(0.3f / 0.38f) else Modifier
-        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, grey, R.drawable.ms_bookmark_fill, enabled = !selecting)
-        QuietToggleButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), selecting, onSelect, selectedIcon = R.drawable.ms_checklist_fill)
+        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, switch.then(grey), R.drawable.ms_bookmark_fill, enabled = !selecting)
+        QuietToggleButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), selecting, onSelect, switch, R.drawable.ms_checklist_fill)
         if (!atEnd) contents()
     }
 }
@@ -1290,13 +1299,18 @@ private fun PageCell(
         if (chosen) BnTheme.cardSelected else BnTheme.card
     }
     val ground = animateColorAsState(tone, motion.fastEffectsSpec(), label = "card")
+    val name = stringResource(R.string.editor_contents_page, number)
+    val here = stringResource(R.string.editor_pages_current)
     Column(
         modifier
             .testTag(PAGE_CARD_TAG + page.id)
             .clip(RoundedCornerShape(CardRadius))
             .drawBehind { drawRect(ground.value) }
-            .clickable(onClick = onClick)
-            .semantics { this.selected = chosen }
+            .clickable(role = if (selected == null) Role.Button else Role.Checkbox, onClick = onClick)
+            .semantics {
+                contentDescription = name
+                if (selected != null) toggleableState = ToggleableState(selected) else if (current) stateDescription = here
+            }
             .padding(CardBorder),
     ) {
         Box(pictures, Alignment.Center) {

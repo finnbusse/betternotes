@@ -105,6 +105,7 @@
     <string name="editor_pages_new_with_paper">Neue Seite</string>
     <string name="editor_pages_paper">Papier ändern</string>
     <string name="editor_pages_bookmarked">Mit Lesezeichen</string>
+    <string name="editor_pages_current">Aktuelle Seite</string>
     <string name="editor_pages_no_bookmarks_title">Noch keine Lesezeichen</string>
     <string name="editor_pages_no_bookmarks_message">Setze über das Menü Lesezeichen, um Seiten hier schnell zu finden.</string>
     <string name="editor_pages_delete_message">Was gelöscht ist, liegt noch 30 Tage im Papierkorb.</string>

@@ -1,6 +1,12 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsConfiguration
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -8,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -19,6 +26,7 @@ import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -235,5 +243,25 @@ class OverviewChoiceTest : EditorMotionBase() {
             assertTrue("in small steps: $way", way.zipWithNext().all { (a, b) -> abs(b - a) < 24f })
             click(R.string.editor_pages_select)
         }
+    }
+
+    @Test
+    fun aScreenReaderHearsThePageAndWhetherItIsChosen() {
+        open()
+        fun of(number: Int): SemanticsConfiguration = card(number).fetchSemanticsNode().config
+        assertEquals(listOf("Seite 1"), of(1).getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals(listOf("Seite 2", "Mit Lesezeichen"), of(2).getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals(Role.Button, of(1).getOrNull(SemanticsProperties.Role))
+        assertEquals(listOf(null, "Aktuelle Seite"), listOf(1, 3).map { of(it).getOrNull(SemanticsProperties.StateDescription) })
+        assertTrue(compose.onNodeWithText("Seiten").fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
+        assertEquals(false, button(R.string.editor_pages_select).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected))
+        click(R.string.editor_pages_select)
+        tap(2)
+        assertEquals(true, button(R.string.editor_pages_select).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected))
+        assertEquals(listOf(Role.Checkbox, Role.Checkbox), listOf(2, 3).map { of(it).getOrNull(SemanticsProperties.Role) })
+        assertEquals(listOf(ToggleableState.On, ToggleableState.Off), listOf(2, 3).map { of(it).getOrNull(SemanticsProperties.ToggleableState) })
+        assertEquals(null, of(3).getOrNull(SemanticsProperties.StateDescription))
+        assertFalse(of(3).contains(SemanticsProperties.Selected))
+        assertEquals(LiveRegionMode.Polite, compose.onNodeWithText("1 ausgewählt").fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion))
     }
 }
