@@ -91,7 +91,6 @@ class MainActivity : ComponentActivity() {
                                 navController = navController,
                                 importPdfUri = importPdfUri,
                                 onImportHandled = { importPdfUri = null },
-                                onOpenInNewWindow = ::openInNewWindow,
                                 split = split,
                                 request = request,
                                 onRequestHandled = { request = null },
@@ -189,17 +188,6 @@ class MainActivity : ComponentActivity() {
                 pending = create()
             },
         )
-    }
-
-    /** Opens [docId] in a second task next to this one (split screen / freeform). */
-    private fun openInNewWindow(docId: String) {
-        val intent = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
-            .putExtra(EXTRA_DOC_ID, docId)
-        lifecycleScope.launch {
-            appContainer.pageStore.flushAll()
-            startActivity(intent)
-        }
     }
 
     companion object {

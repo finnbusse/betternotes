@@ -187,7 +187,6 @@ class GraphCardScreenshotTest {
                 controller = fixture.controller(),
                 onBack = {},
                 onSwitchDocument = {},
-                onOpenInNewWindow = {},
                 chrome = EditorChromeState(),
                 dockState = ToolbarDockState(anchor),
                 canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },

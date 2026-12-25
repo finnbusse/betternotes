@@ -148,6 +148,9 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private var longPressFired = false
     private var committed = false
 
+    /** Time of the last press that closed a menu above the canvas; -1 = none. As a tap it does nothing else. */
+    var takenPress = -1L
+
     // MULTI baseline
     private var baseCx = 0f
     private var baseCy = 0f
@@ -474,8 +477,9 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                 listener.onClaimPairEnd(px[primaryId], py[primaryId])
             }
             State.STYLUS_DRAW, State.FINGER_DRAW -> if (id == primaryId) {
-                commit()
-                listener.onDrawEnd(id, x, y, timeMs, !moved && quick)
+                val tap = !moved && quick
+                if (!tap || gestureStart != takenPress) commit()
+                listener.onDrawEnd(id, x, y, timeMs, tap)
                 state = State.IGNORE
             }
             State.STYLUS_PAN -> if (id == primaryId) {
@@ -511,6 +515,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     }
 
     private fun fireTap(x: Float, y: Float, timeMs: Long) {
+        if (gestureStart == takenPress) return
         commit()
         if (timeMs - lastTapTime < doubleTapMs && hypot(x - lastTapX, y - lastTapY) < touchSlop * 4) {
             lastTapTime = Long.MIN_VALUE / 2

@@ -56,7 +56,6 @@ class EverydayScreenshotTest {
                 controller = fixture.controller(tool),
                 onBack = {},
                 onSwitchDocument = {},
-                onOpenInNewWindow = {},
                 chrome = state,
                 dockState = ToolbarDockState(ToolbarAnchor.BOTTOM),
                 canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },
@@ -80,7 +79,7 @@ class EverydayScreenshotTest {
     }
 
     private fun sheetShot(name: String, dark: Boolean = false, fraction: Float = 0.86f, content: @Composable (EditorFixture) -> Unit) {
-        val fixture = EditorFixture()
+        val fixture = EditorFixture(written = WrittenPage.mixed)
         screenshot(name, fixture.container, dark) { Sheet(fraction) { content(fixture) } }
     }
 

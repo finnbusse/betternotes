@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.feature.editor.SplitSide
 
 /** Anchored popovers of the editor; at most one is open. */
 internal sealed interface ChromePopover {
@@ -26,8 +27,11 @@ internal sealed interface ChromePopover {
     /** The overflow menu of the top-right pill. */
     data class Overflow(val anchor: Rect) : ChromePopover
 
-    /** Long-press menu of a tab. */
-    data class TabMenu(val docId: String, val anchor: Rect) : ChromePopover
+    /** Long-press menu of a tab; [side] when its notebook lies in one of the two halves. */
+    data class TabMenu(val docId: String, val anchor: Rect, val side: SplitSide? = null) : ChromePopover
+
+    /** What can be done with the two halves, at the handle between them. [byKey]: the focus goes there. */
+    data class Divider(val byKey: Boolean) : ChromePopover
 
     /** Remaining selection actions. */
     data class SelectionMore(val anchor: Rect) : ChromePopover
@@ -49,9 +53,6 @@ internal sealed interface ChromeSheet {
     data object Recordings : ChromeSheet
     data object Documents : ChromeSheet
 
-    /** Choose the notebook for the second pane of the split view. */
-    data object SideBySide : ChromeSheet
-
     /** Of the whiteboard; pages of a notebook have theirs in the page overview. */
     data object EarlierStates : ChromeSheet
 }
@@ -67,7 +68,9 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     var findOpen by mutableStateOf(false)
     var focusMode by mutableStateOf(false)
     var toolbarCollapsed by layout::toolbarCollapsed
-    var renaming by mutableStateOf(false)
+
+    /** The document whose name is being changed. */
+    var renaming by mutableStateOf<String?>(null)
     var stylusHint by mutableStateOf(false)
 
     /** The page overview as a side panel (wide windows; narrow ones use [ChromeSheet.Pages]). */
@@ -104,6 +107,9 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     var insertBounds by mutableStateOf(Rect.Zero)
     var dockBounds by mutableStateOf(Rect.Zero)
 
+    /** The same of the handle between the halves. */
+    var dividerBounds by mutableStateOf(Rect.Zero)
+
     /** All quick settings of the active tool are in sight in the toolbar (reported by it). */
     var fullStrip by mutableStateOf(false)
 
@@ -117,6 +123,7 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
         is ChromePopover.Context -> Rect(popover.position, popover.position)
         is ChromePopover.Overflow -> popover.anchor
         is ChromePopover.TabMenu -> popover.anchor
+        is ChromePopover.Divider -> dividerBounds
         is ChromePopover.SelectionMore -> popover.anchor
         is ChromePopover.TextMenu -> popover.anchor
     }
@@ -161,7 +168,7 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     fun closeQuestions() {
         popover = null
         sheet = null
-        renaming = false
+        renaming = null
     }
 
     /** Closes the top-most transient UI; false when nothing was open. */

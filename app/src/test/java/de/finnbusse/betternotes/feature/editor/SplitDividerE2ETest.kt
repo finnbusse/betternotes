@@ -103,13 +103,14 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         assertEquals(0.5f, split.fraction, 0.001f)
     }
 
+    /** On the grip a finger means the handle, unless it pushes the page; next to it a tap is one on the page. */
     @Test
-    fun aTapOrAScrollBesideTheHandleReachesThePage() {
+    fun aTapNextToTheGripAndAScrollOnItReachThePage() {
         open(secondActive = true)
         val h = handle()
-        contact(h.center.x - 10 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
+        contact(h.left - 6 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
         assertFalse(split.secondActive)
-        contact(h.center.x + 10 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
+        contact(h.right + 6 * dp, h.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f)
         assertTrue(split.secondActive)
 
         val before = left().controller.viewport.docY(0f)
@@ -147,6 +148,21 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         assertEquals(0.5f, split.fraction, 0.001f)
     }
 
+    /** In the gap the pen takes the handle like a mouse; above and below it there is nothing for it. */
+    @Test
+    fun aPenTakesTheHandleInTheGap() {
+        open(secondActive = true)
+        val width = compose.activity.window.decorView.width.toFloat()
+        val h = handle()
+        contact(h.center.x, h.bottom + 60 * dp, -width / 6f, MotionEvent.TOOL_TYPE_STYLUS)
+        assertEquals(0.5f, split.fraction, 0.001f)
+        contact(h.center.x + 2 * dp, h.center.y + 10 * dp, -width / 6f, MotionEvent.TOOL_TYPE_STYLUS)
+        assertEquals(1f / 3f, split.fraction, 0.001f)
+        waitForCanvases(2)
+        assertEquals("on no page is a stroke", listOf(0, 0), canvases().map(::count))
+        assertTrue(split.secondActive)
+    }
+
     /** The hand that writes at the inner edge of a page lies on the divider and creeps along: nothing moves. */
     @Test
     fun theHandThatWritesDoesNotMoveTheDivider() {
@@ -181,13 +197,13 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         assertEquals(2f / 3f, split.fraction, 0.001f)
         assertEquals(compose.activity.getString(R.string.editor_split_state, 67, 33), state())
         // Nothing is offered that would do nothing.
-        assertEquals(listOf(R.string.editor_split_narrower, R.string.editor_split_close_left, R.string.editor_split_close_right).map(::text), actions().map { it.label })
+        assertEquals(listOf(R.string.editor_split_narrower, R.string.editor_split_swap, R.string.editor_split_only_left_hint, R.string.editor_split_only_right_hint).map(::text), actions().map { it.label })
         act(R.string.editor_split_narrower)
         act(R.string.editor_split_narrower)
         assertEquals(1f / 3f, split.fraction, 0.001f)
-        assertEquals(listOf(R.string.editor_split_wider, R.string.editor_split_close_left, R.string.editor_split_close_right).map(::text), actions().map { it.label })
+        assertEquals(listOf(R.string.editor_split_wider, R.string.editor_split_swap, R.string.editor_split_only_left_hint, R.string.editor_split_only_right_hint).map(::text), actions().map { it.label })
 
-        act(R.string.editor_split_close_right)
+        act(R.string.editor_split_only_left_hint)
         assertNull(split.secondDocId)
         assertEquals(emptyList<String>(), switched)
     }
@@ -195,7 +211,7 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
     @Test
     fun closingTheLeftNotebookKeepsTheRightOne() {
         open()
-        act(R.string.editor_split_close_left)
+        act(R.string.editor_split_only_right_hint)
         assertNull(split.secondDocId)
         assertEquals(listOf(b.id), switched)
     }
@@ -205,7 +221,7 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
     fun theActionsSpeakGerman() {
         open()
         assertEquals(
-            listOf("Linkes Heft breiter", "Linkes Heft schmaler", "Linkes Heft schließen", "Rechtes Heft schließen"),
+            listOf("Linkes Heft breiter", "Linkes Heft schmaler", "Hefte tauschen", "Nur das linke Heft zeigen", "Nur das rechte Heft zeigen"),
             actions().map { it.label },
         )
         assertEquals("Links 50 %, rechts 50 %", state())
@@ -218,14 +234,14 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         split = SplitViewState(b.id)
         show(split) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, onOpenInNewWindow = {}, split = split)
+                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, split = split)
             }
         }
         assertEquals(b.id, left().controller.docId)
         act(R.string.editor_split_wider)
         assertEquals(1f / 3f, split.fraction, 0.001f)
         assertEquals(compose.activity.getString(R.string.editor_split_state, 67, 33), state())
-        act(R.string.editor_split_close_left)
+        act(R.string.editor_split_only_right_hint)
         assertNull(split.secondDocId)
         assertEquals(emptyList<String>(), switched)
     }
@@ -238,7 +254,7 @@ internal class SplitDividerE2ETest : SplitViewTestBase() {
         var keyboard: androidx.compose.ui.input.InputModeManager? = null
         show(split) {
             keyboard = LocalInputModeManager.current
-            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, onOpenInNewWindow = {}, split = split)
+            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, split = split)
         }
         compose.runOnUiThread { assertTrue(keyboard!!.requestInputMode(InputMode.Keyboard)) }
         val node = compose.onNodeWithTag(SPLIT_DIVIDER_TAG)

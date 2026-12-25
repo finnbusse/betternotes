@@ -63,7 +63,6 @@ class OverflowMenuTest {
                     controller = controller,
                     onBack = {},
                     onSwitchDocument = {},
-                    onOpenInNewWindow = {},
                     chrome = chrome,
                     canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },
                 )
@@ -103,7 +102,7 @@ class OverflowMenuTest {
         shot("editor_de_phone_menu_more")
         listOf(
             R.string.editor_menu_scroll, R.string.editor_menu_zoom_fit, R.string.editor_menu_focus,
-            R.string.editor_menu_new_window, R.string.editor_menu_remove_page_text,
+            R.string.editor_menu_remove_page_text,
         ).forEach { assertTrue(text(it), shown(it)) }
         // Without a pen it cannot be changed, but it says why.
         assertTrue(compose.onAllNodes(hasText(text(R.string.editor_menu_finger))).fetchSemanticsNodes().isNotEmpty())
@@ -120,7 +119,7 @@ class OverflowMenuTest {
         ).forEach { assertTrue(text(it), shown(it)) }
         tap(R.string.editor_menu_more)
         shot("editor_de_tablet_menu_more")
-        listOf(R.string.editor_menu_scroll, R.string.editor_menu_zoom_fit, R.string.editor_menu_new_window).forEach { assertTrue(text(it), shown(it)) }
+        listOf(R.string.editor_menu_scroll, R.string.editor_menu_zoom_fit).forEach { assertTrue(text(it), shown(it)) }
     }
 
     @Test

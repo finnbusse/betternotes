@@ -14,6 +14,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.KeyEvent
@@ -130,14 +131,16 @@ internal class PageTools(
         val low = window.height < GraphCardPlace.LowWindow
         val place = GraphCardPlace.of(area, compact, low, anchor, top = bars, dock = dock)
         val left = insets.calculateLeftPadding(direction) + if (direction == LayoutDirection.Rtl) panel else 0.dp
-        // the canvas of the pane the graph is in, or would be
-        val start = startOf(panes.firstOrNull { it.controller === (graphing ?: canvas) } ?: panes[0])
-        val room = remember(place, area, left, top, bars, compact, low, density, origin, start) {
+        // The canvas of the pane the graph is in, or would be. Where it begins is not read here: the divider
+        // of two notebooks moves it with every step, and nothing is to be composed for that.
+        val pane = panes.firstOrNull { it.controller === (graphing ?: canvas) } ?: panes[0]
+        val whereIs by rememberUpdatedState(startOf)
+        val room = remember(place, area, left, top, bars, compact, low, density, origin, pane) {
             with(density) {
-                val free = Rect(Offset(left.toPx(), top.toPx()), area.toSize()).translate(origin - start)
-                GraphRoom(place, free, isPhone = compact, density) {
+                val free = Rect(Offset(left.toPx(), top.toPx()), area.toSize()).translate(origin)
+                GraphRoom(place, free, isPhone = compact, density, start = { whereIs(pane) }) {
                     val pills = Rect(free.left, 0f, free.right, free.top + (bars - ChromeDefaults.Gap).toPx())
-                    if (compact || low) listOf(pills) else listOf(pills, chrome.dockBounds.translate(-start))
+                    if (compact || low) listOf(pills) else listOf(pills, chrome.dockBounds)
                 }
             }
         }

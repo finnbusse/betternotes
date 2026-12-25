@@ -61,7 +61,7 @@ class PageTextChromeE2ETest {
         val chrome = EditorChromeState()
         compose.setContent {
             TestApp(app, false) {
-                EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, chrome = chrome)
             }
         }
         compose.waitForIdle()

@@ -107,7 +107,7 @@ class MakeRoomScreenshotTest {
         )
         compose.setContent {
             TestApp(app, dark) {
-                EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, canvas = { modifier, padding ->
+                EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, canvas = { modifier, padding ->
                     Box(modifier) {
                         EditorCanvas(c, Modifier.fillMaxSize(), padding)
                         // what the canvas does itself, above its pages

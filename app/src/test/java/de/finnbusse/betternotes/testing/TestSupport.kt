@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.testing
 
+import android.os.Looper
 import android.os.SystemClock
 import android.content.Context
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.RoborazziComposeCaptureOption
+import com.github.takahirom.roborazzi.RoborazziComposeOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.app.AppContainer
@@ -19,11 +22,15 @@ import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import java.time.Duration
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.robolectric.Shadows.shadowOf
 
 /** Robolectric qualifiers for the form factors we design for. Use with `@Config(qualifiers = …)`. */
 object Devices {
@@ -96,8 +103,15 @@ fun TestApp(
     }
 }
 
+/** Lets what moves into its place arrive before the picture is taken: without a clock of its own it shows the first frame. */
+private object Arrived : RoborazziComposeCaptureOption {
+    override fun beforeCapture() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+    override fun afterCapture() = Unit
+}
+
 /**
- * Renders [content] full screen and writes `app/build/outputs/roborazzi/<name>.png`.
+ * Renders [content] full screen and writes `app/build/outputs/roborazzi/<name>.png`, once everything
+ * in it has come to rest.
  * The test class needs `@RunWith(AndroidJUnit4::class)`, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`
  * and a `@Config(qualifiers = Devices.…)`.
  */
@@ -107,7 +121,7 @@ fun screenshot(
     dark: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    captureRoboImage("build/outputs/roborazzi/$name.png") {
+    captureRoboImage("build/outputs/roborazzi/$name.png", roborazziComposeOptions = RoborazziComposeOptions { addOption(Arrived) }) {
         TestApp(container, dark, content = content)
     }
 }
@@ -123,4 +137,12 @@ fun AppContainer.usedFor(days: Long) {
     files.trashClock.parentFile!!.mkdirs()
     files.trashClock.writeText("""{"wall":$now,"elapsed":$passed,"uptime":$uptime,"boot":-1,"stretches":[{"wall":${now - passed},"elapsed":0}]}""")
     trash.clock.reload()
+}
+
+/** Has the app say that it is recording or playing like this. Nothing is: there is no microphone. */
+@Suppress("UNCHECKED_CAST")
+internal fun AppContainer.pretendAudio(state: AudioState) {
+    val core = audio.javaClass.getDeclaredField("core").apply { isAccessible = true }.get(audio)!!
+    val field = core.javaClass.getDeclaredField("_state").apply { isAccessible = true }
+    (field.get(core) as MutableStateFlow<AudioState>).value = state
 }

@@ -32,6 +32,7 @@ import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
 import de.finnbusse.betternotes.testing.waitFor
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,7 +103,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
     }
 
     @Test
-    fun thePenWritesUpToTheDividerAndNeverMovesIt() {
+    fun thePenWritesUpToTheDividerAndMovesItOnlyAtItsHandle() {
         setUp()
         val split = SplitViewState(b.id, secondActive = true)
         show(split)
@@ -112,11 +113,18 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         // 4 dp inside the left pane's inner edge, away from the handle: the canvas gets the pen.
         contact(loc[0] + l.width - 4 * dp, loc[1] + l.height * 0.2f, -80f * dp, MotionEvent.TOOL_TYPE_STYLUS)
         assertFalse(split.secondActive)
-        // A pen stroke across the handle does not move the divider.
         val handle = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInWindow.center
-        contact(handle.x, handle.y, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        // Beside the gap begins the page, also where a finger could take the handle, and elsewhere in the gap there is nothing for a pen.
+        contact(handle.x - 9f * dp, handle.y, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        contact(handle.x, handle.y - 90f * dp, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
         assertEquals(0.5f, split.fraction, 0.001f)
+        val written = canvases().map(::count)
+        // In the gap it takes the handle like a mouse.
+        contact(handle.x, handle.y, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        waitUntil(message = "a third") { abs(split.fraction - 1f / 3f) < 0.001f }
         assertEquals(b.id, split.secondDocId)
+        waitForCanvases(2)
+        assertEquals("on no page", written, canvases().map(::count))
     }
 
     @Test
@@ -159,7 +167,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
             TestApp(app) {
                 val split = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() }
                 state = split
-                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split)
+                EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, split = split)
             }
         }
         waitForCanvases(1)
@@ -238,8 +246,9 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         assertEquals(a.id, canvases().single().controller.docId)
     }
 
+    /** The half opens at once and asks for its notebook in there: no dialog, and beside it one goes on writing. */
     @Test
-    fun sideBySideFromTheMenuOffersTheOpenTabs() {
+    fun aSecondNotebookFromTheMenu() {
         setUp()
         val split = SplitViewState()
         show(split)
@@ -247,14 +256,16 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         compose.waitForIdle()
         compose.onNodeWithContentDescription(text(R.string.editor_split_choose)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.editor_pages_picker_tabs)).assertExistsCompat()
-        awaitNode(hasText("Vokabeln") and hasAnyAncestor(isDialog())).performClick()
+        awaitNode(hasText(text(R.string.editor_chooser_title)))
+        assertEquals(0, compose.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+        assertEquals(SplitSide.END, split.choosing)
+        write(left(), line(200f))
+        waitUntil(message = "written beside the question") { count(left()) == 1 }
+        awaitNode(onShelf("Vokabeln")).performClick()
         waitForCanvases(2)
         assertEquals(b.id, split.secondDocId)
         assertTrue(split.secondActive)
     }
-
-    private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsCompat() = assertNotNull(fetchSemanticsNode())
 
     @Test
     fun screenshotLight() = screenshotWithPanel("editor_split_panel", dark = false)
@@ -300,7 +311,7 @@ class SplitViewNarrowTest {
         // Even a split saved on a wide window shows one notebook here.
         val split = SplitViewState(b.id)
         compose.setContent {
-            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
+            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, split = split) }
         }
         compose.waitForIdle()
         compose.waitFor("canvas") { countCanvases() == 1 }
@@ -331,13 +342,9 @@ class SplitViewNarrowTest {
     @Config(qualifiers = Devices.SPLIT)
     fun narrowWindow() = check()
 
+    /** Narrowed while writing in the right half: that notebook stays on screen. */
     @Test
-    @Config(qualifiers = Devices.TABLET_PORTRAIT)
-    fun portraitTabletBelowTheExpandedWidth() = check()
-
-    /** Turned to portrait while writing in the right pane: that notebook stays on screen. */
-    @Test
-    @Config(qualifiers = Devices.TABLET_PORTRAIT)
+    @Config(qualifiers = Devices.SPLIT)
     fun narrowingKeepsTheActiveNotebookOnScreen() {
         warmUpNativeGraphics()
         val app = testContainer()
@@ -346,7 +353,7 @@ class SplitViewNarrowTest {
         val b = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Vokabeln", spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE)) }
         val split = SplitViewState(b.id, secondActive = true)
         compose.setContent {
-            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, split = split) }
+            TestApp(app) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, split = split) }
         }
         compose.waitForIdle()
         compose.waitFor("canvas") { countCanvases() == 1 }

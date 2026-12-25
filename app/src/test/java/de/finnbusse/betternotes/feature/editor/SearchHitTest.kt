@@ -37,7 +37,7 @@ internal class SearchHitTest : SplitViewTestBase() {
     @Test
     fun theNotebookOpensAtThePageOfTheHit() {
         val page = written()
-        show(SplitViewState()) { EditorScreen(a.id, page, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, markedWords = "grenz") }
+        show(SplitViewState()) { EditorScreen(a.id, page, onBack = {}, onSwitchDocument = {}, markedWords = "grenz") }
         assertEquals(1, left().controller.currentPageIndex.value)
         assertTrue("the marks end by themselves", left().controller.flashes.isEmpty())
     }

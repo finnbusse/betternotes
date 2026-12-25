@@ -88,7 +88,7 @@ internal class PageToolsScreenshotTest {
         RealInk.fill(app, doc.id, pages[index].id, write)
         RealInk.fill(app, doc.id, pages[index + 1].id, behind)
         c = CanvasEditorController(app, doc.id, null)
-        compose.setContent { TestApp(app, dark) { EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}) } }
+        compose.setContent { TestApp(app, dark) { EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}) } }
         compose.waitForIdle()
         compose.waitFor("pages") { c.slots.size == PAGES && c.host != null && c.viewport.hasSize }
         c.scrollToPage(index, animate = false)

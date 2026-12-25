@@ -123,7 +123,6 @@ internal class PrintRowPicturesTest {
                 controller = h.controller,
                 onBack = {},
                 onSwitchDocument = {},
-                onOpenInNewWindow = {},
                 chrome = EditorChromeState(),
                 dockState = ToolbarDockState(ToolbarAnchor.BOTTOM),
                 canvas = { modifier, _ -> Image(picture.asImageBitmap(), null, modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) },

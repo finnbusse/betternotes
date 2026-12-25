@@ -1,25 +1,33 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.widget.EditText
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.geometry.Offset
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.model.ElementJson
+import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.TextFlow
 import de.finnbusse.betternotes.core.model.TextPayload
+import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.Pagination
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,6 +161,55 @@ class TypedTextSafetyTest {
         h!!.idle()
         waitForDisk("the old text") { texts -> texts.map { it.text } == listOf("alt") }
         assertFalse(c.textEditor.isEditing)
+    }
+
+    // ------------------------------------------------------------------ and what happens to the page meanwhile
+
+    /** Offers to take [transfer] back as the editor does, types into a box on page [index] while the offer stands, and takes it. */
+    private fun typeAndTakeBack(transfer: PageTransfer, index: Int = 0) {
+        val snackbar = SnackbarHostState()
+        val offer = CoroutineScope(Dispatchers.Main).launch { offerTransferUndo(snackbar, app.pages, transfer, "Moved", "Undo", "failed") }
+        waitUntil(message = "the offer") { snackbar.currentSnackbarData != null }
+        c.insertText(TextPayload(text = ""), Offset(h!!.sx(200f, index), h!!.sy(200f, index)))
+        h!!.idle()
+        assertEquals(c.slots[index].id, c.textEditor.editingSlot?.id)
+        type("Merksatz")
+        snackbar.currentSnackbarData!!.performAction()
+        waitUntil(message = "taken back") { offer.isCompleted }
+        assertNull("it worked", snackbar.currentSnackbarData)
+        assertFalse(c.textEditor.isEditing)
+    }
+
+    @Test
+    fun aPageThatGoesHomeTakesAlongWhatIsBeingTypedOnIt() {
+        val physics = newNotebook(app).id
+        val maths = newNotebook(app).id
+        val transfer = runBlocking {
+            app.pages.addPage(physics, 1, PageSpec(595f, 842f, PaperTemplate.BLANK, 0xFFFFFFFF.toInt()))
+            app.pages.transferPages(physics, listOf(app.pages.getPages(physics)[0].id), maths, move = true)
+        }
+        open(maths)
+        c.scrollToPage(1, animate = false)
+        waitUntil(message = "the moved page") { h!!.idle(); c.slots.size == 2 && c.slots[1].engine != null }
+        typeAndTakeBack(transfer, index = 1)
+        val home = runBlocking { app.pages.getPages(physics) }
+        assertEquals(2, home.size)
+        assertEquals(listOf("Merksatz"), textsIn(copyOf(app, physics, home[0].id)).map { it.text })
+    }
+
+    @Test
+    fun whatIsBeingTypedOnAnEarlierStateIsKeptWithIt() {
+        open()
+        val page = h!!.slot().id
+        c.insertText(TextPayload(text = "alt"), Offset(400f, 400f))
+        h!!.idle()
+        c.finishTextEditing()
+        runBlocking { app.pageStore.flushAll() }
+        val before = app.earlierStates.keepPresent(h!!.docId, page)!!
+        typeAndTakeBack(PageTransfer.ofState(before))
+        assertEquals(listOf("alt"), onPage().map { it.text })
+        val kept = runBlocking { app.pageHistory.of(h!!.docId, page) }.first()
+        assertEquals(setOf("alt", "Merksatz"), textsIn(kept.file).map { it.text }.toSet())
     }
 
     // ------------------------------------------------------------------ page text

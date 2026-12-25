@@ -5,7 +5,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
+import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -78,6 +81,20 @@ class PagePanelLogicTest {
     }
 
     @Test
+    fun whatBeginsWithTheSearchComesFirst() {
+        val library = listOf(
+            doc("german", "Deutsch", opened = 90),
+            doc("history", "Geschichte", opened = 80),
+            doc("chemistry", "Chemie", opened = 10),
+            doc("organic", "Organische Chemie", opened = 20),
+            doc("labs", "Praktikum (Chemie)", opened = 30),
+            doc("china", "China", opened = 5),
+        )
+        val hits = notebookPickerEntries(library, emptyList(), "", "ch", null).filterIsInstance<PickerEntry.Notebook>().map { it.document.id }
+        assertEquals(listOf("chemistry", "china", "labs", "organic", "german", "history"), hits)
+    }
+
+    @Test
     fun withoutRecentsThereAreNoSections() {
         val entries = notebookPickerEntries(documents.map { it.copy(lastOpenedAt = null) }, folders, "current", "", null)
         assertTrue(entries.none { it is PickerEntry.Section })
@@ -116,6 +133,26 @@ class PagePanelLogicTest {
         assertEquals(3, currentItemScrollTarget(3, 10..15))
         assertEquals(499, currentItemScrollTarget(499, null))
         assertNull(currentItemScrollTarget(-1, null))
+    }
+
+    @Test
+    fun thePicturesAreAsHighAsThePagesOfTheNotebook() {
+        val a4 = 595f / 842f
+        fun pages(vararg shapes: Pair<Int, Pair<Float, Float>>) = shapes.flatMap { (count, size) ->
+            List(count) { PageEntity("p", "d", it, size.first, size.second, PaperTemplate.GRID, PaperColors.WHITE, spacing = 14f, createdAt = 0, modifiedAt = 0) }
+        }
+        val upright = 595f to 842f
+        val slide = 842f to 474f
+        assertEquals(a4, pictureShape(emptyList()), 0.001f)
+        assertEquals(a4, pictureShape(pages(24 to upright)), 0.001f)
+        assertEquals("a few of another shape are fitted in", a4, pictureShape(pages(10 to upright, 30 to slide)), 0.001f)
+        assertEquals("slides are not as high as paper", 842f / 474f, pictureShape(pages(12 to slide)), 0.001f)
+        assertEquals("a square page", 1f, pictureShape(pages(3 to (700f to 700f))), 0.001f)
+        assertEquals("a whiteboard", 4f / 3f, pictureShape(pages(1 to (0f to 0f))), 0.001f)
+        // Among many slides one sheet of notes does not make all cards high, and stays large enough to be recognised.
+        val mixed = pictureShape(pages(1 to upright, 23 to slide))
+        assertEquals(842f / 474f, mixed, 0.02f)
+        assertTrue(a4 / mixed >= 0.39f)
     }
 
     @Test

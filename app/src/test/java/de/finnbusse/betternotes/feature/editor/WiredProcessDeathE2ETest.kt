@@ -69,7 +69,7 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
             shown?.let { (container, registry) ->
                 key(container) {
                     CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
-                        TestApp(container) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}) }
+                        TestApp(container) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}) }
                     }
                 }
             }

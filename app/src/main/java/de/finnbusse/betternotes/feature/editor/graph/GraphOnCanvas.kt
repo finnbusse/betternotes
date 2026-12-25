@@ -8,28 +8,41 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * What lies on the canvas while a graph is being built: from it the page learns where the axes can be
- * seen. All rectangles are px on the canvas. The screen makes a new one when one of these is another.
+ * seen. The screen makes a new one when the place, the area or the canvas is another.
  *
  * @param place where the card comes to rest
- * @param area the area [place] was made for
+ * @param area the area [place] was made for, in the window
  * @param isPhone the card takes the width of the window
- * @param bars the pills at the top, and the toolbar where it stays beside the card; asked for when it counts
+ * @param bars the pills at the top, and the toolbar where it stays beside the card, in the window; asked for when it counts
+ * @param start where the canvas begins in the window. It moves with the divider of two notebooks: asked for when it counts, too
  */
 @Stable
-internal class GraphRoom(val place: GraphCardPlace, private val area: Rect, val isPhone: Boolean, private val density: Density, private val bars: () -> List<Rect>) {
-    /** What is covered by a card with [lines] lines once it has grown to its height, by the bars alone when there are none. */
-    fun taken(lines: Int): List<Rect> = if (lines == 0) bars() else with(density) {
-        val right = area.right - place.end.toPx()
-        val bottom = area.bottom - place.bottom.toPx()
-        bars() + Rect(right - place.width.toPx(), bottom - place.heightOf(lines).toPx(), right, bottom)
+internal class GraphRoom(
+    val place: GraphCardPlace, private val area: Rect, val isPhone: Boolean, private val density: Density,
+    private val start: () -> Offset = { Offset.Zero }, private val bars: () -> List<Rect>,
+) {
+    /** Where the canvas begins in the window now. */
+    val canvasStart: Offset get() = start()
+
+    /** What of the canvas (px on it) is covered by a card with [lines] lines once it has grown to its height, by the bars alone when there are none. */
+    fun taken(lines: Int): List<Rect> {
+        val covered = if (lines == 0) bars() else with(density) {
+            val right = area.right - place.end.toPx()
+            val bottom = area.bottom - place.bottom.toPx()
+            bars() + Rect(right - place.width.toPx(), bottom - place.heightOf(lines).toPx(), right, bottom)
+        }
+        val from = canvasStart
+        return covered.map { it.translate(-from) }
     }
 }
 
@@ -50,9 +63,11 @@ internal fun BoxScope.GraphOnCanvas(desk: GraphDesk, card: GraphCardState?, room
     val lines = card?.session?.lines?.size ?: 0
     LaunchedEffect(desk, card, lines, room) {
         if (card == null) return@LaunchedEffect
-        // the canvas learns while it is laid out how much of it is free now
-        withFrameNanos { }
-        desk.cardIs(room.taken(lines), room.isPhone, animate = true)
+        snapshotFlow { room.canvasStart }.collectLatest {
+            // the canvas learns while it is laid out how much of it is free now
+            withFrameNanos { }
+            desk.cardIs(room.taken(lines), room.isPhone, animate = true)
+        }
     }
     LaunchedEffect(desk, card) {
         val session = card?.session ?: return@LaunchedEffect

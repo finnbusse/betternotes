@@ -61,7 +61,7 @@ private fun PaddedPage(modifier: Modifier, padding: PaddingValues) {
 /** The editor with the page panel open; settles all springs before the capture. */
 @OptIn(ExperimentalTestApi::class)
 private fun panelShot(name: String, expanded: Boolean, dark: Boolean = false, anchor: ToolbarAnchor = ToolbarAnchor.BOTTOM) {
-    val fixture = EditorFixture()
+    val fixture = EditorFixture(written = WrittenPage.mixed)
     runBlocking { fixture.container.settings.update { it.copy(pagePanelExpanded = expanded) } }
     val chrome = EditorChromeState().apply { pagePanelOpen = true }
     runAndroidComposeUiTest<ComponentActivity> {
@@ -72,7 +72,6 @@ private fun panelShot(name: String, expanded: Boolean, dark: Boolean = false, an
                     controller = fixture.controller(),
                     onBack = {},
                     onSwitchDocument = {},
-                    onOpenInNewWindow = {},
                     chrome = chrome,
                     dockState = ToolbarDockState(anchor),
                     canvas = { modifier, padding -> PaddedPage(modifier, padding) },
@@ -115,7 +114,7 @@ class PagePanelScreenshotTest {
     @Test
     @Config(qualifiers = "de-" + Devices.TABLET)
     fun germanNarrowSelecting() {
-        val fixture = EditorFixture()
+        val fixture = EditorFixture(written = WrittenPage.mixed)
         screenshot("panel_de_pages_narrow_selecting", fixture.container) {
             PanelFrame(expanded = false) {
                 PageOverviewContent(
@@ -130,7 +129,7 @@ class PagePanelScreenshotTest {
     @Test
     @Config(qualifiers = "de-" + Devices.TABLET)
     fun germanExpandedSelectingDark() {
-        val fixture = EditorFixture()
+        val fixture = EditorFixture(written = WrittenPage.mixed)
         screenshot("panel_de_pages_expanded_selecting_dark", fixture.container, dark = true) {
             PanelFrame(expanded = true) {
                 PageOverviewContent(
@@ -142,10 +141,29 @@ class PagePanelScreenshotTest {
         }
     }
 
+    /** Two notebooks in sight: below the title stands whose pages these are, and the title does not move for it. */
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun germanWithTheNameOfTheNotebook() {
+        for (expanded in listOf(false, true)) for (selecting in listOf(false, true)) {
+            val fixture = EditorFixture(written = WrittenPage.mixed)
+            screenshot("panel_de_pages_named_${if (expanded) "wide" else "narrow"}${if (selecting) "_selecting" else ""}", fixture.container, dark = true) {
+                PanelFrame(expanded) {
+                    PageOverviewContent(
+                        fixture.document.id, fixture.pages, 2, {}, {},
+                        initialSelection = if (selecting) setOf(fixture.pages[1].id, fixture.pages[2].id) else null,
+                        layout = OverviewLayout.Panel(expanded) {},
+                        name = "Vokabeln Englisch, Unit 4",
+                    )
+                }
+            }
+        }
+    }
+
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
     fun germanPhoneSheetSelecting() {
-        val fixture = EditorFixture()
+        val fixture = EditorFixture(written = WrittenPage.mixed)
         screenshot("sheet_de_pages_phone_selecting", fixture.container) {
             Box(Modifier.fillMaxSize().background(de.finnbusse.betternotes.core.ui.theme.BnTheme.pane).padding(top = 20.dp)) {
                 PageOverviewContent(fixture.document.id, fixture.pages, 2, {}, {}, initialSelection = setOf(fixture.pages[1].id))

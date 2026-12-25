@@ -188,9 +188,12 @@ choice of the names a power cut may leave between two operations),
   stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
   edited), the system reports low memory
   or that the app left the screen (`BetterNotesApp.onTrimMemory` / `onLowMemory`), before a
-  document is duplicated, moved to the trash, exported, backed up or restored over, and when a
-  document is opened in a second window.
+  document is duplicated, moved to the trash, exported, backed up or restored over.
 - When the last user of a page lets go of it (`PageStore.release`).
+
+A notebook that is replaced, closed or changes its place while the pen is on it keeps its controller
+until the stroke is finished, with animations and without (`SplitPaper.isWrittenOn`); what was in it
+before is saved at once. *Tests:* `SplitPenE2ETest`, `SplitPenWithoutMotionE2ETest`.
 
 `flushAll()` returns `true` only when everything that was in memory is on disk, including pages
 that were released a moment earlier. *Test:*
@@ -580,15 +583,17 @@ check runs before any screen exists). Every event carries `messageRes`, a ready 
 that version's own code: `databases/`, `files/` (docs, stickers, datastore; since 1.2.1 also
 trash, earlier and `library.json`), the backup archive that version exported (`backup.zip`) and
 `expected.json`, what that version saw in its own library. The folders for 1.0 (`ffa6a4e`), 1.1
-(`65be446`), 1.2 (`16462ad`) and 1.2.1 (`32b1aeb`) were produced by checking out the release in a
-temporary worktree and running a throw-away test there that built the library through that
+(`65be446`), 1.2 (`16462ad`), 1.2.1 (`32b1aeb`), 1.2.2 (`309f399`) and 1.2.3 (`f3afb57`) were produced by
+checking out the release in a temporary worktree and running a throw-away test there that built the library through that
 version's repositories, engine, PDF importer and `BackupManager`.
 
 The library of 1.2.1 is one whose app was killed in the middle of writing: a page of it has its last
 strokes only in its page log. It also has a page and a recording in the trash, a page with two
 earlier states and recordings as `.aac`. `backup.zip` and `expected.json` are from the next start of
 1.2.1, which had finished that page. `UpgradeTest` asks the current app for all of it; of the backup
-it does not ask the earlier states, which are not in there by design (section 16).
+it does not ask the earlier states, which are not in there by design (section 16). The library of
+1.2.2 has the same content and, in `no_backup/widgets.json`, what was chosen for four widgets; 1.2.3
+wrote the same again.
 
 Before the first change after a release:
 
@@ -972,8 +977,10 @@ An open text box or page text goes into the log as a *draft* 0.7 seconds after a
 step; leaving the box puts the text on the page as before and the draft is gone. If the app ends
 while the box is open, the text is on the page when it is opened again. An empty box nobody typed
 into leaves nothing. When an open box is moved to another page, cut or deleted with a selection, the
-text being typed goes along, and undo brings the box back with it. *Tests:* `TypedTextSafetyTest`,
-`text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
+text being typed goes along, and undo brings the box back with it. Whatever is done to a page as a
+whole – moved, deleted, an earlier state, and taking any of these back – first puts such text on it
+(`SharedPages.finishTyping`), because it goes by the page file, which has no drafts. *Tests:*
+`TypedTextSafetyTest`, `text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
 `open_text_goes_along_when_its_box_moves_to_another_page`,
 `a_box_that_went_while_it_was_open_comes_back_for_good`.
 

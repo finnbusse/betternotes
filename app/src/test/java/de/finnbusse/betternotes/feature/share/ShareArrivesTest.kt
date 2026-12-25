@@ -212,7 +212,7 @@ class ShareArrivesTest : ShareTestBase() {
             val tab = hasText("Mathe") and hasClickAction()
             compose.waitFor("the tab") { compose.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(tab).onFirst().performTouchInput { longClick() }
-            tap("Nebeneinander öffnen")
+            tap("Rechts öffnen")
             compose.waitFor("both") { activity.canvases().map { it.controller.docId } == listOf(physics, maths) }
             settle()
             val both = activity.canvases()

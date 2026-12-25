@@ -96,7 +96,7 @@ internal class AndroidPlayer(private val player: MediaPlayer, framesOnly: Boolea
 
     override fun seekTo(ms: Long) {
         val to = ms.coerceAtMost(lastPosition)
-        if (Build.VERSION.SDK_INT >= 26) player.seekTo(to, MediaPlayer.SEEK_CLOSEST) else player.seekTo(to.toInt())
+        player.seekTo(to, MediaPlayer.SEEK_CLOSEST)
     }
 
     override fun setSpeed(speed: Float) {

@@ -99,22 +99,6 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
         return add(title, ago, DocumentType.PDF, pages = 30, last = 11, cover = 5, spec = spec, pdf = if (dark) "dunkel.pdf" else "hell.pdf")
     }
 
-    private fun slide(canvas: Canvas, dark: Boolean) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(if (dark) 0xFF14233F.toInt() else Color.WHITE)
-        paint.color = if (dark) Color.WHITE else 0xFF14233F.toInt()
-        paint.isFakeBoldText = true
-        paint.textSize = 34f
-        canvas.drawText("Sortieren: Quicksort und Mergesort", 36f, 76f, paint)
-        paint.isFakeBoldText = false
-        paint.textSize = 22f
-        listOf("Pivot wählen, links kleiner, rechts größer", "Beide Hälften einzeln sortieren", "Im Mittel n log n Vergleiche").forEachIndexed { i, line -> canvas.drawText("\u2022 $line", 36f, 156f + i * 46f, paint) }
-        listOf(60f, 130f, 90f, 200f, 40f, 170f, 110f, 150f).forEachIndexed { i, height ->
-            paint.color = if (i == 3) 0xFFCC4A35.toInt() else 0xFF5C6EE0.toInt()
-            canvas.drawRect(536f + i * 34f, 410f - height, 562f + i * 34f, 410f, paint)
-        }
-    }
-
     class Pen(private val page: Long) {
         fun write(text: String, x: Float, y: Float, size: Float = 11f, color: Int = INK, width: Float = 1.5f, brush: Int = NativeEngine.BRUSH_FOUNTAIN, slope: Float = 0f) {
             for (s in HandLettering.strokes(text, x, y, size, slope)) stroke(s.xs, s.ys, s.ps, color, width, brush)
@@ -173,6 +157,23 @@ internal class WidgetTestLibrary(private val app: AppContainer) {
         private const val RED = 0xFFC8402F.toInt()
         private const val BLUE = 0xFF2458C5.toInt()
         private const val GREEN = 0xFF2C7F56.toInt()
+
+        /** A slide of a lecture, a light one or a [dark] one, with a title from edge to edge. */
+        fun slide(canvas: Canvas, dark: Boolean) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            canvas.drawColor(if (dark) 0xFF14233F.toInt() else Color.WHITE)
+            paint.color = if (dark) Color.WHITE else 0xFF14233F.toInt()
+            paint.isFakeBoldText = true
+            paint.textSize = 34f
+            canvas.drawText("Sortieren: Quicksort und Mergesort", 36f, 76f, paint)
+            paint.isFakeBoldText = false
+            paint.textSize = 22f
+            listOf("Pivot wählen, links kleiner, rechts größer", "Beide Hälften einzeln sortieren", "Im Mittel n log n Vergleiche").forEachIndexed { i, line -> canvas.drawText("\u2022 $line", 36f, 156f + i * 46f, paint) }
+            listOf(60f, 130f, 90f, 200f, 40f, 170f, 110f, 150f).forEachIndexed { i, height ->
+                paint.color = if (i == 3) 0xFFCC4A35.toInt() else 0xFF5C6EE0.toInt()
+                canvas.drawRect(536f + i * 34f, 410f - height, 562f + i * 34f, 410f, paint)
+            }
+        }
 
         fun integrals(p: Pen) {
             p.mark(52f, 62f, 178f)

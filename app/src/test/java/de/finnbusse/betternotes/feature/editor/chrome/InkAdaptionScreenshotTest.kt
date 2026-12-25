@@ -80,7 +80,6 @@ class InkAdaptionScreenshotTest {
         controller = controller,
         onBack = {},
         onSwitchDocument = {},
-        onOpenInNewWindow = {},
         chrome = chrome,
         canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },
     )

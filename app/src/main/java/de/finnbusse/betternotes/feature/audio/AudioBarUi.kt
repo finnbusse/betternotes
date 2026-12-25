@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -82,10 +83,11 @@ internal class AudioBarActions(
  * offered width (up to 640 dp) while playing. Not [visible] it goes like the chrome around it, and
  * whatever the recording does then composes nothing.
  *
+ * @param title the notebook it belongs to, where more than one could be meant
  * @param onHeight how high the bar is while recording or playing: said once, not while it grows
  */
 @Composable
-fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = true, onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> }) {
+fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = true, title: String? = null, onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> }) {
     val audio = LocalAppContainer.current.audio
     val state = audio.state.collectAsStateWithLifecycle()
     val actions = remember(audio) {
@@ -105,7 +107,7 @@ fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = tr
         val watch = if (shown) audio.watch() else null
         onStopOrDispose { watch?.close() }
     }
-    AudioBarFrame(shown, state::value, docId, actions, modifier, onHeight = onHeight)
+    AudioBarFrame(shown, state::value, docId, actions, modifier, title = title, onHeight = onHeight)
 }
 
 /**
@@ -126,7 +128,8 @@ internal fun AudioBarContent(
     actions: AudioBarActions,
     modifier: Modifier = Modifier,
     levelSeed: List<Float>? = null,
-) = AudioBarFrame(state.barVisibleFor(docId), { state }, docId, actions, modifier, levelSeed)
+    title: String? = null,
+) = AudioBarFrame(state.barVisibleFor(docId), { state }, docId, actions, modifier, levelSeed, title)
 
 @Composable
 private fun AudioBarFrame(
@@ -136,6 +139,7 @@ private fun AudioBarFrame(
     actions: AudioBarActions,
     modifier: Modifier,
     levelSeed: List<Float>? = null,
+    title: String? = null,
     onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> },
 ) {
     FloatingVisibility(shown, modifier, origin = Alignment.TopCenter, from = 0.9f) {
@@ -145,8 +149,8 @@ private fun AudioBarFrame(
             StepContent(last is AudioState.Recording, sized = true) { recording ->
                 Box(Modifier.onSizeChanged { onHeight(recording, it.height) }) {
                     when (val mine = rememberLastNonNull(last?.takeIf { (it is AudioState.Recording) == recording })) {
-                        is AudioState.Recording -> RecordingContent(mine, actions, levelSeed)
-                        is AudioState.Playing -> PlaybackContent(mine, actions)
+                        is AudioState.Recording -> RecordingContent(mine, title, actions, levelSeed)
+                        is AudioState.Playing -> PlaybackContent(mine, title, actions)
                         else -> Unit
                     }
                 }
@@ -158,20 +162,22 @@ private fun AudioBarFrame(
 // ------------------------------------------------------------------- recording
 
 @Composable
-private fun RecordingContent(state: AudioState.Recording, actions: AudioBarActions, levelSeed: List<Float>?) {
+private fun RecordingContent(state: AudioState.Recording, title: String?, actions: AudioBarActions, levelSeed: List<Float>?) {
     Row(
         Modifier.heightIn(min = 64.dp).padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         RecordingDot(state.paused, state.elapsedMs)
-        Column(Modifier.widthIn(min = 56.dp)) {
+        Column(Modifier.widthIn(min = 56.dp, max = 168.dp)) {
             Text(formatClock(state.elapsedMs), style = timerStyle(), maxLines = 1)
+            val what = stringResource(if (state.paused) R.string.audio_paused else R.string.audio_recording)
             Text(
-                stringResource(if (state.paused) R.string.audio_paused else R.string.audio_recording),
+                if (title == null) what else stringResource(R.string.audio_of, what, title),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         LevelMeter(
@@ -291,7 +297,7 @@ private const val LEVEL_BARS = 18
 // -------------------------------------------------------------------- playback
 
 @Composable
-private fun PlaybackContent(state: AudioState.Playing, actions: AudioBarActions) {
+private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: AudioBarActions) {
     val duration = state.recording.durationMs.coerceAtLeast(1)
     var dragging by remember { mutableStateOf<Float?>(null) }
     val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
@@ -313,43 +319,55 @@ private fun PlaybackContent(state: AudioState.Playing, actions: AudioBarActions)
         Text(formatClock(ms), style = smallTimeStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 
-    BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-        if (maxWidth >= 560.dp) {
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SkipButton(R.drawable.ms_replay_10, R.string.audio_back_10) { actions.onSeek(state.positionMs - 10_000) }
-                PlayPauseButton(state.playing, actions)
-                SkipButton(R.drawable.ms_forward_10, R.string.audio_forward_10) { actions.onSeek(state.positionMs + 10_000) }
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(shownPosition) }
-                scrubber(Modifier.weight(1f))
-                Box(Modifier.width(40.dp)) { time(duration) }
-                SpeedChip(state.speed, actions)
-                CloseButton(actions)
-            }
-        } else {
-            Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) { time(shownPosition) }
-                    scrubber(Modifier.weight(1f))
-                    Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(duration) }
-                    Spacer(Modifier.width(8.dp))
-                }
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+        if (title != null) {
+            Text(
+                title,
+                Modifier.padding(start = 20.dp, top = 10.dp, end = 20.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BoxWithConstraints {
+            if (maxWidth >= 560.dp) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    SkipButton(R.drawable.ms_replay_10, R.string.audio_back_10) { actions.onSeek(state.positionMs - 10_000) }
+                    PlayPauseButton(state.playing, actions)
+                    SkipButton(R.drawable.ms_forward_10, R.string.audio_forward_10) { actions.onSeek(state.positionMs + 10_000) }
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(shownPosition) }
+                    scrubber(Modifier.weight(1f))
+                    Box(Modifier.width(40.dp)) { time(duration) }
                     SpeedChip(state.speed, actions)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SkipButton(R.drawable.ms_replay_10, R.string.audio_back_10) { actions.onSeek(state.positionMs - 10_000) }
-                        PlayPauseButton(state.playing, actions)
-                        SkipButton(R.drawable.ms_forward_10, R.string.audio_forward_10) { actions.onSeek(state.positionMs + 10_000) }
-                    }
                     CloseButton(actions)
+                }
+            } else {
+                Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) { time(shownPosition) }
+                        scrubber(Modifier.weight(1f))
+                        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(duration) }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        SpeedChip(state.speed, actions)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SkipButton(R.drawable.ms_replay_10, R.string.audio_back_10) { actions.onSeek(state.positionMs - 10_000) }
+                            PlayPauseButton(state.playing, actions)
+                            SkipButton(R.drawable.ms_forward_10, R.string.audio_forward_10) { actions.onSeek(state.positionMs + 10_000) }
+                        }
+                        CloseButton(actions)
+                    }
                 }
             }
         }

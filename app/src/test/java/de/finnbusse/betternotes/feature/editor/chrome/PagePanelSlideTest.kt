@@ -48,7 +48,6 @@ class PagePanelSlideTest {
                         controller = fixture.controller(),
                         onBack = {},
                         onSwitchDocument = {},
-                        onOpenInNewWindow = {},
                         chrome = chrome,
                         dockState = ToolbarDockState(ToolbarAnchor.BOTTOM),
                         canvas = { modifier, padding -> CountingCanvas(modifier, padding, { canvasCompositions++ }) { endPadding = it } },
@@ -101,7 +100,6 @@ class PagePanelSlideTest {
                         controller = fixture.controller(),
                         onBack = {},
                         onSwitchDocument = {},
-                        onOpenInNewWindow = {},
                         chrome = chrome,
                     )
                 }
@@ -128,7 +126,6 @@ class PagePanelSlideTest {
                         controller = fixture.controller(),
                         onBack = {},
                         onSwitchDocument = {},
-                        onOpenInNewWindow = {},
                         chrome = chrome,
                     )
                 }

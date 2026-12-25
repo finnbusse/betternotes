@@ -29,6 +29,14 @@ sealed interface AudioState {
     ) : AudioState
 }
 
+/** The notebook a recording or playback belongs to. */
+internal val AudioState.docId: String?
+    get() = when (this) {
+        is AudioState.Recording -> docId
+        is AudioState.Playing -> recording.docId
+        AudioState.Idle -> null
+    }
+
 /** Only the changes that matter to who shows neither level, clock nor position. */
 internal fun Flow<AudioState>.withoutTicks(): Flow<AudioState> = map { it.withoutTicks() }.distinctUntilChanged()
 

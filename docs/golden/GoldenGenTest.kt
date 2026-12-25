@@ -28,11 +28,14 @@ import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.widget.WidgetSource
+import de.finnbusse.betternotes.feature.widget.WidgetStore
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -58,7 +61,8 @@ import kotlin.coroutines.coroutineContext
  * `expected.json` are written by that release's own repositories, engine, importer and backup.
  * Output: `app/build/golden/` of that worktree.
  *
- * This is the generator as it ran for 1.2.1 (for 1.2 the notebook "Chemie" with the ways back and
+ * This is the generator as it ran for 1.2.2 (for 1.2.1 the widgets were left out, for 1.2 also the
+ * notebook "Chemie" with the ways back and
  * the `.aac` recordings were left out, for 1.1 also the dark notebook, the ink and text that keep
  * their colour and the moved pages, for 1.0 also the pencil strokes and the page text document).
  * Add content for whatever the release introduced, and keep the fields of `expected.json` in step
@@ -192,7 +196,10 @@ class GoldenGenTest {
         val app = started.container
         // What the app does by itself in its first seconds is over before there is a library.
         started.startUp.join()
-        started.quietly.join()
+        // Since 1.2.2 its last step waits until somebody looks at the app, and here nobody ever does. The
+        // steps before it are done here: only then does the app trust the library enough to describe it.
+        started.quietly.cancelAndJoin()
+        app.librarySafety.afterStart(settle = 0)
         out.deleteRecursively()
         out.mkdirs()
 
@@ -404,6 +411,10 @@ class GoldenGenTest {
         app.indexer.catchUp()
         check(app.search.getPageText(oldPage.id, SearchKind.TEXT) != null && app.search.getPageText(nb2.id, SearchKind.TEXT) != null) { "the text boxes were not indexed" }
 
+        // ---- what the user chose for the widgets on the home screen (since 1.2.2)
+        val chosen = mapOf(41 to WidgetSource.Notebook(chemie.id), 42 to WidgetSource.Recent, 43 to WidgetSource.Pinned, 44 to WidgetSource.Folder(mathe.id))
+        WidgetStore(File(context.noBackupFilesDir, "widgets.json")).let { store -> chosen.forEach { (id, source) -> store.setSource(id, source) } }
+
         // ---- the app was left: the library is described (since 1.2.1)
         app.librarySafety.describe()
         check(app.files.descriptionFile(chemie.id).isFile && app.files.libraryDescriptionFile.isFile) { "the library was not described" }
@@ -441,6 +452,7 @@ class GoldenGenTest {
         File(out, "databases").mkdirs()
         databases.listFiles()!!.filter { it.isFile && it.name.startsWith("betternotes.db") && it.length() > 0 }.forEach { it.copyTo(File(out, "databases/${it.name}"), overwrite = true) }
         for (name in listOf("docs", "stickers", "datastore", "trash", "earlier", "library.json")) File(context.filesDir, name).copyRecursively(File(out, "files/$name"), overwrite = true)
+        File(context.noBackupFilesDir, "widgets.json").copyTo(File(out, "no_backup/widgets.json"), overwrite = true)
 
         // ---- the next start of this version
         val next = AppContainer(context)
@@ -524,6 +536,12 @@ class GoldenGenTest {
                         })
                     })
                 })
+            })
+            put("widgets", buildJsonArray {
+                add(buildJsonObject { put("id", 41); put("notebook", chemie.id) })
+                add(buildJsonObject { put("id", 42); put("shows", "recent") })
+                add(buildJsonObject { put("id", 43); put("shows", "pinned") })
+                add(buildJsonObject { put("id", 44); put("folder", mathe.id) })
             })
             // The page file as the kill left it; what it has with its log is in "documents".
             put("journal", buildJsonObject {

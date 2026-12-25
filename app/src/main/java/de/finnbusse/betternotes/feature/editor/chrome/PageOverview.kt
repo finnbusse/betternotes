@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,11 +22,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,12 +46,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.WavyProgressIndicatorDefaults
@@ -56,8 +59,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -69,26 +74,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -104,10 +125,11 @@ import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.ui.PageThumbnail
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.StepContent
-import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
@@ -118,12 +140,16 @@ import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
-import de.finnbusse.betternotes.feature.library.components.SelectionMark
+import de.finnbusse.betternotes.feature.library.components.chosen
+import de.finnbusse.betternotes.feature.library.components.rememberChosen
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.TocEntry
 import de.finnbusse.betternotes.feature.pdf.currentTocEntry
 import de.finnbusse.betternotes.feature.pdf.tableOfContents
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,6 +236,8 @@ internal suspend fun offerTransferUndo(
     val result = snackbar.showSnackbar(message, actionLabel = undoLabel, duration = SnackbarDuration.Long)
     if (result != SnackbarResult.ActionPerformed) return
     try {
+        // The offer stands for a while, and by now somebody may be typing on one of the pages.
+        SharedPages.finishTyping(transfer.targetDocId, transfer.pageIds)
         pages.undoTransfer(transfer)
     } catch (e: CancellationException) {
         throw e
@@ -227,8 +255,14 @@ internal sealed interface OverviewLayout {
     data class Panel(val expanded: Boolean, val place: PagePanelLayout? = null, val onToggleExpanded: () -> Unit) : OverviewLayout
 }
 
-/** One action on the selected pages. */
-internal class SelectionAction(@DrawableRes val icon: Int, val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
+/** One action on the selected pages. When it is not possible for these it is not [enabled], but keeps its place. */
+internal class SelectionAction(
+    @DrawableRes val icon: Int,
+    val label: String,
+    val destructive: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
 
 /** Splits [actions] into those shown as buttons in [slots] places and those behind a "more" button. */
 internal fun <T> splitForSlots(actions: List<T>, slots: Int): Pair<List<T>, List<T>> {
@@ -272,8 +306,9 @@ private sealed interface OverviewMode {
 
 /**
  * The page overview: adaptive grid of thumbnails with page numbers and bookmark flags. Tap
- * jumps, long-press drags to reorder, "Select" switches to multi-select with duplicate / paper /
- * export / delete. Pages are added from the split button (blank, with chosen paper, from a PDF).
+ * jumps, long-press drags to reorder, "Select" chooses pages, for which duplicate, paper, export,
+ * delete and others then lie in a pill. Pages are added from the "+" (blank, with chosen paper, from
+ * a PDF).
  */
 @Composable
 internal fun PageOverviewSheet(
@@ -307,14 +342,18 @@ internal fun PageOverviewContent(
     onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
     /** The current view needs more width than the narrow panel (paper chooser, contents). */
     onNeedsRoom: (Boolean) -> Unit = {},
+    /** Whose pages these are, where two notebooks are in sight. */
+    name: String? = null,
 ) {
     // Outside the key: the picker is still open when the other pane becomes the active one, and
     // its PDF goes into the notebook that asked for it.
     val pickPdf = rememberPdfPagesPicker(PdfInserts.of(LocalAppContainer.current))
+    // One name makes way for the other: it is the same place, whichever notebook has the panel.
+    val heading = remember { movableContentOf { of: String? -> PanelName(of) } }
     // Selection, dialogs and inner views belong to one notebook: the other pane of the split view
     // starts with none of them.
     key(docId) {
-        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf)
+        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf) { heading(name) }
     }
 }
 
@@ -353,6 +392,7 @@ private fun NotebookOverview(
     onTransferred: (PageTransfer, String) -> Unit,
     onNeedsRoom: (Boolean) -> Unit,
     onPickPdf: (docId: String, position: Int) -> Unit,
+    name: @Composable () -> Unit,
 ) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
@@ -362,8 +402,8 @@ private fun NotebookOverview(
     val haptics = rememberChromeHaptics()
     val resources = LocalContext.current.resources
     val panel = layout as? OverviewLayout.Panel
-    /** What takes the whole panel instead of the pages. */
-    val inPanel = Modifier.atTargetWidth(panel?.place)
+    /** What takes the whole panel instead of the pages; its title is on the line of theirs. */
+    val inPanel = if (panel != null) Modifier.atTargetWidth(panel.place).padding(top = 4.dp) else Modifier
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -417,6 +457,20 @@ private fun NotebookOverview(
     var picking by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
     var transferring by remember { mutableStateOf(false) }
     var transferFailed by remember { mutableStateOf(false) }
+    // Only what is seen is chosen: pages that were deleted elsewhere, or have lost their bookmark
+    // while only those are shown, leave the selection.
+    LaunchedEffect(pages, bookmarksOnly) {
+        val chosen = selection ?: return@LaunchedEffect
+        val seen = pages.mapNotNullTo(HashSet()) { page -> page.id.takeIf { !bookmarksOnly || page.bookmarked } }
+        if (seen.containsAll(chosen)) return@LaunchedEffect
+        selection = (chosen intersect seen).ifEmpty { null }
+        // All of them are gone: what was to be done with them is done, and nobody is asked about it.
+        if (selection == null) {
+            confirmDelete = false
+            picking = null
+            if (mode is OverviewMode.ChangePaper) mode = OverviewMode.Grid
+        }
+    }
     LaunchedEffect(mode) { onNeedsRoom(mode != OverviewMode.Grid) }
     // Back first leaves the inner views and the selection, then closes the overview.
     BackHandler(enabled = mode != OverviewMode.Grid || selection != null) {
@@ -453,7 +507,8 @@ private fun NotebookOverview(
     val selected = rememberLastNonNull(selection).orEmpty()
     val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
-    val hasStates = hasEarlierStates(pages.singleOrNull { it.id in selected })
+    val single = pages.singleOrNull { it.id in selected }
+    val hasStates = hasEarlierStates(single)
     val selectionActions = buildList {
         add(SelectionAction(R.drawable.ms_library_add, stringResource(R.string.action_duplicate)) {
             change {
@@ -473,11 +528,11 @@ private fun NotebookOverview(
             add(SelectionAction(R.drawable.ms_drive_file_move, stringResource(R.string.editor_pages_move_to)) { picking = selected.toList() to true })
             add(SelectionAction(R.drawable.ms_folder_copy, stringResource(R.string.editor_pages_copy_to)) { picking = selected.toList() to false })
         }
-        if (hasStates) {
-            add(SelectionAction(R.drawable.ms_history, stringResource(R.string.undo_states)) {
-                if (panel != null) statesOf = selected.single() else mode = OverviewMode.EarlierStates(selected.single())
-            })
-        }
+        add(
+            SelectionAction(R.drawable.ms_history, stringResource(R.string.undo_states), enabled = single != null && hasStates) {
+                if (panel != null) statesOf = single?.id else single?.let { mode = OverviewMode.EarlierStates(it.id) }
+            },
+        )
         add(SelectionAction(R.drawable.ms_delete, stringResource(R.string.action_delete), destructive = true) { confirmDelete = true })
     }
     val actionsEnabled = selected.isNotEmpty() && !transferring
@@ -494,140 +549,121 @@ private fun NotebookOverview(
 
     val all = remember { PagesView() }
     val marked = remember { PagesView() }
+    val shape = animateFloatAsState(remember(pages) { pictureShape(pages) }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "card shape")
+    // The pill lies over the end of the list, which goes on for as much as that takes; messages rise
+    // above it. A sheet is as high as its list and has that room from the start.
+    val pillShare = animateFloatAsState(if (selection != null) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pill")
+    val pillMargin = if (panel != null) PanelPillMargin else ChromeDefaults.Margin
+    val panelPadding = remember { AbovePill(PanelPagesPadding) { (ChromeDefaults.PillHeight + PanelPillMargin) * pillShare.value } }
     StepContent(mode, modifier, depth = { if (it == OverviewMode.Grid) 0 else 1 }, sized = panel == null) { current ->
         when (current) {
             OverviewMode.Grid -> Box {
+                val selecting = selection != null
+                val inHead = rememberToolsInHead(panel, pages)
+                val tools = @Composable { atEnd: Boolean ->
+                    OverviewTools(
+                        atEnd = atEnd,
+                        hasContents = toc.isNotEmpty(),
+                        onContents = { mode = OverviewMode.Contents },
+                        bookmarksOnly = bookmarksOnly,
+                        onBookmarks = { bookmarksOnly = !bookmarksOnly },
+                        selecting = selecting,
+                        onSelect = { selection = if (selection == null) emptySet() else null },
+                    ) {
+                        AddPageMenuButton(addBlank, { mode = OverviewMode.NewPagePaper }, { onPickPdf(docId, behindCurrent) }, enabled = !selecting)
+                    }
+                }
                 Column {
-                    if (panel != null) {
-                        PanelHeader(
-                            selecting = selection != null,
-                            selected = selected.size,
-                            expanded = panel.expanded,
-                            onToggleExpanded = panel.onToggleExpanded,
-                        )
-                        PanelTools(
-                            modifier = Modifier.atWidthAs(panel.expanded, panel.place),
-                            selecting = selection != null,
-                            onToggleSelect = { selection = if (selection == null) emptySet() else null },
-                            bookmarksOnly = bookmarksOnly,
-                            onToggleBookmarks = { bookmarksOnly = !bookmarksOnly },
-                            onContents = if (toc.isNotEmpty()) ({ mode = OverviewMode.Contents }) else null,
-                            onAddBlank = addBlank,
-                            onPickPaper = { mode = OverviewMode.NewPagePaper },
-                            onImportPdf = { onPickPdf(docId, behindCurrent) },
-                            selectionActions = selectionActions,
-                            actionsEnabled = actionsEnabled,
-                        )
-                    } else {
-                        // On a phone the tools are icons, as in the side panel: chips would push the title out.
-                        val narrowHeader = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 600.dp.roundToPx() }
-                        SheetHeader(stringResource(R.string.editor_pages)) {
-                            if (toc.isNotEmpty() && selection == null) {
-                                if (narrowHeader) {
-                                    BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), { mode = OverviewMode.Contents })
-                                } else {
-                                    BnChip(
-                                        label = stringResource(R.string.editor_contents),
-                                        selected = false,
-                                        onClick = { mode = OverviewMode.Contents },
-                                        icon = R.drawable.ms_toc,
+                    OverviewHead(
+                        selected = if (selecting) selected.size else null,
+                        panel = panel,
+                        tools = if (inHead && panel?.expanded != false) (if (toc.isEmpty()) 3 else 4) else 0,
+                        name = name,
+                    ) { tools(true) }
+                    // Where neither form has room for them in the head, both have the same row of tools, and it stands still.
+                    if (panel != null && !inHead) Box(Modifier.atTargetWidth(panel.place).padding(horizontal = 12.dp)) { tools(false) }
+                    // Strip and grid: one goes, the other comes, each with its own columns.
+                    StepContent(panel?.expanded == true, if (panel != null) Modifier.weight(1f) else Modifier) { expanded ->
+                        Box(Modifier.atWidthAs(expanded, panel?.place).then(if (panel != null) Modifier.fillMaxHeight() else Modifier)) {
+                            Column {
+                                if (panel != null && inHead && !expanded) Box(Modifier.padding(horizontal = 12.dp)) { tools(false) }
+                                // What scrolls ends a little below the tools.
+                                if (panel != null) Spacer(Modifier.height(4.dp))
+                                val messagePadding = Modifier.padding(horizontal = if (panel != null) 22.dp else 24.dp, vertical = 8.dp)
+                                importProgress?.let { progress ->
+                                    ProgressLine(stringResource(R.string.editor_pdf_importing), progress, messagePadding)
+                                }
+                                val error = importError?.let { importFailureMessage(it) }
+                                    ?: if (transferFailed) stringResource(R.string.editor_pages_transfer_failed) else null
+                                error?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = messagePadding,
                                     )
                                 }
-                            }
-                            val toggleBookmarks = { bookmarksOnly = !bookmarksOnly }
-                            val toggleSelect = { selection = if (selection == null) emptySet() else null }
-                            if (narrowHeader) {
-                                BookmarksButton(bookmarksOnly, toggleBookmarks)
-                                SelectButton(selection != null, toggleSelect)
-                            } else {
-                                BnChip(
-                                    label = stringResource(R.string.editor_pages_bookmarks),
-                                    selected = bookmarksOnly,
-                                    onClick = toggleBookmarks,
-                                    icon = R.drawable.ms_bookmark,
-                                )
-                                BnChip(label = stringResource(R.string.editor_pages_select), selected = selection != null, onClick = toggleSelect)
-                            }
-                            if (selection == null) {
-                                val pickPaper = { mode = OverviewMode.NewPagePaper }
-                                val importPdf = { onPickPdf(docId, behindCurrent) }
-                                if (narrowHeader) AddPageMenuButton(addBlank, pickPaper, importPdf) else AddPageButton(addBlank, pickPaper, importPdf)
-                            }
-                        }
-                    }
-                    val messagePadding = Modifier.padding(horizontal = if (panel != null) 16.dp else 24.dp, vertical = 8.dp)
-                    importProgress?.let { progress ->
-                        ProgressLine(stringResource(R.string.editor_pdf_importing), progress, messagePadding)
-                    }
-                    val error = importError?.let { importFailureMessage(it) }
-                        ?: if (transferFailed) stringResource(R.string.editor_pages_transfer_failed) else null
-                    error?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = messagePadding,
-                        )
-                    }
-                    // Strip and grid, all pages and those with a bookmark: one goes, the other comes, and each has its own columns all the time.
-                    val none = bookmarksOnly && pages.none { it.bookmarked }
-                    StepContent(PagesForm(expanded = panel?.expanded == true, bookmarksOnly, none)) { form ->
-                        if (form.none) {
-                            Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
-                                EmptyState(
-                                    icon = R.drawable.ms_bookmark,
-                                    title = stringResource(R.string.editor_pages_no_bookmarks_title),
-                                    message = stringResource(R.string.editor_pages_no_bookmarks_message),
-                                    titleStyle = MaterialTheme.typography.titleMediumEmphasized,
-                                )
-                            }
-                        } else {
-                            PageGrid(
-                                pages = if (form.bookmarksOnly) pages.filter { it.bookmarked } else pages,
-                                currentPageId = pages.getOrNull(currentIndex)?.id,
-                                selection = selection,
-                                reorderEnabled = !bookmarksOnly && selection == null,
-                                filtered = form.bookmarksOnly,
-                                view = if (form.bookmarksOnly) marked else all,
-                                columns = when {
-                                    panel == null -> GridCells.Adaptive(136.dp)
-                                    form.expanded -> GridCells.Adaptive(PagePanelDefaults.GridCell)
-                                    else -> GridCells.Adaptive(PagePanelDefaults.NarrowCell)
-                                },
-                                contentPadding = if (panel == null) PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp) else PanelGridPadding,
-                                modifier = Modifier.atWidthAs(form.expanded, panel?.place),
-                                compact = panel != null,
-                                onTap = { page ->
-                                    val current = selection
-                                    if (current == null) {
-                                        onJump(page.position)
+                                // The same for all pages and those with a bookmark.
+                                val none = bookmarksOnly && pages.none { it.bookmarked }
+                                StepContent(PagesShown(bookmarksOnly, none)) { shown ->
+                                    if (shown.none) {
+                                        NoBookmarks()
                                     } else {
-                                        haptics.tick()
-                                        selection = if (page.id in current) current - page.id else current + page.id
+                                        PageGrid(
+                                            pages = if (shown.bookmarksOnly) pages.filter { it.bookmarked } else pages,
+                                            currentPageId = pages.getOrNull(currentIndex)?.id,
+                                            selection = selection,
+                                            reorderEnabled = !bookmarksOnly && selection == null,
+                                            filtered = shown.bookmarksOnly,
+                                            view = if (shown.bookmarksOnly) marked else all,
+                                            smallestCell = if (panel == null) SheetCell else if (expanded) PagePanelDefaults.GridCell else PagePanelDefaults.NarrowCell,
+                                            shape = shape,
+                                            contentPadding = if (panel != null) panelPadding else SheetPadding,
+                                            pillRoom = ChromeDefaults.PillHeight + pillMargin,
+                                            inPanel = panel != null,
+                                            onTap = { page ->
+                                                val current = selection
+                                                if (current == null) {
+                                                    onJump(page.position)
+                                                } else {
+                                                    haptics.tick()
+                                                    selection = if (page.id in current) current - page.id else current + page.id
+                                                }
+                                            },
+                                            onMove = { id, to -> change { actions.move(id, to) } },
+                                            onHold = { id -> selection = setOf(id) },
+                                        )
                                     }
-                                },
-                                onMove = { id, to -> change { actions.move(id, to) } },
-                                onHold = { id -> selection = setOf(id) },
+                                }
+                            }
+                            SelectionPill(
+                                visible = selecting,
+                                actions = selectionActions,
+                                enabled = actionsEnabled,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(pillMargin),
                             )
                         }
                     }
                 }
-                if (panel == null) {
-                    FloatingVisibility(selection != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp), origin = Alignment.BottomCenter) {
-                        val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 600.dp.roundToPx() }
-                        SelectionActionsPill(count = selected.size, actions = selectionActions, slots = if (wide) 7 else 5, enabled = actionsEnabled)
-                    }
-                }
-                BnSnackbarHost(sheetSnackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp))
+                // As wide as the cards; a message brings 12dp around itself.
+                BnSnackbarHost(
+                    sheetSnackbar,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset { IntOffset(0, -(ChromeDefaults.PillHeight * pillShare.value).roundToPx()) }
+                        .padding(horizontal = if (panel != null) 0.dp else 12.dp, vertical = 12.dp),
+                )
             }
-            OverviewMode.Contents -> ContentsPanel(
-                entries = toc,
-                currentIndex = currentIndex,
-                onBack = { mode = OverviewMode.Grid },
-                onJump = onJump,
-                modifier = inPanel,
-            )
-            OverviewMode.NewPagePaper -> {
+            OverviewMode.Contents -> CardsOn(panel) {
+                ContentsPanel(
+                    entries = toc,
+                    currentIndex = currentIndex,
+                    onBack = { mode = OverviewMode.Grid },
+                    onJump = onJump,
+                    modifier = inPanel,
+                )
+            }
+            OverviewMode.NewPagePaper -> CardsOn(panel) {
                 val base = pages.getOrNull(currentIndex) ?: pages.lastOrNull()
                 PaperPanel(
                     title = stringResource(R.string.editor_pages_new_with_paper),
@@ -661,7 +697,7 @@ private fun NotebookOverview(
                     LaunchedEffect(Unit) { mode = OverviewMode.Grid }
                 }
             }
-            is OverviewMode.ChangePaper -> {
+            is OverviewMode.ChangePaper -> CardsOn(panel) {
                 val first = pages.firstOrNull { it.id in current.ids } ?: pages.firstOrNull()
                 PaperPanel(
                     title = pluralStringResource(R.plurals.editor_pages_change_paper, current.ids.size, current.ids.size),
@@ -718,8 +754,31 @@ private fun NotebookOverview(
     }
 }
 
-/** How the pages are shown: a strip or the [expanded] grid of the panel, all or the marked ones, or a word about there being [none]. */
-private data class PagesForm(val expanded: Boolean, val bookmarksOnly: Boolean, val none: Boolean)
+/**
+ * For [content] made of cards: in the dark a card has the colour of what floats, so in the [panel]
+ * its cards are wells, like all controls on floating chrome.
+ */
+@Composable
+private fun CardsOn(panel: OverviewLayout.Panel?, content: @Composable () -> Unit) {
+    if (panel == null || !BnTheme.isDark) return content()
+    val scheme = MaterialTheme.colorScheme
+    val well = ChromeDefaults.wellColor
+    val chosen = ChromeDefaults.wellSelectedColor
+    MaterialExpressiveTheme(remember(scheme, well, chosen) { scheme.copy(surfaceContainerHigh = well, surfaceBright = chosen) }, content = content)
+}
+
+@Composable
+private fun NoBookmarks() = Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
+    EmptyState(
+        icon = R.drawable.ms_bookmark,
+        title = stringResource(R.string.editor_pages_no_bookmarks_title),
+        message = stringResource(R.string.editor_pages_no_bookmarks_message),
+        titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+    )
+}
+
+/** Which pages are shown: all or the marked ones, or a word about there being [none]. */
+private data class PagesShown(val bookmarksOnly: Boolean, val none: Boolean)
 
 /** What the grid of the pages leaves to the one that comes after it. */
 private class PagesView {
@@ -731,83 +790,170 @@ private class PagesView {
     var currentSeen = true
 }
 
-/** Header of the side panel: the title (or the size of the selection) and the density switch. */
+/** From the edge of the panel to its title, which stands above the picture of the first page. */
+private val HeadStart = 22.dp
+private val HeadEnd = 8.dp
+
+/**
+ * Whether the grid of the [panel] has room for title, tools and switch in one row; what may come
+ * later (the contents of a PDF, a number instead of the title) counts from the start. The strip has
+ * two rows, a sheet always one.
+ */
 @Composable
-private fun PanelHeader(selecting: Boolean, selected: Int, expanded: Boolean, onToggleExpanded: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StepContent(selecting, Modifier.weight(1f)) { counts ->
-            Box(Modifier.heightIn(min = 44.dp), Alignment.CenterStart) {
-                Text(
-                    if (counts) pluralStringResource(R.plurals.editor_pages_selected, selected, selected) else stringResource(R.string.editor_pages),
-                    // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
-                    style = if (counts) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        BnIconButton(
-            if (expanded) R.drawable.ms_view_agenda else R.drawable.ms_grid_view,
-            stringResource(if (expanded) R.string.editor_pages_panel_strip else R.string.editor_pages_panel_grid),
-            onToggleExpanded,
+private fun rememberToolsInHead(panel: OverviewLayout.Panel?, pages: List<PageEntity>): Boolean {
+    val place = panel?.place ?: return true
+    val title = stringResource(R.string.editor_pages)
+    val number = pluralStringResource(R.plurals.editor_pages_selected, 88, 88)
+    val titleStyle = BnTheme.type.headlineSerif
+    val numberStyle = MaterialTheme.typography.titleMediumEmphasized
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val words = remember(title, number, titleStyle, numberStyle, density) {
+        with(density) { maxOf(measurer.measure(title, titleStyle).size.width, measurer.measure(number, numberStyle).size.width).toDp() }
+    }
+    val tools = remember(pages) { if (pages.any { it.pdfAsset != null }) 4 else 3 }
+    return HeadStart + words + ChromeDefaults.ButtonSize * (tools + 1) + HeadEnd <= place.widthAs(true)
+}
+
+/** Whose pages the panel shows; nothing while there is only one notebook. */
+@Composable
+private fun PanelName(name: String?) = StepContent(name.orEmpty(), sized = true) { shown ->
+    if (shown.isEmpty()) {
+        Spacer(Modifier.fillMaxWidth())
+    } else {
+        Text(
+            shown,
+            Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 /**
- * Tools of the side panel in one row of icon buttons: add, bookmark filter, select, contents.
- * While selecting, the select button stays (it ends the selection) and the actions on the
- * selection follow; those that do not fit wait behind "more".
+ * What stands above the pages: the title or, while pages are chosen, how many ([selected]); in a
+ * [panel] below it whose pages these are ([name]); at the end the [content], which is so many [tools] (none: they stand elsewhere), and in a [panel] the
+ * switch between strip and grid. That one and the title stand still whatever else changes. While the
+ * panel widens the tools come out from behind the title and never lie on it.
  */
 @Composable
-private fun PanelTools(
-    modifier: Modifier,
-    selecting: Boolean,
-    onToggleSelect: () -> Unit,
-    bookmarksOnly: Boolean,
-    onToggleBookmarks: () -> Unit,
-    onContents: (() -> Unit)?,
-    onAddBlank: () -> Unit,
-    onPickPaper: () -> Unit,
-    onImportPdf: () -> Unit,
-    selectionActions: List<SelectionAction>,
-    actionsEnabled: Boolean,
-) {
-    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
-        val slots = (maxWidth / ChromeDefaults.ButtonSize).toInt().coerceAtLeast(2)
-        StepContent(selecting) { selects ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (selects) {
-                    SelectButton(true, onToggleSelect)
-                    SelectionActionButtons(selectionActions, slots - 1, actionsEnabled)
-                } else {
-                    AddPageMenuButton(onAddBlank, onPickPaper, onImportPdf)
-                    BookmarksButton(bookmarksOnly, onToggleBookmarks)
-                    SelectButton(false, onToggleSelect)
-                    if (onContents != null) BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents)
+private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: Int, name: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val count = rememberLastNonNull(selected) ?: 0
+    // As high as the title at any size of the font: the pages below stay where they are.
+    val line = with(LocalDensity.current) { BnTheme.type.headlineSerif.lineHeight.toDp() }.coerceAtLeast(ChromeDefaults.ButtonSize)
+    Layout(
+        contents = listOf(
+            {
+                StepContent(selected != null) { counts ->
+                    Box(Modifier.height(line), Alignment.CenterStart) {
+                        Text(
+                            if (counts) pluralStringResource(R.plurals.editor_pages_selected, count, count) else stringResource(R.string.editor_pages),
+                            // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
+                            style = if (counts) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { if (counts) liveRegion = LiveRegionMode.Polite else heading() },
+                        )
+                    }
                 }
+            },
+            { StepContent(tools > 0, Modifier.cutAtStart()) { if (it) content() } },
+            {
+                if (panel != null) {
+                    BnIconButton(
+                        if (panel.expanded) R.drawable.ms_view_agenda else R.drawable.ms_grid_view,
+                        stringResource(if (panel.expanded) R.string.editor_pages_panel_strip else R.string.editor_pages_panel_grid),
+                        panel.onToggleExpanded,
+                    )
+                }
+            },
+            { if (panel != null) name() },
+        ),
+        // In the panel its buttons stand on the line of the pill with the actions beside it.
+        modifier = Modifier.fillMaxWidth().padding(top = if (panel != null) ChromeDefaults.PillPadding else 2.dp, bottom = 2.dp),
+    ) { (titles, toolRows, switches, names), constraints ->
+        val start = (if (panel != null) HeadStart else 24.dp).roundToPx()
+        val loose = Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
+        val switch = switches.firstOrNull()?.measure(loose)
+        val ends = constraints.maxWidth - (if (panel != null) HeadEnd else 16.dp).roundToPx() - (switch?.width ?: 0)
+        // The title has the room it is going to have; the tools have what is there just now.
+        val wider = panel?.place?.let { maxOf(it.targetWidth, it.width).roundToPx() - constraints.maxWidth }?.coerceAtLeast(0) ?: 0
+        val title = titles.first().measure(loose.copy(maxWidth = (ends + wider - start - (ChromeDefaults.ButtonSize * tools).roundToPx()).coerceAtLeast(0)))
+        val row = toolRows.first().measure(loose.copy(maxWidth = (ends - start - title.width).coerceAtLeast(0)))
+        val height = line.roundToPx()
+        // Right below the title, which keeps its place with a name and without.
+        val whose = names.firstOrNull()?.measure(loose.copy(maxWidth = (constraints.maxWidth - start - HeadStart.roundToPx()).coerceAtLeast(0)))
+        val below = (height + title.height) / 2
+        layout(constraints.maxWidth, if (whose == null || whose.height == 0) height else maxOf(height, below + whose.height)) {
+            whose?.placeRelative(start, below)
+            title.placeRelative(start, (height - title.height) / 2)
+            row.placeRelative(ends - row.width, (height - row.height) / 2)
+            switch?.placeRelative(ends, (height - switch.height) / 2)
+        }
+    }
+}
+
+/** Of what does not fit the end is seen. */
+private fun Modifier.cutAtStart(): Modifier = clipToBounds().layout { measurable, constraints ->
+    val whole = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    val width = constraints.constrainWidth(whole.width)
+    layout(width, whole.height) { whole.placeRelative(width - whole.width, 0) }
+}
+
+/**
+ * The tools of the overview; they stand where they are also while pages are chosen, but then only the
+ * one that ends it can be used: the others would hide pages that are chosen, or lead away from them.
+ * The contents of a PDF are read first and come later than the others, on the free side of their row,
+ * so that none of them moves: before them when the row is [atEnd], else behind them.
+ */
+@Composable
+private fun OverviewTools(
+    atEnd: Boolean,
+    hasContents: Boolean,
+    onContents: () -> Unit,
+    bookmarksOnly: Boolean,
+    onBookmarks: () -> Unit,
+    selecting: Boolean,
+    onSelect: () -> Unit,
+    add: @Composable () -> Unit,
+) {
+    val contents = @Composable {
+        StepContent(hasContents) { if (it) BnIconButton(R.drawable.ms_toc, stringResource(R.string.editor_contents), onContents, enabled = !selecting) }
+    }
+    Row {
+        if (atEnd) contents()
+        add()
+        // Neutral when they are on, like the buttons of the pill beside the panel: the ink belongs to the active tool.
+        val switch = Modifier.semantics { role = Role.Checkbox }
+        // What cannot be used has one grey here: that of the plus. A quiet button alone is a little darker.
+        val grey = if (selecting) Modifier.alpha(0.3f / 0.38f) else Modifier
+        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, switch.then(grey), R.drawable.ms_bookmark_fill, enabled = !selecting)
+        QuietToggleButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), selecting, onSelect, switch, R.drawable.ms_checklist_fill)
+        if (!atEnd) contents()
+    }
+}
+
+/** What can be done with the chosen pages, in a pill over the lower edge; as much of it as fits stands there directly. */
+@Composable
+private fun SelectionPill(visible: Boolean, actions: List<SelectionAction>, enabled: Boolean, modifier: Modifier) {
+    FloatingVisibility(visible, modifier, origin = Alignment.BottomCenter) {
+        BoxWithConstraints {
+            val slots = ((maxWidth - ChromeDefaults.PillPadding * 2) / ChromeDefaults.ButtonSize).toInt().coerceAtLeast(2)
+            BnFloatingSurface {
+                Row(Modifier.padding(ChromeDefaults.PillPadding)) { SelectionActionButtons(actions, slots, enabled) }
             }
         }
     }
 }
 
+/** "Add page": the menu of the button offers a blank page, a chosen paper or PDF pages. */
 @Composable
-private fun BookmarksButton(on: Boolean, onClick: () -> Unit) =
-    BnIconButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), onClick, selected = on, selectedIcon = R.drawable.ms_bookmark_fill)
-
-@Composable
-private fun SelectButton(on: Boolean, onClick: () -> Unit) =
-    BnIconButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), onClick, selected = on, selectedIcon = R.drawable.ms_checklist_fill)
-
-/** "Add page" where room is short: one icon button whose menu offers a blank page, a chosen paper or PDF pages. */
-@Composable
-private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImportPdf: () -> Unit) {
+private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImportPdf: () -> Unit, enabled: Boolean) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
-        BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_pages_add), { menuOpen = true })
+        BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_pages_add), { menuOpen = true }, enabled = enabled)
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
@@ -831,12 +977,14 @@ private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, o
 }
 
 @Composable
-private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean = false, onClick: () -> Unit) {
+private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val dim = if (enabled) 1f else 0.38f
     DropdownMenuItem(
-        text = { Text(label, color = if (destructive) scheme.error else scheme.onSurface) },
+        text = { Text(label, color = (if (destructive) scheme.error else scheme.onSurface).copy(alpha = dim)) },
         onClick = onClick,
-        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp), if (destructive) scheme.error else scheme.onSurfaceVariant) },
+        enabled = enabled,
+        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp), (if (destructive) scheme.error else scheme.onSurfaceVariant).copy(alpha = dim)) },
     )
 }
 
@@ -844,7 +992,7 @@ private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean
 @Composable
 private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, enabled: Boolean) {
     val (inline, rest) = splitForSlots(actions, slots)
-    inline.forEach { BnIconButton(it.icon, it.label, it.onClick, enabled = enabled) }
+    inline.forEach { BnIconButton(it.icon, it.label, it.onClick, enabled = enabled && it.enabled) }
     if (rest.isNotEmpty()) {
         var open by remember { mutableStateOf(false) }
         Box {
@@ -856,7 +1004,7 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
                 containerColor = BnTheme.floating,
             ) {
                 rest.forEach { action ->
-                    MenuItem(action.icon, action.label, destructive = action.destructive) {
+                    MenuItem(action.icon, action.label, action.destructive, action.enabled) {
                         open = false
                         action.onClick()
                     }
@@ -929,75 +1077,6 @@ internal fun ProgressLine(label: String, progress: Float, modifier: Modifier = M
     }
 }
 
-/** Split button: the leading part adds a blank page at once, the trailing part offers the other ways. */
-@Composable
-private fun AddPageButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, onImportPdf: () -> Unit) {
-    var menuOpen by remember { mutableStateOf(false) }
-    var anchor by remember { mutableStateOf(Rect.Zero) }
-    Box {
-        SplitButtonLayout(
-            leadingButton = {
-                SplitButtonDefaults.LeadingButton(onClick = onAddBlank) {
-                    BnIcon(R.drawable.ms_add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.editor_pages_add_short), maxLines = 1)
-                }
-            },
-            trailingButton = {
-                SplitButtonDefaults.TrailingButton(
-                    checked = menuOpen,
-                    onCheckedChange = { menuOpen = it },
-                    modifier = Modifier.onGloballyPositioned { anchor = it.boundsInRoot() },
-                ) {
-                    val rotation by animateFloatAsState(if (menuOpen) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "chevron")
-                    BnIcon(
-                        R.drawable.ms_keyboard_arrow_down,
-                        stringResource(R.string.editor_pages_add_more),
-                        Modifier.size(18.dp).graphicsLayer { rotationZ = rotation },
-                    )
-                }
-            },
-        )
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = BnTheme.floating,
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.editor_pages_add_paper)) },
-                onClick = {
-                    menuOpen = false
-                    onPickPaper()
-                },
-                leadingIcon = { BnIcon(R.drawable.ms_description, null, Modifier.size(22.dp)) },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.editor_pages_add_pdf)) },
-                onClick = {
-                    menuOpen = false
-                    onImportPdf()
-                },
-                leadingIcon = { BnIcon(R.drawable.ms_picture_as_pdf, null, Modifier.size(22.dp)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SelectionActionsPill(count: Int, actions: List<SelectionAction>, slots: Int, enabled: Boolean) {
-    BnFloatingSurface {
-        Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                pluralStringResource(R.plurals.editor_pages_selected, count, count),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 14.dp),
-            )
-            SelectionActionButtons(actions, slots, enabled)
-        }
-    }
-}
-
 /** Paper chooser shown inside a sheet with a back arrow and one confirming action. */
 @Composable
 internal fun PaperPanel(
@@ -1026,8 +1105,65 @@ internal fun PaperPanel(
 
 // ------------------------------------------------------------------------------------------ grid
 
-/** Around the pages in the side panel. */
-private val PanelGridPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
+/** Smallest cell of the sheet; those of the panel are in [PagePanelDefaults]. */
+private val SheetCell = 136.dp
+
+/** Around the pages in the panel and in the sheet. */
+private val PanelPagesPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
+private val SheetPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 88.dp)
+
+/** Around the pill with the actions on the chosen pages. */
+private val PanelPillMargin = 12.dp
+
+/** [base] and below it the [room] of the pill. Read while laying out: the list follows it without composing anything. */
+private class AbovePill(private val base: PaddingValues, private val room: () -> Dp) : PaddingValues by base {
+    override fun calculateBottomPadding(): Dp = base.calculateBottomPadding() + room().coerceAtLeast(0.dp)
+}
+
+/**
+ * Lifts the item at [index] over what covers the lowest [covered] px of the list, but not beyond its
+ * upper end. The list may still be growing for that: what does not go yet is made up for on the way.
+ */
+private suspend fun LazyGridState.lift(index: Int, covered: Float, spec: AnimationSpec<Float>) {
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val way = min(item.offset.y + item.size.height + covered - layoutInfo.viewportEndOffset, item.offset.y.toFloat())
+    if (way <= 0f) return
+    var gone = 0f
+    scroll { animate(0f, way, animationSpec = spec) { at, _ -> gone += scrollBy(at - gone) } }
+}
+
+/** As many equal columns as have at least [smallest] each; [narrowest] is what all cards have in common when some are a pixel wider. */
+@Stable
+private class PageColumns(private val smallest: Dp) : GridCells {
+    var narrowest by mutableIntStateOf(0)
+        private set
+
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val count = ((availableSize + spacing) / (smallest.roundToPx() + spacing)).coerceAtLeast(1)
+        val room = availableSize - spacing * (count - 1)
+        narrowest = room / count
+        return List(count) { narrowest + if (it < room % count) 1 else 0 }
+    }
+}
+
+/** Corners of a card and the paper-wide border around its picture, whose corners have the same centre. */
+private val CardRadius = 20.dp
+private val CardBorder = 10.dp
+private val PictureShape = RoundedCornerShape(CardRadius - CardBorder)
+
+/** Width to height of the picture of a page. */
+internal val PageEntity.shape: Float get() = if (isInfinite) 4f / 3f else (width / height).coerceIn(0.5f, 2f)
+
+/**
+ * Width to height of the pictures on all cards of a notebook: the tallest shape its pages have, not
+ * counting a few that are out of the ordinary (one in ten). Those are fitted into it; an upright page
+ * among slides is still two fifths as wide as they are.
+ */
+internal fun pictureShape(pages: List<PageEntity>): Float {
+    if (pages.isEmpty()) return PaperSize.A4.run { width / height }
+    val shapes = pages.map { it.shape }.sorted()
+    return min(shapes[shapes.size / 10], shapes.first() * 2.5f)
+}
 
 @Composable
 private fun PageGrid(
@@ -1038,10 +1174,13 @@ private fun PageGrid(
     filtered: Boolean,
     /** It goes on where the last one was. */
     view: PagesView,
-    columns: GridCells,
+    smallestCell: Dp,
+    /** Width to height of the pictures ([pictureShape]). */
+    shape: State<Float>,
     contentPadding: PaddingValues,
-    modifier: Modifier,
-    compact: Boolean,
+    /** What the pill covers of the lower edge once pages are chosen. */
+    pillRoom: Dp,
+    inPanel: Boolean,
     onTap: (PageEntity) -> Unit,
     onMove: (id: String, to: Int) -> Unit,
     /** A page was held and let go where it was. */
@@ -1082,10 +1221,11 @@ private fun PageGrid(
     LaunchedEffect(carry, density) { with(density) { carry.scrollAtEdges(edge = 56.dp.toPx(), fastest = 900.dp.toPx()) } }
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
+    val columns = remember(smallestCell) { PageColumns(smallestCell) }
     LazyVerticalGrid(
         columns = columns,
         state = gridState,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .then(
                 carry.onGrid(
@@ -1098,14 +1238,20 @@ private fun PageGrid(
                         val move = carry.letGo(velocity, scope, motion.fastSpatialSpec(), kept)
                         if (move != null) {
                             if (!move.still) haptics.snap()
-                            if (move.from != move.to) currentOnMove(move.id, move.to) else if (move.still) currentOnHold(move.id)
+                            if (move.from != move.to) {
+                                currentOnMove(move.id, move.to)
+                            } else if (move.still) {
+                                currentOnHold(move.id)
+                                // The pill comes over the last row: what was held stays in sight.
+                                scope.launch { gridState.lift(move.to, with(density) { (pillRoom + 8.dp).toPx() }, motion.defaultSpatialSpec()) }
+                            }
                         }
                     },
                 ),
             ),
         contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (inPanel) 8.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (inPanel) 8.dp else 12.dp),
     ) {
         itemsIndexed(shown, key = { _, page -> page.id }) { index, page ->
             val held = carry.held == page.id
@@ -1116,6 +1262,8 @@ private fun PageGrid(
                 number = if (filtered) page.position + 1 else index + 1,
                 current = page.id == currentPageId,
                 selected = selection?.contains(page.id),
+                inPanel = inPanel,
+                pictures = Modifier.asHighAsAll(columns, shape),
                 onClick = { onTap(page) },
                 modifier = Modifier
                     .zIndex(if (held) 2f else if (flies) 1f else 0f)
@@ -1125,15 +1273,40 @@ private fun PageGrid(
                         scaleX = 1f + 0.05f * lift.value
                         scaleY = 1f + 0.05f * lift.value
                         shadowElevation = 12.dp.toPx() * lift.value.coerceAtLeast(0f)
-                        shape = RoundedCornerShape(20.dp)
+                        this.shape = RoundedCornerShape(CardRadius)
                     },
             )
         }
     }
 }
 
+/** The place of the pictures on the cards: as wide as the card and on all of them equally high. */
+private fun Modifier.asHighAsAll(columns: PageColumns, shape: State<Float>): Modifier = layout { measurable, constraints ->
+    val height = ((columns.narrowest - 2 * CardBorder.roundToPx()) / shape.value).roundToInt().coerceAtLeast(1)
+    val picture = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+    layout(picture.width, picture.height) { picture.place(0, 0) }
+}
+
+/** A picture of this [shape] in the room it has. One that is almost of the shape of that room fills it to the pixel. */
+private fun Modifier.fitted(shape: Float): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    val wider = shape * height / width
+    val picture = measurable.measure(
+        when {
+            abs(wider - 1f) < 0.02f -> Constraints.fixed(width, height)
+            wider > 1f -> Constraints.fixed(width, (width / shape).roundToInt())
+            else -> Constraints.fixed((height * shape).roundToInt(), height)
+        },
+    )
+    layout(picture.width, picture.height) { picture.place(0, 0) }
+}
+
 /** Tag of a card in the grid, followed by the id of its page. */
 internal const val PAGE_CARD_TAG = "page:"
+
+/** Tag of the picture on it. */
+internal const val PAGE_PICTURE_TAG = "picture:"
 
 @Composable
 private fun PageCell(
@@ -1141,50 +1314,101 @@ private fun PageCell(
     number: Int,
     current: Boolean,
     selected: Boolean?,
+    inPanel: Boolean,
+    /** Makes the room for the picture. */
+    pictures: Modifier,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val aspect = if (page.isInfinite) 4f / 3f else (page.width / page.height).coerceIn(0.5f, 2f)
-    val ground = animateColorAsState(if (selected ?: current) BnTheme.cardSelected else BnTheme.card, motion.fastEffectsSpec(), label = "card")
+    val chosen = selected ?: current
+    // A card is one tone away from what it lies on: the floating panel or the sheet.
+    val tone = if (inPanel) {
+        if (chosen) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor
+    } else {
+        if (chosen) BnTheme.cardSelected else BnTheme.card
+    }
+    val ground = animateColorAsState(tone, motion.fastEffectsSpec(), label = "card")
+    val name = stringResource(R.string.editor_contents_page, number)
+    val here = stringResource(R.string.editor_pages_current)
     Column(
         modifier
             .testTag(PAGE_CARD_TAG + page.id)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(CardRadius))
             .drawBehind { drawRect(ground.value) }
-            .clickable(onClick = onClick)
-            .padding(10.dp),
+            .clickable(role = if (selected == null) Role.Button else Role.Checkbox, onClick = onClick)
+            .semantics {
+                contentDescription = name
+                if (selected != null) toggleableState = ToggleableState(selected) else if (current) stateDescription = here
+            }
+            .padding(CardBorder),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.74f), Alignment.Center) {
-            PageThumbnail(
-                page,
-                Modifier
-                    .aspectRatio(aspect)
-                    .shadow(1.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
-                    .clip(RoundedCornerShape(12.dp)),
-                widthPx = 360,
-            )
-            // The mark goes as it was.
-            val marked = rememberLastNonNull(selected)
-            androidx.compose.animation.AnimatedVisibility(
-                selected != null,
-                Modifier.align(Alignment.TopEnd).padding(8.dp),
-                enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.4f),
-                exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.4f),
-            ) { SelectionMark(marked == true) }
+        Box(pictures, Alignment.Center) {
+            Box(Modifier.fitted(page.shape).testTag(PAGE_PICTURE_TAG + page.id)) {
+                PageThumbnail(
+                    page,
+                    Modifier
+                        .fillMaxSize()
+                        .shadow(1.dp, PictureShape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+                        .clip(PictureShape),
+                    // On a phone the cards are wide and the pixels small.
+                    widthPx = if (inPanel) 360 else 480,
+                    contentScale = if (page.isInfinite) ContentScale.Fit else ContentScale.Crop,
+                )
+                // The mark goes as it was.
+                val marked = rememberLastNonNull(selected)
+                androidx.compose.animation.AnimatedVisibility(
+                    selected != null,
+                    Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.4f),
+                    exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.4f),
+                ) { PageMark(marked == true, page.paperColor) }
+            }
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The bookmark is drawn 3dp inside its box: it ends as far from the edge as the number begins.
+        Row(Modifier.fillMaxWidth().heightIn(min = 20.dp).padding(start = 4.dp, end = 1.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 number.toString(),
                 style = BnTheme.type.numeral.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                color = if (current) scheme.onSurface else scheme.onSurfaceVariant,
+                color = if (chosen) scheme.onSurface else scheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             if (page.bookmarked) {
                 BnIcon(R.drawable.ms_bookmark_fill, stringResource(R.string.editor_pages_bookmarked), Modifier.size(18.dp), scheme.tertiary)
             }
+        }
+    }
+}
+
+/**
+ * Says on a page of this [paper] whether it is chosen. It is drawn with ink on that paper, dark on a
+ * light one and light on a dark one, whatever the theme: a ring when it is not, full of ink when it
+ * is, and the tick is paper that was left out. A rim of paper parts it from what is on the page.
+ */
+@Composable
+internal fun PageMark(chosen: Boolean, paper: Int) {
+    val scheme = MaterialTheme.colorScheme
+    val ground = Color(paper)
+    val ink = if (PaperColors.isDark(paper) == BnTheme.isDark) scheme.primary else scheme.inversePrimary
+    val state = rememberChosen(chosen)
+    Box(
+        Modifier.size(25.dp).drawBehind {
+            drawCircle(ground, alpha = 0.72f)
+            val line = 1.5.dp.toPx()
+            drawCircle(ink, size.minDimension / 2f - 1.5.dp.toPx() - line / 2f, alpha = 0.5f, style = Stroke(line))
+        },
+        Alignment.Center,
+    ) {
+        Box(
+            Modifier.fillMaxSize().chosen(state).drawBehind {
+                drawCircle(ground)
+                drawCircle(ink, size.minDimension / 2f - 1.5.dp.toPx())
+            },
+            Alignment.Center,
+        ) {
+            BnIcon(R.drawable.ms_check, null, Modifier.size(16.dp), ground)
         }
     }
 }
