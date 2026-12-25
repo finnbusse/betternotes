@@ -6,6 +6,7 @@
 //! lies on the drawing is the slider, wherever it has been moved and however long it has been made. A
 //! slider whose parts have been torn from each other, and one without its plot, is ordinary ink.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use super::draw::NAME_WIDTH;
@@ -40,6 +41,8 @@ const TORN_RING: f64 = 0.25;
 const BESIDE: f32 = 2.0;
 /// Where the slider lies as remembered, up to this, it is there to the last digit, in pt.
 const EXACT: f64 = 0.02;
+/// Copies made together lie alike up to this, in pt.
+const ALIKE: f64 = 0.05;
 /// Four times as much as a coordinate is usually off after it has been rounded, in pt.
 const DOUBT: f64 = 4.0 * 0.0012;
 
@@ -444,10 +447,13 @@ impl Group<'_> {
 struct Plot {
     axes: (usize, usize),
     frame: Frame,
+    /// The higher id of the two arrows, and when they were drawn.
+    id: u64,
+    created_ms: i64,
 }
 
 /// All plots on the page that show this text.
-fn plots(crossings: &[Crossing], frame: &Frame, ink: &[Rect]) -> Vec<Plot> {
+fn plots(crossings: &[Crossing], frame: &Frame, ink: &[Rect], elements: &ElementList) -> Vec<Plot> {
     let has_ink = |axes: &Crossing| {
         let area = axes.area(AROUND);
         ink.iter().any(|bounds| area.contains(Vec2 { x: bounds.l, y: bounds.t }) && area.contains(Vec2 { x: bounds.r, y: bounds.b }))
@@ -458,26 +464,39 @@ fn plots(crossings: &[Crossing], frame: &Frame, ink: &[Rect]) -> Vec<Plot> {
     let mut plots: Vec<Plot> = Vec::new();
     for (axes, frame) in fitting {
         if !plots.iter().any(|plot| plot.axes.0 == axes.x || plot.axes.1 == axes.y) {
-            plots.push(Plot { axes: (axes.x, axes.y), frame });
+            let [x, y] = [axes.x, axes.y].map(|i| &elements[i]);
+            plots.push(Plot { axes: (axes.x, axes.y), frame, id: x.id().max(y.id()), created_ms: y.created_ms() });
         }
     }
     plots
 }
 
 /// Which copy of a slider belongs to which plot: first the one that lies as remembered, then the one that
-/// is more than a rest, then the one that was put on the page with it, which is right above its axes.
-fn pairs(group: &Group, plots: &[Plot], copies: &[Copy]) -> Vec<(usize, usize)> {
+/// is more than a rest, then the one that lies to it as others lie to theirs, because they were copied
+/// together. Then what was drawn or put on the page with the axes goes by the order in which that was
+/// done, and of all others the first one is the slider.
+fn pairs(group: &Group, plots: &[Plot], copies: &[Copy], elements: &ElementList) -> Vec<(usize, usize)> {
     let origin = group.drawing.slider.origin;
     // Without decimals the place in the text is a rounded one.
     let rounded = if origin.x.fract() == 0.0 && origin.y.fract() == 0.0 { 0.5 } else { 0.0 };
+    let way = |plot: &Plot, copy: &Copy| copy.place.on_page(origin) - Place::of(&plot.frame).on_page(origin);
+    let cell = |way: DVec2| (way.x / ALIKE).round() as i64;
+    let mut ways: HashMap<(i64, i64), usize> = HashMap::new();
+    for way in plots.iter().flat_map(|plot| copies.iter().map(move |copy| way(plot, copy))) {
+        *ways.entry((cell(way), cell(dvec2(way.y, 0.0)))).or_default() += 1;
+    }
     let mut all: Vec<_> = Vec::new();
     for (p, plot) in plots.iter().enumerate() {
         for (c, copy) in copies.iter().enumerate() {
-            let way = copy.place.on_page(origin) - Place::of(&plot.frame).on_page(origin);
+            let way = way(plot, copy);
             let is_exact = way.x.abs() <= CLOSE + rounded * plot.frame.stretch.x && way.y.abs() <= CLOSE + rounded * plot.frame.stretch.y;
-            let lowest = copy.lines.iter().map(|line| group.trace(line).index).min().unwrap_or(0);
-            let axes = plot.axes.0.max(plot.axes.1);
-            all.push(((!is_exact, !group.is_most(copy), lowest < axes, lowest.abs_diff(axes)), p, c));
+            let (x, y) = (cell(way), cell(dvec2(way.y, 0.0)));
+            let alike: usize = (x - 1..=x + 1).flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y))).filter_map(|cell| ways.get(&cell)).sum();
+            let strokes = || copy.lines.iter().map(|line| &elements[group.trace(line).index]);
+            let first = strokes().map(|stroke| stroke.id()).min().unwrap_or(0);
+            let is_with = strokes().any(|stroke| stroke.created_ms() == plot.created_ms);
+            let order = (if is_with { 0 } else { first }, first < plot.id, first.abs_diff(plot.id));
+            all.push(((!is_exact, !group.is_most(copy), Reverse(alike), !is_with, order), p, c));
         }
     }
     all.sort_unstable();
@@ -521,15 +540,15 @@ pub(super) fn find(elements: &ElementList) -> Vec<Knob> {
             continue;
         };
         let ink: Vec<Rect> = index.with(sum).filter(|stroke| agrees(stroke, &words)).map(StrokeData::path_bounds).collect();
-        let plots = plots(&crossings, &spec.frame, &ink);
+        let plots = plots(&crossings, &spec.frame, &ink, elements);
         for slider in spec.sliders.iter().filter(|_| !plots.is_empty()) {
             let Some(traces) = linked.remove(&(sum, slider.letter)) else {
                 continue;
             };
             let group = Group { traces, drawing: Drawing::new(&spec, slider) };
             let copies = group.copies(&plots, &mut looks);
-            let own = pairs(&group, &plots, &copies).into_iter().map(|(plot, copy)| (group.knob(&copies[copy], &plots[plot], sum), groups.len(), copies[copy].place));
-            found.extend(own);
+            let pairs = pairs(&group, &plots, &copies, elements);
+            found.extend(pairs.into_iter().map(|(plot, copy)| (group.knob(&copies[copy], &plots[plot], sum), groups.len(), copies[copy].place)));
             groups.push(group);
         }
     }

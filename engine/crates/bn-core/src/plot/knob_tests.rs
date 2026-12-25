@@ -80,6 +80,18 @@ fn opened(page: &Page, place: Vec2) -> String {
     page.plot_at(Some(place), REACH).expect("a plot").0
 }
 
+/// Asserts that every ring opens the plot of which it is: one with this value and this slider.
+#[track_caller]
+fn assert_rings_open(page: &Page) {
+    for knob in knobs(page) {
+        let text = opened(page, centre(&knob));
+        let (symbol, spec) = (knob.slider.letter.symbol(), Spec::parse(&text).expect("a plot"));
+        assert!(text.lines().any(|line| line == format!("let {symbol} {}", knob.value)), "{symbol} = {}\n{text}", knob.value);
+        let is_it = |slider: &super::slider::Slider| slider.letter == knob.slider.letter && slider.origin.distance(knob.slider.origin) < 0.02;
+        assert!(spec.sliders.iter().any(is_it), "{:?}\n{text}", knob.slider.origin);
+    }
+}
+
 /// Lets a letter of the plot at a place stand for something else.
 fn change(page: &Page, place: Vec2, symbol: char, value: &str) -> (usize, Rect) {
     let text = opened(page, place);
@@ -413,6 +425,35 @@ fn copies_belong_to_their_own_plots() {
     for (i, value) in [(0, "let a -1\n"), (1, "let a 0.5\n"), (2, "let a 2.5\n")] {
         let text = opened(&page, vertex + ways[i]);
         assert!(text.contains(value), "{text}");
+    }
+
+    // Copies made together belong together also when the graph does not lie below its slider any more: it
+    // was cut and put in again, or brought to the front.
+    for way in ["cut", "front"] {
+        let page = usual_page("knob-copy-above");
+        page.select_ids(&graph_ids(&page));
+        if way == "cut" {
+            let clipboard = page.selection_copy();
+            page.selection_delete();
+            page.paste(&clipboard, vec2(7.0 * CM as f32, 5.0 * CM as f32 + 300.0), 2).expect("pasted");
+        } else {
+            page.selection_reorder(true);
+            page.selection_transform(&Affine::translation(0.0, 300.0)).expect("moved");
+        }
+        page.selection_clear();
+        let place = opened(&page, centre(&knob(&page, 'a'))).lines().find(|line| line.starts_with("origin")).map(str::to_owned);
+        // The slider alone: the first one works.
+        let was = centre(&knob(&page, 'a'));
+        duplicate(&page, &ids(&page, &knob(&page, 'a')), 30.0, 100.0);
+        assert_eq!(centre(&knob(&page, 'a')), was, "{way}");
+        page.undo().expect("undone");
+        duplicate(&page, &page.view().elements.iter().map(|e| e.id()).collect::<Vec<_>>(), 700.0, 0.0);
+        assert_eq!(knobs(&page).len(), 4);
+        for (x, is_same) in [(0.0, true), (700.0, false)] {
+            let text = opened(&page, was + vec2(x, 0.0));
+            assert_eq!(text.lines().find(|line| line.starts_with("origin")).map(str::to_owned) == place, is_same, "{way}, {x}: {text}");
+        }
+        assert_rings_open(&page);
     }
 
     // On another page the pair works, the slider alone does not.
