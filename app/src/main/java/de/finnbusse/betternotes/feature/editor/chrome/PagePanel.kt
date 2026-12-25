@@ -255,6 +255,7 @@ internal fun PageOverviewPanel(
     onExport: (List<String>) -> Unit,
     onTransferred: (PageTransfer, String) -> Unit,
     modifier: Modifier = Modifier,
+    name: String? = null,
 ) {
     if (!layout.visible) return
     val app = LocalAppContainer.current
@@ -317,6 +318,7 @@ internal fun PageOverviewPanel(
                 },
                 onTransferred = onTransferred,
                 onNeedsRoom = { layout.needsRoom = it },
+                name = name,
             )
         }
     }

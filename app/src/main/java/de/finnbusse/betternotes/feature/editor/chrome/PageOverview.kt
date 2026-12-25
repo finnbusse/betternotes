@@ -58,6 +58,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -307,14 +308,18 @@ internal fun PageOverviewContent(
     onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
     /** The current view needs more width than the narrow panel (paper chooser, contents). */
     onNeedsRoom: (Boolean) -> Unit = {},
+    /** Whose pages these are, where two notebooks are in sight. */
+    name: String? = null,
 ) {
     // Outside the key: the picker is still open when the other pane becomes the active one, and
     // its PDF goes into the notebook that asked for it.
     val pickPdf = rememberPdfPagesPicker(PdfInserts.of(LocalAppContainer.current))
+    // One name makes way for the other: it is the same place, whichever notebook has the panel.
+    val heading = remember { movableContentOf { of: String? -> PanelName(of) } }
     // Selection, dialogs and inner views belong to one notebook: the other pane of the split view
     // starts with none of them.
     key(docId) {
-        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf)
+        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf) { heading(name) }
     }
 }
 
@@ -353,6 +358,7 @@ private fun NotebookOverview(
     onTransferred: (PageTransfer, String) -> Unit,
     onNeedsRoom: (Boolean) -> Unit,
     onPickPdf: (docId: String, position: Int) -> Unit,
+    name: @Composable () -> Unit,
 ) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
@@ -504,6 +510,7 @@ private fun NotebookOverview(
                             selected = selected.size,
                             expanded = panel.expanded,
                             onToggleExpanded = panel.onToggleExpanded,
+                            name = name,
                         )
                         PanelTools(
                             modifier = Modifier.atWidthAs(panel.expanded, panel.place),
@@ -731,15 +738,32 @@ private class PagesView {
     var currentSeen = true
 }
 
-/** Header of the side panel: the title (or the size of the selection) and the density switch. */
+/** Whose pages the panel shows; nothing while there is only one notebook. */
 @Composable
-private fun PanelHeader(selecting: Boolean, selected: Int, expanded: Boolean, onToggleExpanded: () -> Unit) {
+private fun PanelName(name: String?) = StepContent(name.orEmpty(), sized = true) { shown ->
+    if (shown.isEmpty()) {
+        Spacer(Modifier.fillMaxWidth())
+    } else {
+        Text(
+            shown,
+            Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Header of the side panel: the title and below it whose pages these are ([name]), or the size of the selection, and the density switch. */
+@Composable
+private fun PanelHeader(selecting: Boolean, selected: Int, expanded: Boolean, onToggleExpanded: () -> Unit, name: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         StepContent(selecting, Modifier.weight(1f)) { counts ->
-            Box(Modifier.heightIn(min = 44.dp), Alignment.CenterStart) {
+            // The title has one place, with a name below it or without.
+            Column(Modifier.heightIn(min = 44.dp).padding(top = if (counts) 10.dp else 4.dp)) {
                 Text(
                     if (counts) pluralStringResource(R.plurals.editor_pages_selected, selected, selected) else stringResource(R.string.editor_pages),
                     // The size of the selection is a state, not a title: quieter, and it fits the narrow strip.
@@ -747,6 +771,7 @@ private fun PanelHeader(selecting: Boolean, selected: Int, expanded: Boolean, on
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (!counts) name()
             }
         }
         BnIconButton(
