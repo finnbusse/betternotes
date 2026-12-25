@@ -11,8 +11,10 @@ use std::sync::Arc;
 
 use super::draw::{parts, Part};
 use super::ink::{find, Found, Wanted};
+use super::link::Link;
 use super::memory;
 use super::read::Axes;
+use super::slider::Slider;
 use super::spec::{Frame, Function, Graph, Key, Kind, Mark, Name, Shown, Spec};
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, DVec2, Rect, Vec2};
@@ -106,8 +108,8 @@ impl PageState {
 
 fn found_at(view: &PageView, place: Option<Vec2>, reach: f64) -> Option<Found> {
     match place {
-        Some(p) => find(&view.elements, &Wanted::At(dvec2(f64::from(p.x), f64::from(p.y)), reach)),
-        None => find(&view.elements, &Wanted::Among(&|id| view.is_selected(id))),
+        Some(p) => find(view, &Wanted::At(dvec2(f64::from(p.x), f64::from(p.y)), reach)),
+        None => find(view, &Wanted::Among(&|id| view.is_selected(id))),
     }
 }
 
@@ -147,13 +149,16 @@ type Place = (usize, u8, usize);
 fn change(view: &PageView, new: &Spec, created_ms: i64) -> Result<Option<Change>> {
     let drawn = parts(new)?;
     let mut plot = Exchange { new, drawn, created_ms, strokes: Vec::new(), last: (view.elements.len(), 1) };
-    let found = find(&view.elements, &Wanted::Among(&|id| view.is_lifted(id)));
+    let found = find(view, &Wanted::Among(&|id| view.is_lifted(id)));
     let gone: Vec<usize> = match found {
         Some(found) => {
             if !plot.compare(&found, &view.elements)? {
                 return Ok(None);
             }
-            found.strokes.iter().map(|(i, _)| *i).collect()
+            // A slider that was lifted and is none any more would be there twice.
+            let is_own = |stroke: &Stroke| Link::of(stroke.data()).is_some_and(|link| new.sliders.iter().any(|slider| slider.letter == link.letter));
+            let left = view.elements.iter().enumerate().filter(|(_, e)| view.is_lifted(e.id()) && e.as_stroke().is_some_and(is_own)).map(|(i, _)| i);
+            left.chain(found.strokes.iter().map(|(i, _)| *i)).collect()
         }
         None => {
             let lifted: Vec<usize> = view.elements.iter().enumerate().filter(|(_, e)| view.is_lifted(e.id())).map(|(i, _)| i).collect();
@@ -172,16 +177,12 @@ struct Exchange<'a> {
     /// The parts of `new` without what is rubbed out in it.
     drawn: Vec<Part>,
     created_ms: i64,
-    strokes: Vec<(Place, StrokeData)>,
+    strokes: Vec<(Place, Key, StrokeData)>,
     /// Where the part before ends.
     last: (usize, u8),
 }
 
 impl Exchange<'_> {
-    fn add(&mut self, place: (usize, u8), data: StrokeData) {
-        self.strokes.push(((place.0, place.1, self.strokes.len()), data));
-    }
-
     /// Draws a part in the place of the old one or, when there was none, above the part before.
     fn draw(&mut self, key: Key, lowest: Option<usize>) {
         if let Some(lowest) = lowest {
@@ -189,7 +190,8 @@ impl Exchange<'_> {
         }
         let strokes = self.drawn.iter().find(|part| part.key == key).map(|part| part.strokes.clone());
         for data in strokes.unwrap_or_default() {
-            self.add(self.last, StrokeData { id: 0, created_ms: self.created_ms, ..data });
+            let place = (self.last.0, self.last.1, self.strokes.len());
+            self.strokes.push((place, key, StrokeData { id: 0, created_ms: self.created_ms, ..data }));
         }
     }
 
@@ -224,7 +226,7 @@ impl Exchange<'_> {
                     for i in of(earlier) {
                         let data =
                             elements[*i].as_stroke().map(|stroke| stroke.data().clone()).ok_or_else(|| EngineError::arg("a plot consists of strokes"))?;
-                        self.strokes.push(((*i, 0, 0), recoloured(data, was, is)));
+                        self.strokes.push(((*i, 0, 0), part.key, recoloured(data, was, is)));
                         self.last = (*i, 2);
                     }
                 }
@@ -236,15 +238,14 @@ impl Exchange<'_> {
 
     /// Writes into all strokes what the plot shows now, and puts them in their places.
     fn finish(mut self, elements: &ElementList, gone: &[usize]) -> Change {
-        self.strokes.sort_by_key(|(place, _)| *place);
-        let words = memory::text_of(self.new).map(|text| memory::words(&text));
-        memory::write(self.strokes.iter_mut().map(|(_, data)| data), &words.unwrap_or_default());
+        self.strokes.sort_by_key(|(place, ..)| *place);
+        memory::remember(self.new, self.strokes.iter_mut().map(|(_, key, data)| (*key, data)));
         let mut area = gone.iter().fold(Rect::EMPTY, |area, i| area.union(&elements[*i].bounds()));
         let count = self.strokes.len();
         let mut order: Vec<(Place, Placed)> = Vec::with_capacity(elements.len() + count);
         let is_gone: std::collections::HashSet<usize> = gone.iter().copied().collect();
         order.extend(elements.iter().enumerate().filter(|(i, _)| !is_gone.contains(i)).map(|(i, element)| ((i, 0, 0), Placed::Old(element.clone()))));
-        for (place, data) in self.strokes {
+        for (place, _, data) in self.strokes {
             let radius = 0.5 * data.width;
             area.extend(&Rect::from_points(data.samples.iter().map(|s| s.pos())).inflate(radius));
             order.push((place, Placed::New(data)));
@@ -257,7 +258,8 @@ impl Exchange<'_> {
 /// The plot as it would be if nothing had been rubbed out.
 fn whole(spec: &Spec) -> Spec {
     let graphs = spec.graphs.iter().map(|graph| Graph { gaps: Vec::new(), ..graph.clone() }).collect();
-    Spec { graphs, without: Vec::new(), ..spec.clone() }
+    let sliders = spec.sliders.iter().map(|slider| Slider { gaps: Vec::new(), ..slider.clone() }).collect();
+    Spec { graphs, sliders, without: Vec::new(), ..spec.clone() }
 }
 
 /// For each graph and cross of the new plot the one it was.
@@ -268,8 +270,10 @@ struct Partners {
 
 impl Partners {
     fn new(old: &Spec, new: &Spec) -> Partners {
-        let graph = |a: &Graph, b: &Graph| (is_same_function((&a.shown, &a.function), (&b.shown, &b.function)), a.shown.kind == b.shown.kind);
-        let mark = |a: &Mark, b: &Mark| (is_same_mark(a, b), a.shown.kind == b.shown.kind);
+        let graph = |a: &Graph, b: &Graph| {
+            [is_same_text(&a.shown, &b.shown), is_same_function((&a.shown, &a.function), (&b.shown, &b.function)), a.shown.kind == b.shown.kind]
+        };
+        let mark = |a: &Mark, b: &Mark| [is_same_text(&a.shown, &b.shown) && a.x == b.x, is_same_mark(a, b), a.shown.kind == b.shown.kind];
         Partners { graphs: pairs(&old.graphs, &new.graphs, graph), marks: pairs(&old.marks, &new.marks, mark) }
     }
 
@@ -282,16 +286,14 @@ impl Partners {
     }
 }
 
-/// Finds for each of `new` its counterpart: first what is the same, then in order what is alike.
-fn pairs<T>(old: &[T], new: &[T], compare: impl Fn(&T, &T) -> (bool, bool)) -> Vec<Option<usize>> {
+/// Finds for each of `new` its counterpart: first what is written the same with letters, whatever they
+/// stand for, then what is the same, then in order what is alike.
+fn pairs<T>(old: &[T], new: &[T], compare: impl Fn(&T, &T) -> [bool; 3]) -> Vec<Option<usize>> {
     let mut is_free = vec![true; old.len()];
     let mut found = vec![None; new.len()];
-    for is_same in [true, false] {
+    for likeness in 0..3 {
         for (item, partner) in new.iter().zip(&mut found).filter(|(_, partner)| partner.is_none()) {
-            let fits = |i: &usize| {
-                let (same, alike) = compare(&old[*i], item);
-                is_free[*i] && if is_same { same } else { alike }
-            };
+            let fits = |i: &usize| is_free[*i] && compare(&old[*i], item)[likeness];
             *partner = (0..old.len()).find(fits);
             if let Some(i) = *partner {
                 is_free[i] = false;
@@ -329,6 +331,29 @@ fn is_same_frame(a: &Frame, b: &Frame) -> bool {
         && share.length() <= SAME
         && is_same_unit(a.unit.x, b.unit.x)
         && is_same_unit(a.unit.y, b.unit.y)
+}
+
+/// Whether both are written the same with letters in them.
+fn is_same_text(a: &Shown, b: &Shown) -> bool {
+    !a.letters.is_empty() && a.kind == b.kind && a.term == b.term && a.place == b.place
+}
+
+/// Whether both mean the same as terms: one with letters means something else with other letters, even
+/// when these have the same values now.
+fn is_same_term(a: (&str, bool), b: (&str, bool)) -> bool {
+    a.0 == b.0 || !a.1 && !b.1
+}
+
+/// Whether both sliders look the same but for what has been rubbed out.
+fn is_same_slider(a: &Slider, b: &Slider) -> bool {
+    let (p, q) = (a.frame(), b.frame());
+    let ends = |frame: &Frame| [dvec2(0.0, 0.0), dvec2(frame.left, frame.top), dvec2(frame.right, frame.bottom)].map(|p| frame.on_page(p));
+    a.letter == b.letter
+        && (a.from, a.to) == (b.from, b.to)
+        && is_same_unit(a.unit, b.unit)
+        && a.ink.argb == b.ink.argb
+        && is_same_width(a.ink.width, b.ink.width)
+        && ends(&p).iter().zip(&ends(&q)).all(|(p, q)| is_close(*p, *q))
 }
 
 fn is_same_function(a: (&Shown, &Function), b: (&Shown, &Function)) -> bool {
@@ -369,6 +394,7 @@ fn is_same_stroke(a: &StrokeData, b: &StrokeData) -> bool {
 /// Whether both plots say the same, apart from what can be seen.
 fn is_same_meaning(old: &Spec, new: &Spec) -> bool {
     let pairs = old.graphs.iter().zip(&new.graphs);
+    let is_same_shown = |a: &Shown, b: &Shown| is_same_term((&a.term, !a.letters.is_empty()), (&b.term, !b.letters.is_empty()));
     is_same_frame(&old.frame, &new.frame)
         && old.decimal == new.decimal
         && old.graphs.len() == new.graphs.len()
@@ -377,6 +403,13 @@ fn is_same_meaning(old: &Spec, new: &Spec) -> bool {
         && old.marks.iter().zip(&new.marks).all(|(a, b)| is_same_mark(a, b))
         && old.names.len() == new.names.len()
         && old.names.iter().zip(&new.names).all(|(a, b)| is_same_name(a, b))
+        && old.letters.len() == new.letters.len()
+        && old.letters.iter().all(|value| new.letters.contains(value))
+        && pairs.clone().all(|(a, b)| is_same_shown(&a.shown, &b.shown))
+        && old.marks.iter().zip(&new.marks).all(|(a, b)| is_same_shown(&a.shown, &b.shown))
+        && old.names.iter().zip(&new.names).all(|(a, b)| is_same_term((&a.text, !a.letters.is_empty()), (&b.text, !b.letters.is_empty())))
+        && old.sliders.len() == new.sliders.len()
+        && old.sliders.iter().all(|slider| new.sliders.iter().any(|other| is_same_slider(slider, other)))
 }
 
 /// The colour of a part, and whether it is the same on every ground.
@@ -385,6 +418,7 @@ fn look(spec: &Spec, key: Key) -> (u32, bool) {
         Key::Curve(i) => Some(spec.graphs[i].ink.argb),
         Key::Mark(i) => spec.marks[i].ink.map(|ink| ink.argb),
         Key::Name(letter) => spec.names.iter().find(|name| name.letter == letter).map(|name| name.argb),
+        _ if key.slider().is_some() => spec.sliders.iter().find(|slider| Some(slider.letter) == key.slider()).map(|slider| slider.ink.argb),
         _ => spec.axes.map(|ink| ink.argb),
     };
     (argb.unwrap_or_default(), spec.exact)

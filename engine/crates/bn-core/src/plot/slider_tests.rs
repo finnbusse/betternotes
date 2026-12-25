@@ -266,7 +266,7 @@ fn slider_strokes() -> (u32, Vec<(Key, StrokeData)>) {
     let spec = parse(&plot(&(CURVE.to_owned() + SLIDER)));
     let mut strokes: Vec<(Key, StrokeData)> =
         parts(&spec).expect("parts").into_iter().flat_map(|part| part.strokes.into_iter().map(move |stroke| (part.key, stroke))).collect();
-    memory::remember(&spec, &mut strokes);
+    memory::remember(&spec, strokes.iter_mut().map(|(key, stroke)| (*key, stroke)));
     strokes.retain(|(key, _)| key.slider().is_some());
     (memory::sum(&memory::text_of(&spec).expect("a text")), strokes)
 }

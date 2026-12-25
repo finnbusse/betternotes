@@ -662,7 +662,7 @@ fn letters_in(graphs: &[Graph], marks: &[Mark], names: &[Name]) -> Vec<Parameter
     letters
 }
 
-fn is_stretch(stretch: DVec2) -> bool {
+pub(super) fn is_stretch(stretch: DVec2) -> bool {
     stretch.x.min(stretch.y) >= 1.0 / MAX_STRETCH && stretch.x.max(stretch.y) <= MAX_STRETCH
 }
 

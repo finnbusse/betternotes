@@ -94,6 +94,7 @@ mod facts;
 pub mod fit;
 mod formula;
 mod ink;
+mod knobs;
 mod letters;
 mod link;
 mod memory;
@@ -111,7 +112,7 @@ pub mod special;
 mod token;
 pub mod words;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::error::Result;
 use crate::geom::{Affine, Rect};
@@ -131,7 +132,7 @@ use spec::{Key, Spec};
 fn strokes(spec: &Spec) -> Result<Vec<StrokeData>> {
     let parts = draw::parts(spec)?.into_iter();
     let mut strokes: Vec<(Key, StrokeData)> = parts.flat_map(|part| part.strokes.into_iter().map(move |stroke| (part.key, stroke))).collect();
-    memory::remember(spec, &mut strokes);
+    memory::remember(spec, strokes.iter_mut().map(|(key, stroke)| (*key, stroke)));
     Ok(strokes.into_iter().map(|(_, stroke)| stroke).collect())
 }
 
@@ -160,8 +161,23 @@ pub fn letters(term: &str) -> String {
 pub fn preview(description: &str) -> Result<Vec<u8>> {
     let elements: ElementList = elements(&Spec::parse(description)?)?.into();
     // Seen by nobody but the export, so the numbers no page uses will do.
-    let view = PageView { id: 0, boxes: 0, elements, selection: Arc::default(), lifted: Arc::default(), replay: None };
+    let view = PageView { id: 0, boxes: 0, elements, selection: Arc::default(), lifted: Arc::default(), replay: None, knobs: Arc::default() };
     Ok(export_outlines(&view, Layer::Ink))
+}
+
+/// The sliders on a page, once somebody has asked for them.
+pub(crate) type Knobs = Arc<OnceLock<Vec<knobs::Knob>>>;
+
+impl PageView {
+    /// The sliders whose plots are on the page too, from the bottom to the top.
+    pub(super) fn knobs(&self) -> &[knobs::Knob] {
+        self.knobs.get_or_init(|| knobs::find(&self.elements))
+    }
+
+    /// The same as numbers (`NativeEngine.plotKnobs`), eleven for each.
+    pub fn plot_knobs(&self) -> Vec<f32> {
+        self.knobs().iter().flat_map(knobs::Knob::to_array).collect()
+    }
 }
 
 impl Page {
@@ -188,6 +204,8 @@ mod draw_tests;
 mod explore_tests;
 #[cfg(test)]
 mod ink_tests;
+#[cfg(test)]
+mod knob_tests;
 #[cfg(test)]
 mod memory_tests;
 #[cfg(test)]

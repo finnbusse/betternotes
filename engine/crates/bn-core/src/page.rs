@@ -16,6 +16,7 @@ use crate::geom::{Affine, Rect, Vec2};
 use crate::hit;
 use crate::journal::{self, Content, Draft, FilePrint, PageLog};
 use crate::model::{kind, BoxElement, Element, ElementList, Stroke};
+use crate::plot::Knobs;
 use crate::storage::{self, Health, Recovery};
 
 /// Maximum number of undo steps kept per page.
@@ -68,6 +69,8 @@ pub struct PageView {
     pub lifted: Arc<Vec<u64>>,
     /// Active replay window.
     pub replay: Option<Replay>,
+    /// The sliders of its plots, shared by all views that show the same elements.
+    pub(crate) knobs: Knobs,
 }
 
 impl PageView {
@@ -392,6 +395,7 @@ impl Page {
             selection: state.selection.clone(),
             lifted: state.lifted.clone(),
             replay: None,
+            knobs: Knobs::default(),
         });
         Ok(Arc::new(Page {
             path: path.to_owned(),
@@ -506,6 +510,7 @@ impl Page {
             selection: state.selection.clone(),
             lifted: state.lifted.clone(),
             replay: state.replay,
+            knobs: if state.revision == revision { last.knobs.clone() } else { Knobs::default() },
         });
         let mut views = self.views.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         if views.len() == VIEWS_KEPT {

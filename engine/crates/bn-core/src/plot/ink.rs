@@ -4,22 +4,24 @@
 //! how far it has been stretched. With that the plot is drawn once more, unseen, and every line on the
 //! page is compared with it: it belongs to the part on which it lies. So nothing is guessed. A curve
 //! that has been moved away from its axes is no plot any more, and what nothing is left of has been
-//! rubbed out.
+//! rubbed out. Its sliders lie anywhere on the page, [`super::knobs`] has found them already.
 
 use std::collections::HashSet;
 
 use super::axes::{self, Scale};
 use super::digits;
 use super::draw::{parts, Part, NAME_WIDTH};
+use super::knobs::Knob;
 use super::memory::{self, agrees, carries, spec_of};
 use super::places::name_places;
 use super::read::Span;
 use super::spec::{Frame, Ink, Key, Kind, Name, Side, Spec};
 use crate::geom::{dvec2, DVec2, Rect, Vec2};
 use crate::model::{ElementList, ShapeKind, StrokeData, STROKE_EXACT_COLOR};
+use crate::page::PageView;
 
 /// A line belongs to a part of the plot when it is nowhere farther away from it than this, in pt, ...
-const CLOSE: f64 = 0.6;
+pub(super) const CLOSE: f64 = 0.6;
 /// ... at so many places at most, one per so many pt.
 const LOOKS: usize = 24;
 const LOOK_STEP: f64 = 0.5;
@@ -31,15 +33,15 @@ const TAKEN: f64 = 0.8;
 /// How far the axes may be from what is remembered about them, in pt.
 const FRAME_SLACK: f64 = 0.3;
 /// Axes that differ by less from their old length have not been stretched: their ends are rounded.
-const ROUNDED: f64 = 0.04;
+pub(super) const ROUNDED: f64 = 0.04;
 /// How far around the axes something of the plot may be, in pt: the names of its graphs.
-const AROUND: f64 = 22.0;
+pub(super) const AROUND: f64 = 22.0;
 /// More ink than this that remembers the plot but lies beside it is a graph that has been moved, in pt.
 const STRAY: f64 = 40.0;
 /// Pieces of a graph that are shorter are not missed, in pt, ...
 const LEAST_GAP: f64 = 0.3;
 /// ... and the ends of what is there are as exact as this.
-const END_SLACK: f64 = 0.12;
+pub(super) const END_SLACK: f64 = 0.12;
 /// How far a gap goes beyond a line that is gone altogether, in pt: its ends are rounded.
 const GAP_MORE: f64 = 0.02;
 /// Lines with so few points may have lost all their words to an eraser.
@@ -52,7 +54,8 @@ const MAX_SYSTEMS: usize = 12;
 
 /// Which plot is looked for.
 pub(super) enum Wanted<'a> {
-    /// The one with a curve no farther from this place than that, or without any curve with an axis.
+    /// The one with a slider whose ring, name or value is at this place, or with a curve no farther
+    /// from it than that, or without any curve with an axis.
     At(DVec2, f64),
     /// The one with both of its arrows among these elements.
     Among(&'a dyn Fn(u64) -> bool),
@@ -71,8 +74,8 @@ pub(super) struct Found {
 }
 
 /// A line with the way along it.
-struct Track {
-    points: Vec<DVec2>,
+pub(super) struct Track {
+    pub points: Vec<DVec2>,
     /// The length up to each point.
     at: Vec<f64>,
     /// Whether x only grows, as on every graph.
@@ -80,7 +83,7 @@ struct Track {
 }
 
 impl Track {
-    fn new(points: Vec<DVec2>) -> Track {
+    pub fn new(points: Vec<DVec2>) -> Track {
         let mut length = 0.0;
         let mut at = vec![0.0];
         at.extend(points.windows(2).map(|w| {
@@ -91,8 +94,12 @@ impl Track {
         Track { points, at, grows }
     }
 
+    pub fn length(&self) -> f64 {
+        self.at[self.at.len() - 1]
+    }
+
     /// The nearest place no farther than `limit` from `p`: the distance and the way to it.
-    fn nearest(&self, p: DVec2, limit: f64) -> Option<(f64, f64)> {
+    pub fn nearest(&self, p: DVec2, limit: f64) -> Option<(f64, f64)> {
         let (first, last) = if self.grows {
             (self.points.partition_point(|q| q.x < p.x - limit), self.points.partition_point(|q| q.x <= p.x + limit))
         } else {
@@ -112,7 +119,7 @@ impl Track {
     }
 
     /// x at a way along the line.
-    fn x_at(&self, s: f64) -> f64 {
+    pub fn x_at(&self, s: f64) -> f64 {
         let i = self.at.partition_point(|at| *at < s).clamp(1, self.at.len() - 1);
         let (from, to) = (self.at[i - 1], self.at[i]);
         let t = if to > from { ((s - from) / (to - from)).clamp(0.0, 1.0) } else { 1.0 };
@@ -167,10 +174,10 @@ impl Target {
 
 /// A piece of one of the lines of a graph.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Stretch {
-    line: usize,
-    from: f64,
-    to: f64,
+pub(super) struct Stretch {
+    pub line: usize,
+    pub from: f64,
+    pub to: f64,
 }
 
 /// A stroke on the page.
@@ -189,7 +196,7 @@ fn wide(p: Vec2) -> DVec2 {
     dvec2(f64::from(p.x), f64::from(p.y))
 }
 
-fn points(stroke: &StrokeData) -> Vec<DVec2> {
+pub(super) fn points(stroke: &StrokeData) -> Vec<DVec2> {
     stroke.samples.iter().map(|s| wide(s.pos())).collect()
 }
 
@@ -200,7 +207,7 @@ impl<'a> Line<'a> {
 
     fn new(index: usize, stroke: &'a StrokeData) -> Line<'a> {
         let track = Track::new(points(stroke));
-        let length = track.at[track.at.len() - 1];
+        let length = track.length();
         let count = ((length / LOOK_STEP) as usize + 2).min(LOOKS);
         let mut looks = Vec::with_capacity(count);
         let mut i = 1;
@@ -228,10 +235,10 @@ impl<'a> Line<'a> {
 
 /// Two arrows that cross like axes.
 #[derive(Clone, Copy)]
-struct Crossing {
+pub(super) struct Crossing {
     /// The places of the arrows on the page.
-    x: usize,
-    y: usize,
+    pub x: usize,
+    pub y: usize,
     origin: DVec2,
     left: f64,
     top: f64,
@@ -240,23 +247,26 @@ struct Crossing {
 }
 
 impl Crossing {
-    fn area(&self, around: f64) -> Rect {
+    pub fn area(&self, around: f64) -> Rect {
         Rect { l: (self.left - around) as f32, t: (self.top - around) as f32, r: (self.right + around) as f32, b: (self.bottom + around) as f32 }
     }
 
-    /// The plot `spec`, which has its origin at 0, in these axes. `None` when they are not its own.
-    fn place(&self, spec: &Spec) -> Option<Spec> {
-        let frame = &spec.frame;
+    /// `frame`, which has its origin at 0, in these axes. `None` when they are not its own.
+    pub fn frame(&self, frame: &Frame) -> Option<Frame> {
         let stretch = |now: f64, before: f64| if (now - before).abs() <= ROUNDED { 1.0 } else { now / before };
         let stretch = dvec2(stretch(self.right - self.left, frame.right - frame.left), stretch(self.bottom - self.top, frame.bottom - frame.top));
         let placed = Frame { origin: self.origin, stretch, ..*frame };
         let (from, to) = (placed.on_page(dvec2(frame.left, frame.top)), placed.on_page(dvec2(frame.right, frame.bottom)));
         let off = [from.x - self.left, from.y - self.top, to.x - self.right, to.y - self.bottom];
-        if off.iter().any(|off| off.abs() > FRAME_SLACK) {
-            return None;
-        }
+        off.iter().all(|off| off.abs() <= FRAME_SLACK).then_some(placed)
+    }
+
+    /// The plot `spec`, which has its origin at 0, in these axes, without the sliders: they lie
+    /// anywhere ([`super::knobs`]). `None` when the axes are not its own.
+    fn place(&self, spec: &Spec) -> Option<Spec> {
+        let placed = self.frame(&spec.frame)?;
         // The widths remembered are those from before it was stretched, as all lengths are.
-        let mut spec = Spec { frame: placed, ..spec.clone() };
+        let mut spec = Spec { frame: placed, sliders: Vec::new(), ..spec.clone() };
         let inks = spec.graphs.iter_mut().map(|graph| &mut graph.ink).chain(spec.marks.iter_mut().filter_map(|mark| mark.ink.as_mut()));
         inks.chain(&mut spec.axes).for_each(|ink| ink.width *= placed.scale() as f32);
         Some(spec)
@@ -264,7 +274,7 @@ impl Crossing {
 }
 
 /// All arrows on the page that cross like axes. `None` when there are too many.
-fn crossings(strokes: &[(usize, &StrokeData)]) -> Option<Vec<Crossing>> {
+pub(super) fn crossings(strokes: &[(usize, &StrokeData)]) -> Option<Vec<Crossing>> {
     let arrows = strokes.iter().filter_map(|(i, stroke)| {
         let shape = stroke.shape.as_ref().filter(|shape| shape.kind == ShapeKind::Arrow)?;
         Some((*i, *shape.points.first()?, *shape.points.get(1)?))
@@ -430,17 +440,24 @@ fn graph_of(spec: &Spec, name: &Name) -> Option<usize> {
     spec.graphs.iter().position(|graph| is_kind(graph.shown.kind) && graph.shown.term == name.text)
 }
 
-/// Finds the plot that is `wanted` among the elements of a page. `None` when there is none, when it
-/// does not remember what it shows, or when its ink says something else.
-pub(super) fn find(elements: &ElementList, wanted: &Wanted) -> Option<Found> {
+/// Finds the plot that is `wanted` on a page. `None` when there is none, when it does not remember what
+/// it shows, or when its ink says something else.
+pub(super) fn find(view: &PageView, wanted: &Wanted) -> Option<Found> {
+    let elements = &view.elements;
     let strokes: Vec<(usize, &StrokeData)> = elements.iter().enumerate().filter_map(|(i, e)| Some((i, e.as_stroke()?.data()))).collect();
     if !strokes.iter().any(|(_, stroke)| carries(stroke)) {
         return None;
     }
     let crossings = crossings(&strokes)?;
-    let is_wanted = |axes: &Crossing| match wanted {
-        Wanted::At(p, reach) => axes.area(*reach).contains(p.rounded()),
-        Wanted::Among(is_one) => [axes.x, axes.y].iter().all(|i| is_one(elements[*i].id())),
+    let knobs = view.knobs();
+    let touched = match wanted {
+        Wanted::At(p, _) => knobs.iter().rev().find(|knob| knob.is_at(p.rounded())),
+        Wanted::Among(_) => None,
+    };
+    let is_wanted = |axes: &Crossing| match (touched, wanted) {
+        (Some(knob), _) => (axes.x, axes.y) == knob.axes,
+        (None, Wanted::At(p, reach)) => axes.area(*reach).contains(p.rounded()),
+        (None, Wanted::Among(is_one)) => [axes.x, axes.y].iter().all(|i| is_one(elements[*i].id())),
     };
     let near: Vec<&Crossing> = crossings.iter().filter(|axes| is_wanted(axes)).collect();
     if near.is_empty() {
@@ -482,8 +499,16 @@ pub(super) fn find(elements: &ElementList, wanted: &Wanted) -> Option<Found> {
     each_line_once(&mut systems, &lines);
 
     let mut best: Option<(f64, &System)> = None;
+    let own = |system: &System| -> Vec<&Knob> {
+        let sum = memory::sum(&texts[system.text]);
+        knobs.iter().filter(|knob| knob.sum == sum && knob.axes == (system.axes.x, system.axes.y)).collect()
+    };
     for system in systems.iter().filter(|system| is_wanted(&system.axes)) {
         let distance = match wanted {
+            Wanted::At(..) if touched.is_some() => match own(system).is_empty() {
+                false => 0.0,
+                true => continue,
+            },
             Wanted::At(p, reach) => match system.distance(&lines, elements, *p).filter(|distance| distance <= reach) {
                 Some(distance) => distance,
                 None => continue,
@@ -498,18 +523,24 @@ pub(super) fn find(elements: &ElementList, wanted: &Wanted) -> Option<Found> {
     }
     let (_, system) = best?;
     let others: Vec<&System> = systems.iter().filter(|other| !std::ptr::eq(*other, system)).collect();
-    system.found(&strokes, &lines, &others)
+    system.found(&strokes, &lines, &others, &own(system))
 }
 
-/// Every arrow belongs to one plot: to the one of which it shows the most.
+/// Every arrow belongs to one plot: to the one of which it shows the most. A line on which two texts agree
+/// counts for both of them when they are drawn in the same axes.
 fn each_arrow_once(systems: &mut Vec<System>, lines: &[Line]) {
     if systems.len() < 2 {
         return;
     }
     let mut shown = vec![0.0; systems.len()];
     for (i, line) in lines.iter().enumerate() {
-        if let Some(own) = owner(systems, i, line) {
-            shown[own] += line.length;
+        let Some(own) = owner(systems, i, line).map(|own| systems[own].axes) else {
+            continue;
+        };
+        for (shown, system) in shown.iter_mut().zip(systems.iter()).filter(|(_, system)| (system.axes.x, system.axes.y) == (own.x, own.y)) {
+            if system.lines.binary_search_by_key(&i, |(other, ..)| *other).is_ok() {
+                *shown += line.length;
+            }
         }
     }
     let mut order: Vec<usize> = (0..systems.len()).collect();
@@ -577,7 +608,7 @@ impl System {
     }
 
     /// What is left of the plot.
-    fn found(&self, strokes: &[(usize, &StrokeData)], lines: &[Line], others: &[&System]) -> Option<Found> {
+    fn found(&self, strokes: &[(usize, &StrokeData)], lines: &[Line], others: &[&System], knobs: &[&Knob]) -> Option<Found> {
         if self.is_torn(lines, others) {
             return None;
         }
@@ -630,7 +661,6 @@ impl System {
             self.lines.iter().map(|(i, target, _)| (lines[*i].index, renamed(self.targets[*target].key))).filter(|(_, key)| is_named(key)).collect();
         found.extend([(self.axes.x, Key::Axis(Side::X)), (self.axes.y, Key::Axis(Side::Y))]);
         found.extend(self.ticks(strokes));
-        found.sort_unstable_by_key(|(i, _)| *i);
 
         // Without what is gone the numbers might stand elsewhere, or there might be more of them.
         let is_whole = graphs.iter().chain(&marks).all(|is_there| *is_there);
@@ -646,6 +676,15 @@ impl System {
             };
             moved.extend(there.iter().filter(|key| matches!(key, Key::Number(..) | Key::Name(_)) && !is_same(key)));
         }
+
+        // The sliders in the order of the letters in the text.
+        for knob in self.spec.letters.iter().filter_map(|(letter, _)| knobs.iter().find(|knob| knob.slider.letter == *letter)) {
+            rest.sliders.push(knob.slider.clone());
+            rest.without.extend(&knob.without);
+            found.extend(&knob.strokes);
+        }
+        rest.forget_unused();
+        found.sort_unstable_by_key(|(i, _)| *i);
         Some(Found { spec: rest, strokes: found, moved })
     }
 
@@ -670,7 +709,8 @@ impl System {
         ticks.filter_map(found).collect()
     }
 
-    /// The stretches of x in which the graph with this number has been rubbed out.
+    /// The stretches of x in which the graph with this number has been rubbed out. With other values of its
+    /// letters it may go on where it ended: there a gap at the end of a line goes on as well.
     fn gaps(&self, graph: usize, lines: &[Line]) -> Vec<[f64; 2]> {
         let key = Key::Curve(graph);
         let Some(part) = self.parts.iter().find(|part| part.key == key) else {
@@ -680,6 +720,7 @@ impl System {
         let on = |target: usize| self.lines.iter().filter(move |(_, other, _)| *other == target).map(|(i, ..)| &lines[*i]);
         let frame = &self.spec.frame;
         let per_pt = frame.unit.x / (frame.tick.x * frame.stretch.x);
+        let has_letters = !self.spec.graphs[graph].shown.letters.is_empty();
         let ring_is_there = |i: usize| own(Some(i)).is_some_and(|ring| on(ring).next().is_some());
         let rings: Vec<(f64, bool)> = part.rings.iter().enumerate().map(|(i, x)| (*x, ring_is_there(i))).collect();
         let mut gaps: Vec<[f64; 2]> = Vec::new();
@@ -693,7 +734,21 @@ impl System {
             }
             let mut last: Option<Stretch> = None;
             for missing in whole.iter().flat_map(|piece| without(*piece, &there)) {
-                let [from, to] = [missing.from, missing.to].map(|s| (target.lines[missing.line].x_at(s) - frame.origin.x) * per_pt);
+                let x = |place: f64| (place - frame.origin.x) * per_pt;
+                let [mut from, mut to] = [missing.from, missing.to].map(|s| x(target.lines[missing.line].x_at(s)));
+                if has_letters {
+                    let end_of = |i: usize| target.lines.get(i).and_then(|line| Some([line.points.first()?.x, line.points.last()?.x]));
+                    let is_ring = |at: &f64, low: f64, high: f64| *at >= low && *at <= high;
+                    let there_between = |low: f64, high: f64| rings.iter().filter(move |(at, is_there)| *is_there && is_ring(at, low, high)).map(|(at, _)| *at);
+                    if !whole.iter().any(|piece| piece.line == missing.line && piece.from < missing.from - END_SLACK) {
+                        let edge = missing.line.checked_sub(1).and_then(end_of).map_or(frame.left * frame.unit.x / frame.tick.x, |[_, end]| x(end));
+                        from = there_between(edge, from).fold(from.min(edge), |edge, ring| edge.max(ring + RING_GAP * per_pt));
+                    }
+                    if !whole.iter().any(|piece| piece.line == missing.line && piece.to > missing.to + END_SLACK) {
+                        let edge = end_of(missing.line + 1).map_or(frame.right * frame.unit.x / frame.tick.x, |[start, _]| x(start));
+                        to = there_between(to, edge).fold(to.max(edge), |edge, ring| edge.min(ring - RING_GAP * per_pt));
+                    }
+                }
                 // Between two dashes that are both gone there is nothing to keep, unless it is a ring.
                 let is_after = |s: &Stretch, other: &Stretch| (s.line, s.from) >= (other.line, other.to - END_SLACK);
                 let is_next = last.is_some_and(|last| !there.iter().any(|s| is_after(s, &last) && is_after(&missing, s)));
@@ -708,12 +763,19 @@ impl System {
         let lonely: Vec<f64> = rings.iter().filter(|(_, is_there)| !is_there).map(|(x, _)| *x).filter(lonely).collect();
         gaps.extend(lonely.into_iter().map(|x| [x - RING_GAP * per_pt, x + RING_GAP * per_pt]));
         gaps.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        if has_letters {
+            gaps.dedup_by(|next, gap| {
+                let is_one = next[0] <= gap[1];
+                gap[1] = if is_one { gap[1].max(next[1]) } else { gap[1] };
+                is_one
+            });
+        }
         gaps
     }
 }
 
 /// What is left of `piece` without `there`, which are in order.
-fn without(piece: Stretch, there: &[Stretch]) -> Vec<Stretch> {
+pub(super) fn without(piece: Stretch, there: &[Stretch]) -> Vec<Stretch> {
     let mut left = Vec::new();
     let mut from = piece.from - GAP_MORE;
     let is_on = |other: &&Stretch| other.line == piece.line && other.to + END_SLACK > piece.from && other.from - END_SLACK < piece.to;
