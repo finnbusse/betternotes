@@ -190,6 +190,9 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Pinned notebooks come first where they are anyway ("Weiterarbeiten", their folder) and carry the
   pin. There is no section of their own.
 - One "Importieren" for every file: the app finds out by the content what it is.
+- What another app shares asks one thing, "Wohin?", over that app. The most likely place is the first
+  row and says where exactly ("Nach Seite 12"); the others are a new notebook and the picker. No
+  preview and no options: a photo is turned and scaled without a question.
 - No counters and no greetings that ask for attention.
 
 ## Editor specifics
@@ -209,6 +212,9 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   a text box does nothing else; the pen writes at once.
 - Everything that lies over the page keeps its distance by one shared value (`topReserved`).
 - The page panel opens as a strip and grows to a grid on demand.
+- The export sheet comes with the answer: what was marked, else the pages of today ("Heute (3)", only
+  when these are not all), and a name one would write on the sheet ("Analysis II 23.12."). "Teilen" is
+  the one filled button and leads to the share menu without a step in between.
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
 - What lies on the paper (glass, handles, dashed lines) follows the paper, what floats above it (pill,
