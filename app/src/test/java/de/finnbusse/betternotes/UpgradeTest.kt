@@ -97,11 +97,13 @@ class UpgradeTest {
     @Test fun theLibraryOfVersion12IsCompleteInTheCurrentApp() = upgradeInPlace("1.2")
     @Test fun theLibraryOfVersion121IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.1")
     @Test fun theLibraryOfVersion122IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.2")
+    @Test fun theLibraryOfVersion123IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.3")
     @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
     @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
     @Test fun theBackupOfVersion12RestoresTheSameLibrary() = restoreBackup("1.2")
     @Test fun theBackupOfVersion121RestoresTheSameLibrary() = restoreBackup("1.2.1")
     @Test fun theBackupOfVersion122RestoresTheSameLibrary() = restoreBackup("1.2.2")
+    @Test fun theBackupOfVersion123RestoresTheSameLibrary() = restoreBackup("1.2.3")
 
     /** The widgets on the home screen do not ask again what they should show after an update. */
     @Test
@@ -593,7 +595,7 @@ class UpgradeTest {
 
     private companion object {
         /** The versions with a golden library; each has its two tests above. */
-        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2")
+        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3")
 
         /** The versions without a page trash, earlier states, page logs and `.aac` recordings. */
         val BEFORE_THE_WAYS_BACK = setOf("1.0", "1.1", "1.2")
