@@ -181,6 +181,10 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
         return Formula(signs.without(up, up + 2), if (to > up) maxOf(up, to - 2) else to)
     }
 
+    /** The same term with [new] in the place of the signs [old], the cursor behind it. */
+    fun replaced(old: IntRange, new: List<Sign>): Formula =
+        Formula(signs.without(old.first, old.last + 1).toMutableList().apply { addAll(old.first, new) }, old.first + new.size)
+
     /** False for a key that can do nothing where the cursor stands. */
     fun can(key: GraphKey): Boolean = when (key) {
         GraphKey.SQUARE, GraphKey.POWER, GraphKey.CLOSE, GraphKey.DELETE -> typed(key) !== this
