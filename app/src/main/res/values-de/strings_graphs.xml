@@ -66,6 +66,10 @@
     <string name="graph_spoken_add_derivative">Ableitung von %1$s</string>
     <string name="graph_spoken_add_tangent">Tangente an %1$s</string>
     <string name="graph_color_of">Farbe von %1$s</string>
+    <string name="graph_color_of_derivative">Farbe von %1$s Strich</string>
+    <string name="graph_color_of_tangent">Farbe der Tangente an %1$s</string>
+    <string name="graph_spoken_equation">t von x gleich %1$s</string>
+    <string name="graph_spoken_equation_about">t von x ungefähr %1$s</string>
 
     <!-- Was vorgelesen wird: die Enden der Achsen auf der Seite -->
     <string name="graph_end_right">Rechtes Ende der x-Achse, %1$s</string>
@@ -83,4 +87,7 @@
     <string name="graph_spoken_slider">Regler %1$s, %2$s, von %3$s bis %4$s</string>
     <string name="graph_spoken_letter">%1$s gleich %2$s, in %3$s</string>
     <string name="graph_spoken_number">%1$s, Zahl in %2$s</string>
+    <string name="graph_spoken_value">Wert von %1$s, %2$s</string>
+    <string name="graph_spoken_unit_x">%1$s, Einheit der x-Achse</string>
+    <string name="graph_spoken_unit_y">%1$s, Einheit der y-Achse</string>
 </resources>

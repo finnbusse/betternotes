@@ -66,6 +66,10 @@
     <string name="graph_spoken_add_derivative">Derivative of %1$s</string>
     <string name="graph_spoken_add_tangent">Tangent to %1$s</string>
     <string name="graph_color_of">Colour of %1$s</string>
+    <string name="graph_color_of_derivative">Colour of %1$s prime</string>
+    <string name="graph_color_of_tangent">Colour of the tangent to %1$s</string>
+    <string name="graph_spoken_equation">t of x equals %1$s</string>
+    <string name="graph_spoken_equation_about">t of x is about %1$s</string>
 
     <!-- What a screen reader says: the ends of the axes on the page -->
     <string name="graph_end_right">Right end of the x-axis, %1$s</string>
@@ -83,4 +87,7 @@
     <string name="graph_spoken_slider">Slider %1$s, %2$s, from %3$s to %4$s</string>
     <string name="graph_spoken_letter">%1$s equals %2$s, in %3$s</string>
     <string name="graph_spoken_number">%1$s, number in %2$s</string>
+    <string name="graph_spoken_value">Value of %1$s, %2$s</string>
+    <string name="graph_spoken_unit_x">%1$s, unit of the x-axis</string>
+    <string name="graph_spoken_unit_y">%1$s, unit of the y-axis</string>
 </resources>

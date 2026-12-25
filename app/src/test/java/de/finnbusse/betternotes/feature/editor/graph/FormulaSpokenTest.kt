@@ -49,6 +49,10 @@ class FormulaSpokenTest {
         fun said(line: GraphLine) = session.gripsIn(line).map { grip -> grip.spoken(resources, ',', session.sliders.firstOrNull { it.letter == grip.letter }) }
         assertEquals(listOf("a gleich 1, in f(x)", "2, Zahl in f(x)", "−3, Zahl in f(x)"), said(session.f))
         assertEquals(listOf("2, Zahl in t(x)"), said(session.current))
+        session.openValue('a')
+        assertEquals("not as a number of the function", listOf("Wert von a, 1"), said(session.current))
+        session.openUnits()
+        assertEquals(listOf("1, Einheit der x-Achse", "1, Einheit der y-Achse"), session.rows.flatMap(::said))
     }
 
     @Test

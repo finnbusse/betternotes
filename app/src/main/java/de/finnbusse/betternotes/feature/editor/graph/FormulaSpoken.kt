@@ -102,9 +102,17 @@ internal fun Slider.spoken(resources: Resources, decimal: Char): String = spoken
 private fun Slider.spoken(resources: Resources, value: String, decimal: Char): String =
     resources.getString(R.string.graph_spoken_slider, letter.toString(), value, line.low.written(decimal), line.high.written(decimal))
 
-/** What can be counted in a line: "3, Zahl in f(x)", or "a gleich 1,5, in f(x)" for a letter with the slider [slider]. */
+/**
+ * What can be counted in a line: "3, Zahl in f(x)", "a gleich 1,5, in f(x)" for a letter with the slider
+ * [slider], "Wert von a, 1,5" in its own line, or "1, Einheit der x-Achse".
+ */
 internal fun Grip.spoken(resources: Resources, decimal: Char, slider: Slider?): String {
     val place = if (line is GraphLine.Tangent) "t(x)" else "${line.function.letter}(x)"
-    if (slider != null) return resources.getString(R.string.graph_spoken_letter, slider.letter.toString(), slider.value.written(decimal), place)
-    return resources.getString(R.string.graph_spoken_number, line.typed!!.text(signs).removePrefix("+").replace(',', decimal), place)
+    val number = line.typed!!.text(signs).removePrefix("+").replace(',', decimal)
+    return when {
+        line is GraphLine.Value -> resources.getString(R.string.graph_spoken_value, line.slider.letter.toString(), number)
+        line is GraphLine.Axis -> resources.getString(if (line.isX) R.string.graph_spoken_unit_x else R.string.graph_spoken_unit_y, number)
+        slider != null -> resources.getString(R.string.graph_spoken_letter, slider.letter.toString(), slider.value.written(decimal), place)
+        else -> resources.getString(R.string.graph_spoken_number, number, place)
+    }
 }
