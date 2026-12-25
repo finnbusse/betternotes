@@ -84,12 +84,14 @@ internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
             Thread.sleep(10)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
         }
-        // what is missing is only asked for while drawing
-        repeat(4) {
-            shot().recycle()
-            waitUntil(message = "tiles and images") { canvases().all { it.controller.isRenderIdle && it.controller.images.isIdle } }
-        }
+        drawn()
         compose.mainClock.autoAdvance = false
+    }
+
+    /** Lets the pages be drawn: what is missing is only asked for while drawing. A clock that stands still does so meanwhile. */
+    protected fun drawn() = repeat(4) {
+        shot().recycle()
+        waitUntil(message = "tiles and images") { canvases().all { it.controller.isRenderIdle && it.controller.images.isIdle } }
     }
 
     protected fun frame(count: Int = 1) = repeat(count) {

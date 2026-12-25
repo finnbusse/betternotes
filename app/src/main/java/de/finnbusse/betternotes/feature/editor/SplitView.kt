@@ -253,7 +253,8 @@ private fun Half(desk: SplitDesk, place: SplitPlace, isActive: Boolean, axis: Or
 private fun HalfField(half: SplitHalf, room: HalfPadding) {
     val ground = BnTheme.backdrop
     val paper = BnTheme.pane
-    val ink = MaterialTheme.colorScheme.primary
+    // Seen on white paper and on black, whatever the theme is: a page may lie there already.
+    val pencil = MaterialTheme.colorScheme.outline
     Box(
         Modifier.fillMaxSize().coversCanvas().drawBehind {
             val cleared = half.cleared.value.coerceIn(0f, 1f)
@@ -270,9 +271,9 @@ private fun HalfField(half: SplitHalf, room: HalfPadding) {
             // An empty sheet where one comes, and hardly a breath over one that is there and only moves.
             if (cleared > 0f) drawRoundRect(paper, at, area, corner, alpha = lerp(0.35f, 0.8f, light) * cleared)
             if (light > 0f) {
-                drawRoundRect(ink, at, area, corner, alpha = 0.05f * light * (1f - cleared))
+                drawRoundRect(pencil, at, area, corner, alpha = 0.12f * light * (1f - cleared))
                 val line = Field.Line.toPx()
-                drawRoundRect(ink, at + Offset(line / 2, line / 2), Size(area.width - line, area.height - line), CornerRadius(corner.x - line / 2), Stroke(line), alpha = 0.45f * light)
+                drawRoundRect(pencil, at + Offset(line / 2, line / 2), Size(area.width - line, area.height - line), CornerRadius(corner.x - line / 2), Stroke(line), alpha = light)
             }
         },
     )
@@ -532,13 +533,14 @@ private fun Modifier.atDivider(desk: SplitDesk, axis: Orientation): Modifier = z
 }
 
 /**
- * Follows contacts that [accepts] takes and that pull along [axis], one at a time ([taken]): once the pull is past the touch
- * slop comes [onBegin], then [onPull] with every step in px and [onEnd] with whether it was let go
- * (false = cancelled) and its speed. One that goes up where it came down, soon, is [onTap]. [accepts] is asked on every step: a contact that turns out to
- * be the hand of a pen ends its pull without effect. Whoever is underneath sees every contact to its
- * end, and nothing is consumed: Compose would keep the rest of the gesture, the pen included, from a
- * canvas one of whose contacts was consumed. Runs in the initial pass, ahead of what lies
- * underneath, so the step that starts the pull is no longer input for the page.
+ * Follows contacts that [accepts] takes and that pull along [axis], one at a time ([taken]): once the
+ * pull is past the touch slop comes [onBegin], then [onPull] with every step in px and [onEnd] with
+ * whether it was let go (false = cancelled) and its speed. One that soon goes up where it came down is
+ * [onTap]. [accepts] is asked on every step: a contact that turns out to be the hand of a pen ends its
+ * pull without effect. Whoever is underneath sees every contact to its end, and nothing is consumed:
+ * Compose would keep the rest of the gesture, the pen included, from a canvas one of whose contacts was
+ * consumed. Runs in the initial pass, ahead of what lies underneath, so the step that starts the pull is
+ * no longer input for the page.
  */
 private suspend fun PointerInputScope.detectPull(
     axis: Orientation,

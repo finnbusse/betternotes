@@ -108,7 +108,15 @@ internal fun TabStrip(
     }
     val list = rememberLazyListState()
     val index = if (pair != null) 0 else entries.indexOfFirst { it.docId == activeDocId }
-    LaunchedEffect(index, entries.size) { if (index >= 0) list.animateScrollToItem(index) }
+    val front = pair?.let { it.first to it.last }
+    LaunchedEffect(index, entries.size, front) { if (index >= 0) list.animateScrollToItem(index) }
+    // The strip holds on to its first tab and would go along when that one goes behind another.
+    val shownFront = remember { arrayOf(front) }
+    SideEffect {
+        if (front == shownFront[0]) return@SideEffect
+        shownFront[0] = front
+        if (front != null && list.firstVisibleItemIndex == 0) list.requestScrollToItem(0)
+    }
     if (lift != null) {
         val haptics = rememberChromeHaptics()
         val edge = with(LocalDensity.current) { ScrollEdge.toPx() }
@@ -295,7 +303,8 @@ private fun TabChip(
         label = "tab",
     )
     val color = animateColorAsState(if (active) scheme.onSurface else scheme.onSurfaceVariant, motion.fastEffectsSpec(), label = "tabLabel")
-    val shown = animateFloatAsState(if (isAway) 0f else 1f, motion.fastEffectsSpec(), label = "tabContent")
+    // Lifted or home again, the card says the same at the same place: nothing has to fade.
+    val shown = if (isAway) 0f else 1f
     val cross = animateFloatAsState(if (closable) 1f else 0f, motion.fastSpatialSpec(), label = "tabCross")
     val crosses by remember { derivedStateOf { cross.value > 0f } }
     val start = animateDpAsState(if (joined == Corner.START) JoinedCorner else RoundCorner, motion.fastSpatialSpec(), label = "tabStart")
@@ -314,14 +323,14 @@ private fun TabChip(
                 color = color.value,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.graphicsLayer { alpha = shown.value },
+                modifier = Modifier.graphicsLayer { alpha = shown },
             )
             if (closable || crosses) {
                 BnIconButton(
                     R.drawable.ms_close,
                     stringResource(R.string.editor_tab_close),
                     onClose,
-                    Modifier.graphicsLayer { alpha = cross.value.coerceIn(0f, 1f) * shown.value },
+                    Modifier.graphicsLayer { alpha = cross.value.coerceIn(0f, 1f) * shown },
                     size = 40.dp,
                     iconSize = 18.dp,
                     tint = scheme.onSurfaceVariant,
@@ -349,6 +358,8 @@ private fun TabChip(
             }
             .contextClick(menu)
             .combinedClickable(
+                // Nobody presses what is not there: the shine of the press goes when the tab is lifted.
+                enabled = !isAway,
                 onClickLabel = stringResource(if (active) R.string.action_rename else R.string.editor_tab_switch),
                 onLongClickLabel = menuLabel,
                 onLongClick = if (lift == null) menu else null,

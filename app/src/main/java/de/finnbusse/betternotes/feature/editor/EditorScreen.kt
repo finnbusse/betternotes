@@ -1044,7 +1044,8 @@ internal fun EditorScaffold(
                             controller = pane.controller,
                             active = pane.controller === controller,
                             tag = NameTag(names.isShown(side), atStart) {
-                                val half = (pane.bounds?.width?.toDp() ?: windowWidth) - margin * 2
+                                val panel = if (stacked || side == SplitSide.END) maxOf(pagePanel.space, pagePanel.targetSpace) else 0.dp
+                                val half = (pane.bounds?.width?.toDp() ?: windowWidth) - panel - margin * 2
                                 if (besideToolbar) minOf(half, sideRoom() - margin - ChromeDefaults.Gap) else half
                             },
                             onClick = { infinitePane ->

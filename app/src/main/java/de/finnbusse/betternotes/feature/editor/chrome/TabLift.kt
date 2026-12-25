@@ -66,6 +66,7 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.DocumentThumbnail
 import de.finnbusse.betternotes.core.ui.FlightPage
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.drawSpine
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -74,6 +75,7 @@ import de.finnbusse.betternotes.feature.editor.SplitSide
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import de.finnbusse.betternotes.feature.library.components.PictureRatio
 import kotlin.math.roundToInt
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -429,6 +431,8 @@ private class LiftPose(
     val turn: Float,
     /** 0 a card, 1 as large as the half it was laid into. */
     val grown: Float = 0f,
+    /** 1 off the strip, 0 a tab again. */
+    val loose: Float = 1f,
 )
 
 /** The measures of the card. */
@@ -465,7 +469,7 @@ private class Hand(private val tab: LiftedTab, val card: CardSize) {
 /** The way of the tab after it was let go, to a place that may be moving itself. */
 private class TabFlight(private val state: TabLiftState, private val tab: LiftedTab, private val landing: LiftedTab.Landing, private val from: LiftPose) {
     private val apart = Animatable(Offset.Zero, Offset.VectorConverter)
-    private val rest = Animatable(1f)
+    private val rest = Animatable(STEPS)
     private var isOn by mutableStateOf(false)
 
     /** Goes on with the speed of the finger, and does not swing: a sheet lies flush in its half, a tab in its place. */
@@ -473,13 +477,20 @@ private class TabFlight(private val state: TabLiftState, private val tab: Lifted
         val goal = state.goalOf(tab) ?: return@coroutineScope
         apart.snapTo(from.box.center - goal.center)
         isOn = true
-        launch { apart.animateTo(Offset.Zero, spec, landing.speed) }
-        launch { rest.animateTo(0f, restSpec) }
+        val way = launch {
+            launch { apart.animateTo(Offset.Zero, spec, landing.speed) }
+            launch { rest.animateTo(0f, restSpec) }
+        }
+        // It is there as soon as nobody sees it move any more.
+        snapshotFlow { apart.value.getDistance() < 0.5f && rest.value < 0.1f && apart.velocity.getDistance() < 60f }.first { it }
+        way.cancelAndJoin()
+        apart.snapTo(Offset.Zero)
+        rest.snapTo(0f)
     }
 
     fun pose(): LiftPose {
         val goal = (if (isOn) state.goalOf(tab) else null) ?: return from
-        val r = rest.value.coerceIn(0f, 1f)
+        val r = (rest.value / STEPS).coerceIn(0f, 1f)
         val center = goal.center + apart.value
         val width = lerp(goal.width, from.box.width, r)
         val height = lerp(goal.height, from.box.height, r)
@@ -488,6 +499,7 @@ private class TabFlight(private val state: TabLiftState, private val tab: Lifted
             out = if (landing.side == null) from.out * r else from.out,
             turn = from.turn * r,
             grown = if (landing.side == null) 0f else 1f - r,
+            loose = r,
         )
     }
 }
@@ -514,15 +526,21 @@ private fun LiftedCard(state: TabLiftState, tab: LiftedTab) {
     val gone = remember { Animatable(0f) }
     if (landing != null && flight != null) {
         LaunchedEffect(flight) {
-            val into = landing.side != null
-            coroutineScope {
-                launch { if (into) flight.go(motion.slowEffectsSpec(), motion.slowEffectsSpec()) else flight.go(motion.defaultEffectsSpec(), motion.defaultEffectsSpec()) }
-                // What is seen there already need not wait for its picture.
-                if (into && !landing.brings) launch { gone.animateTo(1f, motion.slowEffectsSpec()) }
+            when {
+                landing.side == null -> flight.go(motion.defaultEffectsSpec(), motion.defaultEffectsSpec())
+                landing.brings -> {
+                    flight.go(motion.slowEffectsSpec(), motion.slowEffectsSpec())
+                    withTimeoutOrNull(DRAWN_MS) { snapshotFlow { state.page.isShown }.first { it } }
+                }
+                // The page lies there already: the card only sinks into it.
+                else -> coroutineScope {
+                    val way = launch { flight.go(motion.slowEffectsSpec(), motion.slowEffectsSpec()) }
+                    gone.animateTo(1f, motion.fastEffectsSpec())
+                    way.cancel()
+                }
             }
-            if (landing.brings) withTimeoutOrNull(DRAWN_MS) { snapshotFlow { state.page.isShown }.first { it } }
             state.arrive(tab)
-            gone.animateTo(1f, if (into) motion.defaultEffectsSpec() else motion.fastEffectsSpec())
+            gone.animateTo(1f, if (landing.brings) motion.defaultEffectsSpec() else motion.fastEffectsSpec())
             state.finish(tab)
         }
     }
@@ -536,7 +554,7 @@ private fun LiftedCard(state: TabLiftState, tab: LiftedTab) {
     val spine = if (tab.coverColor != NEUTRAL_COLOR) BnPalette.tone(tab.coverColor).accent else Color.Unspecified
     Layout(
         content = {
-            BnFloatingSurface(shape = CardShape) {
+            BnFloatingSurface(Modifier.coversCanvas(LeaningShadow), shape = CardShape) {
                 Layout(
                     content = {
                         Box(
@@ -602,7 +620,7 @@ private fun LiftedCard(state: TabLiftState, tab: LiftedTab) {
                 transformOrigin = TransformOrigin(0.5f, 1f)
                 rotationZ = p.turn
                 // It comes loose at once, and as a card it has its own size.
-                scaleX = 1f + LOOSE * lift.value * (1f - p.out)
+                scaleX = 1f + LOOSE * lift.value * (1f - p.out) * p.loose
                 scaleY = scaleX
                 alpha = 1f - gone.value.coerceIn(0f, 1f)
             }
@@ -619,8 +637,14 @@ private val LingerWay = 40.dp
 private const val LINGER_MS = 60L
 private const val LINGER_STEPS = 5
 
+/** What a card has to grow by is counted in steps far smaller than a pixel. */
+private const val STEPS = 100f
+
 /** The picture of a page stands in for it until it is drawn, but no longer than this. */
 private const val DRAWN_MS = 1_200L
+
+/** How far the shadow is seen around a sheet that leans: further than around one that lies flush. */
+private val LeaningShadow = 60.dp
 
 private val CardShape = RoundedCornerShape(22.dp)
 private val PictureCorner = 14.dp

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor
 
+import android.graphics.Color
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -68,6 +70,23 @@ internal class SplitTabsE2ETest : SplitTouchBase() {
         assertEquals("it lies in its half", 646f, placeOf(of(b.id)!!).left, 1f)
     }
 
+    /** Where a page lies already the field lies on its paper, which is white in the dark theme as well. */
+    @Test
+    fun theFieldIsSeenOnAPage() {
+        open(SplitViewState(), dark = true)
+        act { open(b.id) }
+        rest()
+        hold("Vokabeln")
+        carry(onTheLeft)
+        frame(60)
+        val held = shot()
+        release()
+        rest()
+        val laid = shot()
+        val line = (500 until 720).count { y -> Color.green(laid.getPixel(200, y)) > 240 && Color.green(held.getPixel(200, y)) < 180 }
+        assertTrue("$line", line in 2..4)
+    }
+
     /** Nobody has to wait for the halves: thrown into one, the notebook opens there. */
     @Test
     fun aTabThatIsThrownIntoAHalf() {
@@ -99,6 +118,24 @@ internal class SplitTabsE2ETest : SplitTouchBase() {
         assertEquals(before, order())
         assertFalse(HapticFeedbackType.Confirm in felt)
         assertFalse(menuIsOpen())
+    }
+
+    /** Whatever way it has gone, at home it is a tab like the others: nothing shines as if it were pressed. */
+    @Test
+    fun atHomeNothingIsLeftOfIt() {
+        open(SplitViewState())
+        fun ground() = shot().let { it.getPixel((placeOfTab("Vokabeln").left + 6f).toInt(), placeOfTab("Vokabeln").center.y.toInt()).also { _ -> it.recycle() } }
+        val before = ground()
+        for (way in listOf(onTheRight, Offset(900f, inTheBar.y))) {
+            hold("Vokabeln")
+            carry(way)
+            frame(40)
+            assertNotEquals("its place is empty", before, ground())
+            if (way == onTheRight) carry(Offset(900f, inTheBar.y))
+            release()
+            frame(40)
+            assertEquals(before, ground())
+        }
     }
 
     /** Taken away by the system, it has not been let go. */

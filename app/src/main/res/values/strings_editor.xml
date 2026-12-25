@@ -295,6 +295,6 @@
     <string name="editor_split_is_right">Right</string>
     <string name="editor_split_is_top">Top</string>
     <string name="editor_split_is_bottom">Bottom</string>
-    <string name="editor_chooser_title">What goes alongside?</string>
+    <string name="editor_chooser_title">What goes here?</string>
     <string name="editor_chooser_all">All notebooks</string>
 </resources>

@@ -137,6 +137,7 @@ internal class SplitNamesE2ETest : SplitTouchBase() {
         act { swap() }
         rest()
         inOrder("Vokabeln", "Mechanik", "Chemie", "Geschichte")
+        assertTrue("the first one is in sight", places(hasText("Vokabeln") and hasClickAction()).any { it.left < 80f })
         // a name makes its half the active one, and nothing moves
         val sheets = canvases()
         placeOfTab("Mechanik").center.let {
@@ -174,9 +175,23 @@ internal class SplitNamesE2ETest : SplitTouchBase() {
             compose.runOnUiThread { node.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!() }
         }
         rest()
-        val (one, two) = widths()
-        assertTrue("$one, $two", one >= 64f && two >= 64f)
-        assertTrue("the last of them is in sight", placeOfTab(other).right <= 840f)
+        for (turn in 1..2) {
+            val (one, two) = widths()
+            assertTrue("$one, $two", one >= 64f && two >= 64f)
+            val capsule = listOf(long, other).map { placeOfTab(it) }
+            assertTrue("both are in sight: $capsule", capsule.minOf { it.left } >= 60f && capsule.maxOf { it.right } <= 380f)
+            // whichever comes to the front
+            act { swap() }
+            rest()
+        }
+        // the page panel lies on the second half: its name has what is left of that
+        act { swap() }
+        frame(50)
+        for (title in listOf(long, other)) {
+            val half = placeOf(of(if (title == long) a.id else b.id)!!)
+            val name = number(title)
+            assertTrue("$name in $half", name.left >= half.left && name.right <= half.right)
+        }
     }
 
     @Test
