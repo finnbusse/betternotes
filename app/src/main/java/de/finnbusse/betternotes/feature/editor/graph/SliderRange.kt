@@ -225,6 +225,9 @@ internal class KnobPull(
     private var beyondMs = -1L
     private var hasRejected = false
 
+    /** The numbers go on moving although the finger does not: [wait] is to be called. */
+    val isMovingOn: Boolean get() = beyondMs >= 0 && !hasRejected
+
     /** The finger has gone more than one step: only then the value changes, so taking hold never does. */
     private var hasLeft = false
 
