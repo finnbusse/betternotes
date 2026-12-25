@@ -273,6 +273,38 @@ fn a_value_is_typed_and_the_line_grows() {
 }
 
 #[test]
+fn every_value_that_can_be_typed_has_a_line() {
+    // What a tick is for some values, and the ends of the line.
+    for (value, unit, from, to, ends) in [
+        ("1.25", "1", -3, 3, ["-3", "3"]),
+        ("0.3", "1", -3, 3, ["-3", "3"]),
+        ("0.02", "0.01", -3, 3, ["-0,03", "0,03"]),
+        ("0.001", "0.001", -3, 3, ["-0,003", "0,003"]),
+        ("-0.0029", "0.001", -3, 3, ["-0,003", "0,003"]),
+        ("7", "1", -3, 7, ["-3", "7"]),
+        ("7", "5", -3, 3, ["-15", "15"]),
+        ("50", "20", -3, 3, ["-60", "60"]),
+        ("1000", "500", -3, 3, ["-1500", "1500"]),
+        ("9999", "5000", -3, 3, ["-15000", "15000"]),
+        ("-9999", "5000", -3, 3, ["-15000", "15000"]),
+        ("9999.9999", "5000", 0, 6, ["0", "30000"]),
+        ("-5.9999", "1", -6, 0, ["-6", "0"]),
+    ] {
+        let page = page_with("knob-range", &plot(&format!("let k {value}\ngraph ff1f1f1f 1.4 solid k*x\nslider ff1f1f1f 1.4 k {from} {to} {unit} 480 100\n")));
+        let found = knob(&page, 'k');
+        let number: f64 = value.parse().expect("a number");
+        assert_eq!(found.value, number, "{value}");
+        let place = 480.0 + number / unit.parse::<f64>().expect("a number") * CM;
+        assert!((f64::from(centre(&found).x) - place).abs() < 0.01, "{value}: {:?}", centre(&found));
+        let text = opened(&page, centre(&found));
+        assert!(text.contains(&format!("let k {value}\n")) && text.contains(&format!(" k {from} {to} {unit} 480.0")), "{text}");
+        assert_shows(&page, &text);
+        let scale = super::axes::Scale::new(found.slider.unit).expect("a scale");
+        assert_eq!([from, to].map(|k| scale.label(k, ',').expect("a number")), ends, "{value}");
+    }
+}
+
+#[test]
 fn letters_come_and_go() {
     let page = page_with("knob-letters", &plot("graph ff1f1f1f 1.4 solid x^2\n"));
     let place = vec2(7.0 * CM as f32, 5.0 * CM as f32);
