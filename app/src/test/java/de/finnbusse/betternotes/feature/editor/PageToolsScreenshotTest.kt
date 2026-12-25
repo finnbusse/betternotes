@@ -421,6 +421,21 @@ internal class PageToolsScreenshotTest {
         capture("phone_graph")
     }
 
+    /** Type of twice the size: the menu ends above the toolbar and scrolls, and no word is torn. */
+    @Test
+    @Config(qualifiers = PHONE, fontScale = 2f)
+    fun shapesOnAPhoneInLargeType() = shapesInLargeType("phone_shapes_large_type", scale = 412f / 595f)
+
+    @Test
+    @Config(qualifiers = TABLET, fontScale = 2f)
+    fun shapesInLargeType() = shapesInLargeType("shapes_large_type", scale = SMALLER)
+
+    private fun shapesInLargeType(name: String, scale: Float) {
+        open("Analysis II", 6, scale = scale, top = 118f) { maths(it, "notes_head") }
+        shapes()
+        capture(name)
+    }
+
     @Test
     @Config(qualifiers = PHONE_LYING)
     fun graphOnAPhoneThatLies() {
