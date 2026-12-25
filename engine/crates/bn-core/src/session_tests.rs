@@ -177,6 +177,38 @@ fn a_guided_stroke_begins_where_the_guide_says() {
     assert_eq!(samples_of(&pen.up("clamped"))[0].pos(), vec2(50.0, 80.0));
 }
 
+#[test]
+fn a_mark_never_goes_back() {
+    let line = EdgeGuide { width: Some(11.0), start: Some(vec2(50.0, 80.0)), ..guide(vec2(50.0, 80.0), vec2(300.0, 80.0)) };
+    let there = line_samples(vec2(54.0, 83.0), vec2(160.0, 78.0), 1.5);
+    let mut input = there.clone();
+    input.extend(line_samples(vec2(159.0, 78.0), vec2(20.0, 90.0), 1.5));
+    input.extend(line_samples(vec2(21.0, 90.0), vec2(150.0, 82.0), 1.5));
+    let mark = |line: EdgeGuide, input: &[Sample]| {
+        let mut pen = Pen::down("guide-back", Brush::Highlighter, 14.0, 0);
+        pen.guide(Some(line));
+        pen.add(input, &[]);
+        pen.up("mark")
+    };
+    let (forth, back) = (mark(line, &there), mark(line, &input));
+    assert!(samples_of(&back).windows(2).all(|two| two[0].x <= two[1].x), "from the left to the right only");
+    assert_eq!(samples_of(&back).last().map(Sample::pos), Some(vec2(160.0, 80.0)));
+    let outline = |mark: &Element| mark.as_stroke().expect("stroke").outline().contours.clone();
+    assert_eq!(outline(&back), outline(&forth), "the same ends as without the way back");
+
+    // Neither does the tip that is drawn ahead of the pen; what it reaches is forgotten again.
+    let mut pen = Pen::down("guide-back", Brush::Highlighter, 14.0, 0);
+    pen.guide(Some(line));
+    pen.add(&there, &line_samples(vec2(161.0, 78.0), vec2(190.0, 78.0), 1.5));
+    pen.add(&[], &line_samples(vec2(159.0, 78.0), vec2(100.0, 78.0), 1.5));
+    assert_eq!(samples_of(&pen.up("ahead")).last().map(Sample::pos), Some(vec2(160.0, 80.0)));
+
+    // From the right to the left: the other end of the segment is where it goes.
+    let left = mark(EdgeGuide { a: line.b, b: line.a, start: Some(vec2(170.0, 80.0)), ..line }, &input);
+    assert!(samples_of(&left).windows(2).all(|two| two[0].x >= two[1].x));
+    assert_eq!(samples_of(&left).last().map(Sample::pos), Some(vec2(50.0, 80.0)));
+}
+
 /// A guide somewhere on the part of the page the test strokes are drawn on.
 fn random_guide(rng: &mut Rng) -> EdgeGuide {
     let mut point = || vec2(rng.range(0.0, 260.0), rng.range(0.0, 120.0));

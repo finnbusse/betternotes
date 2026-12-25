@@ -45,8 +45,9 @@ pub struct EdgeGuide {
     pub b: Vec2,
     /// Nominal width of the guided stroke in pt; `None` keeps the width it was started with.
     pub width: Option<f32>,
-    /// Where the stroke begins: its first sample is taken to be here. `None` leaves it where the
-    /// pen came down.
+    /// Makes the stroke a mark that begins here, wherever the pen came down, and runs towards `b`
+    /// only: where the pen goes back the ink stays, so both its ends are straight however the pen
+    /// is lifted.
     pub start: Option<Vec2>,
 }
 
@@ -67,22 +68,41 @@ impl EdgeGuide {
         Ok(())
     }
 
-    /// The sample moved to the nearest point of the segment, back on the storage lattice.
-    /// Pressure, tilt and time stay.
+    /// The point of the segment nearest to `p`. In f64 no finite guide overflows, and the only
+    /// error left is that of the lattice.
     #[inline]
-    fn project(&self, sample: &Sample) -> Sample {
-        self.project_from(sample.pos(), sample)
+    fn nearest(&self, p: Vec2) -> DVec2 {
+        DVec2::from(p).nearest_on_segment(self.a.into(), self.b.into())
+    }
+}
+
+/// Moves the samples of a stroke onto its guide, one after the other.
+#[derive(Clone, Copy)]
+struct Rail {
+    guide: EdgeGuide,
+    /// How far a mark has come; `None` before its first sample.
+    reached: Option<DVec2>,
+}
+
+impl Rail {
+    fn new(guide: EdgeGuide) -> Rail {
+        Rail { guide, reached: None }
     }
 
-    /// The first sample of the stroke, moved like the others or to where the stroke begins.
-    fn project_first(&self, sample: &Sample) -> Sample {
-        self.project_from(self.start.unwrap_or(sample.pos()), sample)
-    }
-
+    /// The next sample on the segment, back on the storage lattice. Pressure, tilt and time stay.
     #[inline]
-    fn project_from(&self, from: Vec2, sample: &Sample) -> Sample {
-        // In f64 no finite guide overflows, and the only error left is that of the lattice.
-        let p = DVec2::from(from).nearest_on_segment(self.a.into(), self.b.into()).rounded();
+    fn project(&mut self, sample: &Sample) -> Sample {
+        let mut p = self.guide.nearest(sample.pos());
+        if let Some(start) = self.guide.start {
+            let onwards = DVec2::from(self.guide.b) - DVec2::from(self.guide.a);
+            p = match self.reached {
+                None => self.guide.nearest(start),
+                Some(reached) if (p - reached).dot(onwards) < 0.0 => reached,
+                Some(_) => p,
+            };
+            self.reached = Some(p);
+        }
+        let p = p.rounded();
         Sample::quantized(p.x, p.y, sample.pressure, sample.tilt, sample.dt_ms).unwrap_or(*sample)
     }
 }
@@ -104,7 +124,7 @@ pub struct StrokeSession {
     /// Style the stroke was started with; a guide may override the width.
     style: StrokeStyle,
     builder: StrokeBuilder,
-    guide: Option<EdgeGuide>,
+    rail: Option<Rail>,
     /// The input before it was moved onto a guide, kept once a guide has been set.
     raw: Option<Vec<Sample>>,
     /// Number of frozen contours already returned by [`StrokeSession::add`].
@@ -142,7 +162,7 @@ impl StrokeSession {
             created_ms,
             style,
             builder: StrokeBuilder::new(style),
-            guide: None,
+            rail: None,
             raw: None,
             reported: 0,
             mode: Mode::Freehand,
@@ -200,12 +220,11 @@ impl StrokeSession {
     pub fn feed(&mut self, points: &[f32], n: usize) -> Result<()> {
         for mut sample in parse_samples(points, n, "points")? {
             // A guide is never set without the input being kept.
-            let is_first = self.raw.as_ref().is_some_and(Vec::is_empty);
             if let Some(raw) = &mut self.raw {
                 raw.push(sample);
             }
-            if let Some(guide) = &self.guide {
-                sample = if is_first { guide.project_first(&sample) } else { guide.project(&sample) };
+            if let Some(rail) = &mut self.rail {
+                sample = rail.project(&sample);
             }
             self.builder.add(sample);
             if let Mode::Snapped(draft) = &mut self.mode {
@@ -221,8 +240,8 @@ impl StrokeSession {
     pub fn add(&mut self, points: &[f32], n: usize, predicted: &[f32], m: usize) -> Result<Vec<f32>> {
         let mut predicted = parse_samples(predicted, m, "predicted")?;
         self.feed(points, n)?;
-        if let Some(guide) = &self.guide {
-            predicted.iter_mut().for_each(|sample| *sample = guide.project(sample));
+        if let Some(mut rail) = self.rail {
+            predicted.iter_mut().for_each(|sample| *sample = rail.project(sample));
         }
         let reset = if std::mem::take(&mut self.reset_pending) { 1.0 } else { 0.0 };
         let mut out = Vec::new();
@@ -254,7 +273,7 @@ impl StrokeSession {
         if let Some(guide) = &guide {
             guide.check()?;
         }
-        if guide == self.guide {
+        if guide == self.rail.map(|rail| rail.guide) {
             return Ok(());
         }
         // The samples the builder has dropped so far left no trace in the geometry, so what it
@@ -262,10 +281,11 @@ impl StrokeSession {
         let raw = self.raw.get_or_insert_with(|| self.builder.samples());
         let width = guide.and_then(|g| g.width).map_or(self.style.width, |w| w.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1));
         let mut builder = StrokeBuilder::new(StrokeStyle { width, ..self.style });
-        for (i, sample) in raw.iter().enumerate() {
-            builder.add(guide.map_or(*sample, |g| if i == 0 { g.project_first(sample) } else { g.project(sample) }));
+        let mut rail = guide.map(Rail::new);
+        for sample in raw.iter() {
+            builder.add(rail.as_mut().map_or(*sample, |rail| rail.project(sample)));
         }
-        self.guide = guide;
+        self.rail = rail;
         self.builder = builder;
         self.reported = 0;
         self.reset_pending = true;
@@ -332,7 +352,7 @@ impl StrokeSession {
             return self.page.add_stroke(|id| Stroke::new(self.shape_data(id, shape)));
         }
         // A guided stroke is straight already and must stay exactly on its edge.
-        if self.flags & STROKE_STRAIGHTEN != 0 && self.guide.is_none() {
+        if self.flags & STROKE_STRAIGHTEN != 0 && self.rail.is_none() {
             let points: Vec<Vec2> = samples.iter().map(Sample::pos).collect();
             if let Some((a, b)) = shapes::straighten(&points, self.builder.style().width) {
                 let duration = samples.last().map_or(0.0, |s| s.dt_ms);
