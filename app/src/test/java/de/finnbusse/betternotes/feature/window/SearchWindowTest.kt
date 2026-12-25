@@ -1,8 +1,10 @@
 package de.finnbusse.betternotes.feature.window
 
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.R
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -51,6 +53,7 @@ internal class SearchWindowTest : WindowWalk() {
                 keep(202, "search_found")
                 keyboard(340)
                 keep(203, "search_found_with_keyboard")
+                if (isPhone) assertEquals("the list goes on down to the keyboard", activity.window.decorView.height - activity.dp(340f), nodes(hasScrollToNodeAction()).single().boundsInRoot.bottom, 1f)
                 keyboard(0)
                 searchKey()
                 toTheEnd()

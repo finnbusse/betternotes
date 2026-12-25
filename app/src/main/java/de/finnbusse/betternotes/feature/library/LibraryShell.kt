@@ -8,8 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -46,7 +48,9 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -356,14 +360,18 @@ internal fun LibraryShell(
                         }
                     },
                 ) {
+                    val density = LocalDensity.current
+                    var barHeight by remember { mutableStateOf(0.dp) }
                     Column(Modifier.fillMaxSize()) {
                         pane(
                             Modifier
                                 .weight(1f)
+                                // The keyboard covers the bar first: what is above it makes room only for the rest.
+                                .consumeWindowInsets(PaddingValues(bottom = barHeight))
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                                 .padding(start = 8.dp, top = 8.dp, end = 8.dp),
                         )
-                        CompactNavBar(nav)
+                        CompactNavBar(nav, Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } })
                     }
                 }
             } else {
