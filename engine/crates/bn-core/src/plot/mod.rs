@@ -95,6 +95,7 @@ pub mod fit;
 mod formula;
 mod ink;
 mod letters;
+mod link;
 mod memory;
 mod near;
 pub mod nearest;
@@ -104,6 +105,7 @@ mod polyline;
 mod read;
 mod replace;
 mod sample;
+mod slider;
 mod spec;
 pub mod special;
 mod token;
@@ -123,19 +125,18 @@ pub use formula::derivative;
 pub use parse::{Fault, TermError};
 pub use read::{read_axes, Axes};
 
-use spec::Spec;
+use spec::{Key, Spec};
 
 /// The strokes of a plot in drawing order, without ids and creation time.
 fn strokes(spec: &Spec) -> Result<Vec<StrokeData>> {
-    let mut strokes: Vec<StrokeData> = draw::parts(spec)?.into_iter().flat_map(|part| part.strokes).collect();
-    let words = memory::text_of(spec).map(|text| memory::words(&text));
-    memory::write(strokes.iter_mut(), &words.unwrap_or_default());
-    Ok(strokes)
+    let parts = draw::parts(spec)?.into_iter();
+    let mut strokes: Vec<(Key, StrokeData)> = parts.flat_map(|part| part.strokes.into_iter().map(move |stroke| (part.key, stroke))).collect();
+    memory::remember(spec, &mut strokes);
+    Ok(strokes.into_iter().map(|(_, stroke)| stroke).collect())
 }
 
-fn elements(description: &str) -> Result<Vec<Arc<Element>>> {
-    let strokes = strokes(&Spec::parse(description)?)?;
-    Ok(strokes.into_iter().map(|data| Arc::new(Element::Stroke(Stroke::new(data)))).collect())
+fn elements(spec: &Spec) -> Result<Vec<Arc<Element>>> {
+    Ok(strokes(spec)?.into_iter().map(|data| Arc::new(Element::Stroke(Stroke::new(data)))).collect())
 }
 
 /// Checks a term as it is typed (`NativeEngine.plotCheck`): 0, or the [`Fault`] in the low 8 bits
@@ -157,7 +158,7 @@ pub fn letters(term: &str) -> String {
 /// The outlines of a plot (`NativeEngine.plotPreview`) in the layout of [`export_outlines`], as
 /// [`Page::add_plot`] would add them.
 pub fn preview(description: &str) -> Result<Vec<u8>> {
-    let elements: ElementList = elements(description)?.into();
+    let elements: ElementList = elements(&Spec::parse(description)?)?.into();
     // Seen by nobody but the export, so the numbers no page uses will do.
     let view = PageView { id: 0, boxes: 0, elements, selection: Arc::default(), lifted: Arc::default(), replay: None };
     Ok(export_outlines(&view, Layer::Ink))
@@ -168,7 +169,9 @@ impl Page {
     /// selected afterwards, so that the next stroke is one. Returns the number of strokes and the
     /// dirty area; nothing happens when the plot has no strokes or the page is read-only.
     pub fn add_plot(&self, description: &str, created_ms: i64) -> Result<(usize, Rect)> {
-        let elements = elements(description)?;
+        let spec = Spec::parse(description)?;
+        spec.check_values()?;
+        let elements = elements(&spec)?;
         Ok(self.mutate(|state| {
             let (ids, dirty) = state.append_copies(&elements, &Affine::IDENTITY, Some(created_ms));
             if ids.is_empty() {
@@ -187,5 +190,7 @@ mod explore_tests;
 mod ink_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod slider_tests;
 #[cfg(test)]
 mod tests;

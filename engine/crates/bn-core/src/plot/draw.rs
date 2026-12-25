@@ -1,4 +1,4 @@
-//! Draws a plot part by part: axes, ticks, numbers, graphs, crosses and names.
+//! Draws a plot part by part: axes, ticks, numbers, graphs, crosses, names and sliders.
 //!
 //! Everything is worked out in the lengths it had before the plot was stretched, so that a graph
 //! that is added to axes that have been made smaller fits to them, and put on the page at the end.
@@ -94,7 +94,7 @@ impl Pen<'_> {
     }
 
     /// The strokes so far as the part `key`.
-    fn part(&mut self, key: Key) -> Part {
+    pub fn part(&mut self, key: Key) -> Part {
         Part { key, strokes: std::mem::take(&mut self.strokes), lines: Vec::new(), rings: Vec::new() }
     }
 }
@@ -138,7 +138,7 @@ impl Traced {
 
     /// The rings as something that keeps writing away.
     fn obstacles(&self) -> impl Iterator<Item = Curve> + '_ {
-        self.rings.iter().map(|(_, centre)| Curve { lines: vec![ring(*centre)], width: RING_WIDTH })
+        self.rings.iter().map(|(_, centre)| Curve { lines: vec![ring(*centre, RING)], width: RING_WIDTH })
     }
 }
 
@@ -169,10 +169,11 @@ fn rings(function: &Function, window: &Window) -> Vec<(f64, DVec2)> {
     rings
 }
 
-fn ring(centre: DVec2) -> Vec<DVec2> {
+/// A circle that ends where it began.
+pub(super) fn ring(centre: DVec2, radius: f64) -> Vec<DVec2> {
     let at = |i: usize| {
         let (sin, cos) = (std::f64::consts::TAU * i as f64 / RING_PIECES as f64).sin_cos();
-        dvec2(centre.x + RING * cos, centre.y + RING * sin)
+        dvec2(centre.x + radius * cos, centre.y + radius * sin)
     };
     (0..=RING_PIECES).map(|i| at(i % RING_PIECES)).collect()
 }
@@ -278,6 +279,8 @@ pub(super) fn parts(spec: &Spec) -> Result<Vec<Part>> {
         writing.iter().for_each(|line| pen.line(Ink { argb: name.argb, width: NAME_WIDTH * scale as f32 }, line));
         parts.push(pen.part(Key::Name(name.letter)));
     }
+    let thin = spec.axes.as_ref().map(width);
+    parts.extend(spec.sliders.iter().flat_map(|slider| slider.parts(spec.value(slider.letter), thin, spec.decimal, pen.flags)));
     parts.retain(|part| !part.strokes.is_empty() && !spec.without.contains(&part.key));
     Ok(parts)
 }
@@ -306,7 +309,7 @@ fn draw_graph(pen: &mut Pen, index: usize, graph: &Graph, traced: &Traced, windo
     let is_there = |x: f64| !graph.gaps.iter().any(|[from, to]| x >= *from && x <= *to);
     let rings: Vec<(f64, DVec2)> = traced.rings.iter().copied().filter(|(x, _)| is_there(*x)).collect();
     let ink = Ink { width: (RING_WIDTH * frame.scale()) as f32, ..graph.ink };
-    rings.iter().for_each(|(_, centre)| pen.line(ink, &ring(*centre)));
+    rings.iter().for_each(|(_, centre)| pen.line(ink, &ring(*centre, RING)));
     let on_page = |line: &Vec<DVec2>| line.iter().map(|p| frame.on_page(*p)).collect();
     let lines = traced.lines.iter().map(on_page).collect();
     Part { lines, rings: rings.into_iter().map(|(x, _)| x).collect(), ..pen.part(Key::Curve(index)) }

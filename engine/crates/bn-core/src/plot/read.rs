@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use super::axes::{Layout, Scale, NAME_SCALE, TICK};
 use super::digits;
+use super::letters::Parameter;
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_EXACT_COLOR, STROKE_POLYLINE};
 use crate::page::PageView;
@@ -142,7 +143,10 @@ struct Alphabet {
 
 impl Alphabet {
     fn new() -> Alphabet {
-        let glyphs: Vec<_> = digits::alphabet().iter().map(|glyph| (glyph, digits::strokes_of(glyph).collect::<Vec<_>>())).collect();
+        // Nothing of what is written at a slider is ever written at an axis.
+        let is_of_slider = |symbol: char| matches!(symbol, ' ' | '=') || Parameter::named(symbol).is_some();
+        let known = digits::alphabet().iter().filter(|glyph| !is_of_slider(glyph.symbol));
+        let glyphs: Vec<_> = known.map(|glyph| (glyph, digits::strokes_of(glyph).collect::<Vec<_>>())).collect();
         let mut by_first: HashMap<usize, Vec<usize>> = HashMap::new();
         for (i, (_, strokes)) in glyphs.iter().enumerate() {
             by_first.entry(strokes[0].len()).or_default().push(i);

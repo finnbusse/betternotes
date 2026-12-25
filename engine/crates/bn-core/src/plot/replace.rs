@@ -66,6 +66,7 @@ impl Page {
         if new.axes.is_none() {
             return Err(EngineError::arg("a plot is replaced by one with axes"));
         }
+        new.check_values()?;
         // All of this is worked out beside the page, so that a pen on it never waits.
         loop {
             let view = self.view();

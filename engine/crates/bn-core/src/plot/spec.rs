@@ -3,8 +3,10 @@
 use std::f64::consts::PI;
 
 use super::expr::Term;
+use super::letters::{Parameter, Values, MOST};
 use super::memory::short;
-use super::parse::TermError;
+use super::parse::{Fault, TermError};
+use super::slider::Slider;
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, DVec2};
 use crate::model::WIDTH_RANGE;
@@ -25,6 +27,9 @@ pub(super) const MARK_WIDTH: f64 = 1.1;
 /// there is room for a number, and everything is written where it was.
 pub(super) const LENGTH_DECIMALS: i32 = 3;
 pub(super) const TICK_DECIMALS: i32 = 6;
+/// Largest value of a letter, and most decimals of one that is remembered.
+const MAX_VALUE: f64 = 1e6;
+pub(super) const VALUE_DECIMALS: i32 = 4;
 
 /// Colour and width of a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,12 +64,14 @@ pub(super) enum Kind {
 }
 
 /// What a curve shows, as it is written.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shown {
     pub kind: Kind,
     /// Where a tangent touches, empty for the others.
     pub place: String,
     pub term: String,
+    /// The letters of the term that stand for numbers, in the order of their first appearance.
+    pub letters: Vec<(Parameter, f64)>,
 }
 
 /// A function as it is drawn.
@@ -111,6 +118,8 @@ pub(super) struct Name {
     pub term: Term,
     /// The term as it is written.
     pub text: String,
+    /// The letters of the term that stand for numbers.
+    pub letters: Vec<Parameter>,
 }
 
 /// One of the two axes.
@@ -135,6 +144,16 @@ pub(super) enum Key {
     /// The cross with this index.
     Mark(usize),
     Name(Letter),
+    /// The line of the slider of a letter.
+    Rail(Parameter),
+    /// Its tick with this number, counted from its 0.
+    Notch(Parameter, i64),
+    /// What is written at that tick.
+    NotchNumber(Parameter, i64),
+    /// The name and the value above it.
+    Value(Parameter),
+    /// The ring at the value.
+    Ring(Parameter),
 }
 
 /// Everything a description asks for.
@@ -152,6 +171,9 @@ pub(super) struct Spec {
     pub within: Option<[f64; 4]>,
     pub marks: Vec<Mark>,
     pub names: Vec<Name>,
+    /// What the letters stand for that are in the terms or have a slider.
+    pub letters: Vec<(Parameter, f64)>,
+    pub sliders: Vec<Slider>,
     /// What has been rubbed out.
     pub without: Vec<Key>,
     /// The ink keeps its colours on every ground.
@@ -185,19 +207,25 @@ impl Function {
 }
 
 impl Shown {
-    /// The function, `None` for a tangent where there is none.
-    pub fn function(&self) -> std::result::Result<Option<Function>, TermError> {
-        let term = Term::parse(&self.term)?;
-        if self.kind != Kind::Tangent {
-            return Ok(Some(Function::new(self.kind, term)));
+    /// What is written like this when the letters have these values, and the function: `None` for a
+    /// tangent where there is none.
+    pub fn read(kind: Kind, place: &str, term: &str, values: &Values) -> std::result::Result<(Shown, Option<Function>), TermError> {
+        let (function, letters) = Term::read(values, term, false)?;
+        let shown = Shown { kind, place: place.into(), term: term.into(), letters: letters.into_iter().map(|letter| (letter, values.of(letter))).collect() };
+        if kind != Kind::Tangent {
+            return Ok((shown, Some(Function::new(kind, function))));
         }
-        let line = Term::parse(&self.place)?.constant().and_then(|x| term.tangent(x));
-        Ok(line.map(|line| Function::new(self.kind, line)))
+        let line = place_of(place)?.and_then(|x| function.tangent(x));
+        Ok((shown, line.map(|line| Function::new(kind, line))))
     }
+}
 
-    /// The place, `None` when it is no fixed number.
-    pub fn at(&self) -> Option<f64> {
-        Term::parse(&self.place).ok()?.constant()
+/// The place of a tangent or a cross, `None` when it is no fixed number. A letter in it is a mistake.
+pub(super) fn place_of(text: &str) -> std::result::Result<Option<f64>, TermError> {
+    let (term, letters) = Term::read(&Values::default(), text, false)?;
+    match letters.is_empty() {
+        true => Ok(term.constant()),
+        false => Err(TermError { fault: Fault::Name, at: 0 }),
     }
 }
 
@@ -236,7 +264,19 @@ impl Key {
             Key::Number(at, k) => Some(format!("{} {k}", side(at))),
             Key::AxisName(at) => Some(side(at).into()),
             Key::Name(letter) => Some(letter.plain()),
-            Key::Axis(_) | Key::Curve(_) | Key::Mark(_) => None,
+            Key::Notch(letter, k) => Some(format!("{} tick {k}", letter.symbol())),
+            Key::NotchNumber(letter, k) => Some(format!("{} number {k}", letter.symbol())),
+            Key::Value(letter) => Some(format!("{} name", letter.symbol())),
+            Key::Ring(letter) => Some(format!("{} ring", letter.symbol())),
+            Key::Axis(_) | Key::Curve(_) | Key::Mark(_) | Key::Rail(_) => None,
+        }
+    }
+
+    /// The letter to whose slider it belongs.
+    pub fn slider(self) -> Option<Parameter> {
+        match self {
+            Key::Rail(letter) | Key::Notch(letter, _) | Key::NotchNumber(letter, _) | Key::Value(letter) | Key::Ring(letter) => Some(letter),
+            _ => None,
         }
     }
 }
@@ -316,8 +356,21 @@ impl<'a> Words<'a> {
         Ok(Ink { argb: self.colour()?, width: self.width()? })
     }
 
-    fn term(&self, text: &str) -> Result<Term> {
-        Term::parse(text).or_else(|e| self.fail(&format!("{:?} at {} of the term", e.fault, e.at)))
+    fn whole_number(&mut self) -> Result<i64> {
+        self.word()?.parse().or_else(|_| self.fail("no whole number"))
+    }
+
+    fn letter(&mut self) -> Result<Parameter> {
+        let mut signs = self.word()?.chars();
+        match (signs.next().and_then(Parameter::named), signs.next()) {
+            (Some(letter), None) => Ok(letter),
+            _ => self.fail("no letter that stands for a number"),
+        }
+    }
+
+    /// What a term gave, or the mistake in it.
+    fn read<T>(&self, read: std::result::Result<T, TermError>) -> Result<T> {
+        read.or_else(|e| self.fail(&format!("{:?} at {} of the term", e.fault, e.at)))
     }
 
     /// The place in front of a semicolon and the term behind it.
@@ -330,48 +383,76 @@ impl<'a> Words<'a> {
 
     /// What a graph shows that is described by the rest of the line. `None` for a tangent where
     /// there is none.
-    fn shown(&self, kind: Kind) -> Result<Option<(Shown, Function)>> {
+    fn shown(&self, kind: Kind, values: &Values) -> Result<Option<(Shown, Function)>> {
         let (place, term) = if kind == Kind::Tangent { self.place()? } else { ("", self.rest) };
-        let shown = Shown { kind, place: place.into(), term: term.into() };
-        let function = shown.function().or_else(|e| self.fail(&format!("{:?} at {} of the term", e.fault, e.at)))?;
+        let (shown, function) = self.read(Shown::read(kind, place, term, values))?;
         Ok(function.map(|function| (shown, function)))
     }
 
     /// Ink, style and what the graph shows.
-    fn graph(mut self, kind: Kind) -> Result<Option<Graph>> {
+    fn graph(mut self, kind: Kind, values: &Values) -> Result<Option<Graph>> {
         let ink = self.ink()?;
         let dashed = match self.word()? {
             "solid" => false,
             "dashed" => true,
             _ => return self.fail("neither solid nor dashed"),
         };
-        Ok(self.shown(kind)?.map(|(shown, function)| Graph { ink, dashed, shown, function, gaps: Vec::new() }))
+        Ok(self.shown(kind, values)?.map(|(shown, function)| Graph { ink, dashed, shown, function, gaps: Vec::new() }))
     }
 
     /// Width and what the graph shows.
-    fn avoided(mut self, kind: Kind) -> Result<Option<(f64, Function)>> {
+    fn avoided(mut self, kind: Kind, values: &Values) -> Result<Option<(f64, Function)>> {
         let width = f64::from(self.width()?);
-        Ok(self.shown(kind)?.map(|(_, function)| (width, function)))
+        Ok(self.shown(kind, values)?.map(|(_, function)| (width, function)))
     }
 
     /// Ink, when the cross has some, its place and the graph on which it stands. `None` when the place
     /// is no fixed number.
-    fn mark(mut self, kind: Kind, drawn: bool) -> Result<Option<Mark>> {
+    fn mark(mut self, kind: Kind, drawn: bool, values: &Values) -> Result<Option<Mark>> {
         let ink = if drawn { Some(self.ink()?) } else { None };
         let (place, term) = self.place()?;
-        let x = self.term(place)?.constant();
-        let function = Function::new(kind, self.term(term)?);
-        let shown = Shown { kind, place: place.into(), term: term.into() };
-        Ok(x.map(|x| Mark { ink, shown, function, x }))
+        let x = self.read(place_of(place))?;
+        let (shown, function) = self.read(Shown::read(kind, place, term, values))?;
+        Ok(x.zip(function).map(|(x, function)| Mark { ink, shown, function, x }))
     }
 
     /// Colour, letter and the graph that is named.
-    fn name(mut self) -> Result<Name> {
+    fn name(mut self, values: &Values) -> Result<Name> {
         let argb = self.colour()?;
         let Some(letter) = Letter::named(self.word()?) else {
             return self.fail("no name");
         };
-        Ok(Name { argb, letter, term: self.term(self.rest)?, text: self.rest.into() })
+        let (term, letters) = self.read(Term::read(values, self.rest, false))?;
+        Ok(Name { argb, letter, term, text: self.rest.into(), letters })
+    }
+
+    /// A letter and what it stands for.
+    fn value(mut self) -> Result<(Parameter, f64)> {
+        let (letter, value) = (self.letter()?, self.number()?);
+        self.end()?;
+        if value.abs() > MAX_VALUE {
+            return self.fail("too large a number");
+        }
+        // One that went through a calculation still counts as what it was.
+        let near = settled(value, VALUE_DECIMALS);
+        Ok((letter, if (value - near).abs() <= 1e-9 { near } else { value } + 0.0))
+    }
+
+    /// Ink, letter, the ends in ticks, what a tick stands for, the place of the 0 and, unless it is 1, how
+    /// much longer the slider is than it was drawn.
+    fn slider(mut self) -> Result<Slider> {
+        let (ink, letter) = (self.ink()?, self.letter()?);
+        let (from, to, unit) = (self.whole_number()?, self.whole_number()?, self.number()?);
+        let origin = dvec2(self.number()?, self.number()?);
+        let stretch = if self.rest.is_empty() { dvec2(1.0, 1.0) } else { dvec2(self.number()?, self.number()?) };
+        self.end()?;
+        let slider = Slider { letter, ink, from, to, unit, origin, stretch, gaps: Vec::new() };
+        let is_possible = slider.is_possible() && origin.x.abs().max(origin.y.abs()) <= MAX_COORDINATE && is_stretch(stretch);
+        if is_possible {
+            Ok(slider)
+        } else {
+            self.fail("no such slider")
+        }
     }
 
     /// Start and end of a stretch of x.
@@ -385,8 +466,20 @@ impl<'a> Words<'a> {
     }
 
     /// What has been rubbed out: a number (`x 3`), a tick (`x-tick 3`), the name of an axis (`x`) or of a
-    /// graph (`f`).
+    /// graph (`f`), or something of a slider (`a ring`, `a name`, `a tick 3`, `a number 3`).
     fn without(mut self) -> Result<Key> {
+        let mut words = Words { ..self };
+        if let Ok(letter) = words.letter() {
+            let key = match words.word()? {
+                "ring" => Key::Ring(letter),
+                "name" => Key::Value(letter),
+                "tick" => Key::Notch(letter, words.whole_number()?),
+                "number" => Key::NotchNumber(letter, words.whole_number()?),
+                _ => return words.fail("nothing that could be missing"),
+            };
+            words.end()?;
+            return Ok(key);
+        }
         let word = self.word()?;
         if let Some(letter) = Letter::named(word) {
             self.end()?;
@@ -423,23 +516,24 @@ impl Spec {
         let mut decimal = ',';
         let (mut graphs, mut avoided, mut names) = (Vec::<Graph>::new(), Vec::new(), Vec::new());
         let (mut marks, mut without) = (Vec::new(), Vec::new());
-        // Whether a graph stands right before this line, and whether it is drawn.
-        let mut behind = None;
+        let (mut values, mut letters, mut sliders) = (Values::default(), Vec::<(Parameter, f64)>::new(), Vec::<Slider>::new());
+        // What stands right before this line that can have gaps.
+        let mut behind = Behind::Nothing;
         for line in text.lines().filter(|line| !line.trim().is_empty()) {
             let mut words = Words::new(line);
             let name = words.word()?;
             if name == "gap" {
-                match behind {
-                    None => return words.fail("no graph before the gap"),
-                    Some(false) => {}
-                    Some(true) => {
-                        let gap = words.gap()?;
-                        graphs.last_mut().into_iter().for_each(|graph| graph.gaps.push(gap));
-                    }
-                }
+                let gaps = match behind {
+                    Behind::Nothing => return words.fail("no graph before the gap"),
+                    Behind::NoGraph => continue,
+                    Behind::Graph => graphs.last_mut().map(|graph| &mut graph.gaps),
+                    Behind::Slider => sliders.last_mut().map(|slider| &mut slider.gaps),
+                };
+                let gap = words.gap()?;
+                gaps.into_iter().for_each(|gaps| gaps.push(gap));
                 continue;
             }
-            behind = None;
+            behind = Behind::Nothing;
             let twice = match name {
                 "origin" => origin.replace(words.numbers::<2>()?).is_some(),
                 "ticks" => ticks.replace(words.numbers::<2>()?).is_some(),
@@ -467,7 +561,7 @@ impl Spec {
                 }
                 "mark" | "mark-derivative" | "avoid-mark" | "avoid-mark-derivative" => {
                     let kind = if name.ends_with("derivative") { Kind::Derivative } else { Kind::Graph };
-                    marks.extend(words.mark(kind, name.starts_with("mark"))?);
+                    marks.extend(words.mark(kind, name.starts_with("mark"), &values)?);
                     false
                 }
                 "without" => {
@@ -475,20 +569,41 @@ impl Spec {
                     false
                 }
                 "name" => {
-                    names.push(words.name()?);
+                    names.push(words.name(&values)?);
+                    false
+                }
+                "let" => {
+                    let line = Words::new(line);
+                    let (letter, value) = words.value()?;
+                    let used = letters_in(&graphs, &marks, &names);
+                    if letters.iter().any(|(other, _)| *other == letter) || used.contains(&letter) {
+                        return line.fail("a letter that has a value already");
+                    }
+                    values.set(letter, value);
+                    letters.push((letter, value));
+                    false
+                }
+                "slider" => {
+                    let slider = words.slider()?;
+                    let is_new = !sliders.iter().any(|other| other.letter == slider.letter);
+                    if !(is_new && letters.iter().any(|(letter, _)| *letter == slider.letter)) {
+                        return Words::new(line).fail("a letter without a value, or with two sliders");
+                    }
+                    sliders.push(slider);
+                    behind = Behind::Slider;
                     false
                 }
                 "avoid" | "avoid-derivative" | "avoid-tangent" => {
                     let kind = name.strip_prefix("avoid-").and_then(Kind::named).unwrap_or(Kind::Graph);
-                    avoided.extend(words.avoided(kind)?);
+                    avoided.extend(words.avoided(kind, &values)?);
                     false
                 }
                 _ => {
                     let Some(kind) = Kind::named(name) else {
                         return words.fail("an unknown word");
                     };
-                    let graph = words.graph(kind)?;
-                    behind = Some(graph.is_some());
+                    let graph = words.graph(kind, &values)?;
+                    behind = if graph.is_some() { Behind::Graph } else { Behind::NoGraph };
                     graphs.extend(graph);
                     false
                 }
@@ -501,7 +616,7 @@ impl Spec {
         let [l, t, r, b] = once(area, "area")?;
         let ([dx, dy], [ux, uy]) = (once(ticks, "ticks")?, once(units, "units")?);
         let [sx, sy] = stretch.unwrap_or([1.0, 1.0]);
-        if !(sx.min(sy) >= 1.0 / MAX_STRETCH && sx.max(sy) <= MAX_STRETCH) {
+        if !is_stretch(dvec2(sx, sy)) {
             return Err(EngineError::arg("a plot cannot be stretched that much"));
         }
         let relative = |[l, t, r, b]: [f64; 4]| [(l - x) / sx, (t - y) / sy, (r - x) / sx, (b - y) / sy].map(|v| settled(v, LENGTH_DECIMALS));
@@ -509,12 +624,75 @@ impl Spec {
         let (tick, unit) = (dvec2(settled(dx / sx, TICK_DECIMALS), settled(dy / sy, TICK_DECIMALS)), dvec2(ux, uy));
         let frame = Frame { origin: dvec2(x, y), stretch: dvec2(sx, sy), tick, unit, left, top, right, bottom };
         frame.validate(axes.is_some())?;
-        Ok(Spec { frame, axes, decimal, graphs, avoided, within: within.map(relative), marks, names, without, exact })
+        // A letter without a value counts 1, and one that nothing needs is forgotten.
+        let used = letters_in(&graphs, &marks, &names);
+        for letter in used {
+            if !letters.iter().any(|(other, _)| *other == letter) {
+                letters.push((letter, values.of(letter)));
+            }
+        }
+        if letters.len() > MOST {
+            return Err(EngineError::arg("a plot has too many letters that stand for numbers"));
+        }
+        let mut spec = Spec { frame, axes, decimal, graphs, avoided, within: within.map(relative), marks, names, letters, sliders, without, exact };
+        spec.forget_unused();
+        Ok(spec)
+    }
+}
+
+/// What the line before can have gaps for.
+enum Behind {
+    Nothing,
+    /// A tangent where there is none.
+    NoGraph,
+    Graph,
+    Slider,
+}
+
+/// The letters in the terms of these, in the order of their first appearance.
+fn letters_in(graphs: &[Graph], marks: &[Mark], names: &[Name]) -> Vec<Parameter> {
+    let shown = graphs.iter().map(|graph| &graph.shown).chain(marks.iter().map(|mark| &mark.shown));
+    let all = shown.flat_map(|shown| shown.letters.iter().map(|(letter, _)| *letter)).chain(names.iter().flat_map(|name| name.letters.iter().copied()));
+    let mut letters = Vec::new();
+    for letter in all {
+        if !letters.contains(&letter) {
+            letters.push(letter);
+        }
+    }
+    letters
+}
+
+fn is_stretch(stretch: DVec2) -> bool {
+    stretch.x.min(stretch.y) >= 1.0 / MAX_STRETCH && stretch.x.max(stretch.y) <= MAX_STRETCH
+}
+
+impl Spec {
+    /// Forgets the values of letters that are in no term and have no slider.
+    pub fn forget_unused(&mut self) {
+        let used = letters_in(&self.graphs, &self.marks, &self.names);
+        self.letters.retain(|(letter, _)| used.contains(letter) || self.sliders.iter().any(|slider| slider.letter == *letter));
+    }
+
+    /// What a letter stands for.
+    pub fn value(&self, letter: Parameter) -> f64 {
+        self.letters.iter().find(|(other, _)| *other == letter).map_or(1.0, |(_, value)| *value)
+    }
+
+    /// Fails when a value cannot stay on the page as it is: it has too many decimals to be remembered, or
+    /// the ring would not stand on the line of its slider.
+    pub fn check_values(&self) -> Result<()> {
+        for (letter, value) in &self.letters {
+            let on_line = |slider: &Slider| slider.contains(*value);
+            if settled(*value, VALUE_DECIMALS) != *value || !self.sliders.iter().filter(|slider| slider.letter == *letter).all(on_line) {
+                return Err(EngineError::arg(format!("{} cannot stay {value}", letter.symbol())));
+            }
+        }
+        Ok(())
     }
 }
 
 /// A number in a description, rounded where nothing depends on it.
-fn number(value: f64) -> String {
+pub(super) fn number(value: f64) -> String {
     short(value, 9)
 }
 
@@ -539,6 +717,9 @@ impl Spec {
             line("axes", &[ink(axes)]);
         }
         line("decimal", &[self.decimal.into()]);
+        for (letter, value) in &self.letters {
+            line("let", &[letter.symbol().into(), value.to_string()]);
+        }
         let placed = |shown: &Shown| if shown.place.is_empty() { shown.term.clone() } else { format!("{}; {}", shown.place, shown.term) };
         for graph in &self.graphs {
             let style = if graph.dashed { "dashed" } else { "solid" };
@@ -554,6 +735,12 @@ impl Spec {
         for name in &self.names {
             line("name", &[format!("{:08x}", name.argb), name.letter.plain(), name.text.clone()]);
         }
+        for slider in &self.sliders {
+            line("slider", &slider.words());
+            for gap in &slider.gaps {
+                line("gap", &gap.map(number));
+            }
+        }
         for words in self.without.iter().filter_map(|key| key.words()) {
             line("without", &[words]);
         }
@@ -565,7 +752,7 @@ impl Spec {
 }
 
 /// `v` with so many decimals.
-fn settled(v: f64, decimals: i32) -> f64 {
+pub(super) fn settled(v: f64, decimals: i32) -> f64 {
     let ten = 10f64.powi(decimals);
     (v * ten).round() / ten
 }

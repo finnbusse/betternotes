@@ -1180,7 +1180,7 @@ fn blend(rgb: &mut [u8], tile: &[u8]) {
 }
 
 /// The page on squared paper (5 mm, as `PaperPainter` draws it) as a picture.
-fn picture(page: &Page, vp: &Viewport, square: f32) -> Vec<u8> {
+pub(super) fn picture(page: &Page, vp: &Viewport, square: f32) -> Vec<u8> {
     let mut rgb = vec![255u8; (vp.width * vp.height * 3) as usize];
     let mut tile = vec![0u8; vp.byte_len()];
     let (w, h) = (vp.width as f32 / vp.scale, vp.height as f32 / vp.scale);
