@@ -359,7 +359,11 @@ internal class RoomCommit(
             if (target == null && step.target != null) return@inTurn false
             val dirty = FloatArray(4)
             if (target == null) {
-                val back = attempt { NativeEngine.undo(source.handle, dirty) } ?: false
+                var back = false
+                store.moveContent(listOf(source)) {
+                    back = attempt { NativeEngine.undo(source.handle, dirty) } ?: false
+                    listOf(source)
+                }
                 if (back) show(source, dirty)
                 val deleted = step.deleted
                 if (back && deleted != null && store.flush(step.source)) attempt { pages.leaveOut(deleted, step.copies) }

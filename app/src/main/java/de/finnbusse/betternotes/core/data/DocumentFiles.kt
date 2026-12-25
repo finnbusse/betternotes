@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.core.data
 import android.content.Context
 import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.data.safety.DeletionNotes
+import de.finnbusse.betternotes.core.data.safety.FilesBefore
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -38,6 +39,9 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
 
     /** Lines that are between two pages right now, see [ArrivalNotes]. */
     val arrivals = ArrivalNotes(File(filesDir, DOCS))
+
+    /** Pages as they were before content left them, while a backup copies one file after the other. */
+    val before = FilesBefore(cacheDir)
 
     /**
      * Ids of documents and pages whose files this process has in hand (copies and imports, which

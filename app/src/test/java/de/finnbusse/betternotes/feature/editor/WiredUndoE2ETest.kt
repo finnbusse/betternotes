@@ -6,15 +6,21 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
+import de.finnbusse.betternotes.feature.settings.backup.BackupContent
+import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,8 +29,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.zip.ZipInputStream
+import kotlin.random.Random
 
 /** One order of steps for strokes, graphs and lines that went to a new page: back and forth again, whatever comes in between. */
 @RunWith(AndroidJUnit4::class)
@@ -782,5 +791,64 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
         c.redo()
         assertOnce("and again", before)
         assertEquals(4, c.slots.size)
+    }
+
+    // ---------------------------------------------------------------- while a backup is written
+
+    /** An archive for which [meanwhile] happens when its tables are written and its first file is read; how often each stroke of "Mechanik" is in it. */
+    private fun backedUp(meanwhile: () -> Unit): Map<Long, Int> {
+        // enough of other notebooks for the pages of this one to come later
+        repeat(12) {
+            val other = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, "Notizen $it") }
+            File(app.files.docDir(other.id), "assets").apply { mkdirs() }.resolve("$it.jpg").writeBytes(Random(it).nextBytes(100_000))
+        }
+        val begun = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val out = ByteArrayOutputStream()
+        val content = CoroutineScope(Dispatchers.IO).async {
+            BackupManager(app).exportTo(out) {
+                begun.countDown()
+                goOn.await()
+            }
+        }
+        waitUntil(message = "the backup is being written") { begun.count == 0L }
+        meanwhile()
+        rest()
+        assertTrue(runBlocking { app.pageStore.flushAll() })
+        goOn.countDown()
+        assertEquals("nothing is missing", BackupContent(allSaved = true, incomplete = emptyList()), runBlocking { content.await() })
+        val times = ArrayList<Long>()
+        val pages = ArrayList<String>()
+        ZipInputStream(out.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.name.startsWith("files/docs/${a.id}/") || !entry.name.endsWith(".bnp")) continue
+                val file = File(app.context.cacheDir, "archived-${System.nanoTime()}.bnp").apply { writeBytes(zip.readBytes()) }
+                val page = NativeEngine.pageOpen(file.path)
+                ids(page).mapTo(times) { NativeEngine.elementTime(page, it) }
+                NativeEngine.pageClose(page)
+                pages += entry.name
+            }
+        }
+        assertEquals("each page once", pages.toSet().size, pages.size)
+        assertEquals("nothing is left of it", emptyList<String>(), app.context.cacheDir.list()!!.filter { it.startsWith("backup") })
+        return times.groupingBy { it }.eachCount()
+    }
+
+    @Test
+    fun aBackupHasTheLinesThatGoToANewPageWhileItIsWritten() {
+        val (c, _) = openWritten(which = written)
+        val before = times(listOf(a.id))
+        c.view(0, HandwrittenPage.line(12))
+        assertEquals(before, backedUp { toNewPage(c) })
+        assertOnce("moved", before)
+        assertEquals(4, c.slots.size)
+    }
+
+    @Test
+    fun aBackupHasTheLinesThatComeBackWhileItIsWritten() = withLinesOnANewPage { c, _, before ->
+        assertEquals(before, backedUp { c.undo() })
+        assertOnce("undone", before)
+        assertEquals("the page went with them", 3, c.slots.size)
     }
 }

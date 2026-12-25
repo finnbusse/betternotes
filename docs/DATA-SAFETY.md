@@ -1034,6 +1034,17 @@ notebook they stay, and undo says so instead of writing them a second time. *Tes
 `…whatElseWasOnThePageComesBackWithoutTheLines`, `…linesInAnotherNotebookStayThere`,
 `…undoFindsThePageThatWentToAnotherNotebookAndCameBack`, `…aStrokeOnThePageThatWasPutBackIsUndoneBeforeTheLines`.
 
+**A backup that is being written has what moves meanwhile.** It copies one page file after the other
+while the app is used, and that takes minutes: lines that go to another page, or come back from there,
+would be missing in it when one of the two files was read before and the other after. So a
+backup announces itself (`FilesBefore`), and as long as it runs everything that moves content first
+saves both pages as they were and puts copies of their files aside: `PageStore.moveContent`, and
+the trash before it takes lines out of a deleted page. The backup reads those copies instead. Its list of
+files and its tables are made anew when something moved while they were read. The copies of single
+notebooks (sections 13 and 17) compare each file with what they were told and begin again. *Tests:*
+`WiredUndoE2ETest.aBackupHasTheLinesThatGoToANewPageWhileItIsWritten`,
+`…aBackupHasTheLinesThatComeBackWhileItIsWritten`.
+
 ### Recordings
 
 - **The file is a recording at every moment.** AAC frames with a header each (ADTS, `.aac`) instead

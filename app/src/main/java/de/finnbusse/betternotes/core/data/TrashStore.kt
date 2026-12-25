@@ -299,6 +299,7 @@ class TrashStore(
         val handle = NativeEngine.pageOpen(file.path)
         try {
             if (!NativeEngine.spreadApply(handle, LongArray(0), 0f, ids, FloatArray(4))) return true
+            files.before.keep(listOf(file))
             if (page.pdfAsset == null && NativeEngine.pageElementCount(handle, NativeEngine.KIND_ALL) == 0 && !earlier.has(item.docId, page.id)) return false
             NativeEngine.pageSave(handle)
         } finally {
