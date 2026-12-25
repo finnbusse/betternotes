@@ -528,8 +528,9 @@ pub(super) fn find(elements: &ElementList) -> Vec<Knob> {
             groups.push(group);
         }
     }
-    // Pieces too short to say anything belong to the slider on which they lie.
-    for scrap in scraps.iter().chain(linked.values().flatten().map(|(trace, _)| trace)) {
+    // Pieces too short to say anything belong to the slider on which they lie. A line that speaks of another
+    // text never does.
+    for scrap in &scraps {
         for (knob, group, place) in &mut found {
             let drawing = &groups[*group].drawing;
             if let Some(on) = drawing.line_at(place, scrap, None, |_| true) {

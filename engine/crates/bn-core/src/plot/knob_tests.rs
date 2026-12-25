@@ -442,6 +442,18 @@ fn a_copy_exactly_on_top_is_another_one() {
 }
 
 #[test]
+fn a_copy_of_the_slider_exactly_on_it_stays() {
+    let page = usual_page("knob-slider-on-top");
+    duplicate(&page, &ids(&page, &knob(&page, 'a')), 0.0, 0.0);
+    let count = page.view().elements.len();
+    let looked = slider_ids(&page).len();
+    for value in ["0.5", "2.5", "-1.5", "1.5"] {
+        pull(&page, 'a', value);
+        assert_eq!((page.view().elements.len(), slider_ids(&page).len()), (count + usize::from(value.starts_with('-')), looked + usize::from(value.starts_with('-'))), "{value}");
+    }
+}
+
+#[test]
 fn a_recoloured_slider_keeps_its_colour() {
     let page = usual_page("knob-colour");
     page.select_ids(&ids(&page, &knob(&page, 'a')));
