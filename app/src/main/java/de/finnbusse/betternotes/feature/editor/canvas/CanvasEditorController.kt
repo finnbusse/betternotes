@@ -131,7 +131,7 @@ class CanvasEditorController internal constructor(
     internal val pageText = PageText(this)
 
     /** What lies on the pages and can be touched, and the one pill that says its measures. */
-    internal val guests = PageGuests({ readOnly }) { host?.invalidateOverlay() }
+    internal val guests = PageGuests({ readOnly }) { pages -> if (pages) invalidate() else host?.invalidateOverlay() }
     internal val pill = MeasurePillState()
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
     internal val print = PrintRows(this)
@@ -616,10 +616,15 @@ class CanvasEditorController internal constructor(
         if (!restored || !vp.hasSize) return change(vp)
         val rested = !input.isGesturing && !input.needsStillPage && !animator.isRunning && !input.pull.holdsView && !vp.isOutOfBounds()
         if (!roomPlace.isStill(vp)) roomPlace.take(vp)
+        val x = vp.focusX
+        val top = vp.padTop
+        val middle = vp.height / 2f
+        graphDesk.placing()
         change(vp)
         // A page that rested goes on resting: not under a bar at the top, not off its edge.
         roomPlace.put(vp, rested)
         animator.onPlaced()
+        if (roomPlace.keepsTop) graphDesk.placed(x, top, vp.focusX, vp.padTop) else graphDesk.placed(x, middle, vp.focusX, vp.height / 2f)
         paddingMoving = true
         paddingSettlesAt = SystemClock.uptimeMillis() + PADDING_SETTLE_MS
         selectionState.publish()
@@ -1201,7 +1206,9 @@ class CanvasEditorController internal constructor(
 
     override fun redo() = step(undo = false)
 
-    private fun step(undo: Boolean) {
+    /** [looked]: the step is this one or none; the page its lines went to was looked for. */
+    private fun step(undo: Boolean, looked: RoomStep? = null) {
+        if (disposed) return
         if (SharedPages.movesLines(docId)?.defer(undo) { step(undo) } == true) return
         // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
         if (undo && input.takeBack()) return
@@ -1210,6 +1217,9 @@ class CanvasEditorController internal constructor(
         // while page text is edited, undo/redo step through its typing
         if (pageText.stepInSession(undo)) return
         textEditor.finish()
+        val next = history.next(undo)?.room
+        if (looked != null && next !== looked) return
+        if (next != null && looked == null && makeRoom.looksFor(next, undo) { step(undo, next) }) return
         val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
         entry.room?.let { room ->
             selectionState.clear()
@@ -1762,6 +1772,7 @@ class CanvasEditorController internal constructor(
 
     internal fun detach(view: CanvasHostView) {
         if (host !== view) return
+        makeRoom.takeBack()
         input.cancelActive()
         textEditor.finish()
         host = null
@@ -1770,6 +1781,7 @@ class CanvasEditorController internal constructor(
     /** Called when the document leaves composition: saves and releases everything. */
     internal fun dispose() {
         if (disposed) return
+        makeRoom.takeBack()
         input.cancelActive()
         input.classifier.release()
         input.flushPending { ps ->

@@ -25,6 +25,7 @@
     <string name="graph_mistake_bracket">Eine Klammer ist zu viel</string>
     <string name="graph_mistake_empty">In der Klammer fehlt etwas</string>
     <string name="graph_mistake_exponent">Im Exponenten fehlt etwas</string>
+    <string name="graph_mistake_end">Am Ende fehlt etwas</string>
     <string name="graph_mistake_between">Zwischen %1$s und %2$s fehlt etwas</string>
     <string name="graph_mistake_start">„%1$s“ kann nicht am Anfang stehen</string>
     <string name="graph_mistake_sign">„%1$s“ passt hier nicht</string>

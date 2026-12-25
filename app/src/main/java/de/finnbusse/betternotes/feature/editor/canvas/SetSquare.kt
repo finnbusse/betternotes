@@ -2,9 +2,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Canvas
 import android.graphics.RectF
-import android.os.Build
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +64,9 @@ internal interface SetSquareCanvas {
 
     /** Asks for the overlay to be drawn again, and with [pages] for the picture of the pages too. */
     fun redraw(pages: Boolean)
+
+    /** Asks for the wet ink to be drawn again, and what goes along with it ([PageGuest.drawWithInk]). */
+    fun redrawInk()
 
     /** Asks for [PageGuests.step] with the next frame. */
     fun requestFrame()
@@ -135,6 +136,9 @@ internal class SetSquare(
     private var said = -1
     private var angleText = ""
 
+    /** The widest length there is: the pill keeps the room for it while the line grows. */
+    private var widest = ""
+
     /** Page pt and clockwise degrees, for the engine. */
     val pose: FloatArray get() = state.pose
     val isLeaving: Boolean get() = state.isLeaving
@@ -157,8 +161,8 @@ internal class SetSquare(
         0
     }
 
-    /** Lies down with its zero mark at ([x], [y]) page pt. [grid] is what is printed on the page. */
-    fun come(x: Float, y: Float, grid: FloatArray?) {
+    /** Lies down with its zero mark at ([x], [y]) page pt, turned by [turn] degrees. [grid] is what is printed on the page. */
+    fun come(x: Float, y: Float, grid: FloatArray?, turn: Float = 0f) {
         state.grid = grid
         see()
         viewMoves = false
@@ -166,7 +170,7 @@ internal class SetSquare(
         steps.settle(printK)
         painter.prepare(printK, paper())
         pill.prepare()
-        state.come(x, y)
+        state.come(x, y, turn)
         speak()
         changed(moved = true)
         keepPicture()
@@ -216,8 +220,28 @@ internal class SetSquare(
             }
             painter.draw(canvas, look)
         }
-        painter.drawInked(canvas, look)
         keepPicture()
+    }
+
+    override fun drawWithInk(canvas: Canvas) {
+        if (gone || state.inked == 0f) return
+        see()
+        look(look)
+        painter.drawInked(canvas, look)
+    }
+
+    override fun coverWithInk(area: RectF) {
+        if (gone || state.inked == 0f) return
+        see()
+        look(look)
+        painter.coverInked(look, area)
+    }
+
+    override fun isInkFree(covered: Covered): Boolean {
+        if (gone || state.inked == 0f) return true
+        see()
+        look(look)
+        return painter.isInkedFree(look, covered)
     }
 
     override fun drawUnderInk(canvas: Canvas, ps: PageSlot) {
@@ -296,8 +320,18 @@ internal class SetSquare(
         return SetSquarePainter.touches(look, density, left, top, right, bottom)
     }
 
+    /** The millimetres of a line fade, and nothing else moves. */
+    private fun marksChanged() {
+        canvas.redrawInk()
+        if (state.isMoving || steps.isMoving) canvas.requestFrame()
+    }
+
+    override val movesWithInk: Boolean get() = !state.glassMoves && !steps.isMoving
+
     override fun step(dt: Float): Boolean {
         if (gone || !state.isMoving && !steps.isMoving) return false
+        if (state.inkMoves) canvas.redrawInk()
+        if (movesWithInk) return state.step(dt)
         val x = state.x
         val y = state.y
         val turn = state.turn
@@ -488,7 +522,8 @@ internal class SetSquare(
                 inY = -inY
             }
         }
-        val h = min(PILL_MOST_DP, max(PILL_LEAST_DP, PILL_MM * kNow())) * density
+        val least = PILL_CLEAR_DP + abs(inX) * PILL_HALF_WIDTH_DP + abs(inY) * PILL_HALF_HEIGHT_DP
+        val h = min(PILL_MOST_DP, max(least, PILL_MM * kNow())) * density
         place.x = sight.screenX(state.x) + (mx * c + my * s) * pxPerMm + inX * h
         place.y = sight.screenY(state.y) + (mx * s - my * c) * pxPerMm + inY * h
         place.dx = -inY
@@ -521,6 +556,7 @@ internal class SetSquare(
     /** The pen runs along [edge] from now on. */
     fun caught(edge: Int, silent: Boolean) {
         said = -1
+        widest = length(WIDEST_TENTHS)
         look(look)
         painter.prepareInk(look)
         pillAt(edge, drawing = true)
@@ -532,7 +568,7 @@ internal class SetSquare(
         if (gone) return
         if (edge == NativeEngine.SET_SQUARE_LONG_EDGE && (from != state.inkedFrom || to != state.inkedTo || state.inked == 0f)) {
             state.ink(from, to)
-            canvas.redraw(pages = false)
+            canvas.redrawInk()
         }
         if (to - from < SAID_FROM_MM) return
         val tenths = (to - from).roundToInt()
@@ -540,8 +576,10 @@ internal class SetSquare(
         said = tenths
         says = Says.LENGTH
         pillAt(edge, drawing = true)
-        pill.show("${measureNumber(tenths / 10.0, decimals = 1, always = 1)} cm", place)
+        pill.show(length(tenths), place, widest = widest)
     }
+
+    private fun length(tenths: Int): String = "${measureNumber(tenths / 10.0, decimals = 1, always = 1)} cm"
 
     /** The line has ended; [kept] = it is ink now. */
     fun drawnTo(kept: Boolean) {
@@ -550,13 +588,13 @@ internal class SetSquare(
             if (says == Says.LENGTH) pill.hide()
             says = Says.NOTHING
             state.inkRead(now = !kept)
-            changed(moved = false)
+            marksChanged()
             return
         }
         pill.letGo {
             says = Says.NOTHING
             state.inkRead()
-            changed(moved = false)
+            marksChanged()
         }
     }
 
@@ -624,13 +662,20 @@ internal class SetSquare(
         /** Its height among the guests of a page: handles of a graph lie above it. */
         const val Z = 10
 
-        /** The pill stands so far from the edge: mm of the page, but never closer or farther than this (dp). */
+        /** The middle of the pill stands so far from the edge: mm of the page, but not farther than this (dp). */
         private const val PILL_MM = 24f
-        private const val PILL_LEAST_DP = 48f
         private const val PILL_MOST_DP = 144f
+
+        /** Its shadow stays clear of a line along the edge, which is drawn beside Compose then ([InkStage]); dp. */
+        private const val PILL_CLEAR_DP = 46f
+        private const val PILL_HALF_WIDTH_DP = 50f
+        private const val PILL_HALF_HEIGHT_DP = 22f
 
         /** From this length (mm) the pill says how long the line is. */
         private const val SAID_FROM_MM = 2f
+
+        /** All digits are of the same width. */
+        private const val WIDEST_TENTHS = 100
 
         /** Within 3 degrees of upright there is no upper side of an edge: sin 3°. */
         private const val UPRIGHT = 0.0523f
@@ -663,25 +708,37 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         private set
     private var coming: Job? = null
     private val lines = LastLines()
+    private val sight = PageSight()
+
+    /** It lies on a page, but its middle is out of sight. */
+    val isElsewhere: Boolean
+        get() {
+            val pose = square?.also { canvas.sight(it.ps, sight) }?.pose ?: return false
+            val a = Math.toRadians(pose[2].toDouble())
+            val x = sight.screenX(pose[0] + sin(a).toFloat() * MIDDLE)
+            val y = sight.screenY(pose[1] - cos(a).toFloat() * MIDDLE)
+            return x < 0f || x > canvas.width || y < 0f || y > canvas.height
+        }
 
     /** Leads strokes along its edges. */
     val assist: StrokeAssist = SetSquareAssist({ square }, lines)
 
     /**
      * The switch. [taken] is what of the canvas is covered by the pills at the top, the toolbar and
-     * a card (px of the canvas). The haptic belongs to the switch itself.
+     * a card (px of the canvas). One that lies out of sight is brought here as it was turned. The
+     * haptic belongs to the switch itself.
      */
     fun set(on: Boolean, taken: List<Rect> = emptyList()) {
-        if (on == isOn) return
-        if (!on) {
-            putAway()
-            return
-        }
+        val far = square?.takeIf { on && isElsewhere }
+        if (on == isOn && far == null) return
+        val turn = far?.pose?.get(2) ?: 0f
+        if (isOn) putAway()
+        if (!on) return
         val ps = canvas.page() ?: return
         isOn = true
         val job = canvas.scope.launch(start = CoroutineStart.LAZY) {
             try {
-                find(ps, taken)
+                find(ps, taken, turn)
             } finally {
                 // it could not be laid down: the switch does not say it is there
                 if (square == null && coming === coroutineContext[Job]) isOn = false
@@ -691,7 +748,7 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         job.start()
     }
 
-    private suspend fun find(ps: PageSlot, taken: List<Rect>) {
+    private suspend fun find(ps: PageSlot, taken: List<Rect>, turn: Float) {
         val sight = PageSight()
         canvas.sight(ps, sight)
         val width = canvas.width
@@ -700,7 +757,10 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         val ink = canvas.ink(ps)
         val spot = withContext(canvas.worker) { freeSpot(sight, width, height, grid, ink, taken) }
         // the view may have moved meanwhile: the place on the page counts
-        if (canvas.isThere(ps)) lay(ps, sight.pageX(spot.x), sight.pageY(spot.y), grid.forEngine())
+        if (!canvas.isThere(ps)) return
+        // turned around its middle, it stays where the place is
+        val a = Math.toRadians(turn.toDouble())
+        lay(ps, sight.pageX(spot.x) - sin(a).toFloat() * MIDDLE, sight.pageY(spot.y) - (1 - cos(a).toFloat()) * MIDDLE, grid.forEngine(), turn)
     }
 
     private fun freeSpot(sight: PageSight, width: Int, height: Int, grid: PrintedGrid, ink: InkMap, taken: List<Rect>): FreeSpot {
@@ -708,10 +768,13 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         val page = if (sight.isBoard) view else Rect(max(0f, sight.left), max(0f, sight.top), min(view.right, sight.right), min(view.bottom, sight.bottom))
         val area = FreeArea(page, taken, FreeArea.GAP_DP * canvas.density)
         val crossings = grid.crossings(sight.left, sight.top, sight.scale, page, FreePlace.CLOSEST_CELLS * ink.cell)
-        return FreePlace(ink, area).forSetSquare(crossings, SetSquareShape.PT_PER_MM * sight.scale)
+        val mm = SetSquareShape.PT_PER_MM * sight.scale
+        // not a hair's breadth from a drawing, where that is possible
+        return FreePlace(ink.grown(CLEAR_MM * mm), area).forSetSquare(crossings, mm).takeIf { it.isFree }
+            ?: FreePlace(ink, area).forSetSquare(crossings, mm)
     }
 
-    private fun lay(ps: PageSlot, x: Float, y: Float, grid: FloatArray?) {
+    private fun lay(ps: PageSlot, x: Float, y: Float, grid: FloatArray?, turn: Float) {
         val s = SetSquare(
             ps, canvas, pill, lines,
             onLeaves = { if (it === square) { square = null; isOn = false } },
@@ -719,7 +782,7 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         )
         square = s
         guests.add(s)
-        s.come(x, y, grid)
+        s.come(x, y, grid, turn)
     }
 
     /** The switch or TalkBack: it goes. */
@@ -729,6 +792,14 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         isOn = false
         square?.leave()
         square = null
+    }
+
+    private companion object {
+        /** So far away from everything it is laid down, where there is such a place; mm of the page. */
+        const val CLEAR_MM = 3f
+
+        /** From its zero mark up to its middle, pt of the page. */
+        const val MIDDLE = FreePlace.SQUARE_MIDDLE_MM * SetSquareShape.PT_PER_MM
     }
 }
 
@@ -748,10 +819,14 @@ internal class SetSquareOnController(private val c: CanvasEditorController) : Se
         into.set(vp.screenX(c.pageLeft(ps)), vp.screenY(c.pageTop(ps)), vp.scale, vp.width.toFloat(), vp.height.toFloat(), ps.clipW, ps.clipH)
     }
 
-    override suspend fun ink(ps: PageSlot): InkMap = c.inkInView(ps)
+    override suspend fun ink(ps: PageSlot): InkMap = c.inkInView(ps, of = SetSquare::class.java)
 
     override fun redraw(pages: Boolean) {
         if (pages) c.invalidate() else c.host?.invalidateOverlay()
+    }
+
+    override fun redrawInk() {
+        c.host?.ink?.onInkChanged()
     }
 
     override fun requestFrame() = c.requestFrame()

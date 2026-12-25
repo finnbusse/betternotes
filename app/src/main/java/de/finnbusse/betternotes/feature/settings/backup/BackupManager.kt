@@ -16,6 +16,7 @@ import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.data.safety.DeletionNotes
+import de.finnbusse.betternotes.core.data.safety.FilesBefore
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ToolState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -188,22 +189,41 @@ class BackupManager(
      * give back is left out and its previous generation taken; without a good one an empty page
      * file goes in, so a restore shows the page as damaged and not as an empty healthy one. The
      * notebooks concerned are in [BackupContent.incomplete].
+     *
+     * The app is used while the archive is written. Lines that go from one page to another
+     * meanwhile are in it where they were when its tables were read ([FilesBefore]).
      */
-    suspend fun exportTo(output: OutputStream, mayGoOn: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): BackupContent {
-        val allSaved = app.pageStore.flushAll()
-        return withContext(io) {
-            val gone = deletedDocuments()
-            val files = listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir, "trash" to app.files.trashRoot).flatMap { (name, root) ->
-                BackupFiles.select(root).map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }
-            }.filterNot { (name, _) -> gone.any { name.startsWith("files/docs/$it/") } }
+    suspend fun exportTo(output: OutputStream, mayGoOn: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): BackupContent = withContext(io) {
+        app.files.before.begin().use { before ->
+            var allSaved: Boolean
+            var everything: ArchiveSelection
+            var rows: Rows
+            var rounds = 0
+            // files and rows belong together when nothing has moved between the first look and the last
+            while (true) {
+                val moves = before.startOver()
+                app.pageStore.awaitMoved()
+                allSaved = app.pageStore.flushAll()
+                everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = wholeLibrary(), settings = true)
+                rows = readRows(everything)
+                if (before.moves == moves || ++rounds == MOST_ROUNDS) break
+                rows.dump.delete()
+            }
             val unreadable = LinkedHashSet<File>()
-            val everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = files, settings = true)
-            writeArchive(StoppableOutput(output, mayGoOn), everything, onUnreadable = { unreadable += it }, onProgress = onProgress)
+            writeArchive(StoppableOutput(output, mayGoOn), everything, rows, onUnreadable = { unreadable += it }, before = before, onProgress = onProgress)
             // On disk before anybody relies on it (or deletes an older one). A provider that takes
             // the bytes through a pipe has nothing to sync.
             if (output is FileOutputStream) runCatching { output.fd.sync() }
             BackupContent(allSaved, unreadable.mapNotNull { ownerOf(it) }.distinct())
         }
+    }
+
+    /** Every file of the library that belongs in a backup, with its name there. */
+    private suspend fun wholeLibrary(): List<Pair<String, File>> {
+        val gone = deletedDocuments()
+        return listOf("docs" to app.files.docsRoot, "stickers" to app.files.stickersDir, "trash" to app.files.trashRoot).flatMap { (name, root) ->
+            BackupFiles.select(root).map { "files/$name/${it.relativeTo(root).invariantSeparatorsPath}" to it }
+        }.filterNot { (name, _) -> gone.any { name.startsWith("files/docs/$it/") } }
     }
 
     /**
@@ -269,16 +289,16 @@ class BackupManager(
         observer: ArchiveObserver? = null,
         onUnreadable: ((File) -> Unit)? = null,
         onProgress: (Float) -> Unit = {},
-    ): BackupManifest {
-        val files = if (onUnreadable == null) selection.files else readable(selection.files, onUnreadable)
-        val totalBytes = files.sumOf { it.second?.length() ?: 0L }.coerceAtLeast(1L)
-        val zip = ZipOutputStream(BufferedOutputStream(output))
-        zip.setLevel(Deflater.BEST_SPEED)
+    ): BackupManifest = writeArchive(output, selection, readRows(selection, observer), observer, onUnreadable, null, onProgress)
 
+    /** Rows of the tables as they go into an archive: a zip with one entry for each table, at [dump]. */
+    private class Rows(val dump: File, val manifest: BackupManifest)
+
+    /** All of them in one transaction. The archive they are for deletes the file. */
+    private fun readRows(selection: ArchiveSelection, observer: ArchiveObserver? = null): Rows {
         val dump = File.createTempFile("backup-db", null, app.context.cacheDir)
-        val manifest: BackupManifest
         try {
-            manifest = app.db.runInTransaction<BackupManifest> {
+            val manifest = app.db.runInTransaction<BackupManifest> {
                 val db = app.db.openHelper.writableDatabase
                 val tables = userTables(db)
                 var documents = 0
@@ -299,9 +319,32 @@ class BackupManager(
                     createdAt = System.currentTimeMillis(),
                     documents = documents,
                     tables = written,
-                    files = files.size,
+                    files = selection.files.size,
                 )
             }
+            return Rows(dump, manifest)
+        } catch (e: Exception) {
+            dump.delete()
+            throw e
+        }
+    }
+
+    private fun writeArchive(
+        output: OutputStream,
+        selection: ArchiveSelection,
+        rows: Rows,
+        observer: ArchiveObserver? = null,
+        onUnreadable: ((File) -> Unit)?,
+        before: FilesBefore.Session?,
+        onProgress: (Float) -> Unit,
+    ): BackupManifest {
+        val zip = ZipOutputStream(BufferedOutputStream(output))
+        zip.setLevel(Deflater.BEST_SPEED)
+        val files: List<Pair<String, File?>>
+        val manifest: BackupManifest
+        try {
+            files = if (onUnreadable == null) selection.files else readable(selection.files, before, onUnreadable)
+            manifest = rows.manifest.copy(files = files.size)
             zip.putNextEntry(ZipEntry(MANIFEST))
             zip.write(json.encodeToString(manifest).toByteArray())
             zip.closeEntry()
@@ -312,7 +355,7 @@ class BackupManager(
                 zip.closeEntry()
             }
 
-            ZipInputStream(BufferedInputStream(dump.inputStream())).use { tableZip ->
+            ZipInputStream(BufferedInputStream(rows.dump.inputStream())).use { tableZip ->
                 while (true) {
                     val entry = tableZip.nextEntry ?: break
                     zip.putNextEntry(ZipEntry("$DB_DIR${entry.name}.json"))
@@ -321,16 +364,17 @@ class BackupManager(
                 }
             }
         } finally {
-            dump.delete()
+            rows.dump.delete()
         }
 
+        val totalBytes = files.sumOf { it.second?.length() ?: 0L }.coerceAtLeast(1L)
         var written = 0L
         val buffer = ByteArray(64 * 1024)
         for ((name, file) in files) {
             zip.putNextEntry(ZipEntry(name))
             observer?.fileStart(name)
             if (file != null) {
-                val whole = read(file, buffer, tolerant = onUnreadable != null) { read ->
+                val whole = read(file, buffer, before, tolerant = onUnreadable != null) { read ->
                     zip.write(buffer, 0, read)
                     observer?.fileBytes(buffer, read)
                     written += read
@@ -350,9 +394,9 @@ class BackupManager(
      * Reads [file] into [buffer] piece by piece. Returns false when reading fails and [tolerant]
      * is set (what was read before that has been passed on); errors of [onRead] are always thrown.
      */
-    private inline fun read(file: File, buffer: ByteArray, tolerant: Boolean, onRead: (Int) -> Unit): Boolean {
+    private inline fun read(file: File, buffer: ByteArray, before: FilesBefore.Session?, tolerant: Boolean, onRead: (Int) -> Unit): Boolean {
         val input = try {
-            file.inputStream()
+            before?.open(file) ?: file.inputStream()
         } catch (e: IOException) {
             if (tolerant) return false else throw e
         }
@@ -374,17 +418,17 @@ class BackupManager(
      * or cannot be read and of every other file that cannot be read. Null in place of a file: an
      * empty entry (see [exportTo]).
      */
-    private fun readable(files: List<Pair<String, File>>, onUnreadable: (File) -> Unit): List<Pair<String, File?>> {
+    private fun readable(files: List<Pair<String, File>>, before: FilesBefore.Session?, onUnreadable: (File) -> Unit): List<Pair<String, File?>> {
         return files.mapNotNull { entry ->
             val (name, file) = entry
             val opens = try {
-                file.inputStream().use { it.read() }
+                (before?.open(file) ?: file.inputStream()).use { it.read() }
                 true
             } catch (e: IOException) {
                 false
             }
             val page = DocumentFiles.pageIdOf(file.name) != null && file.name.endsWith(DocumentFiles.PAGE_EXTENSION)
-            if (!opens || (page && BackupFiles.isDamagedPage(file))) onUnreadable(file)
+            if (!opens || (page && BackupFiles.isDamagedPage(before?.of(file) ?: file))) onUnreadable(file)
             when {
                 opens -> entry
                 !page -> null
@@ -1066,6 +1110,9 @@ class BackupManager(
     }
 
     companion object {
+        /** So often a backup looks at the library anew because lines went to another page meanwhile. */
+        private const val MOST_ROUNDS = 5
+
         /** True when [input] is a backup of this app (its manifest is the first entry). */
         internal fun isBackup(input: InputStream): Boolean = ZipInputStream(input.buffered()).use { zip ->
             // A manifest is a few hundred bytes; whatever goes on for longer is not one.

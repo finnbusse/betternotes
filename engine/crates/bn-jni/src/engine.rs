@@ -403,6 +403,11 @@ native!(fn elementHit(_env, handle: jlong, x: jfloat, y: jfloat, tolerance: jflo
 
 native!(fn elementTime(_env, handle: jlong, id: jlong) -> jlong = 0; { Ok(page(handle)?.element_time(id as u64)) });
 
+native!(fn elementIds(env, handle: jlong) -> jlongArray = std::ptr::null_mut(); {
+    let ids = page(handle)?.element_ids();
+    id_array(env, &ids)
+});
+
 // ---------------------------------------------------------------------------------------------
 // History
 // ---------------------------------------------------------------------------------------------

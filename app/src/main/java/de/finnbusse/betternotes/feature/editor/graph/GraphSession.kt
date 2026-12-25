@@ -175,6 +175,9 @@ internal class GraphSession(
     var current: GraphLine by mutableStateOf(GraphLine.Function(LETTERS[min(drawn ?: 0, LETTERS.lastIndex)], pen))
         private set
 
+    /** The line of [lines] that is being written: [current], or the one before while the cursor is in a line that is there only for a value or a unit. */
+    private var writing: GraphLine = current
+
     private val pair = DoubleArray(2)
     private val four = DoubleArray(4)
 
@@ -329,7 +332,7 @@ internal class GraphSession(
         }
     }
 
-    /** Makes [line] the one that is typed in. An exponent that was opened and never filled goes. */
+    /** Makes [line] the one that is typed in. An exponent that was opened and never filled goes, whatever else is missing in the line before is said now. */
     fun select(line: GraphLine) {
         if (line === current || line !in rows && line !in mutableLines) return
         if (line in mutableLines) closeUnits()
@@ -337,9 +340,22 @@ internal class GraphSession(
         left.typed?.let { edit(left, it.at(it.signs.size)) }
         beforeKey = null
         deletingIn = null
-        current = line
+        goTo(line)
         // the line of a value is there as long as the cursor is in it
         if (left is GraphLine.Value) valueLine = null
+    }
+
+    /**
+     * Puts the cursor into [line]. The line of a value and those of the units come and go: as long as
+     * the cursor is in one of them, the line of the graph it came from is still the one that is written.
+     */
+    private fun goTo(line: GraphLine) {
+        current = line
+        val left = writing
+        if (line === left || line !in mutableLines) return
+        writing = line
+        if (left in mutableLines) judge(left.function)
+        if (left !in mutableLines || line.function !== left.function) judge(line.function)
     }
 
     /** Goes [by] lines down, or up. False at the end. */
@@ -369,10 +385,12 @@ internal class GraphSession(
         return wasSelected || current.typed!!.cursor != formula.cursor
     }
 
-    /** Puts the cursor behind what is wrong, for a tap on "Fertig" that cannot do anything. False when nothing is. */
+    /** Puts the cursor where something is wrong or missing, for a tap on "Fertig" that cannot do anything. False when it stands there already, or nothing is. */
     fun goToMistake(): Boolean {
-        val line = (listOf(current) + rows).firstOrNull { it.state is LineState.Mistake } ?: return false
-        setCursor(line, (line.state as LineState.Mistake).signs.last + 1)
+        val all = listOf(current) + rows + lines
+        val wrong = all.firstOrNull { it.state is LineState.Mistake }
+        if (wrong != null) setCursor(wrong, (wrong.state as LineState.Mistake).gap)
+        else select(all.firstOrNull { it.state is LineState.Unfinished }?.takeIf { it !== current } ?: return false)
         return true
     }
 
@@ -462,14 +480,14 @@ internal class GraphSession(
         if (line is GraphLine.Function) {
             mutableLines.removeAll { it.function === line && it !== line }
             if (functionCount() == 1) {
-                current = line
+                goTo(line)
                 edit(line, Formula.EMPTY)
                 return
             }
         }
         mutableLines.remove(line)
         if (current !in rows) {
-            current = if (line is GraphLine.Function) mutableLines[(at - 1).coerceIn(0, mutableLines.lastIndex)] else line.function
+            goTo(if (line is GraphLine.Function) mutableLines[(at - 1).coerceIn(0, mutableLines.lastIndex)] else line.function)
         }
         // letters may have gone with it
         if (line is GraphLine.Function) judgeAll()
@@ -535,8 +553,9 @@ internal class GraphSession(
     fun closeUnits() {
         if (axisLines == null) return
         axisLines = null
-        current = lineBefore?.takeIf { it in mutableLines } ?: mutableLines.first()
+        val before = lineBefore
         lineBefore = null
+        goTo(before?.takeIf { it in mutableLines } ?: mutableLines.first())
     }
 
     /** Lets the line of an axis say what its unit is. */
@@ -596,13 +615,6 @@ internal class GraphSession(
         return true
     }
 
-    /** Lets both axes begin with another range, for a page on which the usual one has no room. */
-    fun startWith(range: GraphRange) {
-        if (adding || range == this.range) return
-        this.range = range
-        judgeAll()
-    }
-
     /** Moves the origin to a place of the page, in pt. */
     fun moveOrigin(x: Float, y: Float) {
         if (adding) return
@@ -615,8 +627,8 @@ internal class GraphSession(
 
     /**
      * Gives the y axis the smallest unit with which nine tenths of the values lie on an axis as
-     * long as now, and shares its ticks out anew above and below the x axis. The area stays where
-     * it lies on the page, only the x axis moves in it.
+     * long as now, or the largest there is, and shares its ticks out anew above and below the x
+     * axis. The area stays where it lies on the page, only the x axis moves in it.
      */
     fun fit() = step { fitHeights() }
 
@@ -632,14 +644,13 @@ internal class GraphSession(
             high = max(high, four[3])
         }
         val ticks = range.top - range.bottom
-        for (step in 0 until MOST_UNITS) {
+        for (step in 0..LAST_UNIT) {
             val y = unitOf(step)
             val above = max(1.0, ceil(high / y - ROUNDING))
             val below = ceil(-low / y - ROUNDING)
-            if (above + below > ticks) continue
-            // what is left over goes to both sides in the proportion they have
-            val spare = ticks - above - below
-            val top = (above + (spare * above / (above + below)).roundToInt()).toInt()
+            if (above + below > ticks && step < LAST_UNIT) continue
+            // both sides get as much as they need in proportion
+            val top = (ticks * (above / (above + below))).roundToInt().coerceAtLeast(1)
             val moved = top - range.top
             range = range.copy(bottom = top - ticks, top = top)
             moveAxes(0f, moved * tickY)
@@ -796,8 +807,8 @@ internal class GraphSession(
     /** The line of the value goes, and the cursor to its function. What was typed counts already. */
     fun closeValue() {
         val line = valueLine ?: return
-        if (current === line) current = line.function.takeIf { it in mutableLines } ?: mutableLines.first()
         valueLine = null
+        if (current === line) goTo(line.function.takeIf { it in mutableLines } ?: mutableLines.first())
     }
 
     private fun show(line: GraphLine.Value) {
@@ -1098,6 +1109,7 @@ internal class GraphSession(
             put(slider, one.value, one.line)
             if (one.place != null) slider.place = one.place
         }
+        writing = memo.current
         judgeAll()
         if (typesUnits) lineBefore = memo.current
         if (current in mutableLines || current !in rows) current = memo.current
@@ -1258,7 +1270,7 @@ internal class GraphSession(
     private fun read(function: GraphLine.Function) {
         val formula = function.formula
         val before = function.term
-        function.fault = if (formula.isEmpty) null else oneTooMany(formula) ?: fault(formula)
+        function.fault = if (formula.isEmpty) null else oneTooMany(formula) ?: fault(formula, function === writing)
         if (function.fault == null) function.drawn = formula.takeIf { !it.isEmpty }
         if (function.term != before) hasSetAxes = false
     }
@@ -1300,7 +1312,7 @@ internal class GraphSession(
 
     private fun judge(tangent: GraphLine.Tangent, term: String?) {
         val formula = tangent.formula
-        val fault = if (formula.isEmpty) null else fault(formula).let { it as? LineState.Mistake ?: strange(formula) ?: it }
+        val fault = if (formula.isEmpty) null else fault(formula, tangent === writing).let { it as? LineState.Mistake ?: strange(formula) ?: it }
         if (fault == null) {
             tangent.drawn = formula.takeIf { !it.isEmpty }
             // a term without x has the same value everywhere
@@ -1317,15 +1329,16 @@ internal class GraphSession(
         }
     }
 
-    /** What is wrong with a formula that is not empty; null when nothing is. */
-    private fun fault(formula: Formula): LineState? {
+    /** What is wrong with a formula that is not empty; null when nothing is. While it is [written] the place of the cursor is no mistake yet. */
+    private fun fault(formula: Formula, written: Boolean): LineState? {
         val found = engine.check(formula.term)
         val code = found and 0xFF
         if (code == NativeEngine.PLOT_OK) return if (formula.isNaming) LineState.Unfinished else null
         val place = found ushr 8
         val signs = formula.signs
         val at = formula.signAt(place)
-        if (at >= signs.size || place == formula.placeOf(formula.cursor) || formula.isWrittenAt(at)) return LineState.Unfinished
+        if (written && (at >= signs.size || place == formula.placeOf(formula.cursor) || formula.isWrittenAt(at))) return LineState.Unfinished
+        if (at >= signs.size) return LineState.Mistake(R.string.graph_mistake_end, emptyList(), signs.lastIndex..signs.lastIndex)
         val sign = signs[at]
         fun mistake(sentence: Int, vararg words: String, of: IntRange = at..at) = LineState.Mistake(sentence, words.asList(), of)
         return when (code) {
@@ -1383,7 +1396,9 @@ internal class GraphSession(
         /** Two places that are not told apart. */
         private const val SAME = 1e-9
         private const val ROUNDING = 1e-9
-        private const val MOST_UNITS = 60
+
+        /** The last step of the row of units, a hundred million: no larger number is written at an axis. */
+        const val LAST_UNIT = 25
         private val UNIT_STEPS = doubleArrayOf(0.5, 1.0, 2.0)
 
         /** The row of units 0.5 1 2 5 10 20 50 … */

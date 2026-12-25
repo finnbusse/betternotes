@@ -107,8 +107,8 @@ internal class PlotPageTest : BackdropCanvas() {
 
     private fun session(paper: Int = PaperColors.WHITE, range: GraphRange = GraphRange()) = GraphSession(
         NativePlotEngine, BLACK, 1.4f, h.controller.tools.penPalette, paper, ',',
-        originX = grid.x0 + 13 * SQUARE, originY = grid.y0 + 16 * SQUARE,
-    ).apply { startWith(range) }
+        originX = grid.x0 + 13 * SQUARE, originY = grid.y0 + 16 * SQUARE, range = range,
+    )
 
     private fun guest(session: GraphSession, main: Executor = AtOnce, background: Executor = AtOnce) =
         PlotGuest(session, page, pill, grid, background = background, main = main).also {

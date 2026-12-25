@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import de.finnbusse.betternotes.R
 
 /** What is to be said about a line. */
 @Immutable
@@ -15,7 +16,7 @@ internal sealed interface LineState {
 
     data object Valid : LineState
 
-    /** Something has to follow. The last curve that was complete stays as it is. */
+    /** Something has to follow where the cursor is. The last curve that was complete stays as it is. */
     data object Unfinished : LineState
 
     /**
@@ -24,7 +25,14 @@ internal sealed interface LineState {
      * @property sentence one sentence about it, with [words] put in
      * @property signs the signs of the formula it is about
      */
-    data class Mistake(@StringRes val sentence: Int, val words: List<String>, val signs: IntRange) : LineState
+    data class Mistake(@StringRes val sentence: Int, val words: List<String>, val signs: IntRange) : LineState {
+        /** Where the cursor helps: in the gap in which something is missing, otherwise behind what is wrong. */
+        val gap: Int get() = if (sentence in GAPS) signs.first else signs.last + 1
+
+        private companion object {
+            val GAPS = setOf(R.string.graph_mistake_empty, R.string.graph_mistake_exponent, R.string.graph_mistake_between)
+        }
+    }
 
     /** Complete, but the curve lies above or below the axes. */
     data object OutOfRange : LineState

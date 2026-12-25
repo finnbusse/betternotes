@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** Background of a new page taken from a PDF asset of the document. */
 data class PdfBackground(val asset: String, val pageIndex: Int)
@@ -112,6 +113,9 @@ class PageRepository(
     private val documents = db.documentDao()
     private val search = db.searchDao()
 
+    /** What pages that moved to another document are called there, by the name they had; since the app started. */
+    private val movedTo = ConcurrentHashMap<String, String>()
+
     fun observePages(docId: String): Flow<List<PageEntity>> = pages.observeForDocument(docId)
     fun observePage(id: String): Flow<PageEntity?> = pages.observe(id)
 
@@ -145,6 +149,14 @@ class PageRepository(
         val at = position.coerceIn(0, count)
         return addPages(docId, at, listOf(NewPage(spec ?: defaultSpec(docId, at), pdf, id))).first()
     }
+
+    /** Inserts a page called [id] right behind the page [pageId], wherever that is by now, with the paper [spec] makes of it; null when there is no such page. */
+    suspend fun addPageBehind(pageId: String, id: String, spec: (PageEntity) -> PageSpec): PageEntity? = db.withTransaction {
+        pages.get(pageId)?.let { addPages(it.docId, it.position + 1, listOf(NewPage(spec(it), id = id))).first() }
+    }
+
+    /** What the page [id] was called when it moved to another document since the app started ([transferPages]); null when it did not. */
+    fun movedTo(id: String): String? = movedTo[id]
 
     /** Inserts [newPages] starting at [position] (clamped). */
     suspend fun addPages(docId: String, position: Int, newPages: List<NewPage>): List<PageEntity> = db.withTransaction {
@@ -384,6 +396,8 @@ class PageRepository(
                 if (move) {
                     val old = moving.map { it.id }
                     files.notes.moving(sourceDocId, targetDocId, newIds) { stateOf(files.pageFile(targetDocId, it)) }
+                    // before anybody can see that they are gone
+                    movedTo += newIds
                     pages.delete(old)
                     old.forEach { search.deletePage(it) }
                     search.deleteIndexStateForPages(old)
@@ -444,7 +458,10 @@ class PageRepository(
             // Not committed: the target never knew these files. A commit that reported an error is
             // asked about; without an answer they stay, and so does the note that names them.
             if (!committing || withContext(io) { CommitDurability.failedCommitIsGone(db) }) {
-                if (move) forgetNotesOf(moving.map { it.id })
+                if (move) {
+                    forgetNotesOf(moving.map { it.id })
+                    moving.forEach { movedTo.remove(it.id) }
+                }
                 if (written.isNotEmpty() && runCatching { pages.getMany(newIds.values.toList()).isEmpty() }.getOrDefault(false)) {
                     withContext(io) { written.forEach(DurableFiles::delete) }
                 }

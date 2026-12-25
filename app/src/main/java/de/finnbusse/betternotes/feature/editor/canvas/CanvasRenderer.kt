@@ -214,6 +214,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         // the ground reaches a little further, so that no pixel at the edge of the clip is left out
         val room = 1f / s
         drawGround(canvas, ps, area.left - room, area.top - room, area.right + room, area.bottom + room)
+        c.guests.drawUnderInk(canvas, ps)
         setPageToScreen(ps)
         parts.highlight(canvas, ps.ground, area.left, area.top, area.right, area.bottom, pageToScreen) { blend ->
             canvas.saveLayer(layerLimits, blend)
@@ -431,6 +432,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         c.input.drawOverlay(canvas, ink)
         c.selectionState.draw(canvas)
         c.guests.draw(canvas)
+        if (ink) c.guests.drawWithInk(canvas)
         c.input.pull.draw(canvas)
     }
 

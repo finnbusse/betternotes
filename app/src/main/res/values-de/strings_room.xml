@@ -29,5 +29,6 @@
         <item quantity="other">%1$d Teile auf Seite %2$d</item>
     </plurals>
     <string name="room_not_saved">Konnte nicht gespeichert werden, nichts wurde verschoben</string>
+    <string name="room_page_elsewhere">Die neue Seite ist jetzt in einem anderen Notizbuch</string>
     <string name="room_grip_value">Platz schaffen, %1$s</string>
 </resources>

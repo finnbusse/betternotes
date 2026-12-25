@@ -158,10 +158,15 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
 
     @Test
     @Config(qualifiers = "w1280dp-h720dp-land-xhdpi")
-    fun onATabletALongerAxisMovesNothing() = onScreen(compact = false) { _, room ->
+    fun onATabletALongerAxisComesOutFromBelowTheCard() = onScreen(compact = false) { _, room ->
         val seen = h.controller.viewOf(h.slot())
         pullTheAxisOutOfSight(room)
-        assertEquals(seen, h.controller.viewOf(h.slot()))
+        assertClear(room, 1)
+        val now = h.controller.viewOf(h.slot())
+        assertEquals("only to the side", seen.copy(left = now.left), now)
+        graphs.session!!.setRange(AxisEnd.RIGHT, 2)
+        rest()
+        assertEquals("what is seen anyway moves nothing", now, h.controller.viewOf(h.slot()))
     }
 
     @Test

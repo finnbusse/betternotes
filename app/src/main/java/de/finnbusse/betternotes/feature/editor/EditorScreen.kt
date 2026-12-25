@@ -1191,7 +1191,7 @@ internal fun EditorScaffold(
                 // Reading begins with the hand: the toolbar that goes still looks as it was used.
                 val tools = rememberLastNonNull(toolState.takeUnless { chrome.readMode || it.active == Tool.PAN }) ?: toolState
                 val toolbarActions = ToolbarActions(
-                    onToolTap = { tool -> chrome.onToolTapped(tool, toolState.active, controller::selectTool) },
+                    onToolTap = { tool -> pageTools.onToolTap(tool, toolState.active, controller::selectTool) },
                     onInsert = chrome::toggleInsert,
                     onCollapse = { collapse ->
                         // A second finger on the toolbar that the first one holds folds nothing.
@@ -1387,10 +1387,10 @@ internal fun EditorScaffold(
                             initialEditColor = shown.editColor,
                             paperColor = currentPage?.let(controller::groundColor) ?: PaperColors.WHITE,
                             stripShown = chrome.fullStrip,
-                            setSquare = pageTools.isSetSquareOn,
+                            setSquare = pageTools.isSetSquareOn(shown),
                             onSetSquare = pageTools.setSquare(graphLayout),
                             onAxes = pageTools.axes(graphLayout),
-                            onRoom = if (shown.tool == Tool.LASSO) pageTools.makeRoomInView() else null,
+                            onRoom = if (shown.tool == Tool.LASSO) pageTools.makeRoom() else null,
                         )
                         ChromePopover.Insert -> InsertMenu(
                             actions = InsertActions(

@@ -67,7 +67,7 @@ class SetSquareTest {
         settle()
     }
 
-    private fun SetSquareDesk.picture() = CallsCanvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)).also { guests.draw(it) }
+    private fun SetSquareDesk.picture() = CallsCanvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)).also { guests.draw(it); guests.drawWithInk(it) }
 
     // ---------------------------------------------------------------- coming and going
 
@@ -524,6 +524,7 @@ class SetSquareTest {
                 d.guests.pairMove(hand[4 * i], hand[4 * i + 1], hand[4 * i + 2], hand[4 * i + 3])
                 d.frame()
                 d.guests.draw(silent)
+                d.guests.drawWithInk(silent)
             }
         }
         repeat(3) { moves() }

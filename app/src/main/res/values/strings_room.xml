@@ -32,6 +32,7 @@
         <item quantity="other">%1$d items on page %2$d</item>
     </plurals>
     <string name="room_not_saved">Couldn\'t save, nothing was moved</string>
+    <string name="room_page_elsewhere">The new page is in another notebook now</string>
     <!-- For screen readers: the grip and what it says, "Make room, +2 lines" -->
     <string name="room_grip_value">Make room, %1$s</string>
 </resources>

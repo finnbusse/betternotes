@@ -43,6 +43,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.PagePlaceholder
 import de.finnbusse.betternotes.feature.editor.chrome.SwitchRow
 import de.finnbusse.betternotes.feature.editor.chrome.ToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.rows.AxesRow
+import de.finnbusse.betternotes.feature.editor.chrome.rows.SetSquareRow
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
@@ -264,7 +265,7 @@ class GraphCardScreenshotTest {
                 Box(Modifier.fillMaxSize().padding(20.dp)) {
                     BnFloatingSurface(Modifier.width(344.dp), ChromeDefaults.PopoverShape) {
                         Column(Modifier.padding(20.dp)) {
-                            SwitchRow("Geodreieck", checked = true, onCheckedChange = {}, supporting = "Maßstabsgetreu, führt den Stift", icon = R.drawable.ms_shapes)
+                            SetSquareRow(isOn = true, onChange = {})
                             Box(Modifier.height(16.dp))
                             AxesRow({})
                             Box(Modifier.height(16.dp))

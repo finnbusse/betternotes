@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.PenConfig
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.editor.canvas.SetSquareShape
 import de.finnbusse.betternotes.feature.editor.canvas.WindowFrames
 import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
@@ -72,8 +73,8 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
 
     private fun wetIn(view: CanvasHostView) = view.controller.input.inkArea(area)
 
-    /** The picture of the window is the one it has when the canvases draw all of their ink themselves. */
-    private fun assertAsInTheCanvas(what: String, shown: Bitmap = frames.next(), limit: Int = 0) {
+    /** The picture of the window is the one it has when the canvases draw all of their ink themselves; [few] pixels may differ by more than [limit]. */
+    private fun assertAsInTheCanvas(what: String, shown: Bitmap = frames.next(), limit: Int = 0, few: Int = 0) {
         val views = frames.canvases()
         val covers = views[0].ink.covers!!
         views.forEach { it.ink.covers = null }
@@ -81,14 +82,14 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         views.forEach { it.ink.covers = covers }
         val d = differentPixels(shown, below, limit)
         frames.skip()
-        if (d == 0) return
+        if (d <= few) return
         saveForInspection(shown, "ink_shown")
         saveForInspection(below, "ink_below")
         throw AssertionError("$what: $d pixels are different")
     }
 
     /** Draws a line through the window; returns in how many frames the ink was apart, and in how many below. */
-    private fun line(x0: Float, y0: Float, x1: Float, y1: Float, steps: Int = 24, limit: Int = 0, what: String): Pair<Int, Int> {
+    private fun line(x0: Float, y0: Float, x1: Float, y1: Float, steps: Int = 24, what: String, limit: Int = 0, few: Int = 0): Pair<Int, Int> {
         pen(MotionEvent.ACTION_DOWN, x0, y0)
         frames.skip()
         var apart = 0
@@ -97,11 +98,11 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
             pen(MotionEvent.ACTION_MOVE, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
             val shown = frames.next()
             if (frames.overlayDrawn) below++ else if (frames.inkViewDrawn) apart++
-            assertAsInTheCanvas("$what, step $i", shown, limit)
+            assertAsInTheCanvas("$what, step $i", shown, limit, few)
         }
         assertTrue("$what is wet", frames.canvases().any(::wetIn))
         pen(MotionEvent.ACTION_UP, x1, y1)
-        assertAsInTheCanvas("$what, finished", limit = limit)
+        assertAsInTheCanvas("$what, finished", limit = limit, few = few)
         rest()
         return apart to below
     }
@@ -168,6 +169,35 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         assertTrue("$gap -> $moved", moved > gap + 100)
         assertEquals("free where the other pane was", 24 to 0, line(gap - 40f, 500f, gap + 60f, 560f, limit = SHADE, what = "left, wider"))
         assertEquals("free in the narrow pane", 24 to 0, line(moved + 60f, 300f, moved + 260f, 380f, limit = SHADE, what = "right, narrower"))
+    }
+
+    @Test
+    fun onTheSetSquareTheInkIsOnItsOwnAndUnderTheGlass() {
+        show(SplitViewState())
+        rest()
+        val c = frames.canvases()[0].controller
+        compose.runOnUiThread { c.setSquare.set(true) }
+        waitUntil(message = "the set square") { c.setSquare.square != null }
+        rest()
+        // the pose is where the zero mark lies; from there the long edge goes to both sides and the tip is above
+        val square = c.setSquare.square!!
+        val x = c.toScreenX(square.ps, square.pose[0])
+        val y = c.toScreenY(square.ps, square.pose[1])
+        val half = SetSquareShape.HALF_MM * SetSquareShape.PT_PER_MM * c.viewport.scale
+        // the glass is drawn once more where there is ink: that is rounded once more, and an edge is cut elsewhere
+        fun draw(x0: Float, y0: Float, x1: Float, y1: Float, what: String) =
+            assertEquals(what, 24 to 0, line(x + half * x0, y + half * y0, x + half * x1, y + half * y1, what = what, limit = 2, few = 8))
+        draw(-0.95f, -0.8f, -0.6f, -0.6f, "beside its left edge")
+        draw(0.6f, -0.8f, 0.95f, -0.6f, "beside its right edge")
+        draw(-0.3f, -0.3f, 0.3f, -0.35f, "on the glass")
+        draw(-0.9f, -0.5f, -0.1f, -0.5f, "from beside it onto it")
+        // along the edge it is caught, and lies where the shadow of the glass is
+        draw(-0.3f, 0.006f, 0.3f, 0.012f, "along the edge")
+        assertEquals(5, count(frames.canvases()[0]))
+        // put away it covers nothing any more
+        compose.runOnUiThread { c.setSquare.putAway() }
+        rest()
+        assertEquals("where it was", 24 to 0, line(x - half * 0.3f, y - half * 0.4f, x + half * 0.3f, y - half * 0.45f, what = "without it"))
     }
 
     @Test

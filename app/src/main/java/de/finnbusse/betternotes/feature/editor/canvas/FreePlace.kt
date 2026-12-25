@@ -22,7 +22,7 @@ import kotlin.math.sqrt
 // 1. main thread: what is in view, a FreeArea (the page without the chrome) and the
 //    PrintedGrid.crossings on which the thing may lie;
 // 2. a worker: InkMap.addPage lets the engine draw the ink, addBox adds images and text boxes,
-//    then FreePlace.forSetSquare or forRect answers;
+//    addWhere what else lies there, then FreePlace.forSetSquare or forRect answers;
 // 3. main thread: the thing appears there.
 // Only `inkInView` and `printedLines` at the end know the canvas, and nothing is kept for the next time.
 
@@ -30,11 +30,11 @@ import kotlin.math.sqrt
 private const val PT_PER_MM = 72f / 25.4f
 
 /**
- * The ink on the part of the page in view, coarse: one byte for each square of [cell] px of the
- * screen, 0 where there is none, 255 where it is covered. ([width], [height] in squares; the
- * first one lies in the top left corner of the canvas.) One at a time adds something to it.
+ * The ink on the part of the page in view or on all of it, coarse: one byte for each square of
+ * [cell] px of the screen, 0 where there is none, 255 where it is covered. ([width], [height] in
+ * squares; the first one lies at ([left], [top]) px of the canvas.) One at a time adds something to it.
  */
-internal class InkMap(val width: Int, val height: Int, val cell: Float) {
+internal class InkMap(val width: Int, val height: Int, val cell: Float, val left: Float = 0f, val top: Float = 0f) {
     init {
         require(width > 0 && height > 0 && cell > 0f) { "$width x $height, $cell" }
     }
@@ -48,8 +48,10 @@ internal class InkMap(val width: Int, val height: Int, val cell: Float) {
      */
     suspend fun addPage(page: Long, left: Float, top: Float, scale: Float) = coroutineScope {
         val rows = (height + WORKERS - 1) / WORKERS
+        val x = left + this@InkMap.left / scale
+        val y = top + this@InkMap.top / scale
         for (first in 0 until height step rows) {
-            launch(Dispatchers.Default) { addRows(page, left, top + first * cell / scale, scale / cell, first, min(rows, height - first)) }
+            launch(Dispatchers.Default) { addRows(page, x, y + first * cell / scale, scale / cell, first, min(rows, height - first)) }
         }
     }
 
@@ -70,17 +72,54 @@ internal class InkMap(val width: Int, val height: Int, val cell: Float) {
 
     /** Something that is no ink but should not be covered either lies in [area] (px): an image, a text box. */
     fun addBox(area: Rect) {
-        val l = floor(area.left / cell).toInt().coerceIn(0, width)
-        val r = ceil(area.right / cell).toInt().coerceIn(l, width)
-        for (y in max(0, floor(area.top / cell).toInt()) until min(height, ceil(area.bottom / cell).toInt())) {
+        val l = floor((area.left - left) / cell).toInt().coerceIn(0, width)
+        val r = ceil((area.right - left) / cell).toInt().coerceIn(l, width)
+        for (y in max(0, floor((area.top - top) / cell).toInt()) until min(height, ceil((area.bottom - top) / cell).toInt())) {
             ink.fill(FULL, y * width + l, y * width + r)
         }
+    }
+
+    /** The same for something of any shape: [covers] says whether it lies in a part of the canvas (px). */
+    fun addWhere(covers: (left: Float, top: Float, right: Float, bottom: Float) -> Boolean) = addWhere(0, 0, width, height, covers)
+
+    // asked about a quarter only where all four are not free
+    private fun addWhere(l: Int, t: Int, r: Int, b: Int, covers: (Float, Float, Float, Float) -> Boolean) {
+        if (l >= r || t >= b || !covers(left + l * cell, top + t * cell, left + r * cell, top + b * cell)) return
+        if (r - l == 1 && b - t == 1) {
+            ink[t * width + l] = FULL
+            return
+        }
+        val x = (l + r + 1) / 2
+        val y = (t + b + 1) / 2
+        addWhere(l, t, x, y, covers)
+        addWhere(x, t, r, y, covers)
+        addWhere(l, y, x, b, covers)
+        addWhere(x, y, r, b, covers)
+    }
+
+    /** The same with [by] px more around everything that is there. */
+    fun grown(by: Float): InkMap {
+        val n = ceil(by / cell).toInt()
+        val along = InkMap(width, height, cell, left, top)
+        val all = InkMap(width, height, cell, left, top)
+        for (y in 0 until height) for (x in 0 until width) {
+            val a = ink[y * width + x]
+            if (a != NONE) for (i in max(0, x - n)..min(width - 1, x + n)) along.ink[y * width + i] = FULL
+        }
+        for (y in 0 until height) for (x in 0 until width) {
+            if (along.ink[y * width + x] != NONE) for (i in max(0, y - n)..min(height - 1, y + n)) all.ink[i * width + x] = FULL
+        }
+        return all
     }
 
     companion object {
         /** The side of a square in dp: fine enough to see every line of writing. */
         const val CELL_DP = 4f
         private const val FULL = 255.toByte()
+        private const val NONE = 0.toByte()
+
+        /** A map of a whole page has at most about so many squares: they are larger then. */
+        private const val MOST = 400_000f
         private const val WORKERS = 4
         private val LAYERS = intArrayOf(NativeEngine.LAYER_INK, NativeEngine.LAYER_HIGHLIGHT)
 
@@ -88,6 +127,12 @@ internal class InkMap(val width: Int, val height: Int, val cell: Float) {
         fun of(widthPx: Int, heightPx: Int, density: Float): InkMap {
             val cell = CELL_DP * density
             return InkMap(max(1, ceil(widthPx / cell).toInt()), max(1, ceil(heightPx / cell).toInt()), cell)
+        }
+
+        /** An empty map for [area] (px of the canvas), which may reach far beyond the canvas. */
+        fun of(area: Rect, density: Float): InkMap {
+            val cell = max(CELL_DP * density, sqrt(area.width * area.height / MOST))
+            return InkMap(max(1, ceil(area.width / cell).toInt()), max(1, ceil(area.height / cell).toInt()), cell, area.left, area.top)
         }
     }
 }
@@ -247,20 +292,22 @@ internal class PrintedGrid private constructor(
     }
 }
 
-/** The place that was found, on a crossing. [fits]: all of it lies in the free area. */
-internal data class FreeSpot(val x: Float, val y: Float, val fits: Boolean)
+/** The place that was found, on a crossing. [fits]: all of it lies in the free area; [ink]: how much it covers there, 0 for nothing. */
+internal data class FreeSpot(val x: Float, val y: Float, val fits: Boolean, val ink: Int = 0) {
+    val isFree: Boolean get() = fits && ink == 0
+}
 
 /**
  * Looks for the place with the least ink under it, trying every crossing where the whole shape is
  * in the free area. Where several cover the same, mostly nothing, it is the one nearest to the
- * middle of the free area. Where the shape fits nowhere, its middle comes to the middle of the
- * free area, on the nearest crossing.
+ * middle of the free area, or to [near]. Where the shape fits nowhere, its middle comes to that
+ * place, on the nearest crossing.
  *
  * The ink is added up once, then a place costs four look-ups for a rectangle and two per row for
  * the set square. Any thread, one at a time; throw it away afterwards.
  */
-internal class FreePlace(private val map: InkMap, private val area: FreeArea) {
-    private val middle = area.middle(MIDDLE_CELLS * map.cell)
+internal class FreePlace(private val map: InkMap, private val area: FreeArea, near: Offset? = null) {
+    private val middle = near ?: area.middle(MIDDLE_CELLS * map.cell)
 
     /** For each square of the map the ink of its row up to there, without it. One more column than the map. */
     private val rows by lazy(LazyThreadSafetyMode.NONE) {
@@ -292,14 +339,44 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea) {
         sums
     }
 
+    /** For each row of squares the last one up to there with something in it, -1 before the first. */
+    private val written by lazy(LazyThreadSafetyMode.NONE) {
+        var last = -1
+        IntArray(map.height) { y ->
+            if (rows[y * (map.width + 1) + map.width] > 0) last = y
+            last
+        }
+    }
+
+    /** For each row of squares the first column of what is written there, together with the rows right above it that have something in them. */
+    private val begins by lazy(LazyThreadSafetyMode.NONE) {
+        val w = map.width
+        var first = w
+        IntArray(map.height) { y ->
+            val here = (0 until w).firstOrNull { map.ink[y * w + it].toInt() != 0 } ?: w
+            first = if (here == w) w else min(first, here)
+            first
+        }
+    }
+
     /**
      * For a rectangle that reaches [left], [top], [right] and [bottom] px from the crossing it hangs on:
-     * the origin of a pair of axes. The answer is where that crossing is.
+     * the origin of a pair of axes. The answer is where that crossing is. With [begin] it is, of places
+     * that cover the same, the one closest below something written and with nothing beside it, and there
+     * the one where that begins [begin] px left of the crossing, or as near to that as there is one.
      */
-    fun forRect(crossings: Crossings, left: Float, top: Float, right: Float, bottom: Float): FreeSpot =
-        search(crossings, (right - left) / 2, (bottom - top) / 2) { x, y, least ->
+    fun forRect(crossings: Crossings, left: Float, top: Float, right: Float, bottom: Float, begin: Float = Float.NaN): FreeSpot =
+        search(crossings, (right - left) / 2, (bottom - top) / 2, top, bottom, begin) { x, y, least ->
             if (isFreeRect(x - left, y - top, x + right, y + bottom)) inkInRect(x - left, y - top, x + right, y + bottom) else least
         }
+
+    /** The last row of squares above [top] with something in it; -1 where there is none, or where something is written between [top] and [bottom]. */
+    private fun writtenAbove(top: Float, bottom: Float): Int {
+        val first = floor((top - map.top) / map.cell + EDGE).toInt()
+        val end = ceil((bottom - map.top) / map.cell - EDGE).toInt().coerceAtMost(map.height)
+        val last = if (end <= 0) -1 else written[end - 1]
+        return if (last < first) last else -1
+    }
 
     /**
      * For the set square, upright, with its long edge on a printed line, at [pxPerMm] px per mm of
@@ -317,33 +394,43 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea) {
     /**
      * Asks [ink] how much lies under the shape at each crossing; where it may not lie, or is sure to
      * cover more than the best place so far, it answers with what it was given. ([cx], [cy]) is the
-     * middle of the shape as seen from the crossing.
+     * middle of the shape as seen from the crossing. With [begin] what is written above it counts
+     * first, and its beginning, [begin] px to the left of the crossing, among equals; [up] and [down]
+     * are the ways to its upper and its lower edge then. Where nothing is written it is the middle.
      */
-    private inline fun search(crossings: Crossings, cx: Float, cy: Float, ink: (x: Float, y: Float, over: Int) -> Int): FreeSpot {
+    private inline fun search(
+        crossings: Crossings, cx: Float, cy: Float, up: Float = 0f, down: Float = 0f, begin: Float = Float.NaN,
+        ink: (x: Float, y: Float, over: Int) -> Int,
+    ): FreeSpot {
         var least = Int.MAX_VALUE
+        var closest = Float.POSITIVE_INFINITY
         var nearest = Float.MAX_VALUE
         var bestX = 0f
         var bestY = 0f
         for (r in 0 until crossings.rows) {
             val y = crossings.y0 + r * crossings.dy
+            val row = if (begin.isNaN()) -1 else writtenAbove(y - up, y + down)
+            val below = if (begin.isNaN()) 0f else if (row < 0) Float.POSITIVE_INFINITY else y - up - map.top - (row + 1) * map.cell
+            val beside = if (row < 0) Float.NaN else map.left + begins[row] * map.cell + begin
             for (c in 0 until crossings.columns) {
                 val x = crossings.x0 + c * crossings.dx
                 // one more than the least: as much ink as the best place is still worth a look
                 val over = if (least == Int.MAX_VALUE) least else least + 1
                 val covered = ink(x, y, over)
                 if (covered >= over) continue
-                val ox = x + cx - middle.x
+                val ox = if (beside.isNaN()) x + cx - middle.x else x - beside
                 val oy = y + cy - middle.y
                 val away = ox * ox + oy * oy
-                if (covered < least || away < nearest) {
+                if (covered < least || below < closest || below == closest && away < nearest) {
                     least = covered
+                    closest = below
                     nearest = away
                     bestX = x
                     bestY = y
                 }
             }
         }
-        if (least != Int.MAX_VALUE) return FreeSpot(bestX, bestY, fits = true)
+        if (least != Int.MAX_VALUE) return FreeSpot(bestX, bestY, fits = true, least)
         val spot = crossings.nearest(middle.x - cx, middle.y - cy)
         return FreeSpot(spot.x, spot.y, fits = false)
     }
@@ -370,15 +457,17 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea) {
     private fun inkInRect(l: Float, t: Float, r: Float, b: Float): Int {
         val table = table
         val stride = map.width + 1
-        val c0 = floor(l / map.cell + EDGE).toInt().coerceIn(0, map.width)
-        val c1 = ceil(r / map.cell - EDGE).toInt().coerceIn(c0, map.width)
-        val r0 = floor(t / map.cell + EDGE).toInt().coerceIn(0, map.height)
-        val r1 = ceil(b / map.cell - EDGE).toInt().coerceIn(r0, map.height)
+        val c0 = floor((l - map.left) / map.cell + EDGE).toInt().coerceIn(0, map.width)
+        val c1 = ceil((r - map.left) / map.cell - EDGE).toInt().coerceIn(c0, map.width)
+        val r0 = floor((t - map.top) / map.cell + EDGE).toInt().coerceIn(0, map.height)
+        val r1 = ceil((b - map.top) / map.cell - EDGE).toInt().coerceIn(r0, map.height)
         return table[r1 * stride + c1] - table[r0 * stride + c1] - table[r1 * stride + c0] + table[r0 * stride + c0]
     }
 
     /** Gives up, with [over] or more, as soon as there is that much. */
-    private fun inkUnderSquare(x: Float, y: Float, half: Float, strip: Float, over: Int): Int {
+    private fun inkUnderSquare(zeroX: Float, zeroY: Float, half: Float, strip: Float, over: Int): Int {
+        val x = zeroX - map.left
+        val y = zeroY - map.top
         val rows = rows
         val cell = map.cell
         val stride = map.width + 1
@@ -408,7 +497,7 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea) {
         private const val SQUARE_STRIP_MM = 5f
 
         /** The middle of the set square lies so far above its zero mark. */
-        private const val SQUARE_MIDDLE_MM = 27f
+        const val SQUARE_MIDDLE_MM = 27f
 
         /** The middle of the free area is looked for in steps of so many squares. */
         private const val MIDDLE_CELLS = 2f
@@ -421,12 +510,17 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea) {
     }
 }
 
-/** What new things should not cover on the part of [ps] in view: its ink, its images, its text boxes. Main thread; workers draw it. */
-internal suspend fun CanvasEditorController.inkInView(ps: PageSlot): InkMap {
-    val map = InkMap.of(viewport.width, viewport.height, density)
-    val scale = viewport.scale
-    val left = toPageX(ps, 0f)
-    val top = toPageY(ps, 0f)
+/**
+ * What new things should not cover on the part of [ps] in view, or in [area] (px of the canvas) when it
+ * lies at [view]: its ink, its images, its text boxes, and the guests that lie there, but not one [of]
+ * the same kind. Main thread; workers draw it.
+ */
+internal suspend fun CanvasEditorController.inkInView(ps: PageSlot, of: Class<out PageGuest>, view: PageView = viewOf(ps), area: Rect? = null): InkMap {
+    val map = if (area == null) InkMap.of(viewport.width, viewport.height, density) else InkMap.of(area, density)
+    map.addWhere { l, t, r, b -> guests.covers(l, t, r, b, but = of) }
+    val scale = view.scale
+    val left = -view.left / scale
+    val top = -view.top / scale
     refreshBoxes(ps)
     for (box in ps.boxes) {
         val b = box.bounds

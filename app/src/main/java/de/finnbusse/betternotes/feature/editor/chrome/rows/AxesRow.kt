@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -48,7 +49,7 @@ internal fun AxesRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
         BnIcon(R.drawable.ic_axes_curve, null, Modifier.size(22.dp), scheme.onSurface)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.graph_axes_title), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+            Text(stringResource(R.string.graph_axes_title), style = MaterialTheme.typography.bodyLarge.copy(hyphens = Hyphens.Auto), color = scheme.onSurface)
             Spacer(Modifier.height(2.dp))
             Text(stringResource(R.string.graph_axes_text), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }

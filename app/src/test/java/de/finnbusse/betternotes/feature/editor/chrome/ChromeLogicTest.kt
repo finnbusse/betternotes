@@ -170,6 +170,16 @@ class ChromeLogicTest {
         assertEquals(64 + 12, placement.offset.y)
     }
 
+    /** What is too high for the room beside a toolbar scrolls, and the toolbar stays in sight. */
+    @Test
+    fun aHighPopoverEndsBeforeTheToolbar() {
+        fun highest(avoid: IntRect, side: PopoverSide) = highestPopover(avoid, window.height, side, margin = 16, gap = 12, topMargin = 16)
+        assertEquals(728 - 12 - 16, highest(IntRect(340, 728, 940, 784), PopoverSide.ABOVE))
+        assertEquals(800 - 16 - 72 - 12, highest(IntRect(340, 16, 940, 72), PopoverSide.BELOW))
+        assertEquals("beside it there is all of the window", 800 - 32, highest(IntRect(16, 200, 72, 600), PopoverSide.END))
+        assertEquals("below a finger in the middle too", 800 - 32, highest(IntRect(600, 400, 600, 400), PopoverSide.BELOW))
+    }
+
     @Test
     fun contextBarPrefersAboveThenBelow() {
         val bar = IntSize(320, 56)

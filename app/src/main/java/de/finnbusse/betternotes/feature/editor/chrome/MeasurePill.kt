@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -25,21 +27,31 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextPainter
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -48,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.canvas.InkSurface
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.math.abs
@@ -57,6 +70,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 // The one thing on the canvas that says a measure: an angle, a length, a range, a slope, lines that
@@ -67,27 +81,66 @@ import kotlinx.coroutines.launch
 internal enum class MeasureSign { PARALLEL, PERPENDICULAR }
 
 /**
- * The pill itself, as [MeasurePillHost] shows it. [more] is a second half that comes and goes
- * softly, for example "2 auf neue Seite" behind "+3 Zeilen".
+ * The pill itself, as [MeasurePillHost] shows it, with what [state] says. Behind it stands a second
+ * half that comes and goes softly, for example "2 auf neue Seite" behind "+3 Zeilen".
  */
 @Composable
-internal fun MeasurePill(text: String, modifier: Modifier = Modifier, sign: MeasureSign? = null, more: String? = null) {
+internal fun MeasurePill(state: MeasurePillState, modifier: Modifier = Modifier) {
     BnFloatingSurface(modifier.height(PillHeight).widthIn(min = PillMinWidth)) {
         Row(
             Modifier.padding(horizontal = PillPadding),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (sign != null) {
-                Sign(sign)
+            state.sign?.let {
+                Sign(it)
                 Spacer(Modifier.width(SignGap))
             }
             val style = pillStyle()
-            Text(text, style = style, maxLines = 1, softWrap = false)
-            StepContent(more, contentKey = { it != null }, sized = true) {
+            Said(state, style)
+            StepContent(state.more, contentKey = { it != null }, sized = true) {
                 if (it != null) Text(" · $it", style = style, maxLines = 1, softWrap = false)
             }
         }
+    }
+}
+
+/**
+ * What [state] says, or an empty place while that is written beside Compose. It is read while the
+ * pill is measured and drawn: a number that changes composes nothing.
+ */
+@Composable
+private fun Said(state: MeasurePillState, style: TextStyle) {
+    val measurer = rememberTextMeasurer()
+    val color = LocalContentColor.current
+    val type = remember(measurer, style, color) { PillType(measurer, style.copy(color = color)) }
+    DisposableEffect(state, type) {
+        state.type = type
+        onDispose { if (state.type === type) state.type = null }
+    }
+    Layout(
+        Modifier.drawBehind { if (!state.isApart) type.write(drawContext.canvas, state.text, size.width) }
+            .onGloballyPositioned { state.numberAt(it) },
+        remember(state, type) {
+            MeasurePolicy { _, _ ->
+                val size = type.line(state.widest ?: state.text).size
+                layout(size.width, size.height) {}
+            }
+        },
+    )
+}
+
+/** Writes the numbers of a pill, inside of Compose and beside it: the same to the pixel. */
+internal class PillType(private val measurer: TextMeasurer, private val style: TextStyle) {
+    fun line(text: String): TextLayoutResult = measurer.measure(text, style, softWrap = false, maxLines = 1)
+
+    /** Writes [text] into the middle of a place [width] px wide that begins at the origin of [canvas]. */
+    fun write(canvas: Canvas, text: String, width: Float) {
+        val line = line(text)
+        canvas.save()
+        canvas.translate(((width - line.size.width) / 2f).roundToInt().toFloat(), 0f)
+        TextPainter.paint(canvas, line)
+        canvas.restore()
     }
 }
 
@@ -125,7 +178,9 @@ private fun Sign(sign: MeasureSign) {
  *
  * What is held calls [show] as soon as there is something to say and whenever that changes, and
  * [letGo] when it is let go. The place follows by itself ([PillPlace]). While a stroke runs the
- * canvas sets [still]: then the pill is there from one frame to the next, or it is not.
+ * canvas sets [still]: then the pill is there from one frame to the next, or it is not. A number
+ * that grows with the stroke is written on [beside], a small view of its own: a change inside of
+ * Compose would draw the window again for every millimetre.
  */
 @Stable
 internal class MeasurePillState {
@@ -141,6 +196,20 @@ internal class MeasurePillState {
         private set
     internal var place by mutableStateOf<PillPlace?>(null)
         private set
+
+    /** The pill has room for this, whatever it says. */
+    internal var widest by mutableStateOf<String?>(null)
+        private set
+
+    /** Where the numbers of a stroke are written, in px of the canvas; null while there is no such place. */
+    internal var beside: InkSurface? = null
+
+    /** [text] stands on [beside], and the pill has only its place. */
+    internal var isApart by mutableStateOf(false)
+        private set
+    internal var type: PillType? = null
+    private var host: LayoutCoordinates? = null
+    private val number = android.graphics.Rect()
 
     /** Not 0: it was let go and is only still there to be read; another number each time. */
     internal var resting by mutableIntStateOf(0)
@@ -163,7 +232,7 @@ internal class MeasurePillState {
         set(value) {
             if (field == value) return
             field = value
-            if (value) hide()
+            if (value) hide() else together()
         }
 
     /** Makes the pill beforehand, so that showing it for the first time costs nothing while a stroke runs. */
@@ -173,16 +242,19 @@ internal class MeasurePillState {
 
     /**
      * Says [text] at [place], with [sign] in front and [more] behind it. If another [place] had
-     * the pill until now, that one is told it is gone.
+     * the pill until now, that one is told it is gone. With [widest] the pill has room for that from
+     * the beginning: a number that grows with a stroke moves nothing.
      */
-    fun show(text: String, place: PillPlace, sign: MeasureSign? = null, more: String? = null) {
+    fun show(text: String, place: PillPlace, sign: MeasureSign? = null, more: String? = null, widest: String? = null) {
         val before = onGoes
         val other = this.place !== place
+        val comes = phase != Phase.HERE
         onGoes = null
         this.text = text
         this.sign = sign
         this.more = more
         this.place = place
+        this.widest = widest
         resting = 0
         ready = true
         phase = when {
@@ -190,7 +262,43 @@ internal class MeasurePillState {
             isShown -> phase
             else -> Phase.COMING
         }
+        // where the number stands is known when the pill has been laid out ([numberAt])
+        if (still && widest != null && comes) isApart = beside != null else writeBeside()
         if (other) before?.invoke()
+    }
+
+    /** The pill lies on [layout], whose px are those of the canvas. */
+    internal fun lies(layout: LayoutCoordinates) {
+        host = layout
+    }
+
+    /** The place of the number in the pill is [at] now. */
+    internal fun numberAt(at: LayoutCoordinates) {
+        val host = host?.takeIf { it.isAttached } ?: return
+        val corner = host.localPositionOf(at, Offset.Zero)
+        number.set(corner.x.roundToInt(), corner.y.roundToInt(), corner.x.roundToInt() + at.size.width, corner.y.roundToInt() + at.size.height)
+        writeBeside()
+    }
+
+    /** Shows the number beside Compose, if it stands there; in the pill when that is not possible. */
+    private fun writeBeside() {
+        if (isApart && phase == Phase.HERE && beside?.draw(number) != true) isApart = false
+    }
+
+    /** Draws the number beside Compose, in px of the canvas. */
+    internal fun writeNumber(canvas: android.graphics.Canvas) {
+        val type = type ?: return
+        canvas.save()
+        canvas.translate(number.left.toFloat(), number.top.toFloat())
+        type.write(Canvas(canvas), text, number.width().toFloat())
+        canvas.restore()
+    }
+
+    /** From now on the number is written in the pill again. */
+    private fun together() {
+        if (!isApart) return
+        isApart = false
+        beside?.hide()
     }
 
     /**
@@ -209,6 +317,7 @@ internal class MeasurePillState {
 
     /** It goes now. */
     fun hide() {
+        together()
         if (!isShown) {
             if (still) phase = Phase.AWAY
             return
@@ -252,34 +361,35 @@ internal fun MeasurePillHost(
     val motion = MaterialTheme.motionScheme
     val here = remember(state) { Animatable(0f) }
     val size = remember(state) { Animatable(SMALL) }
-    val phase = state.phase
-    val place = state.place
-    LaunchedEffect(state, phase) {
-        when (phase) {
-            MeasurePillState.Phase.COMING -> {
-                launch { here.animateTo(1f, motion.defaultEffectsSpec()) }
-                size.animateTo(1f, motion.fastSpatialSpec())
-            }
-            MeasurePillState.Phase.GOING -> {
-                coroutineScope {
-                    launch { here.animateTo(0f, motion.fastEffectsSpec()) }
-                    launch { size.animateTo(SMALL, motion.fastEffectsSpec()) }
+    // nothing here is composed when the pill comes, moves or goes: that also happens while a stroke runs
+    LaunchedEffect(state) {
+        snapshotFlow { state.phase }.collectLatest { phase ->
+            when (phase) {
+                MeasurePillState.Phase.COMING -> coroutineScope {
+                    launch { here.animateTo(1f, motion.defaultEffectsSpec()) }
+                    size.animateTo(1f, motion.fastSpatialSpec())
                 }
-                state.gone()
-            }
-            MeasurePillState.Phase.HERE -> {
-                here.snapTo(1f)
-                size.snapTo(1f)
-            }
-            MeasurePillState.Phase.AWAY -> {
-                here.snapTo(0f)
-                size.snapTo(SMALL)
+                MeasurePillState.Phase.GOING -> {
+                    coroutineScope {
+                        launch { here.animateTo(0f, motion.fastEffectsSpec()) }
+                        launch { size.animateTo(SMALL, motion.fastEffectsSpec()) }
+                    }
+                    state.gone()
+                }
+                MeasurePillState.Phase.HERE -> {
+                    here.snapTo(1f)
+                    size.snapTo(1f)
+                }
+                MeasurePillState.Phase.AWAY -> {
+                    here.snapTo(0f)
+                    size.snapTo(SMALL)
+                }
             }
         }
     }
-    val resting = state.resting
-    if (resting != 0) {
-        LaunchedEffect(state, resting) {
+    LaunchedEffect(state) {
+        snapshotFlow { state.resting }.collectLatest { resting ->
+            if (resting == 0) return@collectLatest
             delay(MeasurePillState.STAY_MS)
             // it may have been taken up again since the last frame
             if (state.resting == resting) state.hide()
@@ -290,20 +400,21 @@ internal fun MeasurePillHost(
             Box(
                 Modifier.graphicsLayer {
                     // there at once, with its text: not one frame later, when the values have followed
-                    val now = phase == MeasurePillState.Phase.HERE
-                    alpha = if (now) 1f else here.value.coerceIn(0f, 1f)
-                    scaleX = if (now) 1f else size.value
+                    val phase = state.phase
+                    alpha = if (phase == MeasurePillState.Phase.HERE) 1f else here.value.coerceIn(0f, 1f)
+                    scaleX = if (phase == MeasurePillState.Phase.HERE || phase == MeasurePillState.Phase.AWAY) 1f else size.value
                     scaleY = scaleX
                     // room for the shadow: while it fades, everything outside of the layer is cut off
                 }.padding(ShadowRoom),
-            ) { MeasurePill(state.text, sign = state.sign, more = state.more) }
+            ) { MeasurePill(state) }
         },
-        modifier = modifier.fillMaxSize().then(LetsTouchesThrough).clearAndSetSemantics { },
+        modifier = modifier.fillMaxSize().onPlaced(state::lies).then(LetsTouchesThrough).clearAndSetSemantics { },
     ) { measurables, constraints ->
         val pill = measurables.single().measure(Constraints())
         val room = ShadowRoom.roundToPx()
         layout(constraints.maxWidth, constraints.maxHeight) {
-            if (place == null || phase == MeasurePillState.Phase.AWAY) {
+            val place = state.place
+            if (place == null || state.phase == MeasurePillState.Phase.AWAY) {
                 // it stays composed, but nothing on the canvas lies under it
                 pill.place(-2 * pill.width, -2 * pill.height)
             } else {
@@ -537,6 +648,3 @@ private const val SMALL = 0.94f
 
 /** From the middle of a held handle to the nearest edge of the pill, in dp. */
 internal const val PILL_FROM_HANDLE_DP = 36f
-
-/** From the edge of a held grip to the nearest edge of the pill, in dp. */
-internal const val PILL_FROM_GRIP_DP = 8f

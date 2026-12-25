@@ -275,6 +275,42 @@ class TrashStore(
         }.also { refreshQuietly() }
     }
 
+    /** Returns when no deletion and no way back is under way: what the library says about a page then is true. */
+    suspend fun awaitDone() = lock.withLock { }
+
+    /**
+     * The elements [ids] of the deleted page [pageId] are on another page again: when it is put back it
+     * comes without them, and when there was nothing else on it it is gone for good.
+     */
+    suspend fun leaveOut(pageId: String, ids: LongArray) = withContext(NonCancellable) {
+        lock.withLock {
+            val item = withContext(io) { read() }.firstOrNull { it.page?.id == pageId } ?: return@withLock
+            if (withContext(io) { !leaveOut(item, ids) }) removeForever(listOf(item))
+        }
+        refreshQuietly()
+    }
+
+    /** False when nothing is left of the page of [item]. A file that cannot be read whole stays as it is. */
+    private fun leaveOut(item: TrashItem, ids: LongArray): Boolean {
+        val page = item.page ?: return true
+        // [deletePages] may have left the files with the notebook
+        val file = item.pageFiles.firstOrNull { it.name.endsWith(DocumentFiles.PAGE_EXTENSION) } ?: files.pageFile(item.docId, page.id).takeIf { it.isFile } ?: return true
+        if (NativeEngine.pageFileCheck(file.path, true) != NativeEngine.FILE_VALID) return true
+        val handle = NativeEngine.pageOpen(file.path)
+        try {
+            if (!NativeEngine.spreadApply(handle, LongArray(0), 0f, ids, FloatArray(4))) return true
+            files.before.keep(listOf(file))
+            if (page.pdfAsset == null && NativeEngine.pageElementCount(handle, NativeEngine.KIND_ALL) == 0 && !earlier.has(item.docId, page.id)) return false
+            NativeEngine.pageSave(handle)
+        } finally {
+            NativeEngine.pageClose(handle)
+        }
+        // its picture and what can be found in it are those of before
+        val folder = item.folder ?: return true
+        TrashFolder.write(folder, item.record.copy(page = page.copy(modifiedAt = System.currentTimeMillis(), thumbVersion = page.thumbVersion + 1)), null)
+        return true
+    }
+
     // ---------------------------------------------------------------- putting back
 
     /**
@@ -308,7 +344,11 @@ class TrashStore(
     }
 
     private suspend fun putBack(docId: String, group: List<TrashItem>): TrashRestored {
-        val there = withContext(io) { group.filter { it.folder == null || File(it.folder, TrashFolder.ABOUT).isFile || contentOf(it.folder).isNotEmpty() } }
+        // As they lie there now: something may have been left out since the list was read ([leaveOut]).
+        val there = withContext(io) {
+            group.filter { it.folder == null || File(it.folder, TrashFolder.ABOUT).isFile || contentOf(it.folder).isNotEmpty() }
+                .map { item -> item.folder?.let(TrashFolder::read) ?: item }
+        }
         val pageItems = there.filter { it.page != null }.sortedBy { it.page!!.position }
         val soundItems = there.filter { it.recording != null }
         val taken = pages.getMany(pageItems.map { it.id }).mapTo(HashSet()) { it.id }
@@ -418,22 +458,24 @@ class TrashStore(
 
     /** Deletes items for good. */
     suspend fun deleteForever(items: Collection<TrashItem>) = withContext(NonCancellable) {
-        lock.withLock {
-            // An older backup may have brought the page itself back in the meantime.
-            val there = pages.getMany(items.filter { it.page != null }.map { it.id }).mapTo(HashSet()) { it.id }
-            withContext(io) {
-                // First: from here on nothing else tells that the page is gone on purpose.
-                val gone = items.filter { it.page != null && it.id !in there }
-                if (gone.isNotEmpty()) files.notes.deleting(pages = gone.associate { it.id to it.docId })
-                val going = items.mapNotNull { takeAway(it.folder) }
-                // Otherwise a power cut would bring them back into the trash, after it was emptied.
-                going.mapNotNull { it.parentFile }.distinct().forEach(DurableFiles::syncDirectory)
-                going.forEach(::clear)
-                items.forEach { if (it.page != null && it.id !in there) earlier.forget(it.docId, it.id) }
-                items.map { it.docId }.distinct().forEach(::sweepAssets)
-            }
-        }
+        lock.withLock { removeForever(items) }
         refreshQuietly()
+    }
+
+    private suspend fun removeForever(items: Collection<TrashItem>) {
+        // An older backup may have brought the page itself back in the meantime.
+        val there = pages.getMany(items.filter { it.page != null }.map { it.id }).mapTo(HashSet()) { it.id }
+        withContext(io) {
+            // First: from here on nothing else tells that the page is gone on purpose.
+            val gone = items.filter { it.page != null && it.id !in there }
+            if (gone.isNotEmpty()) files.notes.deleting(pages = gone.associate { it.id to it.docId })
+            val going = items.mapNotNull { takeAway(it.folder) }
+            // Otherwise a power cut would bring them back into the trash, after it was emptied.
+            going.mapNotNull { it.parentFile }.distinct().forEach(DurableFiles::syncDirectory)
+            going.forEach(::clear)
+            items.forEach { if (it.page != null && it.id !in there) earlier.forget(it.docId, it.id) }
+            items.map { it.docId }.distinct().forEach(::sweepAssets)
+        }
     }
 
     /** Deletes everything for good. */
