@@ -477,11 +477,12 @@ object NativeEngine {
     /**
      * Stays the same as long as the image and text boxes ([elementsJson]) do: their content and
      * place, whether they are selected, whether the replay dims them. Ink that is written or
-     * erased does not change it. The numbers of two opened pages are never the same.
+     * erased does not change it; opening and closing a plot ([plotLift]) does. The numbers of two
+     * opened pages are never the same.
      *
      * It is the number of the first state of the page that has them so, and states are numbered
      * upwards: a tile whose `view` ([updateTile]) is this number or a greater one knows of the
-     * selection as it is now.
+     * selection, and of the open plot, as it is now.
      */
     @JvmStatic external fun pageBoxesRevision(page: Long): Long
 
@@ -1359,13 +1360,13 @@ object NativeEngine {
      * What it names is true: every value is worked out together with the most it can be off, and a place
      * counts only when that leaves no doubt. Poles, jumps and holes are no zeros, equal functions that
      * are written differently have no crossings, flat stretches have no extremes. A place that is
-     * narrower than a dot of the screen can be missed. About a millisecond, 14 for the wildest terms:
+     * narrower than a dot of the screen can be missed. About a millisecond, 20 for the wildest terms:
      * ask off the main thread, once per term and range. Changes nothing, never throws for a term.
      *
      * @param others the other functions, one per line, 16 at most; may be empty. One that cannot be
      *   read counts as a line, but has no crossings.
      * @param steps how many dots of the screen the axis is long; taken as 256 to 4096
-     * @param dx decimals of a rounded x, [dy] of a rounded y
+     * @param dx decimals of a rounded x, [dy] of a rounded y, 4 at most
      * @param pi whether x may be written with π, because the unit of its axis is
      * @return three counts: places `n`, holes `h`, stretches `d`; then `n` times eleven numbers, sorted
      *   by x: `x, y`, what it is (`PLOT_HIGH` and so on as bits), and how x and y are written, four
@@ -1380,10 +1381,12 @@ object NativeEngine {
      * belong together: y is the value at the x that is shown, and x gets more decimals (four at most)
      * until the function has a value there and the point is seen where the numbers say. Microseconds.
      *
-     * @param dx decimals of x, [dy] of y
+     * @param dx decimals of x, [dy] of y, 4 at most
      * @param dpPerY how high one unit of y is on the screen
      * @param out receives eight doubles, for x and then for y: the value shown, its decimals, twelfths
-     *   of π (always 0 here), 1 when it is rounded. All NaN when there is no such pair.
+     *   of π (always 0 here), 1 when it wants an ≈. That is only so where y reads as 0 with four
+     *   decimals and is not 0; that all others are rounded goes without saying while they run. All NaN
+     *   when there is no such pair.
      * @return false when there is none: keep what is shown
      */
     @JvmStatic external fun plotRunning(term: String, x: Double, dx: Int, dy: Int, dpPerY: Double, out: DoubleArray): Boolean
@@ -1408,7 +1411,7 @@ object NativeEngine {
 
     /**
      * Units and ends of the axes that show everything worth seeing of some functions, with as many ticks
-     * as they have now. What shows it already stays, so asking again changes nothing. Up to 30 ms: call
+     * as they have now. What shows it already stays, so asking again changes nothing. Up to 40 ms: call
      * it off the main thread.
      *
      * @param terms the functions, one per line; those that cannot be read are left out
@@ -1444,7 +1447,9 @@ object NativeEngine {
     /**
      * Opens the plot that [plotAt] finds: tiles drawn with [RENDER_SKIP_LIFTED] leave its strokes out until
      * [plotDrop] or [plotReplace]. The page is unchanged, also on disk, in exports and small pictures.
-     * One plot of a page is open at a time, another one takes its place.
+     * One plot of a page is open at a time, another one takes its place. Right after each of the three
+     * [pageBoxesRevision] is the number of the first state in which that is so: it says which tiles
+     * still have the ink.
      *
      * @param outDirty where tiles with that flag have to be drawn again; NaN when they stay as they are
      * @return false when there is no plot or the page is read-only; then what was open stays open

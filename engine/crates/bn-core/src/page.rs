@@ -57,7 +57,7 @@ pub struct PageView {
     /// Tells this view from every other one of any page since the program started; never 0.
     pub id: u64,
     /// The `id` of the first of the views that show the same box elements in the same state as
-    /// this one: as long as it stays, nothing but ink has changed.
+    /// this one and have the same plot lifted: as long as it stays, nothing but ink has changed.
     pub boxes: u64,
     /// Elements in z-order, bottom first.
     pub elements: ElementList,
@@ -493,16 +493,15 @@ impl Page {
         state.only_ink = false;
         let result = f(&mut state);
         let last = self.view();
-        let same_boxes = state.selection == last.selection && state.replay == last.replay;
+        let same_boxes = state.selection == last.selection && state.lifted == last.lifted && state.replay == last.replay;
         // Whatever replaces the elements also moves the revision on.
-        let same_elements = state.revision == revision;
-        if same_boxes && same_elements && state.lifted == last.lifted {
+        if same_boxes && state.revision == revision {
             return result;
         }
         let id = PageView::next_id();
         let view = Arc::new(PageView {
             id,
-            boxes: if same_boxes && (state.only_ink || same_elements) { last.boxes } else { id },
+            boxes: if same_boxes && state.only_ink { last.boxes } else { id },
             elements: state.elements.clone(),
             selection: state.selection.clone(),
             lifted: state.lifted.clone(),

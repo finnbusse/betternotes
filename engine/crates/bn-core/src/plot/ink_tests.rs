@@ -208,7 +208,7 @@ fn a_lifted_plot_is_only_left_out_by_tiles_that_ask_for_it() {
     assert!(whole.0 && tile(RENDER_SKIP_LIFTED) == whole);
     page.lift_plot(at(0.0, -3.0), REACH).expect("lifted");
     let view = page.view();
-    assert!(view.id != before.id && view.boxes == before.boxes, "tiles are to be drawn again, but no box");
+    assert!(view.id > before.id && view.boxes == view.id, "tiles from this state on know of it");
     assert_eq!(view.lifted.len(), own);
     assert!(!tile(RENDER_SKIP_LIFTED).0 && tile(0) == whole);
     // A tile that is only completed loses it, and has it again afterwards.
@@ -226,6 +226,7 @@ fn a_lifted_plot_is_only_left_out_by_tiles_that_ask_for_it() {
     assert!(dirty.contains(at(0.0, 0.0).expect("a place")) && dirty.contains(vec2(200.0, 600.0)));
     assert!(tile(RENDER_SKIP_LIFTED).0);
     assert!(page.drop_plot().contains(vec2(200.0, 600.0)));
+    assert_eq!(page.view().boxes, page.view().id, "and that it is there again");
     assert!(page.view().lifted.is_empty() && page.drop_plot() == Rect::EMPTY);
     assert!(page.lift_plot(at(3.0, -3.0), REACH).is_none());
 }
@@ -323,6 +324,7 @@ fn only_what_is_different_is_exchanged() {
     let new: String = text.lines().filter(|line| !line.starts_with("derivative") && !line.contains("f' ")).map(|line| line.to_owned() + "\n").collect();
     let new = new.replace("0,5x+1", "0,4x+1").replace("graph ff1f1f1f", "graph ffd9483b");
     page.replace_plot(&new, 5).expect("replaced");
+    assert_eq!(page.view().boxes, page.view().id, "tiles from this state on have the new one");
     let after = data(&page);
     let kept = |s: &StrokeData| before.iter().any(|old| old.id == s.id);
     let new_ones: Vec<&StrokeData> = after.iter().filter(|s| !kept(s)).collect();

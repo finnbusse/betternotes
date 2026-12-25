@@ -379,7 +379,9 @@ class NativeEngine13Test {
         val pixels = ByteBuffer.allocateDirect(256 * 256 * 4)
         fun seen(flags: Int) = NativeEngine.renderTile(page, NativeEngine.LAYER_INK, 0f, 99f, 0.7f, 256, 256, pixels, flags) == 1
         assertFalse(NativeEngine.plotDrop(page, dirty))
+        val before = NativeEngine.pageBoxesRevision(page)
         assertTrue(NativeEngine.plotLift(page, x, y, 8f, dirty))
+        assertTrue("tiles can be told apart", NativeEngine.pageBoxesRevision(page) > before)
         assertTrue("everything of it is to be drawn again", dirty[0] < 24f && dirty[2] > 325f)
         assertFalse(seen(NativeEngine.RENDER_SKIP_LIFTED))
         assertTrue("only for who asks", seen(0))
