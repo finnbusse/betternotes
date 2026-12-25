@@ -331,6 +331,12 @@ internal interface StrokeAssist {
     /** The pen rests, for the first time ([stage] 1) or longer ([stage] 2); true = this was meant for the helper. */
     fun hold(s: LiveStroke, stage: Int): Boolean = false
 
+    /**
+     * The pen leaves the glass, and the stroke is about to become ink: the last chance to set or
+     * change its guide, or to add a sample. True = that was done, the stroke looks different now.
+     */
+    fun lifted(s: LiveStroke): Boolean = false
+
     /** It is ink now, the element [elementId] of its page, and can be undone. */
     fun ended(s: LiveStroke, elementId: Long) = Unit
 
@@ -344,7 +350,8 @@ internal interface StrokeAssist {
  * before it are told that it is over for them, those behind it never hear of it.
  *
  * For each stroke: [begin] between `strokeBegin` and the first `strokeFeed`, [moved] after every
- * `strokeFeed` with new samples, [hold] when the pen rests, and at the end [ended] or [cancelled].
+ * `strokeFeed` with new samples, [hold] when the pen rests, and at the end [lifted] and [ended], or
+ * [cancelled].
  */
 internal class StrokeAssists(private vararg val all: StrokeAssist) {
     val stroke = LiveStroke()
@@ -391,11 +398,27 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
     fun hold(stage: Int): Boolean {
         if (!live) return false
         val l = leader
-        if (l != null) return l.hold(stroke, stage) || stroke.guided
+        if (l != null) {
+            l.hold(stroke, stage)
+            return true
+        }
         for (i in all.indices) {
             val done = all[i].hold(stroke, stage)
             if (stroke.guided) lead(i, begun = all.size)
             if (done || stroke.guided) return true
+        }
+        return false
+    }
+
+    /** The pen leaves the glass; true = a helper has made another stroke of it. */
+    fun lifted(): Boolean {
+        if (!live) return false
+        val l = leader
+        if (l != null) return l.lifted(stroke)
+        for (i in all.indices) {
+            val changed = all[i].lifted(stroke)
+            if (stroke.guided) lead(i, begun = all.size)
+            if (changed || stroke.guided) return changed
         }
         return false
     }

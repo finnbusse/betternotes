@@ -135,6 +135,7 @@ class CanvasHooksTest {
         override fun begin(s: LiveStroke) = on("begin", s)
         override fun move(s: LiveStroke) = on("move", s)
         override fun hold(s: LiveStroke, stage: Int): Boolean { on("hold", s); return leads == "takes" }
+        override fun lifted(s: LiveStroke): Boolean { on("lifted", s); return leads == "lifted" }
         override fun ended(s: LiveStroke, elementId: Long) = on("ended$elementId", s)
         override fun cancelled(s: LiveStroke) = on("cancelled", s)
     }
@@ -165,15 +166,28 @@ class CanvasHooksTest {
     }
 
     @Test
-    fun aStrokeThatIsLetGoOfIsTheHandsAgain() {
+    fun aStrokeThatIsLetGoOfStaysWithItsHelper() {
         val a = StrokeAssists(Helper("a"), Helper("row", "move"))
         a.stroke.guided = false
         a.begin()
         a.moved(FloatArray(5), 1)
-        assertTrue(a.isGuided && a.hold(1))
+        assertTrue(a.isGuided)
         a.stroke.guided = false
-        assertFalse("it may become a shape", a.isGuided || a.hold(1))
-        assertEquals("for the others it stays over", listOf("ended3 row"), logged { a.ended(3) })
+        assertFalse(a.isGuided)
+        assertEquals("for the others it stays over", listOf("hold row", "lifted row", "ended3 row"), logged { a.hold(1); a.lifted(); a.ended(3) })
+    }
+
+    @Test
+    fun aStrokeMayBeLedOnlyWhenThePenIsLifted() {
+        val a = StrokeAssists(Helper("a"), Helper("row", "lifted"), Helper("c"))
+        a.stroke.guided = false
+        a.begin()
+        assertEquals(listOf("lifted a", "lifted row", "cancelled a", "cancelled c", "ended3 row"), logged { assertTrue(a.lifted()); assertTrue(a.isGuided); a.ended(3) })
+        assertFalse("it is over", a.lifted())
+        val none = StrokeAssists(Helper("a"), Helper("b"))
+        none.stroke.guided = false
+        none.begin()
+        assertEquals(listOf("lifted a", "lifted b", "ended3 a", "ended3 b"), logged { assertFalse(none.lifted()); none.ended(3) })
     }
 
     @Test
