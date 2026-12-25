@@ -280,7 +280,8 @@ pub(super) fn parts(spec: &Spec) -> Result<Vec<Part>> {
         parts.push(pen.part(Key::Name(name.letter)));
     }
     let thin = spec.axes.as_ref().map(width);
-    parts.extend(spec.sliders.iter().flat_map(|slider| slider.parts(spec.value(slider.letter), thin, spec.decimal, pen.flags)));
+    let sliders = spec.sliders.iter().filter(|slider| !spec.without.contains(&Key::Slider(slider.letter)));
+    parts.extend(sliders.flat_map(|slider| slider.parts(spec.value(slider.letter), thin, spec.decimal, pen.flags)));
     parts.retain(|part| !part.strokes.is_empty() && !spec.without.contains(&part.key));
     Ok(parts)
 }

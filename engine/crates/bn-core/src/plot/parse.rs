@@ -544,7 +544,7 @@ mod tests {
             ("x²+vx+w", Name, 3),
             ("2x+w", Name, 3),
             ("xy", Name, 1),
-            ("sim(x)", Name, 1),
+            ("sim(x)", Name, 0),
             ("ax²+bx+c+dx+kx+mx", Letters, 15),
             ("a=2|2x+w", Name, 3),
             ("a=2|b=-1.5|ax+b)", Bracket, 4),
@@ -649,6 +649,10 @@ mod tests {
             assert_eq!(crate::plot::letters(&term), letters, "{term}");
         }
         assert_eq!(["a+b+c+d+k", "a+b+c+d+k+m", "a+", "", "x"].map(crate::plot::letters), ["abcdk", "", "", "", ""]);
+        // An unknown name begins with the letters right before it.
+        for (term, at) in [("2si", 1), ("s=2|2si", 1), ("(x+kg)", 3), ("2s i", 3), ("axw", 2), ("a*w", 2), ("sinu", 3), ("wa", 0)] {
+            assert_eq!(Term::parse(term).err(), Some(TermError { fault: Fault::Name, at }), "{term}");
+        }
     }
 
     #[test]

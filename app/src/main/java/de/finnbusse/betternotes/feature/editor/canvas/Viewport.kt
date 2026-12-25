@@ -268,7 +268,7 @@ class Viewport(var density: Float = 1f) {
  * starts from the place it had at first, not from the step before: a page that had to give way at
  * the narrowest point does not end up somewhere else.
  */
-internal class RoomPlace {
+internal class PlaceInRoom {
     private val room = FloatArray(7)
     private val now = FloatArray(7)
     private var layout: PageLayout? = null

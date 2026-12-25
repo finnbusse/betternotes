@@ -27,6 +27,8 @@ pub(super) const MARK_WIDTH: f64 = 1.1;
 /// there is room for a number, and everything is written where it was.
 pub(super) const LENGTH_DECIMALS: i32 = 3;
 pub(super) const TICK_DECIMALS: i32 = 6;
+/// Most bytes of what the app keeps in a plot.
+const MAX_KEPT: usize = 160;
 /// Largest value of a letter, and most decimals of one that is remembered.
 const MAX_VALUE: f64 = 1e6;
 pub(super) const VALUE_DECIMALS: i32 = 4;
@@ -152,8 +154,10 @@ pub(super) enum Key {
     NotchNumber(Parameter, i64),
     /// The name and the value above it.
     Value(Parameter),
-    /// The ring at the value.
+    /// The knob at the value.
     Ring(Parameter),
+    /// All of the slider.
+    Slider(Parameter),
 }
 
 /// Everything a description asks for.
@@ -176,6 +180,8 @@ pub(super) struct Spec {
     pub sliders: Vec<Slider>,
     /// What has been rubbed out.
     pub without: Vec<Key>,
+    /// Words of the app that the plot remembers and nothing here reads.
+    pub kept: String,
     /// The ink keeps its colours on every ground.
     pub exact: bool,
 }
@@ -268,6 +274,7 @@ impl Key {
             Key::NotchNumber(letter, k) => Some(format!("{} number {k}", letter.symbol())),
             Key::Value(letter) => Some(format!("{} name", letter.symbol())),
             Key::Ring(letter) => Some(format!("{} ring", letter.symbol())),
+            Key::Slider(letter) => Some(format!("{} slider", letter.symbol())),
             Key::Axis(_) | Key::Curve(_) | Key::Mark(_) | Key::Rail(_) => None,
         }
     }
@@ -275,7 +282,9 @@ impl Key {
     /// The letter to whose slider it belongs.
     pub fn slider(self) -> Option<Parameter> {
         match self {
-            Key::Rail(letter) | Key::Notch(letter, _) | Key::NotchNumber(letter, _) | Key::Value(letter) | Key::Ring(letter) => Some(letter),
+            Key::Rail(letter) | Key::Notch(letter, _) | Key::NotchNumber(letter, _) | Key::Value(letter) | Key::Ring(letter) | Key::Slider(letter) => {
+                Some(letter)
+            }
             _ => None,
         }
     }
@@ -455,6 +464,15 @@ impl<'a> Words<'a> {
         }
     }
 
+    /// The rest of the line as it is: signs that every text can hold, and not too many.
+    fn kept(self) -> Result<String> {
+        let is_plain = self.rest.bytes().all(|b| (0x20..0x7F).contains(&b));
+        match !self.rest.is_empty() && is_plain && self.rest.len() <= MAX_KEPT {
+            true => Ok(self.rest.into()),
+            false => self.fail("nothing that can be kept"),
+        }
+    }
+
     /// Start and end of a stretch of x.
     fn gap(self) -> Result<[f64; 2]> {
         let line = Words { ..self };
@@ -466,11 +484,13 @@ impl<'a> Words<'a> {
     }
 
     /// What has been rubbed out: a number (`x 3`), a tick (`x-tick 3`), the name of an axis (`x`) or of a
-    /// graph (`f`), or something of a slider (`a ring`, `a name`, `a tick 3`, `a number 3`).
+    /// graph (`f`), something of a slider (`a ring`, `a name`, `a tick 3`, `a number 3`) or all of it
+    /// (`a slider`).
     fn without(mut self) -> Result<Key> {
         let mut words = Words { ..self };
         if let Ok(letter) = words.letter() {
             let key = match words.word()? {
+                "slider" => Key::Slider(letter),
                 "ring" => Key::Ring(letter),
                 "name" => Key::Value(letter),
                 "tick" => Key::Notch(letter, words.whole_number()?),
@@ -512,7 +532,7 @@ impl Spec {
     pub fn parse(text: &str) -> Result<Spec> {
         let (mut origin, mut ticks, mut units, mut area, mut within) = (None, None, None, None, None);
         let mut exact = false;
-        let (mut axes, mut stretch) = (None, None);
+        let (mut axes, mut stretch, mut kept) = (None, None, None);
         let mut decimal = ',';
         let (mut graphs, mut avoided, mut names) = (Vec::<Graph>::new(), Vec::new(), Vec::new());
         let (mut marks, mut without) = (Vec::new(), Vec::new());
@@ -541,6 +561,7 @@ impl Spec {
                 "area" => area.replace(words.numbers::<4>()?).is_some(),
                 "within" => within.replace(words.numbers::<4>()?).is_some(),
                 "stretch" => stretch.replace(words.numbers::<2>()?).is_some(),
+                "keep" => kept.replace(words.kept()?).is_some(),
                 "exact" => {
                     words.end()?;
                     std::mem::replace(&mut exact, true)
@@ -634,7 +655,8 @@ impl Spec {
         if letters.len() > MOST {
             return Err(EngineError::arg("a plot has too many letters that stand for numbers"));
         }
-        let mut spec = Spec { frame, axes, decimal, graphs, avoided, within: within.map(relative), marks, names, letters, sliders, without, exact };
+        let (within, kept) = (within.map(relative), kept.unwrap_or_default());
+        let mut spec = Spec { frame, axes, decimal, graphs, avoided, within, marks, names, letters, sliders, without, kept, exact };
         spec.forget_unused();
         Ok(spec)
     }
@@ -662,7 +684,7 @@ fn letters_in(graphs: &[Graph], marks: &[Mark], names: &[Name]) -> Vec<Parameter
     letters
 }
 
-fn is_stretch(stretch: DVec2) -> bool {
+pub(super) fn is_stretch(stretch: DVec2) -> bool {
     stretch.x.min(stretch.y) >= 1.0 / MAX_STRETCH && stretch.x.max(stretch.y) <= MAX_STRETCH
 }
 
@@ -678,12 +700,17 @@ impl Spec {
         self.letters.iter().find(|(other, _)| *other == letter).map_or(1.0, |(_, value)| *value)
     }
 
+    /// Whether this part of a slider has been rubbed out, alone or with all of it.
+    pub fn is_rubbed_out(&self, key: Key) -> bool {
+        self.without.contains(&key) || key.slider().is_some_and(|letter| self.without.contains(&Key::Slider(letter)))
+    }
+
     /// Fails when a value cannot stay on the page as it is: it has too many decimals to be remembered, or
-    /// the ring would not stand on the line of its slider.
+    /// the knob would not stand on the line of its slider.
     pub fn check_values(&self) -> Result<()> {
         for (letter, value) in &self.letters {
-            let on_line = |slider: &Slider| slider.contains(*value);
-            if settled(*value, VALUE_DECIMALS) != *value || !self.sliders.iter().filter(|slider| slider.letter == *letter).all(on_line) {
+            let is_beside = |slider: &&Slider| slider.letter == *letter && !slider.contains(*value) && !self.without.contains(&Key::Slider(*letter));
+            if settled(*value, VALUE_DECIMALS) != *value || self.sliders.iter().any(|slider| is_beside(&slider)) {
                 return Err(EngineError::arg(format!("{} cannot stay {value}", letter.symbol())));
             }
         }
@@ -743,6 +770,9 @@ impl Spec {
         }
         for words in self.without.iter().filter_map(|key| key.words()) {
             line("without", &[words]);
+        }
+        if !self.kept.is_empty() {
+            line("keep", std::slice::from_ref(&self.kept));
         }
         if self.exact {
             text += "exact\n";

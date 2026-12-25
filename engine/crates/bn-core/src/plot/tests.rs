@@ -312,7 +312,7 @@ fn a_plot_is_one_undo_step_and_selects_nothing() {
         assert!(s.samples.iter().all(|p| dirty.contains(p.pos())));
     }
     // The preview is what has been added, bit for bit.
-    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::default(), lifted: Arc::default(), replay: None };
+    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::default(), lifted: Arc::default(), replay: None, knobs: Arc::default() };
     assert!(export_outlines(&alone, Layer::Ink) == shown);
 
     let after = page.view();

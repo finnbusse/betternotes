@@ -568,11 +568,13 @@ class GraphCardTest {
         }
         waitForIdle()
         assertEquals("0,5x{2}−1", seen(f.formula))
-        editor.performKeyInput { pressKey(Key.S) }
+        editor.performKeyInput { pressKey(Key.L) }
         assertEquals("a name on its way", LineState.Unfinished, f.state)
         editor.performKeyInput { pressKey(Key.Enter) }
         assertEquals("nothing is inserted that is not complete", 0, inserted)
         editor.performKeyInput {
+            pressKey(Key.Backspace)
+            pressKey(Key.S)
             pressKey(Key.I)
             pressKey(Key.N)
             pressKey(Key.X)

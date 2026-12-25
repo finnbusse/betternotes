@@ -40,7 +40,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 14
+    const val ABI = 15
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -307,7 +307,7 @@ object NativeEngine {
     /** The term is nested too deeply, or longer than any term anybody would type. */
     const val PLOT_TOO_DEEP = 7
 
-    /** More letters that stand for numbers than a plot can have; the position is that of the first one too many. */
+    /** More than five letters that stand for numbers; the position is that of the sixth. */
     const val PLOT_LETTERS = 8
 
     // What a place of a curve is (plotPlaces), as bits. The first that is set gives it its letter
@@ -1251,6 +1251,12 @@ object NativeEngine {
     // Graphs of functions
     // ---------------------------------------------------------------------------------------
 
+    // The letters a b c d k m n p q r s t stand for numbers in every term, as in `a*x^(2)+b`. All functions
+    // here that take a term take their values in front of it, `a=1.5|b=-2|a*x^(2)+b`: each a letter, `=`,
+    // a number with a decimal point and a `|`, without spaces and in any order. A letter without a value
+    // counts 1, one that is not in the term does no harm. Only in the text of a plot (plotPreview,
+    // plotCommit, plotReplace) the values have lines of their own, `let a 1.5`.
+
     /**
      * Checks a term in x as it is typed (`0,5x^2 - 3x + 1`, `2sin(x)`, `|x|`, `√x`, `e^(-x²)`,
      * `f(x) = 1/(x-2)`). Comma and point are decimal signs, signs of multiplication may be left
@@ -1259,11 +1265,20 @@ object NativeEngine {
      * `sin(2(x+1))`, `sin x (x+1)` is `sin(x)·(x+1)`, and in `sin 2 (x+1)` the bracket is
      * [PLOT_UNEXPECTED], because it could mean either.
      * @return [PLOT_OK], or `code or (position shl 8)` with one of the other `PLOT_*` codes in the
-     *   low 8 bits and the index of the character it is about (the length of [expr] when
-     *   something is missing at the end). Never throws for a term, whatever it contains. A term
-     *   that is fine may still have no value anywhere (`ln(-1)`): its graph is empty.
+     *   low 8 bits and the index of the character it is about (the length of the term when
+     *   something is missing at the end). It is counted from the first character behind the values of
+     *   letters. Never throws for a term, whatever it contains. A term that is fine may still have no
+     *   value anywhere (`ln(-1)`): its graph is empty.
      */
     @JvmStatic external fun plotCheck(expr: String): Int
+
+    /**
+     * The letters of a term that stand for numbers, in the order of their first appearance: `ab` for
+     * `a*x^(2)+b`, also with values in front of it, and empty for one that cannot be read or has none.
+     * Names of functions and constants go first: there is no letter in `tan(x)`, and `a` in `a tan(x)`.
+     * Microseconds, changes nothing, never throws for a term.
+     */
+    @JvmStatic external fun plotLetters(term: String): String
 
     /**
      * The tangent to the graph of [term] at the place [x0], as slope and intercept of
@@ -1284,6 +1299,8 @@ object NativeEngine {
      * The text can be given to all functions that take a term, and it always uses the same few signs,
      * so that a formula can be built from it: digits with a decimal comma, `x`, `e`, `π`, `+`, `-`,
      * `*`, `/`, `(`, `)`, `sqrt(…)`, `abs(…)` and the names of functions with their brackets (`sin(…)`).
+     * Letters stay what they are and lose their values: `2ax` for `a=1.5|a*x^(2)+b`. So the text needs the
+     * same values in front to be drawn, and says the same whatever they are.
      * Exponents stand in brackets (`x^(2)`, `e^(-x)`), behind a function they belong to its value
      * (`cos(x)^(2)`). Signs of multiplication are left out behind a number and before a bracket
      * where a book does so.
@@ -1309,8 +1326,8 @@ object NativeEngine {
      * Whether [term] has a value for every x, as far as one can tell from how it is written: x is in
      * no root, logarithm, tangent, arcsine, arccosine and divisor, not below a negative or broken
      * exponent, and in an exponent only over a positive number. The graphs of two such terms can be
-     * mixed, `(1-t)*(old)+t*(new)`, without a gap or a pole on the way. Microseconds, changes
-     * nothing; false for a term that cannot be read.
+     * mixed, `(1-t)*(old)+t*(new)`, without a gap or a pole on the way. A letter counts with the value it
+     * has. Microseconds, changes nothing; false for a term that cannot be read.
      */
     @JvmStatic external fun plotIsEverywhere(term: String): Boolean
 
@@ -1324,11 +1341,17 @@ object NativeEngine {
      * term of the greatest length that can take some tenths of a second: call it off the main
      * thread.
      *
+     * Letters have lines `let` with their values, and lines `slider` draw a number line with a filled knob
+     * at the value and `a = 1,5` above it. While one is pulled, draw what does not change once, and every
+     * frame what the letter moves: the graphs with it, and its slider without its knob and name
+     * (`without a ring`, `without a name`) when they are shown larger than their ink. A value between two
+     * tenths of a tick is written as the nearer one.
+     *
      * @param spec position, units, terms, colours and widths as text, one line per item; the format
      *   is described at `bn-core/src/plot/mod.rs`. Throws when it cannot be read (check terms with
      *   [plotCheck] first, they must not contain a line break), when the axes would be longer than
      *   10,000 pt, or when a unit of drawn axes has more than four decimals and is no multiple of
-     *   π/12.
+     *   π/12. One with axes in which no graph has a value is fine: it shows the axes and the sliders.
      */
     @JvmStatic external fun plotPreview(spec: String): ByteArray
 
@@ -1340,7 +1363,12 @@ object NativeEngine {
      *
      * A plot with axes remembers what it shows in the times of its points, which nothing else reads
      * for lines of even width: [plotAt] finds it again. Its text may have 504 bytes, enough for three
-     * functions of 100 signs; a plot that needs more is drawn all the same and remembers nothing.
+     * functions of 100 signs; a plot that needs more is drawn all the same and remembers nothing. Sliders
+     * need 25 bytes each or a little more. Before a plot forgets everything it rounds places of sliders
+     * and crosses and then leaves out what the line `keep` says.
+     *
+     * Throws also when a letter has a value that cannot stay as it is: with more than four decimals, or
+     * beside the line of its slider. [plotPreview] takes them.
      */
     @JvmStatic external fun plotCommit(page: Long, spec: String, timeMs: Long, outDirty: FloatArray): Int
 
@@ -1441,9 +1469,15 @@ object NativeEngine {
      * whole. When the plot was stretched there is a line `stretch`: hand it back as it is, together with
      * `origin`, `ticks` and `area`.
      *
+     * Letters have their values in lines `let`, and each line `slider` says where the slider is now. When all
+     * of it has been rubbed out there is still such a line, with its old place, and `without a slider`; when its
+     * knob is cut or gone there is `without a ring`. Leave these lines out and the slider is whole again.
+     * The line `keep` comes back letter by letter.
+     *
      * @param x place in page units; NaN asks for the plot whose two axes are selected instead
      * @param reach how far the place may be from a graph or a cross or, when the plot has neither, from an
-     *   axis, in pt
+     *   axis, in pt. A slider answers only on its whole knob and in the box of its name and value, whatever
+     *   [reach] is: ask with the middle of the knob or box from [plotKnobs]
      * @param out receives eleven floats as [plotReadAxes] does, the units always known; all NaN without a
      *   plot
      * @return null when there is no plot, when it is turned, one of its axes is cut or gone, one of its
@@ -1451,6 +1485,27 @@ object NativeEngine {
      *   (a third may be), when two plots are selected, and for plots from before this version
      */
     @JvmStatic external fun plotAt(page: Long, x: Float, y: Float, reach: Float, out: FloatArray): String?
+
+    /**
+     * The sliders on a page that can be pulled or whose value can be tapped, from the lowest to the highest,
+     * eleven numbers for each. Only those whose plot is on the page as well: any other one is ordinary ink,
+     * and so is what an older version would show as such, a turned one, and one whose knob has been
+     * moved away from its line. Of copies of a slider without a plot of their own the first one counts.
+     *
+     * Kept until a stroke changes: ask as often as you like, the first time after a change off the main
+     * thread (up to 3 ms on a page with 5,000 strokes; next to nothing on one without sliders). Selects and
+     * changes nothing.
+     *
+     * | Number | |
+     * |---|---|
+     * | 0 | the letter as its character code |
+     * | 1 | its value |
+     * | 2, 3, 4 | middle of the knob and its radius to the edge (5 unless the slider was stretched), pt |
+     * | 5 | how far the knob goes for 1 more, pt |
+     * | 6 to 9 | left, top, right, bottom of name and value, NaN when they are rubbed out |
+     * | 10 | 1 when the knob is whole and can be pulled, else 0: then only the box can be tapped |
+     */
+    @JvmStatic external fun plotKnobs(page: Long): FloatArray
 
     /**
      * Opens the plot that [plotAt] finds: tiles drawn with [RENDER_SKIP_LIFTED] leave its strokes out until
@@ -1476,15 +1531,23 @@ object NativeEngine {
      * these lines where the thing shall be whole again. What was written on the plot stays on top of it.
      * Nothing is selected afterwards.
      *
+     * With another value of a letter that is one step as well: the graphs with it, the knob and the number
+     * are drawn anew, everything else keeps its ink. A gap in a graph with letters goes on to the end of
+     * the axis where it reaches the end of the graph and is a third of it or begins at the y axis, a cross
+     * or a special place: then all on that side was to go.
+     *
      * When the plot is not to be found any more, because an undo or an eraser was faster, the strokes that
-     * were open go and it is drawn whole.
+     * were open go and it is drawn whole. Only one with letters stays away when nothing at all is left of
+     * it: then this returns 0 and there is no undo step.
      *
      * @param spec the description from [plotAt] with the changes; it needs the line `axes`. When it cannot
-     *   be read, or when no plot is open, this throws, and what was open stays open.
+     *   be read, when a value cannot stay as it is (see [plotCommit]), or when no plot is open, this
+     *   throws, and what was open stays open.
      * @param outDirty where the page has to be drawn again, also when nothing has changed: the strokes are
      *   no longer left out
      * @return the number of strokes of the plot, or 0 when nothing is different (terms written differently
-     *   are the same function): then there is no undo step, and what can be done again stays
+     *   are the same function, and another line `keep` alone is no difference): then there is no undo
+     *   step, and what can be done again stays
      */
     @JvmStatic external fun plotReplace(page: Long, spec: String, timeMs: Long, outDirty: FloatArray): Int
 }

@@ -287,7 +287,10 @@ class GraphStepsTest {
     fun fertigGoesToTheMistakeInstead() {
         val session = testSession().press("x + · 2")
         assertFalse(session.finish())
-        assertEquals("behind the sign that is wrong", 3, session.f.formula.cursor)
+        assertEquals("in the gap in which something is missing", 2, session.f.formula.cursor)
+        val wrong = testSession().press("· x x")
+        assertFalse(wrong.finish())
+        assertEquals("behind the sign that is wrong", 1, wrong.f.formula.cursor)
         val half = testSession().press("x +")
         assertFalse("nothing is wrong, only missing", half.finish())
         assertEquals(2, half.f.formula.cursor)
@@ -296,6 +299,32 @@ class GraphStepsTest {
         open.openValue('a')
         assertTrue(open.finish())
         assertEquals(open.lines.toList(), open.rows)
+    }
+
+    /** The lines of a value and of the units come and go: the function they were opened from is still being written, and "Fertig" leads back into it. */
+    @Test
+    fun aLineThatComesAndGoesLeavesTheUnfinishedOneAsItIs() {
+        val session = testSession().press("a x +")
+        session.openValue('a')
+        assertEquals(LineState.Unfinished, session.f.state)
+        session.closeValue()
+        assertEquals(session.f to LineState.Unfinished, session.current to session.f.state)
+        session.openUnits()
+        assertEquals(LineState.Unfinished, session.f.state)
+        assertFalse(session.finish())
+        assertFalse("the units are closed", session.typesUnits)
+        assertEquals(session.f to 3, session.current to session.f.formula.cursor)
+        // a second function takes over: the first one says what it lacks, also after a step back and forth
+        session.press("1").addFunction()
+        session.select(session.f)
+        session.press("⌫")
+        session.select(session.lines[1])
+        assertTrue("${session.f.state}", session.f.state is LineState.Mistake)
+        session.press("x")
+        session.undo()
+        assertTrue("${session.f.state}", session.f.state is LineState.Mistake)
+        session.undo()
+        assertEquals(LineState.Valid, session.f.state)
     }
 
     @Test

@@ -154,6 +154,7 @@ fn both_sides_have_the_same_constants() {
         ("PLOT_NAME", Fault::Name as i32),
         ("PLOT_NUMBER", Fault::Number as i32),
         ("PLOT_TOO_DEEP", Fault::TooDeep as i32),
+        ("PLOT_LETTERS", Fault::Letters as i32),
         ("PLOT_HIGH", special::HIGH as i32),
         ("PLOT_LOW", special::LOW as i32),
         ("PLOT_BEND", special::BEND as i32),

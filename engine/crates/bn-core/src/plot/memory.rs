@@ -20,6 +20,7 @@
 //! t1f1f1f 0.9 1,5;@0                                a tangent with its place
 //! m 1.1 -1;1;@0                                     crosses at -1 and 1, in the colour of the graph
 //! n0 @0                                             the name f; its colour is that of the graph too
+//! kh1@0 t1@0                                        words of the app, which nothing here reads
 //! la1.5 -3 3 273.46 -181.44                         a = 1.5 and its slider: ends in ticks, place of its 0
 //! lb-2 -6 6 273.46 -136 0.5 0.7 0.7                 what a tick stands for, how much longer than the plot
 //! lk3                                               a letter without a slider
@@ -27,6 +28,8 @@
 //!
 //! The lines of the letters are the last ones, but are read first: the terms need their values. The place
 //! of a slider is the way from the origin of the axes before the plot was stretched.
+
+use std::collections::HashMap;
 
 use super::axes::Scale;
 use super::expr::Term;
@@ -47,8 +50,10 @@ const HEAD: usize = 6;
 const COPIES: usize = 3;
 /// Pieces into which lines are cut for that are not shorter than this, in pt.
 const LEAST_PIECE: f64 = 0.25;
-/// So many different texts are looked for at most in the same strokes.
+/// So many different texts are looked for at most in the same strokes, and so often strokes are looked
+/// for that complete one.
 const MAX_TEXTS: usize = 8;
+const MAX_ROUNDS: usize = 32;
 /// Decimals of units.
 const DECIMALS: usize = 4;
 /// How exactly the place of a cross is written when the text gets too long otherwise, in pt.
@@ -59,6 +64,8 @@ const PLACE_DECIMALS: [usize; 2] = [2, 0];
 const RATIO_DECIMALS: usize = 6;
 /// Width of the ring of a slider in a plot without graphs, in pt.
 const RING_WIDTH: f32 = 1.4;
+/// The line with the words of the app begins with this.
+const KEPT: char = 'k';
 /// Twelfths of π are written with this behind their number.
 const TWELFTHS: char = 'p';
 
@@ -87,12 +94,18 @@ fn unit(value: f64) -> Option<String> {
     })
 }
 
-/// The text by which `spec` can be drawn again, `None` when it has no axes or is too long.
+/// The text by which `spec` can be drawn again, `None` when it has no axes or is too long. Before that the
+/// places of sliders are rounded, then those of crosses, then the words of the app are left out.
 pub(super) fn text_of(spec: &Spec) -> Option<String> {
     let begin = first_lines(spec)?;
     let [exact, whole] = PLACE_DECIMALS;
-    let shorter = [(exact, None), (whole, None)].into_iter().chain(MARK_SLACKS.map(|slack| (whole, Some(slack))));
-    shorter.map(|(decimals, slack)| begin.clone() + &marks(spec, slack) + &names(spec) + &letters(spec, decimals)).find(|text| text.len() <= MAX_BYTES)
+    let [close, near] = MARK_SLACKS.map(Some);
+    let shorter = [(exact, None, &spec.kept[..]), (whole, None, &spec.kept), (whole, close, &spec.kept), (whole, near, &spec.kept), (whole, near, "")];
+    let text = |(decimals, slack, kept): (usize, Option<f64>, &str)| {
+        let kept = if kept.is_empty() { String::new() } else { format!("{KEPT}{kept}\n") };
+        begin.clone() + &marks(spec, slack) + &names(spec) + &kept + &letters(spec, decimals)
+    };
+    shorter.into_iter().map(text).find(|text| text.len() <= MAX_BYTES)
 }
 
 /// What the letters stand for, and their sliders.
@@ -230,6 +243,10 @@ pub(super) fn spec_of(text: &str) -> Option<Spec> {
     for line in lines {
         let mut signs = line.chars();
         let sign = signs.next()?;
+        if sign == KEPT {
+            spec.kept = signs.as_str().into();
+            continue;
+        }
         read_line(&mut spec, &values, sign, signs.as_str())?;
     }
     let width = spec.graphs.first().map_or(RING_WIDTH, |graph| graph.ink.width);
@@ -317,14 +334,14 @@ pub(super) fn sum(text: &str) -> u32 {
 
 /// Writes into all lines of a plot what it shows: the text into its own, and into those of its sliders to
 /// which text they belong. A plot that has no text, or a too long one, remembers nothing.
-pub(super) fn remember(spec: &Spec, strokes: &mut [(Key, StrokeData)]) {
+pub(super) fn remember<'a>(spec: &Spec, strokes: impl Iterator<Item = (Key, &'a mut StrokeData)>) {
     let text = text_of(spec);
     let link = |key: Key| text.as_ref().zip(key.slider()).zip(Piece::of(key)).map(|((text, letter), piece)| Link { sum: sum(text), letter, piece });
     let words = text.as_ref().map(|text| words(text)).unwrap_or_default();
-    let (sliders, plot): (Vec<_>, Vec<_>) = strokes.iter_mut().partition(|(key, _)| key.slider().is_some());
+    let (sliders, plot): (Vec<_>, Vec<_>) = strokes.partition(|(key, _)| key.slider().is_some());
     write(plot.into_iter().map(|(_, stroke)| stroke), &words);
     for (key, stroke) in sliders {
-        match link(*key) {
+        match link(key) {
             Some(link) => link.write(stroke),
             None => write(std::iter::once(stroke), &[]),
         }
@@ -451,28 +468,88 @@ pub(super) fn texts(strokes: &[&StrokeData]) -> Vec<String> {
     texts
 }
 
-/// The text of the strokes that carry this word of its checksum. Where they do not have all of it,
-/// it is completed by strokes that say the same about the words both have: first by those that agree
-/// in all of them, then by those that an eraser may have cut at both ends.
+/// The text of the strokes that carry this word of its checksum.
 fn text_with(strokes: &[&StrokeData], sum: u16) -> Option<String> {
-    let mut group: Vec<&StrokeData> = strokes.iter().copied().filter(|stroke| stroke.samples.iter().any(|s| carried(s) == Some((1, sum)))).collect();
+    let with = |stroke: &StrokeData| stroke.samples.iter().any(|s| carried(s) == Some((1, sum)));
+    let group = (0..strokes.len()).filter(|i| with(strokes[*i])).collect();
+    complete(strokes, group, |text| self::sum(text) as u16 == sum)
+}
+
+/// The text of a group of strokes that carry its checksum. What they do not have themselves lies between
+/// two of them on the page: a plot repeats its text from stroke to stroke. Where strokes are missing there
+/// it is completed by others that say the same about the words both have: first by those that agree in
+/// all of them, then by those that an eraser may have cut at both ends.
+fn complete(strokes: &[&StrokeData], mut group: Vec<usize>, is_it: impl Fn(&str) -> bool) -> Option<String> {
+    let votes = |group: &[usize]| Votes::of(group.iter().map(|i| strokes[*i]));
+    if let Some(text) = votes(&group).text() {
+        return Some(text);
+    }
+    let between = |pair: &[usize]| Votes::of(strokes[pair[0]..=pair[1]].iter().copied()).text().filter(|text| is_it(text));
+    if let Some(text) = group.windows(2).find_map(between) {
+        return Some(text);
+    }
     let mut cuts = 0;
-    loop {
-        let votes = Votes::of(group.iter().copied());
+    for _ in 0..MAX_ROUNDS {
+        let votes = votes(&group);
         if let Some(text) = votes.text() {
             return Some(text);
         }
-        let joins = |stroke: &&&StrokeData| {
-            let (same, other) = compare(stroke, |i| votes.best(i));
+        let joins = |i: &usize| {
+            let (same, other) = compare(strokes[*i], |word| votes.best(word));
             same > other && other <= cuts
         };
-        let grown: Vec<&StrokeData> = strokes.iter().filter(joins).copied().collect();
+        let grown: Vec<usize> = (0..strokes.len()).filter(joins).collect();
         if grown.len() > group.len() {
             group = grown;
         } else if cuts == 0 {
             cuts = 2;
         } else {
-            return None;
+            break;
         }
+    }
+    None
+}
+
+/// The strokes that carry texts, by the checksums of these.
+pub(super) struct Index<'a> {
+    strokes: Vec<&'a StrokeData>,
+    /// Those that say this about one of the two words of the checksum.
+    with: HashMap<(usize, u16), Vec<usize>>,
+}
+
+impl<'a> Index<'a> {
+    pub fn new(strokes: Vec<&'a StrokeData>) -> Index<'a> {
+        let mut with: HashMap<(usize, u16), Vec<usize>> = HashMap::new();
+        for (n, stroke) in strokes.iter().enumerate() {
+            for word in stroke.samples.iter().filter_map(carried).filter(|(i, _)| (1..=2).contains(i)) {
+                let those = with.entry(word).or_default();
+                if those.last() != Some(&n) {
+                    those.push(n);
+                }
+            }
+        }
+        Index { strokes, with }
+    }
+
+    /// The strokes that carry both words of this checksum, or one of them and nothing about the other.
+    pub fn with(&self, sum: u32) -> impl Iterator<Item = &'a StrokeData> + '_ {
+        self.numbers(sum).map(|n| self.strokes[n])
+    }
+
+    fn numbers(&self, sum: u32) -> impl Iterator<Item = usize> + '_ {
+        let words = [(1, sum as u16), (2, (sum >> 16) as u16)];
+        let [first, second] = words.map(|word| self.with.get(&word).map_or(&[][..], |those| &those[..]));
+        let is_silent = |n: usize, i: usize| !self.strokes[n].samples.iter().filter_map(carried).any(|(other, _)| other == i);
+        let one = first.iter().filter(move |n| second.binary_search(n).is_ok() || is_silent(**n, 2));
+        let other = second.iter().filter(move |n| first.binary_search(n).is_err() && is_silent(**n, 1));
+        one.chain(other).copied()
+    }
+
+    /// The text with this checksum.
+    pub fn text(&self, checksum: u32) -> Option<String> {
+        let is_it = |text: &str| sum(text) == checksum;
+        let mut group: Vec<usize> = self.numbers(checksum).collect();
+        group.sort_unstable();
+        complete(&self.strokes, group, is_it).filter(|text| is_it(text))
     }
 }

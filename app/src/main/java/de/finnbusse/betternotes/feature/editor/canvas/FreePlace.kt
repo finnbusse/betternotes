@@ -515,7 +515,7 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
  * lies at [view]: its ink, its images, its text boxes, and the guests that lie there, but not one [of]
  * the same kind. Main thread; workers draw it.
  */
-internal suspend fun CanvasEditorController.inkInView(ps: PageSlot, of: Class<out PageGuest>, view: PageView = viewOf(ps), area: Rect? = null): InkMap {
+internal suspend fun CanvasEditorController.inkInView(ps: PageSlot, of: Class<out PageGuest>? = null, view: PageView = viewOf(ps), area: Rect? = null): InkMap {
     val map = if (area == null) InkMap.of(viewport.width, viewport.height, density) else InkMap.of(area, density)
     map.addWhere { l, t, r, b -> guests.covers(l, t, r, b, but = of) }
     val scale = view.scale

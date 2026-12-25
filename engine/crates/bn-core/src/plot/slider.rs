@@ -1,5 +1,9 @@
-//! A slider: what a letter stands for, shown as a ring on a piece of number line, with the name and
-//! the value above its left end.
+//! A slider: what a letter stands for, shown as a filled knob on a piece of number line, with the name
+//! and the value above its left end.
+//!
+//! The knob is a ring whose line is so wide that it fills it: every version shows that as a disc, and
+//! unlike a single dot it tells its size and whether an eraser has been there. Line, ticks and numbers
+//! go on below it, so nothing of them changes with the value.
 //!
 //! It is a coordinate system with one axis: a tick is 1 cm long whatever the axes of the plot do. All
 //! of it is drawn in lines of even width without a shape, also the ticks: such lines keep the times
@@ -16,16 +20,16 @@ use crate::geom::{dvec2, DVec2};
 
 /// Distance of two ticks in pt: 1 cm.
 pub(super) const CM: f64 = 72.0 / 2.54;
-/// Radius of the ring, to the middle of its line, in pt.
-pub(super) const RADIUS: f64 = 4.25;
+/// Radius of the ring, to the middle of its line, and the width of that, in pt.
+pub(super) const RADIUS: f64 = 2.4;
+pub(super) const KNOB_WIDTH: f64 = 5.2;
 /// Height of the numbers, and space between them and the ticks, in pt.
 const HEIGHT: f64 = 0.25 * CM;
-const GAP: f64 = 2.6;
+const GAP: f64 = 7.0;
 /// How far the baseline of name and value is above the line, in pt.
 const RISE: f64 = 10.0;
-/// A tick so close to the ring would touch its line, in pt.
-const RING_ROOM: f64 = 0.3;
-/// The line of a slider without axes as a share of that of its ring, and its limits in pt.
+/// The lines of a slider without axes as a share of the width it is described with, and their limits in
+/// pt.
 const THIN_SHARE: f64 = 0.5;
 const THIN: (f64, f64) = (0.6, 1.0);
 /// Points on a stroke are at most this far apart in pt, and there are at least so many: whatever an
@@ -41,7 +45,7 @@ const TENTHS: i64 = 10;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Slider {
     pub letter: Parameter,
-    /// The colour of everything, and the width of the ring on the page.
+    /// The colour of everything, and a width: without axes the thin lines go by it.
     pub ink: Ink,
     /// The first and the last tick, counted from the 0.
     pub from: i64,
@@ -133,17 +137,11 @@ impl Slider {
         let ink = |width: f64| Ink { width: (width * scale) as f32, ..self.ink };
         let mut pen = Pen { frame: &frame, flags, strokes: Vec::new() };
         let mut parts = Vec::new();
-        let centre = self.ring(value);
-
         let gaps: Vec<[f64; 2]> = self.gaps.iter().map(|gap| gap.map(|tick| tick * CM)).collect();
-        for [from, to] in [[frame.left, frame.right.min(centre.x - RADIUS)], [frame.left.max(centre.x + RADIUS), frame.right]] {
-            if from < to {
-                let line = [dvec2(from, 0.0), dvec2(to, 0.0)];
-                without_gaps(&line, &gaps).iter().for_each(|piece| pen.line(ink(thin), &dense(piece)));
-            }
-        }
+        let line = [dvec2(frame.left, 0.0), dvec2(frame.right, 0.0)];
+        without_gaps(&line, &gaps).iter().for_each(|piece| pen.line(ink(thin), &dense(piece)));
         parts.push(pen.part(Key::Rail(self.letter)));
-        for (k, x) in (self.from..=self.to).map(|k| (k, k as f64 * CM)).filter(|(_, x)| (x - centre.x).abs() > RADIUS + RING_ROOM) {
+        for (k, x) in (self.from..=self.to).map(|k| (k, k as f64 * CM)) {
             pen.line(ink(thin), &dense(&[dvec2(x, -TICK), dvec2(x, TICK)]));
             parts.push(pen.part(Key::Notch(self.letter, k)));
         }
@@ -157,7 +155,7 @@ impl Slider {
         let (text, [left, _], baseline) = self.writing(value, decimal);
         digits::write(&text, dvec2(left, baseline), NAME_SCALE * HEIGHT).iter().for_each(|line| pen.line(ink(f64::from(NAME_WIDTH)), &dense(line)));
         parts.push(pen.part(Key::Value(self.letter)));
-        pen.line(self.ink, &ring(centre, RADIUS));
+        pen.line(ink(KNOB_WIDTH), &ring(self.ring(value), RADIUS));
         parts.push(pen.part(Key::Ring(self.letter)));
         parts
     }

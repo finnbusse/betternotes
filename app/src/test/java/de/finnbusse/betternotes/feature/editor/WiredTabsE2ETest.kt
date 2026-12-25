@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.editor
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -37,14 +36,12 @@ import java.io.File
 internal class WiredTabsE2ETest : WiredEditorBase() {
     private var route by mutableStateOf("")
 
-    /** The editor as the app hosts it: each tab is an editor of its own. */
+    /** The editor as the app hosts it: another tab is another notebook on the same screen. */
     private fun host(): CanvasEditorController {
         val split = SplitViewState()
         route = a.id
         show(split) {
-            key(route) {
-                EditorScreen(route, null, onBack = {}, onSwitchDocument = { switched += it; route = it }, onOpenInNewWindow = {}, split = split)
-            }
+            EditorScreen(route, null, onBack = {}, onSwitchDocument = { switched += it; route = it }, split = split)
         }
         rest()
         return left().controller

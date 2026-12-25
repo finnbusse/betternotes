@@ -107,6 +107,9 @@ mod tests {
             let letter = Parameter::named(symbol).expect("a letter");
             assert_eq!((letter.number(), letter.symbol(), Parameter::named(symbol.to_ascii_uppercase())), (i, symbol, Some(letter)));
         }
+        // Ink on somebody's page says these numbers: none of them may ever change.
+        let written = [('a', 0), ('b', 1), ('c', 2), ('d', 3), ('k', 4), ('m', 5), ('n', 6), ('p', 7), ('q', 8), ('r', 9), ('s', 10), ('t', 11)];
+        assert!(written.into_iter().all(|(symbol, number)| Parameter::named(symbol).map(Parameter::number) == Some(number)));
         assert!("efghijlouvwxyzαä1".chars().all(|c| Parameter::named(c).is_none()));
         assert_eq!(Parameter::numbered(SYMBOLS.len()), None);
     }

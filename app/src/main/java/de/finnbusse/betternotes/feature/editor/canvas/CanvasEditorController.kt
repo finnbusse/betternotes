@@ -602,7 +602,7 @@ class CanvasEditorController internal constructor(
     }
 
     /** Where the page stood in its room when that began to change. */
-    private val roomPlace = RoomPlace()
+    private val placeInRoom = PlaceInRoom()
 
     /**
      * The room of the page changes: the size of the canvas (the divider of the split view, the
@@ -615,16 +615,16 @@ class CanvasEditorController internal constructor(
         val vp = viewport
         if (!restored || !vp.hasSize) return change(vp)
         val rested = !input.isGesturing && !input.needsStillPage && !animator.isRunning && !input.pull.holdsView && !vp.isOutOfBounds()
-        if (!roomPlace.isStill(vp)) roomPlace.take(vp)
+        if (!placeInRoom.isStill(vp)) placeInRoom.take(vp)
         val x = vp.focusX
         val top = vp.padTop
         val middle = vp.height / 2f
         graphDesk.placing()
         change(vp)
         // A page that rested goes on resting: not under a bar at the top, not off its edge.
-        roomPlace.put(vp, rested)
+        placeInRoom.put(vp, rested)
         animator.onPlaced()
-        if (roomPlace.keepsTop) graphDesk.placed(x, top, vp.focusX, vp.padTop) else graphDesk.placed(x, middle, vp.focusX, vp.height / 2f)
+        if (placeInRoom.keepsTop) graphDesk.placed(x, top, vp.focusX, vp.padTop) else graphDesk.placed(x, middle, vp.focusX, vp.height / 2f)
         paddingMoving = true
         paddingSettlesAt = SystemClock.uptimeMillis() + PADDING_SETTLE_MS
         selectionState.publish()

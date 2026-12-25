@@ -151,7 +151,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (14) of both sides.
+compares names, parameter types, results and the ABI number (15) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -247,6 +247,15 @@ Rules of single features:
   rubbed out. `plotReplace` compares the drawing before and after part by part, and what is the
   same keeps its strokes (`plot/replace.rs`). While a plot is open its strokes stay on the page
   and are only left out by tiles with `RENDER_SKIP_LIFTED`.
+- **A slider is ink too**: letters in a term stand for numbers (`plot/letters.rs`), and the slider of
+  a letter is a piece of number line with a filled knob, drawn as lines of even width
+  (`plot/slider.rs`). It can lie anywhere on the page, so its points do not carry the text of the
+  plot but 48 bits that name it: the letter, the part of the slider and the CRC-32 of that text
+  (`plot/link.rs`). `plotKnobs` draws every slider of a plot once more, unseen, lays it over the
+  knob on the page and takes for it what lies there (`plot/knobs.rs`), once per state of the
+  strokes. A slider without its plot, turned, or torn apart is ordinary ink. Its value is never
+  read from the place of the knob, but from the text; the two agree or it is no slider. A new
+  value goes through `plotReplace`, in one undo step and one record of the page log.
 - **What is said about a curve is true**: `plotPlaces` works out every value together with the most
   it can be off (`plot/near.rs`), and names a place only when a sign is beyond doubt on both sides.
 - **Axes without a memory**: `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
@@ -265,7 +274,9 @@ Rules of single features:
 ABI 13 was these functions up to `plotReadAxes`, `pageInkSince`, `pageCopyElements` (`bn-core/src/transfer.rs`) and
 `strokeSetGuide` (`bn-core/src/session.rs`). The larger ones have files of their own, so that they
 can be changed independently. ABI 14 added what a finger on a curve needs (`plotPlaces` to
-`plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`:
+`plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`. ABI 15 added
+letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, and sliders with
+`plotKnobs`:
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
@@ -276,6 +287,7 @@ can be changed independently. ABI 14 added what a finger on a curve needs (`plot
 | `plotCheck`, `plotTangent`, `plotDerivative`, `plotReach`, `plotIsEverywhere`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
 | `plotPlaces`, `plotRunning`, `plotNearest`, `plotFit` | `ext_plot.rs` | `plot/special.rs`, `words.rs`, `nearest.rs`, `fit.rs`, on `near.rs` |
 | `plotAt`, `plotLift`, `plotDrop`, `plotReplace` | `ext_plot.rs` | `plot/ink.rs`, `replace.rs`, on `memory.rs` |
+| `plotLetters`, `plotKnobs` | `ext_plot.rs` | `plot/letters.rs`; `knobs.rs`, on `slider.rs` and `link.rs` |
 | `NativePdf.textRows` | `ext_rows.rs` | `bn-pdf/src/rows.rs` (`rows/`: fonts, words, lines) |
 
 Layers the app composites per page, bottom to top:
@@ -698,7 +710,7 @@ Other additions in 1.2 (all additive, with defaults):
     are numbers (`Moving`) that only layout and drawing read: opening, closing, changing places and a
     finger on the divider compose nothing per frame. A canvas whose size or padding changes puts its
     page into the new room at once and leaves tiles, new pages and saving the view for when it rests
-    (`CanvasEditorController.changeRoom`, `RoomPlace`). A room that only gets lower or higher covers
+    (`CanvasEditorController.changeRoom`, `PlaceInRoom`). A room that only gets lower or higher covers
     and uncovers the page from below; it does not move. While the pen writes everything stands still, also
     without animations: a notebook keeps its place and its controller until its last stroke is finished
     (`SplitPaper.isWrittenOn`), and a page the pen lands on is opaque at once. The desk ends

@@ -158,7 +158,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         setUp()
         writtenNotebook(3)
         show(SplitViewState()) {
-            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, modifier = Modifier.requiredSize(size), split = SplitViewState())
+            EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, modifier = Modifier.requiredSize(size), split = SplitViewState())
         }
         rest()
         val c = left().controller

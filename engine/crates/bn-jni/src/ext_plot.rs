@@ -4,7 +4,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use jni::objects::{JDoubleArray, JFloatArray, JString};
-use jni::sys::{jboolean, jbyteArray, jdouble, jdoubleArray, jfloat, jint, jlong, jstring, JNI_FALSE};
+use jni::sys::{jboolean, jbyteArray, jdouble, jdoubleArray, jfloat, jfloatArray, jint, jlong, jstring, JNI_FALSE};
 use jni::JNIEnv;
 
 use bn_core::geom::{vec2, Rect, Vec2};
@@ -53,6 +53,11 @@ native!(fn plotDerivative(env, term: JString<'l>) -> jstring = std::ptr::null_mu
         Some(text) => Ok(env.new_string(text).map_err(jni_fail)?.into_raw()),
         None => Ok(std::ptr::null_mut()),
     }
+});
+
+native!(fn plotLetters(env, term: JString<'l>) -> jstring = std::ptr::null_mut(); {
+    let letters = plot::letters(&string(env, &term)?);
+    Ok(env.new_string(letters).map_err(jni_fail)?.into_raw())
 });
 
 native!(fn plotIsEverywhere(env, term: JString<'l>) -> jboolean = JNI_FALSE; {
@@ -149,6 +154,11 @@ native!(fn plotAt(env, handle: jlong, x: jfloat, y: jfloat, reach: jfloat, out: 
         Some((description, _)) => Ok(env.new_string(description).map_err(jni_fail)?.into_raw()),
         None => Ok(std::ptr::null_mut()),
     }
+});
+
+native!(fn plotKnobs(env, handle: jlong) -> jfloatArray = std::ptr::null_mut(); {
+    let knobs = page(handle)?.view().plot_knobs();
+    float_array(env, &knobs)
 });
 
 native!(fn plotLift(env, handle: jlong, x: jfloat, y: jfloat, reach: jfloat, out_dirty: JFloatArray<'l>) -> jboolean = JNI_FALSE; {

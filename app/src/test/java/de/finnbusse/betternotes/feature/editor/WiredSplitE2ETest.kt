@@ -2,7 +2,6 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.view.MotionEvent
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -50,9 +49,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         split = SplitViewState(second)
         route = a.id
         show(split) {
-            key(route) {
-                EditorScreen(route, null, onBack = {}, onSwitchDocument = { switched += it; route = it }, onOpenInNewWindow = {}, split = split)
-            }
+            EditorScreen(route, null, onBack = {}, onSwitchDocument = { switched += it; route = it }, split = split)
         }
         rest()
     }
@@ -317,11 +314,12 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         val lay = c.viewport.ty
         val x = c.toScreenX(c.slots[0], left)
         val y = c.toScreenY(c.slots[0], session.originY)
-        finger(view, x, y, x - 200f, y + 200f)
+        // upwards: the notebook lies at its beginning, as it did beside the other one
+        finger(view, x, y, x - 200f, y - 200f)
         rest()
         pause()
         val height = c.viewport.ty
-        assertTrue("the page was moved", height - lay > 100f)
+        assertTrue("the page was moved: from $lay to $height", lay - height > 100f)
         click("Abbrechen")
         rest()
         assertEquals(height, c.viewport.ty, 1f)
