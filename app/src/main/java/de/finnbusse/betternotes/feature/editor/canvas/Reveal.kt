@@ -39,10 +39,20 @@ internal fun CanvasEditorController.travelTo(scale: Float, docX: Float, docY: Fl
 /** So many places further down are tried for what would lie under a panel. */
 private const val PLACES = 6
 
+/** So much (dp) has to be seen of something that is tall. */
+private const val BEGINNING_DP = 48f
+
+/**
+ * More than half as high as the free part of the window, all lines below a place for instance: where it
+ * begins stands for all of it. [height] and [free] in px.
+ */
+private fun isTall(height: Float, free: FloatArray) = height * 2f > free[3] - free[1]
+
 /**
  * Brings [rect] (page pt) of [ps] into the free part of the window, a third of the way down and as large
- * as it is; further down, or beside it, when a panel lies there. The page stays, or goes on to where it
- * is going, when [rect] can be seen there; each direction moves only if it has to.
+ * as it is; further down, or beside it, when a panel lies there. Of something tall it is the upper edge
+ * that comes there. The page stays, or goes on to where it is going, when [rect] can be seen there; each
+ * direction moves only if it has to.
  */
 internal fun CanvasEditorController.reveal(ps: PageSlot, rect: RectF) {
     val vp = viewport
@@ -53,7 +63,6 @@ internal fun CanvasEditorController.reveal(ps: PageSlot, rect: RectF) {
     vp.freeArea(free)
     val s = rest[0]
     val x = pageLeft(ps) + rect.centerX()
-    val y = pageTop(ps) + rect.centerY()
 
     val halfX = rect.width() * s / 2f
     val freeX = free[2] - free[0]
@@ -73,12 +82,17 @@ internal fun CanvasEditorController.reveal(ps: PageSlot, rect: RectF) {
         docX = if (spare <= 0f) l.centerX(ps.index) else docX.coerceIn(l.centerX(ps.index) - spare / 2f, l.centerX(ps.index) + spare / 2f)
     }
 
-    val halfY = rect.height() * s / 2f
     val freeY = free[3] - free[1]
-    val airY = min(AIR_DP * density, freeY / 2f - halfY).coerceAtLeast(0f)
+    val high = rect.height() * s
+    val tall = isTall(high, free)
+    val y = pageTop(ps) + if (tall) rect.top else rect.centerY()
+    // how far it reaches from there
+    val up = if (tall) 0f else high / 2f
+    val down = if (tall) min(high, freeY * 2f / 3f) else high / 2f
+    val airY = min(AIR_DP * density, (freeY - up - down) / 2f).coerceAtLeast(0f)
     val atY = y * s + rest[2]
     val restY = (vp.focusY - rest[2]) / s
-    val staysY = atY - halfY >= free[1] + airY && atY + halfY <= free[3] - airY
+    val staysY = atY - up >= free[1] + airY && atY + down <= free[3] - airY
 
     val end = FloatArray(2)
     /** Whether [rect] can be seen when doc point ([dx], [dy]) has come as near to ([fx], [fy]) as it can. */
@@ -86,15 +100,15 @@ internal fun CanvasEditorController.reveal(ps: PageSlot, rect: RectF) {
         vp.clampTarget(s, dx, dy, fx, fy, end)
         val cx = (x - end[0]) * s + fx
         val cy = (y - end[1]) * s + fy
-        return !isUnderPanel(cx - halfX, cy - halfY, cx + halfX, cy + halfY, free)
+        return !isUnderPanel(cx - halfX, cy - up, cx + halfX, cy + down, free)
     }
 
     if (staysY && isSeen(docX, restY, vp.focusX, vp.focusY)) {
         if (abs(docX - restX) * s >= 1f) travelTo(s, docX, restY)
         return
     }
-    val third = free[1] + max(freeY / 3f, airY + halfY)
-    val low = max(third, free[3] - airY - halfY)
+    val third = free[1] + max(freeY / 3f, airY + up)
+    val low = max(third, free[3] - airY - down)
     val beside = if (turned || halfX * 2 > freeX) floatArrayOf() else floatArrayOf(free[0] + airX + halfX, free[2] - airX - halfX)
     for (side in -1..beside.lastIndex) {
         val dx = if (side < 0) docX else x
@@ -119,7 +133,7 @@ private fun CanvasEditorController.isUnderPanel(l: Float, t: Float, r: Float, b:
     return !(ink.isCovered(free[0], t, free[0] + edge, b) && ink.isCovered(free[2] - edge, t, free[2], b))
 }
 
-/** Whether so much of [rect] (page pt) of [ps] lies in the free part of the window that one sees it change. */
+/** Whether so much of [rect] (page pt) of [ps] lies in the free part of the window that one sees it change: a third of it, and of something tall where it begins. */
 internal fun CanvasEditorController.isNoticed(ps: PageSlot, rect: RectF): Boolean {
     val free = FloatArray(4)
     viewport.freeArea(free)
@@ -129,5 +143,8 @@ internal fun CanvasEditorController.isNoticed(ps: PageSlot, rect: RectF): Boolea
     val b = toScreenY(ps, rect.bottom)
     val w = min(r, free[2]) - max(l, free[0])
     val h = min(b, free[3]) - max(t, free[1])
-    return w > 0f && h > 0f && w * h * 3f >= min((r - l) * (b - t), (free[2] - free[0]) * (free[3] - free[1]))
+    if (w <= 0f || h <= 0f) return false
+    val freeX = free[2] - free[0]
+    if (isTall(b - t, free) && t >= free[1] && h >= BEGINNING_DP * density && w * 3f >= min(r - l, freeX)) return true
+    return w * h * 3f >= min((r - l) * (b - t), freeX * (free[3] - free[1]))
 }
