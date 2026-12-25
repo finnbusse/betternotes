@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
 import android.content.Context
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -84,6 +85,38 @@ class SetFormulaTest {
         assertTrue("$first and $minus", first.right < minus)
         assertTrue("digits are .69 em high and stand on the line", first.top < -.69f * 90 && first.bottom > 0)
         assertEquals((first.left + first.right) / 2, set.middle(0..1), .05f * 90)
+    }
+
+    /** So much is left of the ink and so much right of it. */
+    @Test
+    fun theGroundHasTheSameAirOnBothSides() {
+        val set = set("7 x + 7 · 2")
+        val near = set.ground(0..0)
+        val free = set.ground(3..3)
+        // a digit has .05 em of its own at each side
+        fun air(box: Rect, from: Int) = set.x(from) - box.left to box.right - set.x(from + 1)
+        val (left, right) = air(near, 0)
+        assertTrue("the x stands close, so there is less at the left too: $left and $right", left < .11f * 90 && left - right < .06f * 90)
+        val (before, after) = air(free, 3)
+        assertEquals("nothing is near", before, after, .02f * 90)
+        assertTrue(before > left)
+    }
+
+    @Test
+    fun largeNumbersStandInGroupsOfThree() {
+        val eight = set("8 8").let { it.x(1) - it.x(0) }
+        val comma = set("8 , 8").let { it.x(2) - it.x(1) }
+        fun groups(keys: String): String {
+            val set = set(keys)
+            return keys.split(' ').withIndex().joinToString("") { (i, key) -> key + if (set.x(i + 1) - set.x(i) > (if (key == ",") comma else eight) * 1.1f) " " else "" }
+        }
+        assertEquals("four digits are read at a glance", "8888", groups("8 8 8 8"))
+        assertEquals("88 888", groups("8 8 8 8 8"))
+        assertEquals("888 888", groups("8 8 8 8 8 8"))
+        assertEquals("8 888 888", groups("8 8 8 8 8 8 8"))
+        assertEquals("only in front of the comma", "88 888,88888", groups("8 8 8 8 8 , 8 8 8 8 8"))
+        val gap = set("8 8 8 8 8")
+        assertEquals("a tap on it finds the cursor there", 2, gap.gapAt(gap.x(2), gap.middle(2)))
     }
 
     /** The end of an exponent and what comes behind it share a place: the height of the tap decides. */

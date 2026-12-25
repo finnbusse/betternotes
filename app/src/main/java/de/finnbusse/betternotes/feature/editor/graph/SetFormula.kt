@@ -203,20 +203,23 @@ internal class SetFormula(
     /**
      * The ground behind the number or letter [of], seen from the baseline: under a finger that can pull
      * it, or because it is selected. It takes no room, so nothing moves when it comes: where a neighbour
-     * is near it lies behind that.
+     * is near it lies behind that, and then there is less of it on the other side too.
      */
     fun ground(of: IntRange): Rect {
         val em = ems[of.first]
         val raise = raises[of.first]
         val isIn = levels[of.first] > 0
         val isSigned = signs[of.first].let { it == PLUS || it == MINUS }
+        val isNearLeft = !isSigned && isNear(of.first, before = true)
+        val isNearRight = isNear(of.last + 1, before = false)
         val left = when {
             isIn -> .1f
+            isNearLeft -> .025f
+            isNearRight -> .07f
             isSigned -> .115f
-            isNear(of.first, before = true) -> .025f
             else -> .15f
         }
-        val right = if (isIn) .195f else if (isNear(of.last + 1, before = false)) .03f else .155f
+        val right = if (isIn) .195f else if (isNearRight) .03f else if (isNearLeft) .07f else .155f
         val above = if (isIn) .933f else .907f
         val below = if (isIn) .245f else .219f
         return Rect(starts[of.first] - left * em, -raise - above * em, ends[of.last] + right * em, -raise + below * em)
@@ -333,6 +336,7 @@ internal class SetFormula(
         for (i in signs.indices) {
             // the · that comes with a sign stands in front of its gap
             if (formula.isTimesBefore(i)) times(em, raise)
+            if (beginsGroup(signs, i)) x += em * GROUP
             gaps[i] = x
             levels[i] = level
             ems[i] = em
@@ -395,6 +399,17 @@ internal class SetFormula(
         var from = at
         while (isDigit(signs.getOrNull(from - 1))) from--
         return if (from == at) 0f else if ((signs.getOrNull(from - 1) as? Sign.Plain)?.char == '/') .1f else .03f
+    }
+
+    /** From five digits in front of the comma on they stand in groups of three: nobody counts zeros at a glance. */
+    private fun beginsGroup(signs: List<Sign>, at: Int): Boolean {
+        if (at == 0 || !isDigit(signs[at]) || !isDigit(signs[at - 1])) return false
+        var to = at
+        while (isDigit(signs.getOrNull(to))) to++
+        if ((to - at) % 3 != 0) return false
+        var from = at
+        while (isDigit(signs.getOrNull(from - 1))) from--
+        return to - from >= GROUPED_FROM && (signs.getOrNull(from - 1) as? Sign.Plain)?.char != ','
     }
 
     private fun isDigit(sign: Sign?) = sign is Sign.Plain && sign.char.isDigit()
@@ -478,6 +493,8 @@ internal class SetFormula(
         private const val LOWER = 0.22f
         private const val SPACE = 0.2f
         private const val SPACE_RAISED = 0.04f
+        private const val GROUP = 0.15f
+        private const val GROUPED_FROM = 5
         private const val CLOSE = 0.02f
         private const val TIMES_SPACE = 0.14f
         private const val EQUALS_SPACE = 0.24f
