@@ -56,12 +56,15 @@ internal class PrintRowPicturesTest {
     /** From the word [from] to the word [to] of the line that begins at ([l], [t]); with [left] the pen comes down there. */
     private class Mark(val l: Int, val t: Int, val from: Int, val to: Int, val color: Int = YELLOW, val left: Float? = null)
 
+    /** A stroke along [pts] with a pen of [width] pt. */
+    private class Stroke(val pts: List<Pt>, val width: Float = 14f)
+
     /**
      * The page [page] with [marks], seen at [scale] dp a pt with ([x], [y]) pt in the corner below
-     * the bars. [lines]: they lie on their lines; else they are what the hand drew. [free] is that in
-     * any case.
+     * the bars. [lines]: they lie on their lines; else they are what the hand drew. [more] comes after
+     * them.
      */
-    private fun marked(page: Int, marks: List<Mark>, scale: Float, x: Float, y: Float, lines: Boolean, dark: Boolean, free: (PrintHand) -> List<List<Pt>>): Bitmap {
+    private fun marked(page: Int, marks: List<Mark>, scale: Float, x: Float, y: Float, lines: Boolean, dark: Boolean, more: (PrintHand) -> List<Stroke>): Bitmap {
         val before = harness?.controller?.docId
         harness?.close()
         val doc = PrintedPages.notebook(app, page)
@@ -93,8 +96,11 @@ internal class PrintRowPicturesTest {
             h.stroke(hand.draw(hand.usual(), (m.left ?: row.w[2 * m.from]) + hand.gauss(0.5f * mm), height, row.w[2 * m.to + 1] + hand.gauss(0.5f * mm), height + hand.gauss(0.4f * mm)), PointerKind.STYLUS, 4, PrintHand.STEP_MS)
         }
         if (lines) for ((m, box) in marks.zip(PrintedPages.marks(h.handle))) check(rows.at(m.l, m.t), box)
-        val others = free(PrintHand(glassMmPerPt(c.viewport.scale, d), seed = 60))
-        for (pts in others) h.stroke(pts, PointerKind.STYLUS, 4, PrintHand.STEP_MS)
+        val others = more(PrintHand(glassMmPerPt(c.viewport.scale, d), seed = 60))
+        for (stroke in others) {
+            h.configure { it.copy(highlighterWidth = stroke.width) }
+            h.stroke(stroke.pts, PointerKind.STYLUS, 4, PrintHand.STEP_MS)
+        }
         assertEquals(marks.size + others.size, NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_HIGHLIGHT))
         waitUntil(message = "ground") { c.isRenderIdle }
         return h.renderPages()
@@ -108,9 +114,9 @@ internal class PrintRowPicturesTest {
     /** In the whole editor. */
     private fun shot(
         name: String, page: Int, marks: List<Mark>, scale: Float, x: Float, y: Float,
-        lines: Boolean = true, dark: Boolean = false, free: (PrintHand) -> List<List<Pt>> = { emptyList() },
+        lines: Boolean = true, dark: Boolean = false, more: (PrintHand) -> List<Stroke> = { emptyList() },
     ) {
-        val picture = marked(page, marks, scale, x, y, lines, dark, free)
+        val picture = marked(page, marks, scale, x, y, lines, dark, more)
         screenshot(name, app, dark) {
             EditorScaffold(
                 docId = h.controller.docId,
@@ -154,10 +160,22 @@ internal class PrintRowPicturesTest {
     @Test
     fun free() = shot("marker_free", WORKSHEET, listOf(Mark(57, 110, 0, 4)), 2.1f, 0f, 66f) { hand ->
         listOf(
-            hand.draw(hand.usual(), 136f, 159.5f, 284f, 159f, 284f, 173f, 60f, 174f),
-            hand.around(161.5f, 255.5f, 27f, 14f, 200f),
-            hand.draw(hand.usual(), 366f, 201f, 475f, 201f),
-            hand.draw(PrintHand.Way(), 40f, 214f, 44f, 219f, 51f, 206f),
+            Stroke(hand.draw(hand.usual(), 136f, 159.5f, 284f, 159f, 284f, 173f, 60f, 174f)),
+            Stroke(hand.around(161.5f, 255.5f, 27f, 14f, 200f)),
+            Stroke(hand.draw(hand.usual(), 366f, 201f, 475f, 201f)),
+            Stroke(hand.draw(PrintHand.Way(), 40f, 214f, 44f, 219f, 51f, 206f)),
+        )
+    }
+
+    /** Words of two and three letters; a word whose end was forgotten at first; a thin pen below the words, and a wide one between two lines. */
+    @Test
+    fun small() = shot("marker_small", WORKSHEET, listOf(Mark(57, 110, 1, 1), Mark(57, 125, 4, 4, GREEN), Mark(310, 125, 5, 5, PINK), Mark(310, 139, 2, 2)), 2.1f, 0f, 66f) { hand ->
+        listOf(
+            Stroke(hand.draw(PrintHand.Way(), 133f, 145f, 160f, 146f)),
+            Stroke(hand.draw(PrintHand.Way(speed = 60f), 181f, 144f, 187f, 145f)),
+            Stroke(hand.draw(PrintHand.Way(speed = 60f), 159f, 146f, 182f, 145f)),
+            Stroke(hand.draw(PrintHand.Way(), 85f, 213.5f, 196f, 213.8f), width = 6f),
+            Stroke(hand.draw(PrintHand.Way(), 58f, 264f, 234f, 264.3f), width = 26f),
         )
     }
 
