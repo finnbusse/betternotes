@@ -34,6 +34,8 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
 | `BnTheme.pane` (`BnPane`, radius 28dp) | large content areas on the backdrop |
 | `BnTheme.card` / `BnTheme.cardSelected` | cards, rows, chips inside a pane; selected = neutral darker tone |
 | `BnTheme.floating` (`BnFloatingSurface`) | toolbars, pills, popovers hovering above content |
+| `BnTheme.keyboard` | the ground of a keyboard the app draws itself |
+| `BnTheme.keyDigit` / `key` / `keyOff` | its keys: digits, everything else, what can do nothing now. Digits stand out most |
 
 - **`primary` (the ink colour) is reserved** for: the single main action of a screen (filled
   `Button`, FAB), the active tool / selected chip / selected toggle, switches and sliders.
@@ -61,6 +63,9 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
 - The serif (Newsreader, `BnTheme.type`) appears **at most once per view**: `heroSerif` for the
   greeting and big empty states, `headlineSerif` for sheet/dialog headlines, `titleSerif` for the
   wordmark and document titles on covers.
+- Mathematics is set in the same serif wherever it stands: line, key, chip, pill (`SetFormula`). Letters
+  are italic, digits, brackets and names of functions upright. That does not count as the one serif line
+  of a view. Words around it stay Google Sans Flex.
 - Numbers that matter (page counter, timers, zoom): `BnTheme.type.numeral`.
 - At most three text styles per card. Sentence case. German addresses the user with "du".
 
@@ -142,7 +147,10 @@ Motion explains, it never decorates: it says where something came from, where it
 | `slowEffectsSpec` | a size that must not swing: a popover that gets another content, a card that becomes a page, a name that opens beside a number |
 | Canvas | `SpringAxis(420, 0.92)` for every move of the page, friction 4.2/s for a fling, `SpringAxis(700, 0.72)` for the pull disc |
 
-One exception: during the back gesture the finger is the clock. Only there `tween(300, CubicBezierEasing(0.3f, 0f, 0.6f, 1f))`, because a sought spring would already be home at half the way.
+Two exceptions:
+
+- During the back gesture the finger is the clock. Only there `tween(300, CubicBezierEasing(0.3f, 0f, 0.6f, 1f))`, because a sought spring would already be home at half the way.
+- A keyboard the app draws itself comes and goes like the one of the system, and that one has no spring. It takes the time and the curve the system's keyboard was last seen with on this device (`KeyboardCurve`), and until then `tween(285, CubicBezierEasing(0.2f, 0f, 0f, 1f))`. What moves inside it, and the page that makes room, keep their springs.
 
 **Which change uses which**
 
@@ -152,6 +160,8 @@ One exception: during the back gesture the finger is the clock. Only there `twee
 | Another tab | the new one fades in over the old one, which stays opaque; no scaling |
 | A level deeper and back (folder, second level of a popover, pill or sheet) | `StepContent` with `depth`: the old is gone after a third, the new comes 24dp from the end; back is the mirror image |
 | Other content in the same place (section, grid/list, selection header, options of another tool) | `StepContent` without depth: the same fade, no shift |
+| A keyboard of the app | rises from the edge it belongs to and goes there again, measured once and only moved. Its keys can be pressed from the first frame |
+| A line comes into it | sign, formula and field glide to their new place together; what goes is gone in the first third, the new line comes in the second half. No key moves |
 | Popover | grows out of its button from 0.82, goes back into it; a new one may open while the old one still goes |
 | Sheet | rises, and always leaves downwards, also after a choice: `SheetHost` + `rememberLeavingSheetState` |
 | Change in a list (sort, pin, move, delete, add) | `moving()`; what was acted on flies above the others |
