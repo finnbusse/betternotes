@@ -7,6 +7,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.feature.handwriting.MlKitStarter
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.share.IncomingShare
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +57,7 @@ class BetterNotesApp : Application() {
                     withContext(Dispatchers.IO) { container.earlierStates.tidy(pageIds) }
                 }
             }
+            step("tidying shared files") { withContext(Dispatchers.IO) { IncomingShare.sweep(container) } }
             // It tells the user what is wrong. A process the system started for a backup has nobody to tell.
             container.presence.changes.first { container.presence.inFront }
             // Compare database and files once per process. Reports, never changes anything.

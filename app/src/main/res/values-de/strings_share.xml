@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files other apps share with BetterNotes. -->
+<resources>
+    <string name="share_title">Wohin?</string>
+    <plurals name="share_files">
+        <item quantity="one">%d Datei</item>
+        <item quantity="other">%d Dateien</item>
+    </plurals>
+    <string name="share_files_first">Die ersten %1$d von %2$d Dateien</string>
+    <string name="share_after_page">Nach Seite %d</string>
+    <string name="share_on_page">Auf Seite %d legen</string>
+    <string name="share_on_board">Auf das Whiteboard</string>
+    <string name="share_other">Anderes Heft …</string>
+    <string name="share_other_title">Anderes Heft</string>
+    <string name="share_working">Wird eingefügt …</string>
+    <plurals name="share_pages_added">
+        <item quantity="one">%d Seite eingefügt</item>
+        <item quantity="other">%d Seiten eingefügt</item>
+    </plurals>
+    <plurals name="share_pages_written_on">
+        <item quantity="one">Die beschriebene Seite bleibt.</item>
+        <item quantity="other">%d beschriebene Seiten bleiben.</item>
+    </plurals>
+</resources>

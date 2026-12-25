@@ -194,6 +194,7 @@ import de.finnbusse.betternotes.feature.editor.graph.GraphOnCanvas
 import de.finnbusse.betternotes.feature.editor.graph.GraphRoom
 import de.finnbusse.betternotes.feature.editor.graph.rememberGraphCard
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
+import de.finnbusse.betternotes.feature.share.ShareArrivalNotices
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -561,6 +562,7 @@ internal fun EditorScaffold(
         accepts = { event -> event is IntegrityEvent.StorageLow || panes.any { event.isAbout(it.docId) } },
         onStartOver = { event -> paneOf(event.docId)?.controller?.startOverOnDamagedPage(event.pageId) },
     )
+    ShareArrivalNotices(snackbar) { paneOf(it)?.controller }
     // How a recording ended: that it is there and where, or that it broke off.
     val panesNow by rememberUpdatedState(panes)
     val splitNow by rememberUpdatedState(split)

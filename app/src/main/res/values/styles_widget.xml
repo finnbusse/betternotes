@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- A sheet of the app over the home screen. -->
+    <!-- A sheet of the app over the home screen or another app. -->
     <style name="Theme.BetterNotes.Sheet">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

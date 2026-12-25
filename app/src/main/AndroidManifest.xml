@@ -55,10 +55,23 @@
                 <data android:scheme="content" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
-            <intent-filter android:label="@string/intent_open_pdf">
+        </activity>
+
+        <!-- What other apps share, in a sheet over them. Several files of different kinds come as */*, which matches any type. -->
+        <activity
+            android:name=".feature.share.ShareActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.BetterNotes.Sheet"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 
