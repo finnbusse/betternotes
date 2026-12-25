@@ -329,8 +329,7 @@ internal class Docked(
  * On the finger it is one button: the page stays in sight, and it need not turn at the sides.
  * Not [inUse] (it is going) it is taken away from the finger that has it.
  *
- * @param topReserved the room above it, which says how long it can be; [top] is that room just now,
- * read while laying out
+ * @param topReserved the room above it, where it lies at the top and which says how long it can be at a side
  */
 @Composable
 internal fun ToolbarDock(
@@ -340,7 +339,6 @@ internal fun ToolbarDock(
     topReserved: Dp,
     bottomReserved: Dp,
     modifier: Modifier = Modifier,
-    top: () -> Dp = { topReserved },
     collapsed: Boolean = false,
     inUse: Boolean = true,
     length: (anchor: ToolbarAnchor, maxWidth: Dp, maxHeight: Dp) -> DockLength = { _, _, _ -> DockLength(0.dp, ChromeDefaults.PillHeight) },
@@ -359,6 +357,7 @@ internal fun ToolbarDock(
         val marginPx = with(density) { margin.roundToPx() }
         // Its own speed never takes it over its neighbours.
         val swing = with(density) { ChromeDefaults.Gap.toPx() }
+        val topPx = with(density) { topReserved.roundToPx() }
         val bottomPx = with(density) { bottomReserved.roundToPx() }
 
         val availableWidth = maxWidth - margin * 2
@@ -383,7 +382,7 @@ internal fun ToolbarDock(
         fun placedNow(edge: ToolbarAnchor): Int = placed(edge, if (landed[0]) 0f else 1f - folding.open)
 
         fun rest(edge: ToolbarAnchor, size: IntSize, placed: Int): IntOffset =
-            restingOffset(edge, container, size, marginPx, with(density) { top().roundToPx() }, bottomPx, rtl, placed)
+            restingOffset(edge, container, size, marginPx, topPx, bottomPx, rtl, placed)
         val currentRest by rememberUpdatedState { edge: ToolbarAnchor, size: IntSize -> rest(edge, size, placedNow(edge)) }
         val currentContainer by rememberUpdatedState(container)
         val currentRtl by rememberUpdatedState(rtl)

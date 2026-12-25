@@ -112,6 +112,7 @@ import de.finnbusse.betternotes.feature.audio.AudioBar
 import de.finnbusse.betternotes.feature.audio.AudioError
 import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
+import de.finnbusse.betternotes.feature.audio.audioBarHeight
 import de.finnbusse.betternotes.feature.audio.barVisibleFor
 import de.finnbusse.betternotes.feature.audio.docId
 import de.finnbusse.betternotes.feature.audio.withoutTicks
@@ -197,12 +198,14 @@ import de.finnbusse.betternotes.feature.editor.chrome.rememberInsertLaunchers
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 import de.finnbusse.betternotes.feature.editor.chrome.rememberPagePanelLayout
 import de.finnbusse.betternotes.feature.editor.chrome.rememberPageRoom
+import de.finnbusse.betternotes.feature.editor.chrome.rememberRecordingPlace
 import de.finnbusse.betternotes.feature.editor.chrome.rememberToolbarDockState
 import de.finnbusse.betternotes.feature.editor.chrome.replaySeekTarget
 import de.finnbusse.betternotes.feature.editor.chrome.shareBitmap
 import de.finnbusse.betternotes.feature.editor.chrome.shortcutFor
 import de.finnbusse.betternotes.feature.editor.chrome.show
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
+import de.finnbusse.betternotes.feature.editor.chrome.toolbarDepth
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLayout
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLength
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
@@ -882,7 +885,8 @@ internal fun EditorScaffold(
     val searches = split?.takeIf { asks && imeVisible && it.chooser.searches }?.state?.choosing
     LaunchedEffect(searches, hasKeys) { if (searches != null) searched = searches else if (!hasKeys) searched = null }
     val searching = searched != null && !textEditing
-    val insets = (if (searching) WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.safeDrawing).asPaddingValues()
+    val withoutKeys = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val insets = if (searching) withoutKeys else WindowInsets.safeDrawing.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
 
     BoxWithConstraints(
@@ -915,6 +919,7 @@ internal fun EditorScaffold(
     ) {
         val compact = maxWidth < CompactWidth
         val windowWidth = maxWidth
+        val windowHeight = maxHeight
         // The edge the toolbar has, not the one it is held over: page and chrome move once, when it is let go.
         val anchor = dockState.anchor
         val pagePanelOpen = pagePanelShown(chrome.pagePanelOpen, windowWidth, chrome.focusMode)
@@ -925,8 +930,8 @@ internal fun EditorScaffold(
         // neither the page nor what keeps clear of the toolbar moves when a tool is chosen.
         val sideInsets = insets.calculateStartPadding(layoutDirection) + insets.calculateEndPadding(layoutDirection)
         fun toolbarAlong(width: Dp) = toolbarLayout(vertical = false, maxWidth = width - sideInsets - pagePanel.targetSpace - margin * 2, maxHeight = maxHeight, toolState)
-        val twoRows by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
-            derivedStateOf { !anchor.isVertical && !toolbarAlong(windowWidth).single }
+        val twoRows by remember(windowWidth, pagePanel, sideInsets, margin, toolState) {
+            derivedStateOf { !toolbarAlong(windowWidth).single }
         }
         val alongEdge = ChromeDefaults.PillHeight + ChromeDefaults.Gap + if (twoRows) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
         val topDock = if (anchor == ToolbarAnchor.TOP) alongEdge else 0.dp
@@ -958,9 +963,12 @@ internal fun EditorScaffold(
         val audioTitle = audioState.docId?.let { id -> tabs.firstOrNull { it.docId == id } }?.title?.takeIf { it.isNotBlank() && panes.any { pane -> pane.docId != audioState.docId } }
         // Measured, while recording and while playing: the player is higher than a pill, and wraps on a phone.
         val barHeights = remember { mutableStateMapOf<Boolean, Int>() }
-        val barHeight = with(density) { (barHeights[audioState is AudioState.Recording] ?: 0).toDp() }
-        val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, barHeight) + ChromeDefaults.Gap else 0.dp
-        // Pills glide out of the way of the bar and back with its edge, which takes its place without a swing; read only while laying out.
+        val barWidth = windowWidth - sideInsets - pagePanel.targetSpace - margin * 2
+        val isRecording = audioState is AudioState.Recording
+        val barHeight = barHeights[isRecording]?.let { with(density) { it.toDp() } } ?: audioBarHeight(isRecording, barWidth)
+        val audioRoom = if (audioState.barVisibleFor(audioDoc)) barHeight + ChromeDefaults.Gap else 0.dp
+        // Pills glide out of the way of the bar and back with its edge, which takes its place without a swing; read only
+        // while laying out. The toolbar and the page never do: the bar finds its place where they leave one.
         val pillRoom = roomForTheBar(audioRoom)
         val noticeRoom = roomForTheBar(if (chromeShown) audioRoom else 0.dp)
         val pageRoom = rememberPageRoom(
@@ -987,9 +995,9 @@ internal fun EditorScaffold(
         }
 
         Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // Where the chrome goes on below the first row; also what a toolbar at a side has above it, as it has a pill below it.
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
-            // Where the chrome goes on below the bar; it stays there while all of it goes.
-            val topReserved = topRow + audioRoom
+            val bottomRow = margin + ChromeDefaults.PillHeight
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
@@ -1056,13 +1064,20 @@ internal fun EditorScaffold(
                 }
             }
 
-            // Second row: audio transport, find panel, running work.
+            // Below it and a toolbar there: audio transport, find panel, running work.
+            val recordingPlace = rememberRecordingPlace(
+                dockState,
+                room = barWidth,
+                depth = toolbarDepth(twoRows),
+                // The toolbar goes for the keyboard, and the bar stays where it is.
+                isBeside = anchor.isVertical && derived {
+                    val band = windowHeight - withoutKeys.calculateTopPadding() - withoutKeys.calculateBottomPadding() - topRow - bottomRow
+                    (band - toolbarLayout(vertical = true, maxWidth = windowWidth, maxHeight = band, toolState).length) / 2 < audioRoom
+                },
+            )
             AudioBar(
                 audioDoc,
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topRow, start = margin, end = margin)
-                    .graphicsLayer { alpha = secondaryAlpha() },
+                recordingPlace.modifier(topRow, margin).graphicsLayer { alpha = secondaryAlpha() },
                 visible = chromeShown,
                 title = audioTitle,
                 onHeight = { recording, px -> if (px > 0) barHeights[recording] = px },
@@ -1213,10 +1228,9 @@ internal fun EditorScaffold(
                     state = dockState,
                     onAnchorChange = { edge -> scope.launch { app.settings.update { it.copy(toolbarAnchor = edge) } } },
                     margin = margin,
-                    topReserved = topReserved,
-                    top = { topRow + pillRoom.value },
+                    topReserved = topRow,
                     // Counts at the sides only, and there the page indicator is at the bottom.
-                    bottomReserved = margin + ChromeDefaults.PillHeight,
+                    bottomReserved = bottomRow,
                     modifier = Modifier.graphicsLayer { alpha = toolbarAlpha() },
                     collapsed = chrome.toolbarCollapsed,
                     length = { edge, maxWidth, maxHeight -> toolbarLength(edge.isVertical, maxWidth, maxHeight, tools, toolbarActions) },
@@ -1269,7 +1283,7 @@ internal fun EditorScaffold(
                 if (shownSelection != null) {
                     ContextBarLayout(
                         rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) },
-                        topInset = topRow - margin + topDock,
+                        topInset = { topRow - margin + topDock + pillRoom.value },
                         bottomInset = bottomDock,
                         // The knob that turns the selection stands above it; the crop frame has none.
                         gapAbove = if (cropping) 16.dp else 44.dp,
@@ -1317,7 +1331,7 @@ internal fun EditorScaffold(
                     if (imeVisible) {
                         Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = margin, vertical = ChromeDefaults.Gap)) { bar() }
                     } else {
-                        ContextBarLayout(rememberLastPlace { textEdit?.bounds?.translate(canvasOrigin()) }, topInset = topRow - margin + topDock, bottomInset = bottomDock) { bar() }
+                        ContextBarLayout(rememberLastPlace { textEdit?.bounds?.translate(canvasOrigin()) }, topInset = { topRow - margin + topDock + pillRoom.value }, bottomInset = bottomDock) { bar() }
                     }
                 }
             }

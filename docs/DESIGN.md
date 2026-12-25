@@ -242,7 +242,12 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   only, never on the tool in use.
 - A popover shows only what the strip beside it does not. A tap that closes a popover, a selection or
   a text box does nothing else; the pen writes at once.
-- Everything that lies over the page keeps its distance by one shared value (`topReserved`).
+- **What comes finds its own place; the toolbar and the page do not move for it, not by a pixel.** The
+  bar of a recording lies 8dp under a toolbar at the top, in its middle, and under the first row when the
+  toolbar is elsewhere (`RecordingPlace`). It leaves the toolbar its whole room: folded, or with a tool
+  that has no settings, the bar stays where it is. Only in a narrow window, where a toolbar at the side
+  reaches up to it, it steps aside. The search, running work, the page number and the pill at a
+  selection make room for the bar.
 - The page panel opens as a strip and grows to a grid on demand. The strip has the title above its
   tools; the grid has room for both in one row, so its pages begin a row higher. While it grows, the
   title and the switch stand still and the tools come out from behind the title. Where the window is too

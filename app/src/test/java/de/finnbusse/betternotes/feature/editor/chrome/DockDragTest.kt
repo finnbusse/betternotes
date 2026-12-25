@@ -13,7 +13,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
-import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.testing.Devices
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -364,21 +363,33 @@ class DockDragTest : EditorMotionBase() {
         assertTrue(shown(R.string.editor_insert))
     }
 
-    /** A recording that begins pushes the toolbar at the top down softly, like everything there. */
+    /** The bar of a recording makes room for the toolbar as soon as that is held over the top, and stays under it there. */
     @Test
-    fun atTheTopItGlidesOutOfTheWayOfTheRecording() {
-        show(anchor = ToolbarAnchor.TOP)
-        val home = chrome.dockBounds.top
+    fun heldOverTheTopTheRecordingMakesRoom() {
+        show()
         audio(recording())
-        val tops = (1..60).map {
-            frame()
-            chrome.dockBounds.top
-        }
-        val steps = (listOf(home) + tops).zipWithNext { a, b -> b - a }
-        assertTrue("$home, $tops", tops.last() > home + 50f && steps.max() < (tops.last() - home) / 2)
-        audio(AudioState.Idle)
+        settle()
+        fun bar() = placeOf(R.string.audio_stop_recording).center.y - 32f
+        val high = bar()
+        take()
+        moveTo(Offset(640f, 60f), steps = 20)
+        assertEquals(ToolbarAnchor.TOP, dock.dragAnchor)
         frame(60)
-        assertEquals(home, chrome.dockBounds.top)
+        assertEquals("under the place it would have", high + 64f, bar(), 0.5f)
+        moveTo(Offset(640f, 700f), steps = 20)
+        frame(60)
+        assertEquals("it is back", high, bar(), 0.5f)
+        moveTo(Offset(640f, 60f), steps = 20)
+        letGo()
+        frame(60)
+        assertEquals("under the toolbar", chrome.dockBounds.bottom + 8f, bar(), 0.5f)
+        take()
+        moveTo(Offset(640f, 700f), steps = 20)
+        frame(60)
+        assertEquals("until that has another edge", high + 64f, bar(), 0.5f)
+        letGo()
+        frame(60)
+        assertEquals(high, bar(), 0.5f)
     }
 
     @Test

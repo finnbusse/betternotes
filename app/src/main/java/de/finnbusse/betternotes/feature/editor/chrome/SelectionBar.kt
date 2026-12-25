@@ -74,13 +74,14 @@ internal fun placeContextBar(
 
 /**
  * Places [content] next to [bounds] (root px) with [placeContextBar]; fills its parent. [bounds]
- * is asked for while placing, so content that moves is followed without composing or measuring.
+ * and [topInset] are asked for while placing, so content that moves is followed without composing or
+ * measuring.
  */
 @Composable
 internal fun ContextBarLayout(
     bounds: () -> Rect,
     modifier: Modifier = Modifier,
-    topInset: Dp = 0.dp,
+    topInset: () -> Dp = { 0.dp },
     bottomInset: Dp = 0.dp,
     gap: Dp = 16.dp,
     /** Above the content, where something may stick out of it (the knob that turns a selection). */
@@ -91,7 +92,6 @@ internal fun ContextBarLayout(
     val margin = with(density) { ChromeDefaults.CompactMargin.roundToPx() }
     val gapPx = with(density) { gap.roundToPx() }
     val gapAbovePx = with(density) { gapAbove.roundToPx() }
-    val top = with(density) { topInset.roundToPx() }
     val bottom = with(density) { bottomInset.roundToPx() }
     Layout(content, modifier.fillMaxSize()) { measurables, constraints ->
         val placeable = measurables.firstOrNull()?.measure(
@@ -107,7 +107,7 @@ internal fun ContextBarLayout(
                         container = IntSize(constraints.maxWidth, constraints.maxHeight),
                         margin = margin,
                         gap = gapPx,
-                        topInset = top,
+                        topInset = topInset().roundToPx(),
                         bottomInset = bottom,
                         gapAbove = gapAbovePx,
                     ),
