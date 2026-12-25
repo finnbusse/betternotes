@@ -770,6 +770,51 @@ fn words_of_the_app_stay_with_the_plot() {
 }
 
 #[test]
+fn a_pull_ends_well_whatever_happens_to_the_page() {
+    // What the user does while the finger is still down, and the plot it leaves.
+    let page = usual_page("knob-while-pulled");
+    let ring = centre(&knob(&page, 'a'));
+    pull(&page, 'a', "1");
+    let place = centre(&knob(&page, 'a'));
+    let text = opened(&page, place).replace("let a 1\n", "let a -2\n");
+    let lift = |page: &Page| page.lift_plot(Some(centre(&knob(page, 'a'))), REACH).expect("lifted");
+
+    // He lets go of it: nothing has happened, and what was undone can be done again.
+    page.undo().expect("undone");
+    let before = stored(&page.view().elements);
+    lift(&page);
+    assert!(!page.drop_plot().is_empty() && stored(&page.view().elements) == before);
+    assert!(page.redo().is_some() && knob(&page, 'a').value == 1.0);
+
+    // Undo while it is open: the plot from before is there, and the pull changes that one.
+    lift(&page);
+    page.undo().expect("undone");
+    let count = page.replace_plot(&text, 9).expect("replaced").0;
+    assert_eq!((knobs(&page).len(), knob(&page, 'a').value, page.view().elements.len()), (2, -2.0, count));
+    assert_shows(&page, &text);
+    page.undo().expect("undone");
+    assert!(centre(&knob(&page, 'a')).distance(ring) < 0.01);
+
+    // Everything of it is deleted: it stays deleted, and there is no step to undo.
+    lift(&page);
+    delete(&page, &page.view().elements.iter().map(|e| e.id()).collect::<Vec<_>>());
+    let revision = page.undo_depth_for_tests();
+    assert_eq!(page.replace_plot(&text, 9).expect("nothing").0, 0);
+    assert!(page.view().elements.is_empty() && page.undo_depth_for_tests() == revision);
+    assert!(page.replace_plot(&text, 9).is_err(), "it is closed");
+    page.undo().expect("undone");
+    assert_eq!(knobs(&page).len(), 2);
+
+    // Its axes are deleted: what is left of it goes, and it is drawn whole.
+    lift(&page);
+    let axes: Vec<u64> = page.view().elements.iter().filter(|e| e.as_stroke().is_some_and(|s| s.data().shape.is_some())).map(|e| e.id()).collect();
+    delete(&page, &axes);
+    assert_eq!(page.replace_plot(&text, 9).expect("replaced").0, count);
+    assert_eq!((knobs(&page).len(), page.view().elements.len()), (2, count));
+    assert_shows(&page, &text);
+}
+
+#[test]
 fn a_view_with_the_same_strokes_finds_them_once() {
     let page = usual_page("knob-once");
     let first = page.view();

@@ -8,6 +8,11 @@
 //! [`Page::replace_plot`] exchanges what is different in another one. For axes that remember
 //! nothing [`read_axes`] reads origin and scale back from the ink.
 //!
+//! Letters in a term stand for numbers. A letter may have a slider, a piece of number line with a knob at
+//! its value, which is ink like everything else and lies wherever the user wants it on the page. Its
+//! lines say in the times of their points to which plot they belong; [`PageView::plot_knobs`] finds the
+//! sliders of a page, and a new value goes the way of any other change, through [`Page::replace_plot`].
+//!
 //! # The description of a plot
 //!
 //! One line per item, words separated by spaces, numbers with a decimal point (`Float.toString`
@@ -37,6 +42,15 @@
 //! within 0 113.36 340.08 311.73              only the part of these graphs in here keeps writing away
 //! exact                                      the ink has these colours on every ground
 //! stretch 0.7 0.7                            how much longer the plot has been made in x and y
+//! let a 1.5                                  what a letter in the terms stands for; without it 1
+//! slider ff1f1f1f 1.4 a -3 3 1 420 100       its slider: colour, width, letter, first and last tick, what
+//!                                            a tick stands for, page position of its 0
+//! slider ff1f1f1f 1.4 a -3 3 1 420 100 0.7 0.7   how much longer the slider has been made in x and y
+//! gap -1.5 0.25                              behind a slider: from, to in ticks, rubbed out of its line
+//! without a slider                           all of this slider has been rubbed out, but not its place
+//! without a ring                             its knob; `name` is name and value, `tick 2` a tick and
+//!                                            `number -3` the number below one
+//! keep h1@0 t1@0                             up to 160 signs of the app, which come back as they are
 //! ```
 //!
 //! - Terms are written as in a maths book, see `parse.rs`. They reach to the end of the line and
@@ -67,14 +81,26 @@
 //! - While an axis is pulled longer, `within` with the area from before keeps its numbers in
 //!   their places: they do not see what the graphs do in the new part.
 //! - The place of a tangent is a term too (`π/2`). Where the function has no tangent, or the
-//!   place is no fixed number, nothing is drawn.
+//!   place is no fixed number, nothing is drawn. Letters are no numbers there.
+//! - At most five letters are in a plot. The lines `let` hold for all terms, wherever they stand; a value
+//!   in front of a term (`a=1.5|a*x^2`) is not allowed there. A value that stays on the page has at most
+//!   four decimals, and with a slider it lies on its line: [`Page::add_plot`] and [`Page::replace_plot`]
+//!   refuse others, a preview draws them and writes the next tenth of a tick.
+//! - A tick of a slider is 1 cm long. It stands for 0.001 or more with at most three decimals, the first
+//!   one is 0 or below and at least -100, the last one 0 or above and at most 100, and the numbers stand at
+//!   both and at the 0. The width counts only without the line `axes`: then the thin lines are half as
+//!   wide.
+//! - A graph without a value anywhere is no ink. With axes the plot remembers it all the same, so another
+//!   value of a letter can bring it back.
 //!
 //! # Modules
 //!
 //! - `token`, `parse`, `expr`: from text to a function, its values and its derivative
+//! - `letters`: letters that stand for numbers, and their values in front of a term
 //! - `sample`: follows the graph of a function
 //! - `polyline`: clipping, thinning out and dashes
 //! - `axes`, `digits`: the coordinate system and its numbers
+//! - `slider`: a letter on its number line
 //! - `draw`: all parts of a plot as strokes
 //! - `places`: where there is room for numbers and names
 //! - `spec`: the description above
@@ -82,7 +108,8 @@
 //! - `near`: values with the most they can be off
 //! - `special`, `words`: the places of a curve worth a name, and how their numbers are written
 //! - `nearest`, `fit`: the place of a curve next to a finger, axes that suit some functions
-//! - `memory`: the text in the times of the points
+//! - `memory`, `link`: the text in the times of the points, and which one a slider belongs to
+//! - `knobs`: finds the sliders of a page
 //! - `ink`, `replace`: from ink back to the description, and the change of a plot
 //! - `read`: from ink back to origin and scale, without a memory
 

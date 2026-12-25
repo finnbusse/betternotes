@@ -61,8 +61,9 @@ impl Page {
     /// drawn again.
     ///
     /// When the page has changed in the meantime so that the plot is not to be found any more, all
-    /// strokes that were lifted go and the plot is drawn whole. Fails when no plot is open, or when the
-    /// description is faulty or has no axes; the plot stays open then.
+    /// strokes that were lifted go and the plot is drawn whole. Only one with letters stays away when none
+    /// of its strokes is left: it was taken away while a slider was pulled. Fails when no plot is open, or
+    /// when the description is faulty or has no axes; the plot stays open then.
     pub fn replace_plot(&self, description: &str, created_ms: i64) -> Result<(usize, Rect)> {
         let new = Spec::parse(description)?;
         if new.axes.is_none() {
@@ -145,7 +146,8 @@ enum Placed {
 /// of it (1) or above it (2), and which one it is there.
 type Place = (usize, u8, usize);
 
-/// Makes the lifted plot on the page what `new` says. `None` when that is what it is.
+/// Makes the lifted plot on the page what `new` says. `None` when that is what it is, and when nothing
+/// is left of one with letters.
 fn change(view: &PageView, new: &Spec, created_ms: i64) -> Result<Option<Change>> {
     let drawn = parts(new)?;
     let mut plot = Exchange { new, drawn, created_ms, strokes: Vec::new(), last: (view.elements.len(), 1) };
@@ -162,6 +164,9 @@ fn change(view: &PageView, new: &Spec, created_ms: i64) -> Result<Option<Change>
         }
         None => {
             let lifted: Vec<usize> = view.elements.iter().enumerate().filter(|(_, e)| view.is_lifted(e.id())).map(|(i, _)| i).collect();
+            if lifted.is_empty() && !new.letters.is_empty() {
+                return Ok(None);
+            }
             plot.last = (lifted.first().copied().unwrap_or(view.elements.len()), 1);
             let keys: Vec<Key> = plot.drawn.iter().map(|part| part.key).collect();
             keys.into_iter().for_each(|key| plot.draw(key, None));

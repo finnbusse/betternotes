@@ -32,6 +32,9 @@ const PLOT: &str = "origin 170 420\nticks 20 20\nunits 1 1\narea 110 360 230 480
 /// A plot that is on the page from the beginning, and what becomes of it.
 const DRAWN: &str = "origin 400 620\nticks 20 20\nunits 1 1\narea 340 560 460 680\naxes ff1f1f1f 0.9\ngraph ff2563eb 1.4 solid x^2 - 1";
 
+/// One with two sliders beside it, and what becomes of it when one of them is pulled.
+const SLIDING: &str = "origin 400 180\nticks 20 20\nunits 1 1\narea 340 120 460 240\naxes ff1f1f1f 0.9\nlet a 0.5\nlet b -1\ngraph ff2563eb 1.4 solid a*x^2+b\nderivative ff2563eb 1.4 dashed a*x^2+b\nname ff2563eb f a*x^2+b\nmark ff2563eb 1.1 0; a*x^2+b\nslider ff1f1f1f 1.4 a -3 3 1 400 300\nslider ff1f1f1f 1.4 b -3 3 1 400 345";
+
 fn index(rng: &mut Rng, n: usize) -> usize {
     ((rng.unit() * n as f32) as usize).min(n - 1)
 }
@@ -117,6 +120,7 @@ impl Sheet {
         let triangle = triangle(&page, vec2(150.0, 130.0), THEN + 9_000);
         let scratch = scratch(&page, 40.0, 60.0, THEN + 60_000);
         page.add_plot(DRAWN, THEN + 65_000).expect("plot");
+        page.add_plot(SLIDING, THEN + 66_000).expect("plot");
         page.set_draft(text, Some("{\"text\":\"being typed\"}".into()), 31.0);
         word(&other, 60.0, 200.0, THEN + 70_000);
         other.add_box(kind::TEXT, Affine::translation(60.0, 220.0), 80.0, 20.0, "{\"text\":\"there\"}".into(), THEN).expect("text");
@@ -145,7 +149,7 @@ struct Change {
     run: fn(&Sheet) -> Rect,
 }
 
-const CHANGES: [Change; 11] = [
+const CHANGES: [Change; 13] = [
     Change {
         name: "copies from another page",
         ink_alone: false,
@@ -185,6 +189,22 @@ const CHANGES: [Change; 11] = [
             let graph = format!("graph ff2563eb 1.4 solid {term}");
             let changed: Vec<&str> = text.lines().map(|line| if line.starts_with("graph") { &graph[..] } else { line }).collect();
             let (_, dirty) = s.page.replace_plot(&changed.join("\n"), THEN + 85_000).expect("changed");
+            assert_eq!(dirty.union(&lifted), dirty);
+            dirty
+        },
+    },
+    Change { name: "a plot with sliders", ink_alone: false, run: |s| s.page.add_plot(&SLIDING.replace("180", "500").replace("120 460 240", "440 460 560").replace("400 3", "600 6"), THEN + 80_000).expect("plot").1 },
+    Change {
+        name: "a slider that is pulled",
+        ink_alone: false,
+        run: |s| {
+            let Some([letter, value, x, y, ..]) = s.page.view().plot_knobs().first_chunk::<11>().copied() else { return Rect::EMPTY };
+            let place = Some(vec2(x, y));
+            let Some(lifted) = s.page.lift_plot(place, 8.0) else { return Rect::EMPTY };
+            let (text, _) = s.page.plot_at(place, 8.0).expect("it is open");
+            let line = |value: f32| format!("let {} {value}\n", letter as u8 as char);
+            let next = if value == 0.5 { -1.2 } else { 0.5 };
+            let (_, dirty) = s.page.replace_plot(&text.replace(&line(value), &line(next)), THEN + 85_000).expect("changed");
             assert_eq!(dirty.union(&lifted), dirty);
             dirty
         },
