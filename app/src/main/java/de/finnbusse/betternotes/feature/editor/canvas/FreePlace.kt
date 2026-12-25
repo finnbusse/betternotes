@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -10,6 +11,8 @@ import java.nio.ByteOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -21,8 +24,8 @@ import kotlin.math.sqrt
 // tap, in this order:
 // 1. main thread: what is in view, a FreeArea (the page without the chrome) and the
 //    PrintedGrid.crossings on which the thing may lie;
-// 2. a worker: InkMap.addPage lets the engine draw the ink, addBox adds images and text boxes,
-//    addWhere what else lies there, then FreePlace.forSetSquare or forRect answers;
+// 2. a worker: InkMap.addPage lets the engine draw the ink, addPdf looks at the page of a PDF, addBox
+//    adds images and text boxes, addWhere what else lies there, then FreePlace.forSetSquare or forRect answers;
 // 3. main thread: the thing appears there.
 // Only `inkInView` and `printedLines` at the end know the canvas, and nothing is kept for the next time.
 
@@ -44,23 +47,23 @@ internal class InkMap(val width: Int, val height: Int, val cell: Float, val left
     /**
      * Adds both layers of [page]. ([left], [top]) is the page point in the top left corner of the
      * canvas, [scale] its px per pt. Several workers share the map, each draws some of its rows.
-     * The engine page must stay open until this returns.
+     * The engine page must stay open until this returns. [flags]: what is left out (`NativeEngine.RENDER_…`).
      */
-    suspend fun addPage(page: Long, left: Float, top: Float, scale: Float) = coroutineScope {
+    suspend fun addPage(page: Long, left: Float, top: Float, scale: Float, flags: Int = 0) = coroutineScope {
         val rows = (height + WORKERS - 1) / WORKERS
         val x = left + this@InkMap.left / scale
         val y = top + this@InkMap.top / scale
         for (first in 0 until height step rows) {
-            launch(Dispatchers.Default) { addRows(page, x, y + first * cell / scale, scale / cell, first, min(rows, height - first)) }
+            launch(Dispatchers.Default) { addRows(page, x, y + first * cell / scale, scale / cell, first, min(rows, height - first), flags) }
         }
     }
 
-    private fun addRows(page: Long, left: Float, top: Float, scale: Float, first: Int, rows: Int) {
+    private fun addRows(page: Long, left: Float, top: Float, scale: Float, first: Int, rows: Int, flags: Int) {
         val rgba = ByteBuffer.allocateDirect(4 * width * rows).order(ByteOrder.LITTLE_ENDIAN)
         val pixels = IntArray(width * rows)
         val from = first * width
         for (layer in LAYERS) {
-            if (NativeEngine.renderTile(page, layer, left, top, scale, width, rows, rgba, 0) == 0) continue
+            if (NativeEngine.renderTile(page, layer, left, top, scale, width, rows, rgba, flags) == 0) continue
             rgba.asIntBuffer().get(pixels)
             for (i in pixels.indices) {
                 // only the opacity counts, the last of the four bytes
@@ -97,6 +100,58 @@ internal class InkMap(val width: Int, val height: Int, val cell: Float, val left
         addWhere(x, y, r, b, covers)
     }
 
+    /**
+     * Adds what is printed on a page: [picture] of all of it, with its top left corner at ([left], [top])
+     * px of the canvas, one of its pixels [pixel] px large. Print is what is clearly darker or lighter than the paper
+     * around it, so a tinted box counts by its edge and what stands in it, and a faint grid not at all.
+     */
+    suspend fun addPdf(picture: Bitmap, left: Float, top: Float, pixel: Float) = withContext(Dispatchers.Default) {
+        val c0 = floor((this@InkMap.left - left) / pixel).toInt().coerceIn(0, picture.width)
+        val c1 = ceil((this@InkMap.left + width * cell - left) / pixel).toInt().coerceIn(c0, picture.width)
+        val r0 = floor((this@InkMap.top - top) / pixel).toInt().coerceIn(0, picture.height)
+        val r1 = ceil((this@InkMap.top + height * cell - top) / pixel).toInt().coerceIn(r0, picture.height)
+        val w = c1 - c0
+        val h = r1 - r0
+        if (w == 0 || h == 0) return@withContext
+        val light = IntArray(w * h)
+        picture.getPixels(light, 0, w, c0, r0, w, h)
+        for (i in light.indices) light[i] = light[i].let { (3 * (it shr 16 and 0xFF) + 6 * (it shr 8 and 0xFF) + (it and 0xFF)) / 10 }
+        val counts = IntArray(256)
+        for (y0 in 0 until h step PAPER_PX) for (x0 in 0 until w step PAPER_PX) {
+            val x1 = min(w, x0 + PAPER_PX)
+            val y1 = min(h, y0 + PAPER_PX)
+            counts.fill(0)
+            for (y in y0 until y1) for (x in x0 until x1) counts[light[y * w + x]]++
+            // the paper is what there is most of
+            var paper = 0
+            var most = 0
+            for (v in 0..255) {
+                val n = counts[v] + (if (v > 0) counts[v - 1] else 0) + (if (v < 255) counts[v + 1] else 0)
+                if (n > most) {
+                    most = n
+                    paper = v
+                }
+            }
+            for (y in y0 until y1) for (x in x0 until x1) {
+                val apart = abs(light[y * w + x] - paper)
+                if (apart < PRINT) continue
+                addBox(Rect(left + (c0 + x) * pixel, top + (r0 + y) * pixel, left + (c0 + x + 1) * pixel, top + (r0 + y + 1) * pixel))
+            }
+        }
+    }
+
+    /** How much of [area] (px) has something in it: 0 for nothing, 1 for all of it. */
+    fun under(area: Rect): Float {
+        val l = floor((area.left - left) / cell + SLIVER).toInt().coerceIn(0, width)
+        val r = ceil((area.right - left) / cell - SLIVER).toInt().coerceIn(l, width)
+        val t = floor((area.top - top) / cell + SLIVER).toInt().coerceIn(0, height)
+        val b = ceil((area.bottom - top) / cell - SLIVER).toInt().coerceIn(t, height)
+        if (l == r || t == b) return 0f
+        var n = 0
+        for (y in t until b) for (x in l until r) if (ink[y * width + x] != NONE) n++
+        return n.toFloat() / ((r - l) * (b - t))
+    }
+
     /** The same with [by] px more around everything that is there. */
     fun grown(by: Float): InkMap {
         val n = ceil(by / cell).toInt()
@@ -121,6 +176,15 @@ internal class InkMap(val width: Int, val height: Int, val cell: Float, val left
         /** A map of a whole page has at most about so many squares: they are larger then. */
         private const val MOST = 400_000f
         private const val WORKERS = 4
+
+        /** A square of the map counts only when more than this part of it is asked for. */
+        private const val SLIVER = 0.01f
+
+        /** The paper of a printed page is looked for in squares of so many pixels, … */
+        private const val PAPER_PX = 48
+
+        /** … and what is so much darker or lighter than it (of 255) is print. */
+        private const val PRINT = 48
         private val LAYERS = intArrayOf(NativeEngine.LAYER_INK, NativeEngine.LAYER_HIGHLIGHT)
 
         /** An empty map for a canvas of [widthPx] x [heightPx]. */
@@ -512,10 +576,13 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
 
 /**
  * What new things should not cover on the part of [ps] in view, or in [area] (px of the canvas) when it
- * lies at [view]: its ink, its images, its text boxes, and the guests that lie there, but not one [of]
- * the same kind. Main thread; workers draw it.
+ * lies at [view]: its ink, what is printed on it, its images, its text boxes, and the guests that lie there,
+ * but not one [of] the same kind. [flags]: ink that is left out (`NativeEngine.RENDER_…`). Main thread;
+ * workers draw it.
  */
-internal suspend fun CanvasEditorController.inkInView(ps: PageSlot, of: Class<out PageGuest>? = null, view: PageView = viewOf(ps), area: Rect? = null): InkMap {
+internal suspend fun CanvasEditorController.inkInView(
+    ps: PageSlot, of: Class<out PageGuest>? = null, view: PageView = viewOf(ps), area: Rect? = null, flags: Int = 0,
+): InkMap {
     val map = if (area == null) InkMap.of(viewport.width, viewport.height, density) else InkMap.of(area, density)
     map.addWhere { l, t, r, b -> guests.covers(l, t, r, b, but = of) }
     val scale = view.scale
@@ -527,7 +594,9 @@ internal suspend fun CanvasEditorController.inkInView(ps: PageSlot, of: Class<ou
         map.addBox(Rect((b[0] - left) * scale, (b[1] - top) * scale, (b[2] - left) * scale, (b[3] - top) * scale))
     }
     // held while it is drawn: it may scroll out of sight meanwhile
-    if (ps.engine != null) app.pageStore.withPage(docId, ps.id, allowReadOnly = true) { map.addPage(it.handle, left, top, scale) }
+    if (ps.engine != null) app.pageStore.withPage(docId, ps.id, allowReadOnly = true) { map.addPage(it.handle, left, top, scale, flags) }
+    // one that has not been drawn yet is not seen either
+    ps.pdfPreview?.let { map.addPdf(it, view.left, view.top, ps.entity.width * scale / it.width) }
     return map
 }
 
