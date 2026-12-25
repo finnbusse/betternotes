@@ -218,7 +218,7 @@ class EditorChromeScreenshotTest {
     fun colorPicker() = editorShot("editor_color_picker") { popover = ChromePopover.ToolOptions(Tool.PEN, editColor = 1) }
 
     @Test
-    fun highlighterOptions() = editorShot("editor_highlighter_options", tool = Tool.HIGHLIGHTER) { popover = ChromePopover.ToolOptions(Tool.HIGHLIGHTER) }
+    fun highlighterOptions() = editorShot("editor_highlighter_options", tool = Tool.HIGHLIGHTER, expect = R.string.editor_highlighter_straighten_hint) { popover = ChromePopover.ToolOptions(Tool.HIGHLIGHTER) }
 
     @Test
     fun eraserOptions() = editorShot("editor_eraser_options", tool = Tool.ERASER) { popover = ChromePopover.ToolOptions(Tool.ERASER) }
@@ -322,6 +322,12 @@ class EditorChromeScreenshotTest {
     @Test
     @Config(qualifiers = "de-" + Devices.TABLET)
     fun germanShapeOptions() = editorShot("editor_de_shape_options", tool = Tool.SHAPE) { popover = ChromePopover.ToolOptions(Tool.SHAPE) }
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun germanHighlighterOptions() = editorShot("editor_de_highlighter_options", tool = Tool.HIGHLIGHTER, expect = R.string.editor_highlighter_straighten_hint) {
+        popover = ChromePopover.ToolOptions(Tool.HIGHLIGHTER)
+    }
 
     @Test
     @Config(qualifiers = "de-" + Devices.TABLET)

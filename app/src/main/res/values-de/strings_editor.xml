@@ -36,8 +36,8 @@
     <string name="editor_adapt_coloured">Farbige Tinte ändert sich nie</string>
     <string name="editor_adapt_short">Automatisch</string>
     <string name="editor_adapt_off_everywhere">In den Einstellungen aus</string>
-    <string name="editor_highlighter_straighten">Gerade ziehen</string>
-    <string name="editor_highlighter_straighten_hint">Fast gerade Striche werden begradigt</string>
+    <string name="editor_highlighter_straighten">An Zeilen ausrichten</string>
+    <string name="editor_highlighter_straighten_hint">Gerade Striche, auf gedrucktem Text genau auf der Zeile</string>
     <string name="editor_eraser_stroke">Ganzer Strich</string>
     <string name="editor_eraser_pixel">Nur Stelle</string>
     <string name="editor_eraser_size">Größe · %1$s pt</string>

@@ -165,6 +165,18 @@ class CanvasHooksTest {
     }
 
     @Test
+    fun aStrokeThatIsLetGoOfIsTheHandsAgain() {
+        val a = StrokeAssists(Helper("a"), Helper("row", "move"))
+        a.stroke.guided = false
+        a.begin()
+        a.moved(FloatArray(5), 1)
+        assertTrue(a.isGuided && a.hold(1))
+        a.stroke.guided = false
+        assertFalse("it may become a shape", a.isGuided || a.hold(1))
+        assertEquals("for the others it stays over", listOf("ended3 row"), logged { a.ended(3) })
+    }
+
+    @Test
     fun aHoldIsForTheFirstWhoWantsIt() {
         val a = StrokeAssists(Helper("a", "takes"), Helper("b"))
         a.stroke.guided = false

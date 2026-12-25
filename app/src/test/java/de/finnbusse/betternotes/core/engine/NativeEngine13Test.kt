@@ -14,6 +14,7 @@ import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -123,6 +124,20 @@ class NativeEngine13Test {
         assertArrayEquals(pose, shown, 0f)
         assertEquals(0, NativeEngine.setSquareSnap(page, floatArrayOf(300f, 402f, 40.4f), 300f, 402f, null, true, shown))
         assertArrayEquals("settled on a whole degree", floatArrayOf(300f, 402f, 40f), shown, 0f)
+    }
+
+    @Test
+    fun aGuideMaySayWhereTheStrokeBegins() {
+        val page = open()
+        val stroke = begin(page, NativeEngine.BRUSH_HIGHLIGHTER, width = 14f)
+        add(stroke, samples(66f, 203f, 120f, 198f, 220f, 205f, 160f, 201f))
+        val guide = floatArrayOf(50f, 200f, 190f, 200f, 10f, 57f, 200f)
+        NativeEngine.strokeSetGuide(stroke, guide)
+        assertThrows(IllegalStateException::class.java) { NativeEngine.strokeSetGuide(stroke, guide.copyOf().also { it[5] = Float.NaN }) }
+        assertTrue(NativeEngine.strokeEnd(stroke, dirty) > 0)
+        // the chisel is a little ahead of the pen at both ends
+        val mark = PrintedPages.marks(page).single()
+        assertArrayEquals("from there to the end of the edge", floatArrayOf(55.5f, 195f, 191.5f, 205f), floatArrayOf(mark.left, mark.top, mark.right, mark.bottom), 0.05f)
     }
 
     @Test

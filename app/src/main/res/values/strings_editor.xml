@@ -36,8 +36,8 @@
     <string name="editor_adapt_coloured">Coloured ink never changes</string>
     <string name="editor_adapt_short">Automatic</string>
     <string name="editor_adapt_off_everywhere">Switched off in the settings</string>
-    <string name="editor_highlighter_straighten">Draw straight</string>
-    <string name="editor_highlighter_straighten_hint">Nearly straight strokes snap to a line</string>
+    <string name="editor_highlighter_straighten">Align to lines</string>
+    <string name="editor_highlighter_straighten_hint">Straight strokes, exactly on the line over printed text</string>
     <string name="editor_eraser_stroke">Whole stroke</string>
     <string name="editor_eraser_pixel">Only here</string>
     <string name="editor_eraser_size">Size · %1$s pt</string>

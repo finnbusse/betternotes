@@ -283,7 +283,10 @@ internal class LiveStroke {
      */
     var replayed = false
 
-    /** A helper leads the stroke (`NativeEngine.strokeSetGuide`): it becomes no shape, and no other helper touches it. */
+    /**
+     * A helper leads the stroke (`NativeEngine.strokeSetGuide`): it becomes no shape, and no other
+     * helper touches it. One that lets go of it takes this back; the stroke is the hand's again.
+     */
     var guided = false
 
     val x: Float get() = pts[count * 5 - 5]
@@ -337,8 +340,8 @@ internal interface StrokeAssist {
 
 /**
  * The helpers of one canvas, always asked in the order of [all]. As soon as one of them leads the
- * stroke ([LiveStroke.guided]) it is alone with it until the end; those before it are told that it
- * is over for them, those behind it never hear of it.
+ * stroke ([LiveStroke.guided]) it is alone with it until the end, also when it lets go of it; those
+ * before it are told that it is over for them, those behind it never hear of it.
  *
  * For each stroke: [begin] between `strokeBegin` and the first `strokeFeed`, [moved] after every
  * `strokeFeed` with new samples, [hold] when the pen rests, and at the end [ended] or [cancelled].
@@ -388,10 +391,7 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
     fun hold(stage: Int): Boolean {
         if (!live) return false
         val l = leader
-        if (l != null) {
-            l.hold(stroke, stage)
-            return true
-        }
+        if (l != null) return l.hold(stroke, stage) || stroke.guided
         for (i in all.indices) {
             val done = all[i].hold(stroke, stage)
             if (stroke.guided) lead(i, begun = all.size)
