@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -27,9 +28,13 @@ import de.finnbusse.betternotes.feature.editor.chrome.PEN_HAS_RESTED_MS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -166,7 +171,9 @@ internal class Moving(initial: Float, private val units: Float = 1f) {
 /** A notebook in a half, with the controller it has for as long as one sees it there. */
 @Stable
 internal class SplitPaper(val docId: String) {
-    var controller: EditorController? = null
+    var controller by mutableStateOf<EditorController?>(null)
+
+    val isWrittenOn: Boolean get() = controller?.isDrawing?.value == true
 
     /** How much of it is there: another notebook for the same half fades in over the one before. */
     val shown = Moving(1f)
@@ -193,6 +200,9 @@ internal class SplitHalf {
     /** How strongly it shines because the tab would be let go into it. */
     val light = Moving(0f)
 }
+
+/** Up to here the divider lies in the room the halves share. */
+private const val BeforeEnd = 1f - SplitDefaults.CLOSE_EDGE
 
 /** Shares of a window are moved in steps far smaller than a pixel. */
 private const val FINE = 100f
@@ -365,7 +375,8 @@ internal class SplitScene private constructor(private val wish: SplitWish?, val 
  * room as in a pinch ([de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController.onSizeChanged]).
  *
  * The pen owns the page: from the moment one writes everything stands where it is, and goes on
- * once the pen has rested. Whoever has switched animations off sees everything in its place at once.
+ * once the pen has rested. Whoever has switched animations off sees everything in its place at once,
+ * and waits for the pen like everybody else.
  */
 @Stable
 internal class SplitDesk(private val scope: CoroutineScope, private val flush: (EditorController) -> Unit = {}) {
@@ -379,6 +390,12 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
     lateinit var motion: Motion
 
     class Motion(val large: AnimationSpec<Float>, val resize: AnimationSpec<Float>, val fade: AnimationSpec<Float>)
+
+    /**
+     * What lies at the end of the window and is no desk: a side panel, or the keyboard while one types in
+     * the lower half. The halves share what it leaves; the last one goes on under it. Asked for while laying out.
+     */
+    var apart: () -> Dp = { 0.dp }
 
     private var window by mutableStateOf(IntSize.Zero)
     private var density by mutableStateOf(Density(1f))
@@ -401,8 +418,9 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
             // What goes is saved now, not only when it is gone: nobody knows how long that takes.
             if (paper === place.paper && !place.leaves && !still) paper.controller?.let(flush)
         }
+        // Whoever has switched animations off sees everything in its place at once, but not under the pen.
+        val cut = next.isCut || !moves && !isHeld && !isWriting()
         scene = next
-        val cut = next.isCut || !moves
         val alone = next.places.singleOrNull { !it.leaves }
         val fromOne = before.places.singleOrNull()
         val opens = next.isSplit && !before.isSplit
@@ -449,42 +467,43 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
 
     private val moves: Boolean get() = scope.coroutineContext[MotionDurationScale]?.scaleFactor != 0f
 
-    private fun everything(): List<Moving> = buildList {
+    /** Where the halves lie. */
+    private fun ways(): List<Moving> = buildList {
         add(divider)
         for (place in scene.places) {
             add(place.half.lead)
             add(place.half.least)
-            add(place.half.chooser)
-            add(place.half.cleared)
-            add(place.half.light)
-            for (paper in place.papers) add(paper.shown)
         }
     }
 
+    /** What comes and goes in a half without moving it. */
+    private fun fadesOf(place: SplitPlace): List<Moving> = place.papers.map { it.shown } + place.half.run { listOf(chooser, cleared, light) }
+
+    /** Everything goes to its goal: at once what only fades, the halves not before the pen has rested. */
     private fun go() {
-        val all = everything().filter { !(it === divider && pulled) }
-        if (!moves) {
-            all.forEach { it.put(it.goal) }
-            return tidy()
+        val writing = isWriting()
+        if (writing) hold()
+        val all = (if (isHeld) emptyList() else ways()) + if (writing) emptyList() else scene.places.flatMap(::fadesOf)
+        for (one in all) {
+            if (one === divider && pulled) continue
+            if (moves) with(one) { scope.move(mayMove = ::mayMove, onEnd = ::tidy) } else one.put(one.goal)
         }
-        if (isWriting()) hold()
-        if (!isHeld) for (one in all) with(one) { scope.move(mayMove = ::mayMove, onEnd = ::tidy) }
         tidy()
     }
 
-    /** Nothing is kept that is not seen any more; its controller saves and goes with it. */
+    /** Nothing is kept that is not seen any more; its controller saves and goes with it. A page that is written on is kept. */
     private fun tidy() {
         val open = divider.isThere
         var changed = false
         val places = scene.places.mapNotNull { place ->
-            if (place.leaves && open) {
+            if (place.leaves && open && place.papers.none { it.isWrittenOn }) {
                 changed = true
                 return@mapNotNull null
             }
             if (open && !pulled) place.half.least.put(0f)
             val top = place.papers.indexOf(place.paper)
             val seen = place.papers.filterIndexed { i, paper ->
-                i == top || i > top && paper.shown.value > 0f || i < top && place.paper?.shown?.isThere == false
+                i == top || i > top && paper.shown.value > 0f || i < top && place.paper?.shown?.isThere == false || paper.isWrittenOn
             }
             val chooser = place.chooses || place.half.chooser.value > 0f
             val field = place.isCleared || place.isLit || place.half.cleared.value > 0f || place.half.light.value > 0f
@@ -497,22 +516,38 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
 
     // --------------------------------------------------------------------------- the pen
 
-    private fun isWriting() = scene.places.any { it.paper?.controller?.isDrawing?.value == true }
+    /** Also on a page that is on its way out: a stroke ends where it has begun. */
+    private fun isWriting() = scene.papers.any { it.isWrittenOn }
 
     private fun mayMove(): Boolean = !isWriting().also { if (it) hold() }
 
-    /** Everything stands where it is until the pen has rested. */
+    /**
+     * Every half stands where it is until the pen has rested. What was fading in one is there, or gone,
+     * at once: the page the pen has come down on is the one that is seen. Only what comes over a page
+     * that is being written on waits until the pen is off it.
+     */
     private fun hold() {
-        everything().forEach { it.rest() }
+        ways().forEach { it.rest() }
+        for (place in scene.places) {
+            val waits = place.papers.any { it.isWrittenOn && (it !== place.paper || place.chooses || place.isCleared) }
+            for (one in fadesOf(place)) if (waits) one.rest() else one.put(one.goal)
+        }
         if (isHeld) return
         isHeld = true
-        val pens = combine(scene.papers.mapNotNull { it.controller?.isDrawing }) { on -> on.any { it } }
         scope.launch {
-            do pens.first { !it } while (withTimeoutOrNull(PEN_HAS_RESTED_MS) { pens.first { it } } != null)
+            do {
+                pens.first { !it }
+                go()
+            } while (withTimeoutOrNull(PEN_HAS_RESTED_MS) { pens.first { it } } != null)
             isHeld = false
             go()
         }
     }
+
+    /** Whether somebody writes on any of the pages, also on one that has only just come. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pens: Flow<Boolean> = snapshotFlow { scene.papers.mapNotNull { it.controller?.isDrawing } }
+        .flatMapLatest { all -> if (all.isEmpty()) flowOf(false) else combine(all) { on -> on.any { it } } }
 
     // ------------------------------------------------------------------------ the finger
 
@@ -529,13 +564,13 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
         val last = scene.places.firstOrNull { it.side == SplitSide.END && !it.leaves }
         val from = if (first == null || mayClose(first)) 0f else SplitDefaults.FADE_EDGE
         val to = if (last == null || mayClose(last)) 1f else 1f - SplitDefaults.FADE_EDGE
-        divider.hold((divider.value + px / span).coerceIn(from, to))
+        divider.hold(dividerAt(centre + px).coerceIn(from, to))
     }
 
     /** The finger is gone, with [speed] px/s; [settle] says where to. */
     fun letGo(speed: Float) {
         pulled = false
-        divider.throwOn(speed / span)
+        divider.throwOn(speed / if (divider.value < BeforeEnd) shared else beyond)
     }
 
     /** The divider goes to [fraction], the halves with it. */
@@ -567,7 +602,23 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
     /** The middle of the gap (px along the axis in reading direction); out of sight while there is only one half. */
     val centre: Float get() = centreAt(divider.value)
 
-    private fun centreAt(divider: Float) = divider.coerceIn(0f, 1f) * span - halfGap
+    private val covered: Float get() = with(density) { apart().toPx() }.coerceIn(0f, length * 0.6f)
+
+    /** The way of the divider (px) per share of the window: over the desk, and where it closes the last half, which goes out behind what lies there. */
+    private val shared: Float get() = span - covered
+    private val beyond: Float get() = span + covered * BeforeEnd / (1f - BeforeEnd)
+
+    private fun centreAt(divider: Float): Float {
+        val at = divider.coerceIn(0f, 1f)
+        return min(at, BeforeEnd) * shared + (at - BeforeEnd).coerceAtLeast(0f) * beyond - halfGap
+    }
+
+    /** The divider whose gap has its middle at [centre] ([centreAt]). */
+    private fun dividerAt(centre: Float): Float {
+        val way = centre + halfGap
+        val knee = BeforeEnd * shared
+        return if (way <= knee) way / shared else BeforeEnd + (way - knee) / beyond
+    }
 
     /** How far (0..1) the halves are from lying beside each other: 1 = one lies over the other. */
     val crossing: Float get() = scene.places.maxOfOrNull { it.half.lead.value.coerceIn(0f, 1f).let { lead -> 2f * min(lead, 1f - lead) } } ?: 0f
@@ -580,7 +631,7 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
         return lerp(at, 1f - at, half.lead.value.coerceIn(0f, 1f))
     }
 
-    private fun sizeOf(share: Float) = share * span - 2 * halfGap
+    private fun sizeOf(share: Float, lead: Float) = share * shared - 2 * halfGap + lead * covered
 
     /** [half] is the only one, and has the whole window. */
     private fun isAlone(half: SplitHalf) = axis == null || scene.places.singleOrNull()?.half === half
@@ -597,13 +648,13 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
         val centre = centreAt(divider)
         val end = centre - halfGap
         val start = centre + halfGap
-        val least = sizeOf(max(room, SplitDefaults.CLOSE_EDGE)).roundToInt().coerceAtLeast(1)
+        val lead = side.coerceIn(0f, 1f)
+        val least = sizeOf(max(room, SplitDefaults.CLOSE_EDGE), lead).roundToInt().coerceAtLeast(1)
         // before the gap and behind it; what is less than the least it has lies partly out of the window
         val firstSize = max(end.roundToInt(), least)
         val firstAt = end.roundToInt() - firstSize
         val lastAt = start.roundToInt()
         val lastSize = max(length.roundToInt() - lastAt, least)
-        val lead = side.coerceIn(0f, 1f)
         val at = lerp(firstAt, lastAt, lead)
         val size = lerp(firstSize, lastSize, lead)
         return when {
@@ -624,7 +675,7 @@ internal class SplitDesk(private val scope: CoroutineScope, private val flush: (
             else -> at.x
         }
         val more = with(density) { SplitDefaults.Reluctance.toPx() }
-        val middle = fraction * span - halfGap + if (now == SplitSide.START) more else if (now == SplitSide.END) -more else 0f
+        val middle = centreAt(fraction) + if (now == SplitSide.START) more else if (now == SplitSide.END) -more else 0f
         return if (along < middle) SplitSide.START else SplitSide.END
     }
 

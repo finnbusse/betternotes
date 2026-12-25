@@ -162,6 +162,10 @@ undo and backups are for.
   document is duplicated, moved to the trash, exported, backed up or restored over.
 - When the last user of a page lets go of it (`PageStore.release`).
 
+A notebook that is replaced, closed or changes its place while the pen is on it keeps its controller
+until the stroke is finished, with animations and without (`SplitPaper.isWrittenOn`); what was in it
+before is saved at once. *Tests:* `SplitPenE2ETest`, `SplitPenWithoutMotionE2ETest`.
+
 `flushAll()` returns `true` only when everything that was in memory is on disk, including pages
 that were released a moment earlier. *Test:*
 `PageStoreTest.flushAllWaitsForAPageThatWasReleasedAMomentAgo`.
