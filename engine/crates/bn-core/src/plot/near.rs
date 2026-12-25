@@ -43,7 +43,8 @@ impl Near {
         self.v.is_nan()
     }
 
-    /// Whether there is a finite value.
+    /// Whether there is a finite value. For a little piece of the axis: all over it, except that a root
+    /// or an arcsine may end there.
     pub fn is_known(self) -> bool {
         self.v.is_finite() && self.e.is_finite()
     }
@@ -244,6 +245,8 @@ pub(super) fn apply(op: Op, at: impl Fn(usize) -> Near) -> Near {
         let (a, b) = (at(a), at(b));
         if a.is_gone() || b.is_gone() {
             Near::GONE
+        } else if a.e.is_infinite() || b.e.is_infinite() {
+            Near::UNKNOWN
         } else {
             f(a, b)
         }
@@ -262,7 +265,8 @@ pub(super) fn apply(op: Op, at: impl Fn(usize) -> Near) -> Near {
         Op::Pow(a, b) => two(a, b, power),
         Op::Call(function, a) => {
             let a = at(a);
-            if a.is_gone() {
+            // Not even a sine is between -1 and 1 where it may have no value.
+            if a.is_gone() || a.e.is_infinite() {
                 a
             } else {
                 call(function, a)
@@ -307,7 +311,11 @@ mod tests {
                                 !v.is_finite() || super::tests::near(term, beside, 0.0).is_gone(),
                                 "{text} at {x} ± {dx}: {v}, but there should be nothing"
                             );
-                        } else if near.is_known() && v.is_finite() {
+                        } else if near.is_known() && !v.is_finite() {
+                            // Only these may end there.
+                            let may_end = text.contains("sqrt") || text.contains("arcsin");
+                            assert!(may_end || super::tests::near(term, beside, 0.0).is_known(), "{text} at {x} ± {dx}: nothing at {beside}, but {near:?}");
+                        } else if near.is_known() {
                             // The value itself is off by rounding, too.
                             let own = super::tests::near(term, beside, 0.0).e;
                             assert!((v - near.v).abs() <= near.e + own, "{text} at {x} ± {dx}: {v}, {near:?}");

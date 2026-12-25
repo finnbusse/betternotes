@@ -347,8 +347,9 @@ fn compare_with_grid(text: &str, reach: f64) {
                 let sides = around(d, at);
                 sides.iter().any(|v| v.is_gone()) || sides[0].sign() * sides[1].sign() <= 0
             };
-            // A very fast one has more of them close by.
-            let distances = [1e-6 * step, 1e-8 * step, 1e-10 * step, 1e-12 * step, 1e-6 * p.x.abs(), 1e-10 * p.x.abs()];
+            // A very fast one has more of them close by, and 10^13 + 1/sin(x) has a pole right beside it.
+            let last_digits = 8.0 * f64::EPSILON * p.x.abs();
+            let distances = [1e-6 * step, 1e-8 * step, 1e-10 * step, 1e-12 * step, 1e-6 * p.x.abs(), 1e-10 * p.x.abs(), last_digits];
             assert!(distances.iter().any(|d| changes(*d, &mut at)), "{text}: {p:?} is no zero");
         }
     }
