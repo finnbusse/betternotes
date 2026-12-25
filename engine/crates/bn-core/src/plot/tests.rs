@@ -571,6 +571,19 @@ fn axes_are_read_back_on_every_scale() {
 }
 
 #[test]
+fn axes_are_read_back_in_parts_of_pi() {
+    for (k, m) in (1..=12).flat_map(|k| (1..=12).map(move |m| (k, m))) {
+        let unit = f64::from(k) * std::f64::consts::PI / f64::from(m);
+        let page = open_page("plot-pi");
+        page.add_plot(&(sheet(vec2(300.0, 400.0), vec2(12.0, 12.0), &format!("{unit} 1"), [24.0, 5.0, 24.0, 5.0]) + AXES), 1).expect("plot");
+        page.select_all(kind::ALL);
+        // A number stands at every whole π, and all of them say which part it is.
+        let read = read_axes(&page.view()).expect("axes").unit_x.expect("a unit");
+        assert!((read - unit).abs() <= 1e-15 * unit, "{k}π/{m}: {read}");
+    }
+}
+
+#[test]
 fn axes_are_read_after_moving_stretching_and_storing() {
     let one = (Some(1.0), Some(1.0));
     let page = usual_axes("plot-moved");

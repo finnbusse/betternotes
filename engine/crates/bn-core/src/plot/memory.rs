@@ -31,7 +31,7 @@
 
 use std::collections::HashMap;
 
-use super::axes::Scale;
+use super::axes::{Scale, PI_PARTS};
 use super::expr::Term;
 use super::letters::{plain_number, Parameter, Values};
 use super::link::{Link, Piece};
@@ -66,8 +66,9 @@ const RATIO_DECIMALS: usize = 6;
 const RING_WIDTH: f32 = 1.4;
 /// The line with the words of the app begins with this.
 const KEPT: char = 'k';
-/// Twelfths of π are written with this behind their number.
-const TWELFTHS: char = 'p';
+/// Parts of π are written with this behind their number, and behind that how many of them π has unless
+/// they are twelfths.
+const PARTS_OF_PI: char = 'p';
 
 /// A number with at most so many decimals, as short as it is.
 pub(super) fn short(value: f64, decimals: usize) -> String {
@@ -89,7 +90,8 @@ fn colour(argb: u32) -> String {
 
 fn unit(value: f64) -> Option<String> {
     Some(match Scale::new(value)? {
-        Scale::Pi(parts) => format!("{parts}{TWELFTHS}"),
+        Scale::Pi(parts, PI_PARTS) => format!("{parts}{PARTS_OF_PI}"),
+        Scale::Pi(parts, of) => format!("{parts}{PARTS_OF_PI}{of}"),
         scale @ Scale::Decimal(_) => short(scale.unit(), DECIMALS),
     })
 }
@@ -225,8 +227,9 @@ pub(super) fn spec_of(text: &str) -> Option<Spec> {
     let [tx, ty, ux, uy, left, top, right, bottom, decimal] = first[..] else {
         return None;
     };
-    let unit = |word: &str| match word.strip_suffix(TWELFTHS) {
-        Some(parts) => Some(Scale::Pi(parts.parse().ok()?).unit().to_string()),
+    let unit = |word: &str| match word.split_once(PARTS_OF_PI) {
+        Some((parts, "")) => Some(Scale::pi(parts.parse().ok()?, PI_PARTS)?.unit().to_string()),
+        Some((parts, of)) => Some(Scale::pi(parts.parse().ok()?, of.parse().ok()?)?.unit().to_string()),
         None => Some(word.to_string()),
     };
     let (ux, uy) = (unit(ux)?, unit(uy)?);

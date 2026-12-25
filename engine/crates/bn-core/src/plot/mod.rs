@@ -58,8 +58,9 @@
 //! - The axes run from edge to edge of the area, with the arrow heads at the right and the top.
 //!   Ticks are counted from the origin, so with the origin on a line of the printed grid and a
 //!   tick distance of whole squares everything lies on that grid.
-//! - The unit of drawn axes has at most four decimals or is a multiple of π/12; everything else
-//!   is refused, because it could not be read off. Without the line `axes` any unit will do.
+//! - The unit of drawn axes has at most four decimals or is a multiple of π/12, or at most twelve times
+//!   π/5, π/7, π/8, π/9, π/10 or π/11; everything else is refused, because it could not be read off.
+//!   Without the line `axes` any unit will do.
 //! - The arrow head begins 14 pt behind the last tick and the other end lies 5 pt before the
 //!   first one: ticks closer to the ends of the area are not drawn.
 //! - Nothing of a graph leaves the area, which is at most 10,000 pt wide and high, and at the

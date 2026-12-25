@@ -1348,7 +1348,8 @@ object NativeEngine {
      *   is described at `bn-core/src/plot/mod.rs`. Throws when it cannot be read (check terms with
      *   [plotCheck] first, they must not contain a line break), when the axes would be longer than
      *   10,000 pt, or when a unit of drawn axes has more than four decimals and is no multiple of
-     *   π/12. One with axes in which no graph has a value is fine: it shows the axes and the sliders.
+     *   π/12, nor at most twelve times π/5, π/7, π/8, π/9, π/10 or π/11. One with axes in which no
+     *   graph has a value is fine: it shows the axes and the sliders.
      */
     @JvmStatic external fun plotPreview(spec: String): ByteArray
 

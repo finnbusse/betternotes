@@ -69,6 +69,34 @@ fn a_text_says_all_there_is_to_draw() {
 }
 
 #[test]
+fn every_unit_of_the_app_is_drawn_and_remembered() {
+    use std::f64::consts::PI;
+    let parts = (1..=12).flat_map(|k| (1..=12).map(move |m| (f64::from(k) * PI / f64::from(m), Some((k, m)))));
+    let decimals = [0.001, 0.0015, 0.3927, 1.2345, 4_999_999.9999, 5_000_000.0].map(|unit| (unit, None));
+    for (unit, part) in parts.chain(decimals) {
+        let spec = parse(&(usual().replace("units 1 1", &format!("units {unit} 1")) + AXES + "graph ff1f1f1f 1.4 solid x/2\n"));
+        assert_eq!(spec.frame.unit.x, unit);
+        strokes(&spec).unwrap_or_else(|e| panic!("{e}"));
+        let text = text_of(&spec).expect("a text");
+        let again = spec_of(&text).expect("the same plot");
+        assert!((again.frame.unit.x - unit).abs() <= 1e-15 * unit && text_of(&again).as_ref() == Some(&text), "{unit}: {text}");
+        // Twelfths are written as ever.
+        if let Some((k, m)) = part {
+            let word = text.split(' ').nth(3).expect("a unit");
+            assert_eq!(word.ends_with('p'), 12 * k % m == 0, "{k}π/{m}: {word}");
+        }
+    }
+    for other in ["0.00015", "0.123456", "1000000000", "0"] {
+        let text = usual().replace("units 1 1", &format!("units {other} 1")) + AXES + "graph ff1f1f1f 1.4 solid x\n";
+        assert!(Spec::parse(&text).and_then(|spec| strokes(&spec)).is_err(), "{other}");
+    }
+    let text = text_of(&parse(&(usual().replace("units 1 1", &format!("units {} 1", PI / 8.0)) + AXES))).expect("a text");
+    for broken in ["1p13", "1p0", "0p", "-1p", "13p8", "1p12p", "p8", "1p-8", "1p8.5"] {
+        assert!(text.contains(" 1p8 ") && spec_of(&text.replace(" 1p8 ", &format!(" {broken} "))).is_none(), "{broken}");
+    }
+}
+
+#[test]
 fn a_description_can_be_written_down_again() {
     let mut spec =
         parse(&(usual() + AXES + THREE + "gap 1 2".replace("gap 1 2", "").as_str() + "without x 2\nwithout y-tick -1\nwithout f'\nexact\nstretch 0.75 0.75\n"));

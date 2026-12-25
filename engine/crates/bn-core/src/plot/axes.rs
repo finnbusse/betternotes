@@ -56,8 +56,11 @@ const NAME_GAP: f64 = 3.4;
 /// Numbers have at most this many decimals ...
 const DECIMALS: u32 = 4;
 const DECIMAL_PARTS: i64 = 10i64.pow(DECIMALS);
-/// ... or are multiples of π / 12, of which the whole multiples of π get a number.
-const PI_PARTS: i64 = 12;
+/// ... or are multiples of π / 12, of which the whole multiples of π get a number, ...
+pub(super) const PI_PARTS: i64 = 12;
+/// ... or some of another part of π, at most so many.
+const OTHER_PI_PARTS: [i64; 6] = [5, 7, 8, 9, 10, 11];
+const MOST_OTHER: i64 = 12;
 /// Largest unit in parts, far from the end of the integers.
 const MAX_PARTS: f64 = 1e12;
 
@@ -66,8 +69,8 @@ const MAX_PARTS: f64 = 1e12;
 pub(super) enum Scale {
     /// The first tick stands for this many units of the last decimal.
     Decimal(i64),
-    /// The first tick stands for this many twelfths of π.
-    Pi(i64),
+    /// The first tick stands for this many parts of π, of which π has so many.
+    Pi(i64, i64),
 }
 
 impl Scale {
@@ -78,7 +81,14 @@ impl Scale {
             let near = parts.round();
             ((parts - near).abs() <= (2e-7 * parts).min(1e-2) && (1.0..=MAX_PARTS).contains(&near)).then_some(near as i64)
         };
-        whole(unit * DECIMAL_PARTS as f64).map(Scale::Decimal).or_else(|| whole(unit / PI * PI_PARTS as f64).map(Scale::Pi))
+        let pi = |of: i64| whole(unit / PI * of as f64).and_then(|parts| Scale::pi(parts, of));
+        whole(unit * DECIMAL_PARTS as f64).map(Scale::Decimal).or_else(|| pi(PI_PARTS)).or_else(|| OTHER_PI_PARTS.into_iter().find_map(pi))
+    }
+
+    /// The scale with `parts` times π / `of` per tick.
+    pub fn pi(parts: i64, of: i64) -> Option<Scale> {
+        let is_possible = of == PI_PARTS && parts > 0 || OTHER_PI_PARTS.contains(&of) && (1..=MOST_OTHER).contains(&parts);
+        is_possible.then_some(Scale::Pi(parts, of))
     }
 
     /// The scale on which the number `label` stands at the `k`-th tick. Anything that is no
@@ -86,25 +96,24 @@ impl Scale {
     /// still be compared with [`Scale::label`].
     pub fn from_label(label: &str, k: i64) -> Option<Scale> {
         let digits = label.trim_start_matches('-');
-        // Parts of the number, and how many of them the unit has for k = 1.
-        let (scale, parts): (fn(i64) -> Scale, i64) = match digits.strip_suffix('π') {
-            Some("") => (Scale::Pi, PI_PARTS),
-            Some(factor) => (Scale::Pi, factor.parse::<i64>().ok()?.checked_mul(PI_PARTS)?),
-            None => {
-                let (whole, rest) = digits.split_once([',', '.']).unwrap_or((digits, ""));
-                let missing = DECIMALS.checked_sub(rest.len() as u32)?;
-                (Scale::Decimal, format!("{whole}{rest}").parse::<i64>().ok()?.checked_mul(10i64.pow(missing))?)
-            }
-        };
         let k = k.checked_abs().filter(|k| *k > 0)?;
-        (parts % k == 0 && (1..=MAX_PARTS as i64).contains(&(parts / k))).then(|| scale(parts / k))
+        let unit = |parts: i64| (parts % k == 0 && (1..=MAX_PARTS as i64).contains(&(parts / k))).then_some(parts / k);
+        let Some(factor) = digits.strip_suffix('π') else {
+            let (whole, rest) = digits.split_once([',', '.']).unwrap_or((digits, ""));
+            let missing = DECIMALS.checked_sub(rest.len() as u32)?;
+            let parts = format!("{whole}{rest}").parse::<i64>().ok()?.checked_mul(10i64.pow(missing))?;
+            return unit(parts).map(Scale::Decimal);
+        };
+        let factor = if factor.is_empty() { 1 } else { factor.parse::<i64>().ok()? };
+        let pi = |of: i64| unit(factor.checked_mul(of)?).and_then(|parts| Scale::pi(parts, of));
+        pi(PI_PARTS).or_else(|| OTHER_PI_PARTS.into_iter().find_map(pi))
     }
 
     /// What the first tick stands for.
     pub fn unit(self) -> f64 {
         match self {
             Scale::Decimal(parts) => parts as f64 / DECIMAL_PARTS as f64,
-            Scale::Pi(parts) => parts as f64 * PI / PI_PARTS as f64,
+            Scale::Pi(parts, of) => parts as f64 * PI / of as f64,
         }
     }
 
@@ -121,10 +130,10 @@ impl Scale {
                 let digits = format!("{rest:0width$}", width = DECIMALS as usize);
                 Some(format!("{sign}{whole}{decimal}{}", digits.trim_end_matches('0')))
             }
-            Scale::Pi(parts) => {
+            Scale::Pi(parts, of) => {
                 let value = parts.checked_mul(k.abs())?;
-                match value / PI_PARTS {
-                    _ if value % PI_PARTS != 0 => None,
+                match value / of {
+                    _ if value % of != 0 => None,
                     1 => Some(format!("{sign}π")),
                     n => Some(format!("{sign}{n}π")),
                 }
