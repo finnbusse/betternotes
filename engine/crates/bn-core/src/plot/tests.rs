@@ -423,27 +423,32 @@ fn numbers_give_way_to_graphs() {
     }
 }
 
+/// The strokes of a plot as they are before anything is remembered in them.
+fn bare(description: &str) -> Vec<StrokeData> {
+    let parts = draw::parts(&Spec::parse(description).expect("plot")).expect("parts");
+    parts.into_iter().flat_map(|part| part.strokes).collect()
+}
+
 #[test]
 fn axes_with_avoided_graphs_look_as_if_these_were_drawn() {
     let drawn = "graph ff1b4fd8 1.4 solid x^2-3\nderivative ff1b4fd8 1.4 dashed x^2-3\ntangent ff1b4fd8 2 dashed 1; x^2-3\n";
     let avoided = "avoid 1.4 x^2-3\navoid-derivative 1.4 x^2-3\navoid-tangent 2 1; x^2-3\n";
     let names = "name ff1b4fd8 f x^2-3\nname ff1b4fd8 g x\n";
     let writing = |plot: &str| {
-        let strokes = strokes(&Spec::parse(&(proposed() + AXES + plot + names)).expect("plot")).expect("strokes");
+        let strokes = bare(&(proposed() + AXES + plot + names));
         let graph = |s: &StrokeData| s.argb == 0xFF1B_4FD8 && s.width != NAME_WIDTH;
         strokes.into_iter().filter(|s| !graph(s)).collect::<Vec<StrokeData>>()
     };
     let with = writing(drawn);
     assert_eq!(with, writing(avoided));
     assert_ne!(with, writing(""));
-    assert_eq!(strokes(&Spec::parse(&(usual() + avoided)).expect("plot")).expect("strokes"), [], "nothing of them is drawn");
+    assert_eq!(bare(&(usual() + avoided)), [], "nothing of them is drawn");
 }
 
 #[test]
 fn numbers_stand_still_while_an_axis_is_pulled() {
     let sheet = |extent: [f32; 4]| sheet(vec2(200.0, 200.0), vec2(28.34, 28.34), "1 1", extent);
-    let lines = |frame: &str, rest: &str| elements(&(frame.to_owned() + rest)).expect("plot");
-    let outline = |e: &Arc<Element>| e.as_stroke().expect("stroke").data().samples.clone();
+    let lines = |frame: &str, rest: &str| bare(&(frame.to_owned() + rest));
     // The graph lies below the axes, until they reach down and it runs through the numbers.
     let term = "avoid 1.4 -0,3\naxes ff000000 0.7\n";
     let (short, long) = (sheet([3.0, 2.0, 5.0, 0.0]), sheet([3.0, 2.0, 5.0, 4.0]));
@@ -451,10 +456,9 @@ fn numbers_stand_still_while_an_axis_is_pulled() {
     let alone = lines(&long, term);
     let area = short.lines().find(|line| line.starts_with("area")).expect("area").replace("area", "within");
     let pulled = lines(&long, &format!("{term}{area}\n"));
-    let numbers = |of: &[Arc<Element>], among: &[Arc<Element>]| {
-        let writing = |e: &&Arc<Element>| e.as_stroke().expect("stroke").data().shape.is_none();
-        let there: Vec<_> = among.iter().map(outline).collect();
-        of.iter().filter(writing).filter(|e| !there.contains(&outline(e))).count()
+    let numbers = |of: &[StrokeData], among: &[StrokeData]| {
+        let is_there = |s: &&StrokeData| among.iter().any(|other| other.samples == s.samples);
+        of.iter().filter(|s| s.shape.is_none()).filter(|s| !is_there(s)).count()
     };
     assert_eq!(numbers(&before, &pulled), 0, "all that was written is where it was");
     assert!(numbers(&before, &alone) > 0, "without it the graph moves something");

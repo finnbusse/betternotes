@@ -8,7 +8,7 @@ use super::expr::Term;
 use super::places::{Curve, Places};
 use super::polyline::{self, dashes, outside, without_gaps};
 use super::sample::{trace, Window};
-use super::spec::{Frame, Function, Graph, Ink, Key, Kind, Mark, Name, Spec, MARK_WIDTH};
+use super::spec::{Frame, Function, Graph, Ink, Key, Mark, Name, Spec, MARK_WIDTH};
 use super::special::holes_between;
 use crate::error::Result;
 use crate::geom::{dvec2, DVec2};
@@ -197,8 +197,7 @@ fn cross(mark: &Mark, window: &Window) -> Option<[[DVec2; 2]; 2]> {
 /// Which of the `known` graphs is named, or the function of one that is not among them. A prime names
 /// the derivative of its term.
 fn named(name: &Name, known: &[&Function]) -> std::result::Result<usize, Function> {
-    let kind = if name.letter.is_primed() { Kind::Derivative } else { Kind::Graph };
-    let function = Function::new(kind, name.term.clone());
+    let function = Function::new(name.letter.kind(), name.term.clone());
     known.iter().position(|other| other.term == function.term).ok_or(function)
 }
 

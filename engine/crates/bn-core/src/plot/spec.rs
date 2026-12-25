@@ -1,6 +1,9 @@
 //! The text that describes a plot; the format is documented at [`super`].
 
+use std::f64::consts::PI;
+
 use super::expr::Term;
+use super::memory::short;
 use super::parse::TermError;
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, DVec2};
@@ -93,7 +96,7 @@ pub(super) struct Mark {
 pub(super) struct Letter(pub usize);
 
 /// Names of graphs, in their order.
-const LETTERS: [&str; 6] = ["f", "g", "h", "f′", "g′", "h′"];
+pub(super) const LETTERS: [&str; 6] = ["f", "g", "h", "f′", "g′", "h′"];
 
 /// The name of a graph.
 #[derive(Clone, Debug)]
@@ -186,6 +189,11 @@ impl Shown {
         let line = Term::parse(&self.place)?.constant().and_then(|x| term.tangent(x));
         Ok(line.map(|line| Function::new(self.kind, line)))
     }
+
+    /// The place, `None` when it is no fixed number.
+    pub fn at(&self) -> Option<f64> {
+        Term::parse(&self.place).ok()?.constant()
+    }
 }
 
 impl Letter {
@@ -199,9 +207,18 @@ impl Letter {
         LETTERS[self.0]
     }
 
-    /// Whether it names a derivative.
-    pub fn is_primed(self) -> bool {
-        self.0 >= LETTERS.len() / 2
+    /// The name as it is written in a description.
+    fn plain(self) -> String {
+        self.text().replace('′', "'")
+    }
+
+    /// What it names of its term: a prime stands for the derivative.
+    pub fn kind(self) -> Kind {
+        if self.0 < LETTERS.len() / 2 {
+            Kind::Graph
+        } else {
+            Kind::Derivative
+        }
     }
 }
 
@@ -213,7 +230,7 @@ impl Key {
             Key::Tick(at, k) => Some(format!("{}-tick {k}", side(at))),
             Key::Number(at, k) => Some(format!("{} {k}", side(at))),
             Key::AxisName(at) => Some(side(at).into()),
-            Key::Name(letter) => Some(letter.text().replace('′', "'")),
+            Key::Name(letter) => Some(letter.plain()),
             Key::Axis(_) | Key::Curve(_) | Key::Mark(_) => None,
         }
     }
@@ -255,7 +272,7 @@ impl<'a> Words<'a> {
     fn number(&mut self) -> Result<f64> {
         let word = self.word()?;
         if word == "pi" {
-            return Ok(std::f64::consts::PI);
+            return Ok(PI);
         }
         match word.parse::<f64>() {
             Ok(value) if value.is_finite() => Ok(value),
@@ -488,6 +505,57 @@ impl Spec {
         let frame = Frame { origin: dvec2(x, y), stretch: dvec2(sx, sy), tick, unit, left, top, right, bottom };
         frame.validate(axes.is_some())?;
         Ok(Spec { frame, axes, decimal, graphs, avoided, within: within.map(relative), marks, names, without, exact })
+    }
+}
+
+/// A number in a description, rounded where nothing depends on it.
+fn number(value: f64) -> String {
+    short(value, 9)
+}
+
+impl Spec {
+    /// The description of the plot, one line per item as [`Spec::parse`] takes it. What only keeps
+    /// writing away is left out.
+    pub fn text(&self) -> String {
+        let frame = &self.frame;
+        let (from, to) = (frame.on_page(dvec2(frame.left, frame.top)), frame.on_page(dvec2(frame.right, frame.bottom)));
+        let tick = dvec2(frame.tick.x * frame.stretch.x, frame.tick.y * frame.stretch.y);
+        let mut text = String::new();
+        let mut line = |name: &str, words: &[String]| text += &format!("{name} {}\n", words.join(" "));
+        line("origin", &[frame.origin.x, frame.origin.y].map(number));
+        line("ticks", &[tick.x, tick.y].map(number));
+        line("units", &[frame.unit.x, frame.unit.y].map(|unit| if unit == PI { "pi".into() } else { unit.to_string() }));
+        line("area", &[from.x, from.y, to.x, to.y].map(number));
+        if frame.stretch != dvec2(1.0, 1.0) {
+            line("stretch", &[frame.stretch.x, frame.stretch.y].map(number));
+        }
+        let ink = |ink: Ink| format!("{:08x} {}", ink.argb, ink.width);
+        if let Some(axes) = self.axes {
+            line("axes", &[ink(axes)]);
+        }
+        line("decimal", &[self.decimal.into()]);
+        let placed = |shown: &Shown| if shown.place.is_empty() { shown.term.clone() } else { format!("{}; {}", shown.place, shown.term) };
+        for graph in &self.graphs {
+            let style = if graph.dashed { "dashed" } else { "solid" };
+            line(graph.shown.kind.word(), &[ink(graph.ink), style.into(), placed(&graph.shown)]);
+            for gap in &graph.gaps {
+                line("gap", &gap.map(|x| x.to_string()));
+            }
+        }
+        for (mark, drawn) in self.marks.iter().filter_map(|mark| Some((mark, mark.ink?))) {
+            let name = if mark.shown.kind == Kind::Derivative { "mark-derivative" } else { "mark" };
+            line(name, &[ink(drawn), placed(&mark.shown)]);
+        }
+        for name in &self.names {
+            line("name", &[format!("{:08x}", name.argb), name.letter.plain(), name.text.clone()]);
+        }
+        for words in self.without.iter().filter_map(|key| key.words()) {
+            line("without", &[words]);
+        }
+        if self.exact {
+            text += "exact\n";
+        }
+        text
     }
 }
 

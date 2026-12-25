@@ -86,6 +86,7 @@ mod expr;
 mod facts;
 pub mod fit;
 mod formula;
+mod memory;
 mod near;
 pub mod nearest;
 mod parse;
@@ -116,7 +117,10 @@ use spec::Spec;
 
 /// The strokes of a plot in drawing order, without ids and creation time.
 fn strokes(spec: &Spec) -> Result<Vec<StrokeData>> {
-    Ok(draw::parts(spec)?.into_iter().flat_map(|part| part.strokes).collect())
+    let mut strokes: Vec<StrokeData> = draw::parts(spec)?.into_iter().flat_map(|part| part.strokes).collect();
+    let words = memory::text_of(spec).map(|text| memory::words(&text));
+    memory::write(strokes.iter_mut(), &words.unwrap_or_default());
+    Ok(strokes)
 }
 
 fn elements(description: &str) -> Result<Vec<Arc<Element>>> {
@@ -162,5 +166,7 @@ impl Page {
 mod draw_tests;
 #[cfg(test)]
 mod explore_tests;
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod tests;
