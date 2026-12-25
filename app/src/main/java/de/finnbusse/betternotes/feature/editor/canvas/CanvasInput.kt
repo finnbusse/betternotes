@@ -1285,27 +1285,47 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** The overlay shows something that lies above wet ink. */
     val drawsAboveInk: Boolean get() = c.flashes.isNotEmpty() || pull.isDrawnAbove
 
-    /** The part of the canvas view (px) that [drawInk] paints on now, into [out]; false when there is nothing to draw. */
+    /** The part of the canvas view (px) that [drawInk] and [PageGuests.drawWithInk] paint on now, into [out]; false when there is nothing to draw. */
     fun inkArea(out: Rect): Boolean {
         updateWetInk()
         inkPx.setEmpty()
         for (i in committed.indices) if (isSeenWet(committed[i])) wetInk.cover(committed[i], inkPx)
-        for (i in waiting.indices) wetInk.cover(waiting[i], inkPx)
-        pending?.let { wetInk.cover(it, inkPx) }
         wet?.let { wetInk.cover(it, inkPx) }
-        if (op == Op.LASSO) opSlot?.let { lasso.cover(it, inkPx) }
-        coverLaser(inkPx)
-        if (cursorShown) {
-            val r = cursorRadius() + c.density
-            inkPx.union(hoverX - r, hoverY - r, hoverX + r, hoverY + r)
-        }
+        coverRest(inkPx)
+        c.guests.coverWithInk(inkPx)
         inkPx.roundOut(out)
         return !out.isEmpty
     }
 
-    /** Draws the ink that is not in the tiles yet, and what follows the pen without being ink: the lasso, the laser, the cursor. */
-    fun drawInk(canvas: Canvas) {
-        drawWetHighlighters(canvas)
+    /** Adds to [out] what [drawInk] paints on beside the strokes of a page that is open. */
+    private fun coverRest(out: RectF) {
+        for (i in waiting.indices) wetInk.cover(waiting[i], out)
+        pending?.let { wetInk.cover(it, out) }
+        if (op == Op.LASSO) opSlot?.let { lasso.cover(it, out) }
+        coverLaser(out)
+        if (cursorShown) {
+            val r = cursorRadius() + c.density
+            out.union(hoverX - r, hoverY - r, hoverX + r, hoverY + r)
+        }
+    }
+
+    /** Whether [covered] says no for all that is drawn in the [inkArea], stroke by stroke. */
+    fun isInkFree(covered: Covered): Boolean {
+        for (i in committed.indices) if (isSeenWet(committed[i]) && !wetInk.isFree(committed[i], covered)) return false
+        wet?.let { if (!wetInk.isFree(it, covered)) return false }
+        inkPx.setEmpty()
+        coverRest(inkPx)
+        if (!inkPx.isEmpty && covered.over(inkPx.left, inkPx.top, inkPx.right, inkPx.bottom)) return false
+        return c.guests.isInkFree(covered)
+    }
+
+    /**
+     * Draws the ink that is not in the tiles yet, and what follows the pen without being ink: the
+     * lasso, the laser, the cursor. With [withPage] highlighters bring the page along that they lie on:
+     * into a layer, where there is nothing they could mix with.
+     */
+    fun drawInk(canvas: Canvas, withPage: Boolean = false) {
+        drawWetHighlighters(canvas, withPage)
         drawWetStrokes(canvas)
         drawLasso(canvas)
         drawLaser(canvas)
@@ -1317,16 +1337,16 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     /** The part of [drawInk] that lies under the ink of the page, and is drawn before anything above the page. */
-    fun drawWetHighlighters(canvas: Canvas) {
+    fun drawWetHighlighters(canvas: Canvas, withPage: Boolean = false) {
         updateWetInk()
         marked.clear()
         for (i in committed.indices) committed[i].let { if (it.highlighter && it.slot !in marked && isSeenWet(it)) marked += it.slot }
         wet?.let { if (it.highlighter && !it.isEmpty && it.slot !in marked) marked += it.slot }
-        for (i in marked.indices) drawWetHighlighters(canvas, marked[i])
+        for (i in marked.indices) drawWetHighlighters(canvas, marked[i], withPage)
         marked.clear()
     }
 
-    private fun drawWetHighlighters(canvas: Canvas, ps: PageSlot) {
+    private fun drawWetHighlighters(canvas: Canvas, ps: PageSlot, withPage: Boolean) {
         markedArea.setEmpty()
         var n = 0
         forEachWetHighlighter(ps) { w ->
@@ -1334,7 +1354,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             n++
         }
         // alone on the ground it needs nothing of the page under it
-        if (n > 1 || c.renderer.isMarked(ps, markedArea)) {
+        if (withPage || n > 1 || c.renderer.isMarked(ps, markedArea)) {
             c.renderer.drawWithWetHighlighters(canvas, ps, markedArea)
         } else {
             forEachWetHighlighter(ps) { w -> if (w === wet) wetInk.draw(canvas, w) else drawCommitted(canvas, w) }

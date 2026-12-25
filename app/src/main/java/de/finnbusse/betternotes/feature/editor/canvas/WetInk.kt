@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.render.GroundPainter
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkTone
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -74,6 +75,9 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
     /** What the ink covers (page pt), and the limits of its layer around that. */
     private val ink = RectF()
     private val limits = RectF()
+
+    /** The same in px of the canvas view. */
+    private val around = RectF()
 
     fun draw(canvas: Canvas, w: WetStroke) {
         if (w.isEmpty) return
@@ -143,6 +147,54 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
         if (w.isEmpty) return
         w.bounds(ink)
         cover(w.slot, out)
+    }
+
+    /**
+     * Whether [covered] says no for all that [draw] paints on for [w]. Most of the rectangle around a
+     * slanted line is empty: where something lies over that, a narrower box is asked for.
+     */
+    fun isFree(w: WetStroke, covered: Covered): Boolean {
+        for (i in w.chunks.indices) if (!isFree(w.slot, w.chunks[i], covered)) return false
+        return isFree(w.slot, w.current, covered) && isFree(w.slot, w.tail, covered)
+    }
+
+    private fun isFree(ps: PageSlot, path: Path, covered: Covered): Boolean {
+        if (path.isEmpty) return true
+        @Suppress("DEPRECATION") path.computeBounds(ink, true)
+        around.setEmpty()
+        cover(ps, around)
+        if (!covered.over(around.left, around.top, around.right, around.bottom)) return true
+        // it lies along the way from its first point to the one that is farthest from there
+        val scale = c.viewport.scale
+        val at = path.approximate(1f / scale)
+        val x = at[1]
+        val y = at[2]
+        var length = 0f
+        var ux = 0f
+        var uy = 0f
+        for (i in 3 until at.size step 3) {
+            val d = hypot(at[i + 1] - x, at[i + 2] - y)
+            if (d <= length) continue
+            length = d
+            ux = (at[i + 1] - x) / d
+            uy = (at[i + 2] - y) / d
+        }
+        if (length == 0f) return false
+        var from = 0f
+        var low = 0f
+        var high = 0f
+        for (i in 3 until at.size step 3) {
+            val dx = at[i + 1] - x
+            val dy = at[i + 2] - y
+            from = min(from, dx * ux + dy * uy)
+            val across = dy * ux - dx * uy
+            low = min(low, across)
+            high = max(high, across)
+        }
+        return isFree(
+            c.toScreenX(ps, x) + from * scale * ux - EDGE_PX * ux, c.toScreenY(ps, y) + from * scale * uy - EDGE_PX * uy, ux, uy,
+            (length - from) * scale + 2 * EDGE_PX, low * scale - EDGE_PX, high * scale + EDGE_PX, covered,
+        )
     }
 
     /** Adds to [out] (px of the canvas view) what [draw] paints on for [p]. */

@@ -2,9 +2,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Canvas
 import android.graphics.RectF
-import android.os.Build
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +64,9 @@ internal interface SetSquareCanvas {
 
     /** Asks for the overlay to be drawn again, and with [pages] for the picture of the pages too. */
     fun redraw(pages: Boolean)
+
+    /** Asks for the wet ink to be drawn again, and what goes along with it ([PageGuest.drawWithInk]). */
+    fun redrawInk()
 
     /** Asks for [PageGuests.step] with the next frame. */
     fun requestFrame()
@@ -134,6 +135,9 @@ internal class SetSquare(
     /** What the pill says: whole degrees, or tenths of a centimetre. */
     private var said = -1
     private var angleText = ""
+
+    /** The widest length there is: the pill keeps the room for it while the line grows. */
+    private var widest = ""
 
     /** Page pt and clockwise degrees, for the engine. */
     val pose: FloatArray get() = state.pose
@@ -216,8 +220,28 @@ internal class SetSquare(
             }
             painter.draw(canvas, look)
         }
-        painter.drawInked(canvas, look)
         keepPicture()
+    }
+
+    override fun drawWithInk(canvas: Canvas) {
+        if (gone || state.inked == 0f) return
+        see()
+        look(look)
+        painter.drawInked(canvas, look)
+    }
+
+    override fun coverWithInk(area: RectF) {
+        if (gone || state.inked == 0f) return
+        see()
+        look(look)
+        painter.coverInked(look, area)
+    }
+
+    override fun isInkFree(covered: Covered): Boolean {
+        if (gone || state.inked == 0f) return true
+        see()
+        look(look)
+        return painter.isInkedFree(look, covered)
     }
 
     override fun drawUnderInk(canvas: Canvas, ps: PageSlot) {
@@ -296,8 +320,18 @@ internal class SetSquare(
         return SetSquarePainter.touches(look, density, left, top, right, bottom)
     }
 
+    /** The millimetres of a line fade, and nothing else moves. */
+    private fun marksChanged() {
+        canvas.redrawInk()
+        if (state.isMoving || steps.isMoving) canvas.requestFrame()
+    }
+
+    override val movesWithInk: Boolean get() = !state.glassMoves && !steps.isMoving
+
     override fun step(dt: Float): Boolean {
         if (gone || !state.isMoving && !steps.isMoving) return false
+        if (state.inkMoves) canvas.redrawInk()
+        if (movesWithInk) return state.step(dt)
         val x = state.x
         val y = state.y
         val turn = state.turn
@@ -488,7 +522,8 @@ internal class SetSquare(
                 inY = -inY
             }
         }
-        val h = min(PILL_MOST_DP, max(PILL_LEAST_DP, PILL_MM * kNow())) * density
+        val least = PILL_CLEAR_DP + abs(inX) * PILL_HALF_WIDTH_DP + abs(inY) * PILL_HALF_HEIGHT_DP
+        val h = min(PILL_MOST_DP, max(least, PILL_MM * kNow())) * density
         place.x = sight.screenX(state.x) + (mx * c + my * s) * pxPerMm + inX * h
         place.y = sight.screenY(state.y) + (mx * s - my * c) * pxPerMm + inY * h
         place.dx = -inY
@@ -521,6 +556,7 @@ internal class SetSquare(
     /** The pen runs along [edge] from now on. */
     fun caught(edge: Int, silent: Boolean) {
         said = -1
+        widest = length(WIDEST_TENTHS)
         look(look)
         painter.prepareInk(look)
         pillAt(edge, drawing = true)
@@ -532,7 +568,7 @@ internal class SetSquare(
         if (gone) return
         if (edge == NativeEngine.SET_SQUARE_LONG_EDGE && (from != state.inkedFrom || to != state.inkedTo || state.inked == 0f)) {
             state.ink(from, to)
-            canvas.redraw(pages = false)
+            canvas.redrawInk()
         }
         if (to - from < SAID_FROM_MM) return
         val tenths = (to - from).roundToInt()
@@ -540,8 +576,10 @@ internal class SetSquare(
         said = tenths
         says = Says.LENGTH
         pillAt(edge, drawing = true)
-        pill.show("${measureNumber(tenths / 10.0, decimals = 1, always = 1)} cm", place)
+        pill.show(length(tenths), place, widest = widest)
     }
+
+    private fun length(tenths: Int): String = "${measureNumber(tenths / 10.0, decimals = 1, always = 1)} cm"
 
     /** The line has ended; [kept] = it is ink now. */
     fun drawnTo(kept: Boolean) {
@@ -550,13 +588,13 @@ internal class SetSquare(
             if (says == Says.LENGTH) pill.hide()
             says = Says.NOTHING
             state.inkRead(now = !kept)
-            changed(moved = false)
+            marksChanged()
             return
         }
         pill.letGo {
             says = Says.NOTHING
             state.inkRead()
-            changed(moved = false)
+            marksChanged()
         }
     }
 
@@ -624,13 +662,20 @@ internal class SetSquare(
         /** Its height among the guests of a page: handles of a graph lie above it. */
         const val Z = 10
 
-        /** The pill stands so far from the edge: mm of the page, but never closer or farther than this (dp). */
+        /** The middle of the pill stands so far from the edge: mm of the page, but not farther than this (dp). */
         private const val PILL_MM = 24f
-        private const val PILL_LEAST_DP = 48f
         private const val PILL_MOST_DP = 144f
+
+        /** Its shadow stays clear of a line along the edge, which is drawn beside Compose then ([InkStage]); dp. */
+        private const val PILL_CLEAR_DP = 46f
+        private const val PILL_HALF_WIDTH_DP = 50f
+        private const val PILL_HALF_HEIGHT_DP = 22f
 
         /** From this length (mm) the pill says how long the line is. */
         private const val SAID_FROM_MM = 2f
+
+        /** All digits are of the same width. */
+        private const val WIDEST_TENTHS = 100
 
         /** Within 3 degrees of upright there is no upper side of an edge: sin 3°. */
         private const val UPRIGHT = 0.0523f
@@ -752,6 +797,10 @@ internal class SetSquareOnController(private val c: CanvasEditorController) : Se
 
     override fun redraw(pages: Boolean) {
         if (pages) c.invalidate() else c.host?.invalidateOverlay()
+    }
+
+    override fun redrawInk() {
+        c.host?.ink?.onInkChanged()
     }
 
     override fun requestFrame() = c.requestFrame()

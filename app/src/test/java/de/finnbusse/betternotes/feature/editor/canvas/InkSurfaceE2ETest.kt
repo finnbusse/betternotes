@@ -432,7 +432,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         val x = h.sx(300f)
         val y = h.sy(200f)
         val cover = CanvasCovers.Cover()
-        covers.put(cover, x, y - 40f, x + 200f, y + 40f)
+        covers.put(cover, x, y - 40f, x + 200f, y + 40f, 0f)
         rest()
         val way = (0..60).map { Pt(180f + 5f * it, 200f + 2f * sin(it * 0.5f), 0.5f) }
         h.pen(MotionEvent.ACTION_DOWN, way.first())
@@ -449,9 +449,9 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         assertTrue("$apart apart, $below below", apart > 5 && below > 20)
         // the chrome moves away, and back onto the ink
         lastPoint = way.last()
-        covers.put(cover, 0f, 0f, 10f, 10f)
+        covers.put(cover, 0f, 0f, 10f, 10f, 0f)
         assertApart("the chrome is gone", true)
-        covers.put(cover, x, y - 40f, x + 200f, y + 40f)
+        covers.put(cover, x, y - 40f, x + 200f, y + 40f, 0f)
         frames.skip()
         assertTrue("drawn below it at once", frames.overlayDrawn)
         assertApart("the chrome is back", false)
@@ -574,15 +574,15 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         val empty = h.blank()
         empty.eraseColor(0)
         frames.skip()
-        assertEquals(2, content.childCount)
+        assertEquals("the canvas, its ink and the number in its pill", 3, content.childCount)
         content.removeView(h.view)
         val gone = frames.next()
         h.idle()
-        assertEquals("the view of the ink left as well", 0, content.childCount)
+        assertEquals("the small views left as well", 0, content.childCount)
         assertEquals("no ink in the frame in which the canvas goes", 0, differentPixels(gone, frames.next(), 0))
         content.addView(h.view)
         h.idle()
-        assertEquals(2, content.childCount)
+        assertEquals(3, content.childCount)
         h.view.ink.covers = covers
         rest()
         write(word(200f, 360f))
@@ -591,7 +591,7 @@ internal class InkSurfaceE2ETest : BackdropCanvas() {
         content.removeView(h.view)
         content.addView(h.view)
         h.idle()
-        assertEquals(2, content.childCount)
+        assertEquals(3, content.childCount)
         lift(way.last())
     }
 

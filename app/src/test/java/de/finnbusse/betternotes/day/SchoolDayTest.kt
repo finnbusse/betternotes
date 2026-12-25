@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.editor.canvas.SetSquareShape
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import kotlinx.coroutines.launch
@@ -109,6 +110,56 @@ class SchoolDayTest {
             }
             budget.atLeast("$tool: is drawn", word[Count.DRAW_OVERLAY], 20)
         }
+        budget.check()
+    }
+
+    /**
+     * A straight line of five centimetres where something lies on the page: along the set square, across
+     * its glass, over the axes of a graph. Each costs what the same line costs on the empty page.
+     */
+    @Test
+    fun a_line_where_something_lies() = Tablet(MORNING).use { tablet ->
+        val doc = tablet.notebook("Physik")
+        tablet.launch()
+        val canvas = tablet.open(doc)
+        val controller = canvas.controller
+        val area = canvas.width.toDouble() * canvas.height
+        val budget = Budget("A line where something lies")
+        val mm = SetSquareShape.PT_PER_MM
+        /** From ([x], [y]) on; how much of the canvas one frame draws and all of them together. */
+        fun line(what: String, x: Float, y: Float, dx: Float, dy: Float, perFrame: Double, whole: Double, because: String = ""): Pair<Double, Double> {
+            VirtualDay.advance(5_000)
+            val before = tablet.costs()
+            val drawn = tablet.pen.straight(canvas, x, y, x + dx, y + dy, ms = 800)
+            VirtualDay.advance(3_000)
+            val line = tablet.costs() - before
+            val frame = 100 * drawn[Count.OVERLAY_PIXELS] / drawn[Count.DRAW_OVERLAY].toDouble() / area
+            val all = 100 * line[Count.OVERLAY_PIXELS] / area
+            budget.atMost("$what: percent of the canvas that is drawn in a frame", frame, perFrame)
+            budget.atMost("$what: percent of the canvas for the line and all that follows", all, whole, because)
+            budget.atMost("$what: compositions while the pen draws", drawn.compositions, 0)
+            budget.atMost("$what: compositions with what follows", line.compositions, 2, because = "the first one lets undo be tapped")
+            budget.atLeast("$what: is drawn", drawn[Count.DRAW_OVERLAY], 10)
+            return frame to all
+        }
+        val level = line("nothing", 100f, 700f, 50 * mm, 0f, perFrame = 3.0, whole = 60.0)
+        val slanted = line("nothing, slanted", 100f, 700f, 35 * mm, -35 * mm, perFrame = 3.0, whole = 60.0)
+
+        controller.setSquare.set(true)
+        tablet.wait("the set square") { controller.setSquare.square != null }
+        VirtualDay.advance(5_000)
+        val (x, y) = controller.setSquare.square!!.pose
+        val fades = "the millimetres it was drawn over fade"
+        line("along its long edge", x - 25 * mm, y + 1.5f * mm, 50 * mm, 0f, level.first * 1.1, level.second * 4, fades)
+        line("along its left edge", x - 61 * mm, y - 21 * mm, 35 * mm, -35 * mm, slanted.first * 1.1, slanted.second * 4, fades)
+        line("across the glass", x - 25 * mm, y - 20 * mm, 50 * mm, 0f, level.first * 1.1, level.second * 1.1)
+        controller.setSquare.putAway()
+
+        controller.scope.launch { controller.graphDesk.start(emptyList(), isPhone = false) }
+        tablet.wait("the card of a graph") { controller.graphs.session != null }
+        VirtualDay.advance(5_000)
+        val graph = controller.graphs.session!!
+        line("over the axes", graph.originX - 25 * mm, graph.originY - 20f, 50 * mm, 0f, level.first * 1.1, level.second * 1.1)
         budget.check()
     }
 

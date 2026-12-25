@@ -1,7 +1,11 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -14,6 +18,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import de.finnbusse.betternotes.core.Count
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * A place above the page for ink that is not in the tiles yet and for what else follows the pen. It
@@ -37,10 +43,16 @@ internal interface InkSurface {
  * the whole window is drawn again. In the same window it has to stay, for the highlighter mixes
  * with what is under it.
  *
- * The view is laid out once and then only moved and scaled by powers of two: another size would be
- * a change of its parent, which is as large as the window. [ink] draws in px of the [canvasView].
+ * The view is laid out once, [width] by [height] px, and then only moved and scaled by powers of
+ * two: another size would be a change of its parent, which is as large as the window. [ink] draws
+ * in px of the [canvasView], and is told what the view covers of it.
  */
-internal class InkView(private val canvasView: View, private val ink: (Canvas) -> Unit) : InkSurface {
+internal class InkView(
+    private val canvasView: View,
+    private val width: Int = SIZE_PX,
+    private val height: Int = SIZE_PX,
+    private val ink: (Canvas, Rect) -> Unit,
+) : InkSurface {
     private val view = LayerView(canvasView.context, Count.DRAW_OVERLAY, ::paint).apply {
         pivotX = 0f
         pivotY = 0f
@@ -59,7 +71,7 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
         if (view.parent != null) return
         val content = canvasView.rootView.findViewById<View>(android.R.id.content) as? FrameLayout ?: return
         @Suppress("RtlHardcoded")
-        content.addView(view, FrameLayout.LayoutParams(SIZE_PX, SIZE_PX, Gravity.TOP or Gravity.LEFT))
+        content.addView(view, FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT))
     }
 
     /** The canvas leaves the window, perhaps while the window goes through its views: the view follows after that. */
@@ -69,7 +81,7 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
     }
 
     /** The view is part of the window and has its place in it. */
-    val isReady: Boolean get() = view.isAttachedToWindow && view.width == SIZE_PX && view.height == SIZE_PX
+    val isReady: Boolean get() = view.isAttachedToWindow && view.width == width && view.height == height
 
     /** Asks for a frame in which the ink is drawn again where it is. */
     fun invalidate() = view.invalidate()
@@ -77,8 +89,8 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
     override fun draw(area: Rect): Boolean {
         if (!isReady) return false
         val content = view.parent as? View ?: return false
-        val w = step(area.width())
-        val h = step(area.height())
+        val w = step(width, area.width())
+        val h = step(height, area.height())
         if (w != place.width() || h != place.height() || !place.contains(area)) {
             // around the ink, so that it can go on in every direction before the view has to follow
             place.set(0, 0, w, h)
@@ -88,8 +100,8 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
         content.getLocationInWindow(contentAt)
         view.translationX = (canvasAt[0] - contentAt[0] + place.left - view.left).toFloat()
         view.translationY = (canvasAt[1] - contentAt[1] + place.top - view.top).toFloat()
-        view.scaleX = w / SIZE_PX.toFloat()
-        view.scaleY = h / SIZE_PX.toFloat()
+        view.scaleX = w / width.toFloat()
+        view.scaleY = h / height.toFloat()
         shown = true
         view.invalidate()
         return true
@@ -105,11 +117,11 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
         if (!shown) return
         canvas.scale(1f / view.scaleX, 1f / view.scaleY)
         canvas.translate(-place.left.toFloat(), -place.top.toFloat())
-        ink(canvas)
+        ink(canvas, place)
     }
 
-    private fun step(px: Int): Int {
-        var size = SIZE_PX
+    private fun step(from: Int, px: Int): Int {
+        var size = from
         while (size < px) size *= 2
         return size
     }
@@ -120,11 +132,36 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
     }
 }
 
+/** Whether something lies over a part of the canvas (px of its view). */
+internal fun interface Covered {
+    fun over(left: Float, top: Float, right: Float, bottom: Float): Boolean
+}
+
+/** A slanted box is looked at in pieces of this length, px, or as long as it is wide. */
+private const val PIECE_PX = 16f
+
+/**
+ * Whether [covered] says no for a box that lies slanted: it begins at ([x], [y]), goes [length] px in
+ * the direction ([ux], [uy]) and reaches from [low] to [high] px to the right of that way.
+ */
+internal fun isFree(x: Float, y: Float, ux: Float, uy: Float, length: Float, low: Float, high: Float, covered: Covered): Boolean {
+    val n = 1 + (length / max(PIECE_PX, high - low)).toInt()
+    val dx = ux * length / n
+    val dy = uy * length / n
+    val left = min(0f, dx) + min(-uy * low, -uy * high)
+    val right = max(0f, dx) + max(-uy * low, -uy * high)
+    val top = min(0f, dy) + min(ux * low, ux * high)
+    val bottom = max(0f, dy) + max(ux * low, ux * high)
+    for (i in 0 until n) if (covered.over(x + i * dx + left, y + i * dy + top, x + i * dx + right, y + i * dy + bottom)) return false
+    return true
+}
+
 /**
  * Decides for every frame where the ink that is not in the tiles yet is drawn, together with the
  * lasso, the laser and the cursor of a hovering pen ([CanvasInput.drawInk]): on a surface of its own
  * ([InkView]) while nothing lies between it and the eye, or in the overlay of the canvas, below the
- * chrome and what the overlay shows.
+ * chrome and what the overlay shows. What lies on the page and can be touched ([PageGuests]) is
+ * drawn over the ink on that surface as well: the glass of a set square costs a stroke nothing.
  *
  * [place] is the one place that decides. It runs before a frame in which only the ink has changed,
  * and again whenever the overlay is drawn; the surface is drawn after the overlay in the same
@@ -135,11 +172,15 @@ internal class InkView(private val canvasView: View, private val ink: (Canvas) -
 internal class InkStage(private val host: CanvasHostView, private val c: CanvasEditorController) {
     private enum class At { NOWHERE, SURFACE, OVERLAY }
 
-    private val view = InkView(host) { canvas ->
+    private val view = InkView(host) { canvas, area ->
         // tiles may have taken over some of the ink while this frame is drawn: it is gone from here as well
         changed = false
-        c.input.drawInk(canvas)
+        paint(canvas, area)
     }
+    private val layer = RectF()
+
+    /** What is drawn in it stays within what is there: [paint]. */
+    private val within = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
     private val surface: InkSurface = view
 
     /** Where the ink is in the latest frame. */
@@ -159,7 +200,9 @@ internal class InkStage(private val host: CanvasHostView, private val c: CanvasE
             if (attached) value?.onMoved?.add(coversMoved)
             host.invalidateOverlay()
         }
-    private val coversMoved: () -> Unit = { onSurroundingsChanged() }
+    private val coversMoved: () -> Unit = { if (at == At.SURFACE) onInkChanged() }
+
+    private val covered = Covered(::isCovered)
 
     private val area = Rect()
     private val hostAt = IntArray(2)
@@ -232,9 +275,27 @@ internal class InkStage(private val host: CanvasHostView, private val c: CanvasE
         // a screen that comes or goes is faded and scaled as a whole
         if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) return false
         if (c.input.drawsAboveInk || c.selectionState.isSeen || c.makeRoom.isSeen || c.textEditor.isEditing) return false
-        if (c.guests.covers(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat())) return false
         if (area.left < 0 || area.top < 0 || area.right > host.width || area.bottom > host.height) return false
-        return !isCovered(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat())
+        return !isCovered(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat()) || c.input.isInkFree(covered)
+    }
+
+    /**
+     * Draws the ink on the part [area] of the canvas (px), above the overlay. The guests of the page
+     * lie over it: they are drawn once more, only where the ink is. Around it the overlay shows them,
+     * and the two together look as if the ink were below.
+     */
+    private fun paint(canvas: Canvas, area: Rect) {
+        layer.set(area)
+        val covered = c.guests.covers(layer.left, layer.top, layer.right, layer.bottom)
+        if (covered) canvas.saveLayer(layer, null)
+        c.input.drawInk(canvas, withPage = covered)
+        if (covered) {
+            canvas.saveLayer(layer, within)
+            c.guests.draw(canvas)
+            canvas.restore()
+            canvas.restore()
+        }
+        c.guests.drawWithInk(canvas)
     }
 
     /** Whether the chrome lies over a part of [l], [t], [r], [b] (px of the canvas); false while nobody tells. */

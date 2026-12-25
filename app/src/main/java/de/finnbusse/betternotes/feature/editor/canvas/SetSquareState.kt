@@ -235,10 +235,12 @@ internal class SetSquareState(
     private val isUnderWay: Boolean
         get() = glideX != 0f || glideY != 0f || !offX.isStill || !offY.isStill || !offTurn.isStill
 
-    /** Frames are needed. */
-    val isMoving: Boolean
+    /** Frames are needed: for the glass itself, or for the millimetres that were drawn. */
+    val isMoving: Boolean get() = glassMoves || inkMoves
+    val glassMoves: Boolean
         get() = phase != Phase.GONE && (isUnderWay || !alphaAxis.isStill || !sizeAxis.isStill || !heldAxis.isStill || !awayAxis.isStill ||
-            !readAxis.isStill || !innerAxis.isStill || !flatRightAxis.isStill || !flatLeftAxis.isStill || !flipAxis.isStill || !inkedAxis.isStill)
+            !readAxis.isStill || !innerAxis.isStill || !flatRightAxis.isStill || !flatLeftAxis.isStill || !flipAxis.isStill)
+    val inkMoves: Boolean get() = phase != Phase.GONE && !inkedAxis.isStill
 
     // ---- the hand
     /** From the zero mark to the finger, in pt. */

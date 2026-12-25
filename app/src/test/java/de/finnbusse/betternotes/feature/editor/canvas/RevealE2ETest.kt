@@ -148,7 +148,7 @@ class RevealE2ETest {
         val panel = CanvasCovers.Cover()
         val window = IntArray(2).also { h.view.getLocationInWindow(it) }
         /** Lays the panel for searching over the canvas. */
-        fun cover(l: Float, t: Float, r: Float, b: Float) = covers.put(panel, window[0] + l, window[1] + t, window[0] + r, window[1] + b)
+        fun cover(l: Float, t: Float, r: Float, b: Float) = covers.put(panel, window[0] + l, window[1] + t, window[0] + r, window[1] + b, 0f)
         c.setContentPadding(0f, 76f, 0f, 84f)
         h.advance(400)
         val w = h.view.width.toFloat()
