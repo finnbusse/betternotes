@@ -227,6 +227,7 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         when (what) {
             Count.ARCHIVE_BYTES -> watchHeavy()
             Count.LINE, Count.PAGE_READ -> if (pen.isBusy) besideThePen++
+            Count.PRINT_READ -> if (pen.isDown) besideThePen++
             else -> Unit
         }
     }
@@ -469,11 +470,11 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         doc.id
     }
 
-    /** Pages of a PDF. */
-    fun worksheet(title: String, pages: Int): String = VirtualDay.doing {
+    /** Pages of a PDF: of [file], or of one that nothing can be read from. */
+    fun worksheet(title: String, pages: Int, file: ByteArray = Random(5).nextBytes(400_000)): String = VirtualDay.doing {
         val paper = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE)
         val doc = app.library.createDocument(DocumentType.PDF, title, spec = paper)
-        File(app.files.assetsDir(doc.id).apply { mkdirs() }, PDF).writeBytes(Random(5).nextBytes(400_000))
+        File(app.files.assetsDir(doc.id).apply { mkdirs() }, PDF).writeBytes(file)
         app.pages.addPages(doc.id, 0, List(pages) { NewPage(paper, PdfBackground(PDF, it)) })
         doc.id
     }

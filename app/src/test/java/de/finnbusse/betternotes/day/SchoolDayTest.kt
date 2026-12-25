@@ -11,6 +11,8 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages
+import de.finnbusse.betternotes.feature.pdf.PdfFixtures
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
 import org.junit.Assert.assertEquals
@@ -109,6 +111,66 @@ class SchoolDayTest {
             budget.atLeast("$tool: is drawn", word[Count.DRAW_OVERLAY], 20)
         }
         budget.check()
+    }
+
+    /** A worksheet whose text is marked, that is looked through and then lies there: what it takes to know its printed lines. */
+    @Test
+    fun a_worksheet() = Tablet(MORNING).use { tablet ->
+        val doc = tablet.worksheet("Arbeitsblatt", pages = 4, PdfFixtures.copy(PrintedPages.PDF).readBytes())
+        tablet.launch()
+        val canvas = tablet.open(doc)
+        val controller = canvas.controller
+        val budget = Budget("A worksheet")
+        fun costs(what: () -> Unit): Costs {
+            val before = tablet.costs()
+            what()
+            return tablet.costs() - before
+        }
+        fun leaf(waitMs: Long) {
+            for (page in listOf(1, 2, 3, 0)) {
+                controller.scrollToPage(page, animate = false)
+                VirtualDay.advance(waitMs)
+            }
+        }
+
+        val written = costs {
+            leaf(5_000)
+            tablet.pen.line(canvas, random, Pen.LINES[21], words = 2)
+        }
+        budget.atMost("pages whose lines are read for the pen", written[Count.PRINT_READ], 0)
+        controller.selectTool(Tool.HIGHLIGHTER)
+        val seen = costs { VirtualDay.advance(5_000) }
+        budget.atMost("pages whose lines are read for the highlighter", seen[Count.PRINT_READ], 2, "those that are in view")
+        budget.atLeast("they are read", seen[Count.PRINT_READ], 1)
+
+        val rows = PrintedPages.rows(PrintedPages.WORKSHEET).filter { it.r - it.l > 200 }.take(12)
+        val pixels = tablet.pen.strokePixels
+        val frames = tablet.pen.strokeFrames
+        val marked = costs {
+            for (row in rows) {
+                tablet.pen.mark(canvas, row.l, row.r, row.middle)
+                VirtualDay.advance(3_000)
+            }
+        }
+        val percent = 100 * (tablet.pen.strokePixels - pixels) / (tablet.pen.strokeFrames - frames) / (canvas.width.toDouble() * canvas.height)
+        budget.atMost("pages whose lines are read while something is marked", marked[Count.PRINT_READ], 0)
+        budget.atMost("percent of the canvas that is drawn in a frame of a mark", percent, 3)
+        budget.atMost("the pages are drawn anew for ${rows.size} marks", marked[Count.DRAW_PAGES], 3 * rows.size)
+
+        VirtualDay.advance(2 * MINUTE)
+        val rest = costs { VirtualDay.advance(10 * MINUTE) }
+        budget.atMost("ten minutes in which nobody touches it: frames", rest.frames, 0)
+        budget.atMost("ten minutes in which nobody touches it: wakes up", rest.wakeUps, 1, "three minutes after something was written the index looks once for pages that were left")
+        budget.atMost("pages whose lines are read when they are turned over", costs { leaf(200); VirtualDay.advance(5_000) }[Count.PRINT_READ], 0)
+        budget.atMost("lines read beside the pen", tablet.besideThePen, 0)
+        budget.check()
+
+        val marks = PrintedPages.marks(controller.slots[0].engine!!.handle)
+        assertEquals(rows.size, marks.size)
+        for ((row, mark) in rows.zip(marks)) {
+            assertEquals("a mark has the height of its line", row.t, mark.top, 0.1f)
+            assertEquals("a mark has the height of its line", row.b, mark.bottom, 0.1f)
+        }
     }
 
     /** What is on the screen while somebody listens, thinks or is somewhere else. */

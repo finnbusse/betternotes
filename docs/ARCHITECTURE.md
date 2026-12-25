@@ -39,12 +39,12 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
   composition stay on the main thread, as in the app) and wait with `compose.waitFor`.
   **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
 - What the app may cost is a test: `SchoolDayTest` (`app/src/test/.../day/`) plays half a lesson of
-  writing, a word with each tool, ten idle minutes in every state (a recording among them) and a whole
-  school day with the whole app, and compares counts with budgets (saves, bytes, forced writes,
-  files the app writes itself, commits, copies of the database, draws, compositions, pixels, tiles,
-  lines read, wake-ups, archives, requests), never times. When one is over, the table with all of them
-  is printed; a few have to be reached (`atLeast`), so that a day on which nothing happened is not a
-  cheap one.
+  writing, a word with each tool, a worksheet that is marked, ten idle minutes in every state (a
+  recording among them) and a whole school day with the whole app, and compares counts with budgets
+  (saves, bytes, forced writes, files the app writes itself, commits, copies of the database, draws,
+  compositions, pixels, tiles, lines read, printed pages read, wake-ups, archives, requests), never
+  times. When one is over, the table with all of them is printed; a few have to be reached
+  (`atLeast`), so that a day on which nothing happened is not a cheap one.
   A change that needs more changes the number there and says why beside it; the first line, ink on the
   disk within 200 ms, is the condition for all others and is not changed. The time of these tests is
   virtual (`VirtualTimeRunner`, `VirtualDay`): clocks, handlers, `delay`, frames and what the system
@@ -197,7 +197,9 @@ Rules of single features:
 - **Guides**: `strokeSetGuide` ties a stroke to a straight edge while the pen is down (set square,
   printed lines). Samples, real and predicted, are projected as they arrive; the raw ones are kept
   from the first guide on, so changing or clearing it rebuilds the stroke as if it had been so
-  from the start. Only projected samples are stored, an ordinary stroke for every version.
+  from the start. A guide with a place to begin at makes a mark: it goes from there to one side
+  only, so that it starts with the word and has clean ends however the pen is lifted. Only
+  projected samples are stored, an ordinary stroke for every version.
 - **Catching without state**: `setSquareSnap` and `shapeSnap` let go later than they catch, so
   nothing flickers at a threshold. The engine remembers nothing for that: both read from their
   `out` array what they returned last. Keep one array per gesture, separate from the input, and
@@ -240,7 +242,11 @@ Rules of single features:
   budget of evaluations (`plot/sample.rs`), no term can hang the preview.
 - **Printed lines**: `NativePdf.textRows` shares the walk over the content stream with
   `extractText` (`Walker` and `Sink` in `bn-pdf/src/text.rs`) and works in display space only, so
-  rotation, crop box and forms need no cases of their own.
+  rotation, crop box and forms need no cases of their own. The app asks for the lines of a page
+  while it is in view, the highlighter is the tool, and pen and page are at rest (`PrintRows` in
+  `canvas/PrintRowAssist.kt`), keeps those of the last pages in memory (`PdfTextRows`) and stores
+  none. Which strokes are meant for a line is decided in `canvas/RowCatch.kt`, from the samples
+  alone.
 
 ABI 13 is these functions, `pageInkSince`, `pageCopyElements` (`bn-core/src/transfer.rs`) and
 `strokeSetGuide` (`bn-core/src/session.rs`). The larger ones have files of their own, so that they
@@ -394,7 +400,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **What lies on a page** and is no ink (set square, the axes of a graph, the line of making room) is a
   `PageGuest`. `CanvasInput` asks the guests before the selection, the renderer draws them into the
   overlay, and they get frames only while something of them moves. What leads the pen is a
-  `StrokeAssist`; without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
+  `StrokeAssist` (the set square, then the printed lines: the first one that wants a stroke has it);
+  without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
   one `PageGuests` and one `StrokeAssists` for each canvas. What they have to say goes into the one
   `MeasurePill` of that canvas.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
