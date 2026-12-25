@@ -376,12 +376,31 @@ class PrintRowE2ETest {
             h.advance(forMs)
         }
         assertEquals("the pen needs none", 0, reads { rest(); show(3, 1000); rest(); show(0, 1000); rest() })
-        val taken = reads { h.controller.selectTool(Tool.HIGHLIGHTER); rest() }
-        assertTrue("those in view: $taken", taken in 1..2)
+        assertEquals("all in one go", 1, reads { h.controller.selectTool(Tool.HIGHLIGHTER); rest() })
+        assertEquals("the next ones with them", 0, reads { for (i in 1..3) show(i, 1000); rest() })
         assertEquals("they are known", 0, reads { h.controller.selectTool(Tool.PEN); rest(); h.controller.selectTool(Tool.HIGHLIGHTER); rest() })
         assertEquals("pages that are turned over are not read", 0, reads { for (i in 2..9) show(i, 60); show(0, 60) })
         assertEquals("the one that is stayed at", 1, reads { show(8, 1000); rest() })
         assertEquals("and back", 0, reads { show(0, 1000); rest() })
+    }
+
+    @Test
+    fun aPdfThatComesLaterIsReadThen() {
+        val doc = PrintedPages.notebook(app, WORKSHEET)
+        val file = app.files.assetFile(doc, PrintedPages.PDF)
+        val bytes = file.readBytes()
+        file.delete()
+        open(doc, read = false)
+        val row = worksheet.at(57, 153)
+        val pts = hand().draw(PrintHand.Way(), row.l, row.middle + 2, row.r, row.middle + 1)
+        assertEquals("there is nothing to read", 0, reads { rest(); mark(pts); rest() })
+        assertArrayEquals(byHand(pts), outlines(h.handle))
+        file.writeBytes(bytes)
+        // this stroke is the first to miss the lines again
+        mark(pts)
+        assertEquals(1, reads { rest() })
+        mark(pts)
+        assertOn(row, marks(h.handle).last())
     }
 
     @Test

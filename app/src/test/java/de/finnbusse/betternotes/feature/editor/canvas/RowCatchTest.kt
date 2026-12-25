@@ -31,7 +31,7 @@ class RowCatchTest {
 
         val sheet: List<PdfTextRow> by lazy { rows(0) }
 
-        fun rows(page: Int): List<PdfTextRow> = NativePdfToolkit.textRows(PdfFixtures.copy("worksheet.pdf").path, page)
+        fun rows(page: Int): List<PdfTextRow> = NativePdfToolkit.textRows(PdfFixtures.copy("worksheet.pdf").path, listOf(page)).single()
     }
 
     /** What became of a stroke: the way it was led at the end, null when it is the hand's. */

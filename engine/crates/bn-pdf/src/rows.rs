@@ -33,15 +33,19 @@ pub struct TextRow {
     pub w: Vec<f64>,
 }
 
-/// The printed lines of a page from top to bottom, those of different columns apart; empty for
-/// a page that does not exist or whose content cannot be read. Fails only when the file cannot.
-pub fn text_rows(path: &str, page_index: i64) -> Result<Vec<TextRow>, String> {
-    let pdf = doc::load(path)?;
+/// The printed lines of each of the `pages` from top to bottom, those of different columns
+/// apart; empty for a page that does not exist or whose content cannot be read. Fails only when
+/// the file cannot.
+pub fn text_rows(path: &str, pages: &[i64]) -> Result<Vec<Vec<TextRow>>, String> {
+    let pdf = doc::load_text(path)?;
     if pdf.locked {
         return Err("the PDF is password protected".into());
     }
-    let Ok(page_id) = pdf.page(page_index) else { return Ok(Vec::new()) };
-    Ok(catch_unwind(AssertUnwindSafe(|| page_rows(&pdf, page_id))).unwrap_or_default())
+    let rows = |page: &i64| {
+        let id = pdf.page(*page).ok()?;
+        catch_unwind(AssertUnwindSafe(|| page_rows(&pdf, id))).ok()
+    };
+    Ok(pages.iter().map(|page| rows(page).unwrap_or_default()).collect())
 }
 
 /// The printed lines of one page of a loaded file.

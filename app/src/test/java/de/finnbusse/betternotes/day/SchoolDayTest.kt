@@ -137,11 +137,11 @@ class SchoolDayTest {
             leaf(5_000)
             tablet.pen.line(canvas, random, Pen.LINES[21], words = 2)
         }
-        budget.atMost("pages whose lines are read for the pen", written[Count.PRINT_READ], 0)
+        budget.atMost("the PDF is read for the pen", written[Count.PRINT_READ], 0)
         controller.selectTool(Tool.HIGHLIGHTER)
         val seen = costs { VirtualDay.advance(5_000) }
-        budget.atMost("pages whose lines are read for the highlighter", seen[Count.PRINT_READ], 2, "those that are in view")
-        budget.atLeast("they are read", seen[Count.PRINT_READ], 1)
+        budget.atMost("the PDF is read for the highlighter", seen[Count.PRINT_READ], 1)
+        budget.atLeast("it is read", seen[Count.PRINT_READ], 1)
 
         val rows = PrintedPages.rows(PrintedPages.WORKSHEET).filter { it.r - it.l > 200 }.take(12)
         val pixels = tablet.pen.strokePixels
@@ -153,7 +153,7 @@ class SchoolDayTest {
             }
         }
         val percent = 100 * (tablet.pen.strokePixels - pixels) / (tablet.pen.strokeFrames - frames) / (canvas.width.toDouble() * canvas.height)
-        budget.atMost("pages whose lines are read while something is marked", marked[Count.PRINT_READ], 0)
+        budget.atMost("the PDF is read while something is marked", marked[Count.PRINT_READ], 0)
         budget.atMost("percent of the canvas that is drawn in a frame of a mark", percent, 3)
         budget.atMost("the pages are drawn anew for ${rows.size} marks", marked[Count.DRAW_PAGES], 3 * rows.size)
 
@@ -161,8 +161,8 @@ class SchoolDayTest {
         val rest = costs { VirtualDay.advance(10 * MINUTE) }
         budget.atMost("ten minutes in which nobody touches it: frames", rest.frames, 0)
         budget.atMost("ten minutes in which nobody touches it: wakes up", rest.wakeUps, 1, "three minutes after something was written the index looks once for pages that were left")
-        budget.atMost("pages whose lines are read when they are turned over", costs { leaf(200); VirtualDay.advance(5_000) }[Count.PRINT_READ], 0)
-        budget.atMost("lines read beside the pen", tablet.besideThePen, 0)
+        budget.atMost("the PDF is read when its pages are turned over", costs { leaf(200); VirtualDay.advance(5_000) }[Count.PRINT_READ], 0)
+        budget.atMost("something is read beside the pen", tablet.besideThePen, 0)
         budget.check()
 
         val marks = PrintedPages.marks(controller.slots[0].engine!!.handle)

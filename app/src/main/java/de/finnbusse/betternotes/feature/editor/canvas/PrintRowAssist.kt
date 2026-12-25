@@ -55,9 +55,9 @@ internal class PrintRowAssist(private val rows: (PageSlot) -> List<PdfTextRow>?)
  * The printed lines of the pages [c] shows, and [assist], which lets the highlighter follow them.
  *
  * A page is read once it is needed: it is in view, the highlighter is the tool, and both view and
- * pen have been at rest for a moment. Pages that are only scrolled past are never read, nor is
- * anything for a notebook without a PDF. The pen waits for nothing: until its page was read, a
- * stroke is free.
+ * pen have been at rest for a moment. The pages next to it are read along with it. Pages that are
+ * only scrolled past are never read, nor is anything for a notebook without a PDF. The pen waits
+ * for nothing: until its page was read, a stroke is free.
  */
 internal class PrintRows(private val c: CanvasEditorController) {
     private val print = PdfTextRows({ c.app.files.assetFile(c.docId, it) })
@@ -80,7 +80,7 @@ internal class PrintRows(private val c: CanvasEditorController) {
     /** Looks for pages to read whenever the highlighter is taken, from the first moment the pages are there. */
     suspend fun follow() = c.toolState.map { isWanted(it) }.distinctUntilChanged().collect { look() }
 
-    /** The view or the tool is another one: reads what is needed now, one page after the other. */
+    /** The view or the tool is another one: reads what is needed now. */
     fun look() {
         askedAt = SystemClock.uptimeMillis()
         if (job?.isActive == true || missing() == null) return
@@ -97,32 +97,36 @@ internal class PrintRows(private val c: CanvasEditorController) {
                 }
                 // on its way somewhere else: where it stops is looked at then
                 if (c.animator.isRunning || c.input.isGesturing) break
-                val page = missing() ?: break
-                print.read(page.entity.pdfAsset ?: break, page.entity.pdfPageIndex)
+                val asset = missing() ?: break
+                if (!print.read(asset, around(asset))) break
             }
         }
     }
 
-    /** The page in view whose lines are needed first; null when they all are there or nobody needs them. */
-    private fun missing(): PageSlot? {
+    /** The PDF whose lines are needed first: that of a page in view; null when they all are there or nobody needs them. */
+    private fun missing(): String? {
         if (c.readOnly || !isWanted(c.tools)) return null
         val middle = c.viewport.centerPage()
-        if (isMissing(middle)) return c.slots[middle]
         c.viewport.visibleDocRect(area)
         c.viewport.layout.visibleRange(area[0], area[1], area[2], area[3], range)
-        for (i in maxOf(range[0], middle - AROUND)..minOf(range[1], middle + AROUND)) if (isMissing(i)) return c.slots[i]
-        return null
+        return missingAt(middle) ?: (maxOf(range[0], middle - AROUND)..minOf(range[1], middle + AROUND)).firstNotNullOfOrNull { missingAt(it) }
     }
 
-    private fun isMissing(index: Int): Boolean {
-        val page = c.slots.getOrNull(index)?.entity ?: return false
-        return print.of(page.pdfAsset ?: return false, page.pdfPageIndex) == null
+    private fun missingAt(index: Int): String? {
+        val page = c.slots.getOrNull(index)?.entity ?: return null
+        return page.pdfAsset?.takeIf { print.of(it, page.pdfPageIndex) == null }
+    }
+
+    /** What is missing of [asset] on the pages around the middle of the view. */
+    private fun around(asset: String): List<Int> {
+        val middle = c.viewport.centerPage()
+        return (middle - AROUND..middle + AROUND).filter { missingAt(it) == asset }.map { c.slots[it].entity.pdfPageIndex }.distinct()
     }
 
     private companion object {
         const val REST_MS = 250L
 
-        /** Of many small pages in view, those next to the one in the middle are enough. */
+        /** So many pages before and after the one in the middle: those that come next, and enough of many small ones in view. */
         const val AROUND = 3
     }
 }

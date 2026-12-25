@@ -144,7 +144,7 @@ class PdfFeatureTest {
             // A page count that does not match the sizes is rejected before anything is created.
             override fun inspect(path: String) = PdfInfo(pageCount = 2, pages = listOf(PdfPageSize(100f, 100f)))
             override fun pageLinks(path: String, pageIndex: Int) = emptyList<PdfLinkEntry>()
-            override fun textRows(path: String, pageIndex: Int) = emptyList<PdfTextRow>()
+            override fun textRows(path: String, pages: List<Int>) = pages.map { emptyList<PdfTextRow>() }
             override fun extractText(path: String, from: Int, to: Int) = List(to - from) { "" }
             override fun compose(planJson: String) = ""
         }
@@ -187,7 +187,7 @@ class PdfFeatureTest {
         val fake = object : PdfToolkit {
             override fun inspect(path: String) = PdfInfo(pageCount = 40, pages = List(40) { PdfPageSize(100f, 100f) })
             override fun pageLinks(path: String, pageIndex: Int) = emptyList<PdfLinkEntry>()
-            override fun textRows(path: String, pageIndex: Int) = emptyList<PdfTextRow>()
+            override fun textRows(path: String, pages: List<Int>) = pages.map { emptyList<PdfTextRow>() }
             override fun extractText(path: String, from: Int, to: Int): List<String> {
                 extracting.countDown()
                 proceed.await(5, TimeUnit.SECONDS)

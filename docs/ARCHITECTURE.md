@@ -42,7 +42,7 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
   writing, a word with each tool, a worksheet that is marked, ten idle minutes in every state (a
   recording among them) and a whole school day with the whole app, and compares counts with budgets
   (saves, bytes, forced writes, files the app writes itself, commits, copies of the database, draws,
-  compositions, pixels, tiles, lines read, printed pages read, wake-ups, archives, requests), never
+  compositions, pixels, tiles, lines read, PDFs read, wake-ups, archives, requests), never
   times. When one is over, the table with all of them is printed; a few have to be reached
   (`atLeast`), so that a day on which nothing happened is not a cheap one.
   A change that needs more changes the number there and says why beside it; the first line, ink on the
@@ -242,11 +242,12 @@ Rules of single features:
   budget of evaluations (`plot/sample.rs`), no term can hang the preview.
 - **Printed lines**: `NativePdf.textRows` shares the walk over the content stream with
   `extractText` (`Walker` and `Sink` in `bn-pdf/src/text.rs`) and works in display space only, so
-  rotation, crop box and forms need no cases of their own. The app asks for the lines of a page
-  while it is in view, the highlighter is the tool, and pen and page are at rest (`PrintRows` in
-  `canvas/PrintRowAssist.kt`), keeps those of the last pages in memory (`PdfTextRows`) and stores
-  none. Which strokes are meant for a line is decided in `canvas/RowCatch.kt`, from the samples
-  alone.
+  rotation, crop box and forms need no cases of their own. The file is what costs, so the pages
+  around the view are read in one go and its pictures are left out (`doc::load_text`). The app asks
+  for the lines of a page while it is in view, the highlighter is the tool, and pen and page are at
+  rest (`PrintRows` in `canvas/PrintRowAssist.kt`), keeps those of the last pages in memory
+  (`PdfTextRows`) and stores none. Which strokes are meant for a line is decided in
+  `canvas/RowCatch.kt`, from the samples alone; in doubt a stroke is free.
 
 ABI 13 is these functions, `pageInkSince`, `pageCopyElements` (`bn-core/src/transfer.rs`) and
 `strokeSetGuide` (`bn-core/src/session.rs`). The larger ones have files of their own, so that they

@@ -98,7 +98,7 @@ class ServerBackupLossTest : ServerBackupTestBase() {
     private class Book(val onText: (from: Int) -> Unit) : PdfToolkit {
         override fun inspect(path: String) = PdfInfo(pageCount = 20, pages = List(20) { PdfPageSize(300f, 400f) })
         override fun pageLinks(path: String, pageIndex: Int) = emptyList<PdfLinkEntry>()
-        override fun textRows(path: String, pageIndex: Int) = emptyList<PdfTextRow>()
+        override fun textRows(path: String, pages: List<Int>) = pages.map { emptyList<PdfTextRow>() }
         override fun compose(planJson: String) = ""
         override fun extractText(path: String, from: Int, to: Int): List<String> {
             onText(from)

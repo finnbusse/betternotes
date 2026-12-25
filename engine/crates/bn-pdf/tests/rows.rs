@@ -5,8 +5,8 @@ mod common;
 use std::time::Instant;
 
 use bn_pdf::geometry::Matrix;
-use bn_pdf::rows::{text_rows, TextRow};
-use bn_pdf::{text, text_rows_json};
+use bn_pdf::rows::{self, TextRow};
+use bn_pdf::{doc, text, text_rows_json};
 use common::*;
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
 
@@ -96,6 +96,10 @@ impl Pdf {
 
 fn letter_width(code: u8) -> f64 {
     0.25 + (code as u32 * 37 % 50) as f64 / 100.0
+}
+
+fn text_rows(path: &str, page: i64) -> Result<Vec<TextRow>, String> {
+    Ok(rows::text_rows(path, &[page])?.remove(0))
 }
 
 /// The rows of a page with this content.
@@ -440,16 +444,15 @@ fn pages_without_readable_text_have_no_rows() {
         assert_eq!(rows_of("rows-empty", content), [], "{content}");
     }
     let path = Pdf::new().page("BT /F1 10 Tf 100 600 Td (Seite) Tj ET", Dictionary::new()).save("rows-index");
-    for page in [-1, 1, i64::MAX, i64::MIN] {
-        assert_eq!(text_rows_json(&path, page).unwrap(), "[]");
-    }
-    assert_eq!(text_rows_json(&path, 0).unwrap(), r#"[{"l":100.0,"t":192.5,"r":122.79,"b":202.2,"w":[100.0,122.79]}]"#);
+    assert_eq!(text_rows_json(&path, &[-1, 1, i64::MAX, i64::MIN]).unwrap(), "[[],[],[],[]]");
+    assert_eq!(text_rows_json(&path, &[]).unwrap(), "[]");
+    assert_eq!(text_rows_json(&path, &[7, 0]).unwrap(), r#"[[],[{"l":100.0,"t":192.5,"r":122.79,"b":202.2,"w":[100.0,122.79]}]]"#);
     // Only a file that cannot be read is an error.
     let dir = temp_dir("rows-files");
     write_encrypted(&dir.join("locked.pdf"));
     std::fs::write(dir.join("garbage.pdf"), b"no pdf").unwrap();
     for file in ["locked.pdf", "garbage.pdf", "missing.pdf"] {
-        assert!(text_rows_json(&path_str(&dir.join(file)), 0).is_err(), "{file}");
+        assert!(text_rows_json(&path_str(&dir.join(file)), &[0]).is_err(), "{file}");
     }
 }
 
@@ -462,6 +465,44 @@ fn the_fixture_document_has_its_lines() {
     assert_eq!(words(0), [2, 1, 2]);
     // Turned by 90, 180 and 270 degrees, with text that was not turned along.
     assert!((1..4).all(|page| words(page).is_empty()));
+}
+
+/// Several pages at once are the same as one after the other, in the order asked for.
+#[test]
+fn pages_are_read_together() {
+    let mut pdf = Pdf::new();
+    for text in ["eins", "zwei zwei", "drei drei drei"] {
+        pdf.page(format!("BT /F2 10 Tf 100 600 Td ({text}) Tj ET"), Dictionary::new());
+    }
+    let path = pdf.save("rows-together");
+    let words = |pages: &[i64]| rows::text_rows(&path, pages).unwrap().iter().map(|page| page.iter().map(|row| row.w.len() / 2).sum()).collect::<Vec<usize>>();
+    assert_eq!(words(&[2, 0, 9, 1, 2]), [3, 1, 0, 2, 3]);
+}
+
+/// Of a scanned book only the text is taken along, and what is found is the same.
+#[test]
+fn pictures_stay_in_the_file() {
+    let mut pdf = Pdf::new();
+    let picture = pdf.stream(dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 1000, "Height" => 300 }, vec![7; 300_000]);
+    let resources = pdf.resources(dictionary! { "Im" => picture });
+    let path = pdf.page("q 600 0 0 800 0 0 cm /Im Do Q BT 3 Tr /F3 10 Tf 100 600 Td <00010002> Tj ET", dictionary! { "Resources" => resources }).save("rows-pictures");
+    let bytes = |pdf: &doc::LoadedPdf| pdf.doc.objects.values().filter_map(|object| object.as_stream().ok()).map(|stream| stream.content.len()).sum::<usize>();
+    let (all, light) = (doc::load(&path).unwrap(), doc::load_text(&path).unwrap());
+    assert!(bytes(&all) > 300_000 && bytes(&light) < 5_000, "{} {}", bytes(&all), bytes(&light));
+    assert_eq!(rows::page_rows(&light, light.pages[0]), rows::page_rows(&all, all.pages[0]));
+    assert_eq!(shape(&text_rows(&path, 0).unwrap()), [(100.0, 1)]);
+
+    // The list of the objects is where the file says, but they are not where the list says.
+    let mut file = std::fs::read(&path).unwrap();
+    let find = |file: &[u8], text: &[u8]| file.windows(text.len()).position(|part| part == text).unwrap();
+    let end = find(&file, b"startxref");
+    let list: usize = String::from_utf8_lossy(&file[end..]).split_whitespace().nth(1).unwrap().parse().unwrap();
+    file.splice(end.., format!("startxref\n{}\n%%EOF", list + 300).into_bytes());
+    let begin = find(&file, b"1 0 obj");
+    file.splice(begin..begin, [b' '; 300]);
+    std::fs::write(&path, file).unwrap();
+    assert_eq!(doc::load_text(&path).unwrap().pages.len(), 1);
+    assert_eq!(shape(&text_rows(&path, 0).unwrap()), [(100.0, 1)]);
 }
 
 /// Content that is cut off or damaged gives the lines before the damage, or none.

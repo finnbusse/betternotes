@@ -36,7 +36,7 @@ internal object PrintedPages {
     const val SIDEWAYS = 3
 
     /** The printed lines of a page of the file. */
-    fun rows(page: Int): List<PdfTextRow> = NativePdfToolkit.textRows(PdfFixtures.copy(PDF).path, page)
+    fun rows(page: Int): List<PdfTextRow> = NativePdfToolkit.textRows(PdfFixtures.copy(PDF).path, listOf(page)).single()
 
     /** The line that begins at ([l], [t]), pt without what is behind the point. */
     fun List<PdfTextRow>.at(l: Int, t: Int): PdfTextRow = single { abs(it.l - l - 0.5f) < 1 && abs(it.t - t - 0.5f) < 1 }
@@ -95,7 +95,7 @@ internal object PrintedPages {
     /** The exact outlines of them. */
     fun outlines(page: Long): ByteArray = NativeEngine.exportOutlines(page, NativeEngine.LAYER_HIGHLIGHT)
 
-    /** Counts how often [work] has the printed lines of a page read. */
+    /** Counts how often [work] has a PDF read for its printed lines. */
     fun reads(work: () -> Unit): Int {
         val read = AtomicInteger()
         val before = Meter.sink

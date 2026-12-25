@@ -159,6 +159,16 @@ pub fn read_words(env: &mut JNIEnv<'_>, array: &JIntArray<'_>, needed: usize, wh
     Ok(values.into_iter().map(|v| v as u32).collect())
 }
 
+/// Reads all integers in `array`.
+pub fn read_ints(env: &mut JNIEnv<'_>, array: &JIntArray<'_>, what: &str) -> JniResult<Vec<i32>> {
+    if array.is_null() {
+        return Err(format!("{what} must not be null"));
+    }
+    let mut values = vec![0i32; env.get_array_length(array).map_err(jni_fail)? as usize];
+    env.get_int_array_region(array, 0, &mut values).map_err(jni_fail)?;
+    Ok(values)
+}
+
 /// Closed polygons given as `counts` (points of each) and `points` (x, y one after the other).
 pub fn read_polygons(env: &mut JNIEnv<'_>, points: &JFloatArray<'_>, counts: &JIntArray<'_>) -> JniResult<Vec<Vec<Vec2>>> {
     if counts.is_null() {

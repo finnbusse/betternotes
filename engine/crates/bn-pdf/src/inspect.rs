@@ -124,7 +124,7 @@ fn walk_outline(pdf: &LoadedPdf, parent: &Dictionary, level: usize, seen: &mut H
 
 /// Link annotations of a page, in display space.
 pub fn page_links(path: &str, page: i64) -> Result<Vec<Link>, String> {
-    let pdf = doc::load(path)?;
+    let pdf = doc::load_text(path)?;
     if pdf.locked {
         return Err("the PDF is password protected".into());
     }

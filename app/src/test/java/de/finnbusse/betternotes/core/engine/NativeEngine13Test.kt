@@ -315,8 +315,9 @@ class NativeEngine13Test {
     @Test
     fun printedLinesOfAPdfAreFound() {
         val pdf = PdfFixtures.copy("fixture.pdf", dir).path
-        val rows = Json.parseToJsonElement(NativePdf.textRows(pdf, 0)).jsonArray.map { it.jsonObject }
-        assertTrue(rows.isNotEmpty())
+        val pages = Json.parseToJsonElement(NativePdf.textRows(pdf, intArrayOf(99, 0))).jsonArray.map { it.jsonArray }
+        assertEquals("a page that is not there, and one that is", listOf(true, false), pages.map { it.isEmpty() })
+        val rows = pages[1].map { it.jsonObject }
         for (row in rows) {
             val (l, t, r, b) = listOf("l", "t", "r", "b").map { row.getValue(it).jsonPrimitive.float }
             val words = row.getValue("w").jsonArray.map { it.jsonPrimitive.float }
@@ -324,7 +325,7 @@ class NativeEngine13Test {
             assertEquals("from the first word to the last", l to r, words.first() to words.last())
             assertEquals("both ends of every word", 0, words.size % 2)
         }
-        assertEquals("no such page", "[]", NativePdf.textRows(pdf, 99))
-        assertThrows(IllegalStateException::class.java) { NativePdf.textRows(File(dir, "missing.pdf").path, 0) }
+        assertEquals("[]", NativePdf.textRows(pdf, intArrayOf()))
+        assertThrows(IllegalStateException::class.java) { NativePdf.textRows(File(dir, "missing.pdf").path, intArrayOf(0)) }
     }
 }

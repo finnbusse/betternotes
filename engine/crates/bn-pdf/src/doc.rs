@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lopdf::{Dictionary, Document, Object, ObjectId};
+use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 
 use crate::geometry::{PageGeometry, Rect};
 
@@ -35,7 +35,32 @@ impl LoadedPdf {
 /// Loads a PDF. Encrypted files that open with the empty user password are decrypted;
 /// files that need a password come back with `locked = true` and no pages.
 pub fn load(path: &str) -> Result<LoadedPdf, String> {
-    let doc = Document::load(path).map_err(|e| format!("cannot read PDF {path}: {e}"))?;
+    load_with(path, LoadOptions::default())
+}
+
+/// [`load`] for those who want to know what is written on a page: the pictures, nearly all of a
+/// scanned book, are left in the file. So it takes the memory of the file once, not twice.
+pub fn load_text(path: &str) -> Result<LoadedPdf, String> {
+    let pdf = load_with(path, LoadOptions::with_filter(without_pictures))?;
+    // A file whose list of objects is wrong is only repaired when everything is asked for.
+    if pdf.pages.is_empty() && !pdf.locked {
+        return load(path);
+    }
+    Ok(pdf)
+}
+
+/// Keeps every object that is no picture.
+fn without_pictures(id: ObjectId, object: &mut Object) -> Option<(ObjectId, Object)> {
+    match object {
+        Object::Stream(stream) if stream.dict.get(b"Subtype").and_then(Object::as_name).is_ok_and(|name| name == b"Image") => None,
+        // What is returned for a stream is not looked at, only whether it is kept.
+        Object::Stream(_) => Some((id, Object::Null)),
+        _ => Some((id, object.clone())),
+    }
+}
+
+fn load_with(path: &str, options: LoadOptions) -> Result<LoadedPdf, String> {
+    let doc = Document::load_with_options(path, options).map_err(|e| format!("cannot read PDF {path}: {e}"))?;
     let locked = doc.trailer.has(b"Encrypt");
     let pages: Vec<ObjectId> = if locked { Vec::new() } else { doc.page_iter().collect() };
     let page_index = pages.iter().enumerate().map(|(i, id)| (*id, i)).collect();
