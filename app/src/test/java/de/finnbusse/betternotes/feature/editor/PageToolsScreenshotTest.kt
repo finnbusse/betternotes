@@ -283,18 +283,20 @@ internal class PageToolsScreenshotTest {
         stroke(handle, v[0], v[1].toFloat(), v.drop(2).map(String::toFloat))
     }
 
-    /** The graph of [term], moved [squares] to the left with a finger where he needs the right half for his calculation. */
-    private fun graph(term: String, squares: Int = 0): GraphSession {
+    /** The graph of [term]; [isMoved]: with a finger to the left and down, where he needs the right half for his calculation. */
+    private fun graph(term: String, isMoved: Boolean = false): GraphSession {
         shapes()
         click(hasText("Koordinatensystem"))
         compose.waitFor("the card") { c.graphs.session != null }
         rest()
         val s = c.graphs.session!!
-        if (squares > 0) {
-            val from = s.originX
-            hand.finger(c.host!!, s.x(3.0), s.y(2.5), s.x(3.0) - squares * GRID * c.viewport.scale, s.y(2.5))
+        if (isMoved) {
+            val x = gridX(13)
+            val y = gridY(16)
+            hand.finger(c.host!!, s.x(3.0), s.y(2.5), s.x(3.0) + (x - s.originX) * c.viewport.scale, s.y(2.5) + (y - s.originY) * c.viewport.scale)
             rest()
-            assertEquals(from - squares * GRID, s.originX, 0.1f)
+            assertEquals(x, s.originX, 0.1f)
+            assertEquals(y, s.originY, 0.1f)
         }
         s.type(term)
         return s
@@ -317,7 +319,7 @@ internal class PageToolsScreenshotTest {
 
     private fun graphUntilItIsInk(look: String, paper: Int, dark: Boolean) {
         open("Analysis II", 6, paper = paper, dark = dark) { maths(it, "notes_head") }
-        graph("x² − 3", SQUARES)
+        graph("x² − 3", isMoved = true)
         capture("graph$look")
         click(hasText("Einfügen"))
         rest()
@@ -335,7 +337,7 @@ internal class PageToolsScreenshotTest {
 
     private fun tangent(look: String, paper: Int, dark: Boolean) {
         open("Analysis II", 6, paper = paper, dark = dark) { maths(it, "notes_head") }
-        val s = graph("x² − 3", SQUARES)
+        val s = graph("x² − 3", isMoved = true)
         click(hasContentDescription("Tangente an f"))
         s.type("⌫ 0")
         val t = s.lines.last() as GraphLine.Tangent
@@ -348,7 +350,7 @@ internal class PageToolsScreenshotTest {
     @Test
     fun twoFunctionsInTheDark() {
         open("Analysis II", 6, paper = PaperColors.INK, dark = true) { maths(it, "notes_head") }
-        val s = graph("x² − 3", SQUARES)
+        val s = graph("x² − 3", isMoved = true)
         compose.runOnUiThread { s.addFunction() }
         s.type("0 , 5 x + 1")
         capture("graph_two_dark")
@@ -465,7 +467,6 @@ internal class PageToolsScreenshotTest {
 
         /** Squares of the paper, pt. */
         const val GRID = 14.17f
-        const val SQUARES = 5
 
         /** Where two fingers hold the glass, mm. */
         val LEFT = -57f to 12f
