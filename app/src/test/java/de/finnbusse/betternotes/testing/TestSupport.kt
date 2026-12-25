@@ -39,10 +39,21 @@ object Devices {
 /** A fresh container backed by an in-memory database, with graphics that work on every thread. */
 fun testContainer(): AppContainer {
     warmUpNativeGraphics()
+    val context = quietContext()
+    return AppContainer(context, AppDatabase.inMemory(context))
+}
+
+/**
+ * The context of the app, for a test that makes its own container on it.
+ *
+ * The app started by the test runner has a library of its own in the same folders, and that one is
+ * empty: what a test puts there would look lost to it, and it would bring it back, deleted pages
+ * included. (On a device there is one container per process, see [BetterNotesApp].) So its start is
+ * over when this returns. What it does some seconds later is not waited for: tests of that start it
+ * themselves.
+ */
+fun quietContext(): Context {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    // The app started by the test runner tidies up in the same folders; its library is empty, so what
-    // a test puts there would look left over to it. What it does some seconds later is not waited for:
-    // tests of that start it themselves.
     (context as? BetterNotesApp)?.let { app ->
         runBlocking {
             withTimeout(20_000) {
@@ -51,7 +62,7 @@ fun testContainer(): AppContainer {
             }
         }
     }
-    return AppContainer(context, AppDatabase.inMemory(context))
+    return context
 }
 
 /** What a start-up provider does on a device: from now on the app knows whether it is in front. */
