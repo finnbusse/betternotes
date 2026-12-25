@@ -430,7 +430,7 @@ private fun Equation(session: GraphSession, sizes: SlotSizes, colors: KeyColors)
             if (line != null && !line.slope.isNaN()) contentDescription = "t(x) = " + tangentEquation(line.slope, line.intercept).first.spoken(resources, session.decimal)
         }.drawBehind {
             val formula = equation.value ?: return@drawBehind
-            formula.draw(this, 0f, size.height / 2 + LineGrid.BASE * formula.size, colors.ink)
+            formula.draw(this, 0f, wholeLine(size.height / 2 + LineGrid.BASE * formula.size), colors.ink)
         },
     )
 }

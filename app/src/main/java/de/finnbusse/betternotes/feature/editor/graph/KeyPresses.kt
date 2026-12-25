@@ -128,6 +128,9 @@ internal class KeyPresses(
         /** For a touch that writes only when it is lifted. */
         var waits = false
 
+        /** The key has answered it. Before that, or when it was a hand after all, it does nothing when it is lifted. */
+        var isMeant = false
+
         /** The last thing written came from it. */
         var hasWritten = false
         var isLit = false
@@ -152,17 +155,22 @@ internal class KeyPresses(
         // while the letters are there one finger chooses, another one is a slip
         if (presses.values.any { it.isOpen }) return
         for (press in presses.values) {
-            if (press.waits) press.waits = false
+            // two at once beside a pen are a hand
+            press.waits = false
             press.stop()
         }
         if (sense == TouchSense.HAND) return
         val press = Press(capAt(x, y), x, y, ms)
         presses[finger] = press
         held.isPressed = true
-        if (sense == TouchSense.PERHAPS) press.waits = presses.size == 1 else begin(press)
+        when {
+            sense == TouchSense.KEY -> begin(press)
+            presses.size == 1 -> press.waits = true
+        }
     }
 
     private fun begin(press: Press) {
+        press.isMeant = true
         when (val cap = caps[press.cap]) {
             is Cap.Write -> write(press, cap.key)
             Cap.Letter -> write(press, GraphKey.of(session.letterKey))
@@ -248,7 +256,7 @@ internal class KeyPresses(
         if (!press.hasMoved && hypot(dx, y - press.y) >= SLOP) press.hasMoved = true
         when (caps[press.cap]) {
             Cap.Cursor -> slide(press, dx)
-            Cap.Cancel, Cap.Done -> if (!press.waits) press.light(capAt(x, y) == press.cap && (caps[press.cap] == Cap.Cancel || session.canInsert))
+            Cap.Cancel, Cap.Done -> if (press.isMeant) press.light(capAt(x, y) == press.cap && (caps[press.cap] == Cap.Cancel || session.canInsert))
             else -> if (press.isOpen && held.letters != null && press.hasMoved) {
                 val before = held.letters?.chosen
                 choose(letterAt(x, y))
@@ -259,7 +267,7 @@ internal class KeyPresses(
 
     /** One place per [STEP] once the finger has gone [SLOP]; it may leave the key. */
     private fun slide(press: Press, dx: Float) {
-        if (press.waits || session.isHeld) return
+        if (!press.isMeant || session.isHeld) return
         if (!press.slides) {
             if (abs(dx) < SLOP) return
             press.slides = true
@@ -283,7 +291,7 @@ internal class KeyPresses(
     /** The contact of a finger has become [millimetres] wide. A palm often begins small: then what it wrote goes again. */
     fun spread(finger: Long, millimetres: Float) {
         val press = presses[finger] ?: return
-        if (press.waits && millimetres >= TouchSense.FINGERTIP_MM) press.waits = false
+        if (millimetres >= TouchSense.FINGERTIP_MM) press.waits = false
         if (millimetres <= TouchSense.PALM_MM) return
         if (press.hasWritten && !press.isOpen) session.retype(null)
         end(finger)
@@ -295,14 +303,9 @@ internal class KeyPresses(
         val cap = caps[press.cap]
         val isThere = capAt(x, y) == press.cap
         if (press.waits) {
-            press.waits = false
-            if (ms - press.ms < TouchSense.SHORT_MS && isThere) {
-                begin(press)
-                release(press, cap, isThere = true)
-            }
-        } else {
-            release(press, cap, isThere)
+            if (ms - press.ms < TouchSense.SHORT_MS && isThere) begin(press)
         }
+        if (press.isMeant) release(press, cap, isThere)
         end(finger)
     }
 
