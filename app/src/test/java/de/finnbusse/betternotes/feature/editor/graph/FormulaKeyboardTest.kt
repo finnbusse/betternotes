@@ -2,10 +2,12 @@ package de.finnbusse.betternotes.feature.editor.graph
 
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -409,6 +411,102 @@ class FormulaKeyboardTest {
         frame(4)
         assertEquals("the lines stand on the grid of the keys", bounds("7").center.y, bounds("f von x gleich x Quadrat").center.y, 1f)
         assertEquals(bounds("4").center.y, bounds("g von x gleich leer").center.y, 1f)
+    }
+
+    /** What stands there three frames after [act] is what stays: it is composed in the first, and is at its end when the third is drawn. */
+    private fun KeyboardOnTable.isDoneAtOnce(what: String, act: () -> Unit) {
+        act()
+        // the touch arrives, the clock stands
+        ui.waitForIdle()
+        frame(3)
+        val first = ui.onRoot().captureToImage().toPixelMap()
+        ui.mainClock.advanceTimeBy(350)
+        val later = ui.onRoot().captureToImage().toPixelMap()
+        val differ = (0 until first.height step 2).sumOf { y -> (0 until first.width step 2).count { x -> first[x, y] != later[x, y] } }
+        assertEquals("$what moved on", 0, differ)
+    }
+
+    @Test
+    fun withoutAnimationsNothingInItMovesOrBlinks() = withKeyboard(session = testSession().press("a x² + 3"), motion = 0f) {
+        ui.mainClock.autoAdvance = false
+        fun press(name: String) = bounds(name).center.let { at -> window { _ -> down(at); up() } }
+        isDoneAtOnce("the line with the next function") { press("g von x ergänzen") }
+        isDoneAtOnce("the line that goes again") { press("⌫") }
+        isDoneAtOnce("the choice of colours") { press("Farbe von f") }
+        isDoneAtOnce("the chips after it") { press("Farbe von f") }
+        isDoneAtOnce("a sentence") { press("·"); frame(); press("·") }
+        press("⌫")
+        frame()
+        press("⌫")
+        ui.mainClock.advanceTimeBy(500)
+        val three = bounds("3, Zahl in f(x)").center
+        isDoneAtOnce("the pill over a number") { window { _ -> down(three); moveBy(Offset(30f * density, 0f)) } }
+        isDoneAtOnce("the pill that goes") { window { _ -> up() } }
+        val c = bounds("c").center
+        window { _ -> down(c) }
+        ui.mainClock.advanceTimeBy(KeyPresses.LONG_PRESS_MS - 32)
+        assertNull(state.held.letters)
+        isDoneAtOnce("the letters over a held key") { frame(3) }
+        assertEquals('c', state.held.letters?.chosen)
+        isDoneAtOnce("the letters that go") { window { _ -> up() } }
+        isDoneAtOnce("the lines of the units") { press("Einheiten") }
+    }
+
+    @Test
+    fun withoutAnimationsAPressedKeyChangesItsColourAndKeepsItsShape() {
+        /** Its ground beside the sign, and just inside its corner. */
+        fun pressed(motion: Float): Pair<Boolean, Boolean> {
+            var colour = false
+            var shape = false
+            withKeyboard(motion = motion) {
+                ui.mainClock.autoAdvance = false
+                val five = bounds("5")
+                val inset = (5.5f * ui.density.density).toInt()
+                fun seen() = ui.onRoot().captureToImage().toPixelMap().let { screen ->
+                    screen[five.left.toInt() + 8, five.center.y.toInt()] to screen[five.left.toInt() + inset, five.top.toInt() + inset]
+                }
+                val rest = seen()
+                window { _ -> down(five.center) }
+                frame(20)
+                val now = seen()
+                colour = now.first != rest.first
+                // the corner either gets the colour of the press, or lies outside of the rounder cap
+                shape = now.second != now.first
+            }
+            return colour to shape
+        }
+        assertEquals("with animations", true to true, pressed(1f))
+        assertEquals("without", true to false, pressed(0f))
+    }
+
+    @Test
+    fun whoeverNeedsLongerToHoldGetsTheTimeOfTheSystem() = withKeyboard(session = testSession().press("x + 1 2 3")) {
+        longPressMs = 1000
+        rest()
+        ui.mainClock.autoAdvance = false
+        val c = bounds("c").center
+        window { _ -> down(c) }
+        ui.mainClock.advanceTimeBy(900)
+        assertNull("not yet", state.held.letters)
+        ui.mainClock.advanceTimeBy(150)
+        assertEquals('c', state.held.letters?.chosen)
+        window { _ -> up() }
+        frame(30)
+        val delete = bounds("⌫").center
+        window { _ -> down(delete) }
+        ui.mainClock.advanceTimeBy(900)
+        assertEquals("only the press itself", "x+123", line)
+        ui.mainClock.advanceTimeBy(300)
+        assertTrue(line, line.length < 5)
+        window { _ -> up() }
+        frame(30)
+        // a shorter time than the keyboard has does not make letters come up while one types
+        longPressMs = 200
+        frame(3)
+        window { _ -> down(c) }
+        ui.mainClock.advanceTimeBy(350)
+        assertNull(state.held.letters)
+        window { _ -> up() }
     }
 
     @Test

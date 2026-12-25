@@ -26,12 +26,15 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
@@ -62,6 +65,8 @@ private val SPOKEN = mapOf(
     "+" to "plus", "−" to "minus", "·" to "mal", "/" to "geteilt durch", "‹|›" to "Cursor nach rechts",
 ) + "abckmnpqt".associate { it.toString() to "Buchstabe $it" }
 
+private val HasPlace = SemanticsMatcher("has a place") { it.layoutInfo.isPlaced }
+
 /** The formula keyboard alone in a window, with nothing behind it. */
 @OptIn(ExperimentalTestApi::class)
 internal class KeyboardOnTable(
@@ -80,6 +85,9 @@ internal class KeyboardOnTable(
     /** A window smaller than the one of the test, at its upper left corner. */
     var window by mutableStateOf<DpSize?>(null)
     var typeScale by mutableStateOf(1f)
+
+    /** How long a finger has to be held for the system, in ms. */
+    var longPressMs by mutableStateOf(400L)
     val felt = ArrayList<HapticFeedbackType>()
     lateinit var inputs: InputModeManager
 
@@ -94,7 +102,13 @@ internal class KeyboardOnTable(
             }
         }
         inputs = LocalInputModeManager.current
-        CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+        val touches = LocalViewConfiguration.current
+        val held = remember(touches, longPressMs) {
+            object : ViewConfiguration by touches {
+                override val longPressTimeoutMillis = longPressMs
+            }
+        }
+        CompositionLocalProvider(LocalHapticFeedback provides haptics, LocalViewConfiguration provides held) {
             Box(Modifier.fillMaxSize().onPreviewKeyEvent(state::onKey).focusable()) {
                 Box(window?.let { Modifier.size(it) } ?: Modifier.fillMaxSize()) {
                     FormulaKeyboard(
@@ -112,8 +126,11 @@ internal class KeyboardOnTable(
         ui.waitForIdle()
     }
 
-    /** A key, a chip or a line. Keys by what they show, everything else by what a screen reader calls it. */
-    fun node(name: String): SemanticsNodeInteraction = ui.onNodeWithContentDescription(SPOKEN[name] ?: name)
+    /**
+     * A key, a chip or a line. Keys by what they show, everything else by what a screen reader calls it.
+     * What has no place is not found by one, so it is not there here either.
+     */
+    fun node(name: String): SemanticsNodeInteraction = ui.onNode(hasContentDescription(SPOKEN[name] ?: name) and HasPlace)
     fun bounds(name: String): Rect = node(name).fetchSemanticsNode().boundsInRoot
 
     /** With a clock that stands still: what follows is seen frame by frame. */
