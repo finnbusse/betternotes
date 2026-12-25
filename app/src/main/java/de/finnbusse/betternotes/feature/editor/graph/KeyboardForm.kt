@@ -168,7 +168,7 @@ internal data class LineGrid(val pitch: Dp, val field: Dp, val type: Dp, val lea
         const val BASE = 0.344f
 
         /** Height of the cursor in parts of the type. */
-        const val CURSOR = 1.1f
+        const val CURSOR = 1.12f
     }
 }
 
@@ -198,6 +198,9 @@ internal data class KeyboardForm(
         else -> KeyboardShape.BESIDE
     }
 
+    /** On a phone all that is written is a little smaller. */
+    val isSmall: Boolean get() = !isWide
+
     /** The next function has a line of its own, and the choices of units a row. */
     val isRoomy: Boolean get() = shape == KeyboardShape.BESIDE && hasKeys
     private val isWide = shape == KeyboardShape.BESIDE || shape == KeyboardShape.STACK
@@ -218,9 +221,12 @@ internal data class KeyboardForm(
     val capWidth: Dp = when (shape) {
         KeyboardShape.BESIDE -> min(88.dp, floor((width - 600.dp) / 9.42.dp / 4).dp * 4)
         KeyboardShape.STACK -> min(100.dp, floor((width - 120.dp) / 9.42.dp).dp)
-        KeyboardShape.PHONE -> (width - 52.dp) / 7
-        KeyboardShape.SIDE -> (surface - 52.dp) / 7
+        KeyboardShape.PHONE -> thirds((width - 52.dp) / 7)
+        KeyboardShape.SIDE -> thirds((surface - 52.dp) / 7)
     }
+
+    /** On the glass of most phones that is a whole number of pixels, so all caps are equally wide. */
+    private fun thirds(width: Dp): Dp = floor(width.value * 3).dp / 3
 
     /** Height of the row between the lines and the keys, or of the one it stands in. It is always there, so nothing moves when its content changes. */
     val slot: Dp = when (shape) {
@@ -288,7 +294,11 @@ internal data class KeyboardForm(
 
     /** Left edge of the lines in the window, and how wide they are. */
     val linesLeft: Dp get() = if (shape == KeyboardShape.BESIDE) EDGE else blockLeft
-    val linesWidth: Dp get() = if (shape == KeyboardShape.BESIDE && hasKeys) blockLeft - TO_KEYS - EDGE else if (shape == KeyboardShape.BESIDE) width - EDGE * 2 else blockWidth
+    val linesWidth: Dp get() = if (shape == KeyboardShape.BESIDE && hasKeys) blockLeft - TO_KEYS - EDGE else if (shape == KeyboardShape.BESIDE) width - EDGE * 2 - CHIPS else blockWidth
+
+    /** Left edge of the row of the chips, and how wide it is. With a real keyboard it stands at the right of the last line. */
+    val slotLeft: Dp get() = if (shape == KeyboardShape.BESIDE && !hasKeys) width - EDGE - CHIPS else linesLeft
+    val slotWidth: Dp get() = if (shape == KeyboardShape.BESIDE && !hasKeys) CHIPS else linesWidth
 
     /** From the left edge of a line to the middle of its sign, … */
     val sign: Dp get() = if (isWide) 28.dp else 22.dp
@@ -310,8 +320,8 @@ internal data class KeyboardForm(
         else -> 48.dp
     } + if (isStacked) large else 0.dp
 
-    /** The ground below the line with the cursor. */
-    private fun fieldOf(pitch: Dp): Dp = pitch - if (pitch > 60.dp) 8.dp else 4.dp
+    /** The ground below the line with the cursor. Beside the keys it is as high as one of them. */
+    private fun fieldOf(pitch: Dp): Dp = pitch - if (shape == KeyboardShape.BESIDE && pitch > 60.dp) 8.dp else 4.dp
 
     /**
      * How [lines] lines stand. [pale] adds the one for the next function, which only a roomy keyboard shows;
@@ -424,6 +434,7 @@ internal data class KeyboardForm(
         private val TO_KEYS = 24.dp
         private val TO_SLOT = 8.dp
         private val CHIP = 44.dp
+        private val CHIPS = 640.dp
 
         /** From the row of letters to its key, and to the edges of the window. */
         private val TO_LETTERS = 8.dp
