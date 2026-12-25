@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.day
 
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -48,7 +49,8 @@ internal class Pen(private val tablet: Tablet) {
 
     /** The longest time from the pen leaving the paper to the ink being on the disk. */
     val longestUnsafe: Long get() = maxOf(longest, unsafe.firstOrNull()?.let { SystemClock.uptimeMillis() - it.since } ?: 0)
-    private var isDown = false
+    var isDown = false
+        private set
     private var lastAt = Long.MIN_VALUE / 2
 
     /** The pen writes, or has just done so. */
@@ -88,15 +90,26 @@ internal class Pen(private val tablet: Tablet) {
 
     /** One stroke of a letter that takes [ms], from ([x], [y]) on. */
     fun stroke(canvas: CanvasHostView, page: PageSlot, random: Random, x: Float, y: Float, ms: Long, ink: Boolean = true) {
+        val height = 5f + random.nextFloat() * 6f
+        val phase = random.nextFloat() * 6f
+        val samples = (ms / SAMPLE_MS).toInt()
+        val ground = RectF(x - INK, y - height - INK, x + LETTER * 1.2f + INK, y + height + INK)
+        draw(canvas, page, samples, ink, ground, { x + LETTER * 1.2f * it / samples }, { y + height * sin(phase + it * 6f / samples) })
+    }
+
+    /** Marks from ([left], [y]) to [right] with the tool that is chosen, as fast as one does that; the hand trembles. */
+    fun mark(canvas: CanvasHostView, left: Float, right: Float, y: Float) {
+        val samples = (60 + (right - left) / 2).toInt()
+        val wide = canvas.controller.toolState.value.highlighterWidth
+        draw(canvas, canvas.shownPage, samples, ink = true, RectF(left - wide, y - wide, right + wide, y + wide), { left + (right - left) * it / samples }, { y + sin(it * 0.4f) })
+    }
+
+    /** A stroke of [samples] at ([dx], [dy]), whose ink stays within [ground]. */
+    private fun draw(canvas: CanvasHostView, page: PageSlot, samples: Int, ink: Boolean, ground: RectF, dx: (Int) -> Float, dy: (Int) -> Float) {
         val controller = canvas.controller
         if (ink) expected.getOrPut(page.id) { strokesOn(page) }
         notebooks[page.id] = controller.docId
         val at = IntArray(2).also(canvas::getLocationInWindow)
-        val height = 5f + random.nextFloat() * 6f
-        val phase = random.nextFloat() * 6f
-        val samples = (ms / SAMPLE_MS).toInt()
-        fun dx(i: Int) = x + LETTER * 1.2f * i / samples
-        fun dy(i: Int) = y + height * sin(phase + i * 6f / samples)
         val before = tablet.costs()
         val down = SystemClock.uptimeMillis()
         fun coords(i: Int) = MotionEvent.PointerCoords().apply {
@@ -136,8 +149,8 @@ internal class Pen(private val tablet: Tablet) {
         strokes++
         expected.merge(page.id, 1, Int::plus)
         val size = TileGrid.tileSizePt(controller.renderLevel)
-        val columns = TileGrid.index(x - INK, size)..TileGrid.index(x + LETTER * 1.2f + INK, size)
-        val rows = TileGrid.index(y - height - INK, size)..TileGrid.index(y + height + INK, size)
+        val columns = TileGrid.index(ground.left, size)..TileGrid.index(ground.right, size)
+        val rows = TileGrid.index(ground.top, size)..TileGrid.index(ground.bottom, size)
         touchedTiles += columns.count().toLong() * rows.count()
     }
 

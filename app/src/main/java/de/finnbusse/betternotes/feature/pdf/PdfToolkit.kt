@@ -51,6 +51,9 @@ internal interface PdfToolkit {
     /** @throws IllegalStateException when the file or page cannot be read. */
     fun pageLinks(path: String, pageIndex: Int): List<PdfLinkEntry>
 
+    /** The printed lines of each of the [pages]. @throws IllegalStateException when the file cannot be read. */
+    fun textRows(path: String, pages: List<Int>): List<List<PdfTextRow>>
+
     /** One string per page of `[from, to)`; never throws for malformed content. */
     fun extractText(path: String, from: Int, to: Int): List<String>
 
@@ -62,11 +65,15 @@ internal interface PdfToolkit {
 internal object NativePdfToolkit : PdfToolkit {
     private val texts = ListSerializer(String.serializer())
     private val links = ListSerializer(PdfLinkEntry.serializer())
+    private val rows = ListSerializer(ListSerializer(PdfTextRow.serializer()))
 
     override fun inspect(path: String): PdfInfo = PdfJson.decodeFromString(PdfInfo.serializer(), NativePdf.inspect(path))
 
     override fun pageLinks(path: String, pageIndex: Int): List<PdfLinkEntry> =
         PdfJson.decodeFromString(links, NativePdf.pageLinks(path, pageIndex))
+
+    override fun textRows(path: String, pages: List<Int>): List<List<PdfTextRow>> =
+        PdfJson.decodeFromString(rows, NativePdf.textRows(path, pages.toIntArray()))
 
     override fun extractText(path: String, from: Int, to: Int): List<String> =
         PdfJson.decodeFromString(texts, NativePdf.extractText(path, from, to))

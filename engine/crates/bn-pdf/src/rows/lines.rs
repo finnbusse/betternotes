@@ -46,6 +46,12 @@ const SAME_SLOPE: f64 = 0.012;
 /// A gap between columns is wider than the usual one between words by at least this factor:
 /// words may be aligned by chance, and are in a font whose letters all have one width.
 const UNUSUAL: f64 = 1.3;
+/// Lines above and below a number in the margin that are looked at, …
+const MARGIN_REACH: usize = 4;
+/// … how far away they may be, in font sizes, …
+const MARGIN_NEAR: f64 = 10.0;
+/// … and how many of them there have to be.
+const MARGIN_LINES: usize = 3;
 /// Letters are small print when they are smaller than those of the line by this factor.
 const SMALL: f64 = 0.85;
 /// Sizes that differ by more than this factor are never in one line (initials, watermarks).
@@ -86,7 +92,7 @@ pub(super) fn rows(mut words: Vec<Word>) -> Vec<TextRow> {
     while let Some(slope) = weighted_median(words.iter().map(|w| (w.slope, w.r - w.l))) {
         let same: Vec<Word> = words.iter().copied().filter(|w| (w.slope - slope).abs() <= SAME_SLOPE).collect();
         words.retain(|w| (w.slope - slope).abs() > SAME_SLOPE);
-        let mut lines = part_columns(side_by_side(&same, slope), slope);
+        let mut lines = part_margins(part_columns(side_by_side(&same, slope), slope), slope);
         attach_small_print(&mut lines);
         rows.extend(lines.iter().filter_map(|line| Some((line.level, line.row(slope)?))));
     }
@@ -314,6 +320,44 @@ impl Gutter {
         }
         true
     }
+}
+
+/// Parts the numbers of the lines, which stand in the margin of a text, from the text.
+fn part_margins(lines: Vec<Line>, slope: f64) -> Vec<Line> {
+    let gap = |a: &Word, b: &Word| b.l.max(a.l) - b.r.min(a.r);
+    // Whether `number` is one, next to a word whose neighbour on the other side is `then`.
+    let is_cut = |index: usize, number: &Word, word: &Word, then: Option<&Word>| {
+        let usual = then.map_or(0.0, |then| gap(word, then));
+        number.is_number && gap(number, word) >= (GUTTER * lines[index].size).max(UNUSUAL * usual) && is_margin(&lines, index, number)
+    };
+    let mut parted = Vec::with_capacity(lines.len());
+    for (index, line) in lines.iter().enumerate() {
+        let first = matches!(&line.words[..], [number, word, rest @ ..] if is_cut(index, number, word, rest.first()));
+        let last = matches!(&line.words[usize::from(first)..], [rest @ .., word, number] if is_cut(index, number, word, rest.last()));
+        let text = usize::from(first)..line.words.len() - usize::from(last);
+        for part in [0..text.start, text.clone(), text.end..line.words.len()] {
+            if !part.is_empty() {
+                parted.push(Line::new(line.words[part].to_vec(), slope));
+            }
+        }
+    }
+    parted
+}
+
+/// True when the lines around have nothing but numbers where this one of the line `index` stands.
+fn is_margin(lines: &[Line], index: usize, number: &Word) -> bool {
+    let line = &lines[index];
+    let is_near = |other: &&Line| {
+        (other.level - line.level).abs() <= MARGIN_NEAR * line.size && other.l < line.r && other.r > line.l && other.words.iter().any(|word| !word.is_number)
+    };
+    let above = lines[..index].iter().rev().filter(is_near).take(MARGIN_REACH);
+    let below = lines[index + 1..].iter().filter(is_near).take(MARGIN_REACH);
+    let is_free = |other: &Line| other.words.iter().all(|word| word.is_number || word.l >= number.r || word.r <= number.l);
+    let mut around = 0;
+    above.chain(below).all(|other| {
+        around += 1;
+        is_free(other)
+    }) && around >= MARGIN_LINES
 }
 
 /// Gives exponents, indices and the like to the line they are at.

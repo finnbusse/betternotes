@@ -140,7 +140,7 @@ data class ToolState(
     val highlighterPalette: List<Int> = listOf(
         0xFFFFE14D.toInt(), 0xFF9BF0A5.toInt(), 0xFF8FD3FF.toInt(), 0xFFFFA8D0.toInt(), 0xFFFFC078.toInt(),
     ),
-    /** Snap roughly straight highlighter strokes to a perfectly straight line on pen-up. */
+    /** Highlighter strokes that are nearly straight become straight, and one along a printed line of a PDF lies exactly on it. */
     val highlighterStraighten: Boolean = true,
     val eraserMode: EraserMode = EraserMode.STROKE,
     val eraserRadius: Float = 9f,

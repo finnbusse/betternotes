@@ -134,7 +134,8 @@ class CanvasEditorController internal constructor(
     internal val guests = PageGuests({ readOnly }) { host?.invalidateOverlay() }
     internal val pill = MeasurePillState()
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
-    internal val assists = StrokeAssists(setSquare.assist)
+    internal val print = PrintRows(this)
+    internal val assists = StrokeAssists(setSquare.assist, print.assist)
     internal val graphs = GraphBuilder(scope, guests, pill, { emit(EditorEvent.GraphDiscarded) }, { message(R.string.graph_not_inserted) })
     internal val graphDesk = GraphDesk(this, graphs)
     internal val makeRoom = MakeRoom(
@@ -250,6 +251,10 @@ class CanvasEditorController internal constructor(
         }
         scope.launch {
             app.pages.observePages(docId).collect { onPagesChanged(it) }
+        }
+        scope.launch {
+            opened.await()
+            print.follow()
         }
         scope.launch {
             app.pageHistory.replaced.collect { if (it.docId == docId && SharedPages.holder(docId, it.pageId) === this@CanvasEditorController) onPageReplaced(it) }
@@ -402,6 +407,7 @@ class CanvasEditorController internal constructor(
                 if (selectionState.slot != null) selectionState.clear()
             }
             guests.onReadOnlyChanged()
+            print.look()
         }
 
     internal fun toolFor(kind: PointerKind, stylusButton: Boolean): Tool = when {
@@ -923,6 +929,7 @@ class CanvasEditorController internal constructor(
         }
         selectionState.onViewportSettled()
         guests.onViewSettled()
+        print.look()
         host?.invalidatePages()
     }
 

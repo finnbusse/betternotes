@@ -175,7 +175,7 @@ const CHANGES: [Change; 10] = [
         ink_alone: true,
         run: |s| {
             let mut session = s.pen(&line_samples(vec2(30.0, 150.0), vec2(200.0, 158.0), 3.0));
-            session.set_guide(Some(EdgeGuide { a: vec2(20.0, 150.0), b: vec2(190.0, 150.0), width: Some(2.0) })).expect("guide");
+            session.set_guide(Some(EdgeGuide { a: vec2(20.0, 150.0), b: vec2(190.0, 150.0), width: Some(2.0), start: None })).expect("guide");
             session.end().1
         },
     },
@@ -557,8 +557,9 @@ fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
                     next.move_done();
                     next.log_changes(true).expect("log");
                 }
-                7 => pages[k].log_changes(false).expect("log"),
-                8 => pages[k].log_changes(true).expect("log"),
+                sync @ (7 | 8) => {
+                    pages[k].log_changes(sync == 8).expect("log");
+                }
                 9 => {
                     pages[k].save().expect("save");
                 }
@@ -568,7 +569,9 @@ fn what_is_cut_from_one_page_and_put_on_another_is_never_on_none() {
                 }
             }
             if order.is_empty() {
-                pages.iter().for_each(|page| page.log_changes(true).expect("log"));
+                pages.iter().for_each(|page| {
+                    page.log_changes(true).expect("log");
+                });
                 safe.push((disk.steps(), [times(&pages[0]), times(&pages[1])].concat()));
             }
         }

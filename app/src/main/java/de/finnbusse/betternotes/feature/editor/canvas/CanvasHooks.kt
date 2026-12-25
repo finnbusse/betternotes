@@ -283,7 +283,10 @@ internal class LiveStroke {
      */
     var replayed = false
 
-    /** A helper leads the stroke (`NativeEngine.strokeSetGuide`): it becomes no shape, and no other helper touches it. */
+    /**
+     * A helper leads the stroke (`NativeEngine.strokeSetGuide`): it becomes no shape, and no other
+     * helper touches it. One that lets go of it takes this back; the stroke is the hand's again.
+     */
     var guided = false
 
     val x: Float get() = pts[count * 5 - 5]
@@ -328,6 +331,12 @@ internal interface StrokeAssist {
     /** The pen rests, for the first time ([stage] 1) or longer ([stage] 2); true = this was meant for the helper. */
     fun hold(s: LiveStroke, stage: Int): Boolean = false
 
+    /**
+     * The pen leaves the glass, and the stroke is about to become ink: the last chance to set or
+     * change its guide, or to add a sample. True = that was done, the stroke looks different now.
+     */
+    fun lifted(s: LiveStroke): Boolean = false
+
     /** It is ink now, the element [elementId] of its page, and can be undone. */
     fun ended(s: LiveStroke, elementId: Long) = Unit
 
@@ -337,11 +346,12 @@ internal interface StrokeAssist {
 
 /**
  * The helpers of one canvas, always asked in the order of [all]. As soon as one of them leads the
- * stroke ([LiveStroke.guided]) it is alone with it until the end; those before it are told that it
- * is over for them, those behind it never hear of it.
+ * stroke ([LiveStroke.guided]) it is alone with it until the end, also when it lets go of it; those
+ * before it are told that it is over for them, those behind it never hear of it.
  *
  * For each stroke: [begin] between `strokeBegin` and the first `strokeFeed`, [moved] after every
- * `strokeFeed` with new samples, [hold] when the pen rests, and at the end [ended] or [cancelled].
+ * `strokeFeed` with new samples, [hold] when the pen rests, and at the end [lifted] and [ended], or
+ * [cancelled].
  */
 internal class StrokeAssists(private vararg val all: StrokeAssist) {
     val stroke = LiveStroke()
@@ -396,6 +406,19 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
             val done = all[i].hold(stroke, stage)
             if (stroke.guided) lead(i, begun = all.size)
             if (done || stroke.guided) return true
+        }
+        return false
+    }
+
+    /** The pen leaves the glass; true = a helper has made another stroke of it. */
+    fun lifted(): Boolean {
+        if (!live) return false
+        val l = leader
+        if (l != null) return l.lifted(stroke)
+        for (i in all.indices) {
+            val changed = all[i].lifted(stroke)
+            if (stroke.guided) lead(i, begun = all.size)
+            if (changed || stroke.guided) return changed
         }
         return false
     }

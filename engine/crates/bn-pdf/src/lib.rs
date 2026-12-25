@@ -31,9 +31,9 @@ pub fn page_links_json(path: &str, page: i64) -> Result<String, String> {
     no_panic(|| json(&inspect::page_links(path, page)?))
 }
 
-/// `NativePdf.textRows`: printed lines of one page in display space.
-pub fn text_rows_json(path: &str, page: i64) -> Result<String, String> {
-    no_panic(|| json(&rows::text_rows(path, page)?))
+/// `NativePdf.textRows`: printed lines of pages in display space.
+pub fn text_rows_json(path: &str, pages: &[i64]) -> Result<String, String> {
+    no_panic(|| json(&rows::text_rows(path, pages)?))
 }
 
 /// `NativePdf.extractText`: one string per page of `[from, to)`; never fails.

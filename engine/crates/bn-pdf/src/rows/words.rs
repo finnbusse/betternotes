@@ -18,6 +18,10 @@ const WORD_GAP: f64 = 0.16;
 const MAX_OVERLAP: f64 = 0.5;
 /// Letter spacing up to this keeps a word together, in font sizes.
 const MAX_LETTER_SPACING: f64 = 0.6;
+/// So many dots or strokes side by side are no signs of the text …
+const RULE: usize = 4;
+/// … when they are not further apart than this, in font sizes.
+const RULE_GAP: f64 = 2.0;
 
 /// A word, or a part of one that is set in one size, in display space.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +40,17 @@ pub(super) struct Word {
     /// Number of glyphs, and whether the first one is a letter: no digit, sign or unknown character.
     pub letters: usize,
     pub is_letter: bool,
+    /// It has nothing but digits.
+    pub is_number: bool,
+}
+
+/// Dots or strokes side by side, and what the page had before them.
+struct Rule {
+    count: usize,
+    /// The last one of them.
+    last: Word,
+    words: usize,
+    open: Option<Word>,
 }
 
 /// Collects the words of a page.
@@ -45,15 +60,18 @@ pub(super) struct Words {
     words: Vec<Word>,
     /// The word that may still go on.
     open: Option<Word>,
+    /// The dots or strokes the text ends with so far.
+    rule: Option<Rule>,
 }
 
 impl Words {
     pub fn new(page: (f64, f64)) -> Words {
-        Words { page, words: Vec::new(), open: None }
+        Words { page, words: Vec::new(), open: None, rule: None }
     }
 
     /// The words in the order they are drawn.
     pub fn finish(mut self) -> Vec<Word> {
+        self.end_rule();
         self.close();
         self.words
     }
@@ -66,11 +84,38 @@ impl Words {
             if same_line && same_size && glyph.l <= word.r + gap && glyph.l >= word.r - MAX_OVERLAP * word.size {
                 word.r = word.r.max(glyph.r);
                 word.letters += 1;
+                word.is_number &= glyph.is_number;
                 return;
             }
         }
         self.close();
         self.open = Some(glyph);
+    }
+
+    /// Adds one of the dots or strokes that lines are made of. As long as they may still be signs
+    /// of the text they are part of it.
+    fn add_rule(&mut self, glyph: Word, gap: f64) {
+        let goes_on = |rule: &Rule| {
+            let (last, size) = (rule.last, glyph.size);
+            (glyph.y - last.y).abs() <= 0.05 * size && glyph.l <= last.r + RULE_GAP * size && glyph.l >= last.r - MAX_OVERLAP * size
+        };
+        match self.rule.as_mut().filter(|rule| goes_on(rule)) {
+            Some(rule) => (rule.count, rule.last) = (rule.count + 1, glyph),
+            None => {
+                self.end_rule();
+                self.rule = Some(Rule { count: 1, last: glyph, words: self.words.len(), open: self.open });
+            }
+        }
+        self.add(glyph, gap);
+    }
+
+    /// Something else comes. If there were enough of them, the page is what it was before them.
+    fn end_rule(&mut self) {
+        if let Some(rule) = self.rule.take().filter(|rule| rule.count >= RULE) {
+            self.words.truncate(rule.words);
+            self.open = rule.open;
+            self.close();
+        }
     }
 
     /// Ends the open word and keeps it when it is on the page.
@@ -111,8 +156,16 @@ impl<'a> Sink<'a> for Words {
             }
             let (l, y) = to_page.apply(at * state.h_scale, 0.0);
             let r = l + font.widths.width(code) / 1000.0 * dx;
-            if l.is_finite() && y.is_finite() && r.is_finite() {
-                self.add(Word { l, r, y, slope, size, up: font.up * size, down: font.down * size, letters: 1, is_letter: font.is_letter(code) }, gap);
+            if !(l.is_finite() && y.is_finite() && r.is_finite()) {
+                return;
+            }
+            let (up, down) = (font.up * size, font.down * size);
+            let glyph = Word { l, r, y, slope, size, up, down, letters: 1, is_letter: font.is_letter(code), is_number: font.is_digit(code) };
+            if font.is_rule(code) {
+                self.add_rule(glyph, gap);
+            } else {
+                self.end_rule();
+                self.add(glyph, gap);
             }
         })
     }

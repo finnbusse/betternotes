@@ -5,8 +5,8 @@ mod common;
 use std::time::Instant;
 
 use bn_pdf::geometry::Matrix;
-use bn_pdf::rows::{text_rows, TextRow};
-use bn_pdf::{text, text_rows_json};
+use bn_pdf::rows::{self, TextRow};
+use bn_pdf::{doc, text, text_rows_json};
 use common::*;
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
 
@@ -96,6 +96,10 @@ impl Pdf {
 
 fn letter_width(code: u8) -> f64 {
     0.25 + (code as u32 * 37 % 50) as f64 / 100.0
+}
+
+fn text_rows(path: &str, page: i64) -> Result<Vec<TextRow>, String> {
+    Ok(rows::text_rows(path, &[page])?.remove(0))
 }
 
 /// The rows of a page with this content.
@@ -303,6 +307,50 @@ fn cells_of_a_table_are_rows_of_their_own() {
     assert_eq!(shape(&rows), expected);
 }
 
+/// Dots and strokes in a row are there to write on, or lead the eye to a page number.
+#[test]
+fn lines_to_write_on_are_no_print() {
+    for line in ["______________", "..............", "....", "- - - - - - - -", ". . . . . . .", "\\274\\274\\274\\274", "________  ________", "___.___"] {
+        assert_eq!(rows_of("rows-rule", &format!("BT /F1 10 Tf 100 600 Td ({line}) Tj ET")), [], "{line}");
+        // What stands before and behind it is all that is left of the line, whether it touches it or not.
+        for gap in ["", " "] {
+            let rows = rows_of("rows-rule", &format!("BT /F2 10 Tf 100 600 Td (Name:{gap}) Tj /F1 10 Tf ({line}) Tj /F2 10 Tf ({gap}Klasse 9) Tj ET"));
+            let words = rows.iter().flat_map(|row| row.w.chunks(2)).map(|word| (word[1] - word[0]).round()).collect::<Vec<_>>();
+            assert_eq!((rows[0].l, rows[0].w[1], words), (100.0, 125.0, vec![25.0, 30.0, 5.0]), "{gap}{line}: {rows:?}");
+        }
+    }
+    // Line by line, each on its own.
+    let lines: String = (0..6).map(|i| format!("BT /F1 10 Tf 100 {} Td (__________________) Tj ET ", 600 - 20 * i)).collect();
+    assert_eq!(rows_of("rows-rules", &(lines + "BT /F2 10 Tf 100 700 Td (Antwort) Tj ET")).len(), 1);
+    // Signs that belong to the text stay with it.
+    for (text, words) in [("und dann ... kam er", 5), ("a - b - c = d", 7), ("Ende.", 1), ("datei_name_neu", 1), ("3,14 \\264 10", 3), ("--", 1), ("\\274", 1)] {
+        assert_eq!(shape(&rows_of("rows-signs", &format!("BT /F2 10 Tf 100 600 Td ({text}) Tj ET"))), [(100.0, words)], "{text}");
+    }
+}
+
+/// The numbers of the lines in the margin of a text that is to be discussed.
+#[test]
+fn numbers_in_the_margin_are_rows_of_their_own() {
+    let words = |count: usize| "abcd ".repeat(count);
+    let text = |i: usize, x: usize, count: usize| format!("BT /F2 10 Tf {x} {} Td ({}) Tj ET ", 700 - 13 * i, words(count));
+    let number = |i: usize, x: usize| format!("BT /F2 10 Tf {x} {} Td ({}) Tj ET ", 700 - 13 * i, i + 1);
+    let lines: String = (0..15).map(|i| text(i, 62, 14 + i % 3)).collect();
+    for x in [44, 480] {
+        let page = lines.clone() + &[4, 9, 14].map(|i| number(i, x)).concat();
+        let rows = rows_of("rows-margin", &page);
+        assert_eq!(rows.iter().filter(|row| row.l == 62.0 && row.w.len() / 2 >= 14).count(), 15, "{x}: {rows:#?}");
+        assert_eq!(rows.iter().filter(|row| row.l == x as f64).count(), 3, "{x}: {rows:#?}");
+    }
+    // Every line has one.
+    let rows = rows_of("rows-margin-all", &(lines.clone() + &(0..15).map(|i| number(i, 44)).collect::<String>()));
+    assert_eq!(rows.len(), 30, "{rows:#?}");
+    // A year that begins or ends a line is part of the text, however wide the gaps in it are.
+    let year = |i: usize| format!("BT /F2 10 Tf 5 Tw 62 {} Td (1945 {}1949) Tj ET ", 700 - 13 * i, words(9));
+    assert_eq!(shape(&rows_of("rows-years", &(0..8).map(year).collect::<String>())), [(62.0, 11); 8]);
+    let one = lines + "BT /F2 10 Tf 62 505 Td (1945 abcd abcd) Tj ET";
+    assert!(rows_of("rows-year", &one).iter().all(|row| row.l == 62.0));
+}
+
 #[test]
 fn rotation_and_crop_box_are_applied() {
     // Pages that all look the same: a line at (100, 200) of a page of 400 x 500 pt.
@@ -396,16 +444,15 @@ fn pages_without_readable_text_have_no_rows() {
         assert_eq!(rows_of("rows-empty", content), [], "{content}");
     }
     let path = Pdf::new().page("BT /F1 10 Tf 100 600 Td (Seite) Tj ET", Dictionary::new()).save("rows-index");
-    for page in [-1, 1, i64::MAX, i64::MIN] {
-        assert_eq!(text_rows_json(&path, page).unwrap(), "[]");
-    }
-    assert_eq!(text_rows_json(&path, 0).unwrap(), r#"[{"l":100.0,"t":192.5,"r":122.79,"b":202.2,"w":[100.0,122.79]}]"#);
+    assert_eq!(text_rows_json(&path, &[-1, 1, i64::MAX, i64::MIN]).unwrap(), "[[],[],[],[]]");
+    assert_eq!(text_rows_json(&path, &[]).unwrap(), "[]");
+    assert_eq!(text_rows_json(&path, &[7, 0]).unwrap(), r#"[[],[{"l":100.0,"t":192.5,"r":122.79,"b":202.2,"w":[100.0,122.79]}]]"#);
     // Only a file that cannot be read is an error.
     let dir = temp_dir("rows-files");
     write_encrypted(&dir.join("locked.pdf"));
     std::fs::write(dir.join("garbage.pdf"), b"no pdf").unwrap();
     for file in ["locked.pdf", "garbage.pdf", "missing.pdf"] {
-        assert!(text_rows_json(&path_str(&dir.join(file)), 0).is_err(), "{file}");
+        assert!(text_rows_json(&path_str(&dir.join(file)), &[0]).is_err(), "{file}");
     }
 }
 
@@ -418,6 +465,44 @@ fn the_fixture_document_has_its_lines() {
     assert_eq!(words(0), [2, 1, 2]);
     // Turned by 90, 180 and 270 degrees, with text that was not turned along.
     assert!((1..4).all(|page| words(page).is_empty()));
+}
+
+/// Several pages at once are the same as one after the other, in the order asked for.
+#[test]
+fn pages_are_read_together() {
+    let mut pdf = Pdf::new();
+    for text in ["eins", "zwei zwei", "drei drei drei"] {
+        pdf.page(format!("BT /F2 10 Tf 100 600 Td ({text}) Tj ET"), Dictionary::new());
+    }
+    let path = pdf.save("rows-together");
+    let words = |pages: &[i64]| rows::text_rows(&path, pages).unwrap().iter().map(|page| page.iter().map(|row| row.w.len() / 2).sum()).collect::<Vec<usize>>();
+    assert_eq!(words(&[2, 0, 9, 1, 2]), [3, 1, 0, 2, 3]);
+}
+
+/// Of a scanned book only the text is taken along, and what is found is the same.
+#[test]
+fn pictures_stay_in_the_file() {
+    let mut pdf = Pdf::new();
+    let picture = pdf.stream(dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 1000, "Height" => 300 }, vec![7; 300_000]);
+    let resources = pdf.resources(dictionary! { "Im" => picture });
+    let path = pdf.page("q 600 0 0 800 0 0 cm /Im Do Q BT 3 Tr /F3 10 Tf 100 600 Td <00010002> Tj ET", dictionary! { "Resources" => resources }).save("rows-pictures");
+    let bytes = |pdf: &doc::LoadedPdf| pdf.doc.objects.values().filter_map(|object| object.as_stream().ok()).map(|stream| stream.content.len()).sum::<usize>();
+    let (all, light) = (doc::load(&path).unwrap(), doc::load_text(&path).unwrap());
+    assert!(bytes(&all) > 300_000 && bytes(&light) < 5_000, "{} {}", bytes(&all), bytes(&light));
+    assert_eq!(rows::page_rows(&light, light.pages[0]), rows::page_rows(&all, all.pages[0]));
+    assert_eq!(shape(&text_rows(&path, 0).unwrap()), [(100.0, 1)]);
+
+    // The list of the objects is where the file says, but they are not where the list says.
+    let mut file = std::fs::read(&path).unwrap();
+    let find = |file: &[u8], text: &[u8]| file.windows(text.len()).position(|part| part == text).unwrap();
+    let end = find(&file, b"startxref");
+    let list: usize = String::from_utf8_lossy(&file[end..]).split_whitespace().nth(1).unwrap().parse().unwrap();
+    file.splice(end.., format!("startxref\n{}\n%%EOF", list + 300).into_bytes());
+    let begin = find(&file, b"1 0 obj");
+    file.splice(begin..begin, [b' '; 300]);
+    std::fs::write(&path, file).unwrap();
+    assert_eq!(doc::load_text(&path).unwrap().pages.len(), 1);
+    assert_eq!(shape(&text_rows(&path, 0).unwrap()), [(100.0, 1)]);
 }
 
 /// Content that is cut off or damaged gives the lines before the damage, or none.

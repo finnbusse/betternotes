@@ -578,8 +578,10 @@ object NativeEngine {
      *
      * @param guide `[ax, ay, bx, by, width]`: the ends of the edge and the stroke width (pt) to
      *   use meanwhile, 0 or less to keep the width of [strokeBegin]; null releases the stroke,
-     *   which then is what the hand drew. The same guide again changes nothing. Throws for
-     *   values that are not finite, and the stroke stays as it was.
+     *   which then is what the hand drew. With `x, y` behind them the stroke is a mark from the
+     *   point of the edge nearest to that place towards `b`: where the pen goes back, the ink
+     *   stays, so a mark has two straight ends however the pen is lifted. The same guide again
+     *   changes nothing. Throws for values that are not finite, and the stroke stays as it was.
      */
     @JvmStatic external fun strokeSetGuide(stroke: Long, guide: FloatArray?)
 

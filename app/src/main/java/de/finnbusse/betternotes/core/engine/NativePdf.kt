@@ -36,23 +36,25 @@ object NativePdf {
     @JvmStatic external fun extractText(path: String, from: Int, to: Int): String
 
     /**
-     * Printed lines of text of one page as JSON, from top to bottom and columns apart:
-     * `[{"l":72.0,"t":90.5,"r":290.0,"b":102.0,"w":[72.0,101.3,104.1,150.8]}]`.
+     * Printed lines of text of each of the [pages] as JSON, a list per page, in the order asked
+     * for; the lines from top to bottom and columns apart:
+     * `[[{"l":72.0,"t":90.5,"r":290.0,"b":102.0,"w":[72.0,101.3,104.1,150.8]}]]`.
      * `l, t, r, b` is the box of the line in display space: from the tops of the tall letters to
      * the ends of the descenders, without raised or lowered small print. `w` holds the left and
      * right end of each of its words from left to right; the first is `l`, the last is `r`.
      *
-     * A line ends where the next column or table cell begins; list markers stay with their text.
-     * Exponents, indices and the like belong to the line they are at. The invisible text of
-     * scans with text recognition counts as printed. Print that does not run from left to right
-     * on the page as shown (more than 2 degrees off) is left out, as is everything after the
+     * A line ends where the next column or table cell begins; list markers stay with their text,
+     * numbers in the margin do not. Exponents, indices and the like belong to the line they are
+     * at. Rows of dots or strokes, which are there to be written on, are left out. The invisible
+     * text of scans with text recognition counts as printed. Print that does not run from left to
+     * right on the page as shown (more than 2 degrees off) is left out, as is everything after the
      * first 5000 words of a page. A line that climbs or falls less has the box of its middle.
      *
-     * `[]` for a page without text, a scan, a page that does not exist or malformed content; only
-     * a file that cannot be read (missing, no PDF, password) throws. Every call reads the whole
-     * file, so call it once per page, off the main thread, and keep the result.
+     * A page has the list `[]` when it has no text, does not exist or is malformed; only a file
+     * that cannot be read (missing, no PDF, password) throws. Every call reads the whole file, so
+     * ask for all pages that are needed at once, off the main thread, and keep the result.
      */
-    @JvmStatic external fun textRows(path: String, pageIndex: Int): String
+    @JvmStatic external fun textRows(path: String, pages: IntArray): String
 
     /**
      * Builds the exported PDF.

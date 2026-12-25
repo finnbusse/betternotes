@@ -16,8 +16,9 @@ Rust ink engine.
   editing, two notebooks side by side inside the editor on tablets, and "open in new window" for
   the system's split screen.
 - **Ink**: fountain pen, ballpoint and felt tip with pressure and tilt, highlighter that stays
-  behind text, stroke and pixel eraser, lasso (move, scale, rotate, recolour, duplicate),
-  shape recognition (hold to snap, or the shape tool), laser pointer, palm rejection.
+  behind text and lies on the printed lines of a PDF, stroke and pixel eraser, lasso (move, scale,
+  rotate, recolour, duplicate), shape recognition (hold to snap, or the shape tool), laser pointer,
+  palm rejection.
 - **PDF**: import, annotate, tappable links, export that keeps the original pages, links and
   outline and adds ink as vectors; PNG export.
 - **In class**: a worksheet or a photo shared from another app lies behind the page that was open

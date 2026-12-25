@@ -222,6 +222,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   card, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
   and the pill on it is dark.
 - One measure is said at a time, in the measure pill, and never below the hand.
+- A highlighter along printed text lies on the line. Nothing else says so: no frame around the line,
+  no buzz, no message. In doubt a stroke is what the hand drew.
 
 ## Widgets
 

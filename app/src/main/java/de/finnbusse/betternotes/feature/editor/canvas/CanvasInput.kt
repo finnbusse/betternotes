@@ -829,6 +829,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val w = wet ?: return
         val ps = w.slot
         val ep = ps.engine
+        if (c.assists.lifted()) wetBehind = true
         if (autoShape && !c.assists.isGuided) {
             c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) }
             repeatLast()
