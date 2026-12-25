@@ -299,10 +299,30 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         assertSame("the card stays", card, cardPlace())
         capture("half_beside_closed")
         assertClear("alone", canvases().single())
+        // for that the page has left the middle, where it lies when it is as wide as the window
+        assertTrue("out from under the card", middle(c) < c.viewport.width / 2f - 20f)
         click("Einfügen")
         rest()
         assertTrue(strokes(c) > 10)
+        assertEquals("the card is gone", c.viewport.width / 2f, middle(c), 1f)
+        assertFalse(c.viewport.isOutOfBounds())
+
+        // moved by hand it stays where it is, except that no card is there to lie beside any more
+        openGraph(c, "x")
+        pause()
+        val view = canvases().single()
+        finger(view, 500f, 700f, 300f, 500f)
+        rest()
+        pause()
+        val height = c.viewport.ty
+        click("Abbrechen")
+        rest()
+        assertEquals(height, c.viewport.ty, 1f)
+        assertEquals(c.viewport.width / 2f, middle(c), 1f)
     }
+
+    /** The middle of the page from side to side, px of the canvas. */
+    private fun middle(c: CanvasEditorController) = c.toScreenX(c.slots[0], c.slots[0].entity.width / 2f)
 
     // ---------------------------------------------------------------- the same notebook twice
 
