@@ -43,10 +43,10 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.testing.TestApp
+import de.finnbusse.betternotes.testing.pretendAudio
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.robolectric.shadows.ShadowLooper
@@ -200,13 +200,7 @@ abstract class EditorMotionBase(effects: CoroutineContext = EmptyCoroutineContex
         return Picture(bmp.width, IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) })
     }
 
-    @Suppress("UNCHECKED_CAST")
-    internal fun audio(state: AudioState) {
-        val audio = fixture.container.audio
-        val core = audio.javaClass.getDeclaredField("core").apply { isAccessible = true }.get(audio)!!
-        val field = core.javaClass.getDeclaredField("_state").apply { isAccessible = true }
-        (field.get(core) as MutableStateFlow<AudioState>).value = state
-    }
+    internal fun audio(state: AudioState) = fixture.container.pretendAudio(state)
 
     internal fun recording() = AudioState.Recording(fixture.document.id, "r", 0, 134_000, 0.6f)
     internal fun playing() = AudioState.Playing(
