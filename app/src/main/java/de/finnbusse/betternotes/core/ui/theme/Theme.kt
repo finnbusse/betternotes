@@ -197,4 +197,30 @@ object BnTheme {
     val floating: Color
         @Composable @ReadOnlyComposable get() =
             if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest
+
+    /**
+     * Ground of a keyboard the app draws itself: as [floating], but in the light darker than that, so
+     * that white keys stand out from it.
+     */
+    val keyboard: Color
+        @Composable @ReadOnlyComposable get() =
+            if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceVariant
+
+    /** Its keys, and chips on the same ground; … */
+    val key: Color
+        @Composable @ReadOnlyComposable get() = if (LocalIsDark.current) KeyDark else KeyLight
+
+    /** … the keys with digits, which are the easiest to find; … */
+    val keyDigit: Color
+        @Composable @ReadOnlyComposable get() = if (LocalIsDark.current) KeyDigitDark else MaterialTheme.colorScheme.surfaceContainerLowest
+
+    /** … and a key that does nothing at the moment. */
+    val keyOff: Color
+        @Composable @ReadOnlyComposable get() = if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceContainerHighest else KeyOffLight
 }
+
+// The tones of keys lie between the levels of the schemes: from the keyboard 1.4 to 1, and 1.7 to 1 for digits.
+private val KeyDark = Color(0xFF43413D)
+private val KeyLight = Color(0xFFD3CFC6)
+private val KeyDigitDark = Color(0xFF504E49)
+private val KeyOffLight = Color(0xFFE0DCD4)
