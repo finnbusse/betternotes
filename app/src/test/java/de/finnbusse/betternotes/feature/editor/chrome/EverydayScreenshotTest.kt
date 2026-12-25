@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.Tool
@@ -137,19 +138,43 @@ class EverydayScreenshotTest {
 
     // ------------------------------------------------------------------ print
 
-    @Test
-    fun exportWithPrint() = sheetShot("sheet_export_print", fraction = 0.6f) {
-        ExportContent(ExportStage.Options, ExportFormat.PDF, {}, ExportRange.ALL, {}, true, {}, 24, 0, {}, {}, {}, {}, {})
-    }
+    private fun exportShot(name: String, range: ExportRange, dark: Boolean = false, format: ExportFormat = ExportFormat.PDF, paper: Boolean = true, today: Int = 0, selected: Int = 0, file: String = "Analysis II", fraction: Float = 0.64f) =
+        sheetShot(name, dark, fraction) {
+            ExportContent(ExportStage.Options, format, {}, range, {}, paper, {}, 24, selected, {}, {}, {}, {}, {}, todayCount = today, name = TextFieldValue(file), suggestion = file)
+        }
 
     @Test
-    fun exportWithPrintDark() = sheetShot("sheet_export_print_dark", dark = true, fraction = 0.6f) {
-        ExportContent(ExportStage.Options, ExportFormat.PNG, {}, ExportRange.CURRENT, {}, true, {}, 24, 0, {}, {}, {}, {}, {})
-    }
+    fun exportWithPrint() = exportShot("sheet_export_print", ExportRange.ALL)
+
+    @Test
+    fun exportWithPrintDark() = exportShot("sheet_export_print_dark", ExportRange.CURRENT, dark = true, format = ExportFormat.PNG)
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
-    fun exportWithPrintPhone() = sheetShot("sheet_de_export_print_phone", fraction = 0.7f) {
-        ExportContent(ExportStage.Options, ExportFormat.PDF, {}, ExportRange.SELECTION, {}, false, {}, 24, 3, {}, {}, {}, {}, {})
-    }
+    fun exportWithPrintPhone() = exportShot("sheet_de_export_print_phone", ExportRange.SELECTION, paper = false, selected = 3, fraction = 0.57f)
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun exportToday() = exportShot("sheet_de_export_today", ExportRange.TODAY, today = 3, file = "Analysis II 23.12.")
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun exportTodayDark() = exportShot("sheet_de_export_today_dark", ExportRange.TODAY, dark = true, today = 3, file = "Analysis II 23.12.")
+
+    @Test
+    @Config(qualifiers = "de-" + Devices.PHONE)
+    fun exportTodayPhone() = exportShot("sheet_de_export_today_phone", ExportRange.TODAY, today = 3, file = "Analysis II 23.12.", fraction = 0.57f)
+
+    /** The longer language and a long name on the narrowest phone. */
+    @Test
+    @Config(qualifiers = "de-w360dp-h640dp-port-xhdpi")
+    fun exportTodaySmallPhone() = exportShot("sheet_de_export_today_small_phone", ExportRange.TODAY, today = 12, file = "Erdkunde: Plattentektonik und Vulkane 23.12.", fraction = 0.82f)
+
+    @Test
+    @Config(qualifiers = "de-w360dp-h640dp-port-xhdpi")
+    fun exportSelectionSmallPhone() = exportShot("sheet_de_export_selection_small_phone", ExportRange.SELECTION, selected = 14, fraction = 0.82f)
+
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun exportTodayEnglish() = exportShot("sheet_export_today_phone", ExportRange.TODAY, dark = true, today = 3, file = "Analysis II Dec 23", fraction = 0.57f)
 }

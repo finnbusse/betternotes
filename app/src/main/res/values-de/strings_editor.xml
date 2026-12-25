@@ -188,6 +188,7 @@
     <string name="editor_export_png">Bilder (PNG)</string>
     <string name="editor_export_pages">Seiten</string>
     <string name="editor_export_current">Diese Seite</string>
+    <string name="editor_export_today">Heute (%d)</string>
     <string name="editor_export_paper">Papier einbeziehen</string>
     <string name="editor_export_paper_hint">Mit Papierfarbe und Linien</string>
     <string name="editor_export_running">Deine Seiten werden vorbereitet … %1$d %%</string>

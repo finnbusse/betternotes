@@ -92,15 +92,17 @@ class DefaultDocumentExporter internal constructor(
                 ids.mapNotNull { byId[it] }
             } ?: all
             if (pages.isEmpty()) return failed(R.string.pdf_export_error_no_pages)
+            withContext(io) { sweep() }
             onProgress(0.02f)
             val exportPages = pages.map { page ->
                 val bounds = if (page.isInfinite) content.contentBounds(page) else null
                 val source = page.pdfAsset?.let { app.files.assetFile(page.docId, it) }?.takeIf { it.isFile }
                 ExportPage(page, ExportSupport.frame(page.width, page.height, bounds), source)
             }
+            val name = request.name?.trim()?.ifEmpty { null } ?: document.title
             when (request.format) {
-                ExportFormat.PDF -> exportPdf(document.title, exportPages, request.includePaper, onProgress)
-                ExportFormat.PNG -> exportPng(document.title, exportPages, request.includePaper, onProgress)
+                ExportFormat.PDF -> exportPdf(name, exportPages, request.includePaper, onProgress)
+                ExportFormat.PNG -> exportPng(name, exportPages, request.includePaper, onProgress)
             }
         } catch (e: CancellationException) {
             throw e
@@ -114,6 +116,11 @@ class DefaultDocumentExporter internal constructor(
         } catch (e: OutOfMemoryError) {
             failed(R.string.pdf_export_error_memory)
         }
+    }
+
+    /** Whoever was given a file has long read it a day later. */
+    private fun sweep(now: Long = System.currentTimeMillis()) {
+        app.files.exportsDir.listFiles { file -> file.isFile && now - file.lastModified() !in 0 until KEPT_MS }?.forEach { it.delete() }
     }
 
     private suspend fun exportPdf(title: String, pages: List<ExportPage>, includePaper: Boolean, onProgress: (Float) -> Unit): ExportResult {
@@ -275,5 +282,6 @@ class DefaultDocumentExporter internal constructor(
         /** PNG pixels per pt. */
         const val PNG_SCALE = 2f
         const val MAX_PNG_WIDTH = 6000
+        const val KEPT_MS = 24L * 60 * 60 * 1000
     }
 }

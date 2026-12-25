@@ -252,6 +252,7 @@ class ChromeLogicTest {
         assertNull(exportPageIds(ExportRange.ALL, "p3", listOf("p1")))
         assertEquals(listOf("p3"), exportPageIds(ExportRange.CURRENT, "p3", null))
         assertEquals(listOf("p1", "p2"), exportPageIds(ExportRange.SELECTION, "p3", listOf("p1", "p2")))
+        assertEquals(listOf("p2", "p4"), exportPageIds(ExportRange.TODAY, "p3", null, today = listOf("p2", "p4")))
         assertTrue(exportPageIds(ExportRange.CURRENT, null, null)!!.isEmpty())
     }
 

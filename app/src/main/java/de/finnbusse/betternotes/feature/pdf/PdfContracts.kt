@@ -55,6 +55,8 @@ data class ExportRequest(
     val format: ExportFormat = ExportFormat.PDF,
     /** Include paper tint and rulings of non-PDF pages. */
     val includePaper: Boolean = true,
+    /** What the file is called, and the PDF in it; null = the title of the document. */
+    val name: String? = null,
 )
 
 sealed interface ExportResult {

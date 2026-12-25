@@ -1,0 +1,194 @@
+package de.finnbusse.betternotes.feature.editor.chrome
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
+import de.finnbusse.betternotes.feature.pdf.DocumentExporter
+import de.finnbusse.betternotes.feature.pdf.ExportFormat
+import de.finnbusse.betternotes.feature.pdf.ExportRequest
+import de.finnbusse.betternotes.feature.pdf.ExportResult
+import de.finnbusse.betternotes.feature.pdf.ExportSupport
+import de.finnbusse.betternotes.testing.RealInk
+import de.finnbusse.betternotes.testing.TestApp
+import de.finnbusse.betternotes.testing.testContainer
+import de.finnbusse.betternotes.testing.waitFor
+import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.zip.ZipFile
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Handing in: the pages of today under a name of their own with one tap. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "de-w800dp-h1280dp-port-mdpi")
+class ExportSheetTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private lateinit var app: AppContainer
+    private lateinit var docId: String
+    private val today = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM."))
+    private var isClosed = false
+
+    /** What was asked of the exporter. `PdfDocument` has no implementation on the JVM, so a PDF is only a name here. */
+    private val requests = mutableListOf<ExportRequest>()
+
+    private inner class Exporter(private val real: DocumentExporter = DefaultDocumentExporter(app)) : DocumentExporter by real {
+        override suspend fun export(request: ExportRequest, onProgress: (Float) -> Unit): ExportResult {
+            requests += request
+            if (request.format == ExportFormat.PNG) return real.export(request, onProgress)
+            return ExportResult.Success(File(app.files.exportsDir, ExportSupport.fileName(request.name!!, "pdf")).apply { writeText("x") }, "application/pdf")
+        }
+    }
+
+    @Before
+    fun setUp() {
+        app = testContainer()
+        AppContainer::class.java.getDeclaredField("exporter\$delegate").apply { isAccessible = true }.set(app, lazyOf<DocumentExporter>(Exporter()))
+        app.files.exportsDir.listFiles()?.forEach { it.deleteRecursively() }
+        // FileProvider caches its roots statically, and every Robolectric test has its own data dir.
+        val roots = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>
+        synchronized(roots) { roots.clear() }
+        docId = runBlocking {
+            app.library.createDocument(DocumentType.NOTEBOOK, "Analysis II", spec = PageSpec(595f, 842f, PaperTemplate.GRID, -1)).id.also { id -> repeat(4) { app.pages.addPage(id) } }
+        }
+    }
+
+    @After
+    fun tearDown() = app.db.close()
+
+    private fun ids() = runBlocking { app.pages.getPages(docId) }.map { it.id }
+
+    private fun write(vararg pages: Int) = pages.forEach { page ->
+        RealInk.fill(app, docId, ids()[page]) { RealInk.scribble(it, NativeEngine.BRUSH_FOUNTAIN, -0x1000000, 1.5f, 60f, 300f, 100f) }
+    }
+
+    private fun open(selection: List<String>? = null) {
+        compose.setContent {
+            TestApp(app) { ExportSheet(docId, "Analysis II", ids().first(), 5, selection, onDismiss = { isClosed = true }, onSaved = {}) }
+        }
+        compose.waitFor("the sheet") { compose.onAllNodesWithText("Teilen").fetchSemanticsNodes().size == 2 }
+    }
+
+    private fun name() = compose.onNode(hasSetTextAction())
+
+    private fun shared(): File {
+        var chooser: Intent? = null
+        compose.waitFor("the share menu") { shadowOf(compose.activity.application as Application).nextStartedActivity?.also { chooser = it } != null }
+        assertEquals(Intent.ACTION_CHOOSER, chooser!!.action)
+        val send = IntentCompat.getParcelableExtra(chooser!!, Intent.EXTRA_INTENT, Intent::class.java)!!
+        val uri = IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java)!!
+        return File(app.files.exportsDir, uri.lastPathSegment!!)
+    }
+
+    private fun share() = compose.onAllNodesWithText("Teilen")[1].performClick()
+
+    @Test
+    fun thePagesOfTodayAreSharedWithOneTap() {
+        write(1, 3)
+        open()
+        compose.onNodeWithText("Heute (2)").assertIsOn()
+        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II $today")).fetchSemanticsNodes().isNotEmpty())
+        share()
+        assertEquals("Analysis II ${today.trimEnd('.')}.pdf", shared().name)
+        assertEquals(ExportRequest(docId, listOf(ids()[1], ids()[3]), ExportFormat.PDF, includePaper = true, name = "Analysis II $today"), requests.single())
+        compose.waitFor("the end of the sheet") { isClosed }
+    }
+
+    @Test
+    fun withoutInkOfTodayEverythingIsMeant() {
+        open()
+        compose.onNodeWithText("Alle (5)").assertIsOn()
+        compose.onAllNodesWithText("Heute", substring = true).assertCountEquals(0)
+        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II")).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun whenAllPagesAreOfTodayNothingIsAddedToSayIt() {
+        write(0, 1, 2, 3, 4)
+        open()
+        compose.onNodeWithText("Alle (5)").assertIsOn()
+        compose.onAllNodesWithText("Heute", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun whatWasMarkedComesFirst() {
+        write(1)
+        open(selection = ids().take(3))
+        compose.onNodeWithText("Auswahl (3)").assertIsOn()
+        compose.onAllNodesWithText("Heute", substring = true).assertCountEquals(0)
+        share()
+        shared()
+        assertEquals(ids().take(3), requests.single().pageIds)
+    }
+
+    @Test
+    fun aNameThatWasTypedStays() {
+        write(1)
+        open()
+        name().performTextInput(" Lisa/Aufgabe 3")
+        compose.onNodeWithText("Alle (5)").performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II $today Lisa/Aufgabe 3")).fetchSemanticsNodes().isNotEmpty())
+        share()
+        assertEquals("Analysis II $today Lisa Aufgabe 3.pdf", shared().name)
+    }
+
+    @Test
+    fun theSuggestionFollowsThePagesAndANameThatWasDeletedIsNone() {
+        write(1)
+        open()
+        compose.onNodeWithText("Diese Seite").performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II")).fetchSemanticsNodes().isNotEmpty())
+        name().performTextClearance()
+        share()
+        assertEquals("Analysis II.pdf", shared().name)
+    }
+
+    @Test
+    fun picturesHaveTheNameTooAndTheFilesOfYesterdayGo() {
+        write(1, 3)
+        val old = File(app.files.exportsDir, "Analysis II 01.02.pdf").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000) }
+        val recent = File(app.files.exportsDir, "Physik.pdf").apply { writeText("x") }
+        open()
+        compose.onNodeWithText("Bilder (PNG)").performClick()
+        share()
+        val file = shared()
+        val name = "Analysis II ${today.trimEnd('.')}"
+        assertEquals("$name.zip", file.name)
+        assertEquals(listOf("$name 1.png", "$name 2.png"), ZipFile(file).use { zip -> zip.entries().toList().map { it.name } })
+        assertTrue("whoever got a file a day ago has read it", !old.exists() && recent.exists())
+    }
+}
