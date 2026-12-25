@@ -131,7 +131,7 @@ class CanvasEditorController internal constructor(
     internal val pageText = PageText(this)
 
     /** What lies on the pages and can be touched, and the one pill that says its measures. */
-    internal val guests = PageGuests({ readOnly }) { host?.invalidateOverlay() }
+    internal val guests = PageGuests({ readOnly }) { pages -> if (pages) invalidate() else host?.invalidateOverlay() }
     internal val pill = MeasurePillState()
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
     internal val assists = StrokeAssists(setSquare.assist)

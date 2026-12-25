@@ -95,11 +95,12 @@ internal interface PageGuest {
 
 /**
  * The guests of one canvas. While [readOnly] is true they are neither drawn nor asked, and come
- * back afterwards as they were. [redraw] asks for a new picture of the overlay.
+ * back afterwards as they were. [redraw] asks for a new picture of the overlay, with true for one of
+ * the pages as well: what a guest draws under the ink is a part of that.
  *
  * Guests may come and go at any time, also while one of them is being called.
  */
-internal class PageGuests(private val readOnly: () -> Boolean, private val redraw: () -> Unit) {
+internal class PageGuests(private val readOnly: () -> Boolean, private val redraw: (pages: Boolean) -> Unit) {
     /** From the lowest to the highest. Never changed, only replaced. */
     private var guests = NONE
     private var held: PageGuest? = null
@@ -118,7 +119,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         if (guest in guests) return
         val at = guests.indexOfFirst { it.z > guest.z }.let { if (it < 0) guests.size else it }
         guests = Array(guests.size + 1) { if (it < at) guests[it] else if (it == at) guest else guests[it - 1] }
-        redraw()
+        redraw(false)
     }
 
     /** Takes [guest] away. A pointer that still holds it does nothing from now on. */
@@ -126,7 +127,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         if (guest !in guests) return
         guests = guests.filter { it !== guest }.toTypedArray()
         if (held === guest) held = null
-        redraw()
+        redraw(false)
     }
 
     /** The guest of the class [type], or null. */
@@ -160,7 +161,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         }
         var again = false
         for (g in guests) if (g.step(dt)) again = true
-        if (again || moving) redraw()
+        if (again || moving) redraw(false)
         moving = again
         return again
     }
@@ -227,7 +228,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
     /** What [readOnly] says has changed: a held guest is let go, and all of them go or come back. */
     fun onReadOnlyChanged() {
         if (readOnly()) end(0f, 0f, 0f, 0f, tap = false, cancelled = true)
-        if (guests.isNotEmpty()) redraw()
+        if (guests.isNotEmpty()) redraw(true)
     }
 
     private companion object {

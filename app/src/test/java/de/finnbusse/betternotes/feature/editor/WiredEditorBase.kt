@@ -3,12 +3,19 @@ package de.finnbusse.betternotes.feature.editor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.engine.EnginePage
@@ -21,6 +28,8 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.SetSquareShape
+import de.finnbusse.betternotes.feature.editor.canvas.WindowFrames
+import de.finnbusse.betternotes.feature.editor.graph.GraphLine
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.WindowHand
@@ -98,6 +107,16 @@ internal abstract class WiredEditorBase : SplitViewTestBase() {
         c.renderer.drawPages(Canvas(picture))
         c.renderer.drawOverlay(Canvas(picture))
         return picture
+    }
+
+    /** What is seen of [area] (px of [view]) in the window: every view shows what it has drawn last. */
+    protected fun seen(view: CanvasHostView, area: Rect): Bitmap {
+        rest()
+        val whole = WindowFrames(compose.activity).next()
+        val at = IntArray(2).also(view::getLocationInWindow)
+        val part = android.graphics.Rect(area.left.toInt() + at[0], area.top.toInt() + at[1], area.right.toInt() + at[0], area.bottom.toInt() + at[1])
+        check(part.intersect(0, 0, whole.width, whole.height))
+        return Bitmap.createBitmap(whole, part.left, part.top, part.width(), part.height())
     }
 
     protected fun capture(name: String) {
@@ -246,6 +265,30 @@ internal abstract class WiredEditorBase : SplitViewTestBase() {
         assertTrue(seen, far - near < width * 1.5f + 0.3f)
         assertEquals(seen, width / 2, (near + far) / 2, 0.2f)
     }
+
+    // ---------------------------------------------------------------- the graph
+
+    /** Opens the card of a graph from the options of the shapes tool, with [text] typed on a keyboard. */
+    protected fun openGraph(c: CanvasEditorController, text: String = "") {
+        shapes(c)
+        click("Koordinatensystem")
+        waitUntil(message = "the card") { c.graphs.session != null }
+        rest()
+        type(text)
+        rest()
+    }
+
+    /** The keys of digits, the comma and x on a keyboard, one after the other. */
+    protected fun type(text: String) = press(text.map { if (it == ',') Key.Comma else if (it == 'x') Key.X else Key(KeyEvent.KEYCODE_0 + it.digitToInt()) })
+
+    @OptIn(ExperimentalTestApi::class)
+    protected fun press(keys: List<Key>) {
+        compose.onRoot().performKeyInput { for (key in keys) pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    /** What is typed in the first line of the card, as a term. */
+    protected fun term(c: CanvasEditorController): String? = (c.graphs.session!!.lines[0] as GraphLine.Function).term
 
     // ---------------------------------------------------------------- making room
 
