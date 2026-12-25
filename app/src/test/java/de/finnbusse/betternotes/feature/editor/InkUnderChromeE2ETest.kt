@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.PenConfig
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.editor.canvas.SetSquareShape
 import de.finnbusse.betternotes.feature.editor.canvas.WindowFrames
 import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
@@ -168,6 +169,34 @@ internal class InkUnderChromeE2ETest : SplitViewTestBase() {
         assertTrue("$gap -> $moved", moved > gap + 100)
         assertEquals("free where the other pane was", 24 to 0, line(gap - 40f, 500f, gap + 60f, 560f, what = "left, wider"))
         assertEquals("free in the narrow pane", 24 to 0, line(moved + 60f, 300f, moved + 260f, 380f, what = "right, narrower"))
+    }
+
+    @Test
+    fun besideTheSetSquareTheInkIsOnItsOwnAndOnItUnderTheGlass() {
+        show(SplitViewState())
+        rest()
+        val c = frames.canvases()[0].controller
+        compose.runOnUiThread { c.setSquare.set(true) }
+        waitUntil(message = "the set square") { c.setSquare.square != null }
+        rest()
+        // the pose is where the zero mark lies; from there the long edge goes to both sides and the tip is above
+        val square = c.setSquare.square!!
+        val x = c.toScreenX(square.ps, square.pose[0])
+        val y = c.toScreenY(square.ps, square.pose[1])
+        val half = SetSquareShape.HALF_MM * SetSquareShape.PT_PER_MM * c.viewport.scale
+        assertEquals("above its left edge", 24 to 0, line(x - half * 0.95f, y - half * 0.8f, x - half * 0.6f, y - half * 0.6f, what = "beside the left edge"))
+        assertEquals("above its right edge", 24 to 0, line(x + half * 0.6f, y - half * 0.8f, x + half * 0.95f, y - half * 0.6f, what = "beside the right edge"))
+        val (_, on) = line(x - half * 0.3f, y - half * 0.3f, x + half * 0.3f, y - half * 0.35f, what = "on the glass")
+        assertEquals("ink on it lies under the glass", 24, on)
+        val (before, under) = line(x - half * 0.9f, y - half * 0.5f, x - half * 0.1f, y - half * 0.5f, what = "from beside it onto it")
+        assertTrue("$before apart, $under below", before > 3 && under > 5)
+        // along the edge it is caught, and lies where the shadow of the glass is
+        line(x - half * 0.3f, y + 3f, x + half * 0.3f, y + 6f, what = "along the edge")
+        assertEquals(5, count(frames.canvases()[0]))
+        // put away it covers nothing any more
+        compose.runOnUiThread { c.setSquare.putAway() }
+        rest()
+        assertEquals("where it was", 24 to 0, line(x - half * 0.3f, y - half * 0.4f, x + half * 0.3f, y - half * 0.45f, what = "without it"))
     }
 
     @Test

@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopy
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,6 +160,22 @@ class SchoolDayTest {
         }
         budget.atMost("the pen is held above the page and does not move: frames", (tablet.costs() - before).frames, 0)
         tablet.pen.hoverAway(canvas)
+
+        controller.setSquare.set(true)
+        tablet.wait("the set square") { controller.setSquare.square != null }
+        rest("a page with the set square on it")
+        controller.scope.launch { controller.graphDesk.start(emptyList(), isPhone = false) }
+        tablet.wait("the card of a graph") { controller.graphs.session != null }
+        rest("a graph and its card")
+        controller.graphs.cancel()
+        controller.setSquare.putAway()
+        val slot = controller.slots[0]
+        controller.makeRoom.look(controller.toScreenX(slot, 300f), controller.toScreenY(slot, 20f))
+        tablet.wait("a gap") { controller.makeRoom.canOpen }
+        controller.makeRoom.open()
+        rest("the line of making room")
+        assertTrue(controller.makeRoom.grip.isShown)
+        controller.makeRoom.close()
 
         controller.selectAllOnCurrentPage()
         assertTrue(controller.selection.value != null)
