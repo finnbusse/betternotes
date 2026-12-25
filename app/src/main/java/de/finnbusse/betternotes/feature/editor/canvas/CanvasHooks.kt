@@ -70,7 +70,8 @@ internal interface PageGuest {
     /**
      * Let go at ([x], [y]) with a speed of ([vx], [vy]) px/s.
      *
-     * @param tap it was touched for a moment and not moved
+     * @param tap it was touched for a moment and not moved; when that is [cancelled] it was a tap
+     *   with several fingers, which takes back a step or returns it and means nothing to what lies here
      * @param cancelled it was not let go: the pen came, the hand lies there, or the touch was
      *   something else. What the touch began is taken back
      */
@@ -196,7 +197,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
     fun end(x: Float, y: Float, vx: Float, vy: Float, tap: Boolean, cancelled: Boolean) {
         val g = held ?: return
         held = null
-        if (cancelled) g.end(x, y, 0f, 0f, tap = false, cancelled = true) else g.end(x, y, vx, vy, tap, cancelled = false)
+        if (cancelled) g.end(x, y, 0f, 0f, tap, cancelled = true) else g.end(x, y, vx, vy, tap, cancelled = false)
     }
 
     /** A stroke begins outside of them; true when one of them was closed by that. */

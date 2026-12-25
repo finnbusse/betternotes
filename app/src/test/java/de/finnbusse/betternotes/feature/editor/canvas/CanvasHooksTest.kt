@@ -64,7 +64,7 @@ class CanvasHooksTest {
         val g = Guest("g", 1, takes = true)
         guests.add(g)
         guests.claim(1f, 1f, PointerKind.FINGER)
-        assertEquals(listOf("end g 0.0 tap=false cancelled=true"), logged { repeat(2) { guests.end(5f, 5f, 900f, 0f, tap = true, cancelled = true) } })
+        assertEquals(listOf("end g 0.0 tap=true cancelled=true"), logged { repeat(2) { guests.end(5f, 5f, 900f, 0f, tap = true, cancelled = true) } })
         // taken away while it is held: nothing arrives any more
         guests.claim(1f, 1f, PointerKind.FINGER)
         assertEquals(emptyList<String>(), logged { guests.remove(g); guests.move(1f, 1f); guests.end(1f, 1f, 0f, 0f, tap = false, cancelled = false) })

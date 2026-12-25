@@ -25,7 +25,10 @@ interface GestureListener {
     fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean
     fun onClaimMove(x: Float, y: Float)
 
-    /** [tap] is true when the pointer barely moved and was lifted quickly. */
+    /**
+     * [tap] is true when the pointer barely moved and was lifted quickly. With [cancelled] there were
+     * several of them, and [onMultiFingerTap] follows.
+     */
     fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean)
 
     /** What was claimed stays held however long the finger rests on it; otherwise that opens the menu. */
@@ -296,7 +299,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                     secondId = id
                     secondX = x
                     secondY = y
-                    maxFingers = 2
+                    maxFingers = maxOf(maxFingers, 2)
                     state = State.CLAIMED_PAIR
                 }
                 ClaimPair.PAGE -> {
@@ -306,6 +309,11 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                     enterMulti()
                 }
                 ClaimPair.IGNORED -> ignored[id] = true
+            }
+            State.CLAIMED_PAIR -> {
+                // it holds nothing, but it counts when all of them only touch
+                maxFingers++
+                ignored[id] = true
             }
             else -> ignored[id] = true
         }
@@ -318,6 +326,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         gestureStart = timeMs
         moved = false
         written = false
+        maxFingers = 0
         longPressFired = false
         committed = false
     }
@@ -447,10 +456,10 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             State.CLAIMED -> if (id == primaryId) {
                 if (!longPressFired) {
                     commit()
-                    // two fingers that only touched it mean what they mean everywhere
-                    val both = maxFingers == 2 && !moved && timeMs - gestureStart < multiTapMs
-                    listener.onClaimEnd(x, y, cancelled = both, tap = !both && !moved && quick)
-                    if (both) listener.onMultiFingerTap(2)
+                    // several fingers that only touched it mean what they mean everywhere
+                    val several = maxFingers >= 2 && !moved && timeMs - gestureStart < multiTapMs
+                    listener.onClaimEnd(x, y, cancelled = several, tap = several || !moved && quick)
+                    if (several && maxFingers <= 3) listener.onMultiFingerTap(maxFingers)
                 }
                 state = State.IGNORE
             }
