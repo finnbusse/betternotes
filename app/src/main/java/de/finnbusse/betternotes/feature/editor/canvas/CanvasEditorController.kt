@@ -327,7 +327,7 @@ class CanvasEditorController internal constructor(
     }
 
     internal fun updateHistoryFlags() {
-        mutableCanUndo.value = history.canUndo || pageText.canUndoInSession
+        mutableCanUndo.value = history.canUndo || pageText.canUndoInSession || makeRoom.isWriting
         mutableCanRedo.value = history.canRedo || pageText.canRedoInSession
     }
 
@@ -1191,7 +1191,7 @@ class CanvasEditorController internal constructor(
     override fun redo() = step(undo = false)
 
     private fun step(undo: Boolean) {
-        if (makeRoom.defer { step(undo) }) return
+        if (makeRoom.defer(undo) { step(undo) }) return
         // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
         if (undo && input.takeBack()) return
         if (input.isBusy) input.cancelActive()

@@ -139,7 +139,9 @@ internal class MakeRoom(
 
     /** A step over two pages is being written or taken back; [waiting] is what has to wait for it. */
     private var busy = false
-    private val waiting = ArrayList<() -> Unit>()
+    private val waiting = ArrayList<Waiting>()
+
+    private class Waiting(val undo: Boolean, val then: () -> Unit)
 
     /** The page is changed from here right now, and something else has changed the document while lines were written to a new page. */
     private var mine = false
@@ -762,6 +764,7 @@ internal class MakeRoom(
         val stays = blocks.subList(0, from).flatMap { it.ids.asList() }.toLongArray()
         val m = Move(lifted, from, p.rise(from), dy)
         move = m
+        c.updateHistoryFlags()
         touched = false
         perform {
             var written: RoomStep? = null
@@ -772,6 +775,7 @@ internal class MakeRoom(
                 host.feel(Tick.SOFT)
             }
             move = null
+            c.updateHistoryFlags()
             val step = written
             if (result != RoomResult.DONE) {
                 stayed(result)
@@ -783,6 +787,7 @@ internal class MakeRoom(
 
     /** Nothing was moved: everything is where it was, and the lines spring back to it. */
     private fun stayed(result: RoomResult) {
+        nothingDone()
         state = State.OPEN
         rest.target = 0f
         if (!ValueAnimator.areAnimatorsEnabled()) rest.snapTo(0f)
@@ -803,15 +808,24 @@ internal class MakeRoom(
                 busy = false
                 val next = waiting.toList()
                 waiting.clear()
-                for (w in next) if (!defer(w)) w()
+                for (w in next) if (!defer(w.undo, w.then)) w.then()
             }
         }
     }
 
-    /** True while a step over two pages is under way: [then] is called after it. */
-    fun defer(then: () -> Unit): Boolean {
-        if (busy) waiting += then
+    /** True while a step over two pages is under way: [then], which takes back a step ([undo]) or brings one back, is called after it. */
+    fun defer(undo: Boolean, then: () -> Unit): Boolean {
+        if (busy) waiting += Waiting(undo, then)
         return busy
+    }
+
+    /** Lines are on their way to a new page. Undo can be pressed already, and takes them back when they are there. */
+    val isWriting: Boolean get() = move != null
+
+    /** The step under way could not be done: undo that was pressed meanwhile meant it, and has nothing left to do. */
+    private fun nothingDone() {
+        val i = waiting.indexOfFirst { it.undo }
+        if (i >= 0) waiting.removeAt(i)
     }
 
     /** They have left the page, which has what stays where it is shown to go. */
@@ -834,6 +848,7 @@ internal class MakeRoom(
         hush()
         perform {
             val result = if (!undo) commit.redo(step) else if (commit.undo(step)) RoomResult.DONE else RoomResult.OVER
+            if (!undo && result != RoomResult.DONE) nothingDone()
             then(result)
             val source = c.slot(step.source)
             if (result == RoomResult.DONE && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)

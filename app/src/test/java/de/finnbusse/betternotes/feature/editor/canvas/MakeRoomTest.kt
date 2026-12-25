@@ -676,12 +676,12 @@ internal class MakeRoomTest {
         overflow()
         letGo()
         var later = 0
-        assertTrue(room.defer { later++ })
+        assertTrue(room.defer(undo = true) { later++ })
         assertEquals(0, later)
         waitUntil(message = "written") { room.isIdle }
         h.idle()
         assertEquals(1, later)
-        assertFalse(room.defer { later++ })
+        assertFalse(room.defer(undo = true) { later++ })
         assertEquals(1, later)
     }
 
