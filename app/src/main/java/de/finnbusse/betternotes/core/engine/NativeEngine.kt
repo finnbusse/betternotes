@@ -1353,7 +1353,8 @@ object NativeEngine {
      *   is described at `bn-core/src/plot/mod.rs`. Throws when it cannot be read (check terms with
      *   [plotCheck] first, they must not contain a line break), when the axes would be longer than
      *   10,000 pt, or when a unit of drawn axes has more than four decimals and is no multiple of
-     *   π/12. One with axes in which no graph has a value is fine: it shows the axes and the sliders.
+     *   π/12, nor at most twelve times π/5, π/7, π/8, π/9, π/10 or π/11. One with axes in which no
+     *   graph has a value is fine: it shows the axes and the sliders.
      */
     @JvmStatic external fun plotPreview(spec: String): ByteArray
 
@@ -1492,11 +1493,15 @@ object NativeEngine {
      * The sliders on a page that can be pulled or whose value can be tapped, from the lowest to the highest,
      * eleven numbers for each. Only those whose plot is on the page as well: any other one is ordinary ink,
      * and so is what an older version would show as such, a turned one, and one whose knob has been
-     * moved away from its line. Of copies of a slider without a plot of their own the first one counts.
+     * moved away from its line. [plotAt] and [plotLift] find the plot of each of them at its knob or box.
+     *
+     * Of several copies on one page a slider and a graph belong together that lie to each other as they were
+     * drawn or as others do, or that were put on the page together. A copy of a slider without a graph of its
+     * own is ordinary ink.
      *
      * Kept until a stroke changes: ask as often as you like, the first time after a change off the main
-     * thread (up to 3 ms on a page with 5,000 strokes; next to nothing on one without sliders). Selects and
-     * changes nothing.
+     * thread (less than a millisecond on a page with 5,000 strokes and a few graphs, some more on one with
+     * dozens of them; next to nothing on one without sliders). Selects and changes nothing.
      *
      * | Number | |
      * |---|---|

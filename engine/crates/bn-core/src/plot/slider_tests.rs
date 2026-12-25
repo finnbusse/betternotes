@@ -72,6 +72,14 @@ fn a_slider_has_the_measures_of_the_design() {
     assert_close(name.l, 480.0 - 3.0 * CM, "the name begins at the first tick");
     assert_close(name.t, 100.0 - 10.0 - 1.15 * 0.25 * CM, "its upper edge");
 
+    // All of it with the knob at its last tick and the thinnest axes, with half of the width of each line.
+    let whole = parse(&plot(&(CURVE.replace("a 1.5", "a 3") + SLIDER)).replace(" 0.9\n", " 0.7\n"));
+    let strokes = parts(&whole).expect("parts").into_iter().filter(|part| part.key.slider().is_some()).flat_map(|part| part.strokes);
+    let all = strokes.fold(Rect::EMPTY, |all, stroke| all.union(&stroke.path_bounds().inflate(0.5 * stroke.width)));
+    for (got, expected) in [(all.l - 480.0, -92.0), (all.r - 480.0, 90.0), (all.t - 100.0, -18.2), (all.b - 100.0, 16.9)] {
+        assert!((got - expected).abs() < 0.6, "{all:?}");
+    }
+
     // Widths: the axes', the names' and the knob's own.
     let widths = |spec: &Spec| {
         let parts = parts(spec).expect("parts");

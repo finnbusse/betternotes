@@ -76,7 +76,7 @@ pub(super) fn blocks(view: &PageView, parts: &[Part], unit: f32, x: f32) -> Vec<
     let mut layout = Layout::new(parts, unit);
     layout.attach_arrow_heads();
     layout.find_lines(view);
-    layout.find_drawings();
+    layout.find_drawings(view);
     layout.fill_drawings();
     layout.settle_lines();
     let shelf = Shelf::new(layout.lines.iter().enumerate().map(|(i, line)| (i, line.bounds)));
