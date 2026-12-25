@@ -407,6 +407,7 @@ class PageTextE2ETest {
         h.close()
         runBlocking { app.pageStore.awaitClosed() }
         // pages 2 and 3 went into the trash; how they were is with them, and with page 1
+        waitUntil(message = "both pages are in the trash") { h.idle(); app.trash.items.value.size == 2 }
         assertEquals(ids.drop(1).toSet(), app.trash.items.value.map { it.id }.toSet())
         runBlocking { app.trash.restore(app.trash.items.value) }
         for ((id, text) in ids.zip(written)) runBlocking {

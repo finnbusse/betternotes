@@ -15,9 +15,16 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
 import de.finnbusse.betternotes.testing.usedFor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -29,6 +36,9 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /** Deleted pages and recordings can be put back (`docs/DATA-SAFETY.md`, "Deleted pages and recordings"). */
 @RunWith(AndroidJUnit4::class)
@@ -93,6 +103,33 @@ class DeletedPagesTest {
     }
 
     private class PowerCut : Error()
+
+    // ---------------------------------------------------------------- the list
+
+    @Test
+    fun aListThatWasReadEarlierNeverComesLast() = runBlocking {
+        val (docId, ids) = notebook(3)
+        app.pages.deletePages(docId, listOf(ids[1]))
+
+        // Somebody reads the trash and gets to say what is in it only after the next page was deleted.
+        val held = LinkedBlockingQueue<Runnable>()
+        val slow = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = held.put(block)
+        }
+        var reader: Job
+        do { // again when the list was there before the reader had to wait for it
+            reader = launch(slow) { app.trash.refresh() }
+            withContext(Dispatchers.IO) { held.take() }.run()
+        } while (reader.isCompleted)
+        val list = withContext(Dispatchers.IO) { held.take() }
+        val deletion = async(Dispatchers.Default) { app.pages.deletePages(docId, listOf(ids[2])) }
+        withTimeoutOrNull(1_000) { deletion.join() }
+        list.run()
+        withContext(Dispatchers.IO) { while (!reader.isCompleted) held.poll(10, TimeUnit.MILLISECONDS)?.run() }
+
+        withTimeout(10_000) { assertEquals(listOf(ids[2]), deletion.await().items.map { it.id }) }
+        assertEquals(setOf(ids[1], ids[2]), app.trash.items.value.map { it.id }.toSet())
+    }
 
     // ---------------------------------------------------------------- right after deleting
 
