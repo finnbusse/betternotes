@@ -118,6 +118,10 @@ Rules:
   1dp soft shadow.
 - Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow). The
   menus of the library have the same hairline.
+- A short message (`BnSnackbarHost`) looks the same wherever it appears. In the dark it is a floating
+  surface like the bars of the editor: same colour, hairline and shadow, the words in `onSurface`, its
+  action in `primary`, both with a contrast of at least 4.5 : 1. In the light it is dark. A message is
+  read in passing and never the brightest thing on the screen.
 - Empty states: `EmptyState` (icon, serif headline, one sentence, one action), in a pane as
   `PaneEmptyState`: always in the middle, a little above the centre, whatever stands over it.
 - In a group where one row has an icon the others keep its place free (`keepsIconPlace`), so that all

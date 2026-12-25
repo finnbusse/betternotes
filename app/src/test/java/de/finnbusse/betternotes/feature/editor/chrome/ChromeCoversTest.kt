@@ -205,10 +205,12 @@ class ChromeCoversTest {
 
     @Test
     fun aMessage() {
-        val state = SnackbarHostState()
-        assertCovered("a message", EditorFixture()) {
-            LaunchedEffect(state) { state.showSnackbar("Page deleted", "Undo", duration = SnackbarDuration.Indefinite) }
-            Box(Modifier.fillMaxSize().background(paper)) { BnSnackbarHost(state, Modifier.align(Alignment.BottomCenter)) }
+        for (dark in listOf(false, true)) {
+            val state = SnackbarHostState()
+            assertCovered("a message, dark: $dark", EditorFixture(), dark) {
+                LaunchedEffect(state) { state.showSnackbar("Page deleted", "Undo", duration = SnackbarDuration.Indefinite) }
+                Box(Modifier.fillMaxSize().background(paper)) { BnSnackbarHost(state, Modifier.align(Alignment.BottomCenter)) }
+            }
         }
     }
 
