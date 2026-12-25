@@ -307,6 +307,9 @@ object NativeEngine {
     /** The term is nested too deeply, or longer than any term anybody would type. */
     const val PLOT_TOO_DEEP = 7
 
+    /** More letters that stand for numbers than a plot can have; the position is that of the first one too many. */
+    const val PLOT_LETTERS = 8
+
     // What a place of a curve is (plotPlaces), as bits. The first that is set gives it its letter
     /** A high point, also at a corner. */
     const val PLOT_HIGH = 1

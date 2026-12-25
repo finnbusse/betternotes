@@ -78,3 +78,9 @@ internal fun testSession(
 )
 
 internal fun GraphSession.press(text: String): GraphSession = apply { keys(text).forEach { type(it) } }
+
+/** The first function. */
+internal val GraphSession.f: GraphLine.Function get() = lines.first() as GraphLine.Function
+
+/** The values of the letters that have a slider: "a=1.5 b=-2". */
+internal val GraphSession.values: String get() = sliders.joinToString(" ") { "${it.letter}=${it.value.term}" }

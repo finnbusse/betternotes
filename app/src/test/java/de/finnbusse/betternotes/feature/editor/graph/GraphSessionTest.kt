@@ -16,7 +16,6 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class GraphSessionTest {
-    private val GraphSession.f get() = lines.first() as GraphLine.Function
     private fun state(typed: String) = testSession().press(typed).let { it.f.state to it.canInsert }
 
     private fun mistake(typed: String): LineState.Mistake = state(typed).let { (state, insert) ->
@@ -151,9 +150,13 @@ class GraphSessionTest {
         assertTrue(session.hasDerivative(session.f))
         session.addDerivative(session.f)
         assertEquals(2, session.lines.size)
-        // typing goes on in the function
-        assertTrue(session.type(GraphKey.PLUS))
-        assertSame(session.f, session.current)
+        // nothing can be typed in it, and it does not lead anywhere else
+        assertFalse(session.can(GraphKey.PLUS))
+        assertFalse(session.type(GraphKey.PLUS))
+        assertFalse(session.type('+'))
+        assertSame(line, session.current)
+        session.select(session.f)
+        session.press("+")
         assertEquals("x^(2)-3+", session.f.formula.term)
         assertEquals("the derivative of the last complete term", "2x", line.formula?.term)
         session.press("e xⁿ x · sin x · cos x · tan x")

@@ -31,6 +31,7 @@
     <string name="graph_mistake_name">„%1$s“ ist keine Funktion</string>
     <string name="graph_mistake_number">Die Zahl ist nicht lesbar</string>
     <string name="graph_mistake_long">Der Term ist zu lang</string>
+    <string name="graph_mistake_letters">Höchstens fünf Buchstaben</string>
 
     <!-- Was vorgelesen wird: Tasten -->
     <string name="graph_key_square">x Quadrat</string>
@@ -71,4 +72,15 @@
     <string name="graph_end_left">Linkes Ende der x-Achse, %1$s</string>
     <string name="graph_end_top">Oberes Ende der y-Achse, %1$s</string>
     <string name="graph_end_bottom">Unteres Ende der y-Achse, %1$s</string>
+
+    <!-- Was vorgelesen wird: Buchstaben und Zahlen -->
+    <string name="graph_keyboard">Formeltastatur</string>
+    <string name="graph_key_letter">Buchstabe %1$s</string>
+    <string name="graph_cursor_left">Cursor nach links</string>
+    <string name="graph_cursor_right">Cursor nach rechts</string>
+    <string name="graph_line_clear">Zeile leeren</string>
+    <string name="graph_value_enter">Wert eingeben</string>
+    <string name="graph_spoken_slider">Regler %1$s, %2$s, von %3$s bis %4$s</string>
+    <string name="graph_spoken_letter">%1$s gleich %2$s, in %3$s</string>
+    <string name="graph_spoken_number">%1$s, Zahl in %2$s</string>
 </resources>

@@ -24,7 +24,7 @@ internal enum class CurveKind(val word: String, val style: String) {
  *
  * @property line the line itself, only to know it again
  * @property argb its colour as it is stored
- * @property term the function it belongs to, never the derivative or the tangent itself
+ * @property term the function it belongs to, never the derivative or the tangent itself, with the values of its letters in front
  * @property place where a tangent touches, null for the others
  * @property x0 the same as a number
  * @property exists false for a tangent where there is none: only its point is shown
@@ -70,6 +70,15 @@ internal data class PlotArea(val left: Float, val top: Float, val right: Float, 
     }
 }
 
+/**
+ * A letter of the graph as it is drawn: what it stands for, and its slider.
+ *
+ * @property x and
+ * @property y the 0 mark of the slider in pt from the origin; null when it has no place yet
+ */
+@Immutable
+internal data class PlotLetter(val letter: Char, val value: Exact, val line: SliderLine, val x: Float?, val y: Float?)
+
 /** What a graph looks like at one moment. Two that are equal look the same. */
 @Immutable
 internal data class PlotSheet(
@@ -88,6 +97,9 @@ internal data class PlotSheet(
     val exact: Boolean,
     val curves: List<PlotCurve>,
     val names: List<CurveName>,
+    val letters: List<PlotLetter> = emptyList(),
+    /** Colour of the sliders: the one of the axes. */
+    val pen: Int = 0,
 ) {
     /**
      * The axes with their numbers and the names of the graphs. Both keep away from all graphs, which
@@ -98,6 +110,7 @@ internal data class PlotSheet(
      */
     fun axesText(numbersOf: PlotArea? = null): String = buildString {
         frame()
+        values(curves.map { it.term } + names.map { it.term })
         for (c in curves) if (c.exists) avoid(c)
         if (numbersOf != null && numbersOf != area) line("within", numbersOf.left, numbersOf.top, numbersOf.right, numbersOf.bottom)
         if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth(penWidth)).append('\n')
@@ -110,6 +123,7 @@ internal data class PlotSheet(
      */
     fun curveText(curve: PlotCurve, term: String = curve.term, place: String? = curve.place): String = buildString {
         frame()
+        values(listOf(term))
         curve(curve, term, place)
     }
 
@@ -117,8 +131,10 @@ internal data class PlotSheet(
     fun inkText(): String = buildString {
         frame()
         if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth(penWidth)).append('\n')
+        for (l in letters) append("let ").append(l.letter).append(' ').append(l.value.term).append('\n')
         for (c in curves) if (c.exists) curve(c, c.term, c.place)
         for (n in names) name(n, n.argb)
+        for (l in letters) slider(l)
     }
 
     private fun StringBuilder.frame() {
@@ -130,20 +146,31 @@ internal data class PlotSheet(
         if (exact) append("exact\n")
     }
 
+    /** What the letters in [terms] stand for. In this text they have lines of their own, and the ink remembers each once. */
+    private fun StringBuilder.values(terms: List<String>) {
+        for (value in terms.flatMap(PlotTerms::values).distinct()) append("let ").append(value.replace('=', ' ')).append('\n')
+    }
+
     private fun StringBuilder.curve(c: PlotCurve, term: String, place: String?) {
         append(c.kind.word).append(' ').colour(c.argb).append(' ').append(penWidth).append(' ').append(c.kind.style).append(' ')
         if (place != null) append(place).append("; ")
-        append(term).append('\n')
+        append(PlotTerms.bare(term)).append('\n')
     }
 
     private fun StringBuilder.avoid(c: PlotCurve) {
         append(if (c.kind == CurveKind.FUNCTION) "avoid" else "avoid-${c.kind.word}").append(' ').append(penWidth).append(' ')
         if (c.place != null) append(c.place).append("; ")
-        append(c.term).append('\n')
+        append(PlotTerms.bare(c.term)).append('\n')
+    }
+
+    private fun StringBuilder.slider(l: PlotLetter) {
+        if (l.x == null || l.y == null) return
+        append("slider ").colour(pen).append(' ').append(penWidth).append(' ').append(l.letter).append(' ').append(l.line.from).append(' ').append(l.line.to)
+        append(' ').append(l.line.tick.term).append(' ').append(originX + l.x).append(' ').append(originY + l.y).append('\n')
     }
 
     private fun StringBuilder.name(n: CurveName, argb: Int) {
-        append("name ").colour(argb).append(' ').append(n.function.letter).append(' ').append(n.term).append('\n')
+        append("name ").colour(argb).append(' ').append(n.function.letter).append(' ').append(PlotTerms.bare(n.term)).append('\n')
     }
 
     private fun StringBuilder.line(word: String, vararg numbers: Float) {
@@ -187,7 +214,7 @@ internal data class PlotSheet(
             val named = session.named
             for (line in session.lines) {
                 val function = line.function
-                val term = function.term ?: continue
+                val term = session.termOf(function) ?: continue
                 val pale = line.state is LineState.Mistake || function.state is LineState.Mistake
                 when (line) {
                     is GraphLine.Function -> {
@@ -200,6 +227,7 @@ internal data class PlotSheet(
                         if (line.x0.isNaN()) continue
                         curves += PlotCurve(line, CurveKind.TANGENT, function.argb, term, place, line.x0, line.isDrawn, pale)
                     }
+                    is GraphLine.Value, is GraphLine.Axis -> Unit
                 }
             }
             return PlotSheet(
@@ -207,6 +235,7 @@ internal data class PlotSheet(
                 drawn ?: PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range),
                 axes = if (session.adding) null else session.pen,
                 session.penWidth, session.decimal, exact, curves, names,
+                session.sliders.map { PlotLetter(it.letter, it.value, it.line, it.place?.x, it.place?.y) }, session.pen,
             )
         }
     }
@@ -224,7 +253,29 @@ internal object PlotTerms {
     fun mixed(from: String, to: String, parts: Int): String = when {
         parts <= 0 -> from
         parts >= PARTS -> to
-        else -> "0.${parts.toString().padStart(3, '0')}".let { "(1-$it)*($from)+$it*($to)" }
+        else -> "0.${parts.toString().padStart(3, '0')}".let { "(1-$it)*(${filled(from)})+$it*(${filled(to)})" }
+    }
+
+    /** [term] without the values of its letters in front of it. */
+    fun bare(term: String): String = term.substringAfterLast('|')
+
+    /** The values in front of [term]: "a=1.5", one for each letter. */
+    fun values(term: String): List<String> = term.split('|').dropLast(1)
+
+    /** [term] with its values in the place of its letters. Only so it can stand inside of another one. */
+    fun filled(term: String): String {
+        val bare = bare(term)
+        if (bare.length == term.length) return term
+        val values = values(term).associate { it[0] to it.substring(2) }
+        return buildString {
+            var i = 0
+            while (i < bare.length) {
+                val name = Formula.FUNCTIONS.firstOrNull { bare.startsWith("$it(", i) }
+                val value = values[bare[i]]
+                append(name ?: value?.let { "($it)" } ?: bare[i])
+                i += name?.length ?: 1
+            }
+        }
     }
 
     /**
@@ -232,7 +283,7 @@ internal object PlotTerms {
      * begin where it is seen when the units change or the x axis lies elsewhere.
      */
     fun onAxes(term: String, squeeze: Double, stretch: Double, shift: Double): String {
-        val inner = if (isOne(squeeze)) term else substituted(term, "(${number(squeeze)}*x)")
+        val inner = if (isOne(squeeze)) filled(term) else substituted(filled(term), "(${number(squeeze)}*x)")
         val outer = if (isOne(stretch)) inner else "${number(stretch)}*($inner)"
         return if (abs(shift) < SAME) outer else "$outer${if (shift < 0) "-" else "+"}${number(abs(shift))}"
     }
@@ -261,7 +312,7 @@ internal object PlotWords {
     /** The number at a tick: "−5", "0,5", "2π". */
     fun atTick(ticks: Int, unit: TickUnit, decimal: Char): String = when {
         ticks == 0 -> "0"
-        unit.isPi -> (if (ticks < 0) "$MINUS" else "") + (if (abs(ticks) == 1) "" else abs(ticks).toString()) + "π"
+        unit.isPi -> TickUnit.ofPi(ticks * unit.twelfths, 12).replace('-', MINUS)
         else -> written(BigDecimal(ticks).multiply(BigDecimal.valueOf(unit.value)).stripTrailingZeros().toPlainString(), decimal)
     }
 

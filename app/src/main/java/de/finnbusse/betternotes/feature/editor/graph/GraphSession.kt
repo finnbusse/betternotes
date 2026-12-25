@@ -1,12 +1,12 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -30,27 +30,6 @@ import kotlin.math.roundToLong
 /** An end of an axis. */
 internal enum class AxisEnd(val horizontal: Boolean) { LEFT(true), RIGHT(true), BOTTOM(false), TOP(false) }
 
-/** What one tick of an axis stands for. */
-@Immutable
-internal data class TickUnit(val value: Double) {
-    val isPi: Boolean get() = value == PI
-
-    /** As the line `units` of a plot takes it. */
-    val term: String get() = if (isPi) "pi" else BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
-
-    companion object {
-        val ONE = TickUnit(1.0)
-        val PI_UNIT = TickUnit(PI)
-
-        /** The unit `plotReadAxes` found; null for NaN: its numbers cannot be read. */
-        fun read(units: Float): TickUnit? = when {
-            units.isNaN() -> null
-            abs(units - PI) < 1e-5 -> PI_UNIT
-            else -> TickUnit(units.toString().toDouble())
-        }
-    }
-}
-
 /** How far the axes reach, in whole ticks from the origin: [left] and [bottom] are 0 or less, [right] and [top] more than 0. */
 @Immutable
 internal data class GraphRange(val left: Int = -5, val right: Int = 5, val bottom: Int = -4, val top: Int = 4) {
@@ -69,106 +48,6 @@ internal data class GraphRange(val left: Int = -5, val right: Int = 5, val botto
     }
 }
 
-/** What is to be said about a line. */
-@Immutable
-internal sealed interface LineState {
-    /** Nothing typed: no curve, and the line is left out when the graph is inserted. */
-    data object Empty : LineState
-
-    data object Valid : LineState
-
-    /** Something has to follow. The last curve that was complete stays as it is. */
-    data object Unfinished : LineState
-
-    /**
-     * Something is wrong. The last curve that was complete is shown pale.
-     *
-     * @property sentence one sentence about it, with [words] put in
-     * @property signs the signs of the formula it is about
-     */
-    data class Mistake(@StringRes val sentence: Int, val words: List<String>, val signs: IntRange) : LineState
-
-    /** Complete, but the curve lies above or below the axes. */
-    data object OutOfRange : LineState
-
-    /** Complete, but the function has no value between the ends of the x axis. */
-    data object NoValues : LineState
-
-    /** There is no tangent at this place. */
-    data object NoTangent : LineState
-}
-
-/** A line of the card, and what it draws. */
-@Stable
-internal sealed class GraphLine {
-    var state: LineState by mutableStateOf(LineState.Empty)
-        internal set
-
-    /** The function it belongs to: itself, or the one it is the derivative or a tangent of. */
-    abstract val function: Function
-
-    /** False for a line of which nothing is drawn. */
-    abstract val isDrawn: Boolean
-
-    /** `f(x) = …` */
-    @Stable
-    class Function internal constructor(val letter: Char, argb: Int) : GraphLine() {
-        override val function get() = this
-
-        /** What stands in the line, with the cursor. */
-        var formula by mutableStateOf(Formula.EMPTY)
-            internal set
-
-        /** The term to be drawn, for the engine: the last one that was complete. Null while the line is empty. */
-        var term: String? by mutableStateOf(null)
-            internal set
-
-        /** Colour as it is stored; what the paper shows is [GraphSession.shown]. */
-        var argb by mutableStateOf(argb)
-            internal set
-
-        override val isDrawn get() = term != null
-    }
-
-    /** `f′(x) = …`, dashed in the colour of its function. */
-    @Stable
-    class Derivative internal constructor(override val function: Function) : GraphLine() {
-        /** The derivative as it is shown; null when it is too long, then the line is only called f′(x). */
-        var formula: Formula? by mutableStateOf(null)
-            internal set
-
-        /** Drawn with the line `derivative … ` and the term of the function. */
-        override val isDrawn get() = function.term != null
-    }
-
-    /** `x₀ = …`: a tangent, dashed in the colour of its function. */
-    @Stable
-    class Tangent internal constructor(override val function: Function) : GraphLine() {
-        /** The place as it is typed or as the finger moves it, with the cursor. */
-        var formula by mutableStateOf(Formula.EMPTY)
-            internal set
-
-        /** The place to be drawn, for the engine: the last one that was complete. */
-        var term: String? by mutableStateOf(null)
-            internal set
-
-        /** The same as a number; NaN while there is none. */
-        var x0 by mutableStateOf(Double.NaN)
-            internal set
-
-        /** `t(x) = slope · x + intercept`, NaN where there is no tangent. */
-        var slope by mutableStateOf(Double.NaN)
-            internal set
-        var intercept by mutableStateOf(Double.NaN)
-            internal set
-
-        /** The height of the point it touches. */
-        val y0: Double get() = slope * x0 + intercept
-
-        override val isDrawn get() = function.term != null && term != null && !slope.isNaN()
-    }
-}
-
 /** What a finger holds on the page. */
 @Immutable
 internal sealed interface Held {
@@ -178,6 +57,10 @@ internal sealed interface Held {
     /** The whole graph. */
     data object Graph : Held
 }
+
+/** What can be pulled in a line: its [signs], and the [letter] when it is one with a slider. */
+@Immutable
+internal data class Grip(val line: GraphLine, val signs: IntRange, val letter: Char? = null)
 
 /**
  * A graph while it is being built: axes and functions before they are ink. The card
@@ -205,6 +88,14 @@ internal sealed interface Held {
  * **The card** calls [type], [select], [addFunction] and so on. Every call judges the lines again
  * before it returns: [GraphLine.state] and [canInsert] always fit what is written.
  *
+ * **Letters.** A letter that stands in something drawn has a [Slider], up to five in one graph
+ * ([sliders]). The session knows its value and its number line; the page finds a place for it
+ * ([placeSlider]) and lets its knob be pulled ([grabKnob]). [termOf] is a term with the values of now.
+ *
+ * **Steps.** Every key, pull, unit, colour and line is one step that [undo] takes back. What a
+ * finger does between [held] being set and being null again is one step too, and so is a pull. Ink
+ * written on the page meanwhile stands in the same row ([inkWritten]).
+ *
  * @param engine what is asked about terms
  * @param pen colour of the pen as it is stored; the first function and the axes have it
  * @param penWidth its width in pt
@@ -214,6 +105,7 @@ internal sealed interface Held {
  * @param adaptInk neutral ink is shown readable on the paper (settings and pen together)
  * @param drawn null for new axes. Otherwise functions are added to axes that are ink already, and
  *   this is the number of functions drawn in them: range, place and units are fixed then
+ * @param isReopened the graph was ink and is being changed: taking it back means "Änderung verworfen"
  * @param unitX what one tick stands for; null when the numbers of drawn axes cannot be read. Then
  *   it has to be set before anything can be inserted.
  */
@@ -227,6 +119,7 @@ internal class GraphSession(
     val decimal: Char,
     val adaptInk: Boolean = true,
     private val drawn: Int? = null,
+    val isReopened: Boolean = false,
     originX: Float = 0f,
     originY: Float = 0f,
     val tickX: Float = CENTIMETRE,
@@ -259,15 +152,26 @@ internal class GraphSession(
     val asksForX: Boolean = adding && unitX == null
     val asksForY: Boolean = adding && unitY == null
 
-    /** What a finger holds at the moment; said by the page. */
-    var held: Held? by mutableStateOf(null)
+    /** What a finger holds at the moment; said by the page. All it does until it lets go is one step. */
+    var held: Held?
+        get() = heldNow
+        set(value) {
+            val before = heldNow
+            if (before == null && value != null) {
+                drop()
+                open()
+            }
+            heldNow = value
+            if (before != null && value == null) close()
+        }
+    private var heldNow: Held? by mutableStateOf(null)
 
     private val mutableLines = mutableStateListOf<GraphLine>()
 
     /** From top to bottom; there is always a function, and what belongs to one stands below it. */
     val lines: List<GraphLine> get() = mutableLines
 
-    /** The line that is typed in. */
+    /** The line that is typed in: one of [lines], or one of [rows] that is there only for that. */
     var current: GraphLine by mutableStateOf(GraphLine.Function(LETTERS[min(drawn ?: 0, LETTERS.lastIndex)], pen))
         private set
 
@@ -286,7 +190,7 @@ internal class GraphSession(
 
     /** "Einfügen" is possible. */
     val canInsert: Boolean by derivedStateOf {
-        this.unitX != null && this.unitY != null && lines.none { it.state is LineState.Unfinished || it.state is LineState.Mistake } &&
+        this.unitX != null && this.unitY != null && (lines + rows).none { it.state is LineState.Unfinished || it.state is LineState.Mistake } &&
             (!adding || lines.any { it.isDrawn })
     }
 
@@ -295,68 +199,110 @@ internal class GraphSession(
 
     /** How many signs stand in the lines that are typed. */
     val typedSigns: Int
-        get() = lines.sumOf {
-            when (it) {
-                is GraphLine.Function -> it.formula.length
-                is GraphLine.Derivative -> 0
-                is GraphLine.Tangent -> it.formula.length
-            }
-        }
+        get() = lines.sumOf { it.typed?.length ?: 0 }
 
     // ------------------------------------------------------------------------------- typing
 
     /** Whether [key] can do something in the current line. */
     fun can(key: GraphKey): Boolean = when (val line = current) {
-        is GraphLine.Function -> if (removes(key, line.formula)) functionCount() > 1 else line.formula.can(key)
-        is GraphLine.Derivative -> key == GraphKey.DELETE || key == GraphKey.CLEAR || line.function.formula.can(key)
-        is GraphLine.Tangent -> if (removes(key, line.formula)) true else key !in NOT_IN_A_PLACE && line.formula.can(key)
+        is GraphLine.Function -> when {
+            removes(key, line.formula) -> functionCount() > 1
+            key.isLetter -> canUse(key.char!!) && line.formula.can(key)
+            else -> line.formula.can(key)
+        }
+        is GraphLine.Derivative -> key == GraphKey.DELETE || key == GraphKey.CLEAR
+        is GraphLine.Tangent -> removes(key, line.formula) || key !in NOT_IN_A_PLACE && !key.isLetter && line.formula.can(key)
+        is GraphLine.Value -> removes(key, line.formula) || written(line, key) != null
+        is GraphLine.Axis -> key in IN_A_UNIT && line.formula.can(key) && (key == GraphKey.DELETE || key == GraphKey.CLEAR || line.formula.length < LONGEST_UNIT)
+    }
+
+    /** Whether the letter [char] can be written: with five in the graph only these. */
+    fun canUse(char: Char): Boolean = usedLetters.let { char in it || it.length < MOST_LETTERS }
+
+    /**
+     * A key of the keyboard; deleting in an empty line removes the line. False when the key did nothing:
+     * it cannot here, or something is held.
+     */
+    fun type(key: GraphKey): Boolean {
+        if (isHeld || !can(key)) {
+            beforeKey = null
+            deletingIn = null
+            return false
+        }
+        type(key, memo())
+        return true
+    }
+
+    private fun type(key: GraphKey, before: GraphMemo) {
+        val line = current
+        val formula = line.typed
+        coloring = null
+        step(before) {
+            when {
+                formula == null -> removeLine(line)
+                removes(key, formula) -> if (line is GraphLine.Value) closeValue() else removeLine(line)
+                line is GraphLine.Value -> edit(line, written(line, key)!!)
+                else -> edit(line, formula.typed(key))
+            }
+        }
+        beforeKey = before
+        deletingIn = line.takeIf { key == GraphKey.DELETE && it === current }
     }
 
     /**
-     * A key of the card. Where a line is not typed in (a derivative) it goes on in its function;
-     * deleting removes the line. False when the key did nothing.
+     * ⌫ is still held: it takes the next sign, and that belongs to the same step. False when the line
+     * is empty; an empty line goes only when the key is pressed anew.
      */
-    fun type(key: GraphKey): Boolean {
-        if (!can(key)) return false
-        when (val line = current) {
-            is GraphLine.Function -> if (removes(key, line.formula)) removeLine(line) else edit(line, line.formula.typed(key))
-            is GraphLine.Derivative -> if (key == GraphKey.DELETE || key == GraphKey.CLEAR) {
-                removeLine(line)
-            } else {
-                current = line.function
-                edit(line.function, line.function.formula.typed(key))
-            }
-            is GraphLine.Tangent -> if (removes(key, line.formula)) removeLine(line) else edit(line, line.formula.typed(key))
+    fun goOnDeleting(): Boolean {
+        val line = current
+        val before = beforeKey
+        if (before == null || line !== deletingIn || line.typed!!.isEmpty) return false
+        edit(line, line.typed!!.typed(GraphKey.DELETE))
+        // the first press may have changed nothing that counts: "1,5" and "1," have the same value
+        if (history.last !== before && !before.isLike(memo())) history.add(before)
+        return true
+    }
+
+    /**
+     * The key that was typed last is held and becomes [key]: another letter from the row, or the bar a
+     * held "(" stands for. With null it is taken back. It stays one step, and can be called again as
+     * long as the finger is down. A key that could write nothing itself can be held all the same.
+     */
+    fun retype(key: GraphKey?): Boolean {
+        val before = beforeKey ?: memo()
+        if (beforeKey != null) {
+            if (history.last === before) history.forget()
+            show(before)
         }
+        if (key == null) return true
+        if (!can(key)) return false
+        type(key, before)
         return true
     }
 
     /** A character of a real keyboard. False when it means nothing here. */
     fun type(char: Char): Boolean {
         val line = current
-        if (line is GraphLine.Tangent) {
-            val next = line.formula.typed(char)
-            if (next == null || next === line.formula || !isPlace(next)) return false
-            edit(line, next)
-            return true
+        val formula = line.typed
+        if (isHeld || formula == null) return false
+        val next = when (line) {
+            is GraphLine.Value -> written(line, char)
+            is GraphLine.Axis -> formula.typed(char)?.takeIf { it.length <= LONGEST_UNIT && it.signs.all(::isInUnit) }
+            is GraphLine.Tangent -> formula.typed(char)?.takeIf { isPlace(it) }
+            else -> formula.typed(char)
         }
-        val function = line.function
-        val next = function.formula.typed(char)
-        if (next == null || next === function.formula) return false
-        current = function
-        edit(function, next)
+        if (next == null || next == formula) return false
+        coloring = null
+        beforeKey = null
+        deletingIn = null
+        step { edit(line, next) }
         return true
     }
 
     /** Time has passed since the last sign: letters that could have become a name are what they are now. */
     fun settle() {
-        val line = current
-        val formula = when (line) {
-            is GraphLine.Function -> line.formula
-            is GraphLine.Tangent -> line.formula
-            is GraphLine.Derivative -> return
-        }
-        if (formula.isNaming) edit(line, formula.settled())
+        val formula = current.typed ?: return
+        if (formula.isNaming) edit(current, formula.settled())
     }
 
     private fun removes(key: GraphKey, formula: Formula) = key == GraphKey.DELETE && formula.isEmpty
@@ -364,39 +310,87 @@ internal class GraphSession(
     /** A place on the x axis is a number: nothing in it may depend on x. */
     private fun isPlace(formula: Formula) = formula.signs.none { it == X || it == Sign.Up }
 
+    /** A letter can be typed there too: then it is said that it does not fit. */
+    private fun isInUnit(sign: Sign) = sign is Sign.Plain && (sign.char.isDigit() || sign.char in ",/π·" || Formula.isLetter(sign))
+
     private fun edit(line: GraphLine, formula: Formula) {
         when (line) {
-            is GraphLine.Function -> line.formula = formula
-            is GraphLine.Tangent -> line.formula = formula
-            is GraphLine.Derivative -> return
+            is GraphLine.Function -> {
+                line.formula = formula
+                judge(line)
+            }
+            is GraphLine.Tangent -> {
+                line.formula = formula
+                judge(line, termOf(line.function))
+            }
+            is GraphLine.Axis -> write(line, formula)
+            is GraphLine.Value -> write(line, formula)
+            is GraphLine.Derivative -> Unit
         }
-        judge(line.function)
     }
 
     /** Makes [line] the one that is typed in. An exponent that was opened and never filled goes. */
     fun select(line: GraphLine) {
-        if (line === current || line !in mutableLines) return
-        when (val left = current) {
-            is GraphLine.Function -> edit(left, left.formula.at(left.formula.signs.size))
-            is GraphLine.Tangent -> edit(left, left.formula.at(left.formula.signs.size))
-            is GraphLine.Derivative -> Unit
-        }
+        if (line === current || line !in rows && line !in mutableLines) return
+        if (line in mutableLines) closeUnits()
+        val left = current
+        left.typed?.let { edit(left, it.at(it.signs.size)) }
+        beforeKey = null
+        deletingIn = null
         current = line
+        // the line of a value is there as long as the cursor is in it
+        if (left is GraphLine.Value) valueLine = null
+    }
+
+    /** Goes [by] lines down, or up. False at the end. */
+    fun selectNext(by: Int): Boolean {
+        val next = rows.getOrNull(rows.indexOf(current) + by) ?: return false
+        select(next)
+        return true
     }
 
     /** Puts the cursor into gap [gap] of [line] (see [Formula]) and makes it the current one. */
     fun setCursor(line: GraphLine, gap: Int) {
         select(line)
-        when (line) {
-            is GraphLine.Function -> edit(line, line.formula.at(gap))
-            is GraphLine.Tangent -> edit(line, line.formula.at(gap))
-            is GraphLine.Derivative -> Unit
-        }
+        val formula = line.typed?.takeIf { line === current } ?: return
+        beforeKey = null
+        deletingIn = null
+        if (line is GraphLine.Value) line.isSelected = false
+        edit(line, formula.at(gap))
+    }
+
+    /** Moves the cursor [by] places. False when it stands where it stood: a line ends there. */
+    fun moveCursor(by: Int): Boolean {
+        val formula = current.typed ?: return false
+        val wasSelected = (current as? GraphLine.Value)?.isSelected == true
+        val to = (formula.cursor.toLong() + by).coerceIn(0L, formula.signs.size.toLong()).toInt()
+        // what is selected has its cursor at both ends: a step leads to the one it goes to
+        setCursor(current, if (wasSelected) (if (by < 0) 0 else formula.signs.size) else to)
+        return wasSelected || current.typed!!.cursor != formula.cursor
+    }
+
+    /** Puts the cursor behind what is wrong, for a tap on "Fertig" that cannot do anything. False when nothing is. */
+    fun goToMistake(): Boolean {
+        val line = (listOf(current) + rows).firstOrNull { it.state is LineState.Mistake } ?: return false
+        setCursor(line, (line.state as LineState.Mistake).signs.last + 1)
+        return true
     }
 
     // -------------------------------------------------------------------------------- lines
 
+    private val functions: List<GraphLine.Function> get() = lines.filterIsInstance<GraphLine.Function>()
+
     private fun functionCount() = lines.count { it is GraphLine.Function }
+
+    /**
+     * What stands in the lines of the keyboard, from top to bottom: the functions with what belongs to
+     * them, and the value that is typed below the first function that uses its letter. While units are
+     * typed, the two lines of the units instead.
+     */
+    val rows: List<GraphLine> by derivedStateOf {
+        val value = valueLine
+        axisLines ?: if (value == null) lines.toList() else lines.flatMap { if (it === value.function) listOf(it, value) else listOf(it) }
+    }
 
     /** The letter the next function gets; null when f, g and h are taken. */
     val nextLetter: Char?
@@ -404,18 +398,25 @@ internal class GraphSession(
 
     fun addFunction() {
         val function = GraphLine.Function(nextLetter ?: return, nextColor())
-        select(function.also { mutableLines += it })
+        step { select(function.also { mutableLines += it }) }
     }
 
     fun hasDerivative(function: GraphLine.Function): Boolean = lines.any { it is GraphLine.Derivative && it.function === function }
 
-    fun addDerivative(function: GraphLine.Function) {
+    /**
+     * Adds the derivative of [function].
+     *
+     * @param goesThere the cursor goes to the new line. Nothing can be typed in it, so whoever wants to go
+     *   on typing lets it stay
+     */
+    fun addDerivative(function: GraphLine.Function, goesThere: Boolean = true) {
         if (function.term == null || hasDerivative(function)) return
         val derivative = GraphLine.Derivative(function)
-        val at = mutableLines.indexOf(function) + 1
-        mutableLines.add(at, derivative)
-        judge(function)
-        select(derivative)
+        step {
+            mutableLines.add(mutableLines.indexOf(function) + 1, derivative)
+            judge(function)
+            if (goesThere) select(derivative)
+        }
     }
 
     /**
@@ -423,7 +424,8 @@ internal class GraphSession(
      * which there is one, and at which none was laid yet.
      */
     fun addTangent(function: GraphLine.Function) {
-        val term = function.term ?: return
+        val term = termOf(function) ?: return
+        val before = memo()
         val tangent = GraphLine.Tangent(function)
         mutableLines.add(mutableLines.indexOfLast { it.function === function } + 1, tangent)
         val unit = unitX?.value ?: 1.0
@@ -432,7 +434,7 @@ internal class GraphSession(
         val middle = range.right * unit / 2
         val start = ceil(middle - 0.5).toInt()
         var best = start
-        for (step in 0..(to - from)) {
+        for (step in 0..min(to - from, MOST_TRIES)) {
             val found = (if (start > middle) intArrayOf(start - step, start + step) else intArrayOf(start + step, start - step)).firstOrNull { x ->
                 x in from..to && engine.tangent(term, x.toDouble(), pair) &&
                     lines.none { it is GraphLine.Tangent && it !== tangent && it.function === function && it.x0 == x.toDouble() }
@@ -443,14 +445,20 @@ internal class GraphSession(
             }
         }
         tangent.formula = Formula.of(best.toString())
-        judge(function)
-        select(tangent)
+        step(before) {
+            judge(function)
+            select(tangent)
+        }
     }
 
     /** Removes [line] and what belongs to it. The last function stays, only empty. */
     fun removeLine(line: GraphLine) {
+        if (line in mutableLines) step { remove(line) }
+    }
+
+    private fun remove(line: GraphLine) {
+        closeValue()
         val at = mutableLines.indexOf(line)
-        if (at < 0) return
         if (line is GraphLine.Function) {
             mutableLines.removeAll { it.function === line && it !== line }
             if (functionCount() == 1) {
@@ -460,9 +468,11 @@ internal class GraphSession(
             }
         }
         mutableLines.remove(line)
-        if (current !in mutableLines) {
+        if (current !in rows) {
             current = if (line is GraphLine.Function) mutableLines[(at - 1).coerceIn(0, mutableLines.lastIndex)] else line.function
         }
+        // letters may have gone with it
+        if (line is GraphLine.Function) judgeAll()
     }
 
     // ------------------------------------------------------------------------------ colours
@@ -478,18 +488,98 @@ internal class GraphSession(
             ?: colors.firstOrNull { shown(it) !in used } ?: pen
     }
 
+    /** The line whose colours can be chosen at the moment, in the place of the chips. Any key ends that. */
+    var coloring: GraphLine? by mutableStateOf(null)
+        private set
+
+    /** A tap on the sign of [line]: its colours are there, or gone again. */
+    fun openColors(line: GraphLine) {
+        coloring = if (coloring === line) null else line
+    }
+
     /** [line] and what belongs to its function get the colour [argb]. */
     fun setColor(line: GraphLine, argb: Int) {
-        line.function.argb = argb
+        coloring = null
+        step { line.function.argb = argb }
     }
 
     // --------------------------------------------------------------------------------- axes
 
+    /** The two lines in which units are typed, or one of them; null while they are closed. */
+    private var axisLines: List<GraphLine.Axis>? by mutableStateOf(null)
+
+    /** The line the cursor stood in before that. */
+    private var lineBefore: GraphLine? = null
+
+    /** What a tick stands for is typed at the moment. */
+    val typesUnits: Boolean get() = axisLines != null
+
+    /** Opens the lines of the units, the cursor behind the one of the y axis; or closes them again. */
+    fun openUnits() {
+        if (axisLines != null) return closeUnits()
+        closeValue()
+        coloring = null
+        beforeKey = null
+        deletingIn = null
+        val function = current.function
+        val axes = ArrayList<GraphLine.Axis>(2)
+        if (!adding || asksForX) axes += GraphLine.Axis(isX = true, function)
+        if (!adding || asksForY) axes += GraphLine.Axis(isX = false, function)
+        if (axes.isEmpty()) return
+        lineBefore = current
+        axisLines = axes
+        for (line in axes) show(line)
+        current = axes.last()
+    }
+
+    fun closeUnits() {
+        if (axisLines == null) return
+        axisLines = null
+        current = lineBefore?.takeIf { it in mutableLines } ?: mutableLines.first()
+        lineBefore = null
+    }
+
+    /** Lets the line of an axis say what its unit is. */
+    private fun show(line: GraphLine.Axis) {
+        val unit = if (line.isX) unitX else unitY
+        line.formula = unit?.formula ?: Formula.EMPTY
+        line.state = if (unit == null) LineState.Unfinished else LineState.Valid
+    }
+
+    /** Something was typed for an axis. As long as it is no unit the axis stays as it was. */
+    private fun write(line: GraphLine.Axis, formula: Formula) {
+        val isSame = formula.signs == line.formula.signs && formula.isNaming == line.formula.isNaming
+        line.formula = formula
+        if (isSame) return
+        val unit = TickUnit.of(formula)
+        line.state = strange(formula) ?: if (unit == null) LineState.Unfinished else LineState.Valid
+        if (unit != null) putUnits(if (line.isX) unit else unitX, if (line.isX) unitY else unit)
+    }
+
+    /** A letter where there can only be a number. One that may still become π is none yet. */
+    private fun strange(formula: Formula): LineState.Mistake? {
+        val at = if (formula.isNaming) -1 else formula.signs.indexOfFirst(Formula::isLetter)
+        return if (at < 0) null else LineState.Mistake(R.string.graph_mistake_sign, listOf(written(formula.signs[at])), at..at)
+    }
+
+    /** A choice below the lines of the units; the cursor goes there. */
+    fun chooseUnit(isX: Boolean, unit: TickUnit) {
+        val line = axisLines?.firstOrNull { it.isX == isX } ?: return
+        step {
+            putUnits(if (isX) unit else unitX, if (isX) unitY else unit)
+            show(line)
+            current = line
+        }
+    }
+
     /** The ticks stay where they are, their numbers and the curves change. */
-    fun setUnits(x: TickUnit?, y: TickUnit?) {
+    fun setUnits(x: TickUnit?, y: TickUnit?) = step { putUnits(x, y) }
+
+    private fun putUnits(x: TickUnit?, y: TickUnit?) {
         if (x == unitX && y == unitY) return
         unitX = x
         unitY = y
+        hasSetAxes = true
         judgeAll()
     }
 
@@ -498,8 +588,11 @@ internal class GraphSession(
         if (adding) return false
         val next = range.with(end, ticks)
         if (next == range) return false
-        range = next
-        judgeAll()
+        step {
+            range = next
+            hasSetAxes = true
+            judgeAll()
+        }
         return true
     }
 
@@ -525,13 +618,15 @@ internal class GraphSession(
      * long as now, and shares its ticks out anew above and below the x axis. The area stays where
      * it lies on the page, only the x axis moves in it.
      */
-    fun fit() {
+    fun fit() = step { fitHeights() }
+
+    private fun fitHeights() {
         if (!canFit) return
         val unit = unitX?.value ?: return
         var low = 0.0
         var high = 0.0
         for (line in lines) {
-            val term = (line as? GraphLine.Function)?.term ?: continue
+            val term = (line as? GraphLine.Function)?.let(::termOf) ?: continue
             if (!engine.reach(term, range.left * unit, range.right * unit, four)) continue
             low = min(low, four[2])
             high = max(high, four[3])
@@ -547,11 +642,567 @@ internal class GraphSession(
             val top = (above + (spare * above / (above + below)).roundToInt()).toInt()
             val moved = top - range.top
             range = range.copy(bottom = top - ticks, top = top)
-            originY += moved * tickY
+            moveAxes(0f, moved * tickY)
             unitY = TickUnit(y)
             judgeAll()
             return
         }
+    }
+
+    /** The origin moves inside of the area. What lies beside the axes stays where it is on the page. */
+    private fun moveAxes(dx: Float, dy: Float) {
+        originX += dx
+        originY += dy
+        for (slider in letters.values) slider.place = slider.place?.let { it.copy(x = it.x - dx, y = it.y - dy) }
+    }
+
+    /** Since the last change of a term an end was pulled or a unit chosen: whoever did that wants the axes so. */
+    private var hasSetAxes = false
+
+    /** What the engine is to be asked for "Einpassen", when nothing has changed for a moment; null when there is nothing to fit. */
+    val fitQuestion: FitQuestion?
+        get() {
+            val x = unitX ?: return null
+            val y = unitY ?: return null
+            val terms = functions.mapNotNull(::termOf)
+            return if (adding || terms.isEmpty()) null else FitQuestion(terms.joinToString("\n"), FitAxes(range, x, y))
+        }
+
+    private var fitAnswer: FitAnswer? by mutableStateOf(null)
+
+    /** "Einpassen" is offered beside "Einheiten". It stays as it is until the next answer, so it does not flicker while somebody types. */
+    var offersFit: Boolean by mutableStateOf(false)
+        private set
+
+    /** "Einpassen" would do something, whether it is offered or not. */
+    val fitChanges: Boolean get() = fitAnswer?.let { it.changes && it.question == fitQuestion } == true
+
+    /** The answer to [question]. It can take 40 ms, so it is asked for off the main thread. */
+    fun answerTo(question: FitQuestion): FitAnswer = question.answer(engine)
+
+    /** The engine has worked it out. An answer to a question that is old by now is none. */
+    fun answered(answer: FitAnswer) {
+        if (answer.question != fitQuestion) return
+        fitAnswer = answer
+        val isSeen = current.function.state.let { it != LineState.OutOfRange && it != LineState.NoValues }
+        offersFit = answer.changes && !(isSeen && hasSetAxes)
+    }
+
+    /** The axes the engine has found. The area stays where it lies on the page, the axes move in it. */
+    fun fitAll() {
+        val axes = fitAnswer?.takeIf { it.question == fitQuestion }?.axes ?: return
+        step {
+            moveAxes((range.left - axes.range.left) * tickX, (axes.range.top - range.top) * tickY)
+            range = axes.range
+            unitX = axes.unitX
+            unitY = axes.unitY
+            judgeAll()
+            axisLines?.forEach { show(it) }
+        }
+        offersFit = false
+    }
+
+    // ------------------------------------------------------------------------------ letters
+
+    /** All that ever stood in this graph: a letter that is typed again has the value it had. */
+    private val letters = mutableStateMapOf<Char, Slider>()
+
+    /** The letters written in the functions, in the order in which they first appear. */
+    val usedLetters: String by derivedStateOf { lettersOf(functions.map { it.formula }) }
+
+    /** The sliders of the letters in what is drawn, in the order in which these first appear. */
+    val sliders: List<Slider> by derivedStateOf { lettersOf(functions.mapNotNull { it.drawn }).mapNotNull { letters[it] } }
+
+    /** The letter on the one key that has them all, where there is room for no more: the one taken last. */
+    var letterKey: Char by mutableStateOf(Formula.LETTERS.first())
+
+    /**
+     * Whether the line of a slider may reach between two ticks from its 0 mark: said by the page, which
+     * knows what else is there. Without a page there is no room.
+     */
+    var sliderRoom: (letter: Char, from: Int, to: Int) -> Boolean = { _, _, _ -> false }
+
+    /** The term of [function] with the values its letters have now in front of it: `a=1.5|a*x^(2)`. Null while nothing is drawn. */
+    fun termOf(function: GraphLine.Function): String? = function.drawn?.let { formula ->
+        formula.letters.map { "$it=${letters.getValue(it).shown.term}|" }.joinToString("") + formula.term
+    }
+
+    private fun lettersOf(formulas: List<Formula>): String = formulas.flatMap { it.letters.toList() }.distinct().joinToString("")
+
+    /** Every letter that is drawn gets its slider. Returns those with another value than before. */
+    private fun findSliders(): String {
+        // a term that is not complete gives up letters nobody has written any more when others need their place
+        if (lettersOf(functions.mapNotNull { it.drawn }).length > MOST_LETTERS) {
+            for (function in functions) if (function.fault != null && function.drawn?.letters.orEmpty().any { it !in usedLetters }) function.drawn = null
+        }
+        var moved = ""
+        for (char in lettersOf(functions.mapNotNull { it.drawn })) {
+            val role = LetterRole.of(functions.firstNotNullOf { f -> f.drawn?.takeIf { char in it.letters } }, char)
+            val slider = letters.getOrPut(char) { Slider(char) }
+            slider.isWhole = role.isWhole
+            if (!slider.isChosen && (slider.value != role.value || slider.line != role.line)) {
+                put(slider, role.value, role.line)
+                moved += char
+            }
+        }
+        val typed = valueLine ?: return moved
+        val function = functions.firstOrNull { typed.slider.letter in it.drawn?.letters.orEmpty() }
+        if (function == null) closeValue() else typed.function = function
+        return moved
+    }
+
+    private fun put(slider: Slider, value: Exact, line: SliderLine, shown: Exact = value) {
+        slider.value = value
+        slider.shown = shown
+        slider.line = line
+    }
+
+    /** The value of [slider] was chosen by hand. The curves follow; while it is pulled ([isPulled]) nothing is written anew. */
+    private fun choose(slider: Slider, value: Exact, line: SliderLine, shown: Exact = value, isPulled: Boolean = false) {
+        if (value != slider.value || line != slider.line) slider.isChosen = true
+        if (shown == slider.shown && value == slider.value && line == slider.line && isPulled) return
+        put(slider, value, line, shown)
+        for (function in functions) if (slider.letter in function.drawn?.letters.orEmpty()) look(function, withTexts = !isPulled)
+    }
+
+    /** The page has found a place for a slider, in pt from the origin to its 0 mark; or a hand has put it there. */
+    fun placeSlider(letter: Char, x: Float, y: Float, isByHand: Boolean = false) {
+        val slider = letters[letter] ?: return
+        step { slider.place = SliderPlace(x, y, isByHand) }
+    }
+
+    /** The line in which a value is typed. */
+    private var valueLine: GraphLine.Value? by mutableStateOf(null)
+
+    /** The letter whose value is typed at the moment. */
+    val typesValueOf: Char? get() = valueLine?.slider?.letter
+
+    /** A tap on "a = 1,5" on the page: it becomes a line, all of it selected; a second tap ends that. */
+    fun openValue(letter: Char) {
+        val slider = sliders.firstOrNull { it.letter == letter } ?: return
+        if (valueLine?.slider === slider) return closeValue()
+        closeUnits()
+        closeValue()
+        coloring = null
+        val line = GraphLine.Value(slider, functions.first { letter in it.drawn?.letters.orEmpty() }, slider.line)
+        valueLine = line
+        show(line)
+        current.typed?.let { edit(current, it.at(it.signs.size)) }
+        beforeKey = null
+        deletingIn = null
+        current = line
+    }
+
+    /** The line of the value goes, and the cursor to its function. What was typed counts already. */
+    fun closeValue() {
+        val line = valueLine ?: return
+        if (current === line) current = line.function.takeIf { it in mutableLines } ?: mutableLines.first()
+        valueLine = null
+    }
+
+    private fun show(line: GraphLine.Value) {
+        line.formula = Formula.of(line.slider.value.term)
+        line.state = LineState.Valid
+        line.isSelected = true
+    }
+
+    /** The same while the value is pulled or counted in its own line: the cursor stands behind it then. */
+    private fun follow(slider: Slider) {
+        val line = valueLine?.takeIf { it.slider === slider } ?: return
+        show(line)
+        line.isSelected = false
+        if (pulled?.line === line) pulled = Grip(line, line.formula.signs.indices, slider.letter)
+    }
+
+    /** What stands in the line of a value after [key]; null for a key that does nothing there. */
+    private fun written(line: GraphLine.Value, key: GraphKey): Formula? = when {
+        key == GraphKey.CLEAR || key == GraphKey.DELETE && line.isSelected -> Formula.EMPTY.takeIf { !line.formula.isEmpty }
+        key == GraphKey.DELETE -> line.formula.typed(key).takeIf { it !== line.formula }
+        key == GraphKey.MINUS || key == GraphKey.COMMA || key.char?.isDigit() == true -> written(line, key.char!!)
+        else -> null
+    }
+
+    /** The same after a character: a digit takes the place of what is selected. More digits than a value has are not taken. */
+    private fun written(line: GraphLine.Value, char: Char): Formula? {
+        val sign = when (char) {
+            '-', '–' -> '−'
+            '.' -> ','
+            else -> char
+        }
+        val before = if (line.isSelected) Formula.EMPTY else line.formula
+        val next = before.replaced(before.cursor until before.cursor, listOf(Sign.Plain(sign)))
+        // a letter can be typed: then it is said that it does not fit
+        val number = next.signs.filterNot { Formula.isLetter(it) }.joinToString("") { (it as Sign.Plain).char.toString() }
+        return next.takeIf { VALUE.matches(number) }
+    }
+
+    /** A value is typed: every digit moves the knob and the curves. */
+    private fun write(line: GraphLine.Value, formula: Formula) {
+        val isSame = formula.signs == line.formula.signs
+        line.formula = formula
+        line.isSelected = false
+        if (isSame) return
+        val text = if (formula.isEmpty) "" else formula.text(formula.signs.indices)
+        val value = if (text.endsWith(',')) null else Exact.read(text)
+        line.state = strange(formula) ?: if (value == null) LineState.Unfinished else LineState.Valid
+        if (value == null) return
+        line.slider.isChosen = true
+        choose(line.slider, value, line.before.typed(value) { from, to -> sliderRoom(line.slider.letter, from, to) })
+    }
+
+    // -------------------------------------------------------------------------------- pulls
+
+    /** What it was when a finger took hold of something. */
+    private var opened: GraphMemo? by mutableStateOf(null)
+
+    /** Something is held: a knob, a number, an end of an axis. Until it is let go no key answers and the slot stays as it is. */
+    val isHeld: Boolean get() = opened != null
+
+    /** A finger takes hold of something: all that happens until [letGo] is one step. */
+    private fun open() {
+        beforeKey = null
+        deletingIn = null
+        opened = memo()
+    }
+
+    private fun close() {
+        val before = opened ?: return
+        opened = null
+        if (!before.isLike(memo())) history.add(before)
+    }
+
+    /** What is pulled in a line at the moment. */
+    var pulled: Grip? by mutableStateOf(null)
+        private set
+    private var pulledNumber: FormulaNumber? = null
+    private var pulledFrom = Exact.ZERO
+    private var pulledUnit = TickUnit.ONE
+
+    /** What a finger that comes down on sign [sign] of [line] can pull there; null when that is nothing. */
+    fun gripAt(line: GraphLine, sign: Int): Grip? {
+        val formula = line.typed ?: return null
+        val all = formula.signs.indices
+        return when {
+            sign !in all || line.state is LineState.Mistake && line !is GraphLine.Function -> null
+            line is GraphLine.Axis -> Grip(line, all).takeIf { TickUnit.of(formula) != null }
+            line is GraphLine.Value -> Grip(line, all, line.slider.letter).takeIf { line.state == LineState.Valid }
+            Formula.isLetter(formula.signs[sign]) -> sliders.firstOrNull { it.letter == (formula.signs[sign] as Sign.Plain).char }?.let { Grip(line, sign..sign, it.letter) }
+            else -> FormulaNumber.at(formula, sign)?.let { Grip(line, it.signs) }
+        }
+    }
+
+    /** A finger begins to pull what it holds in a line, or a key to count it. */
+    fun grab(grip: Grip) {
+        if (isHeld) drop()
+        select(grip.line)
+        open()
+        pulled = grip
+        when {
+            grip.letter != null -> pulledFrom = letters.getValue(grip.letter).value
+            grip.line is GraphLine.Axis -> pulledUnit = TickUnit.of(grip.line.formula)!!
+            else -> pulledNumber = FormulaNumber.at(grip.line.typed!!, grip.signs.last)
+        }
+    }
+
+    /** It is [steps] steps larger than when the pull began, or smaller. False when that changes nothing. */
+    fun pull(steps: Int): Boolean {
+        val grip = pulled ?: return false
+        val line = grip.line
+        val before = memo()
+        when {
+            grip.letter != null -> letters.getValue(grip.letter).let { slider ->
+                choose(slider, slider.line.counted(pulledFrom, steps, slider.isWhole), slider.line, isPulled = true)
+                follow(slider)
+            }
+            line is GraphLine.Axis -> {
+                var unit = pulledUnit
+                repeat(abs(steps)) { unit = unit.next(isLarger = steps > 0) }
+                edit(line, unit.formula)
+                pulled = Grip(line, line.formula.signs.indices)
+            }
+            else -> {
+                edit(line, pulledNumber!!.moved(steps))
+                // the cursor stands behind the number
+                pulled = Grip(line, FormulaNumber.at(line.typed!!, line.typed!!.cursor - 1)!!.signs)
+            }
+        }
+        return !before.isLike(memo())
+    }
+
+    /** What the pill over the finger says: "−2", or "a = 1,5" for a letter. */
+    val pulledText: String?
+        get() {
+            val grip = pulled ?: return null
+            val slider = letters[grip.letter]
+            return if (slider != null) "${slider.letter} = ${slider.value.written(decimal)}" else grip.line.typed!!.text(grip.signs).replace(',', decimal)
+        }
+
+    /** The finger is gone, and what it has pulled stays. The cursor stands behind that. */
+    fun letGo() {
+        val grip = pulled ?: return
+        val slider = letters[grip.letter]
+        if (slider != null) {
+            choose(slider, slider.value, slider.line)
+            if (grip.line !is GraphLine.Value) edit(grip.line, grip.line.typed!!.at(grip.signs.last + 1))
+        }
+        endPull()
+        close()
+    }
+
+    /** The pull is taken back: another finger, the pen, "Rückgängig" or Back came in between. */
+    fun drop() {
+        val before = opened ?: return
+        endPull()
+        heldNow = null
+        opened = null
+        show(before)
+    }
+
+    private fun endPull() {
+        pulled = null
+        pulledNumber = null
+        knob = null
+    }
+
+    /** Counts what stands in front of the cursor, or behind it, by [by] steps: Alt and an arrow of a real keyboard. */
+    fun count(by: Int): Boolean {
+        val at = current.typed?.cursor ?: return false
+        return count(gripAt(current, at - 1) ?: gripAt(current, at) ?: return false, by)
+    }
+
+    /** Counts [grip] by [by] steps, as a screen reader does. It is one step for "Rückgängig". */
+    fun count(grip: Grip, by: Int): Boolean {
+        grab(grip)
+        return pull(by).also { letGo() }
+    }
+
+    /** All that can be pulled in [line], from left to right: what a screen reader can count. */
+    fun gripsIn(line: GraphLine): List<Grip> = line.typed?.signs.orEmpty().indices.mapNotNull { gripAt(line, it) }.distinct()
+
+    /** Counts the value of [letter] by [by] steps, on its slider with a screen reader. */
+    fun countSlider(letter: Char, by: Int): Boolean {
+        val slider = sliders.firstOrNull { it.letter == letter } ?: return false
+        val next = slider.line.counted(slider.value, by, slider.isWhole)
+        if (next == slider.value) return false
+        step { choose(slider, next, slider.line) }
+        follow(slider)
+        return true
+    }
+
+    private class Knob(val slider: Slider, val pull: KnobPull, val place: SliderPlace?)
+
+    private var knob: Knob? = null
+
+    /**
+     * A finger begins to pull the knob of [letter]. What follows is fed with its way in dp since then
+     * ([moveKnob], [waitKnob]) and ends with [letKnobGo] or [drop].
+     *
+     * @param tickDp how long a tick of the slider is on the screen
+     */
+    fun grabKnob(letter: Char, tickDp: Float, ms: Long): Boolean {
+        val slider = sliders.firstOrNull { it.letter == letter } ?: return false
+        if (isHeld) drop()
+        open()
+        knob = Knob(slider, KnobPull(slider.value, slider.line, slider.isWhole, tickDp, ms) { from, to -> sliderRoom(letter, from, to) }, slider.place)
+        return true
+    }
+
+    /** The finger is [dp] to the right of where the pull began, at [ms]. */
+    fun moveKnob(dp: Float, ms: Long): KnobEvent = follow { move(dp, ms) }
+
+    /** A frame goes by and the finger lies still: the knob goes to its tenth, or the numbers of its line move on. */
+    fun waitKnob(ms: Long): KnobEvent = follow { wait(ms) }
+
+    private inline fun follow(act: KnobPull.() -> KnobEvent): KnobEvent {
+        val pull = knob?.pull ?: return KnobEvent.NOTHING
+        val event = pull.act()
+        show(KnobRest(pull.value, pull.line, pull.zero), Exact((pull.position * pull.line.tick.parts).roundToInt()), isPulled = true)
+        return event
+    }
+
+    private fun show(rest: KnobRest, shown: Exact, isPulled: Boolean) {
+        val held = knob ?: return
+        held.slider.place = held.place?.let { it.copy(x = it.x + rest.zero * CENTIMETRE) }
+        choose(held.slider, rest.value, rest.line, shown, isPulled)
+        follow(held.slider)
+    }
+
+    /** The finger is gone at [ms]. The knob goes to its tenth. */
+    fun letKnobGo(ms: Long) {
+        val rest = (knob ?: return).pull.release(ms)
+        show(rest, rest.value, isPulled = false)
+        endPull()
+        close()
+    }
+
+    // -------------------------------------------------------------------------------- steps
+
+    private val history = GraphHistory<GraphMemo>()
+
+    /** What it was before the key that is still down, so that this can become another one. */
+    private var beforeKey: GraphMemo? = null
+
+    /** The line in which ⌫ is held. */
+    private var deletingIn: GraphLine? = null
+
+    private fun memo() = GraphMemo(
+        lines.map { line ->
+            when (line) {
+                is GraphLine.Function -> GraphMemo.Line(line, line.formula, line.drawn, line.argb)
+                is GraphLine.Tangent -> GraphMemo.Line(line, line.formula, line.drawn, 0)
+                else -> GraphMemo.Line(line, null, null, 0)
+            }
+        },
+        current.takeIf { it in mutableLines } ?: lineBefore?.takeIf { it in mutableLines } ?: current.function,
+        unitX, unitY, range, originX, originY,
+        letters.values.map { GraphMemo.Letter(it.letter, it.value, it.line, it.place, it.isChosen) },
+    )
+
+    /** Does something that is one step, unless it is a part of a larger one or changes nothing. */
+    private inline fun step(before: GraphMemo, act: () -> Unit) {
+        act()
+        if (opened == null && !before.isLike(memo())) history.add(before)
+    }
+
+    private inline fun step(act: () -> Unit) = if (opened != null) act() else step(memo(), act)
+
+    /**
+     * Makes the graph what it was. The lines of a value and of the units are no part of it: they stay
+     * open or closed, and say what is true then.
+     */
+    private fun show(memo: GraphMemo) {
+        if (memo.lines.size != mutableLines.size || memo.lines.indices.any { memo.lines[it].line !== mutableLines[it] }) {
+            mutableLines.clear()
+            mutableLines += memo.lines.map { it.line }
+        }
+        for (one in memo.lines) when (val line = one.line) {
+            is GraphLine.Function -> {
+                line.formula = one.formula!!.settled()
+                line.drawn = one.drawn
+                line.argb = one.argb
+            }
+            is GraphLine.Tangent -> {
+                line.formula = one.formula!!.settled()
+                line.drawn = one.drawn
+            }
+            else -> Unit
+        }
+        unitX = memo.unitX
+        unitY = memo.unitY
+        range = memo.range
+        originX = memo.originX
+        originY = memo.originY
+        for (one in memo.letters) {
+            val slider = letters.getOrPut(one.letter) { Slider(one.letter) }
+            slider.isChosen = one.isChosen
+            put(slider, one.value, one.line)
+            if (one.place != null) slider.place = one.place
+        }
+        judgeAll()
+        if (typesUnits) lineBefore = memo.current
+        if (current in mutableLines || current !in rows) current = memo.current
+        showTyped()
+    }
+
+    /** The lines of a value and of the units say what is true. False when they did. */
+    private fun showTyped(): Boolean {
+        val wrong = (listOfNotNull(valueLine) + axisLines.orEmpty()).any { it.state != LineState.Valid && !it.typed!!.isEmpty }
+        valueLine?.let { show(it) }
+        axisLines?.forEach { show(it) }
+        return wrong
+    }
+
+    /** Something was written on the page while the graph is open. It is taken back in its turn. */
+    fun inkWritten() = history.addInk()
+
+    /** Whether "Rückgängig" does something; [page] says whether the page has ink to take back. */
+    fun canUndo(page: Boolean = false): Boolean = history.canUndo(page)
+    fun canRedo(page: Boolean = false): Boolean = history.canRedo(page)
+
+    /**
+     * "Rückgängig" while the graph is open: its last step, or the ink written after that; then the
+     * page has to do it. A pull that is still going on is dropped first.
+     */
+    fun undo(page: Boolean = false): Turn {
+        prepareTurn()
+        // half a number is no step of its own
+        if (showTyped()) return Turn.GRAPH
+        return history.undo(page, memo(), ::show)
+    }
+
+    fun redo(page: Boolean = false): Turn {
+        prepareTurn()
+        return history.redo(page, memo(), ::show)
+    }
+
+    private fun prepareTurn() {
+        drop()
+        coloring = null
+        beforeKey = null
+        deletingIn = null
+    }
+
+    /** One step back inside the keyboard. False when there is none: then Back means "Abbrechen". */
+    fun back(): Boolean {
+        when {
+            coloring != null -> coloring = null
+            typesUnits -> closeUnits()
+            valueLine != null -> closeValue()
+            else -> return false
+        }
+        return true
+    }
+
+    // ------------------------------------------------------------------------------ the end
+
+    /** What it was when it was opened. */
+    private var start: GraphMemo = memo()
+
+    /** It is another graph than the one that was opened; a 1 in front of a factor and a + 0 are none. */
+    val isChanged: Boolean get() = !memo().means(start)
+
+    /** So much was done that it can be brought back after "Abbrechen". The session itself is what to keep for that: nothing in it is lost. */
+    val isWorthKeeping: Boolean get() = if (isReopened) history.own > WORTH_KEEPING else typedSigns > WORTH_KEEPING
+
+    /**
+     * "Fertig": the lines are written as one would write them, and what was open is closed. When something
+     * is wrong the cursor goes there instead, and it is false.
+     */
+    fun finish(): Boolean {
+        settle()
+        drop()
+        if (!canInsert) return false.also { goToMistake() }
+        closeValue()
+        closeUnits()
+        coloring = null
+        for (line in lines) if (line is GraphLine.Function || line is GraphLine.Tangent) {
+            val tidy = FormulaNumber.tidied(line.typed!!)
+            if (tidy.signs != line.typed!!.signs) edit(line, tidy)
+        }
+        return true
+    }
+
+    /**
+     * Makes it the graph [memo], which was ink: what it is now is what it was before, and there are no
+     * steps yet. The terms in the ink are read with [Formula.reopened].
+     */
+    fun startWith(memo: GraphMemo) {
+        show(memo)
+        start = memo()
+    }
+
+    /** All of it as a small text, for the state that is kept when the system ends the app. What is held at the moment has not been pulled yet. */
+    fun saved(): String = letterKey + "\n" + (opened ?: memo()).text() + if (isReopened) START + start.text() else ""
+
+    /** Makes it what [saved] has written. False when the text is none of these; then nothing changes. The steps are not in it. */
+    fun restore(text: String): Boolean {
+        val parts = text.substringAfter('\n').split(START)
+        val memo = GraphMemo.read(parts[0]) ?: return false
+        val before = if (parts.size > 1) GraphMemo.read(parts[1]) ?: return false else start
+        letterKey = text.first()
+        show(memo)
+        start = before
+        return true
     }
 
     // ----------------------------------------------------------------------------- tangents
@@ -583,27 +1234,57 @@ internal class GraphSession(
     // ------------------------------------------------------------------------------ judging
 
     private fun judgeAll() {
-        for (line in lines) if (line is GraphLine.Function) judge(line)
+        // those that have a slider were there first
+        val drawn = lettersOf(functions.mapNotNull { it.drawn }).filter { it in usedLetters }
+        tooMany = (drawn + usedLetters).toList().distinct().drop(MOST_LETTERS).joinToString("")
+        for (function in functions) read(function)
+        findSliders()
+        for (function in functions) look(function)
     }
+
+    /** The letters there is no room for: those that came last, wherever they stand. */
+    private var tooMany = ""
 
     /** Finds out what is to be said about [function] and all that belongs to it. */
     private fun judge(function: GraphLine.Function) {
-        function.state = if (function.formula.isEmpty) {
-            function.term = null
-            LineState.Empty
-        } else {
-            fault(function.formula) ?: run {
-                function.term = function.formula.term
-                seen(function.formula.term)
-            }
-        }
+        // with a letter too many in one line another one can be wrong or right again
+        if (tooMany != "" || usedLetters.length > MOST_LETTERS) return judgeAll()
+        read(function)
+        val moved = findSliders()
+        for (one in functions) if (one === function || one.drawn?.letters.orEmpty().any { it in moved }) look(one)
+    }
+
+    /** Whether the term of [function] can be drawn. */
+    private fun read(function: GraphLine.Function) {
+        val formula = function.formula
+        val before = function.term
+        function.fault = if (formula.isEmpty) null else oneTooMany(formula) ?: fault(formula)
+        if (function.fault == null) function.drawn = formula.takeIf { !it.isEmpty }
+        if (function.term != before) hasSetAxes = false
+    }
+
+    /** The sixth letter of a graph, in the line in which it stands. */
+    private fun oneTooMany(formula: Formula): LineState? {
+        if (formula.letters.none { it in tooMany }) return null
+        val at = formula.signs.indexOfFirst { it is Sign.Plain && it.char in tooMany }
+        return LineState.Mistake(R.string.graph_mistake_letters, emptyList(), at..at)
+    }
+
+    /**
+     * What [function] and all that belongs to it look like with the values of now.
+     *
+     * @param withTexts the derivative is written anew: its text can change with the term, hardly ever with a value
+     */
+    private fun look(function: GraphLine.Function, withTexts: Boolean = true) {
+        val term = termOf(function)
+        function.state = if (function.formula.isEmpty) LineState.Empty else function.fault ?: seen(term!!)
         for (line in lines) if (line.function === function) when (line) {
-            is GraphLine.Function -> Unit
             is GraphLine.Derivative -> {
-                line.formula = function.term?.let { engine.derivative(it) }?.let { Formula.of(it) }
-                line.state = if (function.term == null) LineState.Empty else LineState.Valid
+                if (withTexts) line.formula = term?.let { engine.derivative(it) }?.let { Formula.of(it) }
+                line.state = if (term == null) LineState.Empty else LineState.Valid
             }
-            is GraphLine.Tangent -> judge(line)
+            is GraphLine.Tangent -> judge(line, term)
+            else -> Unit
         }
     }
 
@@ -617,26 +1298,23 @@ internal class GraphSession(
         }
     }
 
-    private fun judge(tangent: GraphLine.Tangent) {
+    private fun judge(tangent: GraphLine.Tangent, term: String?) {
         val formula = tangent.formula
-        if (formula.isEmpty) {
-            tangent.term = null
-            tangent.x0 = Double.NaN
-            tangent.state = LineState.Empty
-        } else {
-            val fault = fault(formula)
-            if (fault == null) {
-                tangent.term = formula.term
-                // a term without x has the same value everywhere
-                tangent.x0 = if (engine.reach(formula.term, 0.0, 1.0, four)) four[0] else Double.NaN
-            }
-            tangent.state = fault ?: LineState.Valid
+        val fault = if (formula.isEmpty) null else fault(formula).let { it as? LineState.Mistake ?: strange(formula) ?: it }
+        if (fault == null) {
+            tangent.drawn = formula.takeIf { !it.isEmpty }
+            // a term without x has the same value everywhere
+            tangent.x0 = if (tangent.drawn != null && engine.reach(formula.term, 0.0, 1.0, four)) four[0] else Double.NaN
         }
-        val term = tangent.function.term
         val there = term != null && !tangent.x0.isNaN() && engine.tangent(term, tangent.x0, pair)
         tangent.slope = if (there) pair[0] else Double.NaN
         tangent.intercept = if (there) pair[1] else Double.NaN
-        if (!there && term != null && tangent.state == LineState.Valid) tangent.state = LineState.NoTangent
+        tangent.state = when {
+            formula.isEmpty -> LineState.Empty
+            fault != null -> fault
+            !there && term != null -> LineState.NoTangent
+            else -> LineState.Valid
+        }
     }
 
     /** What is wrong with a formula that is not empty; null when nothing is. */
@@ -659,6 +1337,7 @@ internal class GraphSession(
             NativeEngine.PLOT_NAME -> formula.wordAround(at).let { mistake(R.string.graph_mistake_name, formula.text(it), of = it) }
             NativeEngine.PLOT_NUMBER -> mistake(R.string.graph_mistake_number)
             NativeEngine.PLOT_TOO_DEEP -> mistake(R.string.graph_mistake_long)
+            NativeEngine.PLOT_LETTERS -> mistake(R.string.graph_mistake_letters)
             else -> {
                 val before = signs.getOrNull(at - 1)
                 when {
@@ -690,6 +1369,9 @@ internal class GraphSession(
 
         private const val LETTERS = "fgh"
 
+        /** So many letters can stand for numbers in one graph. */
+        const val MOST_LETTERS = 5
+
         /** Contrast of a curve to the paper, as for all signs that carry a meaning. */
         private const val MIN_CONTRAST = 3f
 
@@ -713,8 +1395,22 @@ internal class GraphSession(
 
         private val X = Sign.Plain('x')
         private val NOT_IN_A_PLACE = setOf(
-            GraphKey.X, GraphKey.SQUARE, GraphKey.POWER, GraphKey.SIN, GraphKey.COS, GraphKey.TAN, GraphKey.LN,
+            GraphKey.X, GraphKey.SQUARE, GraphKey.POWER, GraphKey.BAR, GraphKey.SIN, GraphKey.COS, GraphKey.TAN, GraphKey.LN,
         )
+        private val IN_A_UNIT = GraphKey.entries.filter { it.char?.isDigit() == true } +
+            listOf(GraphKey.COMMA, GraphKey.OVER, GraphKey.PI, GraphKey.DELETE, GraphKey.CLEAR)
+
+        /** No unit has more signs than this: "1234567,1234". */
+        private const val LONGEST_UNIT = 12
+
+        /** So many whole numbers are tried to find a place for a tangent. */
+        private const val MOST_TRIES = 1000
+
+        /** What can be typed as a value, complete or not: at most four digits on both sides of the comma. */
+        private val VALUE = Regex("−?\\d{0,4}(,\\d{0,4})?")
+
+        /** Between the two graphs of [saved]. */
+        private const val START = "=\n"
 
         /** [value] with at most [most] decimals, as a term. */
         fun decimals(value: Double, most: Int): String =

@@ -192,11 +192,7 @@ internal class GraphCardState(val session: GraphSession) {
 
     private fun move(by: Int) {
         val line = session.current
-        val formula = when (line) {
-            is GraphLine.Function -> line.formula
-            is GraphLine.Tangent -> line.formula
-            is GraphLine.Derivative -> return
-        }
+        val formula = line.typed ?: return
         tap(line, (formula.cursor.toLong() + by).coerceIn(0L, formula.signs.size.toLong()).toInt())
     }
 
@@ -371,16 +367,12 @@ private fun Line(card: GraphCardState, line: GraphLine, place: GraphCardPlace, t
     val session = card.session
     val current by remember(line) { derivedStateOf { session.current === line } }
     val name = line.function.letter
-    val formula = when (line) {
-        is GraphLine.Function -> line.formula
-        is GraphLine.Derivative -> line.formula
-        is GraphLine.Tangent -> line.formula
-    }
+    val formula = if (line is GraphLine.Derivative) line.formula else line.typed
     val lead = remember(line, formula == null) {
         when (line) {
             is GraphLine.Function -> Lead.Function(name)
             is GraphLine.Derivative -> Lead.Derivative(name, equals = formula != null)
-            is GraphLine.Tangent -> Lead.Place
+            else -> Lead.Place
         }
     }
     val resources = LocalContext.current.resources
@@ -623,7 +615,7 @@ private fun Units(card: GraphCardState) {
             }
         }
         Spacer(Modifier.height(SlotGap + 4.dp))
-        val label = @Composable { unit: TickUnit -> if (unit.isPi) "π" else unit.term.replace('.', session.decimal) }
+        val label = @Composable { unit: TickUnit -> unit.written(session.decimal) }
         if (!session.adding || session.asksForX) {
             UnitChoice(R.string.graph_units_x, UnitsX, session.unitX, label) { session.setUnits(it, session.unitY) }
             Spacer(Modifier.weight(6f))

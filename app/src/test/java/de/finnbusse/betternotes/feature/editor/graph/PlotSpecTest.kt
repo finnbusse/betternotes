@@ -72,6 +72,38 @@ class PlotSpecTest {
     }
 
     @Test
+    fun lettersAreRememberedOnceAndLeaveTheirTerms() {
+        val session = testSession().press("a x² − b")
+        session.countSlider('a', 5)
+        session.placeSlider('a', 260f, -60f)
+        session.addFunction()
+        session.press("a x")
+        val s = sheet(session)
+        assertEquals("the preview needs the values", listOf("a=1.5|b=1|a*x^(2)-b", "a=1.5|a*x"), s.curves.map { it.term })
+        val rows = s.inkText().lines()
+        assertEquals(
+            listOf("let a 1.5", "let b 1", "graph ff1f1f1f 1.4 solid a*x^(2)-b", "graph ff1b4fd8 1.4 solid a*x", "name ff1f1f1f f a*x^(2)-b", "name ff1b4fd8 g a*x"),
+            rows.filter { it.substringBefore(' ') in setOf("let", "graph", "name") },
+        )
+        assertEquals("b has no place yet", listOf("slider ff1f1f1f 1.4 a -3 3 1 460.0 240.0"), rows.filter { it.startsWith("slider") })
+        assertTrue("the engine draws it", NativeEngine.plotCommit(page(), s.inkText(), 1L, FloatArray(4)) > 50)
+        assertTrue(NativeEngine.plotPreview(s.axesText()).size > 100)
+        for (curve in s.curves) assertTrue(NativeEngine.plotPreview(s.curveText(curve)).size > 100)
+        assertTrue("only its own", s.curveText(s.curves[1]).endsWith("let a 1.5\ngraph ff1b4fd8 1.4 solid a*x\n"))
+    }
+
+    @Test
+    fun aTermInsideOfAnotherOneHasItsValuesInIt() {
+        assertEquals("(1.5)*x^(2)-(-3)", PlotTerms.filled("a=1.5|b=-3|a*x^(2)-b"))
+        assertEquals("names stay names", "(2)*sin((3)*x)+exp(x)+tan(x)", PlotTerms.filled("n=2|p=3|n*sin(p*x)+exp(x)+tan(x)"))
+        assertEquals("x-3", PlotTerms.filled("x-3"))
+        val mixed = PlotTerms.mixed("a=1.5|a*x", "a=2|b=1|a*x^(2)+b", 250)
+        for (x in listOf(-1.0, 0.5, 3.0)) assertEquals(0.75 * 1.5 * x + 0.25 * (2 * x * x + 1), value(mixed, x), 1e-9)
+        val there = PlotTerms.onAxes("k=2|k^(x)", 0.5, 3.0, 1.0)
+        for (x in listOf(-1.0, 0.5, 3.0)) assertEquals(3 * Math.pow(2.0, x / 2) + 1, value(there, x), 1e-9)
+    }
+
+    @Test
     fun onlyWhatCanBeDrawnIsInIt() {
         assertEquals("nothing typed", emptyList<PlotCurve>(), sheet(testSession()).curves)
         assertTrue(sheet(testSession()).inkText().endsWith("axes ff1f1f1f 0.7\n"))
@@ -164,6 +196,7 @@ class PlotSpecTest {
         assertEquals("−5 ≤ x ≤ 6", PlotWords.range(GraphRange(right = 6), AxisEnd.RIGHT, TickUnit.ONE, ','))
         assertEquals("−2 ≤ y ≤ 2", PlotWords.range(GraphRange(), AxisEnd.TOP, TickUnit(0.5), ','))
         assertEquals("−2,5 ≤ x ≤ 0,5", PlotWords.range(GraphRange(right = 1), AxisEnd.LEFT, TickUnit(0.5), ','))
+        assertEquals("−π ≤ x ≤ π/2", PlotWords.range(GraphRange(left = -2, right = 1), AxisEnd.LEFT, TickUnit(PI / 2), ','))
         assertEquals("−2π ≤ x ≤ π", PlotWords.range(GraphRange(left = -2, right = 1), AxisEnd.LEFT, TickUnit.PI_UNIT, ','))
         assertEquals("−100 ≤ y ≤ 0", PlotWords.range(GraphRange(bottom = -5).copy(top = 0), AxisEnd.TOP, TickUnit(20.0), '.'))
         assertEquals("m = 2", PlotWords.slope(2.0, ','))

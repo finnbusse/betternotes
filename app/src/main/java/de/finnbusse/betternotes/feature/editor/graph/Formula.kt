@@ -102,8 +102,13 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
 
     fun partner(sign: Int): Int = partner[sign]
 
-    /** The letters in it that stand for numbers, in the order in which they appear. */
-    val letters: String = buildString { for (sign in signs) if (sign is Sign.Plain && sign.char in LETTERS && sign.char !in this) append(sign.char) }
+    /** The letters in it that stand for numbers, in the order in which they appear; not those that may still become a name. */
+    val letters: String = buildString {
+        for (i in signs.indices) {
+            val sign = signs[i]
+            if ((i < nameStart || i >= this@Formula.cursor) && sign is Sign.Plain && sign.char in LETTERS && sign.char !in this) append(sign.char)
+        }
+    }
 
     /**
      * True while the letters in front of the cursor may become a name and none of them counts as a
@@ -401,6 +406,20 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
     }
 
     fun text(signs: IntRange): String = text(signs.first, signs.last + 1)
+
+    /** The last [count] things in front of the cursor: what is said after a key. A number is one, and so is anything with its exponent. */
+    fun beforeCursor(count: Int = 2): Formula {
+        var from = cursor
+        repeat(count) {
+            var at = from - 1
+            if (at >= 0 && (signs[at] == Sign.Down || signs[at] == Sign.Up)) at = (if (signs[at] == Sign.Up) at else partner[at]) - 1
+            if (isDigit(at)) while (isDigit(at - 1)) at--
+            from = maxOf(at, 0)
+        }
+        return Formula(signs.subList(from, cursor).toList(), cursor - from)
+    }
+
+    private fun isDigit(at: Int) = (signs.getOrNull(at) as? Sign.Plain)?.char?.let { it.isDigit() || it == ',' } == true
 
     // ---------------------------------------------------------------------------------- the text
 

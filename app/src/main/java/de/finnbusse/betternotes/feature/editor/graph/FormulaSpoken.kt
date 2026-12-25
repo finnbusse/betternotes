@@ -7,8 +7,10 @@ import de.finnbusse.betternotes.R
  * The formula in words, as a screen reader says it: "x Quadrat minus 3". Every bracket and the end
  * of an exponent are named, so that it can only be understood in one way; brackets that are
  * still open are read as closed, as they count.
+ *
+ * @param isWhole false for a piece of a formula: what is open in it is not read as closed
  */
-internal fun Formula.spoken(resources: Resources, decimal: Char): String {
+internal fun Formula.spoken(resources: Resources, decimal: Char, isWhole: Boolean = true): String {
     if (isEmpty) return resources.getString(R.string.graph_spoken_empty)
     val words = ArrayList<String>()
     val number = StringBuilder()
@@ -67,9 +69,12 @@ internal fun Formula.spoken(resources: Resources, decimal: Char): String {
         i++
     }
     if (number.isNotEmpty()) words += number.toString()
-    close(openAt(signs.size))
+    if (isWhole) close(openAt(signs.size))
     return words.joinToString(" ")
 }
+
+/** What is said after a key: how the formula ends in front of the cursor, "x Quadrat minus". */
+internal fun Formula.spokenEnd(resources: Resources, decimal: Char): String = beforeCursor().spoken(resources, decimal, isWhole = false)
 
 /** What [line] is, in words. */
 internal fun GraphLine.spoken(resources: Resources, decimal: Char): String {
@@ -79,5 +84,20 @@ internal fun GraphLine.spoken(resources: Resources, decimal: Char): String {
         is GraphLine.Derivative -> formula?.let { resources.getString(R.string.graph_spoken_derivative, name, it.spoken(resources, decimal)) }
             ?: resources.getString(R.string.graph_spoken_derivative_alone, name)
         is GraphLine.Tangent -> resources.getString(R.string.graph_spoken_tangent, name, formula.spoken(resources, decimal))
+        is GraphLine.Value -> slider.spoken(resources, formula.spoken(resources, decimal), decimal)
+        is GraphLine.Axis -> resources.getString(if (isX) R.string.graph_units_x else R.string.graph_units_y) + " " + formula.spoken(resources, decimal)
     }
+}
+
+/** A slider with its value: "Regler a, 1,5, von −3 bis 3". */
+internal fun Slider.spoken(resources: Resources, decimal: Char): String = spoken(resources, value.written(decimal), decimal)
+
+private fun Slider.spoken(resources: Resources, value: String, decimal: Char): String =
+    resources.getString(R.string.graph_spoken_slider, letter.toString(), value, line.low.written(decimal), line.high.written(decimal))
+
+/** What can be counted in a line: "3, Zahl in f(x)", or "a gleich 1,5, in f(x)" for a letter with the slider [slider]. */
+internal fun Grip.spoken(resources: Resources, decimal: Char, slider: Slider?): String {
+    val place = if (line is GraphLine.Tangent) "t(x)" else "${line.function.letter}(x)"
+    if (slider != null) return resources.getString(R.string.graph_spoken_letter, slider.letter.toString(), slider.value.written(decimal), place)
+    return resources.getString(R.string.graph_spoken_number, line.typed!!.text(signs).removePrefix("+").replace(',', decimal), place)
 }
