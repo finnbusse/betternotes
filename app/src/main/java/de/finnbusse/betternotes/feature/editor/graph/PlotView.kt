@@ -1,0 +1,203 @@
+package de.finnbusse.betternotes.feature.editor.graph
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.Rect
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import kotlin.math.max
+import kotlin.math.min
+
+// Where the page goes while the keyboard is open: whoever writes a task and draws the graph below it
+// has to see both, the graph and the last line above it. Lengths are dp of the window, or pt of the page.
+
+/** How [this] view of a page looks in px, when it is given in dp. */
+internal fun PageView.inPx(density: Float) = PageView(scale * density, left * density, top * density)
+
+/**
+ * The part of the window in which the page is seen.
+ *
+ * @property left and
+ * @property right its edges: those of the window, of the page panel, of the other notebook, or of a keyboard at the side
+ * @property barTop and
+ * @property barBottom edges of the pills over the page
+ * @property bottom upper edge of the keyboard; lower edge of the window when that stands at the side
+ * @property isNarrow a phone: its page is wider than its window, so the graph and not the page comes to the middle
+ * @property pageWidth size of the page in pt, 0 for a board
+ */
+@Immutable
+internal data class PlotStage(
+    val left: Float,
+    val right: Float,
+    val barTop: Float,
+    val barBottom: Float,
+    val bottom: Float,
+    val isNarrow: Boolean,
+    val pageWidth: Float,
+)
+
+/** A line of writing on the page, or anything else that should not be cut: from its upper to its lower edge in pt. */
+@Immutable
+internal data class InkRow(val top: Float, val bottom: Float)
+
+/**
+ * What is to be seen of the page, in pt of it.
+ *
+ * @property graph the axes from tip to tip
+ * @property sliders the boxes of the sliders ([SliderSpots.box])
+ * @property first the slider that is held or has just come: with the graph it goes before the others
+ * @property rows what is written above the graph
+ */
+@Immutable
+internal class PlotScene(val graph: PlotArea, val sliders: List<Rect> = emptyList(), val first: Rect? = null, val rows: List<InkRow> = emptyList())
+
+internal object PlotView {
+    /** So much stays free between the page and what lies over it. */
+    private const val GAP = 12f
+
+    /** Room for the pill of a point above the graph, … */
+    private const val ABOVE = 52f
+
+    /** … and for the lower handle, or a finger, below it. */
+    private const val BELOW = 21f
+
+    /** So far an axis ends from the edge: the handle beyond it stands clear of the gestures of the system. */
+    private const val TO_EDGE = 49f
+    private const val TO_EDGE_NARROW = 47f
+
+    /** The same on the right, behind the name of the axis; a slider has no handle and can stand nearer. */
+    private const val TO_RIGHT = 45f
+    private const val TO_RIGHT_NARROW = 47f
+    private const val SLIDER_TO_RIGHT = 14f
+
+    /** How far the names x and y reach beyond the tips. */
+    private const val NAME_X = 7.64f
+    private const val NAME_Y = 11.22f
+
+    /** dp per pt. A page is not shown larger than it is on paper, about. */
+    private const val MOST = 1.98f
+
+    /** For a whole line of writing a centimetre may become this small, … */
+    private const val FOR_ROWS = 45f / CENTIMETRE
+
+    /** … and for sliders this small. */
+    private const val FOR_SLIDERS = 44f / CENTIMETRE
+    private const val FOR_SLIDERS_NARROW = 24f / CENTIMETRE
+
+    /** In such steps it is tried. */
+    private const val STEP = .25f / CENTIMETRE
+
+    /** Smaller than this nothing of a graph can be read, however low the window is. */
+    private const val LEAST = .2f
+    private const val PLACES = 20
+
+    /** A line is whole when it begins at least so far below the pills. */
+    private const val CLEAR = 6f
+
+    /** The upper edge of the page is never lower than this below the pills. */
+    private const val PAGE_BELOW_BAR = 8f
+
+    /** What has to fit, in pt. */
+    private class Need(val left: Float, val top: Float, val right: Float, val bottom: Float, val toRight: Float)
+
+    private fun need(scene: PlotScene, sliders: List<Rect>, isNarrow: Boolean): Need {
+        val g = scene.graph
+        val name = g.right + NAME_X
+        val right = max(name, sliders.maxOfOrNull { it.right } ?: name)
+        return Need(
+            min(g.left, sliders.minOfOrNull { it.left } ?: g.left), g.top - NAME_Y, right, max(g.bottom, sliders.maxOfOrNull { it.bottom } ?: g.bottom),
+            if (right > name) SLIDER_TO_RIGHT else if (isNarrow) TO_RIGHT_NARROW else TO_RIGHT,
+        )
+    }
+
+    private fun toEdge(stage: PlotStage) = if (stage.isNarrow) TO_EDGE_NARROW else TO_EDGE
+
+    /** Upper edge of what is free. On a phone the room above the graph is distance enough from the pills. */
+    private fun top(stage: PlotStage) = stage.barBottom + if (stage.isNarrow) 0f else GAP
+
+    /** The largest scale at which [need] fits. */
+    private fun scaleOf(stage: PlotStage, need: Need): Float {
+        val high = (stage.bottom - GAP - top(stage) - ABOVE - BELOW) / (need.bottom - need.top)
+        val wide = (stage.right - stage.left - toEdge(stage) - need.toRight) / (need.right - need.left)
+        return min(high, wide).coerceIn(LEAST, MOST)
+    }
+
+    /**
+     * Where the page goes when the keyboard comes: the graph with its handles, its sliders and, on a page
+     * that is wide enough, one whole line of what is written above it. No line is cut by the pills or by
+     * the edge of the window, if that can be. In dp and dp per pt, see [inPx].
+     */
+    fun near(stage: PlotStage, scene: PlotScene): PageView {
+        val alone = scaleOf(stage, need(scene, emptyList(), stage.isNarrow))
+        val least = min(alone, if (stage.isNarrow) FOR_SLIDERS_NARROW else FOR_SLIDERS)
+        // when not all sliders fit, the one that counts most comes first
+        val all = need(scene, scene.sliders, stage.isNarrow)
+        val fits = scaleOf(stage, all) >= least
+        val need = if (fits) all else need(scene, listOfNotNull(scene.first), stage.isNarrow)
+        val most = scaleOf(stage, need).coerceAtLeast(least)
+
+        if (!stage.isNarrow && scene.rows.isNotEmpty()) {
+            val low = min(most, FOR_ROWS)
+            var scale = most
+            while (scale > low - STEP / 100) {
+                places(stage, scene, need, scale).firstOrNull { cut(stage, scene, scale, it) == 0 && isAnySeen(stage, scene, scale, it) }
+                    ?.let { return PageView(scale, across(stage, scene, need, scale), it) }
+                scale -= STEP
+            }
+        }
+        val top = places(stage, scene, need, most).minBy { cut(stage, scene, most, it) }
+        return PageView(most, across(stage, scene, need, most), top)
+    }
+
+    /** Upper edges the page can have at [scale], from the lowest one upwards: the lower more of what is above the graph is seen. */
+    private fun places(stage: PlotStage, scene: PlotScene, need: Need, scale: Float): List<Float> {
+        val page = if (stage.pageWidth > 0f) stage.barBottom + PAGE_BELOW_BAR else Float.MAX_VALUE
+        val high = min(top(stage) + ABOVE - need.top * scale, page)
+        val low = max(high, min(stage.bottom - GAP - BELOW - need.bottom * scale, page))
+        return List(PLACES + 1) { low + (high - low) * it / PLACES }
+    }
+
+    /** How many lines are cut when the upper edge of the page is at [top]. Behind the pills or above the window a line is only hidden. */
+    private fun cut(stage: PlotStage, scene: PlotScene, scale: Float, top: Float): Int = scene.rows.count { row ->
+        val a = top + row.top * scale
+        val b = top + row.bottom * scale
+        b > 0f && a < stage.barBottom + CLEAR && !(a >= stage.barTop && b <= stage.barBottom)
+    }
+
+    private fun isAnySeen(stage: PlotStage, scene: PlotScene, scale: Float, top: Float) = scene.rows.any { top + it.top * scale >= stage.barBottom + CLEAR }
+
+    /** The left edge of the page: the page in the middle as always, but nothing of what is needed beyond an edge. */
+    private fun across(stage: PlotStage, scene: PlotScene, need: Need, scale: Float): Float {
+        val left = stage.left + toEdge(stage) - need.left * scale
+        val right = stage.right - need.toRight - need.right * scale
+        val middle = if (stage.isNarrow || stage.pageWidth <= 0f) (left + right) / 2 else (stage.left + stage.right - stage.pageWidth * scale) / 2
+        // where it is too wide the left end counts, a handle stands there
+        return max(min(middle, right), left)
+    }
+
+    /**
+     * Something has become larger while the page lies at [view] (in dp): a line of the keyboard has come, an
+     * end of an axis was pulled, a slider is new. Where the page has to go so that all is seen, by the shortest
+     * way; null when it can stay. When there is no room for all, [focus] (pt) is what has to be seen.
+     */
+    fun makeRoom(stage: PlotStage, scene: PlotScene, view: PageView, focus: Rect? = null): PageView? {
+        val all = need(scene, scene.sliders, stage.isNarrow)
+        val top = top(stage)
+        val bottom = stage.bottom - GAP
+        fun shift(low: Float, high: Float, from: Float, to: Float) = if (low < from) from - low else if (high > to) to - high else 0f
+        fun fits(low: Float, high: Float, from: Float, to: Float) = high - low <= to - from + ROUNDING
+
+        fun along(needLow: Float, needHigh: Float, focusLow: Float?, focusHigh: Float?, at: Float, from: Float, to: Float): Float {
+            val low = at + needLow * view.scale
+            val high = at + needHigh * view.scale
+            if (fits(low, high, from, to)) return shift(low, high, from, to)
+            if (focusLow == null || focusHigh == null) return 0f
+            return shift(at + focusLow * view.scale, at + focusHigh * view.scale, from, to)
+        }
+
+        val dy = along(all.top, all.bottom, focus?.top, focus?.bottom, view.top, top, bottom - BELOW)
+        val dx = along(all.left, all.right, focus?.left, focus?.right, view.left, stage.left + toEdge(stage), stage.right - all.toRight)
+        return if (dx == 0f && dy == 0f) null else view.copy(left = view.left + dx, top = view.top + dy)
+    }
+
+    private const val ROUNDING = 0.01f
+}

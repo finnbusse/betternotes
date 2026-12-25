@@ -1,0 +1,254 @@
+package de.finnbusse.betternotes.feature.editor.graph
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Where the page goes while the keyboard is open, and where on it the sliders lie. */
+class PlotViewTest {
+    private val pitch = 22.68f
+    private fun line(n: Int) = (3 + n) * pitch
+
+    /** A graph from -5 to 5 with its origin at ([x], [y]) on an A4 page. */
+    private fun graph(x: Float, y: Float, range: GraphRange = GraphRange()) = PlotArea.of(x, y, CENTIMETRE, CENTIMETRE, range)
+
+    /** Title and task on a ruled page, the graph below them. */
+    private val task = listOf(InkRow(line(0) - 20, line(0) + 6.5f), InkRow(line(2) - 17, line(2) + 2))
+    private val ruled = PlotScene(graph(200f, line(9)), rows = task)
+    private val squares = PrintedGrid.of(PaperTemplate.GRID, 14.17f, 595f, 842f)
+    private val lines = PrintedGrid.of(PaperTemplate.RULED, pitch, 595f, 842f)
+
+    private fun stage(width: Int, height: Int, inset: Int = 0, right: Float = width.toFloat(), lines: Int = 1): PlotStage {
+        val form = KeyboardForm(width.dp, height.dp, inset.dp)
+        val isNarrow = form.shape == KeyboardShape.PHONE || form.shape == KeyboardShape.SIDE
+        val end = if (form.shape == KeyboardShape.SIDE) width - form.surface.value else right
+        val bottom = if (form.shape == KeyboardShape.SIDE) height.toFloat() else height - form.heightInWindow(lines).value
+        return PlotStage(0f, end, 16f, if (isNarrow) 72f else 73f, bottom, isNarrow, 595f)
+    }
+
+    private val PageView.centimetre get() = (scale * CENTIMETRE).toDouble()
+
+    private fun assertAt(message: String, x: Float, y: Float, at: Offset) {
+        assertEquals("$message, across", x, at.x, 0.01f)
+        assertEquals("$message, down", y, at.y, 0.01f)
+    }
+
+    private fun page(ink: (Rect) -> Float = { 0f }, grid: PrintedGrid = lines) = SliderPage(595f, 842f, grid) { ink(it) }
+    private fun Offset.box(line: SliderLine = SliderLine(-3, 3)) = SliderSpots.box(line, x, y)
+
+    @Test
+    fun aCentimetreIsAsLargeAsTheWindowAllows() {
+        for ((stage, centimetre) in listOf(
+            stage(1707, 971, right = 1465f) to 47.7, stage(1366, 1024) to 52.1, stage(1280, 800) to 37.7,
+            stage(1067, 1610) to 56.1, stage(853, 971) to 44.2, stage(1024, 768) to 26.3,
+            stage(412, 915, 24) to 29.1, stage(360, 780, 24) to 23.3,
+        )) assertEquals("$stage", centimetre, PlotView.near(stage, ruled).centimetre, 0.5)
+    }
+
+    @Test
+    fun theTaskAboveTheGraphIsReadWhole() {
+        val view = PlotView.near(stage(1707, 971, right = 1465f), ruled)
+        assertEquals("the x axis lies where it was drawn", 394.7f, view.top + line(9) * view.scale, 0.5f)
+        val (title, task) = task.map { view.top + it.top * view.scale to view.top + it.bottom * view.scale }
+        assertTrue("the task stands below the pills", task.first >= 79f)
+        assertTrue("the title is hidden behind them", title.first >= 16f && title.second <= 73f)
+        assertEquals("the page is in the middle", 1465f / 2, view.left + 595 / 2f * view.scale, 0.01f)
+        // text close above the graph costs less
+        val near = PlotScene(graph(200f, line(9)), rows = listOf(InkRow(line(1), line(1) + 10), InkRow(line(2) + 8, line(2) + 22)))
+        assertTrue(PlotView.near(stage(1707, 971, right = 1465f), near).scale > view.scale)
+        // where no line can be seen whole, the graph is as large as it can be
+        val dense = PlotScene(graph(200f, line(9)), rows = List(60) { InkRow(it * 5f, it * 5f + 6f) })
+        assertEquals(1.98f, PlotView.near(stage(1366, 1024), dense).scale, 0.01f)
+    }
+
+    @Test
+    fun theLowerHandleAndThePillOfAPointHaveRoom() {
+        for (stage in listOf(stage(1707, 971), stage(1280, 800), stage(853, 971), stage(412, 915, 24), stage(360, 780, 24), stage(915, 412))) {
+            val scene = PlotScene(graph(200f, 300f))
+            val view = PlotView.near(stage, scene)
+            assertTrue("$stage below", view.top + scene.graph.bottom * view.scale <= stage.bottom - 12 - 21 + 0.1f)
+            assertTrue("$stage above", view.top + scene.graph.top * view.scale >= stage.barBottom + 52)
+            assertTrue("$stage left: the middle of the handle", view.left + scene.graph.left * view.scale - 15 >= 31.9f)
+        }
+        // at the upper edge of a page nothing opens above it but a narrow strip
+        val high = PlotView.near(stage(1707, 971), PlotScene(graph(200f, 150f)))
+        assertTrue(high.top <= 81.01f)
+    }
+
+    @Test
+    fun aGraphAtTheEdgeOfThePageComesIntoTheWindow() {
+        val stage = stage(1707, 971, right = 846f)
+        val scene = PlotScene(graph(150f, 400f))
+        val view = PlotView.near(stage, scene)
+        assertEquals("the handle 34 from the edge", 49f, view.left + scene.graph.left * view.scale, 0.1f)
+    }
+
+    @Test
+    fun slidersBelongToWhatHasToFit() {
+        val at = SliderSpots.find(SliderLine(-3, 3), 200f, line(9), ruled.graph, emptyList(), page(), isNarrow = false)
+        val scene = PlotScene(ruled.graph, listOf(at.box()), at.box(), task)
+        val full = PlotView.near(stage(1707, 971, right = 1465f), scene)
+        assertEquals("where there is room nothing changes", 47.67, full.centimetre, 0.1)
+        assertEquals("its first tick", 883.3f, full.left + (at.x - 3 * CENTIMETRE) * full.scale, 0.6f)
+        assertEquals("its last tick", 1169.3f, full.left + (at.x + 3 * CENTIMETRE) * full.scale, 0.6f)
+        // half a window beside another notebook
+        val half = PlotView.near(stage(1707, 971, right = 845.5f), scene)
+        assertEquals(43.7, half.centimetre, 0.5)
+        assertTrue("all of the slider is seen", half.left + at.box().right * half.scale <= 845.5f)
+        // with a phone lying down
+        val side = PlotView.near(stage(915, 412), scene)
+        assertEquals(25.6, side.centimetre, 0.5)
+        assertTrue(side.left + at.box().right * side.scale <= 519f)
+    }
+
+    @Test
+    fun onAPhoneSlidersBelowMakeItSmallerButNotTooSmall() {
+        val graph = graph(191.2f, 262f)
+        val boxes = ArrayList<Rect>()
+        repeat(2) { boxes += SliderSpots.find(SliderLine(-3, 3), 191.2f, 262f, graph, boxes, page(grid = squares), isNarrow = true).box() }
+        assertTrue(boxes.all { it.top > graph.bottom })
+        assertEquals(27.0, PlotView.near(stage(412, 915, 24), PlotScene(graph, boxes)).centimetre, 0.5)
+        // five have no room: the graph and the one that is held come first
+        repeat(3) { boxes += SliderSpots.find(SliderLine(-3, 3), 191.2f, 262f, graph, boxes, page(grid = squares), isNarrow = true).box() }
+        val stage = stage(412, 915, 24)
+        val held = PlotView.near(stage, PlotScene(graph, boxes, first = boxes[1]))
+        assertEquals(27.0, held.centimetre, 0.5)
+        assertTrue(held.top + boxes[1].bottom * held.scale <= stage.bottom)
+        assertTrue("never smaller than this for them", PlotView.near(stage, PlotScene(graph, boxes, first = boxes[4])).centimetre >= 23.99)
+    }
+
+    @Test
+    fun aBoardHasNoEdgesButTheGraphComesToTheMiddle() {
+        val stage = stage(1707, 971).copy(pageWidth = 0f)
+        val scene = PlotScene(graph(5000f, -3000f))
+        val view = PlotView.near(stage, scene)
+        val middle = view.left + (scene.graph.left + scene.graph.right) / 2 * view.scale
+        assertEquals(1707f / 2, middle, 12f)
+    }
+
+    @Test
+    fun thePageMakesRoomByTheShortestWay() {
+        val stage = stage(1707, 971)
+        val scene = PlotScene(graph(200f, 300f))
+        val view = PlotView.near(stage, scene)
+        assertNull("all is seen", PlotView.makeRoom(stage, scene, view))
+        // a keyboard with one more line
+        val higher = stage.copy(bottom = stage.bottom - 40)
+        val moved = PlotView.makeRoom(higher, scene, view)!!
+        assertEquals("up by what is missing", view.top - 40, moved.top, 0.1f)
+        assertEquals(view.left to view.scale, moved.left to moved.scale)
+        // too large for the window: only what is asked for is seen
+        val huge = PageView(6f, -500f, -600f)
+        assertNull(PlotView.makeRoom(stage, scene, huge))
+        val handle = Rect(195f, 410f, 205f, 420f)
+        val shown = PlotView.makeRoom(stage, scene, huge, handle)!!
+        assertTrue(shown.top + handle.bottom * 6 <= stage.bottom)
+    }
+
+    @Test
+    fun aViewIsTurnedIntoPixels() = assertEquals(PageView(3f, 20f, -30f), PageView(1.5f, 10f, -15f).inPx(2f))
+
+    @Test
+    fun aSliderLiesRightOfTheGraphOnAPrintedLine() {
+        val first = SliderSpots.find(SliderLine(-3, 3), 200f, line(9), ruled.graph, emptyList(), page(), isNarrow = false)
+        assertEquals("its ink begins here", 380.67f, first.box().left, 1f)
+        assertTrue("and ends here", first.box().right in 559.33f..563f)
+        assertEquals("on a line, about 60 below the tip of the y axis", line(6), first.y, 0.01f)
+        val second = SliderSpots.find(SliderLine(-3, 3), 200f, line(9), ruled.graph, listOf(first.box()), page(), isNarrow = false)
+        assertAt("two lines further down, with the same left edge", first.x, line(8), second)
+        val whole = SliderSpots.find(SliderLine(0, 6), 200f, line(9), ruled.graph, listOf(first.box(), second.box()), page(), isNarrow = false)
+        assertEquals(first.box().left, whole.box(SliderLine(0, 6)).left, 0.01f)
+        assertEquals(line(10), whole.y, 0.01f)
+    }
+
+    @Test
+    fun onSquaresItsTicksLieOnPrintedLinesToo() {
+        val x0 = 7.015f + 13 * 14.17f
+        val y0 = squares.y0 + 16 * 14.17f
+        val area = graph(x0, y0)
+        val a = SliderSpots.find(SliderLine(-3, 3), x0, y0, area, emptyList(), page(grid = squares), isNarrow = false)
+        val b = SliderSpots.find(SliderLine(-3, 3), x0, y0, area, listOf(a.box()), page(grid = squares), isNarrow = false)
+        for (at in listOf(a, b)) {
+            assertEquals(0f, Math.IEEEremainder((at.x - squares.x0).toDouble(), 14.17).toFloat(), 0.01f)
+            assertEquals(0f, Math.IEEEremainder((at.y - squares.y0).toDouble(), 14.17).toFloat(), 0.01f)
+        }
+        assertEquals("three squares", 3 * 14.17f, b.y - a.y, 0.01f)
+        val plain = PrintedGrid.of(PaperTemplate.BLANK, 0f, 595f, 842f)
+        val c = SliderSpots.find(SliderLine(-3, 3), 200f, 300f, graph(200f, 300f), emptyList(), page(grid = plain), isNarrow = false)
+        assertEquals("anywhere on white paper", 300f - 127.4f + 60f, c.y, 0.1f)
+        val d = SliderSpots.find(SliderLine(-3, 3), 200f, 300f, graph(200f, 300f), listOf(c.box()), page(grid = plain), isNarrow = false)
+        assertEquals(42.5f, d.y - c.y, 0.1f)
+    }
+
+    @Test
+    fun itLiesOnNoInk() {
+        val written = Rect(400f, line(5) - 10, 560f, line(7))
+        val ink = { area: Rect -> if (area.overlaps(written)) 1f else 0f }
+        val beside = SliderSpots.find(SliderLine(-3, 3), 200f, line(9), ruled.graph, emptyList(), page(ink), isNarrow = false)
+        assertEquals("below what is written there", line(9), beside.y, 0.01f)
+        // the graph reaches to the right edge of the page
+        val wide = graph(400f, line(9))
+        val below = SliderSpots.find(SliderLine(-3, 3), 400f, line(9), wide, emptyList(), page(), isNarrow = false)
+        assertTrue(below.y >= wide.bottom + 45)
+        assertEquals("the first tick below the end of the axis", wide.left + 5, below.x - 3 * CENTIMETRE, 0.01f)
+        // the page is full on both sides: where the least is
+        val full = { area: Rect -> if (area.bottom < 700f) 5f else if (area.right < 300f) 1f else 3f }
+        val least = SliderSpots.find(SliderLine(-3, 3), 400f, line(9), wide, emptyList(), page(full), isNarrow = false)
+        assertTrue("$least", least.box().bottom >= 700f && least.box().right < 300f)
+    }
+
+    @Test
+    fun anAxisThatGrowsPushesItAway() {
+        val line = SliderLine(-3, 3)
+        val at = SliderSpots.find(line, 200f, 300f, graph(200f, 300f), emptyList(), page(), isNarrow = false)
+        assertFalse(SliderSpots.isInTheWay(line, at.x, at.y, graph(200f, 300f)))
+        assertTrue(SliderSpots.isInTheWay(line, at.x, at.y, graph(200f, 300f, GraphRange(right = 6))))
+        val below = SliderSpots.find(line, 200f, 300f, graph(200f, 300f), emptyList(), page(), isNarrow = true)
+        assertFalse(SliderSpots.isInTheWay(line, below.x, below.y, graph(200f, 300f)))
+        assertTrue(SliderSpots.isInTheWay(line, below.x, below.y, graph(200f, 300f, GraphRange(bottom = -6))))
+    }
+
+    @Test
+    fun itsLineGrowsOnlyWhereThereIsRoom() {
+        val now = SliderLine(-3, 3)
+        val area = graph(150f, 300f, GraphRange(-3, 3, -4, 4))
+        val at = SliderSpots.find(now, 150f, 300f, area, emptyList(), page(), isNarrow = false)
+        fun room(to: SliderLine, page: SliderPage = page(), others: List<Rect> = emptyList()) = SliderSpots.hasRoom(now, to, at.x, at.y, area, others, page)
+        assertTrue(room(SliderLine(-3, 5)))
+        assertFalse("over the edge of the page", room(SliderLine(-3, 9)))
+        assertFalse("into the graph", room(SliderLine(-5, 3)))
+        val word = Rect(at.x + 4 * CENTIMETRE, at.y - 5, at.x + 4.5f * CENTIMETRE, at.y + 5)
+        assertFalse("over what is written", room(SliderLine(-3, 5), page({ if (it.overlaps(word)) 1f else 0f })))
+        assertFalse(room(SliderLine(-3, 5), others = listOf(word)))
+        val under = Rect(at.x - 5, at.y - 5, at.x + 5, at.y + 5)
+        assertTrue("what it lies on already does not count", room(SliderLine(-3, 4), page({ if (it.overlaps(under)) 1f else 0f })))
+    }
+
+    @Test
+    fun aFingerLaysItOnALineAndUnderAnother() {
+        val line = SliderLine(-3, 3)
+        val other = SliderSpots.box(SliderLine(0, 6), 300f, line(5))
+        val below = 300f + 3 * CENTIMETRE
+        assertAt("on both", below, line(8), SliderSpots.caught(line, below + 4f, line(8) - 3f, listOf(other), lines, reach = 5f))
+        assertAt("too far away for both", below + 7f, line(8) - 9f, SliderSpots.caught(line, below + 7f, line(8) - 9f, listOf(other), lines, reach = 5f))
+        val onSquares = SliderSpots.caught(line, squares.x0 + 20 * 14.17f + 2f, squares.y0 + 9 * 14.17f - 2f, emptyList(), squares, reach = 5f)
+        assertEquals(squares.x0 + 20 * 14.17f, onSquares.x, 0.01f)
+        assertEquals(squares.y0 + 9 * 14.17f, onSquares.y, 0.01f)
+    }
+
+    @Test
+    fun aBoardGivesItAPlaceToo() {
+        val board = SliderPage(0f, 0f, PrintedGrid.of(PaperTemplate.BLANK, 0f, 0f, 0f)) { 0f }
+        assertNotNull(SliderSpots.find(SliderLine(-3, 3), 0f, 0f, graph(0f, 0f), emptyList(), board, isNarrow = false))
+    }
+}
