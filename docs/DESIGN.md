@@ -101,9 +101,14 @@ Rules:
   on the first level; rare things sit behind one row. Deleting comes last and in `error`; what
   cannot be taken back asks first. What can never work on this device is left out, not greyed out.
 - Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp.
-  A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`. Title and
-  actions fit at 360dp in German, else the actions are icon buttons.
-- The button that ends or confirms something never lies in a row that scrolls.
+  A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`, and no
+  "Fertig": it is a page of the same sheet (`StepContent`), never a second sheet on top. Back from it
+  the page before stands where it was scrolled to. The arrow is level with the capitals of the first
+  line of the title. Title and actions fit at 360dp in German, else the actions are icon buttons.
+- However much is in it, a sheet ends 8dp below the status bar; what goes on further down fades out
+  over 24dp (`sheetScroll`), and nothing fades where nothing follows.
+- The button that ends or confirms something never lies in a row that scrolls. A text button under a
+  text stands with its icon or words on the edge of that text, not with the room around them (`ActionBelow`).
 - `widthIn(max = …)` has no effect after `fillMax…`: `wrapContentWidth`, then `widthIn`, then
   `fillMaxWidth`.
 - The same task has the same component everywhere, and nothing looks like a button or a switch that
@@ -111,8 +116,19 @@ Rules:
 - Cards: `BnTheme.card`, radius 20dp, 10–12dp inner padding, no border, no shadow. Thumbnails
   inside: radius 12dp (10dp on the cards of the page overview, see there), the page's own paper colour,
   1dp soft shadow.
-- Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow).
-- Empty states: `EmptyState` (icon, serif headline, one sentence, one action).
+- Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow). The
+  menus of the library have the same hairline.
+- Empty states: `EmptyState` (icon, serif headline, one sentence, one action), in a pane as
+  `PaneEmptyState`: always in the middle, a little above the centre, whatever stands over it.
+- In a group where one row has an icon the others keep its place free (`keepsIconPlace`), so that all
+  words begin at one edge. What is chosen from a list has its tick at the end.
+- A row with a switch is the switch as a whole: one thing to touch, with one name and one state.
+- Colours to choose from are `Swatch`es: 24dp in 44dp, the chosen one with a ring of 2dp in `outline`.
+  The first dot, not the room around it, stands under its label.
+- A short list closes its gap when a row goes (`ShortListGroup`); a lazy one uses `moving()`.
+- A number and its unit stay on one line, with a no-break space between them (`dataSize`).
+- A question names the thing it is about ("„Biologie LK“ endgültig löschen?"), says only what applies
+  to it, and its button says what happens. "Abbrechen" and "Zurück" never change anything.
 - Loading: nothing for the first 300ms, then `LoadingIndicator`; long tasks get a wavy progress
   indicator with a plain-language label.
 
@@ -186,6 +202,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Window gutter 16dp (8dp compact); pane content padding 32dp horizontal / 28dp top (16dp
   compact); gaps between cards 12dp, between sections 20–24dp. Everything on a 4dp grid.
 - Grids are adaptive (`GridCells.Adaptive`), never fixed counts. Text-only content ≤ 720dp wide.
+- Under a header 8dp stay free: what is scrolled away ends there, not at the buttons.
+- What scrolls sideways (a path, filters, tabs) fades out where it goes on (`fadingEdges`).
 - Whitespace is a feature: when in doubt, remove an element rather than shrink the gaps.
 
 ## Library
@@ -196,6 +214,11 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   made of paper instead of a cover, with the first notebooks looking out. Folders come first.
 - A long press lifts a notebook or a folder; it can be dropped on a folder, on a step of the path or
   on "Notizen" to go one level up. The target grows, whatever cannot take it stays still.
+- While notebooks are chosen the folders step back: a tap on one neither opens it nor ends the choice,
+  but what is held over it goes in. The mark of a chosen notebook is in the ink of its paper
+  (`PageMark`): seen on white as on black.
+- Folders and tags stand in the order of the user's language everywhere, 2 before 10
+  (`rememberNameOrder`).
 - Pinned notebooks come first where they are anyway ("Weiterarbeiten", their folder) and carry the
   pin. There is no section of their own.
 - One "Importieren" for every file: the app finds out by the content what it is.
