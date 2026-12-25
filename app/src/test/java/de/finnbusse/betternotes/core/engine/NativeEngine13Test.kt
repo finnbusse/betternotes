@@ -90,7 +90,7 @@ class NativeEngine13Test {
 
     @Test
     fun theLibraryIsTheOneOfThisVersion() {
-        assertEquals(14, NativeEngine.ABI)
+        assertEquals(15, NativeEngine.ABI)
         assertEquals(NativeEngine.ABI, NativeEngine.abiVersion())
     }
 
@@ -401,6 +401,89 @@ class NativeEngine13Test {
         NativeEngine.selectAll(page, NativeEngine.KIND_ALL, dirty)
         assertEquals(text, NativeEngine.plotAt(page, Float.NaN, 0f, 0f, axes))
         assertTrue(NativeEngine.plotLift(page, Float.NaN, 0f, 0f, dirty) && NativeEngine.plotDrop(page, dirty))
+    }
+
+    @Test
+    fun lettersInATermStandForNumbers() {
+        assertEquals("ab", NativeEngine.plotLetters("a*x^(2)+b"))
+        assertEquals("with their values as well", "ba", NativeEngine.plotLetters("a=1.5|b*x+a"))
+        assertEquals("names go first", "a", NativeEngine.plotLetters("a tan(x)"))
+        assertEquals("", NativeEngine.plotLetters("a*x+"))
+        assertEquals(NativeEngine.PLOT_OK, NativeEngine.plotCheck("a*x^(2)+b"))
+        assertEquals("counted behind the values", NativeEngine.PLOT_INCOMPLETE or (2 shl 8), NativeEngine.plotCheck("a=1.5|a*"))
+        assertEquals("the sixth letter", NativeEngine.PLOT_LETTERS or (10 shl 8), NativeEngine.plotCheck("a+b+c+d+k+m"))
+
+        val term = "a=1.5|b=-2|a*x^(2)+b"
+        assertEquals("2ax", NativeEngine.plotDerivative(term))
+        val line = DoubleArray(2)
+        assertTrue(NativeEngine.plotTangent(term, 1.0, line))
+        assertArrayEquals("3x - 3.5", doubleArrayOf(3.0, -3.5), line, 0.0)
+        val reach = DoubleArray(4)
+        assertTrue(NativeEngine.plotReach("a=0.5|a", -1.0, 1.0, reach))
+        assertArrayEquals(DoubleArray(4) { 0.5 }, reach, 0.0)
+        assertTrue(NativeEngine.plotIsEverywhere(term))
+        val places = NativeEngine.plotPlaces(term, "b=1|b*x-2", -5.0, 5.0, 600, 2, 2, false)
+        assertEquals("two zeros, the low point, a crossing", 4.0, places[0], 0.0)
+        val pair = DoubleArray(8)
+        assertTrue(NativeEngine.plotRunning(term, 1.0, 1, 2, 30.0, pair))
+        assertEquals(-0.5, pair[4], 0.0)
+        assertTrue(NativeEngine.plotNearest("a=2|a", doubleArrayOf(-5.0, 5.0, -4.0, 4.0, 40.0, 40.0), 1.0, 2.5, Double.NaN, 0.0, line + 0.0))
+        val fitted = DoubleArray(6)
+        assertTrue(NativeEngine.plotFit("a=-30|x^(2)+a", doubleArrayOf(-5.0, 5.0, 1.0, -4.0, 4.0, 1.0), fitted))
+        assertTrue(fitted[3] * fitted[5] <= -30.0)
+    }
+
+    @Test
+    fun aSliderIsFoundAndPulled() {
+        val spec = """
+            origin 170.04 226.72
+            ticks 28.34 28.34
+            units 1 1
+            area 23.34 99.36 325.74 345.08
+            axes ff1f1f1f 0.9
+            let a 1.5
+            let b -2
+            graph ff1f1f1f 1.4 solid a*x^(2)+b
+            name ff1f1f1f f a*x^(2)+b
+            slider ff1f1f1f 1.4 a -3 3 1 440 120
+            slider ff1f1f1f 1.4 b -3 3 1 440 165
+            keep h1@0
+        """.trimIndent()
+        val page = open()
+        assertEquals(0, NativeEngine.plotKnobs(page).size)
+        assertThrows("no place for more decimals", IllegalStateException::class.java) {
+            NativeEngine.plotCommit(page, spec.replace("a 1.5", "a 1.23456"), 5_000, dirty)
+        }
+        val added = NativeEngine.plotCommit(page, spec, 5_000, dirty)
+        assertTrue("both sliders are among what was drawn", added > 60 && dirty[2] > 520f)
+
+        val knobs = NativeEngine.plotKnobs(page)
+        assertEquals(22, knobs.size)
+        val cm = 72f / 2.54f
+        assertArrayEquals(floatArrayOf('a'.code.toFloat(), 1.5f, 440f + 1.5f * cm, 120f, 5f, cm), knobs.copyOf(6), 0.01f)
+        assertTrue("a = 1,5 above its left end", knobs[6] in 353f..356f && knobs[7] > 100f && knobs[9] < 114f && knobs[8] > 380f)
+        assertEquals("whole", 1f, knobs[10], 0f)
+        assertArrayEquals(floatArrayOf('b'.code.toFloat(), -2f), knobs.copyOfRange(11, 13), 0f)
+
+        // The knob is pulled to -0.5.
+        val axes = FloatArray(11)
+        val text = checkNotNull(NativeEngine.plotAt(page, knobs[2], knobs[3], 0f, axes))
+        assertTrue(text, listOf("let a 1.5", "let b -2", "keep h1@0", "graph ff1f1f1f 1.4 solid a*x^(2)+b").all { it in text.lines() })
+        assertTrue(NativeEngine.plotLift(page, knobs[2], knobs[3], 0f, dirty))
+        val pulled = text.replace("let a 1.5", "let a -0.5")
+        val frame = pulled.lines().filterNot { it.startsWith("axes") || it.startsWith("slider") || it.startsWith("keep") }.joinToString("\n")
+        assertEquals("the graph and the two strokes of its f", 3, ByteBuffer.wrap(NativeEngine.plotPreview(frame)).order(ByteOrder.LITTLE_ENDIAN).int)
+        assertTrue(NativeEngine.plotReplace(page, pulled, 6_000, dirty) > 60)
+        val now = NativeEngine.plotKnobs(page)
+        assertArrayEquals(floatArrayOf(-0.5f, 440f - 0.5f * cm, 120f), now.copyOfRange(1, 4), 0.01f)
+        assertArrayEquals("the other one is where it was", knobs.copyOfRange(11, 22), now.copyOfRange(11, 22), 0f)
+        assertEquals(pulled.trim(), NativeEngine.plotAt(page, now[2], now[3], 0f, axes)?.trim())
+        assertTrue("one step", NativeEngine.undo(page, dirty))
+        assertArrayEquals(knobs, NativeEngine.plotKnobs(page), 0f)
+
+        // A tap on "a = 1,5" finds the same plot, a tap on the line none.
+        assertEquals(text, NativeEngine.plotAt(page, (knobs[6] + knobs[8]) / 2, (knobs[7] + knobs[9]) / 2, 0f, axes))
+        assertNull(NativeEngine.plotAt(page, 440f, 120f, 0f, axes))
     }
 
     @Test

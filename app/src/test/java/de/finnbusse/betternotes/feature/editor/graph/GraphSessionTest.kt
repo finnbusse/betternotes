@@ -56,8 +56,8 @@ class GraphSessionTest {
             assertEquals(LineState.Mistake(R.string.graph_mistake_bracket, emptyList(), 1..1), f.state)
         }
         testSession().apply {
-            "2sn(x)".forEach { type(it) }
-            assertEquals(LineState.Mistake(R.string.graph_mistake_name, listOf("sn"), 1..2), f.state)
+            "2wo(x)".forEach { type(it) }
+            assertEquals(LineState.Mistake(R.string.graph_mistake_name, listOf("wo"), 1..2), f.state)
         }
         // a name on its way is none
         testSession().apply {
@@ -65,8 +65,8 @@ class GraphSessionTest {
             assertEquals(LineState.Unfinished, f.state)
         }
         testSession().apply {
-            "ax²".forEach { type(it) }
-            assertEquals(LineState.Mistake(R.string.graph_mistake_name, listOf("a"), 0..0), f.state)
+            "ux²".forEach { type(it) }
+            assertEquals(LineState.Mistake(R.string.graph_mistake_name, listOf("u"), 0..0), f.state)
         }
         testSession().apply {
             press("x")
