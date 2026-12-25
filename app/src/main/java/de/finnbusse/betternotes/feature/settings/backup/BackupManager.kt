@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.DurableFiles
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.core.data.db.CommitDurability
+import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ToolState
@@ -1091,7 +1092,7 @@ class BackupManager(
 
         /** Files below `docs` and `trash` that are not of any notebook, or say only what the database says. */
         private const val TRASH_CLOCK = "clock.json"
-        private val ABOUT_THE_LIBRARY = setOf(DeletionNotes.FILE_NAME, DocumentFiles.DESCRIPTION, TRASH_CLOCK)
+        private val ABOUT_THE_LIBRARY = setOf(DeletionNotes.FILE_NAME, ArrivalNotes.FILE_NAME, DocumentFiles.DESCRIPTION, TRASH_CLOCK)
         const val MIME_TYPE = "application/zip"
         internal const val MANIFEST = "manifest.json"
         internal const val SETTINGS = "settings.json"

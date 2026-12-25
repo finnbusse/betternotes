@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.settings.backup
 
 import de.finnbusse.betternotes.core.data.DocumentFiles
 import de.finnbusse.betternotes.core.data.TrashStore
+import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import java.io.File
@@ -14,7 +15,8 @@ import java.io.File
  * - The log of a page (`<page>.bnp.log`) holds nothing its page file lacks: whoever makes an
  *   archive calls `PageStore.flushAll` first. When a page could not be saved, that is reported.
  * - What the app notes for itself to rebuild the library from (`notebook.json`, the notes of
- *   deletions): the archive holds the tables, and they are written anew after a restore.
+ *   deletions, of lines between two pages): the archive holds the tables, and they are written anew
+ *   after a restore.
  * - Damaged page files that were set aside (`<page>.bnp.damaged-<ms>`) stay on the device only;
  *   they cannot be read by any version.
  * - The previous generation of a page (`<page>.bnp.prev`) is archived only when the page file
@@ -41,7 +43,7 @@ internal object BackupFiles {
     fun belongs(file: File, readable: (File) -> Boolean = ::isReadable): Boolean {
         val name = file.name
         val parent = file.parentFile?.name.orEmpty()
-        if (name.endsWith(".part") || name == DocumentFiles.DESCRIPTION || name == DeletionNotes.FILE_NAME) return false
+        if (name.endsWith(".part") || name == DocumentFiles.DESCRIPTION || name == DeletionNotes.FILE_NAME || name == ArrivalNotes.FILE_NAME) return false
         if ((name == TRASH_CLOCK && parent == TRASH) || parent.startsWith(TrashStore.GOING)) return false
         val pageId = DocumentFiles.pageIdOf(name) ?: return true
         val suffix = name.substring(pageId.length + DocumentFiles.PAGE_EXTENSION.length)

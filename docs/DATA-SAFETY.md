@@ -50,6 +50,7 @@ names its own.
 | What a document is: title, folder path, tags, trash, page list, recordings (section 15) | `files/docs/<doc>/notebook.json` | `LibraryDescriber` | with the notebook; about 130 bytes a page | |
 | Folders and tags | `files/library.json` | `LibraryDescriber` | one file | |
 | A notebook that is being copied, or deleted for good (section 4) | `files/docs/.copy-<doc>/`, `files/docs/.going-<doc>/` | `DocumentFiles` | until that is done, at the latest until the next start | |
+| Lines that go to another page while room is made (section 14) | `files/docs/.arriving.json` | `ArrivalNotes` | until both pages are saved, or a start has settled it | lines may be there twice if the app ended just then |
 | What the user deleted for good | `files/docs/.deleted.json` | `DeletionNotes` | until every copy knows it (section 15) | deleted things may come back |
 | Copies of the database | `no_backup/db-safety/daily-…`, `update-…`, `v<n>-…` | `DatabaseCopies`, `DatabaseSafety` | 3 daily, 2 of updates, 2 of each of 2 older layouts | |
 | Damaged databases | `no_backup/db-safety/damaged-…` | `DatabaseSafety` | the last 2 | |
@@ -341,6 +342,7 @@ interruption leaves something harmless:
 | Put a page / recording back | the files are renamed into the notebook, then the row, then the description goes once that is on disk | the same the other way round (section 16) |
 | Duplicate a page | files first, rows afterwards (one transaction) | files without rows whose content is in the library a second time: removed at the next start |
 | Duplicate a notebook | everything into `docs/.copy-<doc>`, synced, renamed to its place, then the rows (one transaction) | before the rename: no notebook, the next start removes it; after it: as for a page |
+| Lines to a new page (making room), undo and redo of it | a note of what goes where (`.arriving.json`), the row of the new page, the copies in its file, then the page they leave; the note goes when both files are saved | what is still on its old page has not moved: the next start takes the copies away, and the new page if there is nothing else on it (section 14) |
 | Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed once that is on disk | before the commit: pages stay in the source, copied files are removed; after it: the next start removes the source files once the pages have arrived (section 15), unless they hold ink the move could not carry along |
 | Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
@@ -493,7 +495,7 @@ what was typed or written on them (`missingPages`). **The check reports and neve
   tag, folder, trash entry, tab, recording, search result, setting and file with what the old
   version saw; pages are rendered, written on, saved and read back.
 - **What 1.2 adds on disk:** `.prev`, `.damaged-<time>`, `.tmp-` and `.log` files next to page files,
-  `docs/<doc>/notebook.json`, `docs/.deleted.json`, for moments `docs/.copy-<doc>/` and
+  `docs/<doc>/notebook.json`, `docs/.deleted.json`, for moments `docs/.arriving.json`, `docs/.copy-<doc>/` and
   `docs/.going-<doc>/`, `library.json`, `files/trash/`, `files/earlier/`, `files/replaced/`,
   `no_backup/db-safety/`, `no_backup/tablet_copy.json`, `library_files.json` and `upkeep.json` there
   and, in the shared storage, `Documents/BetterNotes/`. Page files themselves are byte-compatible, also
@@ -977,13 +979,24 @@ text being typed goes along, and undo brings the box back with it. *Tests:* `Typ
 files cannot change at one moment, so a page that gives lines away is written (log and file) as it
 was before until the page that got them has them on the disk (`PageStore.moveContent`,
 `Page::move_begin`). At every moment a line is on one of the two or on both, never on neither; after
-a crash in these milliseconds it may be there twice. A page that text has left is deleted only after
+a crash in these milliseconds text may be there twice. A page that text has left is deleted only after
 that. **Undo and redo of a move are moves**: they run in a `moveContent` of their own, with the page
 that gets the content back in front. This holds for ink that goes to another page as well (making room,
 a selection dragged there). *Tests:* `what_moves_between_pages_is_on_one_of_them_at_every_step`,
 `what_is_cut_from_one_page_and_put_on_another_is_never_on_none` (`feature_log_tests.rs`, with undo and redo),
 `TypedTextSafetyTest.noWordIsMissingWhileLinesMoveBetweenPages` (the disk after every single write of
 typing, deleting, undo and redo across pages).
+
+**Ink that makes room is never there twice.** Before the first of its copies can be on the disk,
+`RoomCommit` notes which elements of which page go to which other one and what was there before
+(`ArrivalNotes`, `docs/.arriving.json`), and drops the note when both page files are saved. A start that
+finds one looks at both pages (`HalfwayLines`): as long as an element is still on the page it comes from,
+it has not moved, and what has come to the other page with the same writing time is its copy (an element
+keeps that time wherever it goes). The page it comes from is saved first, then the copies go, and
+the new page with them unless there is something else on it. If one of the pages cannot be read, or the
+other cannot be saved, nothing is taken away and the note waits for the next start. *Tests:*
+`WiredProcessDeathE2ETest.whileANewPageIsMadeNoPageAndNoLineIsEverThereTwice` (the app started on the
+disk after every single write of making room, undo and redo), `HalfwayLinesTest`.
 
 ### Recordings
 
@@ -1475,8 +1488,8 @@ before a new version of the app opens it; read it, and replace it when it is bro
 misses; show the library, or keep it closed when that did not work. Then, in the
 background and one after the other (`settleLeftovers`, `afterStart`): what is left of copies and
 deletions of notebooks that were cut short goes; what the logs have goes into the
-page files, interrupted deletions are finished (`TrashStore.settle`), recordings nobody stopped are
-completed, lost pages are looked for, the descriptions begin to follow the database, and, once the app is
+page files, lines that were between two pages are on one of them again (`HalfwayLines`), interrupted
+deletions are finished (`TrashStore.settle`), recordings nobody stopped are completed, lost pages are looked for, the descriptions begin to follow the database, and, once the app is
 on the screen, the library check looks at the result. Each step relies on
 the one before: a log is on its page before anybody compares files, and what belongs into the trash is
 there before anybody looks for lost pages.

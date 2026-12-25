@@ -55,7 +55,7 @@ class RoomCommitTest {
         var noRemoval = false
         val said = ArrayList<String>()
 
-        override suspend fun addBehind(pageId: String): PageEntity = if (noRow) throw IOException("full") else rows.addBehind(pageId)
+        override suspend fun addBehind(pageId: String, id: String): PageEntity = if (noRow) throw IOException("full") else rows.addBehind(pageId, id)
         override suspend fun remove(pageId: String) = if (noRemoval) throw IOException("full") else rows.remove(pageId)
         override fun copied(target: EnginePage, copies: LongArray) {
             said += "copied"
@@ -69,7 +69,7 @@ class RoomCommitTest {
             open(pageId)
         }
     }
-    private val commit = RoomCommit(docId, store, pages)
+    private val commit = RoomCommit(docId, store, pages, app.files.arrivals)
 
     init {
         runBlocking {
@@ -433,7 +433,8 @@ class RoomCommitTest {
     fun behindAPageOfAPdfComesABlankOne() = runBlocking {
         val pdf = repository.addPage(docId, 2, RULED.copy(width = 500f, height = 700f))
         app.db.pageDao().update(listOf(pdf.copy(pdfAsset = "a.pdf", pdfPageIndex = 0)))
-        val new = pages.addBehind(pdf.id)
+        val new = pages.addBehind(pdf.id, "a new one")
+        assertEquals("a new one", new.id)
         assertEquals(listOf(500f, 700f, PaperTemplate.BLANK, null), listOf(new.width, new.height, new.template, new.pdfAsset))
         assertEquals(order().indexOf(pdf.id) + 1, order().indexOf(new.id))
     }

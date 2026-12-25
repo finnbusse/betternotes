@@ -92,7 +92,7 @@ internal class MakeRoom(
     private val dp = c.density
     private val words = RoomWords(c.context.resources)
     private val rows = RoomRows(c.docId, c.app.pages, c.app.trash, c.app.integrity)
-    private val commit = RoomCommit(c.docId, c.app.pageStore, Pages())
+    private val commit = RoomCommit(c.docId, c.app.pageStore, Pages(), c.app.files.arrivals)
 
     /** The line as it is seen, also while it goes: at the height [split] of the page [on] (pt), between [left] and [right] (NaN: over all of it). */
     private var on: PageSlot? = null
@@ -1001,9 +1001,9 @@ internal class MakeRoom(
 
     /** What [RoomCommit] needs: the rows of the library, and this canvas. */
     private inner class Pages : RoomPages {
-        override suspend fun addBehind(pageId: String): PageEntity {
+        override suspend fun addBehind(pageId: String, id: String): PageEntity {
             following = c.slot(pageId)?.let { Following(it, null) }
-            return rows.addBehind(pageId)
+            return rows.addBehind(pageId, id)
         }
 
         override suspend fun remove(pageId: String) {

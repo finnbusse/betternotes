@@ -162,7 +162,9 @@ Principles:
   Elements are moved by copying them to the target and then removing them from the source, both
   inside `PageStore.moveContent`, which writes the target first: a crash at any moment can double
   ink, never lose it (`bn-core/src/feature_log_tests.rs`). Undo and redo of such a step are moves
-  as well, with the page that gets the elements back in front.
+  as well, with the page that gets the elements back in front. Whoever notes in `ArrivalNotes` what
+  goes where before the first copy is written has the double taken away at the next start
+  (`HalfwayLines`); making room does.
 - **Whatever changes a page is in its log**: every change is a `PageState::commit`, one undo step
   with one revision, and the log (`journal.rs`) writes the difference between two such states.
   A function that changes a page needs nothing of its own for that, only its case in
@@ -470,7 +472,7 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
 - `AppContainer.librarySafety` (`LibrarySafety`, parts in `core/data/safety/`): the library is rebuilt
   when the database misses what the files hold. `settleLeftovers()` is what `BetterNotesApp` does first
-  in the background (unfinished copies and deletions, page logs, `TrashStore.settle`,
+  in the background (unfinished copies and deletions, page logs, `HalfwayLines`, `TrashStore.settle`,
   `LeftoverRecordings`), `afterStart()` what follows. `ensureComplete()` says whether the library may be
   shown, `open()` shows it; otherwise `libraryState` is `BLOCKED`.
   `upkeep()` is the daily check and copy of the database, `describe()` writes the descriptions; both

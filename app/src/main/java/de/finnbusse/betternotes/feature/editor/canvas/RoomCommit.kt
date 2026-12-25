@@ -6,6 +6,9 @@ import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.newId
+import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
+import de.finnbusse.betternotes.core.data.safety.elementsOn
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
@@ -22,8 +25,8 @@ import kotlinx.coroutines.withContext
  * Called on the main thread.
  */
 internal interface RoomPages {
-    /** A new page behind the page [pageId], as large and with the same paper; throws when it cannot be written. */
-    suspend fun addBehind(pageId: String): PageEntity
+    /** A new page called [id] behind the page [pageId], as large and with the same paper; throws when it cannot be written. */
+    suspend fun addBehind(pageId: String, id: String): PageEntity
 
     /**
      * Takes the page [pageId] out of the document again, and for good: there was never anything on it
@@ -97,10 +100,12 @@ internal class RoomStep internal constructor(
 /**
  * Writes what no longer fits on a page after room was made on it to a new page, and takes that back.
  *
- * In this order: the row of the new page, the copy on it, its file; only when all of that is on the
- * disk the lines leave the page they were on, and the rest of it moves down. Whatever ends the app
- * in between, and whatever cannot be written, every line is on one of the two pages or on both,
- * never on none. If something cannot be written the new page goes again, and the page is as it was.
+ * In this order: a note of what goes where ([ArrivalNotes]), the row of the new page, the copy on it,
+ * its file; only when all of that is on the disk the lines leave the page they were on, and the rest
+ * of it moves down. Whatever ends the app in between, and whatever cannot be written, every line is
+ * on one of the two pages or on both, never on none; and with the note the next start takes the
+ * copies from the one that was to get them, and that page with them. If something cannot be written
+ * the new page goes again, and the page is as it was.
  *
  * Main thread; only opening and saving pages waits elsewhere. One call at a time.
  */
@@ -108,6 +113,7 @@ internal class RoomCommit(
     private val docId: String,
     private val store: PageStore,
     private val pages: RoomPages,
+    private val arrivals: ArrivalNotes,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** Test hook: called at each [RoomStage]; throwing an Error is the end of the app at that point. */
@@ -140,8 +146,16 @@ internal class RoomCommit(
     private suspend fun give(
         step: RoomStep, source: EnginePage, existing: EnginePage?, moved: (RoomStep) -> Unit, take: (dirty: FloatArray) -> Boolean,
     ): Boolean {
-        val id = existing?.pageId ?: attempt { pages.addBehind(source.pageId).id } ?: return false
-        if (existing == null) fault?.invoke(RoomStage.PAGE_ADDED)
+        val id = existing?.pageId ?: newId()
+        val note = noteOf(step, existing)
+        if (attempt { withContext(io) { arrivals.coming(id, note) } } == null) return false
+        if (existing == null) {
+            if (attempt { pages.addBehind(source.pageId, id) } == null) {
+                settled(id)
+                return false
+            }
+            fault?.invoke(RoomStage.PAGE_ADDED)
+        }
         val target = existing ?: attempt { withContext(io) { store.acquire(docId, id) } }
         var copies = LongArray(0)
         var done = false
@@ -179,12 +193,29 @@ internal class RoomCommit(
             moved(step)
             fault?.invoke(RoomStage.SOURCE_CHANGED)
             if (existing == null) pages.taken(id)
+            inOnePlace(source.pageId, id)
         } else {
             withdraw(id, target, copies.isNotEmpty(), new = existing == null)
         }
         if (existing == null && target != null) store.release(target)
         return done
     }
+
+    /** What there is to know while the lines of [step] are between its page and [target], or a new one. */
+    private fun noteOf(step: RoomStep, target: EnginePage?): ArrivalNotes.Note {
+        val others = target?.let { attempt { elementsOn(it) } }?.filter { it !in step.copies }
+        return ArrivalNotes.Note(docId, step.source, step.goes.toList(), others.orEmpty())
+    }
+
+    /**
+     * Nothing is between the pages [source] and [target] any more, as soon as both are on the disk as
+     * they are now. When they cannot be written the note stays for the next start.
+     */
+    private suspend fun inOnePlace(source: String, target: String) {
+        if (store.flush(source) && store.flush(target)) settled(target)
+    }
+
+    private suspend fun settled(target: String) = withContext(io) { arrivals.settled(target) }
 
     /** The lines of [step] are not on [source] any more. If they are, what was done there was another step, and is taken back. */
     private fun hasLeft(step: RoomStep, source: EnginePage): Boolean {
@@ -197,11 +228,15 @@ internal class RoomCommit(
     private suspend fun withdraw(id: String, target: EnginePage?, copied: Boolean, new: Boolean) {
         val dirty = FloatArray(4)
         if (target != null && copied && attempt { NativeEngine.undo(target.handle, dirty) } == true) show(target, dirty)
-        if (!new) return
-        // what cannot be written is a page with nothing on it
-        if (target != null && !store.flush(id)) store.discard(id)
-        // a page that stays is written on like any other
-        if (attempt { pages.remove(id) } == null) store.revive(id)
+        if (new) {
+            // what cannot be written is a page with nothing on it
+            if (target != null && !store.flush(id)) store.discard(id)
+            if (attempt { pages.remove(id) } != null) return settled(id)
+            // a page that stays is written on like any other
+            store.revive(id)
+        }
+        // the lines never left the page they are on
+        if (store.flush(id)) settled(id)
     }
 
     /**
@@ -222,22 +257,23 @@ internal class RoomCommit(
             val left = FloatArray(4)
             var back = false
             var written = true
-            store.moveContent(listOf(source, target)) {
+            val note = noteOf(step, target)
+            store.moveContent(listOf(source, target), first = { arrivals.coming(target.pageId, note) }) {
                 // written there and taken back since: redo can still bring it
                 written = attempt { NativeEngine.canRedo(target.handle) } ?: true
                 back = attempt { NativeEngine.undo(source.handle, dirty) } ?: false
                 if (back) step.takenBack = attempt { clear(target, step.copies, left) } ?: false
                 listOf(source, target)
             }
-            if (!back) return@withContext false
-            show(source, dirty)
-            show(target, left)
-            if (!written && attempt { NativeEngine.pageElementCount(target.handle, NativeEngine.KIND_ALL) } == 0) {
-                // the lines are on the disk where they came from before the page goes
-                store.awaitMoved()
-                if (store.flush(step.source) && attempt { pages.remove(target.pageId) } != null) step.onPageGone(target.pageId)
+            if (back) {
+                show(source, dirty)
+                show(target, left)
             }
-            true
+            val isEmpty = back && !written && attempt { NativeEngine.pageElementCount(target.handle, NativeEngine.KIND_ALL) } == 0
+            // the lines are on the disk where they came from before the page goes
+            if (isEmpty && store.flush(step.source) && attempt { pages.remove(target.pageId) } != null) step.onPageGone(target.pageId)
+            inOnePlace(step.source, target.pageId)
+            back
         } finally {
             target?.let(store::release)
             store.release(source)
@@ -282,17 +318,20 @@ internal class RoomCommit(
         val dirty = FloatArray(4)
         val there = FloatArray(4)
         var done = false
-        store.moveContent(listOf(source, target)) {
+        val note = noteOf(step, target)
+        store.moveContent(listOf(source, target), first = { arrivals.coming(target.pageId, note) }) {
             step.takenBack = attempt { NativeEngine.redo(target.handle, there) } ?: false
             done = step.takenBack && step.copies.all { isOn(target, it) } && attempt { NativeEngine.redo(source.handle, dirty) && hasLeft(step, source) } ?: false
             if (step.takenBack && !done) attempt { NativeEngine.undo(target.handle, there) }
             listOf(target, source)
         }
-        if (!done) return false
-        step.takenBack = false
-        show(target, there)
-        show(source, dirty)
-        return true
+        if (done) {
+            step.takenBack = false
+            show(target, there)
+            show(source, dirty)
+        }
+        inOnePlace(source.pageId, target.pageId)
+        return done
     }
 
     private fun isOn(page: EnginePage, id: Long): Boolean = NativeEngine.elementTime(page.handle, id) != 0L
@@ -328,7 +367,7 @@ internal class RoomRows(
     private val integrity: IntegrityEvents,
 ) {
     /** See [RoomPages.addBehind]. A page behind one of a PDF is blank. */
-    suspend fun addBehind(pageId: String): PageEntity {
+    suspend fun addBehind(pageId: String, id: String): PageEntity {
         val all = pages.getPages(docId)
         val at = all.indexOfFirst { it.id == pageId }
         check(at >= 0) { "the page is gone" }
@@ -338,7 +377,7 @@ internal class RoomRows(
         } else {
             PageSpec(e.width, e.height, PaperTemplate.BLANK, PaperColors.WHITE)
         }
-        return pages.addPage(docId, at + 1, paper)
+        return pages.addPage(docId, at + 1, paper, id = id)
     }
 
     /** See [RoomPages.remove]. */

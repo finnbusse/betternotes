@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.core.data
 
 import android.content.Context
+import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import java.io.File
 import java.io.IOException
@@ -34,6 +35,9 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
 
     /** What the user deleted for good; written before rows and files go. */
     val notes = DeletionNotes(File(filesDir, DOCS))
+
+    /** Lines that are between two pages right now, see [ArrivalNotes]. */
+    val arrivals = ArrivalNotes(File(filesDir, DOCS))
 
     /**
      * Ids of documents and pages whose files this process has in hand (copies and imports, which
