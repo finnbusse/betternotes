@@ -60,6 +60,9 @@ internal class PlotRoom(
             if (pageWidth <= 0f) return Rect(window.left - window.width, window.top - window.height, window.right + window.width, window.bottom + window.height)
             return Rect(view.left, view.top, view.left + pageWidth * view.scale, view.top + pageHeight * view.scale)
         }
+
+    /** Where a place is looked for first: the [page] in view, on a phone, where it goes sideways for them anyway, as wide as it is. */
+    val first: Rect get() = if (isPhone) page.let { Rect(whole.left, it.top, whole.right, it.bottom) } else page
 }
 
 /**
@@ -90,14 +93,14 @@ internal object PlotPlace {
     }
 
     /**
-     * The place for new axes on the part of the page in view; the [map] has all of it that should not be
-     * covered. The page stays where they fit beside everything, and they become smaller before they
-     * cover something. Any thread but the main one, once per tap.
+     * The place for new axes on [PlotRoom.first]; the [map] has all of it that should not be covered.
+     * The page stays where they fit beside everything, and they become smaller before they cover
+     * something. Any thread but the main one, once per tap.
      */
     fun find(room: PlotRoom, map: InkMap, grid: PrintedGrid, tickX: Float, tickY: Float): PlotSpot {
         val v = room.view
         val closest = FreePlace.CLOSEST_CELLS * map.cell
-        val seen = inside(room, room.page, tickX, tickY)
+        val seen = inside(room, room.first, tickX, tickY)
         val crossings = grid.crossings(v.left, v.top, v.scale, seen, closest)
         var covering: PlotSpot? = null
         if (!room.isPhone) {
@@ -116,12 +119,15 @@ internal object PlotPlace {
         // on the page they lie where the least ink is, no matter what of the chrome is above it now.
         val best = moving(room, tickX, tickY).first()
         val now = reach(best, tickX, tickY, room.density, v.scale)
-        val free = FreePlace(map, FreeArea(seen, emptyList(), 0f)).forRect(crossings, now.left, now.top, now.right, now.bottom, follows = room.isPhone)
+        val area = PlotArea.of(0f, 0f, tickX, tickY, best)
+        // on a phone, below the task and flush with it: that way it stays in view
+        val begin = if (room.isPhone) -area.left * v.scale else Float.NaN
+        val free = FreePlace(map, FreeArea(within(room, seen, best, tickX, tickY), emptyList(), 0f), near = room.page.center.takeIf { room.isPhone })
+            .forRect(crossings, now.left, now.top, now.right, now.bottom, begin)
         if (covering != null && !free.isFree) return covering
         // where only a strip of the page is in view, they may reach beyond that, but not beyond the page
         val edge = PlotGuest.EDGE_PT
         val board = room.pageWidth <= 0f
-        val area = PlotArea.of(0f, 0f, tickX, tickY, best)
         val foundX = if (board) free.x else onLine(free.x, crossings.x0, crossings.dx, v.left + (edge - area.left) * v.scale, v.left + (room.pageWidth - edge - area.right) * v.scale)
         val foundY = if (board) free.y else onLine(free.y, crossings.y0, crossings.dy, v.top + (edge - area.top) * v.scale, v.top + (room.pageHeight - edge - area.bottom) * v.scale)
         return moved(room, best, foundX, foundY, tickX, tickY, free.isFree)
@@ -140,7 +146,7 @@ internal object PlotPlace {
             if (area.height <= 0f) continue
             val r = reach(range, tickX, tickY, room.density, v.scale)
             val crossings = grid.crossings(v.left, v.top, v.scale, area, FreePlace.CLOSEST_CELLS * map.cell)
-            val found = FreePlace(map, FreeArea(area, emptyList(), 0f), near = room.window.center).forRect(crossings, r.left, r.top, r.right, r.bottom)
+            val found = FreePlace(map, FreeArea(within(room, area, range, tickX, tickY), emptyList(), 0f), near = room.window.center).forRect(crossings, r.left, r.top, r.right, r.bottom)
             if (found.isFree) return moved(room, range, found.x, found.y, tickX, tickY, isFree = true)
         }
         return null
@@ -212,6 +218,24 @@ internal object PlotPlace {
         )
     }
 
+    /**
+     * The part of [area] in which axes can lie so that a phone, where they are as wide as the window,
+     * does not have to scroll beyond the sides of the page to show them.
+     */
+    private fun within(room: PlotRoom, area: Rect, range: GraphRange, tickX: Float, tickY: Float): Rect {
+        if (!room.isPhone || room.pageWidth <= 0f) return area
+        val v = room.view
+        val place = place(room, range, tickX, tickY)
+        val then = reach(range, tickX, tickY, room.density, place.scale)
+        val now = reach(range, tickX, tickY, room.density, v.scale)
+        // the origin on the screen, and from there the page as far as its sides are
+        val x = place.area.center.x + (then.left - then.right) / 2
+        val least = (x - room.window.left) / place.scale
+        val most = room.pageWidth - (room.window.right - x) / place.scale
+        if (least > most) return area
+        return area.intersect(Rect(v.left + least * v.scale - now.left - ROUNDING, area.top, v.left + most * v.scale + now.right + ROUNDING, area.bottom))
+    }
+
     /** A free part of the window, and the scale at which axes fit into it. */
     private class Place(val area: Rect, val scale: Float)
 
@@ -261,7 +285,7 @@ internal object PlotPlace {
     suspend fun look(c: CanvasEditorController, ps: PageSlot, taken: List<Rect>, isPhone: Boolean): PlotSpot {
         val room = roomOf(c, ps, c.viewOf(ps), taken, isPhone)
         val lines = ps.printedLines
-        val map = c.inkInView(ps, of = PlotGuest::class.java)
+        val map = c.inkInView(ps, of = PlotGuest::class.java, room.view, room.first.takeIf { isPhone })
         val spot = withContext(Dispatchers.Default) { find(room, map, lines, CENTIMETRE, CENTIMETRE) }
         if (spot.isFree) return spot
         val all = c.inkInView(ps, of = PlotGuest::class.java, room.view, room.whole)

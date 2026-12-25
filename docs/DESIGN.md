@@ -217,7 +217,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - One measure is said at a time, in the measure pill, and never below the hand.
 - What comes onto the paper with a tap lies where nothing is: beside ink, images and whatever else lies
   there. A graph becomes smaller, or takes the page to a free place further down, before it covers
-  writing. On a phone it stands right below the task, which stays in view.
+  writing. On a phone, where it is as wide as the window, it stands right below the task and begins
+  where that begins: all of the task stays in view.
 - The page moves only for something that would not be seen otherwise, and goes back when the card it
   made way for is gone.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where

@@ -73,6 +73,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
             val top = PlotArea.of(s.originX, s.originY, s.tickX, s.tickY, s.range).top
             assertTrue("the axes begin at $top, the writing ends at ${task[3]}", top > task[3] && top < task[3] + 3 * STEP)
             assertTrue("its last line is seen", c.toScreenY(c.slots[0], task[3] - STEP) > pills())
+            assertTrue("from its beginning on: ${c.toScreenX(c.slots[0], task[0])}", c.toScreenX(c.slots[0], task[0]) >= 0f)
             assertSeenBeside("a page $scale dp per pt", c, pills())
             click("Abbrechen")
             rest()

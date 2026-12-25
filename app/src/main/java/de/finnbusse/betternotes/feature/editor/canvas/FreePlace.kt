@@ -348,21 +348,34 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
         }
     }
 
+    /** For each row of squares the first column of what is written there, together with the rows right above it that have something in them. */
+    private val begins by lazy(LazyThreadSafetyMode.NONE) {
+        val w = map.width
+        var first = w
+        IntArray(map.height) { y ->
+            val here = (0 until w).firstOrNull { map.ink[y * w + it].toInt() != 0 } ?: w
+            first = if (here == w) w else min(first, here)
+            first
+        }
+    }
+
     /**
      * For a rectangle that reaches [left], [top], [right] and [bottom] px from the crossing it hangs on:
-     * the origin of a pair of axes. The answer is where that crossing is. With [follows] it is, of
-     * places that cover the same, the one closest below something written.
+     * the origin of a pair of axes. The answer is where that crossing is. With [begin] it is, of places
+     * that cover the same, the one closest below something written and with nothing beside it, and there
+     * the one where that begins [begin] px left of the crossing, or as near to that as there is one.
      */
-    fun forRect(crossings: Crossings, left: Float, top: Float, right: Float, bottom: Float, follows: Boolean = false): FreeSpot =
-        search(crossings, (right - left) / 2, (bottom - top) / 2, if (follows) top else Float.NaN) { x, y, least ->
+    fun forRect(crossings: Crossings, left: Float, top: Float, right: Float, bottom: Float, begin: Float = Float.NaN): FreeSpot =
+        search(crossings, (right - left) / 2, (bottom - top) / 2, top, bottom, begin) { x, y, least ->
             if (isFreeRect(x - left, y - top, x + right, y + bottom)) inkInRect(x - left, y - top, x + right, y + bottom) else least
         }
 
-    /** The way from the last thing written above [y] down to there, px; infinite where nothing is. */
-    private fun belowWriting(y: Float): Float {
-        val row = floor((y - map.top) / map.cell + EDGE).toInt() - 1
-        val last = if (row < 0) -1 else written[min(row, map.height - 1)]
-        return if (last < 0) Float.POSITIVE_INFINITY else y - map.top - (last + 1) * map.cell
+    /** The last row of squares above [top] with something in it; -1 where there is none, or where something is written between [top] and [bottom]. */
+    private fun writtenAbove(top: Float, bottom: Float): Int {
+        val first = floor((top - map.top) / map.cell + EDGE).toInt()
+        val end = ceil((bottom - map.top) / map.cell - EDGE).toInt().coerceAtMost(map.height)
+        val last = if (end <= 0) -1 else written[end - 1]
+        return if (last < first) last else -1
     }
 
     /**
@@ -381,10 +394,14 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
     /**
      * Asks [ink] how much lies under the shape at each crossing; where it may not lie, or is sure to
      * cover more than the best place so far, it answers with what it was given. ([cx], [cy]) is the
-     * middle of the shape as seen from the crossing. With [above], the way from there up to its upper
-     * edge, what is written above it counts first and the middle only among equals.
+     * middle of the shape as seen from the crossing. With [begin] what is written above it counts
+     * first, and its beginning, [begin] px to the left of the crossing, among equals; [up] and [down]
+     * are the ways to its upper and its lower edge then. Where nothing is written it is the middle.
      */
-    private inline fun search(crossings: Crossings, cx: Float, cy: Float, above: Float = Float.NaN, ink: (x: Float, y: Float, over: Int) -> Int): FreeSpot {
+    private inline fun search(
+        crossings: Crossings, cx: Float, cy: Float, up: Float = 0f, down: Float = 0f, begin: Float = Float.NaN,
+        ink: (x: Float, y: Float, over: Int) -> Int,
+    ): FreeSpot {
         var least = Int.MAX_VALUE
         var closest = Float.POSITIVE_INFINITY
         var nearest = Float.MAX_VALUE
@@ -392,14 +409,16 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
         var bestY = 0f
         for (r in 0 until crossings.rows) {
             val y = crossings.y0 + r * crossings.dy
-            val below = if (above.isNaN()) 0f else belowWriting(y - above)
+            val row = if (begin.isNaN()) -1 else writtenAbove(y - up, y + down)
+            val below = if (begin.isNaN()) 0f else if (row < 0) Float.POSITIVE_INFINITY else y - up - map.top - (row + 1) * map.cell
+            val beside = if (row < 0) Float.NaN else map.left + begins[row] * map.cell + begin
             for (c in 0 until crossings.columns) {
                 val x = crossings.x0 + c * crossings.dx
                 // one more than the least: as much ink as the best place is still worth a look
                 val over = if (least == Int.MAX_VALUE) least else least + 1
                 val covered = ink(x, y, over)
                 if (covered >= over) continue
-                val ox = x + cx - middle.x
+                val ox = if (beside.isNaN()) x + cx - middle.x else x - beside
                 val oy = y + cy - middle.y
                 val away = ox * ox + oy * oy
                 if (covered < least || below < closest || below == closest && away < nearest) {

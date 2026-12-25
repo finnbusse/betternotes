@@ -206,19 +206,26 @@ class FreePlaceTest {
         assertEquals(4, corner.ink.count { it != 0.toByte() })
     }
 
-    /** What belongs to a task stands right below it, and in the middle where nothing is written. */
+    /** What belongs to a task stands right below it and begins where it begins, and stands in the middle where nothing is written. */
     @Test
     fun aRectangleCanFollowWhatIsWritten() {
         val map = InkMap.of(400, 800, 1f)
         val area = FreeArea(Rect(0f, 0f, 400f, 800f), emptyList(), 0f)
         val points = Crossings(0f, 10f, 41, 0f, 10f, 81)
-        fun place(follows: Boolean) = FreePlace(map, area).forRect(points, 100f, 100f, 100f, 100f, follows)
-        assertEquals(FreeSpot(200f, 400f, true), place(follows = true))
+        fun place(begin: Float = 80f) = FreePlace(map, area).forRect(points, 100f, 100f, 100f, 100f, begin)
+        assertEquals(FreeSpot(200f, 400f, true), place())
         map.addBox(Rect(40f, 60f, 300f, 100f))
-        assertEquals("the middle of what is free", FreeSpot(200f, 400f, true), place(follows = false))
-        assertEquals("right below it", FreeSpot(200f, 200f, true), place(follows = true))
-        map.addBox(Rect(40f, 260f, 300f, 300f))
-        assertEquals("between the two there is no room", FreeSpot(200f, 400f, true), place(follows = true))
+        assertEquals("the middle of what is free", FreeSpot(200f, 400f, true), place(Float.NaN))
+        assertEquals("right below it", FreeSpot(120f, 200f, true), place())
+        assertEquals("on the page", FreeSpot(100f, 200f, true), place(begin = 20f))
+        val wide = FreePlace(map, area).forRect(points, 40f, 100f, 40f, 100f, 40f)
+        assertEquals("not beside it, though there is room", FreeSpot(80f, 200f, true), wide)
+        // a heading above it: there is room between the two on the right, but only beside the lower one
+        map.addBox(Rect(40f, 0f, 80f, 20f))
+        val narrow = FreePlace(map, area).forRect(points, 20f, 30f, 20f, 100f, 20f)
+        assertEquals("below the last line", FreeSpot(60f, 130f, true), narrow)
+        map.addBox(Rect(160f, 260f, 300f, 300f))
+        assertEquals("between the two there is no room", FreeSpot(240f, 400f, true), place())
     }
 
     /** The places lie on the lines that are printed: on every one of them the paper has a mark. */

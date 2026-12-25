@@ -156,6 +156,30 @@ class PlotPlaceTest {
         assertTrue(abs(a.center.x - 206 * d) < 1f)
     }
 
+    /** Right below the task and flush with it, wherever it stands, but never so far out that the page would have to come off the edge of the window. */
+    @Test
+    fun onAPhoneTheyBeginWhereTheTaskBegins() {
+        val view = PageView(412f / 595 * d, 0f, 118 * d)
+        val taken = listOf(Rect(8 * d, 8 * d, 404 * d, 64 * d), card(8f, 541f, 404f, 907f))
+        val room = PlotRoom(Rect(0f, 0f, 412 * d, 915 * d), view, 595f, 842f, taken, d, isPhone = true)
+        for ((from, to) in listOf(37f to 140f, 150f to 260f, 400f to 560f)) {
+            val map = InkMap.of(824, 1830, d)
+            // the heading, and the task below it
+            for ((above, below) in listOf(40 to 52, 72 to 90)) {
+                map.addBox(Rect(view.left + from * view.scale, view.top + above * view.scale, view.left + to * view.scale, view.top + below * view.scale))
+            }
+            val spot = PlotPlace.find(room, map, grid, CM, CM)
+            assertTrue(spot.isFree)
+            assertOnACrossing(spot)
+            val top = spot.originY - 4 * CM
+            assertTrue("$from: $top", top > 90 && top < 90 + 4 * CM)
+            val there = spot.view!!
+            assertTrue("$from: the page is as wide as the window, ${there.left}", there.left <= 1f && there.left + 595 * there.scale >= room.window.right - 1f)
+            val begin = there.left + from * there.scale
+            assertTrue("$from: it begins at $begin", begin >= 0f && begin + (to - from) * there.scale <= room.window.right)
+        }
+    }
+
     @Test
     fun aBoardHasNoEdges() {
         val room = PlotRoom(Rect(0f, 0f, 2560f, 1600f), PageView(3.4f, 40f, -900f), 0f, 0f, listOf(pills), d, isPhone = false)
