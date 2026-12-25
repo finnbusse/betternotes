@@ -3,8 +3,9 @@
 //! Everything is worked out in the lengths it had before the plot was stretched, so that a graph
 //! that is added to axes that have been made smaller fits to them, and put on the page at the end.
 
+use std::borrow::Cow;
+
 use super::axes;
-use super::expr::Term;
 use super::places::{Curve, Places};
 use super::polyline::{self, dashes, outside, without_gaps};
 use super::sample::{trace, Window};
@@ -188,17 +189,21 @@ fn cross(mark: &Mark, window: &Window) -> Option<[[DVec2; 2]; 2]> {
     }
     let slope = mark.function.term.height_and_slope(mark.x).map_or(0.0, |(_, slope)| slope);
     let angle = (slope * window.pt_per_y * window.x_per_pt).atan().to_degrees().rem_euclid(90.0);
-    let turned = if angle < 45.0 { 0.5 * (angle + 90.0) } else { 0.5 * angle };
+    // A slope of 1 leaves two such angles. Whatever rounding made of it, it is always the same one.
+    let turned = if angle < 45.0 - 1e-3 { 0.5 * (angle + 90.0) } else { 0.5 * angle };
     let (sin, cos) = turned.to_radians().sin_cos();
     let arm = |x: f64, y: f64| [dvec2(at.x - x * ARM, at.y + y * ARM), dvec2(at.x + x * ARM, at.y - y * ARM)];
     Some([arm(cos, sin), arm(-sin, cos)])
 }
 
-/// Which of the `known` graphs is named, or the function of one that is not among them. A prime names
+/// The graph that is named: one of `known`, which are drawn as `curves`, or another one. A prime names
 /// the derivative of its term.
-fn named(name: &Name, known: &[&Function]) -> std::result::Result<usize, Function> {
+fn named<'a>(name: &Name, known: &[&Function], curves: &'a [Curve], window: &Window) -> Cow<'a, [Vec<DVec2>]> {
     let function = Function::new(name.letter.kind(), name.term.clone());
-    known.iter().position(|other| other.term == function.term).ok_or(function)
+    match known.iter().position(|other| other.term == function.term) {
+        Some(i) => Cow::Borrowed(&curves[i].lines),
+        None => Cow::Owned(Traced::new(&function, 0.0, window).lines),
+    }
 }
 
 /// The parts of a plot in drawing order.
@@ -215,14 +220,14 @@ pub(super) fn parts(spec: &Spec) -> Result<Vec<Part>> {
         };
         (part.left < part.right && part.top < part.bottom).then_some(part)
     });
-    let width = |ink: &Ink| f64::from(ink.width) / scale;
+    let width = |ink: &Ink| frame.unstretched(f64::from(ink.width));
     let drawn: Vec<Traced> = spec.graphs.iter().map(|graph| Traced::new(&graph.function, width(&graph.ink), &window)).collect();
-    let avoided = |(width, function): &(f64, Function)| seen.map_or_else(Traced::default, |seen| Traced::new(function, width / scale, &seen));
+    let avoided = |(width, function): &(f64, Function)| seen.map_or_else(Traced::default, |seen| Traced::new(function, frame.unstretched(*width), &seen));
     let avoided: Vec<Traced> = spec.avoided.iter().map(avoided).collect();
     let crosses: Vec<_> = spec.marks.iter().map(|mark| cross(mark, &window)).collect();
 
     // All that writing gives way to, the graphs first.
-    let widths = spec.graphs.iter().map(|graph| width(&graph.ink)).chain(spec.avoided.iter().map(|(width, _)| width / scale));
+    let widths = spec.graphs.iter().map(|graph| width(&graph.ink)).chain(spec.avoided.iter().map(|(width, _)| frame.unstretched(*width)));
     let all = || drawn.iter().chain(&avoided);
     let mut curves: Vec<Curve> = all().zip(widths).map(|(traced, width)| Curve { lines: traced.lines.clone(), width }).collect();
     curves.extend(all().flat_map(Traced::obstacles));
@@ -269,10 +274,7 @@ pub(super) fn parts(spec: &Spec) -> Result<Vec<Part>> {
     let known: Vec<&Function> =
         spec.graphs.iter().map(|graph| &graph.function).chain(spec.avoided.iter().filter(|_| spec.within.is_none()).map(|(_, function)| function)).collect();
     for name in &spec.names {
-        let writing = match named(name, &known) {
-            Ok(i) => places.write_name(name.letter.text(), &curves[i].lines, frame, height),
-            Err(function) => places.write_name(name.letter.text(), &Traced::new(&function, 0.0, &window).lines, frame, height),
-        };
+        let writing = places.write_name(name.letter.text(), &named(name, &known, &curves, &window), frame, height);
         writing.iter().for_each(|line| pen.line(Ink { argb: name.argb, width: NAME_WIDTH * scale as f32 }, line));
         parts.push(pen.part(Key::Name(name.letter)));
     }
@@ -281,7 +283,7 @@ pub(super) fn parts(spec: &Spec) -> Result<Vec<Part>> {
 }
 
 fn draw_graph(pen: &mut Pen, index: usize, graph: &Graph, traced: &Traced, window: &Window) -> Part {
-    let scale = pen.frame.scale();
+    let frame = pen.frame;
     let gaps: Vec<[f64; 2]> = graph.gaps.iter().map(|gap| gap.map(|x| x / window.x_per_pt)).collect();
     let mut draw = |line: &[DVec2]| {
         if gaps.is_empty() {
@@ -291,7 +293,7 @@ fn draw_graph(pen: &mut Pen, index: usize, graph: &Graph, traced: &Traced, windo
         }
     };
     if graph.dashed {
-        let width = f64::from(graph.ink.width) / scale;
+        let width = frame.unstretched(f64::from(graph.ink.width));
         let (dash, gap) = (DASH.0.max(DASH_WIDTHS.0 * width), DASH.1.max(DASH_WIDTHS.1 * width));
         let total: f64 = traced.lines.iter().map(|line| polyline::length(line)).sum();
         let longer = (total / (dash + gap) / MAX_DASHES).max(1.0);
@@ -303,9 +305,9 @@ fn draw_graph(pen: &mut Pen, index: usize, graph: &Graph, traced: &Traced, windo
     }
     let is_there = |x: f64| !graph.gaps.iter().any(|[from, to]| x >= *from && x <= *to);
     let rings: Vec<(f64, DVec2)> = traced.rings.iter().copied().filter(|(x, _)| is_there(*x)).collect();
-    let ink = Ink { width: (RING_WIDTH * scale) as f32, ..graph.ink };
+    let ink = Ink { width: (RING_WIDTH * frame.scale()) as f32, ..graph.ink };
     rings.iter().for_each(|(_, centre)| pen.line(ink, &ring(*centre)));
-    let on_page = |line: &Vec<DVec2>| line.iter().map(|p| pen.frame.on_page(*p)).collect();
+    let on_page = |line: &Vec<DVec2>| line.iter().map(|p| frame.on_page(*p)).collect();
     let lines = traced.lines.iter().map(on_page).collect();
     Part { lines, rings: rings.into_iter().map(|(x, _)| x).collect(), ..pen.part(Key::Curve(index)) }
 }

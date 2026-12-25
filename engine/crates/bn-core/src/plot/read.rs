@@ -62,19 +62,19 @@ impl Axes {
 
 /// A line along one of the two directions.
 #[derive(Clone, Copy)]
-struct Span {
+pub(super) struct Span {
     /// Place across the direction.
-    at: f64,
-    from: f64,
-    to: f64,
+    pub at: f64,
+    pub from: f64,
+    pub to: f64,
 }
 
 impl Span {
-    fn horizontal(from: Vec2, to: Vec2) -> Option<Span> {
+    pub fn horizontal(from: Vec2, to: Vec2) -> Option<Span> {
         Span::new([from.x, from.y, to.x, to.y])
     }
 
-    fn vertical(from: Vec2, to: Vec2) -> Option<Span> {
+    pub fn vertical(from: Vec2, to: Vec2) -> Option<Span> {
         Span::new([from.y, from.x, to.y, to.x])
     }
 
@@ -88,7 +88,7 @@ impl Span {
         (self.to - self.from).abs()
     }
 
-    fn contains(&self, at: f64) -> bool {
+    pub fn contains(&self, at: f64) -> bool {
         let (low, high) = (self.from.min(self.to), self.from.max(self.to));
         at >= low - SKEW.1 && at <= high + SKEW.1
     }

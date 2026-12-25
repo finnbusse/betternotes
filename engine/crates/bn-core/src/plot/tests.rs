@@ -312,7 +312,7 @@ fn a_plot_is_one_undo_step_and_selects_nothing() {
         assert!(s.samples.iter().all(|p| dirty.contains(p.pos())));
     }
     // The preview is what has been added, bit for bit.
-    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::new(Vec::new()), replay: None };
+    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::default(), lifted: Arc::default(), replay: None };
     assert!(export_outlines(&alone, Layer::Ink) == shown);
 
     let after = page.view();
@@ -930,6 +930,9 @@ fn the_functions_in_axes_are_counted() {
         ("graph ff000000 1.4 solid 1/x\nderivative ff000000 1.4 dashed 1/x\ntangent ff000000 1.4 dashed 1; 1/x\n", 1),
         ("graph ff000000 1.4 solid x^2-3\ngraph ff000000 1.4 solid x\nname ff000000 f x^2-3\nname ff000000 g x\n", 2),
         ("graph ff000000 1.4 solid x\ngraph ff000000 1.4 solid x-9\ngraph ff000000 1.4 solid 2\nname ff000000 f x\nname ff000000 h 2\n", 3),
+        ("graph ff000000 1.4 solid x^2-3\nderivative ff000000 1.4 dashed x^2-3\nname ff000000 f x^2-3\nname ff000000 f' x^2-3\n", 1),
+        // Only functions count, and this is none.
+        ("derivative ff000000 1.4 dashed x^2-3\nname ff000000 g' x^2-3\n", 0),
     ] {
         let page = open_page("plot-count");
         page.add_plot(&(proposed() + AXES + graphs), 1).expect("plot");

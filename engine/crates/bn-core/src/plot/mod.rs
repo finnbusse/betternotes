@@ -1,10 +1,12 @@
-//! Coordinate systems and graphs of functions as ink (`NativeEngine.plotCheck`, `plotPreview`,
-//! `plotCommit`, `plotReadAxes`).
+//! Coordinate systems and graphs of functions as ink (`NativeEngine.plotCheck` to `plotReplace`).
 //!
-//! A plot is described by a text, drawn as ordinary strokes and forgotten: what lies on the page
-//! afterwards is ink that every version can show, erase, move and export. Axes and ticks are
-//! shapes (arrows and lines), numbers and graphs are lines of even width like the pieces of a
-//! cut shape. To add a graph later, [`read_axes`] reads origin and scale back from that ink.
+//! A plot is described by a text and drawn as ordinary strokes: what lies on the page afterwards
+//! is ink that every version can show, erase, move and export. Axes and ticks are shapes (arrows
+//! and lines), numbers and graphs are lines of even width like the pieces of a cut shape. The page
+//! knows nothing else, but the times of the points, which nobody reads for such lines, repeat what
+//! the plot shows: [`Page::plot_at`] makes a description of the ink again, and
+//! [`Page::replace_plot`] exchanges what is different in another one. For axes that remember
+//! nothing [`read_axes`] reads origin and scale back from the ink.
 //!
 //! # The description of a plot
 //!
@@ -77,7 +79,12 @@
 //! - `places`: where there is room for numbers and names
 //! - `spec`: the description above
 //! - `facts`, `formula`: what is said about a function in numbers, and its derivative as a term
-//! - `read`: from ink back to origin and scale
+//! - `near`: values with the most they can be off
+//! - `special`, `words`: the places of a curve worth a name, and how their numbers are written
+//! - `nearest`, `fit`: the place of a curve next to a finger, axes that suit some functions
+//! - `memory`: the text in the times of the points
+//! - `ink`, `replace`: from ink back to the description, and the change of a plot
+//! - `read`: from ink back to origin and scale, without a memory
 
 mod axes;
 mod digits;
@@ -86,6 +93,7 @@ mod expr;
 mod facts;
 pub mod fit;
 mod formula;
+mod ink;
 mod memory;
 mod near;
 pub mod nearest;
@@ -93,6 +101,7 @@ mod parse;
 mod places;
 mod polyline;
 mod read;
+mod replace;
 mod sample;
 mod spec;
 pub mod special;
@@ -142,7 +151,7 @@ pub fn check(term: &str) -> i32 {
 pub fn preview(description: &str) -> Result<Vec<u8>> {
     let elements: ElementList = elements(description)?.into();
     // Seen by nobody but the export, so the numbers no page uses will do.
-    let view = PageView { id: 0, boxes: 0, elements, selection: Arc::new(Vec::new()), replay: None };
+    let view = PageView { id: 0, boxes: 0, elements, selection: Arc::default(), lifted: Arc::default(), replay: None };
     Ok(export_outlines(&view, Layer::Ink))
 }
 
@@ -166,6 +175,8 @@ impl Page {
 mod draw_tests;
 #[cfg(test)]
 mod explore_tests;
+#[cfg(test)]
+mod ink_tests;
 #[cfg(test)]
 mod memory_tests;
 #[cfg(test)]

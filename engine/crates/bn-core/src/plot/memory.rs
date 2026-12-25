@@ -21,7 +21,7 @@
 //! ```
 
 use super::axes::Scale;
-use super::spec::{Function, Graph, Ink, Kind, Letter, Mark, Name, Shown, Spec, LETTERS};
+use super::spec::{Function, Graph, Ink, Kind, Letter, Mark, Name, Shown, Spec, LENGTH_DECIMALS, LETTERS, TICK_DECIMALS};
 use crate::geom::dvec2;
 use crate::model::{Sample, StrokeData};
 
@@ -37,7 +37,7 @@ const COPIES: usize = 3;
 const LEAST_PIECE: f64 = 0.25;
 /// So many different texts are looked for at most in the same strokes.
 const MAX_TEXTS: usize = 8;
-/// Decimals of lengths in pt.
+/// Decimals of units.
 const DECIMALS: usize = 4;
 /// How exactly the place of a cross is written when the text gets too long otherwise, in pt.
 const MARK_SLACKS: [f64; 2] = [1e-3, 1e-2];
@@ -80,7 +80,8 @@ pub(super) fn text_of(spec: &Spec) -> Option<String> {
 fn first_lines(spec: &Spec) -> Option<String> {
     spec.axes?;
     let frame = &spec.frame;
-    let [tx, ty, left, top, right, bottom] = [frame.tick.x, frame.tick.y, frame.left, frame.top, frame.right, frame.bottom].map(|v| short(v, DECIMALS));
+    let [tx, ty] = [frame.tick.x, frame.tick.y].map(|v| short(v, TICK_DECIMALS as usize));
+    let [left, top, right, bottom] = [frame.left, frame.top, frame.right, frame.bottom].map(|v| short(v, LENGTH_DECIMALS as usize));
     let (ux, uy) = (unit(frame.unit.x)?, unit(frame.unit.y)?);
     let mut text = format!("{VERSION}{tx} {ty} {ux} {uy} {left} {top} {right} {bottom} {}\n", spec.decimal);
     for (i, graph) in spec.graphs.iter().enumerate() {
@@ -98,7 +99,7 @@ fn first_lines(spec: &Spec) -> Option<String> {
 }
 
 fn width(spec: &Spec, ink: Ink) -> String {
-    short(f64::from(ink.width) / spec.frame.scale(), DECIMALS)
+    spec.frame.unstretched(f64::from(ink.width)).to_string()
 }
 
 fn term(known: Option<usize>, text: &str) -> String {

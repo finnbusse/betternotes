@@ -20,6 +20,11 @@ const MAX_LENGTH: f64 = 1e4;
 const MAX_STRETCH: f64 = 1e3;
 /// Width of a cross that only keeps writing away.
 pub(super) const MARK_WIDTH: f64 = 1.1;
+/// Lengths of the unstretched plot in pt have so many decimals, and those of its ticks, which add up.
+/// So what is left of a rounding, when a plot comes back from the page, never decides whether
+/// there is room for a number, and everything is written where it was.
+pub(super) const LENGTH_DECIMALS: i32 = 3;
+pub(super) const TICK_DECIMALS: i32 = 6;
 
 /// Colour and width of a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -499,9 +504,9 @@ impl Spec {
         if !(sx.min(sy) >= 1.0 / MAX_STRETCH && sx.max(sy) <= MAX_STRETCH) {
             return Err(EngineError::arg("a plot cannot be stretched that much"));
         }
-        let relative = |[l, t, r, b]: [f64; 4]| [(l - x) / sx, (t - y) / sy, (r - x) / sx, (b - y) / sy];
+        let relative = |[l, t, r, b]: [f64; 4]| [(l - x) / sx, (t - y) / sy, (r - x) / sx, (b - y) / sy].map(|v| settled(v, LENGTH_DECIMALS));
         let [left, top, right, bottom] = relative([l, t, r, b]);
-        let (tick, unit) = (dvec2(dx / sx, dy / sy), dvec2(ux, uy));
+        let (tick, unit) = (dvec2(settled(dx / sx, TICK_DECIMALS), settled(dy / sy, TICK_DECIMALS)), dvec2(ux, uy));
         let frame = Frame { origin: dvec2(x, y), stretch: dvec2(sx, sy), tick, unit, left, top, right, bottom };
         frame.validate(axes.is_some())?;
         Ok(Spec { frame, axes, decimal, graphs, avoided, within: within.map(relative), marks, names, without, exact })
@@ -559,7 +564,18 @@ impl Spec {
     }
 }
 
+/// `v` with so many decimals.
+fn settled(v: f64, decimals: i32) -> f64 {
+    let ten = 10f64.powi(decimals);
+    (v * ten).round() / ten
+}
+
 impl Frame {
+    /// How wide a line was before the plot was stretched.
+    pub fn unstretched(&self, width: f64) -> f64 {
+        settled(width / self.scale(), LENGTH_DECIMALS)
+    }
+
     /// How much longer lengths are on the page that have no direction, such as the width of a line.
     pub fn scale(&self) -> f64 {
         (self.stretch.x * self.stretch.y).sqrt()

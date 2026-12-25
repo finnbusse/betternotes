@@ -74,6 +74,24 @@ impl Area {
     }
 }
 
+/// The places of a name that is `width` wide and `height` high beside the `end` of its graph.
+pub(super) fn name_places(end: DVec2, width: f64, height: f64) -> [DVec2; 11] {
+    [
+        (4.0, 0.9 * height),
+        (-width - 4.0, 0.9 * height),
+        (-width, -4.0),
+        (-width, height + 3.0),
+        (4.0, 1.6 * height),
+        (-width - 6.0, -6.0),
+        (-width - 6.0, height + 6.0),
+        (4.0, -4.5),
+        (4.0, height + 4.5),
+        (-width - 11.0, height + 3.0),
+        (-width - 11.0, -4.0),
+    ]
+    .map(|(x, y)| dvec2(end.x + x, end.y + y))
+}
+
 /// The graphs of a plot, and everything that has been written so far.
 pub(super) struct Places<'a> {
     curves: &'a [Curve],
@@ -145,21 +163,7 @@ impl<'a> Places<'a> {
         let Some(end) = lines.last().and_then(|line| line.last()) else {
             return Vec::new();
         };
-        let width = digits::width(letter) * height;
-        let places = [
-            (4.0, 0.9 * height),
-            (-width - 4.0, 0.9 * height),
-            (-width, -4.0),
-            (-width, height + 3.0),
-            (4.0, 1.6 * height),
-            (-width - 6.0, -6.0),
-            (-width - 6.0, height + 6.0),
-            (4.0, -4.5),
-            (4.0, height + 4.5),
-            (-width - 11.0, height + 3.0),
-            (-width - 11.0, -4.0),
-        ]
-        .map(|(x, y)| dvec2(end.x + x, end.y + y));
+        let places = name_places(*end, digits::width(letter) * height, height);
         let axes = [
             Area { left: frame.left, top: -AXIS_GAP, right: frame.right, bottom: AXIS_GAP },
             Area { left: frame.right - BARB, top: -HALF_HEAD, right: frame.right, bottom: HALF_HEAD },

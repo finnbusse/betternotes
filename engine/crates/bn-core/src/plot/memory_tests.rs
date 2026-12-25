@@ -149,7 +149,7 @@ fn the_text_is_in_the_ink_and_nothing_else_changes() {
         let description = usual() + AXES + lines;
         let text = text_of(&parse(&description)).expect("a text");
         let page = page_with(&format!("memory-{name}"), &description);
-        assert_eq!(remembered(&page), [text.clone()]);
+        assert_eq!(remembered(&page), std::slice::from_ref(&text));
         let view = page.view();
         let strokes: Vec<&StrokeData> = view.elements.iter().filter_map(|e| e.as_stroke()).map(|s| s.data()).collect();
         let points: usize = strokes.iter().filter(|s| s.shape.is_none()).map(|s| s.samples.len()).sum();
@@ -184,13 +184,13 @@ fn it_survives_whatever_is_done_to_the_ink() {
     page.selection_transform(&Affine { a: 1.9, b: 0.0, c: 0.0, d: 0.4, tx: -7.1, ty: 0.3 }).expect("stretched");
     page.selection_set_color(0xFF1B_4FD8);
     page.selection_duplicate(12.0, 300.0).expect("a copy");
-    assert_eq!(remembered(&page), [text.clone()]);
+    assert_eq!(remembered(&page), std::slice::from_ref(&text));
     let ids: Vec<u64> = page.view().elements.iter().map(|e| e.id()).collect();
     let (first, second) = ids.split_at(ids.len() / 2);
     for (name, half) in [("memory-first", first), ("memory-second", second)] {
         let other = open_page(name);
         other.copy_elements(&page, half, &Affine::IDENTITY).expect("copied");
-        assert_eq!(remembered(&other), [text.clone()]);
+        assert_eq!(remembered(&other), std::slice::from_ref(&text));
         // Written to a file and read again.
         let bytes = encode(&other.view().elements, 1_000_000);
         let content = decode(&bytes).expect("a page");
