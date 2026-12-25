@@ -82,10 +82,10 @@
 //!   their places: they do not see what the graphs do in the new part.
 //! - The place of a tangent is a term too (`π/2`). Where the function has no tangent, or the
 //!   place is no fixed number, nothing is drawn. Letters are no numbers there.
-//! - At most five letters are in a plot. The lines `let` hold for all terms, wherever they stand; a value
-//!   in front of a term (`a=1.5|a*x^2`) is not allowed there. A value that stays on the page has at most
-//!   four decimals, and with a slider it lies on its line: [`Page::add_plot`] and [`Page::replace_plot`]
-//!   refuse others, a preview draws them and writes the next tenth of a tick.
+//! - At most five letters are in a plot. A line `let` stands before the first term with its letter, and
+//!   before its slider; a value in front of a term (`a=1.5|a*x^2`) is not allowed here. A value that stays
+//!   on the page has at most four decimals, and with a slider it lies on its line: [`Page::add_plot`] and
+//!   [`Page::replace_plot`] refuse others, a preview draws them and writes the nearest tenth of a tick.
 //! - A tick of a slider is 1 cm long. It stands for 0.001 or more with at most three decimals, the first
 //!   one is 0 or below and at least -100, the last one 0 or above and at most 100, and the numbers stand at
 //!   both and at the 0. The width counts only without the line `axes`: then the thin lines are half as

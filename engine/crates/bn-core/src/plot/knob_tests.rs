@@ -998,4 +998,15 @@ fn bench_sliders() {
             assert_eq!(super::knobs::find(&page.view().elements).len(), count);
         });
     }
+
+    // One plot, and all others are copies of one of its sliders beside and on top of each other.
+    let page = usual_page("knob-bench-sliders");
+    let slider = ids(&page, &knob(&page, 'a'));
+    while page.view().elements.len() < 5000 {
+        let i = page.view().elements.len() / 20;
+        duplicate(&page, &slider, (i % 10) as f32 * 7.0, (i / 10) as f32 * 30.0);
+    }
+    time("plotKnobs after a change, 5,000 strokes of copies of one slider", 20, &mut |_| {
+        assert_eq!(super::knobs::find(&page.view().elements).len(), 2);
+    });
 }
