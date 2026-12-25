@@ -9,18 +9,29 @@ internal data class PageView(val scale: Float, val left: Float, val top: Float)
 /** Where [ps] lies now. */
 internal fun CanvasEditorController.viewOf(ps: PageSlot) = PageView(viewport.scale, toScreenX(ps, 0f), toScreenY(ps, 0f))
 
+/** Where [ps] can be scrolled to that is nearest to [view]. */
+internal fun CanvasEditorController.nearest(ps: PageSlot, view: PageView): PageView {
+    val vp = viewport
+    val s = vp.clampScale(view.scale)
+    val left = pageLeft(ps) * s
+    val top = pageTop(ps) * s
+    val range = FloatArray(2)
+    vp.txRange(s, range)
+    val x = view.left.coerceIn(range[0] + left, range[1] + left)
+    vp.tyRange(s, range)
+    return PageView(s, x, view.top.coerceIn(range[0] + top, range[1] + top))
+}
+
 /**
  * Takes [ps] to where it lies as [view] says, or as near to that as it can be scrolled. With
  * [animate] it glides, with the spring of all moves of a page. Says where it lies in the end.
  */
 internal fun CanvasEditorController.takeTo(ps: PageSlot, view: PageView, animate: Boolean): PageView {
     val vp = viewport
-    val s = vp.clampScale(view.scale)
-    val range = FloatArray(2)
-    vp.txRange(s, range)
-    val tx = (view.left - pageLeft(ps) * s).coerceIn(range[0], range[1])
-    vp.tyRange(s, range)
-    val ty = (view.top - pageTop(ps) * s).coerceIn(range[0], range[1])
+    val there = nearest(ps, view)
+    val s = there.scale
+    val tx = there.left - pageLeft(ps) * s
+    val ty = there.top - pageTop(ps) * s
     val x = vp.focusX
     val y = vp.focusY
     if (animate) {
@@ -31,5 +42,5 @@ internal fun CanvasEditorController.takeTo(ps: PageSlot, view: PageView, animate
         onViewportChanged()
         onViewportSettled()
     }
-    return PageView(s, tx + pageLeft(ps) * s, ty + pageTop(ps) * s)
+    return there
 }

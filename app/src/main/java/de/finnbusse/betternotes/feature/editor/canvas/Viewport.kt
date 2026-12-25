@@ -39,6 +39,13 @@ class Viewport(var density: Float = 1f) {
     /** The same as soon as the keyboard sets out, while [padKeyboard] still follows its way up. */
     var keyboardDue = 0f
 
+    /**
+     * What a card takes of the window from its right and from its lower edge (px), as long as the
+     * page has to be pushed out from under it. As with the keyboard no page is made smaller for it.
+     */
+    var coverRight = 0f
+    var coverBottom = 0f
+
     var layout: PageLayout = PageLayout.infinite()
         private set
 
@@ -124,6 +131,7 @@ class Viewport(var density: Float = 1f) {
             out[1] = max(out[1], focusX - layout.centerX(0) * s)
             out[0] = min(out[0], focusX - layout.centerX(layout.count - 1) * s)
         }
+        if (coverRight > 0f) out[0] = min(out[0], width - coverRight - margin - layout.boundsRight * s)
     }
 
     fun tyRange(s: Float, out: FloatArray) = tyRange(s, padKeyboard, out)
@@ -133,6 +141,7 @@ class Viewport(var density: Float = 1f) {
         val below = padBottom - padKeyboard + margin
         range(layout.boundsTop, layout.boundsBottom, s, height.toFloat(), padTop + margin, below, out)
         if (keyboard > 0f) out[0] = min(out[0], height - below - keyboard - layout.boundsBottom * s)
+        if (coverBottom > 0f) out[0] = min(out[0], height - coverBottom - margin - layout.boundsBottom * s)
     }
 
     private fun range(lo: Float, hi: Float, s: Float, size: Float, padA: Float, padB: Float, out: FloatArray) {

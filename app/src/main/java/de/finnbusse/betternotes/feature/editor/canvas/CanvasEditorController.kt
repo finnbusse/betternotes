@@ -583,11 +583,13 @@ class CanvasEditorController internal constructor(
         val zoom = vp.zoom
         val cx = vp.docX(vp.focusX)
         val cy = vp.docY(vp.focusY)
+        if (hadSize) graphDesk.placing(vp.focusX, vp.focusY)
         vp.setSize(w, h)
         if (hadSize) {
             vp.place(vp.baseScale * zoom, cx, cy, vp.focusX, vp.focusY)
             vp.clampNow()
             animator.onPlaced()
+            graphDesk.placed(vp.focusX, vp.focusY)
             onViewportChanged()
         }
         tryRestore()
@@ -605,6 +607,7 @@ class CanvasEditorController internal constructor(
         val dy = vp.docY(vp.height / 2f)
         val rested = keep && !input.isGesturing && !input.needsStillPage && !animator.isRunning && !input.pull.holdsView && !vp.isOutOfBounds()
         val atTop = rested && vp.isAtTop()
+        if (keep) graphDesk.placing(vp.focusX, vp.height / 2f)
         vp.padLeft = l; vp.padTop = t; vp.padRight = r; vp.padBottom = b; vp.padKeyboard = keyboard
         if (keep) {
             // keep the zoom relative to the new fit width
@@ -613,6 +616,7 @@ class CanvasEditorController internal constructor(
             // A page that rested goes on resting: not under a bar at the top, not off its edge.
             if (rested) vp.stayWithin(atTop)
             animator.onPlaced()
+            graphDesk.placed(vp.focusX, vp.height / 2f)
             // The padding often changes on every frame (a side panel sliding in): only move the
             // page now; opening pages, saving the view and a new tile level wait until it settles.
             paddingMoving = true

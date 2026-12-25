@@ -446,6 +446,37 @@ class ViewportMathTest {
     }
 
     @Test
+    fun aPageCanBePushedOutFromUnderACard() {
+        val vp = viewport()
+        val scale = vp.scale
+        val x = FloatArray(2)
+        val y = FloatArray(2)
+        vp.txRange(scale, x)
+        vp.tyRange(scale, y)
+        assertEquals("as wide as the window it does not move sideways", x[0], x[1], 0f)
+        val centred = x[0]
+        val end = y[0]
+        val top = y[1]
+        vp.coverRight = 400f
+        vp.coverBottom = 300f
+        assertEquals("nothing gets smaller for it", scale, vp.baseScale, 0f)
+        vp.txRange(scale, x)
+        vp.tyRange(scale, y)
+        assertEquals("its right edge ends beside the card", 1000f - 400f - 12f, 300f * scale + x[0], 0.01f)
+        assertEquals("and the last one ends above it", 800f - 300f - 12f, vp.layout.boundsBottom * scale + y[0], 0.01f)
+        assertEquals("to the other sides there is no more room than before", listOf(centred, top), listOf(x[1], y[1]))
+        vp.tx = x[0]
+        vp.ty = y[0]
+        assertFalse(vp.isOutOfBounds())
+        // the card is gone
+        vp.coverRight = 0f
+        vp.coverBottom = 0f
+        assertTrue(vp.isOutOfBounds())
+        vp.clampNow()
+        assertEquals(listOf(centred, end), listOf(vp.tx, vp.ty))
+    }
+
+    @Test
     fun horizontalPagingCanCentreTheFirstAndLastPage() {
         val layout = PageLayout.build(FloatArray(4) { 595f }, FloatArray(4) { 842f }, ScrollMode.HORIZONTAL)
         val vp = Viewport(1f).apply { setSize(1280, 800); setLayout(layout) }

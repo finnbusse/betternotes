@@ -10,6 +10,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.inkInView
+import de.finnbusse.betternotes.feature.editor.canvas.nearest
 import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.canvas.takeTo
 import de.finnbusse.betternotes.feature.editor.canvas.viewOf
@@ -124,10 +125,10 @@ internal object PlotPlace {
 
     /**
      * Where the page has to go so that all of axes that are there already is seen; null when it can
-     * stay. Main thread.
+     * stay. In a window that is [new] a phone shows them as wide as that. Main thread.
      */
-    fun viewOf(room: PlotRoom, session: GraphSession): PageView? {
-        if (isClear(room, session)) return null
+    fun viewOf(room: PlotRoom, session: GraphSession, new: Boolean = false): PageView? {
+        if (!(new && room.isPhone) && isClear(room, session)) return null
         return viewIn(room, place(room, session.range, session.tickX, session.tickY), session.range, session.originX, session.originY, session.tickX, session.tickY)
     }
 
@@ -241,14 +242,42 @@ internal object PlotPlace {
  * again when it closes. Whoever moves or zooms the page in between has decided where it lies: from
  * then on it stays there. One is made each time the card opens. Main thread.
  */
-internal class PageGlide(private val c: CanvasEditorController, private val pageId: String, private val isPhone: Boolean) {
+internal class PageGlide(private val c: CanvasEditorController, private val pageId: String) {
     private var before: PageView? = null
+
+    /** Where the page lies unless somebody moves it; null while it glides in a canvas that has got another size. */
     private var there: PageView? = now()
 
     /** What was taken when the axes were looked after last. */
     private var taken: List<Rect>? = null
+    private var isPhone = false
+
+    /** Nothing lay on the axes before the canvas got another size; null while it has the one it had. */
+    private var wasClear: Boolean? = null
+    private var isResized = false
+
+    /** The page may lie beyond its place, see [uncover]. */
+    private var isPushed = false
+
+    // between placing and placed
+    private var moved = false
+    private var width = 0
+    private var height = 0
+    private var baseScale = 0f
+    private var aroundX = 0f
+    private var aroundY = 0f
 
     private fun now(): PageView? = c.slot(pageId)?.let(c::viewOf)
+
+    /** The page can be pushed out from under [card], to the left or upwards, wherever that leaves enough of the canvas for it. */
+    private fun uncover(card: Rect?) {
+        val vp = c.viewport
+        isPushed = card != null
+        val window = Rect(0f, 0f, vp.width.toFloat(), vp.height.toFloat())
+        val on = card?.intersect(window)?.takeIf { it.width > 0f && it.height > 0f }
+        vp.coverRight = if (on != null && on.left >= window.width * LEAST_BESIDE) window.right - on.left else 0f
+        vp.coverBottom = if (on != null && on.top >= window.height * LEAST_BESIDE) window.bottom - on.top else 0f
+    }
 
     /** Somebody has moved the page. On its way it is not where it was, but a hand on the page would have ended that. */
     private val isMoved: Boolean
@@ -266,14 +295,47 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
     }
 
     /**
-     * The card has another height, [taken] is what lies on the canvas now (as in [PlotRoom]). When
-     * it would cover a part of the axes of [session] that was clear before, the page makes way.
+     * The card has another height, [taken] is what lies on the canvas now (as in [PlotRoom]), the card
+     * last. When it would cover a part of the axes of [session] that was clear before, the page makes way.
      */
-    fun makeWay(session: GraphSession, taken: List<Rect>, animate: Boolean) {
+    fun makeWay(session: GraphSession, taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
         val last = this.taken
         this.taken = taken
-        if (last == taken || last != null && !PlotPlace.isClear(roomWith(last) ?: return, session)) return
+        this.isPhone = isPhone
+        if (last == taken || last != null && !(wasClear ?: isClear(session, last))) return
         show(session, animate)
+    }
+
+    private fun isClear(session: GraphSession, taken: List<Rect>) = roomWith(taken)?.let { PlotPlace.isClear(it, session) } ?: false
+
+    /** See [GraphDesk.placing]. */
+    fun placing(session: GraphSession?, x: Float, y: Float) {
+        val taken = taken
+        if (wasClear == null && session != null && taken != null) wasClear = isClear(session, taken)
+        moved = isMoved
+        width = c.viewport.width
+        height = c.viewport.height
+        baseScale = c.viewport.baseScale
+        aroundX = x
+        aroundY = y
+    }
+
+    /** See [GraphDesk.placed]. That was no hand on the page: it still lies where it was taken to, and goes back to where it was. */
+    fun placed(x: Float, y: Float) {
+        if (c.viewport.width != width || c.viewport.height != height) isResized = true
+        if (isPushed) uncover(taken?.lastOrNull())
+        val larger = c.viewport.baseScale / baseScale
+        if (!moved) there = if (c.animator.isRunning) null else now()
+        before = before?.let { PageView(it.scale * larger, x - (aroundX - it.left) * larger, y - (aroundY - it.top) * larger) }
+    }
+
+    /** The canvas keeps its size. What was clear on it before is to be clear again. */
+    fun settled(session: GraphSession, animate: Boolean) {
+        if (there == null) there = now()
+        val clear = wasClear ?: return
+        if (clear) show(session, animate)
+        wasClear = null
+        isResized = false
     }
 
     /** The axes of [session] end somewhere else now. On a phone, where they are as wide as the window, all of them is seen again. */
@@ -282,7 +344,14 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
     }
 
     private fun show(session: GraphSession, animate: Boolean) {
-        PlotPlace.viewOf(roomWith(taken ?: return) ?: return, session)?.let { to(it, animate) }
+        val taken = taken ?: return
+        val ps = c.slot(pageId) ?: return
+        if (isMoved) return
+        val view = PlotPlace.viewOf(roomWith(taken) ?: return, session, new = isResized) ?: return
+        // a page as wide as the canvas lies in its middle, and the last one ends above the toolbar: it leaves that place only when it has to
+        uncover(null)
+        if (!PlotPlace.isClear(PlotPlace.roomOf(c, ps, c.nearest(ps, view), taken, isPhone), session)) uncover(taken.lastOrNull())
+        to(view, animate)
     }
 
     private fun roomWith(taken: List<Rect>): PlotRoom? {
@@ -292,14 +361,14 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
         return PlotPlace.roomOf(c, ps, view, taken, isPhone)
     }
 
-    /** The page glides back to where it was in the beginning. */
+    /** The page glides back to where it was in the beginning, one that somebody has pushed out from under the card only as far as it has to. */
     fun back(animate: Boolean) {
-        val to = before ?: return
-        val moved = isMoved
+        val to = before.takeIf { !isMoved }
         before = null
         there = null
         taken = null
-        if (!moved) c.slot(pageId)?.let { c.takeTo(it, to, animate) }
+        uncover(null)
+        if (to != null) c.slot(pageId)?.let { c.takeTo(it, to, animate) } else if (c.viewport.isOutOfBounds()) c.onViewportSettled()
     }
 
     private fun PageView.isNear(o: PageView) =
@@ -308,5 +377,8 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
     private companion object {
         const val SAME_SCALE = 0.005f
         const val SAME_PX = 2f
+
+        /** Less of the canvas than this beside a card is no room for a page: on a phone the card is as wide as the window. */
+        const val LEAST_BESIDE = 0.25f
     }
 }

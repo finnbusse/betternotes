@@ -11,6 +11,9 @@ import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import java.text.DecimalFormatSymbols
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * "Koordinatensystem" and "Funktion ergänzen" on the canvas [c]: puts together what a graph begins
@@ -22,6 +25,7 @@ import java.text.DecimalFormatSymbols
  */
 internal class GraphDesk(private val c: CanvasEditorController, val graphs: GraphBuilder) {
     private var glide: PageGlide? = null
+    private var settling: Job? = null
 
     /** Where the page goes as soon as the card is there. */
     private var first: PageView? = null
@@ -82,15 +86,34 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         graphs.start(session, ControllerPlotCanvas(c, ps.id, isPhone), ps.printedLines, axes, exact = !tools.adaptInk)
     }
 
-    /** The card lies where [taken] says and covers nothing of the graph from here on. */
+    /** The card lies where the last of [taken] says, and nothing of these covers the graph from here on. */
     fun cardIs(taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
         val session = graphs.session ?: return
         val pageId = graphs.pageId ?: return
         this.taken = taken
-        val glide = glide ?: PageGlide(c, pageId, isPhone).also { glide = it }
+        val glide = glide ?: PageGlide(c, pageId).also { glide = it }
         first?.let { glide.to(it, animate) }
         first = null
-        glide.makeWay(session, taken, animate)
+        glide.makeWay(session, taken, isPhone, animate)
+    }
+
+    /**
+     * The canvas gets another size, or the chrome takes another part of it: the page is about to be
+     * placed anew with what is at ([x], [y]) px. [placed] has to follow.
+     */
+    fun placing(x: Float, y: Float) {
+        glide?.placing(graphs.session, x, y)
+    }
+
+    /** What was at the point of [placing] is at ([x], [y]) now. As soon as the size stays as it is, the axes are looked after again. */
+    fun placed(x: Float, y: Float) {
+        val glide = glide ?: return
+        glide.placed(x, y)
+        settling?.cancel()
+        settling = c.scope.launch {
+            do delay(SETTLE_MS) while (c.animator.isRunning)
+            graphs.session?.let { glide.settled(it, animate = true) }
+        }
     }
 
     /** An axis has another end, and nobody holds it any more. */
@@ -101,8 +124,15 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     /** The card is gone. The page glides back to where it was, unless somebody has moved it. */
     fun closed(animate: Boolean) {
         taken = null
+        settling?.cancel()
+        settling = null
         glide?.back(animate)
         glide = null
         first = null
+    }
+
+    private companion object {
+        /** A window that is turned and a divider that is dragged have their size once it was the same for so long. */
+        const val SETTLE_MS = 96L
     }
 }
