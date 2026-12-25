@@ -53,6 +53,9 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
 
     /** Where wet ink, the lasso and the laser are drawn: in the overlay, or on a surface beside Compose that costs less. */
     val ink = InkStage(this, controller)
+
+    /** Where the number in the pill grows with a stroke ([MeasurePillState]). */
+    private val number = InkView(this, NUMBER_W, NUMBER_H) { canvas, _ -> controller.pill.writeNumber(canvas) }
     private val overlayView = LayerView(context, Count.DRAW_OVERLAY) { controller.renderer.drawOverlay(it, ink = ink.place()) }
     private var velocity: VelocityTracker? = null
     private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
@@ -68,6 +71,8 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         val cl = controller.input.classifier
         val vc = ViewConfiguration.get(context)
         cl.touchSlop = vc.scaledTouchSlop.toFloat()
+        cl.decidePx = 8f * controller.density
+        cl.decideDrawingPx = 14f * controller.density
         // about 3 mm: the smallest letters are written in more than the time that counts as well
         cl.writtenPx = 20f * controller.density
         cl.longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
@@ -125,6 +130,8 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         // offer the first one to their children, so the parent hands those over.
         (parent as? View)?.setOnTouchListener { _, e -> onTouchEvent(e) }
         ink.attach()
+        number.attach()
+        controller.pill.beside = number
         controller.attach(this)
         ViewCompat.requestApplyInsets(this)
     }
@@ -132,8 +139,10 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
     override fun onDetachedFromWindow() {
         // The controller may be shown by another view already (a split view on a window that got narrow).
         if (controller.host === this) controller.input.predictor = null
+        if (controller.pill.beside === number) controller.pill.beside = null
         controller.detach(this)
         ink.detach()
+        number.detach()
         (parent as? View)?.setOnTouchListener(null)
         context.applicationContext.unregisterComponentCallbacks(this)
         velocity?.recycle()
@@ -293,6 +302,10 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
 
     private companion object {
         const val TICK_MS = 100L
+
+        /** Holds "10,0 cm" in the size of the pill on a tablet, px. */
+        const val NUMBER_W = 128
+        const val NUMBER_H = 64
 
         /** `MotionEvent.TOOL_TYPE_PALM` (reported by some devices, not in the public SDK). */
         const val TOOL_TYPE_PALM = 5

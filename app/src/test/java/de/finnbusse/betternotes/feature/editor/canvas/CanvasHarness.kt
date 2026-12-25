@@ -232,6 +232,9 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
     private val touching = java.util.TreeMap<Int, Touch>()
     private var touchedAt = 0L
 
+    /** How wide fingers lie on the glass, in px: see [press]. */
+    var touchMajor = 4f
+
     /** Puts a pointer on the glass at screen px, now. */
     fun press(x: Float, y: Float, kind: PointerKind = PointerKind.FINGER, id: Int = 0) {
         if (touching.isEmpty()) touchedAt = SystemClock.uptimeMillis()
@@ -254,13 +257,28 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         touching.remove(id)
     }
 
+    /** The system takes everything off the glass, now. */
+    fun cancel() {
+        touch(MotionEvent.ACTION_CANCEL, touching.firstKey())
+        touching.clear()
+    }
+
+    /** A pen is near to the glass at screen px without touching it; [isGone]: from now on no more. */
+    fun hover(x: Float, y: Float, isGone: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        val e = obtain(now, now, if (isGone) MotionEvent.ACTION_HOVER_EXIT else MotionEvent.ACTION_HOVER_MOVE, intArrayOf(0), arrayOf(PointerKind.STYLUS), floatArrayOf(x), floatArrayOf(y), 0f, 0f)
+        view.dispatchGenericMotionEvent(e)
+        e.recycle()
+        clock = maxOf(clock, now)
+    }
+
     private fun touch(action: Int, id: Int) {
         val ids = touching.keys.toIntArray()
         val all = touching.values.toList()
         val now = SystemClock.uptimeMillis()
         val index = ids.indexOf(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
         val whole = if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) action or index else action
-        dispatch(obtain(touchedAt, now, whole, ids, Array(all.size) { all[it].kind }, FloatArray(all.size) { all[it].x }, FloatArray(all.size) { all[it].y }, 0.5f, 4f))
+        dispatch(obtain(touchedAt, now, whole, ids, Array(all.size) { all[it].kind }, FloatArray(all.size) { all[it].x }, FloatArray(all.size) { all[it].y }, 0.5f, touchMajor))
         clock = maxOf(clock, now)
     }
 

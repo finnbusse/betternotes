@@ -83,6 +83,14 @@ internal object SharedPages {
     /** Text that is just being typed on one of [pageIds] goes onto its page, before something happens to the page. */
     fun finishTyping(docId: String, pageIds: Collection<String>) = controllers.toList().forEach { if (it.docId == docId) it.finishTyping(pageIds) }
 
+    /** Something is about to happen to pages of [docId]: a knob that is being pulled there goes back first, in whichever window. That of [but] goes on. */
+    fun dropPulls(docId: String, but: CanvasEditorController? = null) {
+        for (i in controllers.indices.reversed()) {
+            val c = controllers.getOrNull(i) ?: continue
+            if (c !== but && c.docId == docId) c.knobs.drop()
+        }
+    }
+
     fun publish(change: Change) {
         for (c in controllers.toList()) {
             if (c !== change.source && c.docId == change.source.docId) c.onSharedChange(change)

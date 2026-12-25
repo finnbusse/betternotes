@@ -312,7 +312,7 @@ fn a_plot_is_one_undo_step_and_selects_nothing() {
         assert!(s.samples.iter().all(|p| dirty.contains(p.pos())));
     }
     // The preview is what has been added, bit for bit.
-    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::default(), lifted: Arc::default(), replay: None };
+    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::default(), lifted: Arc::default(), replay: None, knobs: Arc::default() };
     assert!(export_outlines(&alone, Layer::Ink) == shown);
 
     let after = page.view();
@@ -567,6 +567,19 @@ fn axes_are_read_back_on_every_scale() {
                 assert!(axes.origin.distance(origin) < 1e-3 && axes.tick.distance(tick) < 1e-3, "{plot} {axes:?}");
             }
         }
+    }
+}
+
+#[test]
+fn axes_are_read_back_in_parts_of_pi() {
+    for (k, m) in (1..=12).flat_map(|k| (1..=12).map(move |m| (k, m))) {
+        let unit = f64::from(k) * std::f64::consts::PI / f64::from(m);
+        let page = open_page("plot-pi");
+        page.add_plot(&(sheet(vec2(300.0, 400.0), vec2(12.0, 12.0), &format!("{unit} 1"), [24.0, 5.0, 24.0, 5.0]) + AXES), 1).expect("plot");
+        page.select_all(kind::ALL);
+        // A number stands at every whole π, and all of them say which part it is.
+        let read = read_axes(&page.view()).expect("axes").unit_x.expect("a unit");
+        assert!((read - unit).abs() <= 1e-15 * unit, "{k}π/{m}: {read}");
     }
 }
 

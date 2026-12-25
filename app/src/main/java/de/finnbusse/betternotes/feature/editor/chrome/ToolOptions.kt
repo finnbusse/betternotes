@@ -394,20 +394,22 @@ private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState)
 
 @Composable
 private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, stripShown: Boolean, onRoom: (() -> Unit)?) {
-    if (!stripShown) ConnectedChoice(
-        choices = listOf(
-            Choice(LassoMode.FREEFORM, stringResource(R.string.editor_lasso_freeform), R.drawable.ms_lasso_select),
-            Choice(LassoMode.RECTANGLE, stringResource(R.string.editor_lasso_rectangle), R.drawable.ms_select),
-        ),
-        selected = state.lassoMode,
-        onSelect = { mode -> onUpdate { it.copy(lassoMode = mode) } },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Text(
-        stringResource(R.string.editor_lasso_hint),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    if (!stripShown) {
+        ConnectedChoice(
+            choices = listOf(
+                Choice(LassoMode.FREEFORM, stringResource(R.string.editor_lasso_freeform), R.drawable.ms_lasso_select),
+                Choice(LassoMode.RECTANGLE, stringResource(R.string.editor_lasso_rectangle), R.drawable.ms_select),
+            ),
+            selected = state.lassoMode,
+            onSelect = { mode -> onUpdate { it.copy(lassoMode = mode) } },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            stringResource(R.string.editor_lasso_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     if (onRoom != null) BnListGroup { MakeRoomRow(onRoom) }
 }
 

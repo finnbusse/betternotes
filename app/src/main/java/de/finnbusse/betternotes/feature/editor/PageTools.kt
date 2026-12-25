@@ -8,7 +8,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -24,10 +23,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.MakeRoom
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
+import de.finnbusse.betternotes.feature.editor.chrome.ChromePopover
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 import de.finnbusse.betternotes.feature.editor.graph.GraphCardPlace
@@ -53,7 +54,13 @@ internal class PageTools(
     val graphing: CanvasEditorController?,
     val card: GraphCardState?,
 ) {
-    val isSetSquareOn: Boolean get() = canvas?.setSquare?.isOn == true
+    /** What the switch in the [menu] says: a set square that is out of sight when that opens is not there, and the switch brings it. */
+    @Composable
+    fun isSetSquareOn(menu: Any): Boolean {
+        val squares = canvas?.setSquare ?: return false
+        val isElsewhere = remember(menu, squares.square) { squares.isElsewhere }
+        return squares.isOn && !isElsewhere
+    }
 
     /** Lays the set square on the page or takes it away. */
     fun setSquare(layout: GraphLayout): ((Boolean) -> Unit)? {
@@ -94,12 +101,19 @@ internal class PageTools(
         }
     }
 
-    /** The same for the options of the lasso: whoever draws with the finger has no menu of a long press. */
-    @Composable
-    fun makeRoomInView(): (() -> Unit)? {
-        val room = canvas?.makeRoom ?: return null
-        LaunchedEffect(room) { room.look() }
-        return makeRoom()
+    /**
+     * A [tool] in the toolbar was tapped. The options of the lasso have a row for making room too:
+     * whoever draws with the finger has no menu of a long press. They open when it is known whether
+     * the row is there, and where the toolbar has everything else only if it is.
+     */
+    fun onToolTap(tool: Tool, active: Tool, select: (Tool) -> Unit) {
+        val room = canvas?.makeRoom
+        if (tool != Tool.LASSO || active != tool || room == null || chrome.popover is ChromePopover.ToolOptions) return chrome.onToolTapped(tool, active, select)
+        room.look()
+        scope.launch {
+            val hasRow = room.looked()
+            if (chrome.popover == null && canvas.tools.active == tool) chrome.onToolTapped(tool, active, select, hasMore = hasRow)
+        }
     }
 
     /** A key of a keyboard, before the shortcuts are asked; true when the card has used it. */

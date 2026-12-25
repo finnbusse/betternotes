@@ -153,10 +153,10 @@ class KeyPressesTest {
     @Test
     fun fertigLeadsToAMistake() = table {
         session.press("x² − · 3")
+        val mistake = session.current.state as LineState.Mistake
         tap("Fertig")
         assertTrue(felt.isEmpty())
-val mistake = session.current.state as LineState.Mistake
-        assertEquals("the cursor stands behind what is wrong", mistake.signs.last + 1, session.current.typed!!.cursor)
+        assertEquals("the cursor stands in the gap in which something is missing", mistake.signs.first, session.current.typed!!.cursor)
     }
 
     @Test

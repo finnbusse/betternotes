@@ -88,7 +88,7 @@ class PlotPlaceTest {
         // beside the card nothing happens, however high it is
         assertNull(PlotPlace.viewOf(room(tablet, grown), session(270f, 250f)))
         // above it they are in its way
-        val above = session(430f, 40f).apply { startWith(GraphRange(-3, 3, -2, 2)) }
+        val above = testSession(range = GraphRange(-3, 3, -2, 2)).apply { moveOrigin(430f, 40f) }
         val far = tablet.copy(left = tablet.left + 200 * d, top = 270 * d)
         assertTrue(PlotPlace.isClear(room(far, listOf(pills, card(904f, 490f, 1264f, 716f))), above))
         val view = PlotPlace.viewOf(room(far, grown), above)!!
@@ -111,6 +111,33 @@ class PlotPlaceTest {
         assertTrue(taken.none { it.inflate(12 * d - 1f).overlaps(spot.area(view)) })
     }
 
+    /** All that is in view is written on: they go to the nearest place that is free, further down before further up, and take the page along. */
+    @Test
+    fun theyLookOnAllOfThePage() {
+        val taken = listOf(pills, card(904f, 250f, 1264f, 716f))
+        // the page has been scrolled by 200 pt
+        val room = room(tablet.copy(top = tablet.top - 200 * tablet.scale), taken)
+        fun place(vararg written: ClosedFloatingPointRange<Float>): PlotSpot? {
+            val map = InkMap.of(room.whole, d)
+            for (y in written) map.addBox(Rect(room.whole.left, room.view.top + y.start * room.view.scale, room.whole.right, room.view.top + y.endInclusive * room.view.scale))
+            return PlotPlace.findOnPage(room, map, grid, CM, CM)
+        }
+        fun PlotSpot.onPage() = PlotArea.of(originX, originY, CM, CM, range)
+        val below = place(0f..500f)!!
+        assertTrue(below.isFree)
+        assertEquals(GraphRange(), below.range)
+        assertOnACrossing(below)
+        assertTrue("${below.onPage()}", below.onPage().top > 500 && below.onPage().top < 500 + CM && below.onPage().bottom < 842)
+        assertTrue("all of it is seen", taken.none { it.inflate(12 * d - 1f).overlaps(below.area(room.view)) })
+        val above = place(300f..842f)!!
+        assertTrue("${above.onPage()}", above.onPage().bottom < 300 && above.onPage().bottom > 300 - CM)
+        val both = place(300f..500f)!!
+        assertTrue("further down: ${both.onPage()}", both.onPage().top > 500)
+        val small = place(0f..500f, 690f..842f)!!
+        assertEquals("smaller before they cover something", GraphRange(-3, 3, -2, 2), small.range)
+        assertNull("there is no such place", place(0f..842f))
+    }
+
     @Test
     fun onAPhoneTheyAreAsWideAsTheWindow() {
         val view = PageView(412f / 595 * d, 0f, 118 * d)
@@ -127,6 +154,30 @@ class PlotPlaceTest {
         val a = spot.area(view)
         assertEquals("in the middle between the page number and the card", (114 + 12 + 541 - 12) / 2f * d, a.center.y, 1f)
         assertTrue(abs(a.center.x - 206 * d) < 1f)
+    }
+
+    /** Right below the task and flush with it, wherever it stands, but never so far out that the page would have to come off the edge of the window. */
+    @Test
+    fun onAPhoneTheyBeginWhereTheTaskBegins() {
+        val view = PageView(412f / 595 * d, 0f, 118 * d)
+        val taken = listOf(Rect(8 * d, 8 * d, 404 * d, 64 * d), card(8f, 541f, 404f, 907f))
+        val room = PlotRoom(Rect(0f, 0f, 412 * d, 915 * d), view, 595f, 842f, taken, d, isPhone = true)
+        for ((from, to) in listOf(37f to 140f, 150f to 260f, 400f to 560f)) {
+            val map = InkMap.of(824, 1830, d)
+            // the heading, and the task below it
+            for ((above, below) in listOf(40 to 52, 72 to 90)) {
+                map.addBox(Rect(view.left + from * view.scale, view.top + above * view.scale, view.left + to * view.scale, view.top + below * view.scale))
+            }
+            val spot = PlotPlace.find(room, map, grid, CM, CM)
+            assertTrue(spot.isFree)
+            assertOnACrossing(spot)
+            val top = spot.originY - 4 * CM
+            assertTrue("$from: $top", top > 90 && top < 90 + 4 * CM)
+            val there = spot.view!!
+            assertTrue("$from: the page is as wide as the window, ${there.left}", there.left <= 1f && there.left + 595 * there.scale >= room.window.right - 1f)
+            val begin = there.left + from * there.scale
+            assertTrue("$from: it begins at $begin", begin >= 0f && begin + (to - from) * there.scale <= room.window.right)
+        }
     }
 
     @Test

@@ -18,6 +18,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
+import de.finnbusse.betternotes.feature.editor.chrome.PILL_FROM_HANDLE_DP
 import de.finnbusse.betternotes.feature.editor.chrome.PillSide
 import de.finnbusse.betternotes.feature.editor.chrome.PlaceBeside
 import de.finnbusse.betternotes.feature.editor.render.InkGround
@@ -174,7 +175,7 @@ internal class PlotGuest(
     private var caughtX = Float.NaN
     private var caughtY = Float.NaN
 
-    private val pillPlace = PlaceBeside(PillSide.ABOVE, PILL_DP * canvas.density)
+    private val pillPlace = PlaceBeside(PillSide.ABOVE, PILL_FROM_HANDLE_DP * canvas.density)
 
     /** What the pill speaks of, also while it is only still there to be read. */
     private var spoken: Held? = null
@@ -679,9 +680,6 @@ internal class PlotGuest(
         /** So far from its centre a handle or point can be taken. */
         const val REACH_DP = 22f
         const val REACH_PHONE_DP = 24f
-
-        /** From the centre of a handle to the nearest edge of the pill. */
-        private const val PILL_DP = 36f
 
         /** The side of the squares around the left and the right handle that the system leaves alone. */
         private const val EXCLUDED_DP = 48f

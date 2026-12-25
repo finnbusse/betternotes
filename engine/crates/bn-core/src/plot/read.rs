@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use super::axes::{Layout, Scale, NAME_SCALE, TICK};
 use super::digits;
 use super::letters::Parameter;
+use super::link::is_linked;
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_EXACT_COLOR, STROKE_POLYLINE};
 use crate::page::PageView;
@@ -363,7 +364,8 @@ pub fn read_axes(view: &PageView) -> Option<Axes> {
     let stretch = dvec2(ticks_y.stretch, ticks_x.stretch);
     let tick = dvec2(ticks_x.distance / stretch.x, ticks_y.distance / stretch.y);
     // Whether the ink keeps its colour on every ground says nothing about what it is.
-    let polylines = || strokes.iter().filter(|s| s.shape.is_none() && s.flags & !STROKE_EXACT_COLOR == STROKE_POLYLINE);
+    // The sliders of a plot are neither its numbers nor its graphs.
+    let polylines = || strokes.iter().filter(|s| s.shape.is_none() && s.flags & !STROKE_EXACT_COLOR == STROKE_POLYLINE && !is_linked(s));
     let lines: Vec<Vec<DVec2>> = polylines()
         .filter(|s| s.samples.len() <= digits::MAX_POINTS)
         .map(|s| s.samples.iter().map(|p| dvec2((f64::from(p.x) - y.at) / stretch.x, (f64::from(p.y) - x.at) / stretch.y)).collect())

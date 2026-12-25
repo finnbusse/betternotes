@@ -21,14 +21,14 @@ internal class WindowFrames(private val activity: Activity) {
     /** The canvas views in the window, from left to right. */
     fun canvases(): List<CanvasHostView> = all().filterIsInstance<CanvasHostView>().sortedBy { place(it).left }
 
-    /** Views wet ink is drawn in beside the canvas, one for every canvas. */
-    fun inkViews(): List<View> {
+    /** Small views that are drawn in beside a canvas. */
+    private fun smallViews(): List<View> {
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
         return (0 until content.childCount).map(content::getChildAt).filterIsInstance<LayerView>()
     }
 
-    /** The one ink view of a window with one canvas. */
-    val inkView: View get() = inkViews().single()
+    /** Those for wet ink, one for every canvas. They are square; beside each there is one for the number in the pill. */
+    fun inkViews(): List<View> = smallViews().filter { it.width == it.height }
 
     /** What was drawn again in the latest frame. */
     var pagesDrawn = false
@@ -38,11 +38,11 @@ internal class WindowFrames(private val activity: Activity) {
     var inkViewDrawn = false
         private set
 
-    /** Pixels of the window that the latest frame had to draw again: all of them unless only ink views have changed. */
+    /** Pixels of the window that the latest frame had to draw again: all of them unless only small views have changed. */
     var damaged = 0L
         private set
 
-    private var inkWasAt = emptyList<Rect>()
+    private var smallWereAt = emptyList<Rect>()
 
     /** Where a view is in the window, moved and scaled as it is. */
     fun place(v: View): Rect {
@@ -84,24 +84,24 @@ internal class WindowFrames(private val activity: Activity) {
 
     fun next(): Bitmap {
         window.viewTreeObserver.dispatchOnPreDraw()
-        val inkViews = inkViews()
+        val small = smallViews()
         val hosts = canvases()
-        val inkAt = inkViews.map(::place)
-        val dirtyInk = inkViews.map { it.isDirty }
-        val others = all().any { it !is ViewGroup && it !in inkViews && it.isDirty }
+        val smallAt = small.map(::place)
+        val dirty = small.map { it.isDirty }
+        val others = all().any { it !is ViewGroup && it !in small && it.isDirty }
         pagesDrawn = hosts.any { it.getChildAt(0).isDirty }
         overlayDrawn = hosts.any { it.getChildAt(1).isDirty }
-        inkViewDrawn = dirtyInk.any { it }
+        inkViewDrawn = inkViews().any { it.isDirty }
         val whole = window.width.toLong() * window.height
         damaged = if (others) whole else {
             val area = Rect()
-            for (i in inkViews.indices) if (dirtyInk[i]) {
-                area.union(inkAt[i])
-                inkWasAt.getOrNull(i)?.let(area::union)
+            for (i in small.indices) if (dirty[i]) {
+                area.union(smallAt[i])
+                smallWereAt.getOrNull(i)?.let(area::union)
             }
             if (area.intersect(0, 0, window.width, window.height)) area.width().toLong() * area.height() else 0
         }
-        inkWasAt = inkAt
+        smallWereAt = smallAt
         return picture()
     }
 

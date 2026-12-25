@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import de.finnbusse.betternotes.core.model.PenStyle
@@ -22,7 +23,8 @@ internal fun glassMmPerPt(scale: Float, density: Float): Float = scale / (densit
  * Something that lies on the page and can be touched: the set square, the handles of a graph, the
  * line of making room. It belongs to one canvas ([PageGuests]); in a split view each side has its own.
  *
- * A touch goes [claim], [move] …, [end]. A second finger is offered with [pairBegin]: if it is
+ * A touch goes [claim], [move] …, [end]. Where only the way of the finger can tell what it means,
+ * [isUndecided] says so and [decide] comes in between. A second finger is offered with [pairBegin]: if it is
  * taken, [pairMove] … and [pairEnd] follow, and the finger that is left goes on with [move]. Every
  * claim that was answered with true is ended by exactly one [end], unless the guest was removed
  * before.
@@ -31,8 +33,23 @@ internal interface PageGuest {
     /** What lies higher is drawn later and asked first. Never changes. */
     val z: Int
 
-    /** Draws it on the overlay, above the ink. Each frame of the overlay: no allocation. */
+    /**
+     * Draws it on the overlay, above the ink; while a stroke runs over it also on top of that stroke
+     * ([InkStage]). Each frame of either: no allocation.
+     */
     fun draw(canvas: Canvas)
+
+    /**
+     * Draws what of it goes along with the pen, above everything else of it. It is drawn with the wet
+     * ink and changes at the price of that: whoever changes it asks for the ink to be drawn.
+     */
+    fun drawWithInk(canvas: Canvas) = Unit
+
+    /** Adds to [area] what [drawWithInk] paints on now. */
+    fun coverWithInk(area: RectF) = Unit
+
+    /** Whether [covered] says no for all that [drawWithInk] paints on now. Asked where [coverWithInk] is too coarse. */
+    fun isInkFree(covered: Covered): Boolean = true
 
     /**
      * Draws what of it lies on the paper of [ps] but under the ink, a shadow for instance. It is a
@@ -40,17 +57,30 @@ internal interface PageGuest {
      */
     fun drawUnderInk(canvas: Canvas, ps: PageSlot) = Unit
 
-    /**
-     * True when it lies over a part of the area. Wet ink there is drawn below it, as finished ink
-     * is; elsewhere the ink keeps its short way to the display.
-     */
+    /** True when it lies over a part of the area. Wet ink there is drawn below it, as finished ink is. */
     fun covers(left: Float, top: Float, right: Float, bottom: Float): Boolean = false
 
-    /** Moves by [dt] seconds; true while it goes on moving. What it looked like is drawn again by itself. */
+    /** Moves by [dt] seconds; true while it goes on moving. The overlay is drawn again by itself, unless it [movesWithInk]. */
     fun step(dt: Float): Boolean = false
+
+    /** Nothing of it moves but what [drawWithInk] draws: it asks for that picture itself. */
+    val movesWithInk: Boolean get() = false
 
     /** A pointer went down; true = it is meant for this. */
     fun claim(x: Float, y: Float, kind: PointerKind): Boolean
+
+    /**
+     * Asked right after [claim] has said yes: the pointer only may be meant for this. It is followed
+     * without a [move] until it has gone some dp and [decide] is asked, however long it rests before.
+     */
+    val isUndecided: Boolean get() = false
+
+    /**
+     * The pointer that perhaps holds this is at ([x], [y]), far enough from where it came down that its
+     * way says what it means. True = it holds this. False = it never did: a cancelled [end] follows, and
+     * the pointer moves the page or draws, with every point it has gone through.
+     */
+    fun decide(x: Float, y: Float): Boolean = true
 
     /** The one pointer that holds it is at a new place. */
     fun move(x: Float, y: Float)
@@ -95,11 +125,12 @@ internal interface PageGuest {
 
 /**
  * The guests of one canvas. While [readOnly] is true they are neither drawn nor asked, and come
- * back afterwards as they were. [redraw] asks for a new picture of the overlay.
+ * back afterwards as they were. [redraw] asks for a new picture of the overlay, with true for one of
+ * the pages as well: what a guest draws under the ink is a part of that.
  *
  * Guests may come and go at any time, also while one of them is being called.
  */
-internal class PageGuests(private val readOnly: () -> Boolean, private val redraw: () -> Unit) {
+internal class PageGuests(private val readOnly: () -> Boolean, private val redraw: (pages: Boolean) -> Unit) {
     /** From the lowest to the highest. Never changed, only replaced. */
     private var guests = NONE
     private var held: PageGuest? = null
@@ -118,7 +149,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         if (guest in guests) return
         val at = guests.indexOfFirst { it.z > guest.z }.let { if (it < 0) guests.size else it }
         guests = Array(guests.size + 1) { if (it < at) guests[it] else if (it == at) guest else guests[it - 1] }
-        redraw()
+        redraw(false)
     }
 
     /** Takes [guest] away. A pointer that still holds it does nothing from now on. */
@@ -126,7 +157,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         if (guest !in guests) return
         guests = guests.filter { it !== guest }.toTypedArray()
         if (held === guest) held = null
-        redraw()
+        redraw(false)
     }
 
     /** The guest of the class [type], or null. */
@@ -140,15 +171,34 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         for (g in guests) g.draw(canvas)
     }
 
+    /** What goes along with the pen, on the surface that has the wet ink. */
+    fun drawWithInk(canvas: Canvas) {
+        if (guests.isEmpty() || readOnly()) return
+        for (g in guests) g.drawWithInk(canvas)
+    }
+
+    /** Adds to [area] what [drawWithInk] paints on now. */
+    fun coverWithInk(area: RectF) {
+        if (guests.isEmpty() || readOnly()) return
+        for (g in guests) g.coverWithInk(area)
+    }
+
+    /** See [PageGuest.isInkFree]. */
+    fun isInkFree(covered: Covered): Boolean {
+        if (guests.isEmpty() || readOnly()) return true
+        for (g in guests) if (!g.isInkFree(covered)) return false
+        return true
+    }
+
     fun drawUnderInk(canvas: Canvas, ps: PageSlot) {
         if (guests.isEmpty() || readOnly()) return
         for (g in guests) g.drawUnderInk(canvas, ps)
     }
 
-    /** True when one of them lies over a part of the area: wet ink there belongs below them. */
-    fun covers(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+    /** True when one of them lies over a part of the area: wet ink there belongs below them. Those of the class [but] are left out. */
+    fun covers(left: Float, top: Float, right: Float, bottom: Float, but: Class<out PageGuest>? = null): Boolean {
         if (guests.isEmpty() || readOnly()) return false
-        for (g in guests) if (g.covers(left, top, right, bottom)) return true
+        for (g in guests) if (but?.isInstance(g) != true && g.covers(left, top, right, bottom)) return true
         return false
     }
 
@@ -159,9 +209,13 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
             return false
         }
         var again = false
-        for (g in guests) if (g.step(dt)) again = true
-        if (again || moving) redraw()
-        moving = again
+        var moves = false
+        for (g in guests) if (g.step(dt)) {
+            again = true
+            if (!g.movesWithInk) moves = true
+        }
+        if (moves || moving) redraw(false)
+        moving = moves
         return again
     }
 
@@ -178,6 +232,12 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         }
         return false
     }
+
+    /** The pointer that was claimed last only may be meant for the guest that took it. */
+    val isUndecided: Boolean get() = held?.isUndecided ?: false
+
+    /** See [PageGuest.decide]. */
+    fun decide(x: Float, y: Float): Boolean = held?.decide(x, y) ?: true
 
     fun move(x: Float, y: Float) {
         held?.move(x, y)
@@ -227,7 +287,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
     /** What [readOnly] says has changed: a held guest is let go, and all of them go or come back. */
     fun onReadOnlyChanged() {
         if (readOnly()) end(0f, 0f, 0f, 0f, tap = false, cancelled = true)
-        if (guests.isNotEmpty()) redraw()
+        if (guests.isNotEmpty()) redraw(true)
     }
 
     private companion object {

@@ -69,6 +69,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         c.input.requestTilesOutOfView()
         c.selectionState.checkLeaving()
         c.makeRoom.checkLeaving()
+        c.knobs.checkLeaving()
         c.flight?.let { if (!it.isShown && isComplete()) c.host?.post { it.isShown = true } }
     }
 
@@ -214,6 +215,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         // the ground reaches a little further, so that no pixel at the edge of the clip is left out
         val room = 1f / s
         drawGround(canvas, ps, area.left - room, area.top - room, area.right + room, area.bottom + room)
+        c.guests.drawUnderInk(canvas, ps)
         setPageToScreen(ps)
         parts.highlight(canvas, ps.ground, area.left, area.top, area.right, area.bottom, pageToScreen) { blend ->
             canvas.saveLayer(layerLimits, blend)
@@ -324,6 +326,16 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
+    /** True when a tile that is seen on [area] (page pt, in view) [has] it. */
+    fun isInATile(ps: PageSlot, layer: Int, area: RectF, has: (Tile) -> Boolean): Boolean {
+        TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
+        for (row in range[1]..range[3]) for (col in range[0]..range[2]) {
+            pieces.find(ps, layer, renderLevel, col, row)
+            for (i in 0 until pieces.size) if (has(pieces[i].tile)) return true
+        }
+        return false
+    }
+
     /**
      * True when every tile of the layer on [area] (page pt) [has] it, in view and out of view, at any
      * level. Asks for the others: they are from a moment one can come back to.
@@ -428,9 +440,11 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         if (ink) c.input.drawWetHighlighters(canvas)
         c.selectionState.drawLeaving(canvas)
         c.makeRoom.drawInk(canvas)
+        c.knobs.drawInk(canvas)
         c.input.drawOverlay(canvas, ink)
         c.selectionState.draw(canvas)
         c.guests.draw(canvas)
+        if (ink) c.guests.drawWithInk(canvas)
         c.input.pull.draw(canvas)
     }
 

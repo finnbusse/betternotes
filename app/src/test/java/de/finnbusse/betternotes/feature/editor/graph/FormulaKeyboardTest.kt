@@ -161,9 +161,10 @@ class FormulaKeyboardTest {
         tap("3")
         rest()
         node("Fertig").assertIsEnabled()
+        val mistake = session!!.f.state as LineState.Mistake
         tapOn("Fertig")
         assertEquals(0, done)
-        assertEquals((session!!.f.state as LineState.Mistake).signs.last + 1, session!!.f.formula.cursor)
+        assertEquals(mistake.signs.first, session!!.f.formula.cursor)
         tap("⌫")
         tapOn("Fertig")
         assertEquals(1, done)

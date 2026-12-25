@@ -39,6 +39,13 @@ class Viewport(var density: Float = 1f) {
     /** The same as soon as the keyboard sets out, while [padKeyboard] still follows its way up. */
     var keyboardDue = 0f
 
+    /**
+     * What a card takes of the window from its right and from its lower edge (px), as long as the
+     * page has to be pushed out from under it. As with the keyboard no page is made smaller for it.
+     */
+    var coverRight = 0f
+    var coverBottom = 0f
+
     var layout: PageLayout = PageLayout.infinite()
         private set
 
@@ -124,6 +131,7 @@ class Viewport(var density: Float = 1f) {
             out[1] = max(out[1], focusX - layout.centerX(0) * s)
             out[0] = min(out[0], focusX - layout.centerX(layout.count - 1) * s)
         }
+        if (coverRight > 0f) out[0] = min(out[0], width - coverRight - margin - layout.boundsRight * s)
     }
 
     fun tyRange(s: Float, out: FloatArray) = tyRange(s, padKeyboard, out)
@@ -133,6 +141,7 @@ class Viewport(var density: Float = 1f) {
         val below = padBottom - padKeyboard + margin
         range(layout.boundsTop, layout.boundsBottom, s, height.toFloat(), padTop + margin, below, out)
         if (keyboard > 0f) out[0] = min(out[0], height - below - keyboard - layout.boundsBottom * s)
+        if (coverBottom > 0f) out[0] = min(out[0], height - coverBottom - margin - layout.boundsBottom * s)
     }
 
     private fun range(lo: Float, hi: Float, s: Float, size: Float, padA: Float, padB: Float, out: FloatArray) {
@@ -259,7 +268,7 @@ class Viewport(var density: Float = 1f) {
  * starts from the place it had at first, not from the step before: a page that had to give way at
  * the narrowest point does not end up somewhere else.
  */
-internal class RoomPlace {
+internal class PlaceInRoom {
     private val room = FloatArray(7)
     private val now = FloatArray(7)
     private var layout: PageLayout? = null
@@ -275,6 +284,10 @@ internal class RoomPlace {
     private var lastScale = 0f
     private var lastTx = 0f
     private var lastTy = 0f
+
+    /** The page kept what was at its upper edge in the last step, not what was in the middle. */
+    var keepsTop = false
+        private set
 
     /** Nothing but its room has moved the page since [take]. */
     fun isStill(vp: Viewport) = layout === vp.layout && vp.scale == lastScale && vp.tx == lastTx && vp.ty == lastTy
@@ -304,8 +317,8 @@ internal class RoomPlace {
             // Only higher or lower: more or less of the page is uncovered at the bottom, it stands still.
             // Otherwise it gets larger or smaller around its middle.
             val s = vp.baseScale * zoom
-            val stands = now[1] != room[1] && abs(s - scale) < 1e-4f
-            if (stands) vp.place(s, x, top, vp.focusX, vp.padTop) else vp.place(s, x, y, vp.focusX, vp.height / 2f)
+            keepsTop = now[1] != room[1] && abs(s - scale) < 1e-4f
+            if (keepsTop) vp.place(s, x, top, vp.focusX, vp.padTop) else vp.place(s, x, y, vp.focusX, vp.height / 2f)
             if (rested) vp.stayWithin(fromTop)
         }
         lastScale = vp.scale

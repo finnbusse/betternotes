@@ -190,6 +190,9 @@ class History {
         }
     }
 
+    /** What [popUndo] or [popRedo] would give. */
+    internal fun next(undo: Boolean): Entry? = (if (undo) this.undo else redo).lastOrNull()
+
     fun popUndo(): Entry? = undo.removeLastOrNull()?.also { redo += it; changed() }
     fun popRedo(): Entry? = redo.removeLastOrNull()?.also { undo += it; changed() }
 
@@ -204,12 +207,13 @@ class History {
     }
 
     /**
-     * Forgets everything about a page (deleted). Page-text steps keep their part of the page,
-     * detached from its (gone) engine history: their undo re-creates the page from what they recorded.
+     * Forgets the steps on a page that was closed or deleted: the engine does not know them any more.
+     * Page-text steps keep their part of the page, detached from its (gone) engine history: their undo
+     * re-creates the page from what they recorded. A step that took lines to the page stays as well.
      */
     fun dropPage(pageId: String) {
         var changed = false
-        for (e in undo + redo) e.room?.onPageGone(pageId)
+        for (e in undo + redo) e.room?.onStepsLost(pageId)
         for (e in undo + redo) e.group?.parts?.forEach { if (it.pageId == pageId && !it.detached) { it.detached = true; changed = true } }
         if (undo.removeAll { it.group == null && it.pageId == pageId } or redo.removeAll { it.group == null && it.pageId == pageId }) changed = true
         if (changed) changed()

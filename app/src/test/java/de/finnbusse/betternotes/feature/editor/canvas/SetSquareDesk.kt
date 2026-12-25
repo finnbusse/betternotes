@@ -57,6 +57,7 @@ internal class SetSquareDesk(
 
     var pagesDrawn = 0
     var overlaysDrawn = 0
+    var inksDrawn = 0
     val felt = ArrayList<Tick>()
     var penNear = false
     private var frameAsked = false
@@ -82,6 +83,10 @@ internal class SetSquareDesk(
     override fun redraw(pages: Boolean) {
         overlaysDrawn++
         if (pages) pagesDrawn++
+    }
+
+    override fun redrawInk() {
+        inksDrawn++
     }
 
     override fun requestFrame() {
@@ -285,6 +290,7 @@ internal class SetSquareDesk(
     fun draw(canvas: Canvas, backdrop: Int = Color.LTGRAY) {
         drawPages(canvas, backdrop)
         guests.draw(canvas)
+        guests.drawWithInk(canvas)
     }
 
     override fun close() {

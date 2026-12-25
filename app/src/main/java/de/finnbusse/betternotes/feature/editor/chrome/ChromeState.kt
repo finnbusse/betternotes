@@ -149,13 +149,13 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
         popover = if (popover?.let { it::class } == next::class) null else next
     }
 
-    /** A tool button was tapped: select it, or toggle its options when it already is active. */
-    fun onToolTapped(tool: Tool, active: Tool, select: (Tool) -> Unit) {
+    /** A tool button was tapped: select it, or toggle its options when it already is active. They have [hasMore] than the settings of the tool. */
+    fun onToolTapped(tool: Tool, active: Tool, select: (Tool) -> Unit, hasMore: Boolean = false) {
         if (tool != active) {
             popover = null
             beforeShapes = if (tool != Tool.SHAPE) null else if (active == Tool.HIGHLIGHTER) active else Tool.PEN
             select(tool)
-        } else if (tool.hasOptions(fullStrip)) {
+        } else if (hasMore || tool.hasOptions(fullStrip)) {
             popover = if (popover is ChromePopover.ToolOptions) null else ChromePopover.ToolOptions(tool)
         }
     }
@@ -210,11 +210,11 @@ class EditorLayoutState(pagePanelOpen: Boolean = false, toolbarCollapsed: Boolea
 
 /**
  * Tools with settings in a popover (text formatting appears while editing instead). What the
- * laser pointer has to offer is already there while [fullStrip].
+ * lasso and the laser pointer have to offer is already there while [fullStrip].
  */
 internal fun Tool.hasOptions(fullStrip: Boolean): Boolean = when (this) {
-    Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SHAPE, Tool.LASSO -> true
-    Tool.LASER -> !fullStrip
+    Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SHAPE -> true
+    Tool.LASSO, Tool.LASER -> !fullStrip
     Tool.TEXT, Tool.PAN -> false
 }
 

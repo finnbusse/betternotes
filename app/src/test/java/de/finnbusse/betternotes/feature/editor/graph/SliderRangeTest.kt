@@ -287,8 +287,11 @@ class SliderRangeTest {
 
     @Test
     fun withoutRoomTheNumbersMoveOn() {
-        val hand = Hand("2,5").to(1.2f, speed = 200f)
+        val hand = Hand("2,5")
+        assertFalse(hand.pull.isMovingOn)
+        hand.to(1.2f, speed = 200f)
         assertEquals(SliderLine(-3, 3), hand.pull.line)
+        assertTrue("time alone goes on with it", hand.pull.isMovingOn)
         hand.rest(408)
         assertEquals(SliderLine(-2, 4), hand.pull.line)
         assertEquals("the knob stays at the end", 4f, hand.pull.position, 1e-4f)
@@ -302,6 +305,7 @@ class SliderRangeTest {
         hand.rest(1600)
         assertEquals("0 is always on it", SliderLine(0, 6), hand.pull.line)
         assertEquals("said once", 1, hand.felt.count { it == KnobEvent.REJECT })
+        assertFalse("and nothing more comes", hand.pull.isMovingOn)
         assertEquals(KnobRest(Exact.of(6), SliderLine(0, 6), -3), hand.up())
         val left = Hand("−2,5").to(-1.2f).rest(2000)
         assertEquals(KnobRest(Exact.of(-6), SliderLine(-6, 0), 3), left.up())

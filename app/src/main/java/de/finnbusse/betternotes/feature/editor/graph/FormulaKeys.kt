@@ -558,8 +558,8 @@ private fun KeyNode(session: GraphSession, cap: Cap, presses: KeyPresses, index:
                 else -> (cap as Cap.Write).key.char.toString()
             }
             if (cap == Cap.Cancel || cap == Cap.Done) role = Role.Button else textEntryKey()
-            // "Fertig" leads to a mistake, so it is not off then
-            if (!session.can(cap) && (cap != Cap.Done || session.rows.none { it.state is LineState.Mistake })) disabled()
+            // "Fertig" leads to what is in its way, so it is not off then
+            if (!session.can(cap) && (cap != Cap.Done || session.inTheWay == null)) disabled()
             onClick { presses.click(index) }
             when (cap) {
                 Cap.Cursor -> {

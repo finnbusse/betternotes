@@ -502,6 +502,37 @@ internal class SetSquarePainter(private val density: Float) {
         canvas.restore()
     }
 
+    /** Adds to [out] (px of the canvas) where [drawInked] draws. */
+    fun coverInked(look: SetSquareLook, out: RectF) {
+        if (look.inked <= SEEN) return
+        val scale = look.k * density
+        val a = Math.toRadians(look.turn.toDouble())
+        val c = cos(a).toFloat()
+        val s = sin(a).toFloat()
+        val up = EDGE_LENGTH[TEN] * PrintSteps.unit(look.printK) * density * (look.k / look.printK)
+        val room = LINE_DP * density
+        for (mm in 0..1) for (high in 0..1) {
+            val along = (if (mm == 0) look.inkedFrom else look.inkedTo) * scale
+            val x = look.x + along * c + high * up * s
+            val y = look.y + along * s - high * up * c
+            out.union(x - room, y - room, x + room, y + room)
+        }
+    }
+
+    /** Whether [covered] says no for all that [drawInked] draws. */
+    fun isInkedFree(look: SetSquareLook, covered: Covered): Boolean {
+        if (look.inked <= SEEN) return true
+        val scale = look.k * density
+        val a = Math.toRadians(look.turn.toDouble())
+        val c = cos(a).toFloat()
+        val s = sin(a).toFloat()
+        val up = EDGE_LENGTH[TEN] * PrintSteps.unit(look.printK) * density * (look.k / look.printK)
+        val room = LINE_DP * density
+        val from = min(look.inkedFrom, look.inkedTo) * scale - room
+        val to = max(look.inkedFrom, look.inkedTo) * scale + room
+        return isFree(look.x + from * c, look.y + from * s, c, s, to - from, low = -up - room, high = room, covered)
+    }
+
     /** Fills the array of the drawn millimetres for this zoom: when the pen is caught, not while it draws. */
     fun prepareInk(look: SetSquareLook) {
         print(look.printK)

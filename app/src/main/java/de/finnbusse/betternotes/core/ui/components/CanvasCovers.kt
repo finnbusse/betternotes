@@ -26,6 +26,9 @@ class CanvasCovers {
         var top = 0f
         var right = 0f
         var bottom = 0f
+
+        /** Its shadow reaches so far beyond that, in every direction. */
+        var margin = 0f
     }
 
     private val covers = ArrayList<Cover>()
@@ -37,16 +40,22 @@ class CanvasCovers {
     fun touch(left: Float, top: Float, right: Float, bottom: Float): Boolean {
         for (i in covers.indices) {
             val c = covers[i]
-            if (left < c.right && right > c.left && top < c.bottom && bottom > c.top) return true
+            val m = c.margin
+            if (left >= c.right + m || right <= c.left - m || top >= c.bottom + m || bottom <= c.top - m) continue
+            // a shadow goes round the corners
+            val dx = max(0f, max(c.left - right, left - c.right))
+            val dy = max(0f, max(c.top - bottom, top - c.bottom))
+            if (dx == 0f && dy == 0f || dx * dx + dy * dy < m * m) return true
         }
         return false
     }
 
-    internal fun put(cover: Cover, left: Float, top: Float, right: Float, bottom: Float) {
+    internal fun put(cover: Cover, left: Float, top: Float, right: Float, bottom: Float, margin: Float) {
         cover.left = left
         cover.top = top
         cover.right = right
         cover.bottom = bottom
+        cover.margin = margin
         if (cover !in covers) covers += cover
         for (i in onMoved.indices) onMoved[i]()
     }
@@ -97,10 +106,11 @@ private class CoverNode(var margin: Dp) : Modifier.Node(), GlobalPositionAwareMo
         val m = with(requireDensity()) { margin.toPx() }
         covers.put(
             cover,
-            min(min(a.x, b.x), min(c.x, d.x)) - m,
-            min(min(a.y, b.y), min(c.y, d.y)) - m,
-            max(max(a.x, b.x), max(c.x, d.x)) + m,
-            max(max(a.y, b.y), max(c.y, d.y)) + m,
+            min(min(a.x, b.x), min(c.x, d.x)),
+            min(min(a.y, b.y), min(c.y, d.y)),
+            max(max(a.x, b.x), max(c.x, d.x)),
+            max(max(a.y, b.y), max(c.y, d.y)),
+            m,
         )
     }
 

@@ -970,6 +970,15 @@ the folder once.
 `ServerBackupLogTest.theServerGetsWhatOnlyTheLogHadAndNeverTheLog`, `TabletCopyPartsTest`,
 `PartsMeetTest`.
 
+### A slider that is being pulled
+
+While a finger pulls the slider of a graph the page does not change: its ink stays on the page, is only left
+out of the picture, and is what a save, an export, a backup and the log have. The new value is one
+change when the finger lets go, in the log like any other. Whatever ends the pull otherwise
+(undo, Back, the pen, a second finger, the app going away, a change of the window or of the page elsewhere)
+leaves the page byte for byte as it was; undo and redo of a new value lead to exactly the content
+before and after it. A process that ends meanwhile loses the pull and nothing else. *Tests:* `KnobEndsTest`, `KnobInkTest`.
+
 ### Text that is being typed
 
 An open text box or page text goes into the log as a *draft* 0.7 seconds after a key at the latest
@@ -1029,6 +1038,30 @@ back a second time. Undo and redo wait while lines are on their way, whichever w
 (`SharedPages.movesLines`). *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
 `…theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk`,
 `…undoInTheOtherHalfMeansTheLinesThatAreJustGoing`, `HistoryTest`.
+
+**Undo finds the lines wherever their page has gone.** The new page can be closed with its half of a split
+view, deleted, put back, or moved to another notebook and back before somebody presses undo. The step
+keeps the name of that page and which elements went there, and only the undo of the engine is lost with
+it. So when the page is not at hand, undo and redo look for it first (`RoomCommit.find`): in this notebook,
+under the name it got when it was moved (`PageRepository.movedTo`), or in the trash. Still here, it is opened
+and gives the lines back. In the trash, the lines come back to where they were and are taken out of
+the deleted page as well (`TrashStore.leaveOut`), so that putting it back brings only the rest. In another
+notebook they stay, and undo says so instead of writing them a second time. *Tests:*
+`WiredUndoE2ETest.undoFindsTheNewPageThatNobodyHasOpen`,
+`…undoTakesTheLinesFromAPageThatWasDeletedAndPutBack`, `…aPageThatIsPutBackAfterUndoDoesNotBringTheLinesAgain`,
+`…whatElseWasOnThePageComesBackWithoutTheLines`, `…linesInAnotherNotebookStayThere`,
+`…undoFindsThePageThatWentToAnotherNotebookAndCameBack`, `…aStrokeOnThePageThatWasPutBackIsUndoneBeforeTheLines`.
+
+**A backup that is being written has what moves meanwhile.** It copies one page file after the other
+while the app is used, and that takes minutes: lines that go to another page, or come back from there,
+would be missing in it when one of the two files was read before and the other after. So a
+backup announces itself (`FilesBefore`), and as long as it runs everything that moves content first
+saves both pages as they were and puts copies of their files aside: `PageStore.moveContent`, and
+the trash before it takes lines out of a deleted page. The backup reads those copies instead. Its list of
+files and its tables are made anew when something moved while they were read. The copies of single
+notebooks (sections 13 and 17) compare each file with what they were told and begin again. *Tests:*
+`WiredUndoE2ETest.aBackupHasTheLinesThatGoToANewPageWhileItIsWritten`,
+`…aBackupHasTheLinesThatComeBackWhileItIsWritten`.
 
 ### Recordings
 

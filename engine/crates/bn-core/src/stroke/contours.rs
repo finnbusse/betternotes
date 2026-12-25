@@ -19,6 +19,11 @@ impl Contours {
         Contours::default()
     }
 
+    /// An empty list with room for that many vertices.
+    pub fn with_room(vertices: usize) -> Contours {
+        Contours { coords: Vec::with_capacity(2 * vertices), ends: Vec::with_capacity(1) }
+    }
+
     /// Number of closed contours.
     #[inline]
     pub fn len(&self) -> usize {

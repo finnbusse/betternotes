@@ -16,6 +16,7 @@ use crate::geom::{Affine, Rect, Vec2};
 use crate::hit;
 use crate::journal::{self, Content, Draft, FilePrint, PageLog};
 use crate::model::{kind, BoxElement, Element, ElementList, Stroke};
+use crate::plot::Knobs;
 use crate::storage::{self, Health, Recovery};
 
 /// Maximum number of undo steps kept per page.
@@ -68,6 +69,8 @@ pub struct PageView {
     pub lifted: Arc<Vec<u64>>,
     /// Active replay window.
     pub replay: Option<Replay>,
+    /// The sliders of its plots, shared by all views that show the same elements.
+    pub(crate) knobs: Knobs,
 }
 
 impl PageView {
@@ -392,6 +395,7 @@ impl Page {
             selection: state.selection.clone(),
             lifted: state.lifted.clone(),
             replay: None,
+            knobs: Knobs::default(),
         });
         Ok(Arc::new(Page {
             path: path.to_owned(),
@@ -506,6 +510,7 @@ impl Page {
             selection: state.selection.clone(),
             lifted: state.lifted.clone(),
             replay: state.replay,
+            knobs: if state.revision == revision { last.knobs.clone() } else { Knobs::default() },
         });
         let mut views = self.views.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         if views.len() == VIEWS_KEPT {
@@ -886,6 +891,11 @@ impl Page {
         self.view().elements.iter().find(|e| e.id() == id).map_or(0, |e| e.created_ms())
     }
 
+    /// Ids of all elements in z-order.
+    pub fn element_ids(&self) -> Vec<u64> {
+        self.view().elements.iter().map(|e| e.id()).collect()
+    }
+
     /// Box elements matching `kind_mask` as the JSON documented at `NativeEngine.elementsJson`.
     pub fn elements_json(&self, kind_mask: u32) -> String {
         let view = self.view();
@@ -1181,6 +1191,8 @@ mod tests {
         assert_eq!(p.hit(Vec2 { x: 500.0, y: 500.0 }, 2.0, kind::ALL), 0);
         assert_eq!(p.element_time(image), 1_700_000_000_000);
         assert_eq!(p.element_time(12345), 0);
+        let ids = p.element_ids();
+        assert!(ids.contains(&image) && ids.iter().all(|id| p.element_time(*id) != 0));
 
         p.set_replay(Some(Replay { start_ms: 0, end_ms: 10, cursor_ms: 2 }));
         assert!(p.elements_json(kind::TEXT).contains("\"dim\":true"));

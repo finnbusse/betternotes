@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -387,7 +388,7 @@ class MeasurePillTest {
     private fun pills(name: String, dark: Boolean) = screenshot(name, dark = dark) {
         Papers { paper ->
             Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(10.dp)) {
-                for ((text, sign, more) in all) MeasurePill(text, sign = sign, more = more)
+                for ((text, sign, more) in all) MeasurePill(remember { MeasurePillState().apply { show(text, PlaceAlong(), sign, more) } })
             }
             Canvas(Modifier.align(Alignment.TopEnd).size(120.dp, 300.dp)) {
                 drawIntoCanvas {

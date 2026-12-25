@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -80,6 +81,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
@@ -153,6 +155,20 @@ internal class GraphCardState(val session: GraphSession) {
         coloring = null
     }
 
+    /**
+     * "Einfügen" while it is not possible: the cursor goes where something is missing, or the units
+     * that have to be told are there. False when nothing has been typed yet.
+     */
+    fun lead(): Boolean {
+        val line = session.lines.firstOrNull { it.state is LineState.Unfinished || it.state is LineState.Mistake }
+        when {
+            line != null -> (line.state as? LineState.Mistake)?.let { tap(line, it.gap) } ?: toKeys()
+            session.unitX == null || session.unitY == null -> openUnits()
+            else -> return false
+        }
+        return true
+    }
+
     /** One step back inside the card. False when there is none: then Back means "Abbrechen". */
     fun back(): Boolean {
         val open = units || coloring != null
@@ -169,7 +185,7 @@ internal class GraphCardState(val session: GraphSession) {
         // the key for the third sign of a key counts as Ctrl and Alt on some keyboards
         if (event.isCtrlPressed && !event.isAltPressed) return false
         when (event.key) {
-            Key.Enter, Key.NumPadEnter -> if (session.canInsert) onInsert()
+            Key.Enter, Key.NumPadEnter -> if (session.canInsert) onInsert() else lead()
             Key.Escape -> if (!back()) onCancel()
             Key.Backspace -> type(GraphKey.DELETE)
             Key.DirectionLeft -> move(-1)
@@ -272,8 +288,11 @@ internal fun BoxScope.GraphCardHost(card: GraphCardState?, place: GraphCardPlace
     val shown = rememberLastNonNull(card)
     val motion = MaterialTheme.motionScheme
     val edge = TransformOrigin(0.5f, 1f)
+    // the first card of a notebook comes as all others do
+    val visible = remember { MutableTransitionState(false) }
+    visible.targetState = card != null
     AnimatedVisibility(
-        card != null,
+        visible,
         Modifier.align(Alignment.BottomEnd).padding(end = place.end, bottom = place.bottom),
         enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), COMING_SCALE, edge),
         exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastEffectsSpec(), COMING_SCALE, edge),
@@ -451,7 +470,9 @@ private sealed interface Slot {
 
     /** What can be added: the function [next], and what belongs to [function]. */
     data class Chips(val function: GraphLine.Function, val next: Char?, val derivative: Boolean) : Slot
-    data class Sentence(@StringRes val text: Int, val words: List<String> = emptyList(), val action: Action? = null) : Slot
+
+    /** [of] is the beginning of the line it is about, when that is not the one that is typed in. */
+    data class Sentence(@StringRes val text: Int, val words: List<String> = emptyList(), val action: Action? = null, val of: String? = null) : Slot
     data class Equation(val slope: Double, val intercept: Double) : Slot
     data class Colors(val line: GraphLine) : Slot
 
@@ -465,6 +486,7 @@ private fun slot(card: GraphCardState): Slot {
     val state = if (line is GraphLine.Derivative) line.function.state else line.state
     if (state is LineState.Mistake) return Slot.Sentence(state.sentence, state.words)
     if (session.unitX == null || session.unitY == null) return Slot.Sentence(R.string.graph_units_unreadable, action = Slot.Action.UNITS)
+    for (other in session.lines) (other.state as? LineState.Mistake)?.let { return Slot.Sentence(it.sentence, it.words, of = other.beginning) }
     if (state == LineState.NoTangent) return Slot.Sentence(R.string.graph_no_tangent)
     if (line is GraphLine.Tangent) return if (line.isDrawn) Slot.Equation(line.slope, line.intercept) else Slot.Nothing
     return when (state) {
@@ -474,6 +496,9 @@ private fun slot(card: GraphCardState): Slot {
         else -> line.function.let { if (it.term == null) Slot.Nothing else Slot.Chips(it, session.nextLetter, !session.hasDerivative(it)) }
     }
 }
+
+/** What a line that is typed begins with. */
+private val GraphLine.beginning: String get() = if (this is GraphLine.Tangent) "x₀" else "${function.letter}(x)"
 
 @Composable
 private fun Slot(card: GraphCardState, place: GraphCardPlace, type: FormulaType) {
@@ -523,7 +548,7 @@ private fun Sentence(card: GraphCardState, slot: Slot.Sentence, tight: Boolean) 
     Row(Modifier.fillMaxWidth().height(SlotHeight).padding(start = if (tight) ContentStart else FormulaStart, end = ContentStart)) {
         @Suppress("SpreadOperator")
         Text(
-            stringResource(slot.text, *slot.words.toTypedArray()),
+            stringResource(slot.text, *slot.words.toTypedArray()).let { if (slot.of == null) it else "${slot.of}: $it" },
             // what is wrong is said once, when the reader has finished; that all is well is not said
             Modifier.weight(1f).alignByBaseline().padding(top = 9.dp)
                 .semantics { if (slot.text != R.string.graph_axes_only) liveRegion = LiveRegionMode.Polite },
@@ -636,8 +661,8 @@ private fun Units(card: GraphCardState) {
 
 /** Six neighbours of the row of units with [unit] among them, and where they begin. */
 private fun around(unit: TickUnit): Pair<Int, List<TickUnit>> {
-    val at = generateSequence(0) { it + 1 }.first { GraphSession.unitOf(it) >= unit.value || it > LAST_UNIT }
-    val from = (at - 2).coerceAtLeast(0)
+    val at = (0..GraphSession.LAST_UNIT).firstOrNull { GraphSession.unitOf(it) >= unit.value } ?: GraphSession.LAST_UNIT
+    val from = (at - 2).coerceIn(0, GraphSession.LAST_UNIT + 1 - CHOICES)
     return from to (0 until CHOICES).map { TickUnit(GraphSession.unitOf(from + it)) }
 }
 
@@ -682,13 +707,17 @@ private fun Actions(card: GraphCardState, place: GraphCardPlace, onInsert: () ->
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                 Button(
                     onClick = {
-                        haptics.confirm()
-                        onInsert()
+                        if (on) {
+                            haptics.confirm()
+                            onInsert()
+                        } else if (card.lead()) {
+                            haptics.tick()
+                        }
                     },
                     shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.height(ButtonHeight),
-                    enabled = on,
-                    colors = ButtonDefaults.buttonColors(disabledContainerColor = offGround, disabledContentColor = offInk),
+                    // grey it still leads to what is missing
+                    modifier = Modifier.height(ButtonHeight).semantics { if (!on) disabled() },
+                    colors = if (on) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(offGround, offInk),
                     contentPadding = PaddingValues(horizontal = if (tight) 13.dp else 20.dp),
                 ) { Text(stringResource(R.string.graph_insert), maxLines = 1, softWrap = false) }
             }
@@ -789,5 +818,4 @@ internal val OffOnLight = Color(0xFFE8E7E4) to Color(0xFFA8A6A2)
 internal val OffOnDark = Color(0xFF444240) to Color(0xFF8B8883)
 
 private const val CHOICES = 6
-private const val LAST_UNIT = 60
 private val UnitsX = listOf(TickUnit(0.5), TickUnit.ONE, TickUnit(2.0), TickUnit(5.0), TickUnit(10.0), TickUnit.PI_UNIT)

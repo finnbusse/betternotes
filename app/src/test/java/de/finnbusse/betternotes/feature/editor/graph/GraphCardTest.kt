@@ -21,7 +21,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -71,6 +74,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -260,6 +264,74 @@ class GraphCardTest {
         assertTrue(HapticFeedbackType.Confirm in felt)
         onNodeWithText("Cancel").performClick()
         assertEquals(1, cancelled)
+    }
+
+    /** Also the first one after a notebook was opened, whose place in the editor is made with it. */
+    @Test
+    fun theCardComesSoftly() = runAndroidComposeUiTest<ComponentActivity> {
+        mainClock.autoAdvance = false
+        setContent { TestApp(testContainer()) { Box(Modifier.fillMaxSize()) { GraphCardHost(card, place, {}, {}) } } }
+        fun picture() = onRoot().captureToImage().toPixelMap()
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        val first = picture()
+        mainClock.advanceTimeBy(2_000)
+        // the darkest of it
+        val button = onNodeWithText("Insert").fetchSemanticsNode().boundsInRoot
+        fun PixelMap.seen() = this[button.left.toInt() + 2, button.center.y.toInt()].luminance()
+        val early = first.seen()
+        val whole = picture().seen()
+        assertTrue("nearly nothing is seen of it yet: $early, later $whole", early > whole + 0.5f)
+        runOnIdle { card = null }
+        val late = List(10) {
+            mainClock.advanceTimeByFrame()
+            picture().seen()
+        }
+        assertTrue("and it goes softly: $late", late.any { it > whole + 0.2f && it < early - 0.2f })
+    }
+
+    /** Nobody looks for what is missing: the card says in which line it is, and "Insert" leads there. */
+    @Test
+    fun insertLeadsToWhatIsMissing() = onCard {
+        press("x² −")
+        onNodeWithContentDescription("Add g of x").performClick()
+        press("0 , 5 x")
+        waitForIdle()
+        onNodeWithText("f(x): Something is missing at the end").assertExists()
+        felt.clear()
+        onNodeWithText("Insert").assertIsNotEnabled().performTouchInput { click() }
+        waitForIdle()
+        assertEquals(0, inserted)
+        assertFalse("that was no insert", HapticFeedbackType.Confirm in felt)
+        assertSame(f, session.current)
+        assertEquals("behind the minus", f.formula.signs.size, f.formula.cursor)
+        onNodeWithText("f(x): Something is missing at the end").assertDoesNotExist()
+        // where it is written nothing more is said, and nothing happens
+        onNodeWithText("Insert").performTouchInput { click() }
+        assertSame(f, session.current)
+        press("3")
+        waitForIdle()
+        onNodeWithText("Insert").assertIsEnabled().performClick()
+        assertEquals(1, inserted)
+        // the key of a keyboard does the same
+        press("·")
+        runOnUiThread { session.select(session.lines[1]) }
+        onNodeWithTag(EDITOR).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertSame(f, session.current)
+        assertEquals(1, inserted)
+    }
+
+    @Test
+    fun insertAsksForTheUnitsOfDrawnAxes() {
+        card = GraphCardState(testSession(drawn = 1, unitY = null))
+        onCard {
+            press("x")
+            waitForIdle()
+            onNodeWithText("Insert").performTouchInput { click() }
+            waitForIdle()
+            assertTrue(card!!.units)
+            assertEquals(0, inserted)
+        }
     }
 
     @Test
@@ -496,11 +568,13 @@ class GraphCardTest {
         }
         waitForIdle()
         assertEquals("0,5x{2}−1", seen(f.formula))
-        editor.performKeyInput { pressKey(Key.S) }
+        editor.performKeyInput { pressKey(Key.L) }
         assertEquals("a name on its way", LineState.Unfinished, f.state)
         editor.performKeyInput { pressKey(Key.Enter) }
         assertEquals("nothing is inserted that is not complete", 0, inserted)
         editor.performKeyInput {
+            pressKey(Key.Backspace)
+            pressKey(Key.S)
             pressKey(Key.I)
             pressKey(Key.N)
             pressKey(Key.X)

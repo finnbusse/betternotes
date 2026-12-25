@@ -24,6 +24,9 @@ internal data class NameOf(val function: GraphLine.Function, val generation: Int
  * @property name null for the axes and their numbers
  */
 internal class AxisStroke(val argb: Int, val name: NameOf?, val path: Path, private val corners: FloatArray) {
+    /** Where it lies on the page. */
+    val area: RectF by lazy(LazyThreadSafetyMode.NONE) { RectF().also { path.computeBounds(it, true) } }
+
     /** True when [other], moved by ([dx], [dy]), looks like this one. */
     fun looksLike(other: AxisStroke, dx: Float, dy: Float): Boolean {
         val a = corners
@@ -254,8 +257,8 @@ private inline fun readOutlines(bytes: ByteArray, stroke: (argb: Int) -> Unit, c
     }
 }
 
-/** The strokes of a [PlotSheet.axesText] with these [names]. */
-private fun strokes(bytes: ByteArray, names: List<NameOf>): List<AxisStroke> {
+/** The strokes in [bytes], in their order; those of a [PlotSheet.axesText] with these [names]. */
+internal fun strokes(bytes: ByteArray, names: List<NameOf> = emptyList()): List<AxisStroke> {
     val out = ArrayList<AxisStroke>()
     var corners = FloatArray(256)
     var n = 0

@@ -149,6 +149,15 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Something on the page is being written, pointed at or dragged: the page stands still under it. */
     val needsStillPage: Boolean get() = isBusy || classifier.isClaimed
 
+    /** What touches the canvas just now is rather a hand than a fingertip: too broad, or not alone. */
+    val isHand: Boolean get() {
+        if (classifier.contacts > 1) return true
+        val e = event ?: return false
+        val most = HAND_MM * DP_PER_MM * c.density
+        for (i in 0 until e.pointerCount) if (e.getTouchMajor(i) > most) return true
+        return false
+    }
+
     /** "Pull for a new page" at the end of the document. */
     internal val pull = PagePull(c)
 
@@ -186,7 +195,38 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     override var keepsClaim = false
         private set
 
+    /** It is held only perhaps: the first way of the pointer decides. */
+    override val claimsPerhaps: Boolean get() = keepsClaim && c.guests.isUndecided
+
+    /** What a pointer did while it perhaps held something, if it draws otherwise: copies of its events, in their order. */
+    private val kept = ArrayList<MotionEvent>()
+
+    private fun forgetKept() {
+        for (i in kept.indices) kept[i].recycle()
+        kept.clear()
+    }
+
+    override fun onClaimKeep() {
+        event?.let { kept += MotionEvent.obtain(it) }
+    }
+
+    override fun onClaimAsk(x: Float, y: Float): Boolean = c.guests.decide(x, y).also { if (it) forgetKept() }
+
+    override fun onDrawKept(pointerId: Int, kind: PointerKind) {
+        val now = event
+        for (i in kept.indices) {
+            val e = kept[i]
+            val at = e.findPointerIndex(pointerId)
+            if (at < 0) continue
+            event = e
+            if (i == 0) onDrawBegin(pointerId, kind, e.getX(at), e.getY(at), e.eventTime) else onDrawMove(pointerId, e.getX(at), e.getY(at), e.eventTime)
+        }
+        event = now
+        forgetKept()
+    }
+
     override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean {
+        forgetKept()
         if (c.readOnly) return false
         val stylus = kind != PointerKind.FINGER
         keepsClaim = c.guests.claim(x, y, if (stylus && c.toolFor(kind, stylusButton) == Tool.ERASER) PointerKind.ERASER else kind)
@@ -1230,6 +1270,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** The pen hovers at ([x], [y]): the canvas is drawn again only when that changes a cursor one can see. */
     fun hover(x: Float, y: Float, kind: PointerKind, button: Boolean) {
         classifier.hover(SystemClock.uptimeMillis())
+        c.knobs.onPenNear()
         val tool = c.toolFor(kind, button)
         val visible = tool == Tool.PEN || tool == Tool.HIGHLIGHTER || tool == Tool.ERASER || tool == Tool.SHAPE
         if (visible == hoverVisible) {
@@ -1283,27 +1324,47 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** The overlay shows something that lies above wet ink. */
     val drawsAboveInk: Boolean get() = c.flashes.isNotEmpty() || pull.isDrawnAbove
 
-    /** The part of the canvas view (px) that [drawInk] paints on now, into [out]; false when there is nothing to draw. */
+    /** The part of the canvas view (px) that [drawInk] and [PageGuests.drawWithInk] paint on now, into [out]; false when there is nothing to draw. */
     fun inkArea(out: Rect): Boolean {
         updateWetInk()
         inkPx.setEmpty()
         for (i in committed.indices) if (isSeenWet(committed[i])) wetInk.cover(committed[i], inkPx)
-        for (i in waiting.indices) wetInk.cover(waiting[i], inkPx)
-        pending?.let { wetInk.cover(it, inkPx) }
         wet?.let { wetInk.cover(it, inkPx) }
-        if (op == Op.LASSO) opSlot?.let { lasso.cover(it, inkPx) }
-        coverLaser(inkPx)
-        if (cursorShown) {
-            val r = cursorRadius() + c.density
-            inkPx.union(hoverX - r, hoverY - r, hoverX + r, hoverY + r)
-        }
+        coverRest(inkPx)
+        c.guests.coverWithInk(inkPx)
         inkPx.roundOut(out)
         return !out.isEmpty
     }
 
-    /** Draws the ink that is not in the tiles yet, and what follows the pen without being ink: the lasso, the laser, the cursor. */
-    fun drawInk(canvas: Canvas) {
-        drawWetHighlighters(canvas)
+    /** Adds to [out] what [drawInk] paints on beside the strokes of a page that is open. */
+    private fun coverRest(out: RectF) {
+        for (i in waiting.indices) wetInk.cover(waiting[i], out)
+        pending?.let { wetInk.cover(it, out) }
+        if (op == Op.LASSO) opSlot?.let { lasso.cover(it, out) }
+        coverLaser(out)
+        if (cursorShown) {
+            val r = cursorRadius() + c.density
+            out.union(hoverX - r, hoverY - r, hoverX + r, hoverY + r)
+        }
+    }
+
+    /** Whether [covered] says no for all that is drawn in the [inkArea], stroke by stroke. */
+    fun isInkFree(covered: Covered): Boolean {
+        for (i in committed.indices) if (isSeenWet(committed[i]) && !wetInk.isFree(committed[i], covered)) return false
+        wet?.let { if (!wetInk.isFree(it, covered)) return false }
+        inkPx.setEmpty()
+        coverRest(inkPx)
+        if (!inkPx.isEmpty && covered.over(inkPx.left, inkPx.top, inkPx.right, inkPx.bottom)) return false
+        return c.guests.isInkFree(covered)
+    }
+
+    /**
+     * Draws the ink that is not in the tiles yet, and what follows the pen without being ink: the
+     * lasso, the laser, the cursor. With [withPage] highlighters bring the page along that they lie on:
+     * into a layer, where there is nothing they could mix with.
+     */
+    fun drawInk(canvas: Canvas, withPage: Boolean = false) {
+        drawWetHighlighters(canvas, withPage)
         drawWetStrokes(canvas)
         drawLasso(canvas)
         drawLaser(canvas)
@@ -1315,16 +1376,16 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     /** The part of [drawInk] that lies under the ink of the page, and is drawn before anything above the page. */
-    fun drawWetHighlighters(canvas: Canvas) {
+    fun drawWetHighlighters(canvas: Canvas, withPage: Boolean = false) {
         updateWetInk()
         marked.clear()
         for (i in committed.indices) committed[i].let { if (it.highlighter && it.slot !in marked && isSeenWet(it)) marked += it.slot }
         wet?.let { if (it.highlighter && !it.isEmpty && it.slot !in marked) marked += it.slot }
-        for (i in marked.indices) drawWetHighlighters(canvas, marked[i])
+        for (i in marked.indices) drawWetHighlighters(canvas, marked[i], withPage)
         marked.clear()
     }
 
-    private fun drawWetHighlighters(canvas: Canvas, ps: PageSlot) {
+    private fun drawWetHighlighters(canvas: Canvas, ps: PageSlot, withPage: Boolean) {
         markedArea.setEmpty()
         var n = 0
         forEachWetHighlighter(ps) { w ->
@@ -1332,7 +1393,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             n++
         }
         // alone on the ground it needs nothing of the page under it
-        if (n > 1 || c.renderer.isMarked(ps, markedArea)) {
+        if (withPage || n > 1 || c.renderer.isMarked(ps, markedArea)) {
             c.renderer.drawWithWetHighlighters(canvas, ps, markedArea)
         } else {
             forEachWetHighlighter(ps) { w -> if (w === wet) wetInk.draw(canvas, w) else drawCommitted(canvas, w) }
@@ -1523,6 +1584,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
         /** Shorter ways of a hovering pen are not seen. */
         const val HOVER_STEP_PX = 0.5f
+
+        /** A contact that is broader than this (mm) is no fingertip. */
+        private const val HAND_MM = 14f
 
         /** So many samples of the eraser go to the engine at once. */
         private const val ERASE_SAMPLES = 64

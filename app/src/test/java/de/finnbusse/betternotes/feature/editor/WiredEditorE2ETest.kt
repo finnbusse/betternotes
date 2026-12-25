@@ -3,9 +3,13 @@ package de.finnbusse.betternotes.feature.editor
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -13,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -216,7 +221,25 @@ internal class WiredEditorE2ETest : WiredEditorBase() {
         compose.onNodeWithContentDescription("Lasso", substring = true).performClick()
         awaitNode(hasText("Platz schaffen"))
         capture("lasso")
+        compose.onNodeWithText(app.context.getString(R.string.editor_lasso_hint)).assertDoesNotExist()
         click("Platz schaffen")
         waitUntil(message = "the line") { c.makeRoom.grip.isShown }
     }
+
+    /** On an empty page the second tap on the lasso has nothing to offer that is not in the toolbar already. */
+    @Test
+    fun anEmptyPageHasNoOptionsForTheLasso() {
+        setUp()
+        show(SplitViewState())
+        rest()
+        left().controller.updateTools { it.copy(active = Tool.LASSO) }
+        rest()
+        val before = compose.onAllNodes(isRoot()).fetchSemanticsNodes().single().let(::allTexts)
+        compose.onNodeWithContentDescription("Lasso", substring = true).performClick()
+        rest()
+        assertEquals("nothing opens", before, compose.onAllNodes(isRoot()).fetchSemanticsNodes().single().let(::allTexts))
+    }
+
+    private fun allTexts(node: SemanticsNode): List<String> =
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.children.flatMap(::allTexts)
 }

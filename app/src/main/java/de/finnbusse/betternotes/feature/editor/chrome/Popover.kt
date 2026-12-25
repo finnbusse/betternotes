@@ -110,6 +110,17 @@ internal fun placePopover(
     )
 }
 
+/**
+ * How high a popover can be, see [placePopover]: above or below a toolbar it does not lie on that, it
+ * scrolls instead. Where [avoid] is in the middle of the window that would leave too little of it.
+ */
+internal fun highestPopover(avoid: IntRect, container: Int, side: PopoverSide, margin: Int, gap: Int, topMargin: Int): Int {
+    val most = container - margin - topMargin
+    if (side == PopoverSide.START || side == PopoverSide.END) return most
+    val room = maxOf(avoid.top - gap - topMargin, container - margin - avoid.bottom - gap)
+    return if (room * 3 >= most * 2) minOf(room, most) else most
+}
+
 /** Where a popover hangs as long as it is wanted; when it goes it stays there, whatever becomes of its button. */
 private class PopoverHold {
     var anchor = Rect.Zero
@@ -189,12 +200,6 @@ internal fun AnchoredPopover(
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val placeable = measurables.first().measure(
-            Constraints(
-                maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
-                maxHeight = (height - marginPx - topMarginPx).coerceAtLeast(0),
-            ),
-        )
         layout(width, height) {
             // Anchor rects are in root coordinates; this layer may be inset (system bars, IME).
             val layer = coordinates?.positionInRoot() ?: Offset.Zero
@@ -202,9 +207,17 @@ internal fun AnchoredPopover(
                 hold.anchor = anchor()
                 hold.avoid = avoid()
             }
+            val clear = hold.avoid.translate(-layer.x, -layer.y).roundToIntRect()
+            // here, because its height depends on where the layer lies
+            val placeable = measurables.first().measure(
+                Constraints(
+                    maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
+                    maxHeight = highestPopover(clear, height, side, marginPx, gapPx, topMarginPx).coerceAtLeast(0),
+                ),
+            )
             val placement = placePopover(
                 anchor = hold.anchor.translate(-layer.x, -layer.y).roundToIntRect(),
-                avoid = hold.avoid.translate(-layer.x, -layer.y).roundToIntRect(),
+                avoid = clear,
                 content = IntSize(placeable.width, placeable.height),
                 container = IntSize(width, height),
                 side = side,

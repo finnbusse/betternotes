@@ -71,6 +71,8 @@ pub(super) struct Lexer<'a> {
     at: usize,
     /// True when there is a space in front of the last token.
     pub spaced: bool,
+    /// Where the letters begin that stand right before `rest`.
+    letters: Option<usize>,
 }
 
 fn is_separator(c: char) -> bool {
@@ -105,7 +107,7 @@ fn definition_len(text: &str) -> usize {
 
 impl<'a> Lexer<'a> {
     pub fn new(term: &'a str) -> Lexer<'a> {
-        let mut lexer = Lexer { rest: term, at: 0, spaced: false };
+        let mut lexer = Lexer { rest: term, at: 0, spaced: false, letters: None };
         lexer.skip(definition_len(term));
         lexer
     }
@@ -137,6 +139,7 @@ impl<'a> Lexer<'a> {
     pub fn next(&mut self) -> Result<(Token, usize), TermError> {
         self.spaced = !self.take_while(char::is_whitespace).is_empty();
         let at = self.at;
+        let letters = self.letters.take().filter(|_| !self.spaced);
         let Some(c) = self.peek() else {
             return Ok((Token::End, at));
         };
@@ -144,7 +147,12 @@ impl<'a> Lexer<'a> {
             '0'..='9' | ',' | '.' => return Ok((self.number()?, at)),
             '⁺' | '⁻' | 'ˣ' => return Ok((self.raised()?, at)),
             _ if shifted_digit(c, '⁰').is_some() => return Ok((self.raised()?, at)),
-            _ if c.is_ascii_alphabetic() => return Ok((self.name()?, at)),
+            _ if c.is_ascii_alphabetic() => {
+                let start = letters.unwrap_or(at);
+                let token = self.name(start)?;
+                self.letters = matches!(token, Token::Letter(_)).then_some(start);
+                return Ok((token, at));
+            }
             '+' => Token::Plus,
             '-' | '−' | '–' | '‐' => Token::Minus,
             '*' | '·' | '×' | '⋅' | '∙' => Token::Times,
@@ -200,12 +208,13 @@ impl<'a> Lexer<'a> {
     }
 
     /// The longest known name at the front or, without one, a letter that stands for a number; more names
-    /// may follow without a space.
-    fn name(&mut self) -> Result<Token, TermError> {
+    /// may follow without a space. An unknown one begins with the letters before it, at `start`: in `si` the
+    /// `s` is no number either.
+    fn name(&mut self, start: usize) -> Result<Token, TermError> {
         let known = NAMES.iter().find(|(name, _)| self.rest.get(..name.len()).is_some_and(|text| text.eq_ignore_ascii_case(name)));
         let Some(&(name, token)) = known else {
             let Some(letter) = self.peek().and_then(Parameter::named) else {
-                return self.fault(Fault::Name);
+                return Err(TermError { fault: Fault::Name, at: start });
             };
             self.skip(1);
             return Ok(Token::Letter(letter));

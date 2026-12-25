@@ -54,7 +54,8 @@ impl Values {
     }
 
     /// The values in front of a term, any number of `letter=number|` without spaces and with a decimal
-    /// point, and the term behind them. The last value of a letter counts.
+    /// point, and the term behind them. A number may have an exponent, as Kotlin writes `5.0E-4`. The
+    /// last value of a letter counts.
     pub fn split(text: &str) -> (Values, &str) {
         let mut values = Values::default();
         let mut rest = text;
@@ -71,7 +72,10 @@ fn first_value(text: &str) -> Option<(Parameter, f64, &str)> {
     let mut signs = text.chars();
     let letter = Parameter::named(signs.next()?)?;
     let (number, behind) = signs.as_str().strip_prefix('=')?.split_once('|')?;
-    Some((letter, plain_number(number)?, behind))
+    let (digits, exponent) = number.split_once(['e', 'E']).unwrap_or((number, "0"));
+    let is_whole = !exponent.contains('.') && plain_number(exponent).is_some();
+    let value = plain_number(digits).filter(|_| is_whole).and_then(|_| number.parse().ok()).filter(|value: &f64| value.is_finite());
+    Some((letter, value?, behind))
 }
 
 /// A number of digits with at most one decimal point between them and a minus sign in front.
@@ -94,7 +98,10 @@ mod tests {
         let (values, term) = Values::split("K=0.25|k=7||x|");
         assert_eq!((term, values.of(letter('k'))), ("|x|", 7.0), "the last one counts, and a bar may follow");
         assert!(Values::split("a=-0|a").0.of(letter('a')).is_sign_positive());
-        for none in ["", "a", "a*x|b|", "a=|x|", "a=1,5|x", "a= 1|x", " a=1|x", "a=1e3|x", "a=1.|x", "a=.5|x", "a=--1|x", "a=-|x", "a=+1|x", "e=1|x", "x=1|x", "y=1|x", "ä=1|x", "a=1", "a=inf|x", "a=1.5.2|x"] {
+        for (written, value) in [("5.0E-4", 0.0005), ("-1.0E-9", -1e-9), ("1e3", 1000.0), ("1.25E7", 12_500_000.0), ("0.0E-300", 0.0)] {
+            assert_eq!(Values::split(&format!("a={written}|x")).0.of(letter('a')), value, "{written}");
+        }
+        for none in ["", "a", "a*x|b|", "a=|x|", "a=1,5|x", "a= 1|x", " a=1|x", "a=1e|x", "a=e3|x", "a=1e3.0|x", "a=1e+3|x", "a=1e3e3|x", "a=1e999|x", "a=1.|x", "a=.5|x", "a=--1|x", "a=-|x", "a=+1|x", "e=1|x", "x=1|x", "y=1|x", "ä=1|x", "a=1", "a=inf|x", "a=1.5.2|x"] {
             assert_eq!(Values::split(none), (Values::default(), none), "{none}");
         }
         assert_eq!(Values::split(&format!("a={}|x", "9".repeat(400))).1.len(), 404, "no such number");
@@ -107,6 +114,9 @@ mod tests {
             let letter = Parameter::named(symbol).expect("a letter");
             assert_eq!((letter.number(), letter.symbol(), Parameter::named(symbol.to_ascii_uppercase())), (i, symbol, Some(letter)));
         }
+        // Ink on somebody's page says these numbers: none of them may ever change.
+        let written = [('a', 0), ('b', 1), ('c', 2), ('d', 3), ('k', 4), ('m', 5), ('n', 6), ('p', 7), ('q', 8), ('r', 9), ('s', 10), ('t', 11)];
+        assert!(written.into_iter().all(|(symbol, number)| Parameter::named(symbol).map(Parameter::number) == Some(number)));
         assert!("efghijlouvwxyzαä1".chars().all(|c| Parameter::named(c).is_none()));
         assert_eq!(Parameter::numbered(SYMBOLS.len()), None);
     }

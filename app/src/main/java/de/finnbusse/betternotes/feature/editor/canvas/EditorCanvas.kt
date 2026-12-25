@@ -35,6 +35,8 @@ import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.editor.chrome.MakeRoomGrip
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillHost
 import de.finnbusse.betternotes.feature.editor.chrome.SetSquareNode
+import de.finnbusse.betternotes.feature.editor.graph.KnobBack
+import de.finnbusse.betternotes.feature.editor.graph.KnobHandles
 import de.finnbusse.betternotes.feature.editor.graph.PlotHandles
 
 /**
@@ -143,10 +145,13 @@ fun EditorCanvas(
                     }
                 },
             )
-            // what lies on the page, for TalkBack and the keyboard, and the pill: beside the canvas, which is drawn as before
+            // what lies on the page, for TalkBack and the keyboard, and the pill: whatever they do, the canvas is not drawn for it
             MakeRoomGrip(canvas.makeRoom.grip)
             if (!canvas.readOnly) SetSquareNode(canvas.setSquare)
             canvas.graphs.guest?.let { PlotHandles(it) }
+            // while a graph is open the others are ink
+            if (!canvas.readOnly && canvas.graphs.session == null) KnobHandles(canvas.knobs.nodes)
+            KnobBack(canvas.knobs)
             MeasurePillHost(canvas.pill, canvas::pillObstacles)
         }
     }

@@ -92,29 +92,36 @@ internal class Pen(private val tablet: Tablet) {
     fun stroke(canvas: CanvasHostView, page: PageSlot, random: Random, x: Float, y: Float, ms: Long, ink: Boolean = true) {
         val height = 5f + random.nextFloat() * 6f
         val phase = random.nextFloat() * 6f
-        val samples = (ms / SAMPLE_MS).toInt()
         val ground = RectF(x - INK, y - height - INK, x + LETTER * 1.2f + INK, y + height + INK)
-        draw(canvas, page, samples, ink, ground, { x + LETTER * 1.2f * it / samples }, { y + height * sin(phase + it * 6f / samples) })
+        draw(canvas, page, ms, ink, ground, { x + LETTER * 1.2f * it }, { y + height * sin(phase + it * 6f) })
     }
 
     /** Marks from ([left], [y]) to [right] with the tool that is chosen, as fast as one does that; the hand trembles. */
     fun mark(canvas: CanvasHostView, left: Float, right: Float, y: Float) {
         val samples = (60 + (right - left) / 2).toInt()
         val wide = canvas.controller.toolState.value.highlighterWidth
-        draw(canvas, canvas.shownPage, samples, ink = true, RectF(left - wide, y - wide, right + wide, y + wide), { left + (right - left) * it / samples }, { y + sin(it * 0.4f) })
+        val ground = RectF(left - wide, y - wide, right + wide, y + wide)
+        draw(canvas, canvas.shownPage, samples * SAMPLE_MS, ink = true, ground, { left + (right - left) * it }, { y + sin(it * samples * 0.4f) })
     }
 
-    /** A stroke of [samples] at ([dx], [dy]), whose ink stays within [ground]. */
-    private fun draw(canvas: CanvasHostView, page: PageSlot, samples: Int, ink: Boolean, ground: RectF, dx: (Int) -> Float, dy: (Int) -> Float) {
+    /** A straight line of [ms] on the page in the middle of [canvas]; what it has cost until the pen was lifted. */
+    fun straight(canvas: CanvasHostView, x0: Float, y0: Float, x1: Float, y1: Float, ms: Long): Costs {
+        val ground = RectF(minOf(x0, x1) - INK, minOf(y0, y1) - INK, maxOf(x0, x1) + INK, maxOf(y0, y1) + INK)
+        return draw(canvas, canvas.shownPage, ms, ink = true, ground, { x0 + (x1 - x0) * it }, { y0 + (y1 - y0) * it })
+    }
+
+    /** The pen goes the way ([dx], [dy]), which counts from 0 to 1, in [ms], and its ink stays within [ground]; what that has cost until it was lifted. */
+    private fun draw(canvas: CanvasHostView, page: PageSlot, ms: Long, ink: Boolean, ground: RectF, dx: (Float) -> Float, dy: (Float) -> Float): Costs {
         val controller = canvas.controller
         if (ink) expected.getOrPut(page.id) { strokesOn(page) }
         notebooks[page.id] = controller.docId
         val at = IntArray(2).also(canvas::getLocationInWindow)
+        val samples = (ms / SAMPLE_MS).toInt()
         val before = tablet.costs()
         val down = SystemClock.uptimeMillis()
         fun coords(i: Int) = MotionEvent.PointerCoords().apply {
-            this.x = at[0] + controller.toScreenX(page, dx(i))
-            this.y = at[1] + controller.toScreenY(page, dy(i))
+            this.x = at[0] + controller.toScreenX(page, dx(i / samples.toFloat()))
+            this.y = at[1] + controller.toScreenY(page, dy(i / samples.toFloat()))
             pressure = 0.4f + 0.3f * sin(i * 0.4f)
             size = 0.05f
         }
@@ -141,17 +148,18 @@ internal class Pen(private val tablet: Tablet) {
         val revision = NativeEngine.pageRevision(handle)
         send(event(MotionEvent.ACTION_UP, samples, SystemClock.uptimeMillis()))
         isDown = false
-        if (!ink) return
-        strokeFrames += drawn.frames
-        strokePixels += drawn[Count.OVERLAY_PIXELS]
+        if (!ink) return drawn
         check(NativeEngine.pageRevision(handle) > revision) { "the stroke is not on the page" }
         unsafe += Unsafe(handle, NativeEngine.pageRevision(handle), SystemClock.uptimeMillis())
         strokes++
         expected.merge(page.id, 1, Int::plus)
+        strokeFrames += drawn.frames
+        strokePixels += drawn[Count.OVERLAY_PIXELS]
         val size = TileGrid.tileSizePt(controller.renderLevel)
         val columns = TileGrid.index(ground.left, size)..TileGrid.index(ground.right, size)
         val rows = TileGrid.index(ground.top, size)..TileGrid.index(ground.bottom, size)
         touchedTiles += columns.count().toLong() * rows.count()
+        return drawn
     }
 
     /** The pen touches the page in the middle of [canvas] at ([x], [y]). */

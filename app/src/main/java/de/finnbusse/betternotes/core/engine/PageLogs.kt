@@ -22,6 +22,8 @@ internal class PageLogs(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val engine: PageStore.Engine,
+    /** Called before anything of a move is written, with its pages: saved now, a page is as it was before. */
+    private val beforeMove: (List<EnginePage>) -> Unit,
 ) {
     private val lock = Any()
     private val waiting = LinkedHashSet<EnginePage>()
@@ -74,6 +76,7 @@ internal class PageLogs(
     private fun writeMoves(sync: Boolean) {
         while (true) {
             val move = synchronized(lock) { moves.firstOrNull().also { if (it == null) writingMoves = false } } ?: return
+            runCatching { beforeMove(move.pages) }
             runCatching(move.first)
             for (page in move.pages) {
                 runCatching { engine.moveDone(page.handle) }

@@ -7,6 +7,9 @@ package de.finnbusse.betternotes.feature.editor.canvas
  * fingers under its own pen as it always did, so a single canvas behaves the same with or without
  * others.
  *
+ * What lies beside or above the pages asks as well: [isOnGlass] while the hand rests there to write,
+ * [isHovering] while it only holds the pen, [isNear] for either.
+ *
  * Main thread only. Plain fields and one small list: nothing is allocated per event.
  */
 class StylusPresence {
@@ -15,6 +18,9 @@ class StylusPresence {
     private var down = false
     private var hovering = false
     private var lastTime = NEVER
+
+    /** When the pen left the glass. */
+    private var liftedAt = NEVER
 
     internal fun join(canvas: GestureClassifier) {
         if (canvas !in canvases) canvases += canvas
@@ -42,11 +48,13 @@ class StylusPresence {
     internal fun penUp(canvas: GestureClassifier, timeMs: Long) {
         if (owner !== canvas || !down) return
         down = false
+        liftedAt = timeMs
         lastTime = maxOf(lastTime, timeMs)
     }
 
     internal fun penHovers(canvas: GestureClassifier, timeMs: Long) {
         owner = canvas
+        if (down) liftedAt = timeMs
         down = false
         hovering = true
         lastTime = timeMs
@@ -69,6 +77,12 @@ class StylusPresence {
     /** True when the pen hovers over another canvas than [canvas], or was there less than [graceMs] ago. */
     internal fun isNearElsewhere(canvas: GestureClassifier, timeMs: Long, graceMs: Long): Boolean =
         owner !== canvas && isRecent(timeMs, graceMs)
+
+    /** True while the pen writes on any canvas, or has just left the glass: the hand that holds it rests on whatever is below. */
+    internal fun isOnGlass(timeMs: Long): Boolean = down || timeMs - liftedAt < GRACE_MS
+
+    /** True while the pen hovers over any canvas without having written there a moment ago: it is only held in the hand. */
+    internal fun isHovering(timeMs: Long): Boolean = hovering && !isOnGlass(timeMs) && isRecent(timeMs, 0L)
 
     /** True while the pen is down or hovering over any canvas, or has just left it (what lies between them asks this). */
     internal fun isNear(timeMs: Long): Boolean = down || isRecent(timeMs, GRACE_MS)

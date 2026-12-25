@@ -27,6 +27,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -120,6 +121,9 @@ internal class MakeRoom(
     /** On top of that: what it still has to go since it was let go. */
     private val rest = SpringAxis(SPRING_STIFFNESS, SPRING_DAMPING)
     private var held = false
+
+    /** The touch was taken away in this moment, see [keepSoon]. */
+    private var undecided = false
 
     /** A touch that has nothing to pull. */
     private var idle = false
@@ -344,15 +348,43 @@ internal class MakeRoom(
         feel = null
         if (scrolled) c.onViewportSettled()
         val p = pull
-        if (cancelled || p == null) keep() else release(if (p.moves(pulled)) vy / c.viewport.scale else 0f)
+        when {
+            p == null || cancelled && p.amount(pulled) == 0 -> keep()
+            cancelled -> keepSoon()
+            else -> release(if (p.moves(pulled)) vy / c.viewport.scale else 0f)
+        }
         c.requestFrame()
+    }
+
+    /**
+     * The touch was taken away. When the pen has come, what the pill has said counts, and a stroke
+     * that begins keeps it by itself. When the canvas goes from under the finger, [takeBack] is called
+     * before the main thread does anything else.
+     */
+    private fun keepSoon() {
+        undecided = true
+        c.scope.launch(Dispatchers.Main) {
+            if (undecided && state == State.OPEN && !held) keep()
+        }
     }
 
     /** The pull ends without being let go: the pen has come. What the pill has said counts, less than that was no pull. */
     private fun keep() {
+        undecided = false
         if (pull.let { it != null && it.amount(pulled) != 0 }) return release(0f)
         settle(0f, 0f)
         pill.hide()
+    }
+
+    /**
+     * The canvas goes from under the finger: another tab, or its half is closed. The lines were never
+     * let go, and they are where they lie on the page. Call it before the touch is cancelled, or right after.
+     */
+    fun takeBack() {
+        if (!held && !undecided) return
+        undecided = false
+        pulled = 0f
+        unsay()
     }
 
     /** Where they are shown now, from where they lie on the page. */
@@ -510,7 +542,9 @@ internal class MakeRoom(
         val inset = (if (vp.width < CompactWidth.value * dp) LINE_INSET_COMPACT else LINE_INSET) * dp
         var from = max(vp.padLeft, if (paged) vp.screenX(pageLeft) else 0f) + inset
         var to = min(vp.width.toFloat(), if (paged) vp.screenX(pageLeft + slot.entity.width) else Float.MAX_VALUE) - GRIP_INSET * dp
-        if (vp.padRight > 0f) to = min(to, vp.width - vp.padRight - (GripSize.value / 2 + DOCK_GAP) * dp)
+        val beside = (GripSize.value / 2 + DOCK_GAP) * dp
+        if (vp.padRight > 0f) to = min(to, vp.width - vp.padRight - beside)
+        c.graphDesk.cardBeside?.let { to = min(to, it.left - beside) }
         if (!left.isNaN()) from = max(from, vp.screenX(pageLeft + left))
         if (!right.isNaN()) to = min(to, vp.screenX(pageLeft + right) - GRIP_INSET * dp)
         val y = vp.screenY(c.pageTop(slot) + split + (ink?.offset ?: 0f))
@@ -746,6 +780,7 @@ internal class MakeRoom(
         ink = null
         arriving = null
         leaving.clear()
+        commit.letGo()
         state = State.AWAY
     }
 
@@ -858,7 +893,23 @@ internal class MakeRoom(
             val source = c.slot(step.source)
             if (result == RoomResult.DONE && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)
             if (result == RoomResult.NOT_WRITTEN) host.tell(c.context.getString(R.string.room_not_saved), null)
+            if (undo && result == RoomResult.OVER && step.isElsewhere) host.tell(c.context.getString(R.string.room_page_elsewhere), null)
         }
+    }
+
+    /**
+     * Nobody has the page open that the lines of [step] went to: [then], which takes the step back
+     * ([undo]) or brings it back, is called when it is known what has become of it. False when that is
+     * known already.
+     */
+    fun looksFor(step: RoomStep, undo: Boolean, then: () -> Unit): Boolean {
+        if (commit.isAtHand(step)) return false
+        waiting.add(0, Waiting(undo, then))
+        perform {
+            commit.find(step)
+            if (!c.scope.isActive) commit.letGo()
+        }
+        return true
     }
 
     /** Says where the lines went, unless they are all in view. */
@@ -1039,6 +1090,10 @@ internal class MakeRoom(
                 if (f.goes != null) f.free() else following = null
             }
         }
+
+        override suspend fun whereIs(pageId: String): RoomPlace = rows.whereIs(pageId)
+
+        override suspend fun leaveOut(pageId: String, copies: LongArray) = rows.leaveOut(pageId, copies)
 
         override fun copied(target: EnginePage, copies: LongArray) {
             val m = move ?: return

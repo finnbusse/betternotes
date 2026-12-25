@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -218,7 +219,7 @@ class PageStore(
     private val lostPages = LostPages(files)
     private val lock = Any()
     private val entries = HashMap<String, Entry>()
-    private val logs = PageLogs(scope, io, engine)
+    private val logs = PageLogs(scope, io, engine, ::keepBefore)
 
     /** False until the logs that were there before this process are looked after ([settleLogs]). */
     @Volatile private var logsSettled = false
@@ -501,6 +502,13 @@ class PageStore(
         }
     }
 
+    /** A backup that is being written gets the files of [pages] as they are before something moves between them, with all that was written until then. */
+    private fun keepBefore(pages: List<EnginePage>) {
+        if (!files.before.isAsked) return
+        runBlocking { pages.forEach { save(it) } }
+        files.before.keep(pages.map { files.peekPageFile(it.docId, it.pageId) })
+    }
+
     /** True inside [moveContent]. */
     private var moving = false
 
@@ -710,6 +718,12 @@ class PageStore(
     private suspend fun saveNow(page: EnginePage): Boolean {
         if (page.discarded) return true
         logs.awaitMoves()
+        return save(page)
+    }
+
+    /** [saveNow] for the thread that writes the moves: before the turn of [page] the file gets it as it was. */
+    private suspend fun save(page: EnginePage): Boolean {
+        if (page.discarded) return true
         val written = try {
             page.saving.withLock {
                 if (page.closed) return true

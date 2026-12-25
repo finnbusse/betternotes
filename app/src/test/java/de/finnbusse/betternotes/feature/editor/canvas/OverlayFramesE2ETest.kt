@@ -171,6 +171,60 @@ internal class OverlayFramesE2ETest : BackdropCanvas() {
         assertEquals("and gone with the pen", 0, ink())
     }
 
+    /** Frames of the overlay or the pages, and wake-ups of the main thread, in a minute in which nobody touches what lies on the page. */
+    private fun assertRests(what: String) {
+        val pages = h.view.getChildAt(0)
+        // springs, pictures made beside the main thread, a pill that is read
+        repeat(10) {
+            Thread.sleep(20)
+            wakeUps(1_000) { frame(); pages.draw(Canvas(picture)) }
+        }
+        var frames = 0
+        val n = wakeUps(60_000) {
+            if (frame()) frames++
+            if (pages.isDirty) frames++
+        }
+        assertEquals("$what: frames and wake-ups", listOf(0, 0), listOf(frames, n))
+        assertTrue("$what is there", ink() > 1_000)
+    }
+
+    private fun await(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < end) { "not there: $what" }
+            Thread.sleep(2)
+            wakeUps(FRAME_MS)
+        }
+    }
+
+    @Test
+    fun whatLiesOnThePageAndIsNotTouchedAsksForNoFrames() {
+        open()
+        val c = h.controller
+        for (y in listOf(150f, 300f)) h.stroke(trace(100f, y, 400f, y + 4f))
+        wakeUps(5_000) { frame() }
+
+        c.setSquare.set(true)
+        await("the set square") { c.setSquare.square != null }
+        assertRests("the set square")
+        // it was moved, turned and let go
+        val square = c.setSquare.square!!
+        square.turnBy(20)
+        assertTrue("it turns", wakeUps(200) > 0)
+        assertRests("the set square, turned")
+        c.setSquare.putAway()
+        wakeUps(2_000) { frame() }
+
+        c.makeRoom.look(c.toScreenX(h.slot(), 250f), c.toScreenY(h.slot(), 225f))
+        await("a gap") { c.makeRoom.canOpen }
+        assertTrue(c.makeRoom.open())
+        await("the line") { c.makeRoom.isIdle }
+        assertRests("the line of making room")
+        c.setSquare.set(true)
+        await("the set square") { c.setSquare.square != null }
+        assertRests("both")
+    }
+
     // ------------------------------------------------------------------ hover
 
     private fun hover(x: Float, y: Float, button: Boolean = false, action: Int = MotionEvent.ACTION_HOVER_MOVE) {

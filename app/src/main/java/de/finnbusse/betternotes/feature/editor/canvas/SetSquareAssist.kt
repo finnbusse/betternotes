@@ -11,7 +11,7 @@ import kotlin.math.min
  * Drawing along the set square: a stroke that begins at one of its three edges runs exactly beside
  * that edge, the millimetres it covers are inked and the pill says its length.
  *
- * It belongs into the [StrokeAssists] of its canvas, in front of those that wait for the pen to
+ * It belongs in the [StrokeAssists] of its canvas, in front of those that wait for the pen to
  * rest. All of it on the main thread; between two samples nothing is allocated unless the length
  * in the pill changes. [square] is the one that lies there now, or null; [lines] is told of every
  * straight line, so that the set square knows how it lies to the last one.

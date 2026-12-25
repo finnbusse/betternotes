@@ -168,6 +168,66 @@ class FreePlaceTest {
         assertEquals(FreeSpot(250f, 200f, true), spot)
     }
 
+    /** The map of a page that reaches far beyond the canvas says the same about each place as one of the canvas alone. */
+    @Test
+    fun aMapCanBeginAnywhere() {
+        val window = InkMap.of(400, 400, 1f)
+        val whole = InkMap.of(Rect(-200f, -1000f, 600f, 1400f), 1f)
+        assertEquals(window.cell, whole.cell, 0f)
+        for (map in listOf(window, whole)) {
+            map.addBox(Rect(0f, 0f, 200f, 400f))
+            // a disc
+            map.addWhere { l, t, r, b -> hypot(300f - 300f.coerceIn(l, r), 100f - 100f.coerceIn(t, b)) < 40f }
+        }
+        fun InkMap.at(x: Int, y: Int) = ink[((y - top) / cell).toInt() * width + ((x - left) / cell).toInt()].toInt() and 0xFF
+        for (y in 2 until 400 step 4) for (x in 2 until 400 step 4) assertEquals("$x $y", window.at(x, y), whole.at(x, y))
+        assertEquals(listOf(255, 255, 0, 0), listOf(window.at(300, 100), window.at(272, 100), window.at(266, 66), window.at(300, 150)))
+        val area = FreeArea(Rect(0f, 0f, 400f, 400f), emptyList(), 12f)
+        val points = Crossings(0f, 10f, 41, 0f, 10f, 41)
+        for (map in listOf(window, whole)) {
+            assertEquals(FreeSpot(250f, 200f, true), FreePlace(map, area).forRect(points, 50f, 50f, 50f, 50f))
+            assertEquals(FreeSpot(280f, 230f, true), FreePlace(map, area).forSetSquare(points, 1f))
+        }
+        // further down there is all of the page
+        val below = FreePlace(whole, FreeArea(Rect(0f, 400f, 400f, 1200f), emptyList(), 0f), near = Offset(100f, 200f))
+        assertEquals(FreeSpot(100f, 450f, true), below.forRect(Crossings(0f, 10f, 41, 400f, 10f, 81), 50f, 50f, 50f, 50f))
+        assertTrue("a board has very many squares otherwise", InkMap.of(Rect(-3000f, -3000f, 6000f, 6000f), 1f).ink.size < 500_000)
+    }
+
+    @Test
+    fun grownInkKeepsWhatLiesBesideItAway() {
+        val map = InkMap.of(400, 400, 1f)
+        map.addBox(Rect(200f, 200f, 204f, 204f))
+        val grown = map.grown(10f)
+        assertEquals("the map stays as it is", 1, map.ink.count { it != 0.toByte() })
+        assertEquals(7 * 7, grown.ink.count { it != 0.toByte() })
+        assertEquals(listOf(0, -1, -1, 0), listOf(46, 47, 53, 54).map { grown.ink[50 * grown.width + it].toInt() })
+        val corner = InkMap.of(40, 40, 1f).apply { addBox(Rect(0f, 0f, 4f, 4f)) }.grown(4f)
+        assertEquals(4, corner.ink.count { it != 0.toByte() })
+    }
+
+    /** What belongs to a task stands right below it and begins where it begins, and stands in the middle where nothing is written. */
+    @Test
+    fun aRectangleCanFollowWhatIsWritten() {
+        val map = InkMap.of(400, 800, 1f)
+        val area = FreeArea(Rect(0f, 0f, 400f, 800f), emptyList(), 0f)
+        val points = Crossings(0f, 10f, 41, 0f, 10f, 81)
+        fun place(begin: Float = 80f) = FreePlace(map, area).forRect(points, 100f, 100f, 100f, 100f, begin)
+        assertEquals(FreeSpot(200f, 400f, true), place())
+        map.addBox(Rect(40f, 60f, 300f, 100f))
+        assertEquals("the middle of what is free", FreeSpot(200f, 400f, true), place(Float.NaN))
+        assertEquals("right below it", FreeSpot(120f, 200f, true), place())
+        assertEquals("on the page", FreeSpot(100f, 200f, true), place(begin = 20f))
+        val wide = FreePlace(map, area).forRect(points, 40f, 100f, 40f, 100f, 40f)
+        assertEquals("not beside it, though there is room", FreeSpot(80f, 200f, true), wide)
+        // a heading above it: there is room between the two on the right, but only beside the lower one
+        map.addBox(Rect(40f, 0f, 80f, 20f))
+        val narrow = FreePlace(map, area).forRect(points, 20f, 30f, 20f, 100f, 20f)
+        assertEquals("below the last line", FreeSpot(60f, 130f, true), narrow)
+        map.addBox(Rect(160f, 260f, 300f, 300f))
+        assertEquals("between the two there is no room", FreeSpot(240f, 400f, true), place())
+    }
+
     /** The places lie on the lines that are printed: on every one of them the paper has a mark. */
     @Test
     fun placesLieOnPrintedLines() {

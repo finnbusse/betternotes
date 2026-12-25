@@ -54,15 +54,9 @@ fn a_slider_has_the_measures_of_the_design() {
     assert!(ring[0].iter().all(|p| (dvec2(f64::from(p.x), f64::from(p.y)).distance(middle) - RADIUS).abs() < 0.005));
 
     let rail = part(&spec, Key::Rail(a));
-    assert_eq!(rail.len(), 2, "one piece on each side of the ring");
-    for (end, expected) in [
-        (rail[0][0].x, 480.0 - 3.0 * CM),
-        (rail[0][rail[0].len() - 1].x, middle.x - RADIUS),
-        (rail[1][0].x, middle.x + RADIUS),
-        (rail[1][rail[1].len() - 1].x, 480.0 + 3.0 * CM),
-    ] {
-        assert_close(end, expected, "an end of the line");
-    }
+    assert_eq!(rail.len(), 1, "the line goes on below the knob");
+    assert_close(rail[0][0].x, 480.0 - 3.0 * CM, "the first tick");
+    assert_close(rail[0][rail[0].len() - 1].x, 480.0 + 3.0 * CM, "the last tick");
     for k in -3..=3 {
         let tick = bounds(&part(&spec, Key::Notch(a, k)));
         assert_close(tick.l, 480.0 + k as f64 * CM, "a tick");
@@ -70,35 +64,76 @@ fn a_slider_has_the_measures_of_the_design() {
         assert_close(tick.b, 102.4, "its lower end");
     }
     let number = bounds(&part(&spec, Key::NotchNumber(a, -3)));
-    assert_close(number.b, 100.0 + 2.4 + 2.6 + 0.25 * CM, "the baseline of the numbers");
-    assert_close(number.t, 100.0 + 2.4 + 2.6, "their upper edge");
+    assert_close(number.b, 100.0 + 2.4 + 7.0 + 0.25 * CM, "the baseline of the numbers");
+    assert_close(number.t, 100.0 + 2.4 + 7.0, "their upper edge");
     let zero = bounds(&part(&spec, Key::NotchNumber(a, 0)));
     assert_close(0.5 * (zero.l + zero.r), 480.0, "the 0 below its tick");
     let name = bounds(&part(&spec, Key::Value(a)));
     assert_close(name.l, 480.0 - 3.0 * CM, "the name begins at the first tick");
     assert_close(name.t, 100.0 - 10.0 - 1.15 * 0.25 * CM, "its upper edge");
 
-    // Widths: the axes', the names' and the ring's own.
+    // All of it with the knob at its last tick and the thinnest axes, with half of the width of each line.
+    let whole = parse(&plot(&(CURVE.replace("a 1.5", "a 3") + SLIDER)).replace(" 0.9\n", " 0.7\n"));
+    let strokes = parts(&whole).expect("parts").into_iter().filter(|part| part.key.slider().is_some()).flat_map(|part| part.strokes);
+    let all = strokes.fold(Rect::EMPTY, |all, stroke| all.union(&stroke.path_bounds().inflate(0.5 * stroke.width)));
+    for (got, expected) in [(all.l - 480.0, -92.0), (all.r - 480.0, 90.0), (all.t - 100.0, -18.2), (all.b - 100.0, 16.9)] {
+        assert!((got - expected).abs() < 0.6, "{all:?}");
+    }
+
+    // Widths: the axes', the names' and the knob's own.
     let widths = |spec: &Spec| {
         let parts = parts(spec).expect("parts");
         let width = |key: Key| parts.iter().find(|part| part.key == key).map_or(0.0, |part| part.strokes[0].width);
         [Key::Rail(a), Key::Notch(a, 0), Key::NotchNumber(a, 0), Key::Value(a), Key::Ring(a)].map(width)
     };
-    assert_eq!(widths(&spec), [0.9, 0.9, 0.9, NAME_WIDTH, 1.4]);
+    assert_eq!(widths(&spec), [0.9, 0.9, 0.9, NAME_WIDTH, 5.2]);
     let alone = |width: f64| widths(&parse(&(usual() + "let a 1\n" + &format!("slider ff1f1f1f {width} a -3 3 1 480 100"))));
-    assert_eq!([alone(1.4)[0], alone(1.0)[0], alone(3.0)[0]], [0.7, 0.6, 1.0], "half of the ring without axes, within limits");
+    assert_eq!([alone(1.4)[0], alone(1.0)[0], alone(3.0)[0]], [0.7, 0.6, 1.0], "half of the width it is given without axes, within limits");
     let small = widths(&parse(&plot(&(CURVE.to_owned() + "slider ff1f1f1f 0.7 a -3 3 1 480 100 0.5 0.5"))));
-    assert_eq!(small, [0.45, 0.45, 0.45, 0.55, 0.7], "all of it is stretched but the ring, whose width is that on the page");
+    assert_eq!(small, [0.45, 0.45, 0.45, 0.55, 2.6], "all of it is stretched");
 }
 
 #[test]
-fn a_tick_in_the_ring_is_not_drawn() {
-    let at = |value: &str| parse(&plot(&(CURVE.to_owned() + SLIDER).replace("a 1.5", &format!("a {value}"))));
-    let ticks = |spec: &Spec| parts(spec).expect("parts").iter().filter(|part| matches!(part.key, Key::Notch(..))).count();
-    assert_eq!([ticks(&at("1")), ticks(&at("1.1")), ticks(&at("1.2")), ticks(&at("-3")), ticks(&at("1.5"))], [6, 6, 7, 6, 7]);
-    // At the ends the line has one piece, beyond them it is whole.
-    let pieces = |value: &str| part(&at(value), Key::Rail(letter('a'))).len();
-    assert_eq!([pieces("3"), pieces("-3"), pieces("0"), pieces("4")], [1, 1, 2, 1]);
+fn nothing_but_knob_and_name_changes_with_the_value() {
+    let a = letter('a');
+    let at = |value: &str| parts(&parse(&plot(&(CURVE.to_owned() + SLIDER).replace("a 1.5", &format!("a {value}"))))).expect("parts");
+    let rest = |value: &str| {
+        let parts = at(value).into_iter().filter(|part| part.key.slider().is_some() && !matches!(part.key, Key::Ring(_) | Key::Value(_)));
+        parts.map(|part| (part.key, part.strokes)).collect::<Vec<_>>()
+    };
+    assert_eq!(rest("1.5").iter().filter(|(key, _)| matches!(key, Key::Notch(..))).count(), 7);
+    for value in ["1", "0", "-3", "3", "0.1234567", "4"] {
+        assert!(rest(value) == rest("1.5"), "{value}");
+    }
+    // The knob is on top of all of it.
+    assert_eq!(at("1").last().map(|part| part.key), Some(Key::Ring(a)));
+}
+
+#[test]
+fn a_knob_is_a_disc() {
+    // Drawn very large: dark in the middle, and its edge 5 pt away all around.
+    let scale = 40.0;
+    let page = open_page("slider-disc");
+    page.add_plot(&plot(&(CURVE.to_owned() + "slider ff1f1f1f 1.4 a -3 3 1 480 100\nwithout a tick 2\n")).replace("a 1.5", "a 1.7"), 1).expect("plot");
+    let centre = vec2((480.0 + 1.7 * CM) as f32, 100.0);
+    let vp = viewport(Rect { l: centre.x - 6.0, t: centre.y - 6.0, r: centre.x + 6.0, b: centre.y + 6.0 }, scale);
+    let pixels = picture(&page, &vp, 1000.0);
+    let size = (12.0 * scale) as usize;
+    let is_dark = |p: Vec2| {
+        let at = (p - centre + vec2(6.0, 6.0)) * scale;
+        let i = 3 * (at.y as usize * size + at.x as usize);
+        pixels[i] < 0x90
+    };
+    assert_eq!(pixels.len(), 3 * size * size);
+    for i in 0..360 {
+        let (sin, cos) = (i as f32).to_radians().sin_cos();
+        let at = |radius: f32| centre + vec2(radius * cos, radius * sin);
+        for step in 0..=99 {
+            assert!(is_dark(at(0.05 * step as f32)), "{i} degrees, {} pt", 0.05 * step as f32);
+        }
+        // The line goes on to both sides.
+        assert!(is_dark(at(4.96)) && (!is_dark(at(5.04)) || i % 180 < 8 || i % 180 > 172), "{i} degrees");
+    }
 }
 
 #[test]
@@ -151,7 +186,9 @@ fn letters_and_sliders_are_described_line_by_line() {
     // A frame of a preview needs neither axes nor a graph.
     assert!(preview(&(usual() + "let a 2\n" + SLIDER + "without a ring\n")).is_ok());
 
+    let long = format!("keep {}", "x".repeat(161));
     for (lines, why) in [
+        (&long[..], "nothing that can be kept"),
         ("let a", "missing"),
         ("let 1 1", "no letter"),
         ("let ab 1", "no letter"),
@@ -185,6 +222,11 @@ fn letters_and_sliders_are_described_line_by_line() {
         ("let a 1\nslider ff1f1f1f 1.4 a -9223372036854775808 9223372036854775807 1 480 100", "no such slider"),
         ("without a", "missing"),
         ("without a rail", "nothing that could"),
+        ("without a slider 1", "too much"),
+        ("keep", "nothing that can be kept"),
+        ("keep h1@0 ä", "nothing that can be kept"),
+        ("keep h1@0\tt1@0", "nothing that can be kept"),
+        ("keep h1@0\nkeep t1@0", "twice"),
         ("without a tick", "missing"),
         ("without a tick 1 2", "too much"),
         ("without a ring 1", "too much"),
@@ -228,6 +270,26 @@ fn the_text_of_a_plot_holds_letters_and_places() {
 }
 
 #[test]
+fn words_of_the_app_are_kept_letter_by_letter() {
+    let lines = "let k 1\ngraph ff1f1f1f 1.4 solid x^3-k*x\nkeep h1@0  t1@0 g-5.4,0@0 |;~\nslider ff1f1f1f 1.4 k -3 3 1 480 100\n";
+    let spec = parse(&plot(lines));
+    assert_eq!(spec.kept, "h1@0  t1@0 g-5.4,0@0 |;~");
+    assert!(spec.text().contains("\nkeep h1@0  t1@0 g-5.4,0@0 |;~\n"), "{}", spec.text());
+    let text = memory::text_of(&spec).expect("a text");
+    assert!(text.contains("x^3-k*x\nkh1@0  t1@0 g-5.4,0@0 |;~\nlk1 -3 3 "), "{text}");
+    assert_eq!(memory::spec_of(&text).expect("a plot").kept, spec.kept);
+    // They are the last thing that is left out, and all of them at once.
+    let long = |marks: usize| {
+        let marks: String = (0..marks).map(|i| format!("mark ff1f1f1f 1.1 0.{i:02}23456789; x^3-k*x\n")).collect();
+        memory::text_of(&parse(&plot(&(lines.replace("h1@0", &"h1@0 ".repeat(24)) + &marks))))
+    };
+    let short = long(10).expect("a text");
+    assert!(short.contains("\nkh1@0 ") && short.contains("0.0023456789;"), "{short}");
+    let rounded = (11..60).find_map(|marks| long(marks).filter(|text| !text.contains("\nkh1@0"))).expect("one without them");
+    assert!(rounded.contains(";0.0123;") && rounded.contains("\nlk1 -3 3 ") && rounded.len() <= 504, "{rounded}");
+}
+
+#[test]
 fn a_long_text_rounds_places_before_crosses_and_never_values() {
     // As much as a page of homework can have: three functions, their derivatives, two tangents, eight crosses.
     let terms = ["a*x^3+b*x^2+c*x+d", "a*(x-c)^2+d", "k*x+c"];
@@ -266,7 +328,7 @@ fn slider_strokes() -> (u32, Vec<(Key, StrokeData)>) {
     let spec = parse(&plot(&(CURVE.to_owned() + SLIDER)));
     let mut strokes: Vec<(Key, StrokeData)> =
         parts(&spec).expect("parts").into_iter().flat_map(|part| part.strokes.into_iter().map(move |stroke| (part.key, stroke))).collect();
-    memory::remember(&spec, &mut strokes);
+    memory::remember(&spec, strokes.iter_mut().map(|(key, stroke)| (*key, stroke)));
     strokes.retain(|(key, _)| key.slider().is_some());
     (memory::sum(&memory::text_of(&spec).expect("a text")), strokes)
 }

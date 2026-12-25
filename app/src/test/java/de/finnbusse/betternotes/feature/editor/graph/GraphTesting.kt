@@ -72,9 +72,10 @@ internal fun testSession(
     drawn: Int? = null,
     unitX: TickUnit? = TickUnit.ONE,
     unitY: TickUnit? = TickUnit.ONE,
+    range: GraphRange = GraphRange(),
 ) = GraphSession(
     NativePlotEngine, BLACK, 1.4f, ToolState().penPalette, paper, decimal,
-    drawn = drawn, originX = 200f, originY = 300f, unitX = unitX, unitY = unitY,
+    drawn = drawn, originX = 200f, originY = 300f, range = range, unitX = unitX, unitY = unitY,
 )
 
 internal fun GraphSession.press(text: String): GraphSession = apply { keys(text).forEach { type(it) } }

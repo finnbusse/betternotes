@@ -151,7 +151,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (14) of both sides.
+compares names, parameter types, results and the ABI number (15) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -247,6 +247,15 @@ Rules of single features:
   rubbed out. `plotReplace` compares the drawing before and after part by part, and what is the
   same keeps its strokes (`plot/replace.rs`). While a plot is open its strokes stay on the page
   and are only left out by tiles with `RENDER_SKIP_LIFTED`.
+- **A slider is ink too**: letters in a term stand for numbers (`plot/letters.rs`), and the slider of
+  a letter is a piece of number line with a filled knob, drawn as lines of even width
+  (`plot/slider.rs`). It can lie anywhere on the page, so its points do not carry the text of the
+  plot but 48 bits that name it: the letter, the part of the slider and the CRC-32 of that text
+  (`plot/link.rs`). `plotKnobs` draws every slider of a plot once more, unseen, lays it over the
+  knob on the page and takes for it what lies there (`plot/knobs.rs`), once per state of the
+  strokes. A slider without its plot, turned, or torn apart is ordinary ink. Its value is never
+  read from the place of the knob, but from the text; the two agree or it is no slider. A new
+  value goes through `plotReplace`, in one undo step and one record of the page log.
 - **What is said about a curve is true**: `plotPlaces` works out every value together with the most
   it can be off (`plot/near.rs`), and names a place only when a sign is beyond doubt on both sides.
 - **Axes without a memory**: `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
@@ -265,7 +274,9 @@ Rules of single features:
 ABI 13 was these functions up to `plotReadAxes`, `pageInkSince`, `pageCopyElements` (`bn-core/src/transfer.rs`) and
 `strokeSetGuide` (`bn-core/src/session.rs`). The larger ones have files of their own, so that they
 can be changed independently. ABI 14 added what a finger on a curve needs (`plotPlaces` to
-`plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`:
+`plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`. ABI 15 added
+letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, and sliders with
+`plotKnobs`:
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
@@ -276,6 +287,7 @@ can be changed independently. ABI 14 added what a finger on a curve needs (`plot
 | `plotCheck`, `plotTangent`, `plotDerivative`, `plotReach`, `plotIsEverywhere`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
 | `plotPlaces`, `plotRunning`, `plotNearest`, `plotFit` | `ext_plot.rs` | `plot/special.rs`, `words.rs`, `nearest.rs`, `fit.rs`, on `near.rs` |
 | `plotAt`, `plotLift`, `plotDrop`, `plotReplace` | `ext_plot.rs` | `plot/ink.rs`, `replace.rs`, on `memory.rs` |
+| `plotLetters`, `plotKnobs` | `ext_plot.rs` | `plot/letters.rs`; `knobs.rs`, on `slider.rs` and `link.rs` |
 | `NativePdf.textRows` | `ext_rows.rs` | `bn-pdf/src/rows.rs` (`rows/`: fonts, words, lines) |
 
 Layers the app composites per page, bottom to top:
@@ -376,6 +388,12 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the canvases in the editor's window has to register** with `Modifier.coversCanvas`
   (`BnFloatingSurface` does); `ChromeCoversTest` finds what does not. `InkSurfaceE2ETest` and
   `InkUnderChromeE2ETest` count the pixels of a frame and compare both ways frame by frame.
+- What lies on the page and above the ink (`PageGuest`) does not send the ink to the overlay: `InkView`
+  draws it once more over the ink, only where there is ink (`SRC_ATOP`). A line across the glass of
+  the set square or over the axes of a graph so costs what it costs on the empty page. What goes
+  along with the pen is drawn with the ink as well (`PageGuest.drawWithInk`, the millimetres of a
+  line along the set square), and the growing number in the `MeasurePill` on an `InkView` of its own:
+  while the pen draws nothing is composed (`SchoolDayTest.a_line_where_something_lies`).
 - The overlay (flashes, selection, and ink with the lasso and the laser where the above says so) is
   drawn when something on it changed, and only then; a finished stroke changes the page and not the
   overlay. The frame loop (`CanvasInput.animate`) runs while something changes with time and
@@ -423,6 +441,38 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
   the card of the graph and the room it takes, their keys) is in `PageTools.kt`; `EditorScreen` only
   asks it.
+- **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
+  says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
+  asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from
+  there without a jump, or a stroke begins with all points since the touch, their times and pressures
+  included (`UndecidedClaimTest` compares it with the stroke of a page without a guest). The pen is never
+  asked twice, and where nothing is claimed no point is kept.
+- **The sliders of finished graphs** are ink, and a finger can pull them (`graph/KnobGuest.kt`, one per
+  canvas). Which a page has is asked of the engine off the main thread after every change of it
+  (`refreshBoxes`, `NativeEngine.plotKnobs`); `KnobGuest` is a guest only while an open page has one, so a page
+  without costs a touch nothing. A touch lets the knob grow, a way to the side pulls it, and
+  `KnobPull` (`graph/SliderRange.kt`, pure) says which value that is. From then on the graph is
+  open on its page (`plotLift`), the tiles are drawn without it (`skipLifted`), and the overlay shows it with the
+  value of now: `PullDrawer` has the engine draw what the letter moves for every value, beside the main thread
+  and only the newest one when it falls behind, and the axes when the finger rests. `LiftedPlot` draws
+  it where the tiles in view do not have it, so it is never missing and never there twice on the way out and
+  back (`KnobFilmTest`). `plotReplace` ends it in one step of undo.
+- **A pull has one end** (`KnobGuest.over`). Whatever else happens to a page or its canvas calls
+  `KnobGuest.drop` first (undo, a change of the window, read mode, replay, going away, a page that is
+  closed or comes from another state), and what happens in another window goes through `SharedPages.dropPulls`. `drop`
+  returns when nothing of it is on its way any more: the value is the one before, or the one that was
+  let go. Only the arrival of the pen does not wait for the engine. New code that opens a graph on a
+  page or replaces its ink calls `drop` too: a page has one open graph at most.
+- What a keyboard has to know of it: `KnobGuest.isHeld` (no key answers), `isBlocked` (a key is
+  held, no knob answers) and `onType` (this value is to be typed).
+- **Where new things lie** is one question with one answer (`FreePlace` on an `InkMap`): of all crossings
+  of the printed lines the one with the least ink below, and of those the nearest. The map has the
+  ink of the page, its boxes, the guests that lie there and what is printed on the page of a PDF. Print
+  is what differs from the paper around it; of a filled area only the edge and what stands in it
+  count, or a coloured box would leave no place (`InkMap.addPdf`). `PlotPlace` asks it for the axes, first
+  for the part of the page in view with ever smaller ones, then for the whole page; `SetSquares` for
+  the set square, first with 3 mm around all ink. The drawing and the search run on workers, some
+  milliseconds once per tap.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
   already and the pages below are drawn where they are seen. Whoever needs to know what is under a
   point asks `CanvasEditorController.slotAt` and `pageTop`, never the layout.
@@ -686,7 +736,7 @@ Other additions in 1.2 (all additive, with defaults):
     are numbers (`Moving`) that only layout and drawing read: opening, closing, changing places and a
     finger on the divider compose nothing per frame. A canvas whose size or padding changes puts its
     page into the new room at once and leaves tiles, new pages and saving the view for when it rests
-    (`CanvasEditorController.changeRoom`, `RoomPlace`). A room that only gets lower or higher covers
+    (`CanvasEditorController.changeRoom`, `PlaceInRoom`). A room that only gets lower or higher covers
     and uncovers the page from below; it does not move. While the pen writes everything stands still, also
     without animations: a notebook keeps its place and its controller until its last stroke is finished
     (`SplitPaper.isWrittenOn`), and a page the pen lands on is opaque at once. The desk ends

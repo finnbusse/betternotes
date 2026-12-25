@@ -1,13 +1,14 @@
 //! Drawings: tall strokes and straight lines that touch each other, with everything inside them
 //! and the labels next to them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::blocks::Layout;
 use super::index::{Groups, Shelf};
 use super::lines::SHORT_WORD;
 use super::parts::{plots, Role, TALL};
 use crate::geom::{closest_on_segment, dist_sq_segment_segment, point_in_polygon, vec2, Rect, Vec2};
+use crate::page::PageView;
 
 /// Strokes of a drawing touch when they are this close.
 const TOUCH: f32 = 0.5;
@@ -70,9 +71,9 @@ impl Layout<'_> {
         }
     }
 
-    /// Finds the drawings: plots, tall figures, and straight lines where they touch something
-    /// drawn.
-    pub fn find_drawings(&mut self) {
+    /// Finds the drawings: plots and their sliders, tall figures, and straight lines where they touch
+    /// something drawn.
+    pub fn find_drawings(&mut self, view: &PageView) {
         let tall = |i: &usize| self.parts[*i].is_tall(self.unit) && !self.parts[*i].is_paper();
         let figures: Vec<usize> = self.with_role(Role::Figure).into_iter().filter(tall).collect();
         let poles: Vec<usize> = self.with_role(Role::Pole).into_iter().filter(tall).collect();
@@ -83,11 +84,15 @@ impl Layout<'_> {
             self.join_straight_lines(&poles, &figures, &mut pieces);
         }
         self.join_small_lines(&mut pieces);
-        for plot in plots(self.parts) {
-            let first = plot.start;
-            for i in plot.filter(|i| self.parts[*i].role != Role::None) {
-                self.groups.join(first, i);
-                pieces.push((i, self.area(i)));
+        // A slider may lie anywhere on the page, so it is a drawing of its own.
+        let sliders: Vec<Vec<usize>> = view.knobs().iter().map(|knob| knob.places().collect()).collect();
+        let is_slider: HashSet<usize> = sliders.iter().flatten().copied().collect();
+        let plots = plots(self.parts).into_iter().map(|plot| plot.filter(|i| !is_slider.contains(i)).collect());
+        for whole in plots.chain(sliders) {
+            let parts: Vec<usize> = whole.into_iter().filter(|i| self.parts[*i].role != Role::None).collect();
+            for i in &parts {
+                self.groups.join(parts[0], *i);
+                pieces.push((*i, self.area(*i)));
             }
         }
         for (i, _) in &pieces {

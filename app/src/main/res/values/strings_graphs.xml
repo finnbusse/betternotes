@@ -25,6 +25,7 @@
     <string name="graph_mistake_bracket">There is one bracket too many</string>
     <string name="graph_mistake_empty">Something is missing in the brackets</string>
     <string name="graph_mistake_exponent">Something is missing in the exponent</string>
+    <string name="graph_mistake_end">Something is missing at the end</string>
     <string name="graph_mistake_between">Missing between %1$s and %2$s</string>
     <string name="graph_mistake_start">“%1$s” can’t stand at the beginning</string>
     <string name="graph_mistake_sign">“%1$s” doesn’t fit here</string>
