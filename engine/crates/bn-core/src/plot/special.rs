@@ -45,7 +45,12 @@ const WORK: usize = 40_000_000;
 /// Where rounding hides the sign on more than this part of a step the curve is flat, and the middle
 /// of the stretch is no place.
 const FLAT: f64 = 0.5;
-/// What lies closer together than this part of a step is one place.
+/// The height of a place is known better than this part of what the curve reaches one step beside it.
+const BLUR: f64 = 0.01;
+/// So many steps beside a saddle point the curve is at least so many times as steep as it may be there.
+const LEVEL: (f64, f64) = (0.1, 10.0);
+/// Around 0 rounding is as coarse as this part of a step away from it, and holes that near to each
+/// other are one.
 const SAME: f64 = 1e-6;
 /// So many places in a row, each nearer than so many steps to the next, are a texture and no
 /// places; two of these with less than so many steps between them are one.
@@ -186,6 +191,21 @@ impl<'a> Line<'a> {
     /// Whether there is a finite value all the way from `a` to `b`.
     fn runs(&mut self, a: f64, b: f64, ruler: &Ruler) -> bool {
         self.near(0.5 * (a + b), 0.5 * (b - a) + ruler.finest(a.abs().max(b.abs()))).is_known()
+    }
+
+    /// Whether the curve goes through the axis at `x` and nowhere else around: from near to far it is on
+    /// one side before and on the other, or nowhere, behind it.
+    fn crosses(&mut self, x: f64, ruler: &Ruler) -> bool {
+        let mut side = |way: f64| {
+            let mut looks = (0..8).map(|k| {
+                let near = self.at(x + 0.1 * way * ruler.step * 0.25f64.powi(k));
+                (near.is_gone(), near.sign())
+            });
+            let first = looks.next()?;
+            (first != (false, 0) && looks.all(|look| look == first)).then_some(first)
+        };
+        let sides = [side(-1.0), side(1.0)];
+        sides[0] != sides[1] && sides.iter().all(Option::is_some)
     }
 
     fn is_exhausted(&self) -> bool {
@@ -342,12 +362,22 @@ impl Lines<'_> {
         for change in changes {
             let (a, b) = (change.a, change.b);
             if self.height.runs(a, b, ruler) && self.is_smooth(ruler, a, b) {
-                let slope = self.slope.at(change.middle());
-                let turns = self.bend.as_mut().map_or(Near::UNKNOWN, |bend| bend.at(a)).most();
-                let is_level = slope.is_known() && slope.v.abs() <= slope.e + turns * (b - a);
-                found.push(Found { a, b, kinds: if is_level { BEND | SADDLE } else { BEND } });
+                found.push(Found { a, b, kinds: if self.is_level(ruler, change) { BEND | SADDLE } else { BEND } });
             }
         }
+    }
+
+    /// Whether the slope is 0 where the curve bends to the other side. When rounding hides it, or when
+    /// the curve turns too fast to tell, it is not said.
+    fn is_level(&mut self, ruler: &Ruler, change: Change) -> bool {
+        let (a, b) = (change.a, change.b);
+        let slope = self.slope.at(change.middle());
+        // One of the two may be so near to the place that nothing bends there.
+        let turns = self.bend.as_mut().map_or(0.0, |bend| bend.at(a).most().max(bend.at(b).most()));
+        // Beside it the curve is far steeper; where it stands upright it is the other way round.
+        let beside = [a - LEVEL.0 * ruler.step, b + LEVEL.0 * ruler.step].map(|x| self.slope.at(x));
+        let is_flattest = slope.is_known() && beside.iter().all(|near| near.is_known() && near.v.abs() >= LEVEL.1 * slope.most());
+        is_flattest && slope.v.abs() <= slope.e + turns * (b - a)
     }
 
     /// Whether the curve has the same direction before and behind the piece from `a` to `b`: at a
@@ -480,7 +510,8 @@ fn settle(mut found: Vec<Found>, ruler: &Ruler, height: &mut Line, slope: &mut L
     let mut end = f64::NEG_INFINITY;
     for group in found.chunk_by(|p, q| {
         end = end.max(p.b);
-        let is_same = q.a - end <= SAME * ruler.step;
+        // Each of them is certainly between its ends, so where these do not meet they are two.
+        let is_same = q.a - end <= 4.0 * ruler.finest(q.a);
         if !is_same {
             end = f64::NEG_INFINITY;
         }
@@ -490,16 +521,30 @@ fn settle(mut found: Vec<Found>, ruler: &Ruler, height: &mut Line, slope: &mut L
         let Some(best) = group.iter().min_by(|p, q| (p.b - p.a).total_cmp(&(q.b - q.a))) else {
             continue;
         };
-        let kinds = group.iter().fold(0, |kinds, f| kinds | f.kinds);
+        let mut kinds = group.iter().fold(0, |kinds, f| kinds | f.kinds);
         let round = round_number(best.a, best.b).filter(|(x, _)| height.at(*x).is_known());
         let x = round.map_or(0.5 * (best.a + best.b), |(x, _)| x);
         let near = height.at(x);
         if !(ruler.has(x) && near.is_known()) {
             continue;
         }
-        let steep = slope.at(x);
-        let off_x = if round.is_some() { 0.0 } else { best.b - best.a + ruler.finest(x) };
-        let off = near.e + off_x * if steep.is_known() { steep.most() } else { 1.0 };
+        // At the place itself the formula of the slope may have no value, as that of |x|.
+        let ends = group.iter().fold((x, x), |(a, b), f| (f.a.min(a), f.b.max(b)));
+        let known = |x: f64| Some(slope.at(x)).filter(|near| near.is_known()).map(Near::most);
+        let steepness = [x, ends.0, ends.1].into_iter().filter_map(known).reduce(f64::max).unwrap_or(1.0);
+        let width = best.b - best.a + ruler.finest(x);
+        // Where the curve is somewhere else from one number to the next nobody knows how high a place
+        // is. It can still be certain that it goes through the axis there, and only there.
+        let around =
+            [x - ruler.step, x + ruler.step].map(|x| height.at(x)).iter().filter(|near| near.is_known()).fold(near.most(), |most, near| near.most().max(most));
+        if near.e + width * steepness > BLUR * around {
+            kinds &= if group.iter().any(|f| f.kinds == ZERO) && height.crosses(x, ruler) { ZERO | Y_AXIS } else { Y_AXIS };
+        }
+        if kinds & (HIGH | LOW) == HIGH | LOW {
+            // Both are in here, and nobody can tell which of them is where.
+            kinds &= !(HIGH | LOW);
+        }
+        let off = near.e + if round.is_some() { 0.0 } else { width * steepness };
         let (y, exact_y) = if kinds & ZERO != 0 {
             (0.0, Some(Exact::Decimals(0)))
         } else {
@@ -514,7 +559,8 @@ fn settle(mut found: Vec<Found>, ruler: &Ruler, height: &mut Line, slope: &mut L
     places
 }
 
-/// Takes out the stretches in which many places follow each other within a few dots.
+/// Takes out the stretches in which many places follow each other within a few dots, and those of which
+/// nothing can be said.
 fn without_textures(places: &[Place], step: f64) -> (Vec<Place>, Vec<(f64, f64)>) {
     let mut kept = Vec::new();
     let mut dense: Vec<(f64, f64)> = Vec::new();
@@ -530,7 +576,7 @@ fn without_textures(places: &[Place], step: f64) -> (Vec<Place>, Vec<(f64, f64)>
         }
     }
     // What stands between two that became one is in it.
-    kept.retain(|p| !dense.iter().any(|(a, b)| p.x >= *a && p.x <= *b));
+    kept.retain(|p| p.kinds != 0 && !dense.iter().any(|(a, b)| p.x >= *a && p.x <= *b));
     (kept, dense)
 }
 

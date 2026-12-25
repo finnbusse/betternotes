@@ -21,6 +21,9 @@ const CROSSINGS: &str = include_str!("../../testdata/plot-crossings.tsv");
 
 const TIP: u32 = HIGH | LOW;
 
+/// Dots of the axis. What is said about a curve does not depend on where they lie.
+const DOTS: [usize; 5] = [1024, 600, 641, 1333, 2999];
+
 /// Exam and lesson functions with sizes from everyday life.
 const LARGE: [&str; 24] = [
     "4000x*e^(-0,4x)",
@@ -119,10 +122,12 @@ fn is_same(a: &[f64], b: &[f64], off: f64) -> bool {
 fn the_places_of_school_functions_are_all_found_and_nothing_else() {
     let mut wrong = Vec::new();
     for line in lines(PLACES) {
-        let found = find(line[0], &[], 8.0, 1600);
-        for (kinds, truth) in [ZERO, TIP, BEND].into_iter().zip(&line[1..]) {
-            if !is_same(&xs(&found, kinds), &list(truth), 1e-4) {
-                wrong.push(format!("{} {kinds}: {:?} instead of {truth}", line[0], xs(&found, kinds)));
+        for dots in [1600, 641, 1007] {
+            let found = find(line[0], &[], 8.0, dots);
+            for (kinds, truth) in [ZERO, TIP, BEND].into_iter().zip(&line[1..]) {
+                if !is_same(&xs(&found, kinds), &list(truth), 1e-4) {
+                    wrong.push(format!("{} {kinds}, {dots} dots: {:?} instead of {truth}", line[0], xs(&found, kinds)));
+                }
             }
         }
     }
@@ -132,9 +137,9 @@ fn the_places_of_school_functions_are_all_found_and_nothing_else() {
 #[test]
 fn equal_terms_never_cross() {
     for line in lines(EQUAL) {
-        for reach in [5.18, 50.0, 200.0] {
-            assert_eq!(xs(&find(line[0], &line[1..], reach, 1024), CROSSING), [0.0; 0], "{line:?} up to {reach}");
-            let difference = find(&format!("({})-({})", line[0], line[1]), &[], reach, 1024);
+        for (reach, dots) in [(5.18, 1024), (5.0, 600), (50.0, 1024), (200.0, 777)] {
+            assert_eq!(xs(&find(line[0], &line[1..], reach, dots), CROSSING), [0.0; 0], "{line:?} up to {reach}");
+            let difference = find(&format!("({})-({})", line[0], line[1]), &[], reach, dots);
             assert!(difference.dense.is_empty() && xs(&difference, !Y_AXIS).is_empty(), "{line:?} up to {reach}: {difference:?}");
         }
     }
@@ -143,10 +148,12 @@ fn equal_terms_never_cross() {
 #[test]
 fn all_crossings_are_found_and_belong_to_their_curves() {
     for line in lines(CROSSINGS) {
-        let mut found = xs(&find(line[0], &[line[1]], 8.0, 1600), CROSSING);
-        // The list ends just before the ends of the axis.
-        found.retain(|x| x.abs() < 8.0);
-        assert!(is_same(&found, &list(line[2]), 1e-6), "{line:?}: {found:?}");
+        for dots in [1600, 641, 1007] {
+            let mut found = xs(&find(line[0], &[line[1]], 8.0, dots), CROSSING);
+            // The list ends just before the ends of the axis.
+            found.retain(|x| x.abs() < 8.0);
+            assert!(is_same(&found, &list(line[2]), 1e-6), "{line:?}, {dots} dots: {found:?}");
+        }
     }
     let found = find("x^2-3", &["0,5x+1", "((", "-x^2+2", "-3"], 5.0, 1024);
     let crossings: Vec<(f64, u32)> = found.places.iter().filter(|p| p.kinds & CROSSING != 0).map(|p| (p.x, p.kinds / WITH)).collect();
@@ -165,10 +172,8 @@ fn all_crossings_are_found_and_belong_to_their_curves() {
 
 #[test]
 fn a_place_is_what_it_is_called() {
-    let kinds = |term: &str, x: f64| {
-        let found = find(term, &[], 5.0, 1024);
-        found.places.iter().find(|p| (p.x - x).abs() < 1e-9).map_or(0, |p| p.kinds)
-    };
+    let looks =
+        [(-5.0, 5.0, 1024), (-5.0, 5.0, 600), (-5.0, 5.0, 256), (-5.0, 5.0, 4096), (-3.0, 5.5, 777), (-7.25, 2.5, 1000), (-2.4, 3.1, 1333), (-4.0, 4.0, 641)];
     for (term, x, truth) in [
         ("x^(2)", 0.0, LOW | ZERO | Y_AXIS),
         ("-x^(4)", 0.0, HIGH | ZERO | Y_AXIS),
@@ -181,6 +186,26 @@ fn a_place_is_what_it_is_called() {
         ("(x-1)^(3)*(x+2)", 1.0, BEND | SADDLE | ZERO),
         ("(x-2)^(2)*(x+1)", 2.0, LOW | ZERO),
         ("cbrt(x)", 0.0, BEND | ZERO | Y_AXIS),
+        ("x*abs(x)", 0.0, BEND | SADDLE | ZERO | Y_AXIS),
+        // The tips of these are closer together than anybody can see, and still two.
+        ("10^(16)*x+1/x", -1e-8, HIGH),
+        ("10^(16)*x+1/x", 1e-8, LOW),
+        ("-sin(x)-10^(7)*x^(2)", 0.0, ZERO | Y_AXIS),
+        ("-sin(x)-10^(7)*x^(2)", -5e-8, HIGH),
+        // Upright, and still a zero.
+        ("cbrt(cbrt(x-0,2))", 0.2, ZERO),
+        ("sqrt(sqrt(sqrt(sqrt(x-2))))", 2.0, ZERO),
+        ("abs(cbrt(x))", 0.0, LOW | ZERO | Y_AXIS),
+        ("x/sqrt(abs(x))", 0.0, 0),
+        ("x^(3)+0,001x", 0.0, BEND | ZERO | Y_AXIS),
+        ("x-sin(x)", 0.0, BEND | SADDLE | ZERO | Y_AXIS),
+        ("x+cos(x)", PI / 2.0, BEND | SADDLE),
+        ("x^(3)-6x^(2)+12x-8", 2.0, BEND | SADDLE | ZERO),
+        ("0,1x^(3)-0,3x^(2)+0,3x+1", 1.0, BEND | SADDLE),
+        ("(2x-1)^(3)+4", 0.5, BEND | SADDLE),
+        ("(x-1)^(5)*(x+2)", 1.0, BEND | SADDLE | ZERO),
+        ("x^(7)", 0.0, BEND | SADDLE | ZERO | Y_AXIS),
+        ("abs(x^(4))^(4)", 0.0, LOW | ZERO | Y_AXIS),
         ("sqrt(x-2)", 2.0, ZERO),
         ("sqrt(4-x^(2))", 2.0, ZERO),
         ("sqrt(x-2)+1", 2.0, 0),
@@ -195,7 +220,11 @@ fn a_place_is_what_it_is_called() {
         // The curve bends to the other side at a corner, but there is no tangent that crosses it.
         ("abs(x^(2)-1)", 1.0, LOW | ZERO),
     ] {
-        assert_eq!(kinds(term, x), truth, "{term} at {x}");
+        for (from, to, steps) in looks {
+            let found = places(term, &[], from, to, steps).unwrap_or_else(|| panic!("{term} cannot be read"));
+            let kinds = found.places.iter().find(|p| (p.x - x).abs() < 1e-9).map_or(0, |p| p.kinds);
+            assert_eq!(kinds, truth, "{term} at {x}, {steps} dots from {from} to {to}");
+        }
     }
 }
 
@@ -226,22 +255,27 @@ fn holes_are_found_and_nothing_else_is_one() {
         ("e^(-1/x^(2))", vec![(0.0, 0.0)]),
         ("sqrt(x^(2)-1)/(x-1)", vec![]),
     ] {
-        let found = find(term, &[], 5.0, 1024);
-        let holes = found.holes;
-        assert!(holes.len() == truth.len(), "{term}: {holes:?}");
-        for (hole, truth) in holes.iter().zip(&truth) {
-            assert!((hole.0 - truth.0).abs() < 1e-12 && (hole.1 - truth.1).abs() < 1e-6, "{term}: {hole:?} should be {truth:?}");
+        for dots in DOTS {
+            let holes = find(term, &[], 5.0, dots).holes;
+            assert!(holes.len() == truth.len(), "{term}, {dots} dots: {holes:?}");
+            for (hole, truth) in holes.iter().zip(&truth) {
+                assert!((hole.0 - truth.0).abs() < 1e-12 && (hole.1 - truth.1).abs() < 1e-6, "{term}: {hole:?} should be {truth:?}");
+            }
+            assert_eq!(holes_between(&Term::parse(term).expect("a term"), -5.0, 5.0, dots), holes, "{term}");
         }
-        let expected = holes.clone();
-        assert_eq!(holes_between(&Term::parse(term).expect("a term"), -5.0, 5.0, 1024), expected, "{term}");
     }
 }
 
 #[test]
 fn exact_numbers_are_exact() {
     let place = |term: &str, others: &[&str], x: f64| {
-        let found = find(term, others, 5.18, 1024);
-        *found.places.iter().find(|p| (p.x - x).abs() < 1e-6).unwrap_or_else(|| panic!("{term}: {found:?}"))
+        let all = DOTS.map(|dots| {
+            let found = find(term, others, 5.18, dots);
+            *found.places.iter().find(|p| (p.x - x).abs() < 1e-6).unwrap_or_else(|| panic!("{term}: {found:?}"))
+        });
+        let written = |p: &Place| (p.exact_x, p.exact_y, p.kinds);
+        assert!(all.iter().all(|p| written(p) == written(&all[0])), "{term}: {all:?}");
+        all[0]
     };
     let decimals = |n| Some(Exact::Decimals(n));
     for (term, x, exact) in [
@@ -297,19 +331,18 @@ fn an_axis_that_is_none_has_no_places() {
 
 /// Compares what is found with a grid forty times as fine: what is clearly a tip or a zero there has
 /// been found, and what has been found is one.
-fn compare_with_grid(text: &str, reach: f64) {
-    const STEPS: usize = 256;
-    let found = find(text, &[], reach, STEPS);
+fn compare_with_grid(text: &str, (from, to): (f64, f64), steps: usize) {
+    let found = places(text, &[], from, to, steps).unwrap_or_else(|| panic!("{text} from {from} to {to}"));
     let term = Term::parse(text).expect("a term");
     let slope = term.derivative();
     let mut room = Vec::new();
     let mut at = |x: f64, dx: f64| term.near(x, dx, &mut room);
-    let step = 2.0 * reach / STEPS as f64;
+    let step = (to - from) / steps as f64;
     let is_dense = |x: f64| found.dense.iter().any(|(a, b)| x >= a - step && x <= b + step);
     let has = |x: f64, kinds: u32| found.places.iter().any(|p| p.kinds & kinds != 0 && (p.x - x).abs() <= step);
 
     let fine = step / 40.0;
-    let grid: Vec<f64> = (0..STEPS * 40).map(|i| -reach + (i as f64 + 0.413) * fine).collect();
+    let grid: Vec<f64> = (0..steps * 40).map(|i| from + (i as f64 + 0.413) * fine).collect();
     let values: Vec<_> = grid.iter().map(|x| at(*x, 0.0)).collect();
     // Something that happens within a dot of the screen may be missed, so only what lasts longer counts.
     let lasts = |range: std::ops::Range<usize>, holds: &dyn Fn(usize) -> bool| range.end <= values.len() && range.into_iter().all(holds);
@@ -326,21 +359,39 @@ fn compare_with_grid(text: &str, reach: f64) {
         // arcsin(x/x) has no slope anywhere, so nothing is said about its tips.
         let has_slope = [i - 3, i + 4].iter().all(|k| slope.near(grid[*k], 0.0, &mut Vec::new()).is_known());
         if has_slope && way != 0 && rises(i + 1) == -way && lasts(i - 80..i, &|k| rises(k) == way) && lasts(i + 1..i + 80, &|k| rises(k) == -way) {
-            assert!(has(grid[i], if way > 0 { HIGH } else { LOW }), "{text}: a tip near {} is missing: {found:?}", grid[i]);
+            // Where the curve stands upright from one number to the next nobody knows how high its tip is.
+            let (mut a, mut b) = (grid[i - 1], grid[i + 2]);
+            for _ in 0..80 {
+                let [p, q] = [a + (b - a) / 3.0, b - (b - a) / 3.0];
+                if (at(p, 0.0).v - at(q, 0.0).v) * f64::from(way) < 0.0 {
+                    a = p;
+                } else {
+                    b = q;
+                }
+            }
+            let [tip, close, far] = [0.0, 1e-12 * step, step].map(|d| at(0.5 * (a + b) + d, 0.0).v);
+            let is_upright = (close - tip).abs() > 0.01 * (far - tip).abs();
+            assert!(is_upright || has(grid[i], if way > 0 { HIGH } else { LOW }), "{text}: a tip near {} is missing: {found:?}", grid[i]);
         }
     }
     for p in &found.places {
         let here = at(p.x, 0.0);
-        assert!(here.is_known() && p.x.abs() <= reach * (1.0 + 1e-9), "{text}: {p:?}");
+        assert!(here.is_known() && p.x >= from - 1e-9 * step && p.x <= to + 1e-9 * step, "{text}: {p:?}");
         let around = |d: f64, at: &mut dyn FnMut(f64, f64) -> super::near::Near| [at(p.x - d, 0.0), at(p.x + d, 0.0)];
-        // The height belongs to the place.
-        let steep = around(1e-7 * step, &mut at).iter().filter(|v| v.is_known()).map(|v| (v.v - here.v).abs() + v.e).fold(0.0, f64::max);
+        // The height belongs to the place. It can be known better than the place, where the curve bends
+        // so little that rounding hides where.
+        let off = if p.exact_x.is_none() && p.exact_y.is_some() { 1e-3 * step } else { 1e-7 * step };
+        let steep = around(off, &mut at).iter().filter(|v| v.is_known()).map(|v| (v.v - here.v).abs() + v.e).fold(0.0, f64::max);
         assert!((p.y - here.v).abs() <= here.e + 10.0 * steep + 1e-12, "{text}: {p:?} is at {here:?}");
         if p.kinds & TIP != 0 {
             let up = if p.kinds & LOW != 0 { 1 } else { -1 };
-            for d in [1e-4 * step, 1e-6 * step] {
-                let sides = around(d, &mut at).map(|v| v.minus(here).sign() * up);
+            // From near to far until there is no doubt: the next pole or tip may be right beside it.
+            for d in [1e-8, 1e-7, 1e-6, 1e-5, 1e-4] {
+                let sides = around(d * step, &mut at).map(|v| v.minus(here).sign() * up);
                 assert!(sides.iter().all(|s| *s >= 0), "{text}: {p:?} is no tip at {d}: {sides:?}");
+                if sides == [1, 1] {
+                    break;
+                }
             }
         } else if p.kinds & ZERO != 0 {
             let changes = |d: f64, at: &mut dyn FnMut(f64, f64) -> super::near::Near| {
@@ -349,8 +400,22 @@ fn compare_with_grid(text: &str, reach: f64) {
             };
             // A very fast one has more of them close by, and 10^13 + 1/sin(x) has a pole right beside it.
             let last_digits = 8.0 * f64::EPSILON * p.x.abs();
-            let distances = [1e-6 * step, 1e-8 * step, 1e-10 * step, 1e-12 * step, 1e-6 * p.x.abs(), 1e-10 * p.x.abs(), last_digits];
+            let distances = [1e-6 * step, 1e-8 * step, 1e-10 * step, 1e-12 * step, 1e-21 * step, 1e-6 * p.x.abs(), 1e-10 * p.x.abs(), last_digits];
             assert!(distances.iter().any(|d| changes(*d, &mut at)), "{text}: {p:?} is no zero");
+        }
+        // Level is what is level: beside it the curve is steeper, and where it is as steep it is not.
+        let steepness = |x: f64| slope.near(x, 0.0, &mut Vec::new());
+        let beside = [-1e-3, 1e-3].map(|d| steepness(p.x + d * step));
+        // The formula of the slope may have no value at the place itself, as that of x|x| at 0, and the
+        // curve may be much flatter on one side than on the other.
+        let nearly =
+            || [1e-6, -1e-6].map(|d| steepness(p.x + d * step)).into_iter().filter(|near| !near.is_gone()).min_by(|a, b| a.most().total_cmp(&b.most()));
+        let here = Some(steepness(p.x)).filter(|near| !near.is_gone()).or_else(nearly).unwrap_or(super::near::Near::UNKNOWN);
+        if p.kinds & SADDLE != 0 {
+            assert!(p.kinds & BEND != 0 && beside.iter().all(|near| near.is_gone() || here.v.abs() <= near.most()), "{text}: {p:?} is no saddle, {here:?}");
+        } else if p.kinds & BEND != 0 && steepness(p.x).is_known() && beside.iter().all(|near| near.is_known()) {
+            // Where the formula of the slope has no value nothing is said about it.
+            assert!(here.sign() != 0 || beside.iter().any(|near| here.most() > 1e-3 * near.v.abs()), "{text}: {p:?} is a saddle, {here:?}");
         }
     }
 }
@@ -359,11 +424,17 @@ fn compare_with_grid(text: &str, reach: f64) {
 fn random_functions_keep_nothing_back_and_invent_nothing() {
     let mut rng = Rng(0x7061_6765);
     for _ in 0..1500 {
-        compare_with_grid(&random_term(&mut rng, 3), 6.0);
+        let middle = f64::from(rng.range(-2.0, 2.0));
+        let range = if rng.unit() < 0.5 { (-6.0, 6.0) } else { (middle - 6.0, middle + 6.0) };
+        let steps = rng.range(256.0, 700.0) as usize;
+        compare_with_grid(&random_term(&mut rng, 3), range, steps);
     }
     for term in AWKWARD.iter().chain(&LARGE) {
-        compare_with_grid(term, 6.0);
-        compare_with_grid(term, 70.0);
+        for steps in [256, 401, 600] {
+            compare_with_grid(term, (-6.0, 6.0), steps);
+            compare_with_grid(term, (-70.0, 70.0), steps);
+            compare_with_grid(term, (-5.18, 7.31), steps);
+        }
     }
 }
 
@@ -454,9 +525,10 @@ fn running_numbers_are_never_wrong() {
 #[test]
 fn a_caught_place_says_whether_it_is_rounded() {
     let said = |term: &str, others: &[&str], pi: bool| {
-        let found = find(term, others, 5.18, 1024);
         let one = |p: &Place| at_place(p, 2, 2, pi).map(|number| say(number, true)).join(" | ");
-        found.places.iter().filter(|p| p.kinds != Y_AXIS).map(one).collect::<Vec<_>>().join("; ")
+        let all = DOTS.map(|dots| find(term, others, 5.18, dots).places.iter().filter(|p| p.kinds != Y_AXIS).map(one).collect::<Vec<_>>().join("; "));
+        assert!(all.iter().all(|said| *said == all[0]), "{term}: {all:?}");
+        all[0].clone()
     };
     for (term, others, pi, text) in [
         ("x^(2)-4", vec![], false, "−2 | 0; 0 | −4; 2 | 0"),
@@ -520,6 +592,19 @@ fn nearest_by_hand(term: &Term, view: &View, x: f64, finger: (f64, f64), way: f6
     best
 }
 
+/// What `f` returns, and the milliseconds it takes when nothing else holds it up: the least of some
+/// runs that all do the same.
+fn least_time<T>(mut f: impl FnMut() -> T) -> (T, f64) {
+    let mut run = || {
+        let begin = Instant::now();
+        let result = f();
+        (result, begin.elapsed().as_secs_f64() * 1e3)
+    };
+    let first = run();
+    let least = (0..4).map(|_| run().1).fold(first.1, f64::min);
+    (first.0, least)
+}
+
 /// Lets a finger wander about the curve; the worst times when it comes down and when it moves, in
 /// milliseconds.
 fn wander(text: &str, view: &View, rng: &mut Rng) -> Option<(f64, f64)> {
@@ -536,9 +621,9 @@ fn wander(text: &str, view: &View, rng: &mut Rng) -> Option<(f64, f64)> {
     for _ in 0..2 {
         let start = seen[(rng.unit() * seen.len() as f32) as usize % seen.len()];
         let mut p = (start.0 + f64::from(rng.range(-8.0, 8.0)) / view.scale_x, start.1 + f64::from(rng.range(-8.0, 8.0)) / view.scale_y);
-        let begin = Instant::now();
-        let mut found = finger.at(view, p, None).unwrap_or_else(|| panic!("{text}: nothing near {p:?}"));
-        down = down.max(begin.elapsed().as_secs_f64() * 1e3);
+        let (found, time) = least_time(|| finger.at(view, p, None));
+        let mut found = found.unwrap_or_else(|| panic!("{text}: nothing near {p:?}"));
+        down = down.max(time);
         let truth = seen.iter().map(|q| length(*q, p)).fold(f64::INFINITY, f64::min);
         assert!(found.distance <= truth + 0.05, "{text}: coming down at {p:?} it is {found:?}, not {truth}");
         let mut direction = rng.range(0.0, std::f32::consts::TAU);
@@ -547,9 +632,9 @@ fn wander(text: &str, view: &View, rng: &mut Rng) -> Option<(f64, f64)> {
             let way = f64::from(rng.range(1.0, 15.0));
             let to = |at: f64, by: f32, scale: f64, low: f64, high: f64| (at + f64::from(by) * way / scale).clamp(low, high);
             p = (to(p.0, direction.cos(), view.scale_x, view.left, view.right), to(p.1, direction.sin(), view.scale_y, view.low, view.high));
-            let begin = Instant::now();
-            let next = finger.at(view, p, Some((found.x, way))).unwrap_or_else(|| panic!("{text}: lost from {found:?}"));
-            most = most.max(begin.elapsed().as_secs_f64() * 1e3);
+            let (next, time) = least_time(|| finger.at(view, p, Some((found.x, way))));
+            let next = next.unwrap_or_else(|| panic!("{text}: lost from {found:?}"));
+            most = most.max(time);
             let truth = nearest_by_hand(&term, view, found.x, p, 22.0 + way);
             assert!(next.distance <= truth + 0.05, "{text}: from {} to {p:?} it is {next:?}, not {truth}", found.x);
             assert!((f.at(next.x) - next.y).abs() < 1e-9 && (length((next.x, next.y), p) - next.distance).abs() < 1e-9, "{text}: {next:?}");

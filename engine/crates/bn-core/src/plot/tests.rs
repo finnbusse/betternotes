@@ -1155,6 +1155,13 @@ fn bench_plot() {
     let show = |plot: &str| drop(preview(plot).expect("plot"));
     time("check of a term", &|| assert_eq!(check("0,5x^2 - 3x + 1"), 0));
     time("preview, axes and three graphs", &|| show(&three));
+    let all = usual()
+        + AXES
+        + "graph ff1f1f1f 1.4 solid (x^3-x^2-4x+4)/(x-1)\nderivative ff1f1f1f 1.4 dashed (x^3-x^2-4x+4)/(x-1)\n"
+        + "tangent ff2563eb 0.9 solid 2; (x^3-x^2-4x+4)/(x-1)\nmark ff1f1f1f 1.1 -2; (x^3-x^2-4x+4)/(x-1)\n"
+        + "mark ff1f1f1f 1.1 2; (x^3-x^2-4x+4)/(x-1)\nmark-derivative ff1f1f1f 1.1 0,5; (x^3-x^2-4x+4)/(x-1)\n"
+        + "name ff1f1f1f f (x^3-x^2-4x+4)/(x-1)\nname ff1f1f1f f' (x^3-x^2-4x+4)/(x-1)\n";
+    time("preview, a hole, a derivative, a tangent, three crosses, two names", &|| show(&all));
     time("preview, tan(x)", &|| show(&(usual() + "graph ff000000 1.4 solid tan(x)")));
     time("preview, whole budget (sin(1000x))", &|| show(&(usual() + "graph ff000000 1.4 solid sin(1000x)")));
     time("preview, whole budget, longest term", &|| show(&endless));
