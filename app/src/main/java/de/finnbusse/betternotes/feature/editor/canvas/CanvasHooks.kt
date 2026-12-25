@@ -23,7 +23,8 @@ internal fun glassMmPerPt(scale: Float, density: Float): Float = scale / (densit
  * Something that lies on the page and can be touched: the set square, the handles of a graph, the
  * line of making room. It belongs to one canvas ([PageGuests]); in a split view each side has its own.
  *
- * A touch goes [claim], [move] …, [end]. A second finger is offered with [pairBegin]: if it is
+ * A touch goes [claim], [move] …, [end]. Where only the way of the finger can tell what it means,
+ * [isUndecided] says so and [decide] comes in between. A second finger is offered with [pairBegin]: if it is
  * taken, [pairMove] … and [pairEnd] follow, and the finger that is left goes on with [move]. Every
  * claim that was answered with true is ended by exactly one [end], unless the guest was removed
  * before.
@@ -67,6 +68,19 @@ internal interface PageGuest {
 
     /** A pointer went down; true = it is meant for this. */
     fun claim(x: Float, y: Float, kind: PointerKind): Boolean
+
+    /**
+     * Asked right after [claim] has said yes: the pointer only may be meant for this. It is followed
+     * without a [move] until it has gone some dp and [decide] is asked, however long it rests before.
+     */
+    val isUndecided: Boolean get() = false
+
+    /**
+     * The pointer that perhaps holds this is at ([x], [y]), far enough from where it came down that its
+     * way says what it means. True = it holds this. False = it never did: a cancelled [end] follows, and
+     * the pointer moves the page or draws, with every point it has gone through.
+     */
+    fun decide(x: Float, y: Float): Boolean = true
 
     /** The one pointer that holds it is at a new place. */
     fun move(x: Float, y: Float)
@@ -218,6 +232,12 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         }
         return false
     }
+
+    /** The pointer that was claimed last only may be meant for the guest that took it. */
+    val isUndecided: Boolean get() = held?.isUndecided ?: false
+
+    /** See [PageGuest.decide]. */
+    fun decide(x: Float, y: Float): Boolean = held?.decide(x, y) ?: true
 
     fun move(x: Float, y: Float) {
         held?.move(x, y)

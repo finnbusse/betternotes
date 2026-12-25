@@ -186,7 +186,38 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     override var keepsClaim = false
         private set
 
+    /** It is held only perhaps: the first way of the pointer decides. */
+    override val claimsPerhaps: Boolean get() = keepsClaim && c.guests.isUndecided
+
+    /** What a pointer did while it perhaps held something, if it draws otherwise: copies of its events, in their order. */
+    private val kept = ArrayList<MotionEvent>()
+
+    private fun forgetKept() {
+        for (i in kept.indices) kept[i].recycle()
+        kept.clear()
+    }
+
+    override fun onClaimKeep() {
+        event?.let { kept += MotionEvent.obtain(it) }
+    }
+
+    override fun onClaimAsk(x: Float, y: Float): Boolean = c.guests.decide(x, y).also { if (it) forgetKept() }
+
+    override fun onDrawKept(pointerId: Int, kind: PointerKind) {
+        val now = event
+        for (i in kept.indices) {
+            val e = kept[i]
+            val at = e.findPointerIndex(pointerId)
+            if (at < 0) continue
+            event = e
+            if (i == 0) onDrawBegin(pointerId, kind, e.getX(at), e.getY(at), e.eventTime) else onDrawMove(pointerId, e.getX(at), e.getY(at), e.eventTime)
+        }
+        event = now
+        forgetKept()
+    }
+
     override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean {
+        forgetKept()
         if (c.readOnly) return false
         val stylus = kind != PointerKind.FINGER
         keepsClaim = c.guests.claim(x, y, if (stylus && c.toolFor(kind, stylusButton) == Tool.ERASER) PointerKind.ERASER else kind)

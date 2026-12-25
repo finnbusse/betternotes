@@ -71,6 +71,8 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         val cl = controller.input.classifier
         val vc = ViewConfiguration.get(context)
         cl.touchSlop = vc.scaledTouchSlop.toFloat()
+        cl.decidePx = 8f * controller.density
+        cl.decideDrawingPx = 14f * controller.density
         // about 3 mm: the smallest letters are written in more than the time that counts as well
         cl.writtenPx = 20f * controller.density
         cl.longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
