@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -60,8 +61,8 @@ import kotlin.coroutines.coroutineContext
  * `expected.json` are written by that release's own repositories, engine, importer and backup.
  * Output: `app/build/golden/` of that worktree.
  *
- * Prepared for 1.2.2, whose library is still to be written: it compiles there, but its first run did
- * not come to an end. The last library it wrote is that of 1.2.1 (without the widgets; for 1.2 also the notebook "Chemie" with the ways back and
+ * This is the generator as it ran for 1.2.2 (for 1.2.1 the widgets were left out, for 1.2 also the
+ * notebook "Chemie" with the ways back and
  * the `.aac` recordings were left out, for 1.1 also the dark notebook, the ink and text that keep
  * their colour and the moved pages, for 1.0 also the pencil strokes and the page text document).
  * Add content for whatever the release introduced, and keep the fields of `expected.json` in step
@@ -195,7 +196,10 @@ class GoldenGenTest {
         val app = started.container
         // What the app does by itself in its first seconds is over before there is a library.
         started.startUp.join()
-        started.quietly.join()
+        // Since 1.2.2 its last step waits until somebody looks at the app, and here nobody ever does. The
+        // steps before it are done here: only then does the app trust the library enough to describe it.
+        started.quietly.cancelAndJoin()
+        app.librarySafety.afterStart(settle = 0)
         out.deleteRecursively()
         out.mkdirs()
 

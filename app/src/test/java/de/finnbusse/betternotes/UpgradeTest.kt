@@ -27,6 +27,8 @@ import de.finnbusse.betternotes.feature.audio.AdtsAudio
 import de.finnbusse.betternotes.feature.editor.render.RenderOptions
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
+import de.finnbusse.betternotes.feature.widget.WidgetSource
+import de.finnbusse.betternotes.feature.widget.WidgetStore
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.cancel
@@ -94,10 +96,28 @@ class UpgradeTest {
     @Test fun theLibraryOfVersion11IsCompleteInTheCurrentApp() = upgradeInPlace("1.1")
     @Test fun theLibraryOfVersion12IsCompleteInTheCurrentApp() = upgradeInPlace("1.2")
     @Test fun theLibraryOfVersion121IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.1")
+    @Test fun theLibraryOfVersion122IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.2")
     @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
     @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
     @Test fun theBackupOfVersion12RestoresTheSameLibrary() = restoreBackup("1.2")
     @Test fun theBackupOfVersion121RestoresTheSameLibrary() = restoreBackup("1.2.1")
+    @Test fun theBackupOfVersion122RestoresTheSameLibrary() = restoreBackup("1.2.2")
+
+    /** The widgets on the home screen do not ask again what they should show after an update. */
+    @Test
+    fun theWidgetsOfVersion122StillKnowWhatTheyShow() {
+        val store = WidgetStore(File(golden("1.2.2"), "no_backup/widgets.json").copyTo(File(context.noBackupFilesDir, "widgets.json"), overwrite = true))
+        val expected = expected("1.2.2")["widgets"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(4, expected.size)
+        for (widget in expected) {
+            val chosen = when {
+                "notebook" in widget -> WidgetSource.Notebook(widget.text("notebook"))
+                "folder" in widget -> WidgetSource.Folder(widget.text("folder"))
+                else -> if (widget.text("shows") == "pinned") WidgetSource.Pinned else WidgetSource.Recent
+            }
+            assertEquals(chosen, store.source(widget["id"]!!.jsonPrimitive.int))
+        }
+    }
 
     /** Fails when a golden library exists without a test above, or when the last release has none. */
     @Test
@@ -573,7 +593,7 @@ class UpgradeTest {
 
     private companion object {
         /** The versions with a golden library; each has its two tests above. */
-        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1")
+        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2")
 
         /** The versions without a page trash, earlier states, page logs and `.aac` recordings. */
         val BEFORE_THE_WAYS_BACK = setOf("1.0", "1.1", "1.2")
