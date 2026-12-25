@@ -236,6 +236,8 @@ internal suspend fun offerTransferUndo(
     val result = snackbar.showSnackbar(message, actionLabel = undoLabel, duration = SnackbarDuration.Long)
     if (result != SnackbarResult.ActionPerformed) return
     try {
+        // The offer stands for a while, and by now somebody may be typing on one of the pages.
+        SharedPages.finishTyping(transfer.targetDocId, transfer.pageIds)
         pages.undoTransfer(transfer)
     } catch (e: CancellationException) {
         throw e
