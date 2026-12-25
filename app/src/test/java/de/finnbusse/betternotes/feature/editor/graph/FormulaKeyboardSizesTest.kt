@@ -34,7 +34,7 @@ class FormulaKeyboardSizesTest {
 
     private fun SemanticsNode.targets(into: MutableList<Target>): List<Target> {
         val name = config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() ?: config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
-        if (config.getOrNull(SemanticsActions.OnClick) != null && name != null) into += Target(name, boundsInRoot)
+        if (layoutInfo.isPlaced && config.getOrNull(SemanticsActions.OnClick) != null && name != null) into += Target(name, boundsInRoot)
         children.forEach { it.targets(into) }
         return into
     }

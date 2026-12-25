@@ -23,11 +23,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -46,12 +53,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -69,11 +79,14 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.offset
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.core.ui.StepContent
+import de.finnbusse.betternotes.core.ui.untouched
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
+import kotlin.math.max
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** Sizes of what stands in the slot. They follow from the form alone. */
@@ -128,14 +141,17 @@ internal fun FormulaSlot(
     val type = rememberFormulaType(FormulaType.SMALL)
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val content by remember(session, form.isRoomy) { held(session, SlotContent.Nothing as SlotContent) { slotOf(session, form.isRoomy, isRested()).still() } }
-    val fit by remember(session, form.isRoomy) { held(session, FitChip.GONE) { fitChipOf(session, form.isRoomy) } }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
-    fun act(what: () -> Unit): () -> Unit = {
-        if (!session.isHeld) {
-            haptics.tick()
-            what()
-            onPressed()
+    val pressedNow by rememberUpdatedState(onPressed)
+    // one and the same as long as the graph is open: so a chip that stays is not composed when another one comes
+    val press: (() -> Unit) -> Unit = remember(session, haptics) {
+        { what ->
+            if (!session.isHeld) {
+                haptics.tick()
+                what()
+                pressedNow()
+            }
         }
     }
     // in the row of a real keyboard the lines go on at the left of it
@@ -144,47 +160,38 @@ internal fun FormulaSlot(
         modifier.absoluteOffset(form.slotLeft, form.slotMiddle(lines) - Target / 2).size(form.slotWidth, Target).semantics { isTraversalGroup = true },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepContent(
-            content,
-            Modifier.weight(1f).fillMaxHeight(),
-            contentKey = { it::class },
-        ) { shown ->
+        InTurn(content, Modifier.weight(1f).fillMaxHeight(), contentKey = { it::class }) { shown ->
             Left(atEnd = isBesideLines, gap = if (shown is SlotContent.Colors) 0.dp else sizes.gap) {
                 when (shown) {
                     SlotContent.Nothing -> Unit
                     is SlotContent.Chips -> {
                         if (shown.next != null) {
                             val spoken = stringResource(R.string.graph_spoken_add, shown.next.toString())
-                            Chip(sizes, colors, maths(type, sizes, Lead.Function(shown.next, equals = false), plus = true), spoken, onClick = act { session.addFunction() })
+                            Chip(sizes, colors, maths(type, sizes, Lead.Function(shown.next, equals = false), plus = true), spoken, onClick = { press { session.addFunction() } })
                         }
                         val name = shown.function.letter
                         if (shown.derivative) {
                             val spoken = stringResource(R.string.graph_spoken_add_derivative, name.toString())
-                            Chip(sizes, colors, maths(type, sizes, Lead.Derivative(name, equals = false)), spoken, onClick = act { session.addDerivative(shown.function) })
+                            Chip(sizes, colors, maths(type, sizes, Lead.Derivative(name, equals = false)), spoken, onClick = { press { session.addDerivative(shown.function) } })
                         }
                         val spoken = stringResource(R.string.graph_spoken_add_tangent, name.toString())
-                        Chip(sizes, colors, word(measurer, sizes, stringResource(R.string.graph_tangent)), spoken, onClick = act { session.addTangent(shown.function) })
+                        Chip(sizes, colors, word(measurer, sizes, stringResource(R.string.graph_tangent)), spoken, onClick = { press { session.addTangent(shown.function) } })
                     }
                     is SlotContent.Sentence -> Sentence(shown, sizes, colors, measurer)
                     is SlotContent.Equation -> Equation(session, sizes, colors)
-                    is SlotContent.Colors -> Choices(session, shown.line) { act { session.setColor(shown.line, it) }() }
-                    is SlotContent.Units -> UnitChips(session, shown.line, shown.choices, sizes, colors, measurer) { act { session.chooseUnit(shown.line.isX, it) }() }
+                    is SlotContent.Colors -> Choices(session, shown.line) { press { session.setColor(shown.line, it) } }
+                    is SlotContent.Units -> UnitChips(session, shown.line, shown.choices, sizes, colors, measurer) { press { session.chooseUnit(shown.line.isX, it) } }
                 }
             }
         }
-        AnimatedVisibility(fit != FitChip.GONE, enter = fadeIn(effects), exit = fadeOut(effects)) {
-            Chip(
-                sizes, colors, word(measurer, sizes, stringResource(R.string.graph_fit)), stringResource(R.string.graph_fit), Modifier.padding(start = sizes.gap),
-                isOn = fit != FitChip.OFF, onClick = act { session.fitAll() },
-            )
-        }
+        Fit(session, form.isRoomy, sizes, colors, measurer, press)
         val units = stringResource(R.string.graph_units)
         // axes that are ink already have the units they have
         if (!session.adding || session.asksForX || session.asksForY) {
-            Chip(sizes, colors, word(measurer, sizes, units), units, Modifier.padding(start = sizes.gap), isLit = { session.typesUnits }, onClick = act { session.openUnits() })
+            Chip(sizes, colors, word(measurer, sizes, units), units, Modifier.padding(start = sizes.gap), isLit = { session.typesUnits }, onClick = { press { session.openUnits() } })
         }
         val cancel = stringResource(R.string.action_cancel)
-        if (!form.isSmall || !form.hasKeys) Chip(sizes, colors, word(measurer, sizes, cancel), cancel, Modifier.padding(start = sizes.gap), isBare = true, onClick = act(onCancel))
+        if (!form.isSmall || !form.hasKeys) Chip(sizes, colors, word(measurer, sizes, cancel), cancel, Modifier.padding(start = sizes.gap), isBare = true, onClick = { press(onCancel) })
         if (!form.hasKeys) {
             val done = stringResource(R.string.action_done)
             DoneChip(session, sizes, colors, word(measurer, sizes, done, KeyFont600), done, Modifier.padding(start = sizes.gap), onDone)
@@ -200,9 +207,111 @@ internal fun FormulaSlot(
         ) {
             val line = rememberLast(open)
             Row(Modifier.height(Target), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                if (line != null) UnitChips(session, line, line.choices, sizes, colors, measurer) { act { session.chooseUnit(line.isX, it) }() }
+                if (line != null) UnitChips(session, line, line.choices, sizes, colors, measurer) { press { session.chooseUnit(line.isX, it) } }
             }
         }
+    }
+}
+
+/**
+ * "Einpassen" comes and goes while he types. It is composed once: while it is not asked for it has no
+ * place, so neither a finger nor a screen reader finds it, and nothing is composed when it comes.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Fit(session: GraphSession, isRoomy: Boolean, sizes: SlotSizes, colors: KeyColors, measurer: TextMeasurer, press: (() -> Unit) -> Unit) {
+    val fit = remember(session, isRoomy) { held(session, FitChip.GONE) { fitChipOf(session, isRoomy) } }
+    val seen = remember(fit) { Animatable(Snapshot.withoutReadObservation { if (fit.value == FitChip.GONE) 0f else 1f }) }
+    val hasPlace = remember(fit, seen) { derivedStateOf { fit.value != FitChip.GONE || seen.value > 0f } }
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    LaunchedEffect(fit, seen) {
+        snapshotFlow { fit.value != FitChip.GONE }.collectLatest { seen.animateTo(if (it) 1f else 0f, effects) }
+    }
+    val fits = stringResource(R.string.graph_fit)
+    Layout({
+        Chip(
+            sizes, colors, word(measurer, sizes, fits), fits,
+            Modifier.graphicsLayer {
+                alpha = seen.value.coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            },
+            isOn = { fit.value != FitChip.OFF },
+            // on its way out it is no longer meant
+            onClick = { if (fit.value == FitChip.ON) press { session.fitAll() } },
+        )
+    }) { (measurable), constraints ->
+        val gap = sizes.gap.roundToPx()
+        val chip = measurable.measure(constraints.offset(-gap))
+        if (hasPlace.value) layout(gap + chip.width, chip.height) { chip.place(gap, 0) } else layout(0, chip.height) {}
+    }
+}
+
+/**
+ * Shows one thing after another as [de.finnbusse.betternotes.core.ui.StepContent] does, with the same
+ * fades: the old is gone before the new comes in. But here a key brings the next thing, so only that is
+ * composed, once, in the frame of the key. What it takes the place of stays composed without a place until
+ * the turn after.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun <S : Any> InTurn(state: S, modifier: Modifier, contentKey: (S) -> Any, content: @Composable (S) -> Unit) {
+    val turns = remember { Turns<S>() }
+    turns.show(state, contentKey)
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    LaunchedEffect(turns.count) {
+        if (turns.count == 0) return@LaunchedEffect
+        turns.part.snapTo(0f)
+        turns.begun = turns.count
+        turns.part.animateTo(1f, effects)
+    }
+    val now = turns.now
+    val isSeen = remember(turns.count) { derivedStateOf { turns.seen(1 - now) > 0f } }
+    Layout({
+        for (at in 0..1) {
+            val thing = turns.things[at] ?: continue
+            key(at, contentKey(thing)) {
+                Box(Modifier.layoutId(at).untouched(at != now).graphicsLayer { alpha = turns.seen(at) }) { content(thing) }
+            }
+        }
+    }, modifier) { measurables, constraints ->
+        val places = measurables.map { it.layoutId to it.measure(constraints) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            for ((at, place) in places) if (at == now) place.place(0, 0, zIndex = 1f) else if (isSeen.value) place.place(0, 0)
+        }
+    }
+}
+
+/** The two places of [InTurn]: at [now] is what is there, at the other one what was there before it. */
+@Stable
+private class Turns<S : Any> {
+    val things = arrayOfNulls<Any>(2) as Array<S?>
+    var now = 0
+
+    /** How much of each was to be seen when the present turn began. */
+    private val before = floatArrayOf(1f, 0f)
+
+    /** Counts the turns. [begun] follows when the movement of one begins: until then all stays as it was. */
+    var count = 0
+    var begun by mutableIntStateOf(0)
+    val part = Animatable(1f)
+
+    fun show(state: S, key: (S) -> Any) {
+        val shown = things[now]
+        if (shown == null || key(shown) == key(state)) {
+            things[now] = state
+            return
+        }
+        Snapshot.withoutReadObservation { for (at in 0..1) before[at] = seen(at) }
+        now = 1 - now
+        // what comes back before it was gone goes on from where it is
+        if (things[now]?.let(key) != key(state)) before[now] = 0f
+        things[now] = state
+        count++
+    }
+
+    fun seen(at: Int): Float {
+        val part = if (begun == count) part.value.coerceIn(0f, 1f) else 0f
+        return if (at == now) max(before[at], ((part - .25f) / .75f).coerceIn(0f, 1f)) else before[at] * (1f - part / .35f).coerceIn(0f, 1f)
     }
 }
 
@@ -290,6 +399,7 @@ private fun maths(type: FormulaType, sizes: SlotSizes, lead: Lead, plus: Boolean
 /**
  * A button on the ground of the keyboard. It acts at the release, sliding off cancels.
  *
+ * @param isOn false for one that would change nothing now; read while drawing
  * @param isBare without a ground, for what ends everything
  * @param isLit it is open; read while drawing
  */
@@ -300,7 +410,7 @@ private fun Chip(
     face: ChipFace,
     spoken: String,
     modifier: Modifier = Modifier,
-    isOn: Boolean = true,
+    isOn: () -> Boolean = { true },
     isBare: Boolean = false,
     isLit: () -> Boolean = { false },
     least: Dp = 0.dp,
@@ -310,14 +420,14 @@ private fun Chip(
 ) = Press(modifier, face, spoken, isOn, least, inside, onClick, isSelected = isLit) { pressed ->
     val ground = if (isBare) colors.ground else colors.key
     val how = maxOf(pressed, if (isLit()) 1f else 0f)
-    if (!isBare || how > 0f) chipGround(colors.pressed(ground, how = how), high, if (isOn) 1f else OFF)
-    face.draw(this, (size.width - face.width) / 2, size.height / 2 + (sizes.base - sizes.high / 2).toPx(), colors.ink.copy(alpha = if (isOn) 1f else OFF))
+    if (!isBare || how > 0f) chipGround(colors.pressed(ground, how = how), high, if (isOn()) 1f else OFF)
+    face.draw(this, (size.width - face.width) / 2, size.height / 2 + (sizes.base - sizes.high / 2).toPx(), colors.ink.copy(alpha = if (isOn()) 1f else OFF))
 }
 
 /** "Fertig" where there are no keys. It waits as the key does, and leads to a mistake. */
 @Composable
 private fun DoneChip(session: GraphSession, sizes: SlotSizes, colors: KeyColors, face: ChipFace, spoken: String, modifier: Modifier, onDone: () -> Unit) =
-    Press(modifier, face, spoken, isOn = true, least = 0.dp, inside = 22.dp, onClick = onDone) { pressed ->
+    Press(modifier, face, spoken, isOn = { true }, least = 0.dp, inside = 22.dp, onClick = onDone) { pressed ->
         val isReady = session.canInsert
         chipGround(if (isReady) colors.pressed(colors.accent, colors.onAccent, pressed) else colors.doneOff, sizes.high, 1f)
         face.draw(this, (size.width - face.width) / 2, size.height / 2 + (sizes.base - sizes.high / 2).toPx(), if (isReady) colors.onAccent else colors.onDoneOff)
@@ -332,9 +442,10 @@ private fun DrawScope.chipGround(color: Color, high: Dp, alpha: Float) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Press(
-    modifier: Modifier, face: ChipFace, spoken: String, isOn: Boolean, least: Dp, inside: Dp, onClick: () -> Unit, isSelected: () -> Boolean = { false },
+    modifier: Modifier, face: ChipFace, spoken: String, isOn: () -> Boolean, least: Dp, inside: Dp, onClick: () -> Unit, isSelected: () -> Boolean = { false },
     draw: DrawScope.(pressed: Float) -> Unit,
 ) {
+    val on by rememberUpdatedState(isOn)
     val source = remember { MutableInteractionSource() }
     val focused = source.collectIsFocusedAsState()
     val pressed = remember { Animatable(0f) }
@@ -345,15 +456,14 @@ private fun Press(
     Spacer(
         modifier
             .size(maxOf(width, least), Target)
-            .pointerInput(isOn) {
-                if (!isOn) return@pointerInput
+            .pointerInput(Unit) {
                 awaitPointerEventScope {
                     var isDown = false
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Final)
                         val change = event.changes.first()
                         val isIn = change.position.x in 0f..size.width.toFloat() && change.position.y in 0f..size.height.toFloat()
-                        val now = if (event.changes.any { it.changedToDown() || !it.previousPressed && it.pressed }) true else isDown && change.pressed && isIn && !scrolls(change.isConsumed)
+                        val now = if (!on()) false else if (event.changes.any { it.changedToDown() || !it.previousPressed && it.pressed }) true else isDown && change.pressed && isIn && !scrolls(change.isConsumed)
                         if (now != isDown) {
                             isDown = now
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { if (now) pressed.snapTo(1f) else pressed.animateTo(0f, effects) }
@@ -361,9 +471,10 @@ private fun Press(
                     }
                 }
             }
-            .clickable(source, indication = null, enabled = isOn, role = Role.Button, onClick = onClick)
+            .clickable(source, indication = null, role = Role.Button) { if (on()) onClick() }
             .semantics {
                 contentDescription = spoken
+                if (!on()) disabled()
                 if (isSelected()) selected = true
             }
             .drawBehind {

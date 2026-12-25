@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.graph
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.testing.Compositions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,21 +23,42 @@ class FormulaKeyboardCostTest {
         ui.mainClock.autoAdvance = false
     }
 
-    /** What stands beside the keys only changes when the curve begins or ceases to be seen, so the keys here keep it in view. */
-    @Test
-    fun aKeyComposesAlmostNothing() = withKeyboard(session = testSession().press("sin x )")) {
-        still()
-        val costs = LinkedHashMap<String, Long>()
-        for (name in listOf("+", "1", "−", "0", ",", "5", "x", "⌫", "⌫", "‹|›")) {
-            val at = bounds(name).center
-            costs[name + costs.size] = composed {
+    /** Types [names] one after the other and says which of them composed more than once, and what. */
+    private fun KeyboardOnTable.tooDear(vararg names: String): List<String> = names.mapNotNull { name ->
+        val at = bounds(name).center
+        var cost = 0L
+        val who = Compositions.during {
+            cost = composed {
                 window { _ -> down(at) }
                 frame(6)
                 window { _ -> up() }
-                frame(30)
+                frame(50)
             }
         }
-        assertTrue("$costs", costs.values.all { it <= 1 })
+        if (cost > 1) "$name composed $cost times, then the line is $line:\n$who" else null
+    }
+
+    /** Also where the row at the left of the keys has something else to say after it: chips, "Einpassen", a sentence. */
+    @Test
+    fun aKeyComposesAtMostOnce() = withKeyboard(session = testSession()) {
+        still()
+        val dear = tooDear("x", "x²", "−", "3", "⌫", "4", "+", "a", "x", "(", "1", ")", "/", "2", "⌫", "⌫", ",", ",", "⌫", "⌫", "‹|›")
+        assertTrue(dear.joinToString("\n"), dear.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun aKeyOnAPhoneComposesAtMostOnce() = withKeyboard(session = testSession()) {
+        still()
+        val dear = tooDear("x", "·", "5", "0", "0", "0", ",", ",", "⌫", "⌫", "⌫", "⌫", "⌫", "⌫", "⌫")
+        assertTrue(dear.joinToString("\n"), dear.isEmpty())
+    }
+
+    @Test
+    fun aDigitOfAUnitComposesAtMostOnce() = withKeyboard(session = testSession().press("x²").apply { openUnits() }) {
+        still()
+        val dear = tooDear("⌫", "3", "4", ",", ",", "⌫", "⌫", "⌫")
+        assertTrue(dear.joinToString("\n"), dear.isEmpty())
     }
 
     @Test

@@ -267,8 +267,7 @@ internal fun FormulaLines(
         stage.turn.snapTo(0f)
         stage.begun = stage.change
         stage.turn.animateTo(1f, spatial)
-        stage.shown.removeAll { it.goes }
-        stage.cleared++
+        if (stage.shown.removeAll { it.goes }) stage.cleared++
     }
 
     val blink = remember { mutableStateOf(true) }

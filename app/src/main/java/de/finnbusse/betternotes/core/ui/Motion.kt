@@ -130,7 +130,7 @@ private class Layers(private val size: () -> SizeTransform?) {
 }
 
 /** What is [leaving] is no longer there for a finger, even where nothing new has taken its place. */
-private fun Modifier.untouched(leaving: Boolean): Modifier = if (!leaving) {
+internal fun Modifier.untouched(leaving: Boolean): Modifier = if (!leaving) {
     this
 } else {
     pointerInput(Unit) {
