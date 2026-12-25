@@ -172,14 +172,19 @@ internal class LibraryWindowTest : WindowWalk() {
             toTheEnd()
             keep(114, "notes_scrolled")
         }
-        part("filters", { open() }) {
+        // The cards stand where the rows were left, and the filters are part of the list.
+        val fromTheStart = {
+            open()
+            toTheStart()
+        }
+        part("filters", fromTheStart) {
             tap(card("Klausur"))
             keep(115, "notes_with_a_tag")
             tap(R.string.library_filter_whiteboards)
             keep(116, "notes_nothing_found")
             tap(R.string.library_filter_reset, first = false)
         }
-        part("tags", { open() }) {
+        part("tags", fromTheStart) {
             tap(R.string.library_tags_manage)
             keep(117, "tags")
             tap(R.string.library_tags_edit, first = true)
@@ -460,6 +465,9 @@ internal class LibraryWindowTest : WindowWalk() {
             keep(182, "bin_delete_forever")
         }
         part("pages in the bin", ::trash) {
+            tap("Biologie LK")
+            keep(183, "bin_group_menu")
+            closeAll()
             tap(text(R.string.trash_page_number, 3))
             keep(184, "bin_page_menu")
         }
@@ -471,7 +479,7 @@ internal class LibraryWindowTest : WindowWalk() {
         part("emptying the bin", ::trash) {
             tap(R.string.library_trash_empty_action)
             keep(186, "bin_empty_question")
-            tap(R.string.library_trash_empty_action)
+            tap(R.string.library_trash_empty_confirm)
             keep(187, "bin_empty")
         }
     }

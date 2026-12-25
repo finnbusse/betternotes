@@ -115,7 +115,8 @@ sealed interface Overlay {
     data class NewFolder(val parentId: String?) : Overlay
     data class RenameDocument(val doc: DocumentEntity) : Overlay
     data class RenameFolder(val folder: FolderEntity) : Overlay
-    data class MoveDocuments(val ids: Set<String>, val currentFolderId: String?) : Overlay
+    /** [currentFolderId] is where all of them are; [apart] says that they are not all at one place. */
+    data class MoveDocuments(val ids: Set<String>, val currentFolderId: String?, val apart: Boolean = false) : Overlay
     data class MoveFolder(val folder: FolderEntity) : Overlay
     data class EditTags(val ids: Set<String>) : Overlay
     data object ManageTags : Overlay

@@ -90,12 +90,14 @@
     <string name="library_move_create">Create and move</string>
     <string name="library_empty_notes_title">Nothing here yet</string>
     <string name="library_empty_folder_title">This folder is empty</string>
-    <string name="library_empty_notes_text">Use the button below to create a notebook or import what you already have.</string>
+    <string name="library_empty_notes_text">Tap + to make a notebook or to import what you already have.</string>
     <string name="library_empty_filter_title">No matches</string>
-    <string name="library_empty_filter_text">No document matches these filters.</string>
+    <string name="library_empty_filter_text">No notebook matches these filters.</string>
+    <string name="library_empty_tag_text">No notebook has this tag.</string>
     <string name="library_tags_manage">Manage tags</string>
     <string name="library_tags_new">New tag</string>
     <string name="library_tags_edit">Edit tag</string>
+    <string name="library_tags_exists">This tag already exists.</string>
     <string name="library_tags_delete">Delete tag</string>
     <string name="library_tags_delete_title">Delete “%1$s”?</string>
     <plurals name="library_tags_delete_message">
@@ -115,10 +117,12 @@
     <string name="library_delete_forever">Delete permanently</string>
     <string name="library_delete_forever_text">This cannot be undone.</string>
     <string name="library_delete_folder_title">Delete “%1$s”?</string>
-    <string name="library_delete_folder_text">Its subfolders are deleted too. Documents inside move to the trash and can be restored from there.</string>
+    <string name="library_delete_folder_folders">Its subfolders are deleted too.</string>
+    <string name="library_delete_folder_notebooks">The notebooks inside move to the trash.</string>
     <string name="library_msg_folder_deleted">“%1$s” deleted</string>
     <string name="library_trash_restore">Restore</string>
     <string name="library_trash_empty_action">Empty trash</string>
+    <string name="library_trash_empty_confirm">Empty</string>
     <string name="library_trash_empty_title">Empty the trash?</string>
     <string name="library_trash_none_title">The trash is empty</string>
     <string name="library_trash_retention">What you delete stays here for %1$d days. After that it is removed permanently.</string>
@@ -153,8 +157,9 @@
         <item quantity="one">One document is deleted permanently. This cannot be undone.</item>
         <item quantity="other">%1$d documents are deleted permanently. This cannot be undone.</item>
     </plurals>
+    <string name="library_delete_page_title">Delete page %1$d permanently?</string>
     <plurals name="library_delete_forever_title">
-        <item quantity="one">Delete this document permanently?</item>
+        <item quantity="one">Delete “%2$s” permanently?</item>
         <item quantity="other">Delete %1$d documents permanently?</item>
     </plurals>
     <plurals name="library_msg_trashed">
@@ -162,7 +167,7 @@
         <item quantity="other">%1$d documents moved to trash</item>
     </plurals>
     <plurals name="library_msg_restored">
-        <item quantity="one">Document restored</item>
+        <item quantity="one">“%2$s” restored</item>
         <item quantity="other">%1$d documents restored</item>
     </plurals>
     <plurals name="library_msg_deleted">

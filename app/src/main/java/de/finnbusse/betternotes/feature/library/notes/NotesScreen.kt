@@ -408,7 +408,7 @@ private fun NotesGrid(
             val way = if (rows == 0) Modifier.animateItem(placementSpec = null) else moving()
             StepContent(if (rows == 0) filter else null, way, contentKey = { it?.isActive }) { nothingFor ->
                 // The list ends further down than the other screens, whose middle this is, and begins with the filters.
-                if (nothingFor != null) EmptyNotes(nothingFor, folderId, actions, rest.taken.padding(bottom = 64.dp + PaneMiddleFoot - ListFoot))
+                if (nothingFor != null) EmptyNotes(nothingFor, data, folderId, actions, rest.taken.padding(bottom = 64.dp + PaneMiddleFoot - ListFoot))
             }
         }
     }
@@ -679,7 +679,7 @@ fun TagChip(tag: TagEntity, selected: Boolean, modifier: Modifier = Modifier, on
         onClick = onClick,
         label = { Text(tag.name, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
         modifier = modifier,
-        leadingIcon = { ColorDot(BnPalette.tone(tag.colorIndex).accent) },
+        leadingIcon = { ColorDot(BnPalette.tone(tag.colorIndex).accent, Modifier.padding(start = 4.dp)) },
         shape = CircleShape,
         border = null,
         colors = FilterChipDefaults.filterChipColors(
@@ -717,11 +717,11 @@ private fun SelectionBar(
             Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BnIconButton(R.drawable.ms_close, stringResource(R.string.library_selection_close), onClose)
                 Text(
-                    pluralStringResource(R.plurals.library_selected, documents.size, documents.size),
+                    if (any) pluralStringResource(R.plurals.library_selected, documents.size, documents.size) else stringResource(R.string.library_action_select),
                     style = MaterialTheme.typography.titleSmallEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 )
                 BnIconButton(
                     icon = if (allPinned) R.drawable.ms_keep_fill else R.drawable.ms_keep,
@@ -738,7 +738,10 @@ private fun SelectionBar(
                 BnIconButton(
                     R.drawable.ms_drive_file_move,
                     stringResource(R.string.library_action_move),
-                    { actions.show(Overlay.MoveDocuments(ids, documents.map { it.folderId }.distinct().singleOrNull())) },
+                    {
+                        val places = documents.map { it.folderId }.distinct()
+                        actions.show(Overlay.MoveDocuments(ids, places.singleOrNull(), apart = places.size > 1))
+                    },
                     enabled = any,
                 )
                 BnIconButton(
@@ -789,13 +792,15 @@ private fun SelectionBar(
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun EmptyNotes(filter: DocumentFilter, folderId: String?, actions: LibraryActions, modifier: Modifier) {
+private fun EmptyNotes(filter: DocumentFilter, data: LibraryData, folderId: String?, actions: LibraryActions, modifier: Modifier) {
+    // Only a tag was asked for, and it is not that the other notebooks are somewhere else.
+    val unused = filter.type == null && filter.tagIds.size == 1 && data.documents.none { doc -> data.tagsOf(doc.id).any { it.id in filter.tagIds } }
     when {
         filter.isActive -> PaneEmptyState(
             modifier = modifier,
             icon = R.drawable.ms_filter_list,
             title = stringResource(R.string.library_empty_filter_title),
-            message = stringResource(R.string.library_empty_filter_text),
+            message = stringResource(if (unused) R.string.library_empty_tag_text else R.string.library_empty_filter_text),
             action = {
                 TextButton(onClick = { actions.nav.filter = DocumentFilter() }, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.library_filter_reset))

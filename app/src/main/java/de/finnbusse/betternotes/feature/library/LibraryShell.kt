@@ -74,6 +74,7 @@ import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.ShellChrome
 import de.finnbusse.betternotes.feature.library.components.laidOutAhead
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
 import de.finnbusse.betternotes.feature.library.create.PdfImportSheet
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
@@ -135,7 +136,10 @@ internal fun LibraryShell(
 ) {
     val app = LocalAppContainer.current
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
-    val data by vm.data.collectAsStateWithLifecycle()
+    val library by vm.data.collectAsStateWithLifecycle()
+    val nameOrder = rememberNameOrder()
+    // Everywhere the tags stand in the order of the folders and the notebooks.
+    val data = remember(library, nameOrder) { library.copy(tags = library.tags.sortedWith(compareBy(nameOrder) { it.name })) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val snackbar = remember { SnackbarHostState() }
     // What the start-up check found, failing saves and low storage. Notices about one page wait
@@ -316,14 +320,15 @@ internal fun LibraryShell(
                             }
                         }
                     }
-                    // In narrow panes a message would cover the + button of the notes: it sits above it there.
+                    // In narrow panes a message would cover the + button of the notes: it sits above it there,
+                    // elsewhere its middle is as high as that of the button.
                     val aboveButton = nav.section == LibrarySection.NOTES && widthClass != WidthClass.EXPANDED
                     BnSnackbarHost(
                         snackbar,
                         Modifier
                             .align(Alignment.BottomCenter)
                             .offset { IntOffset(chrome.paneAhead() / 2, 0) }
-                            .padding(bottom = if (aboveButton) 92.dp else 12.dp),
+                            .padding(bottom = if (aboveButton) 92.dp else 32.dp),
                     )
                 }
             }
@@ -394,7 +399,7 @@ internal fun LibraryShell(
 
 private fun LibraryEvent.message(resources: android.content.res.Resources): String = when (this) {
     is LibraryEvent.Trashed -> resources.getQuantityString(R.plurals.library_msg_trashed, ids.size, ids.size)
-    is LibraryEvent.Restored -> resources.getQuantityString(R.plurals.library_msg_restored, count, count)
+    is LibraryEvent.Restored -> resources.getQuantityString(R.plurals.library_msg_restored, count, count, title)
     is LibraryEvent.DeletedForever -> resources.getQuantityString(if (inCopy) R.plurals.trash_msg_in_copy else R.plurals.library_msg_deleted, count, count)
     is LibraryEvent.ItemsRestored -> when {
         failed -> resources.getString(R.string.trash_msg_restore_failed)

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library.trash
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,10 @@ internal fun deletedGroups(items: List<TrashItem>, titles: Map<String, String>):
 @Composable
 internal fun deleteItemsTitle(items: List<TrashItem>): String {
     val pages = items.count { it.page != null }
+    items.singleOrNull()?.let { item ->
+        item.page?.let { return stringResource(R.string.library_delete_page_title, it.position + 1) }
+        item.recording?.let { return pluralStringResource(R.plurals.library_delete_forever_title, 1, 1, it.title) }
+    }
     return when (pages) {
         items.size -> pluralStringResource(R.plurals.trash_delete_pages_title, pages, pages)
         0 -> pluralStringResource(R.plurals.trash_delete_recordings_title, items.size, items.size)
@@ -73,8 +78,8 @@ internal fun deleteItemsTitle(items: List<TrashItem>): String {
 }
 
 /**
- * The pages and recordings deleted out of one notebook: its name with the two things that can be
- * done with all of them, the pages as small sheets of paper, the recordings as rows.
+ * The pages and recordings deleted out of one notebook: its name, which opens what can be done with
+ * all of them, the pages as small sheets of paper, the recordings as rows.
  */
 @Composable
 internal fun DeletedGroupCard(
@@ -87,16 +92,27 @@ internal fun DeletedGroupCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier.clip(RoundedCornerShape(20.dp)).background(BnTheme.card).padding(bottom = if (group.recordings.isEmpty()) 16.dp else 8.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BnIcon(group.icon, null, Modifier.size(22.dp), scheme.onSurfaceVariant)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(group.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(groupMeta(group), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (menu) BnTheme.cardSelected else BnTheme.card)
+                    .clickable { menu = true }
+                    .heightIn(min = 64.dp)
+                    .padding(start = 16.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BnIcon(group.icon, null, Modifier.size(22.dp), scheme.onSurfaceVariant)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(group.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(groupMeta(group), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                BnIconButton(R.drawable.ms_restore_from_trash, stringResource(R.string.trash_restore_all), { onRestore(group.items) })
             }
-            Spacer(Modifier.width(8.dp))
-            BnIconButton(R.drawable.ms_restore_from_trash, stringResource(R.string.trash_restore_all), { onRestore(group.items) })
-            BnIconButton(R.drawable.ms_delete_forever, stringResource(R.string.trash_delete_all), { onDelete(group.items) }, tint = scheme.onSurfaceVariant)
+            RestoreOrDelete(menu, { menu = false }, R.string.trash_restore_all, R.string.trash_delete_all, { onRestore(group.items) }, { onDelete(group.items) })
         }
         if (group.pages.isNotEmpty()) {
             FlowRow(
@@ -160,7 +176,7 @@ private fun DeletedPage(item: TrashItem, page: PageEntity, daysLeft: Int, onRest
                 modifier = Modifier.padding(start = 2.dp),
             )
         }
-        ItemMenu(menu, { menu = false }, item, onRestore, onDelete)
+        RestoreOrDelete(menu, { menu = false }, onRestore = { onRestore(listOf(item)) }, onDelete = { onDelete(listOf(item)) })
     }
 }
 
@@ -191,27 +207,35 @@ private fun DeletedRecording(item: TrashItem, daysLeft: Int, onRestore: (List<Tr
                 )
             }
         }
-        ItemMenu(menu, { menu = false }, item, onRestore, onDelete)
+        RestoreOrDelete(menu, { menu = false }, onRestore = { onRestore(listOf(item)) }, onDelete = { onDelete(listOf(item)) })
     }
 }
 
+/** What can be done with something in the bin. */
 @Composable
-private fun ItemMenu(open: Boolean, onDismiss: () -> Unit, item: TrashItem, onRestore: (List<TrashItem>) -> Unit, onDelete: (List<TrashItem>) -> Unit) {
+internal fun RestoreOrDelete(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    @StringRes restore: Int = R.string.library_trash_restore,
+    @StringRes delete: Int = R.string.library_delete_forever,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit,
+) {
     LibraryMenu(open, onDismiss) {
         LibraryMenuItem(
-            stringResource(R.string.library_trash_restore),
+            stringResource(restore),
             R.drawable.ms_restore_from_trash,
             onClick = {
                 onDismiss()
-                onRestore(listOf(item))
+                onRestore()
             },
         )
         LibraryMenuItem(
-            stringResource(R.string.library_delete_forever),
+            stringResource(delete),
             R.drawable.ms_delete_forever,
             onClick = {
                 onDismiss()
-                onDelete(listOf(item))
+                onDelete()
             },
             destructive = true,
         )

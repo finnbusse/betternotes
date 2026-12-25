@@ -42,7 +42,7 @@
     <string name="library_folder_root">Notizen</string>
     <string name="library_folder_choose">Ordner wählen</string>
     <string name="library_folder_options">Ordneroptionen</string>
-    <string name="library_import_running">Wird importiert</string>
+    <string name="library_import_running">Import läuft</string>
     <string name="library_import_running_text">Die Seiten werden in deine Bibliothek kopiert. Bei großen Dateien dauert das einen Moment.</string>
     <string name="library_import_locked_title">Dieses PDF ist geschützt</string>
     <string name="library_import_locked_text">Passwortgeschützte PDFs lassen sich nicht importieren. Entferne das Passwort in einer anderen App und versuch es erneut.</string>
@@ -90,12 +90,14 @@
     <string name="library_move_create">Erstellen und verschieben</string>
     <string name="library_empty_notes_title">Noch nichts hier</string>
     <string name="library_empty_folder_title">Dieser Ordner ist leer</string>
-    <string name="library_empty_notes_text">Mit dem Knopf unten erstellst du ein Notizheft oder importierst, was du schon hast.</string>
+    <string name="library_empty_notes_text">Tippe auf +, um ein Heft anzulegen oder zu importieren, was du schon hast.</string>
     <string name="library_empty_filter_title">Keine Treffer</string>
-    <string name="library_empty_filter_text">Kein Dokument passt zu diesen Filtern.</string>
+    <string name="library_empty_filter_text">Kein Heft passt zu diesen Filtern.</string>
+    <string name="library_empty_tag_text">Kein Heft hat diesen Tag.</string>
     <string name="library_tags_manage">Tags verwalten</string>
     <string name="library_tags_new">Neuer Tag</string>
     <string name="library_tags_edit">Tag bearbeiten</string>
+    <string name="library_tags_exists">Diesen Tag gibt es schon.</string>
     <string name="library_tags_delete">Tag löschen</string>
     <string name="library_tags_delete_title">„%1$s“ löschen?</string>
     <plurals name="library_tags_delete_message">
@@ -115,10 +117,12 @@
     <string name="library_delete_forever">Endgültig löschen</string>
     <string name="library_delete_forever_text">Das lässt sich nicht rückgängig machen.</string>
     <string name="library_delete_folder_title">„%1$s“ löschen?</string>
-    <string name="library_delete_folder_text">Auch die Unterordner werden gelöscht. Enthaltene Dokumente wandern in den Papierkorb und lassen sich dort wiederherstellen.</string>
+    <string name="library_delete_folder_folders">Auch die Unterordner werden gelöscht.</string>
+    <string name="library_delete_folder_notebooks">Die Hefte darin kommen in den Papierkorb.</string>
     <string name="library_msg_folder_deleted">„%1$s“ gelöscht</string>
     <string name="library_trash_restore">Wiederherstellen</string>
     <string name="library_trash_empty_action">Papierkorb leeren</string>
+    <string name="library_trash_empty_confirm">Leeren</string>
     <string name="library_trash_empty_title">Papierkorb leeren?</string>
     <string name="library_trash_none_title">Der Papierkorb ist leer</string>
     <string name="library_trash_retention">Was du löschst, bleibt %1$d Tage hier. Danach wird es endgültig entfernt.</string>
@@ -153,8 +157,9 @@
         <item quantity="one">Ein Dokument wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
         <item quantity="other">%1$d Dokumente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
     </plurals>
+    <string name="library_delete_page_title">Seite %1$d endgültig löschen?</string>
     <plurals name="library_delete_forever_title">
-        <item quantity="one">Dieses Dokument endgültig löschen?</item>
+        <item quantity="one">„%2$s“ endgültig löschen?</item>
         <item quantity="other">%1$d Dokumente endgültig löschen?</item>
     </plurals>
     <plurals name="library_msg_trashed">
@@ -162,7 +167,7 @@
         <item quantity="other">%1$d Dokumente in den Papierkorb verschoben</item>
     </plurals>
     <plurals name="library_msg_restored">
-        <item quantity="one">Dokument wiederhergestellt</item>
+        <item quantity="one">„%2$s“ wiederhergestellt</item>
         <item quantity="other">%1$d Dokumente wiederhergestellt</item>
     </plurals>
     <plurals name="library_msg_deleted">

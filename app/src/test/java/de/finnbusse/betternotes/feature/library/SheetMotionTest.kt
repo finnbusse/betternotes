@@ -160,9 +160,9 @@ class SheetMotionTest {
         fun import() = vm.importFiles(listOf(Uri.fromFile(file)), null, onImported = { opened += it }, onBackground = {}, onBackup = {})
 
         import()
-        framesUntil("the import to say so") { has("Wird importiert") }
+        framesUntil("the import to say so") { has("Import läuft") }
         repeat(40) { frame() }
-        val up = at("Wird importiert")!!.top
+        val up = at("Import läuft")!!.top
         assertTrue("$up", up < 700f)
         results.trySend(ImportResult.Failed(ImportFailure.UNREADABLE))
         framesUntil("what went wrong") { has("Diese Datei lässt sich nicht lesen") }
@@ -173,13 +173,13 @@ class SheetMotionTest {
         framesUntil("it to leave", max = 40) { sheets() == 0 }
 
         import()
-        framesUntil("the import to say so") { has("Wird importiert") }
+        framesUntil("the import to say so") { has("Import läuft") }
         repeat(40) { frame() }
         results.trySend(ImportResult.Success("doc", 4))
         framesUntil("the document to be open") { opened.isNotEmpty() }
         repeat(3) { frame() }
         assertEquals("the sheet nobody could swipe away leaves by itself", 1, sheets())
-        assertTrue(at("Wird importiert")!!.top > up)
+        assertTrue(at("Import läuft")!!.top > up)
         framesUntil("it to be gone", max = 40) { sheets() == 0 }
     }
 }

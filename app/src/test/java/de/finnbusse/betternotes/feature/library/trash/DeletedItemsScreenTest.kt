@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -136,12 +137,31 @@ class DeletedItemsScreenTest {
         settle()
         compose.onNodeWithText("Alles, was hier liegt, wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.").assertExists()
         capture("trash_pages_empty_dialog")
-        compose.onAllNodesWithTextLast("Papierkorb leeren").performClick()
+        compose.onNodeWithText("Leeren").performClick()
         settle()
         assertTrue(app.trash.items.value.isEmpty())
         compose.onNodeWithText("Der Papierkorb ist leer").assertExists()
     }
 
-    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTextLast(text: String) =
-        onAllNodes(androidx.compose.ui.test.hasText(text)).let { all -> all[all.fetchSemanticsNodes().size - 1] }
+    /** Beside the name only the way back; what deletes everything is one tap further, and still asks. */
+    @Test
+    fun theNameOfTheNotebookOpensWhatCanBeDoneWithAllOfIt() {
+        seed(withNotebooks = false)
+        show()
+        compose.onNodeWithContentDescription("Alle endgültig löschen").assertDoesNotExist()
+        compose.onNodeWithText("Physik Q1").performClick()
+        settle()
+        capture("trash_pages_all_menu")
+        compose.onNodeWithText("Alle endgültig löschen").performClick()
+        settle()
+        compose.onNodeWithText("Alles aus „Physik Q1“ endgültig löschen?").assertExists()
+        assertTrue(app.trash.items.value.isNotEmpty())
+        compose.onNodeWithText("Abbrechen").performClick()
+        settle()
+        compose.onNodeWithText("Physik Q1").performClick()
+        settle()
+        compose.onNodeWithText("Alle wiederherstellen").performClick()
+        settle()
+        assertEquals(7, runBlocking { app.pages.getPages(physics).size })
+    }
 }

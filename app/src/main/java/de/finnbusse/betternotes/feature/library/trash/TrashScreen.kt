@@ -34,8 +34,6 @@ import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.Overlay
 import de.finnbusse.betternotes.feature.library.components.DocumentRow
-import de.finnbusse.betternotes.feature.library.components.LibraryMenu
-import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneEmptyState
@@ -133,25 +131,7 @@ private fun DeletedList(deleted: Deleted, actions: LibraryActions) {
                 meta = meta,
                 clickOpensMenu = true,
                 menu = { expanded, dismiss ->
-                    LibraryMenu(expanded, dismiss) {
-                        LibraryMenuItem(
-                            stringResource(R.string.library_trash_restore),
-                            R.drawable.ms_restore_from_trash,
-                            onClick = {
-                                dismiss()
-                                actions.vm.restore(listOf(doc.id))
-                            },
-                        )
-                        LibraryMenuItem(
-                            stringResource(R.string.library_delete_forever),
-                            R.drawable.ms_delete_forever,
-                            onClick = {
-                                dismiss()
-                                actions.show(Overlay.DeleteForever(setOf(doc.id)))
-                            },
-                            destructive = true,
-                        )
-                    }
+                    RestoreOrDelete(expanded, dismiss, onRestore = { actions.vm.restore(listOf(doc.id)) }, onDelete = { actions.show(Overlay.DeleteForever(setOf(doc.id))) })
                 },
                 trailing = {
                     BnIconButton(

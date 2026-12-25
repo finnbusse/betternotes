@@ -216,7 +216,7 @@ class LibraryViewModel(
     fun restore(ids: Collection<String>, announce: Boolean = true) = launch {
         if (ids.isEmpty()) return@launch
         library.restoreDocuments(ids.toList())
-        if (announce) eventChannel.send(LibraryEvent.Restored(ids.size))
+        if (announce) eventChannel.send(LibraryEvent.Restored(ids.size, library.getDocument(ids.first())?.title.orEmpty()))
     }
 
     fun deleteForever(ids: Collection<String>) = launch {

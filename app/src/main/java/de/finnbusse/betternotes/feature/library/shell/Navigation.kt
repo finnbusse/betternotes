@@ -69,6 +69,7 @@ import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
 import de.finnbusse.betternotes.feature.library.components.ColorDot
+import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
 import de.finnbusse.betternotes.feature.library.folderDropTarget
 import de.finnbusse.betternotes.feature.library.spot
 import kotlin.math.roundToInt
@@ -121,6 +122,8 @@ internal fun NavColumn(
 ) {
     val scheme = MaterialTheme.colorScheme
     val fast = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    // Up here, so that they are still unfolded when the column was closed in between.
+    var unfolded by rememberSaveable(stateSaver = listSaver<Set<String>, String>({ it.toList() }, { it.toSet() })) { mutableStateOf(emptySet()) }
     val labels = animateFloatAsState(if (expanded) 1f else 0f, fast, label = "labels")
     Column(modifier.fillMaxHeight()) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
@@ -183,7 +186,7 @@ internal fun NavColumn(
                 exit = fadeOut(fast),
             ) {
                 Column {
-                    FolderEntries(data, nav, edge, onNewFolder, onNavigated, drag)
+                    FolderEntries(data, nav, edge, unfolded, { unfolded = it }, onNewFolder, onNavigated, drag)
                     TagEntries(data, nav, edge, onManageTags, onNavigated)
                 }
             }
@@ -211,9 +214,18 @@ internal fun NavColumn(
 private val LibraryNavigator.marked: LibrarySection get() = if (section == LibrarySection.SEARCH) place else section
 
 @Composable
-private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, edge: NavEdge?, onNewFolder: () -> Unit, onNavigated: () -> Unit, drag: LibraryDragState?) {
-    val tree = remember(data.folders, data.documents) { LibraryLogic.buildFolderTree(data.folders, data.documents) }
-    var open by rememberSaveable(stateSaver = listSaver<Set<String>, String>({ it.toList() }, { it.toSet() })) { mutableStateOf(emptySet()) }
+private fun FolderEntries(
+    data: LibraryData,
+    nav: LibraryNavigator,
+    edge: NavEdge?,
+    open: Set<String>,
+    onOpenChange: (Set<String>) -> Unit,
+    onNewFolder: () -> Unit,
+    onNavigated: () -> Unit,
+    drag: LibraryDragState?,
+) {
+    val nameOrder = rememberNameOrder()
+    val tree = remember(data.folders, data.documents, nameOrder) { LibraryLogic.buildFolderTree(data.folders, data.documents, nameOrder) }
     // The path to the folder being viewed is always unfolded.
     val path = remember(nav.folderId, data.foldersById) { LibraryLogic.folderPath(nav.folderId, data.foldersById).map { it.id } }
 
@@ -223,7 +235,7 @@ private fun FolderEntries(data: LibraryData, nav: LibraryNavigator, edge: NavEdg
     FolderBranches(
         nodes = tree,
         unfolded = open + path,
-        onUnfold = { id -> open = if (id in open) open - id else open + id },
+        onUnfold = { id -> onOpenChange(if (id in open) open - id else open + id) },
         nav = nav,
         edge = edge,
         onOpen = { id ->
@@ -315,7 +327,7 @@ private fun TagEntries(data: LibraryData, nav: LibraryNavigator, edge: NavEdge?,
 
 @Composable
 private fun NavSectionLabel(text: String, action: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 6.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         action()
     }

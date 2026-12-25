@@ -21,6 +21,7 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -433,12 +434,21 @@ internal abstract class WindowWalk {
     /** Scrolls the list in front as far as it goes. */
     protected fun toTheEnd() {
         way += "scroll to the end"
+        scrollUntil(2_000f) { it.value() >= it.maxValue() }
+    }
+
+    /** Scrolls the list in front back to where it begins. */
+    protected fun toTheStart() {
+        way += "scroll to the start"
+        scrollUntil(-2_000f) { it.value() <= 0f }
+    }
+
+    private fun scrollUntil(step: Float, arrived: (ScrollAxisRange) -> Boolean) {
         val lists = named("a list", SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
         val at = nodes(lists).indexOfLast { list -> list.size.height > 200 }
         for (i in 1..40) {
-            val range = nodes(lists)[at].config[SemanticsProperties.VerticalScrollAxisRange]
-            if (range.value() >= range.maxValue()) break
-            all(lists)[at].performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, 2_000f) }
+            if (arrived(nodes(lists)[at].config[SemanticsProperties.VerticalScrollAxisRange])) break
+            all(lists)[at].performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, step) }
             settle(3)
         }
         settle(4)
