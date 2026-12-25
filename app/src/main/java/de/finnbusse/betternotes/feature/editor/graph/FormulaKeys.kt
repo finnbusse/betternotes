@@ -386,7 +386,7 @@ internal fun FormulaKeys(
         KeyPresses(
             session, block.map { it.cap }, held, echo, scope,
             capAt = { x, y -> place.capAt(x * dp, y * dp) },
-            letterAt = { x, y -> form.letters.letterAt(x.dp - row.x, y.dp - row.y, cap) },
+            letterAt = { x, y -> form.letters.letterAt(x.dp - row.x, y.dp - row.y, cap, form.letterCell) },
             middleOf = { place.caps[it].let { rect -> (rect.left + rect.right) / 2f / dp } },
         )
     }

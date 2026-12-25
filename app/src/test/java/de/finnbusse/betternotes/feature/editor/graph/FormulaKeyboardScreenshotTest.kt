@@ -116,6 +116,104 @@ class FormulaKeyboardScreenshotTest {
     @Config(qualifiers = UPRIGHT)
     fun aTabletUpright() = shot("28") { press("a x² − 3") }
 
+    // The states of one keyboard, each a picture of its own.
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun empty() = shot("21a") {}
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun unfinished() = shot("21b", act = {
+        ui.mainClock.autoAdvance = false
+        tap("−")
+        ui.mainClock.advanceTimeBy(400)
+    }) { press("x²") }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun aBracketIsOpen() = shot("21c") { press("2 sin x + 1") }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun aMistakeAfterAnotherKey() = shot("21d") { press("x² − · 3") }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun aNumberIsPulled() = shot("21e", act = { pull("−3, Zahl in f(x)", 32f) }) { press("x² − 3") }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun aLetterIsPulled() = shot("21f", act = { pull("a gleich 1,4, in f(x)", 20f) }) {
+        press("a x² − 3").apply { openValue('a') }.press("1 , 4").closeValue()
+        moveCursor(9)
+    }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun theCursorIsPushed() = shot("21g", act = {
+        ui.mainClock.autoAdvance = false
+        touch("‹|›") { down(center - Offset(30f, 0f)) }
+        ui.mainClock.advanceTimeBy(300)
+    }) { press("0 , 5 x xⁿ 3").moveCursor(1); press("− 2 x + 1").moveCursor(-3) }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun coloursToChoose() = shot("21h") {
+        press("x² − 3").addFunction()
+        press("0 , 5 x + 1").openColors(current)
+    }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun fiveLines() = shot("21i") {
+        press("x² − 3").addDerivative(f)
+        addTangent(f)
+        press("⌫ 1").addFunction()
+        press("k x + 1")
+    }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun nothingToSee() = shot("21j") { press("x² + 4 0") }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun noTangentThere() = shot("21k") { press("| x )").addTangent(f); press("⌫ 0") }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun fiveLettersAreInUse() = shot("21l", act = { hold("c", 700) }) {
+        press("m sin b x + c ) + d").addFunction()
+        press("k x")
+    }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun keysAtRestPressedAndOff() {
+        for (dark in listOf(true, false)) {
+            val name = if (dark) "22" else "22_hell"
+            shot(name + "a", dark) { press("x²") }
+            shot(name + "b", dark, act = {
+                ui.mainClock.autoAdvance = false
+                val five = bounds("5").center
+                val x = bounds("x").center
+                window { _ -> down(1, five); down(2, x) }
+                ui.mainClock.advanceTimeBy(300)
+            }) { press("x² +") }
+            shot(name + "c", dark) { press("x²").addTangent(f) }
+            shot(name + "d", dark) { press("x² −") }
+        }
+    }
+
+    /** Takes hold of a number or a letter and goes [dp] to the right with it. */
+    private fun KeyboardOnTable.pull(name: String, dp: Float) {
+        ui.mainClock.autoAdvance = false
+        val at = bounds(name).center
+        window { _ -> down(at); moveBy(Offset(dp * density, 0f)) }
+        ui.mainClock.advanceTimeBy(600)
+    }
+
     /** Goes with the finger that holds [key] to [letter] in the row over it. */
     private fun KeyboardOnTable.overLetter(letter: Char, key: String) {
         val form = form()

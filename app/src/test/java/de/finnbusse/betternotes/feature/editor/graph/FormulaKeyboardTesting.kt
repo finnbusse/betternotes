@@ -79,6 +79,7 @@ internal class KeyboardOnTable(
 
     /** A window smaller than the one of the test, at its upper left corner. */
     var window by mutableStateOf<DpSize?>(null)
+    var typeScale by mutableStateOf(1f)
     val felt = ArrayList<HapticFeedbackType>()
     lateinit var inputs: InputModeManager
 
@@ -151,8 +152,6 @@ internal class KeyboardOnTable(
         KeyboardForm(all.width, all.height, inset, typeScale, hasKeys = !hasRealKeyboard || state.wantsKeys)
     }
 
-    var typeScale = 1f
-
     /** The line with the cursor, as it is seen. */
     val line: String get() = seen(session!!.current.typed!!)
 
@@ -203,7 +202,7 @@ internal fun withKeyboard(
             TestApp(container, dark) {
                 OfTheOwner(dark) {
                     val density = LocalDensity.current
-                    CompositionLocalProvider(LocalDensity provides Density(density.density, typeScale)) { table.Content() }
+                    CompositionLocalProvider(LocalDensity provides Density(density.density, table.typeScale)) { table.Content() }
                 }
             }
         }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
@@ -131,7 +132,8 @@ internal class SetFormula(
     private val column: Float = 0f,
     private val lift: Boolean = false,
 ) {
-    private class Placed(val layout: TextLayoutResult, val x: Float, val raise: Float, val pale: Boolean)
+    /** A sign, or without [layout] the bar of an absolute value in type of size [em]. */
+    private class Placed(val layout: TextLayoutResult?, val x: Float, val raise: Float, val pale: Boolean, val em: Float)
 
     private val placed = ArrayList<Placed>()
     private val gaps = FloatArray((formula?.signs?.size ?: 0) + 1)
@@ -230,26 +232,43 @@ internal class SetFormula(
         if (gap > 0 && gaps[gap] > tails[gap - 1]) return before
         return when (sign) {
             is Sign.Plain -> sign.char in 'a'..'z' || sign.char == 'π' || before && sign.char == '·'
+            is Sign.Open -> sign.name != Formula.BAR
+            is Sign.Close -> !sign.bar
             Sign.Up, Sign.Down -> false
-            else -> true
         }
     }
 
     fun draw(scope: DrawScope, start: Float, baseline: Float, color: Color) {
         for (sign in placed) {
-            scope.drawText(
-                sign.layout,
-                color,
-                Offset(start + sign.x, baseline - sign.raise - sign.layout.firstBaseline),
-                alpha = if (sign.pale) PALE else 1f,
-            )
+            val alpha = if (sign.pale) PALE else 1f
+            val left = start + sign.x
+            val base = baseline - sign.raise
+            if (sign.layout != null) {
+                scope.drawText(sign.layout, color, Offset(left, base - sign.layout.firstBaseline), alpha = alpha)
+            } else {
+                val thick = BAR_THICK * sign.em
+                scope.drawRect(color, Offset(left - thick / 2, base - BAR_ABOVE * sign.em), Size(thick, (BAR_ABOVE + BAR_BELOW) * sign.em), alpha)
+            }
         }
     }
 
     private fun put(text: String, face: FormulaType.Face, em: Float, raise: Float, pale: Boolean = false) {
         val glyph = type.glyph(text, face, if (face == FormulaType.Face.ROOT) em * ROOT_SIZE else em)
-        placed += Placed(glyph.layout, x, raise, pale)
+        placed += Placed(glyph.layout, x, raise, pale, em)
         x += glyph.advance
+    }
+
+    /**
+     * A bar of an absolute value: a line as high as the brackets, with room on both sides. The one of the
+     * font is higher, and so close to its neighbours that a cursor between them would look like another one.
+     */
+    private fun bar(em: Float, raise: Float, pale: Boolean = false) {
+        placed += Placed(null, x + BAR_ROOM / 2 * em, raise, pale, em)
+        x += BAR_ROOM * em
+    }
+
+    private fun close(isBar: Boolean, em: Float, raise: Float, pale: Boolean = false) {
+        if (isBar) bar(em, raise, pale) else put(")", FormulaType.Face.UPRIGHT, em, raise, pale)
     }
 
     private fun lead(lead: Lead) {
@@ -346,7 +365,7 @@ internal class SetFormula(
                     else -> put(char.toString(), FormulaType.Face.UPRIGHT, em, raise)
                 }
                 is Sign.Open -> open(sign.name, em, raise)
-                is Sign.Close -> put(if (sign.bar) "|" else ")", FormulaType.Face.UPRIGHT, em, raise)
+                is Sign.Close -> close(sign.bar, em, raise)
                 Sign.Up -> {
                     level++
                     em *= if (level == 1) EXPONENT else SECOND
@@ -389,7 +408,7 @@ internal class SetFormula(
     private fun open(name: String, em: Float, raise: Float) {
         when {
             name == Formula.BAR -> {
-                put("|", FormulaType.Face.UPRIGHT, em, raise)
+                bar(em, raise)
                 return
             }
             name == Formula.ROOT -> put(name, FormulaType.Face.ROOT, em, raise)
@@ -406,8 +425,9 @@ internal class SetFormula(
     /** The brackets nobody has closed yet, behind the cursor. */
     private fun missing(open: List<Sign.Open>, em: Float, raise: Float) {
         if (open.isEmpty()) return
-        if (cursor) x += MISSING_SPACE * em
-        for (sign in open) put(if (sign.name == Formula.BAR) "|" else ")", FormulaType.Face.UPRIGHT, em, raise, pale = true)
+        // a bar has its room already
+        if (cursor && open.first().name != Formula.BAR) x += MISSING_SPACE * em
+        for (sign in open) close(sign.name == Formula.BAR, em, raise, pale = true)
     }
 
     companion object {
@@ -462,6 +482,10 @@ internal class SetFormula(
         private const val PRIME_RAISE = 0.04f
         private const val LIFT = 0.095f
         private const val MARK_OVER = 0.04f
+        private const val BAR_ROOM = 0.45f
+        private const val BAR_THICK = 0.062f
+        private const val BAR_ABOVE = 0.69f
+        private const val BAR_BELOW = 0.16f
         private const val GROUND_CORNER = 0.4f
 
         /** 22 sp beside the 24 sp of the serif: then the root is as heavy as its neighbours. */

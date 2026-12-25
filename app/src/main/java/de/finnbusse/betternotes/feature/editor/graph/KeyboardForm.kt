@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import kotlin.math.floor
 import kotlin.math.min as least
@@ -96,22 +97,25 @@ internal enum class LetterRow(val lines: List<String>, val cellWidth: Dp, val ce
     NARROW(listOf("abcdk", "mnpqt"), 64.dp, 48.dp, 24.dp),
     ;
 
-    val width: Dp get() = cellWidth * lines.first().length + EDGE * 2
+    val width: Dp get() = width(cellWidth)
+
+    /** With cells of [cell], narrower than usual in a narrow window. */
+    fun width(cell: Dp): Dp = cell * lines.first().length + EDGE * 2
 
     /** On a cap of [cap] in the wide block it is as high as that, so that it covers one row of keys. */
     fun height(cap: Dp): Dp = if (this == WIDE) cap else cellHeight * lines.size + EDGE * 2
 
     /**
      * The letter chosen by a finger at ([x], [y]), seen from the upper left corner of the row; [cap] as
-     * in [height]. What counts is a point above the finger, so that it never covers the letter it
-     * chooses. Null where nothing is: too far above the row or beside it.
+     * in [height], [cell] as in [width]. What counts is a point above the finger, so that it never covers
+     * the letter it chooses. Null where nothing is: too far above the row or beside it.
      */
-    fun letterAt(x: Dp, y: Dp, cap: Dp): Char? {
+    fun letterAt(x: Dp, y: Dp, cap: Dp, cell: Dp = cellWidth): Char? {
         val at = y - FINGER
-        if (at < -BEYOND || x < EDGE - cellWidth || x > width - EDGE + cellWidth) return null
+        if (at < -BEYOND || x < EDGE - cell || x > width(cell) - EDGE + cell) return null
         val high = (height(cap) - EDGE * 2) / lines.size
         val line = lines[floor((at - EDGE) / high).toInt().coerceIn(lines.indices)]
-        return line[floor((x - EDGE) / cellWidth).toInt().coerceIn(line.indices)]
+        return line[floor((x - EDGE) / cell).toInt().coerceIn(line.indices)]
     }
 
     companion object {
@@ -208,6 +212,9 @@ internal data class KeyboardForm(
 
     val block: KeyBlock = if (isWide) KeyBlock.WIDE else KeyBlock.NARROW
     val letters: LetterRow = if (isWide) LetterRow.WIDE else LetterRow.NARROW
+
+    /** The width of a letter in the row over a held key: narrower where the window has no room for it. */
+    val letterCell: Dp get() = min(letters.cellWidth, (width - TO_LETTERS * 2 - LetterRow.EDGE * 2) / letters.lines.first().length)
 
     /** Width of the surface. */
     val surface: Dp = if (shape == KeyboardShape.SIDE) min(SIDE, width) else width
@@ -402,8 +409,8 @@ internal data class KeyboardForm(
         val key = block.caps.first { it.cap == Cap.Letter || it.cap == Cap.Write(GraphKey.C) }
         val left = blockLeft + columnStart(key.column)
         val top = blockTop(lines) + (capHeight(lines) + gap) * key.row - TO_LETTERS - letters.height(capHeight(lines))
-        val over = if (letters == LetterRow.WIDE) left + (capWidth - letters.cellWidth) / 2 - LetterRow.EDGE else left
-        return DpOffset(over.coerceIn(TO_LETTERS, width - TO_LETTERS - letters.width), top)
+        val over = if (letters == LetterRow.WIDE) left + (capWidth - letterCell) / 2 - LetterRow.EDGE else left
+        return DpOffset(max(TO_LETTERS, min(over, width - TO_LETTERS - letters.width(letterCell))), top)
     }
 
     /**

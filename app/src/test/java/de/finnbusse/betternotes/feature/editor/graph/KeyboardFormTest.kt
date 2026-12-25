@@ -226,6 +226,9 @@ class KeyboardFormTest {
         assertEquals("its left edge at the key", phone.blockLeft, phone.lettersAt(1).x)
         val narrow = KeyboardForm(600.dp, 1000.dp)
         assertTrue(narrow.lettersAt(1).x + narrow.letters.width <= 592.dp)
+        val small = KeyboardForm(320.dp, 640.dp)
+        assertEquals("a window narrower than the row gets narrower cells", 8.dp, small.lettersAt(1).x)
+        assertEquals(304.0, small.letters.width(small.letterCell).value.toDouble(), .01)
     }
 
     @Test
@@ -241,6 +244,7 @@ class KeyboardFormTest {
         assertNull("far above", at(28, 56 - 70))
         val phone = LetterRow.NARROW
         assertEquals(listOf('a', 'k', 'm', 't'), listOf(36 to 28, 292 to 28, 36 to 80, 292 to 80).map { (x, y) -> phone.letterAt(x.dp, (y + 56).dp, 48.dp) })
+        assertEquals("with narrower cells", 'k', phone.letterAt(280.dp, 84.dp, 48.dp, 59.2f.dp))
         assertEquals("all but r and s, which only a real keyboard has", (Formula.LETTERS.toSet() - setOf('r', 's')), phone.lines.joinToString("").toSet())
     }
 }

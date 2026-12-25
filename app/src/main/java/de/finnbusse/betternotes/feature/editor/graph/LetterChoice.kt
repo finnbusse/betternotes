@@ -42,22 +42,23 @@ import kotlinx.coroutines.flow.collectLatest
 internal fun LetterChoice(form: KeyboardForm, lines: Int, held: KeysHeld, modifier: Modifier = Modifier) {
     val cap = form.capHeight(lines)
     val row = form.letters
+    val cell = form.letterCell
     val at = form.lettersAt(lines)
     val formulas = rememberFormulaType()
     val scheme = MaterialTheme.colorScheme
     Box(modifier) {
-        Above(at, row.width, row.height(cap), row.corner, isThere = { held.letters != null }) {
+        Above(at, row.width(cell), row.height(cap), row.corner, isThere = { held.letters != null }) {
             // what was chosen stays to be seen while the row goes
             val now = remember { arrayOfNulls<LettersHeld>(1) }
             Spacer(
-                Modifier.size(row.width, row.height(cap)).drawBehind {
+                Modifier.size(row.width(cell), row.height(cap)).drawBehind {
                     held.letters?.let { now[0] = it }
                     val shown = now[0] ?: return@drawBehind
                     val high = ((row.height(cap) - LetterRow.EDGE * 2) / row.lines.size).takeIf { row != LetterRow.WIDE } ?: cap
                     val top = if (row == LetterRow.WIDE) 0.dp else LetterRow.EDGE
                     row.lines.forEachIndexed { j, letters ->
                         letters.forEachIndexed { i, letter ->
-                            val middle = (LetterRow.EDGE + row.cellWidth * i + row.cellWidth / 2).toPx()
+                            val middle = (LetterRow.EDGE + cell * i + cell / 2).toPx()
                             val y = (top + high * j).toPx()
                             val isChosen = letter == shown.chosen
                             val seen = if (letter in shown.offered) 1f else OFF
