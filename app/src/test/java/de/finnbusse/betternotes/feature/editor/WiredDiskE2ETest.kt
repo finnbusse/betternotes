@@ -63,6 +63,47 @@ internal class WiredDiskE2ETest : WiredEditorBase() {
         assertEquals(was, picture(page(c).handle))
     }
 
+    /** Undo needs no disk: the lines are back at once. Their page goes when they are safe, or with the next undo. */
+    @Test
+    fun linesComeBackOnAFullDisk() {
+        val disk = TestDisk()
+        val (c, rows) = openWritten(container = disk.under(testContainer()))
+        c.view(0, HandwrittenPage.line(12))
+        runBlocking { assertTrue(app.pageStore.flushAll()) }
+        val all = rows.values.sumOf { it.size }
+        val was = picture(page(c).handle)
+        openRoom(c, HandwrittenPage.line(18) + 7.8f)
+        pullRoom(c, 3 * STEP)
+        rest()
+        val new = c.slots[1].id
+        val lines = everything(c, 1)
+        disk.full = { true }
+        c.undo()
+        rest()
+        assertEquals("every line is where it was", was, picture(page(c).handle))
+        assertEquals("and only there", 0, c.slots.first { it.id == new }.let { everything(c, it.index) })
+        assertEquals("on the disk they are where they were", listOf(all - lines, lines), listOf(onDisk(0), onDisk(1)))
+        // to and fro on the full disk
+        c.redo()
+        rest()
+        assertEquals(listOf(all - lines, lines), listOf(everything(c), everything(c, 1)))
+        c.undo()
+        rest()
+        assertEquals(was, picture(page(c).handle))
+        disk.full = { false }
+        waitUntil(message = "it is written without being asked") { onDisk() == all && onDisk(1) == 0 }
+        c.redo()
+        rest()
+        assertEquals(listOf(all - lines, lines), listOf(everything(c), everything(c, 1)))
+        assertEquals("no page more than one", 4, c.slots.size)
+        c.undo()
+        rest()
+        assertEquals("the page goes with them", 3, c.slots.size)
+        assertEquals(was, picture(page(c).handle))
+        assertFalse(c.history.canUndo)
+        assertTrue("nothing is on its way", app.files.arrivals.read().isEmpty())
+    }
+
     /** What needs no other page is written like every stroke: it is on the page, and on the disk as soon as that has room. */
     @Test
     fun whatStaysOnThePageIsKeptUntilTheDiskHasRoom() {

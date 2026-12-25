@@ -374,6 +374,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** True while buffered input waits for [ps] (the page must not be released). */
     fun holdsPage(ps: PageSlot): Boolean = pending?.slot === ps || waiting.any { it.slot === ps }
 
+    /** True while something is written, erased or caught on [ps], or waits for it. */
+    fun isOn(ps: PageSlot): Boolean = isBusy && opSlot === ps || holdsPage(ps)
+
     /** The engine page of [ps] is open: replays buffered gestures and continues a live one. */
     fun onPageReady(ps: PageSlot) {
         if (ps.engine == null) return

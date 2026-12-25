@@ -137,6 +137,9 @@ internal class MakeRoom(
     private var move: Move? = null
     private var following: Following? = null
 
+    /** A page that is just being taken out of the document. */
+    private var going: PageSlot? = null
+
     /** A step over two pages is being written or taken back; [waiting] is what has to wait for it. */
     private var busy = false
     private val waiting = ArrayList<Waiting>()
@@ -999,6 +1002,12 @@ internal class MakeRoom(
         return !f.isFree && f.come === ps
     }
 
+    /** Nothing can be written on [ps]: it is hidden, or just being taken out of the document. */
+    fun isClosed(ps: PageSlot): Boolean = ps === going || hides(ps)
+
+    /** The pages were saved: see [RoomCommit.settle]. */
+    suspend fun settle() = commit.settle()
+
     /** What [RoomCommit] needs: the rows of the library, and this canvas. */
     private inner class Pages : RoomPages {
         override suspend fun addBehind(pageId: String, id: String): PageEntity {
@@ -1006,20 +1015,24 @@ internal class MakeRoom(
             return rows.addBehind(pageId, id)
         }
 
-        override suspend fun remove(pageId: String) {
+        override suspend fun remove(pageId: String, untouched: () -> Boolean) {
             arriving = null
             val slot = c.slot(pageId)
             if (slot != null && following == null) following = c.slots.getOrNull(slot.index - 1)?.let { Following(it, slot) }
             val f = following
             try {
-                rows.remove(pageId)
+                check(!SharedPages.isWrittenOn(c.docId, pageId)) { "the pen is on the page" }
+                going = slot
+                rows.remove(pageId, untouched)
             } catch (e: Exception) {
                 // it stays, and is a page like any other
+                going = null
                 if (f?.goes != null) following = null else f?.free()
                 throw e
             }
             c.scope.launch(Dispatchers.Main) {
                 withTimeoutOrNull(PATIENCE_MS) { c.pages.first { all -> all.none { it.id == pageId } } }
+                if (going === slot) going = null
                 if (following !== f || f == null) return@launch
                 if (f.goes != null) f.free() else following = null
             }

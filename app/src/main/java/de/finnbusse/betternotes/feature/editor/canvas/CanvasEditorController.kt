@@ -816,7 +816,13 @@ class CanvasEditorController internal constructor(
     /** Slot whose page contains the doc point, or null. */
     internal fun slotAt(docX: Float, docY: Float): PageSlot? {
         val i = viewport.layout.pageAt(docX, makeRoom.inLayout(docY))
-        return if (i >= 0) slots.getOrNull(i) else null
+        return if (i >= 0) slots.getOrNull(i)?.takeUnless(makeRoom::isClosed) else null
+    }
+
+    /** The pen is on the page [pageId], what it wrote there waits for the page to open, or a text is being typed there. */
+    internal fun isWrittenOn(pageId: String): Boolean {
+        val ps = slotsById[pageId] ?: return false
+        return input.isOn(ps) || textEditor.editingSlot === ps
     }
 
     internal fun pageLeft(ps: PageSlot): Float = viewport.layout.left(ps.index)
@@ -1725,6 +1731,7 @@ class CanvasEditorController internal constructor(
     override suspend fun flush() {
         textEditor.finish()
         for (ps in slots) if (ps.engine != null) app.pageStore.flush(ps.id)
+        makeRoom.settle()
         persistNow()
     }
 

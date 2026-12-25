@@ -308,6 +308,49 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         assertFalse(left().controller.history.canUndo)
     }
 
+    /** The disk is full after one of the two pages was written: the app starts on what is there then, and on what is there later. */
+    @Test
+    fun whenOnlyOneOfTheTwoPagesCouldBeWrittenNothingIsLostOrThereTwice() {
+        val (c, rows) = begin(HandwrittenPage.rows)
+        c.view(0, HandwrittenPage.line(12))
+        rest()
+        val pages = ids()
+        val lines = times(pages[0]).sorted()
+        val heading = times(pages[1])
+        val source = page(c).handle
+        fun onFullDisk(name: String, full: (Long) -> Boolean, act: () -> Unit): List<List<Pair<String, DiskImage>>> {
+            runBlocking { assertTrue(app.pageStore.flushAll()) }
+            disk.full = full
+            act()
+            rest()
+            assertTrue("$name: a note says what is on its way", app.files.arrivals.read().isNotEmpty())
+            val then = listOf(name to image("$name, full"))
+            disk.full = { false }
+            runBlocking { c.flush() }
+            assertTrue("$name: nothing is on its way any more", app.files.arrivals.read().isEmpty())
+            return listOf(then, listOf("$name, with room again" to image("$name, later")))
+        }
+        openRoom(c, HandwrittenPage.line(18) + 7.8f)
+        val made = onFullDisk("made", { it == source }) { pullRoom(c, 3 * STEP) }
+        assertEquals("the lines are where they went", 4, c.slots.size)
+        assertEquals(rows.values.sumOf { it.size }, everything(c) + everything(c, 1))
+        // a stroke that was taken back there keeps the page
+        val slot = c.slots[1]
+        c.view(1)
+        pen(left(), c.toScreenX(slot, 380f), c.toScreenY(slot, 300f), c.toScreenX(slot, 480f), c.toScreenY(slot, 310f))
+        rest()
+        c.undo()
+        val takenOff = onFullDisk("taken off", { it != source }) { c.undo() }
+        assertEquals(0, everything(c, 1))
+        val putBack = onFullDisk("put back", { it == source }) { c.redo() }
+        val wrong = startOnAll("made", made[0], pages, lines, heading, over = false) + startOnAll("made", made[1], pages, lines, heading, over = true) +
+            startOnAll("taken off", takenOff[0], pages, lines, heading, over = false, mayBeEmpty = true) +
+            startOnAll("taken off", takenOff[1], pages, lines, heading, over = false, mayBeEmpty = true) +
+            startOnAll("put back", putBack[0], pages, lines, heading, over = false, mayBeEmpty = true) +
+            startOnAll("put back", putBack[1], pages, lines, heading, over = true)
+        assertEquals(wrong.joinToString("\n"), 0, wrong.size)
+    }
+
     private fun commit(c: CanvasEditorController): RoomCommit = MakeRoom::class.java.getDeclaredField("commit").apply { isAccessible = true }.get(c.makeRoom) as RoomCommit
 
     // ---------------------------------------------------------------- the notebook is open again

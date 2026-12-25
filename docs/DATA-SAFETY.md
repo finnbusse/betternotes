@@ -994,9 +994,22 @@ finds one looks at both pages (`HalfwayLines`): as long as an element is still o
 it has not moved, and what has come to the other page with the same writing time is its copy (an element
 keeps that time wherever it goes). The page it comes from is saved first, then the copies go, and
 the new page with them unless there is something else on it. If one of the pages cannot be read, or the
-other cannot be saved, nothing is taken away and the note waits for the next start. *Tests:*
+other cannot be saved, nothing is taken away and the note waits for the next start. A note that stayed
+because one of the two could not be written goes as soon as all is saved again
+(`RoomCommit.settle`, when the app goes to the background or the notebook is closed). *Tests:*
 `WiredProcessDeathE2ETest.whileANewPageIsMadeNoPageAndNoLineIsEverThereTwice` (the app started on the
-disk after every single write of making room, undo and redo), `HalfwayLinesTest`.
+disk after every single write of making room, undo and redo),
+`…whenOnlyOneOfTheTwoPagesCouldBeWrittenNothingIsLostOrThereTwice`, `HalfwayLinesTest`.
+
+**A page made for lines goes with them only while nobody uses it.** Undo takes the page away again, and
+so does a full disk. Until its row is gone somebody may write there: the pen is quicker than a slow
+disk, and a second window shows the page at once. So it stays when the pen is on it
+(`SharedPages.isWrittenOn`) or anything was written since the lines left it, and a stroke that comes in
+the very moment of the deletion brings it back (`RoomRows.remove`). From the moment it goes the pen
+writes nothing there, as on a page nobody sees yet (`MakeRoom.isClosed`). *Tests:*
+`WiredUndoE2ETest.whatIsWrittenOnTheNewPageWhileItGoesStays`, `…thePageDoesNotGoFromUnderThePen`,
+`…thePenDoesNotWriteOnAPageThatIsStillComing`, `RoomCommitTest.aNewPageThatIsWrittenOnWhileItGoesStays`,
+`…whatIsWrittenOnANewPageThatIsNotToBeStays`.
 
 ### Recordings
 

@@ -193,6 +193,171 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
         assertEquals(4, c.slots.size)
     }
 
+    /** A finger pulls on where the line was, and somebody asks for it again: there is one move after the other, and each line once. */
+    @Test
+    fun pullingOnWhileLinesAreWrittenMovesNothingTwice() {
+        val disk = TestDisk()
+        val (c, rows) = openWritten(container = disk.under(testContainer()), which = written)
+        c.view(0, HandwrittenPage.line(12))
+        val before = files(c)
+        val all = rows.values.sumOf { it.size }
+        val source = page(c).handle
+        val slow = CountDownLatch(1)
+        disk.beforeSave = { if (it != source) slow.await() }
+        toNewPage(c)
+        val grip = c.makeRoom.grip
+        val (x, y) = grip.x to grip.y
+        repeat(3) {
+            hand.touch(left(), 0, FINGER, x, y)
+            for (i in 1..8) hand.slide(left(), 0 to (x to y + i * 10f))
+            hand.lift(0)
+            compose.waitForIdle()
+        }
+        compose.runOnUiThread { repeat(2) { c.undo(); c.redo() } }
+        assertFalse("they are being written", c.makeRoom.isIdle)
+        assertEquals("nothing has left the page yet", all, everything(c))
+        disk.beforeSave = {}
+        slow.countDown()
+        rest()
+        assertEquals("there and back twice, so there", 4, c.slots.size)
+        assertEquals(all, everything(c) + everything(c, 1))
+        assertTrue(everything(c, 1) > 0)
+        c.undo()
+        assertSame("one step", before, files(c))
+        assertFalse(c.history.canUndo)
+    }
+
+    /** The pen is on the page in the moment the lines leave it. */
+    @Test
+    fun theLinesLeaveThePageUnderThePen() {
+        val disk = TestDisk()
+        val (c, rows) = openWritten(container = disk.under(testContainer()), which = written)
+        c.view(0, HandwrittenPage.line(12))
+        val before = files(c)
+        val all = rows.values.sumOf { it.size }
+        for (fails in listOf(false, true)) {
+            val source = page(c).handle
+            val slow = CountDownLatch(1)
+            disk.beforeSave = { if (it != source) slow.await() }
+            disk.full = { fails && it != source }
+            toNewPage(c)
+            assertFalse("they are being written", c.makeRoom.isIdle)
+            val slot = c.slots[0]
+            val x = c.toScreenX(slot, 380f)
+            val y = c.toScreenY(slot, HandwrittenPage.line(13) - 6f)
+            draw(left(), List(30) { x + 4f * it to y }) { i ->
+                if (i != 10) return@draw
+                disk.beforeSave = {}
+                slow.countDown()
+                waitUntil(message = "they are where they go") { c.makeRoom.isIdle }
+            }
+            disk.full = { false }
+            rest()
+            assertEquals(if (fails) 3 else 4, c.slots.size)
+            assertEquals("all lines and the stroke", all + 1, everything(c) + if (fails) 0 else everything(c, 1))
+            val line = bounds(page(c).handle, longArrayOf(ids(page(c).handle).max()))
+            assertEquals("all of the stroke", 116f / c.viewport.scale, line[2] - line[0], 4f)
+            pause()
+            repeat(if (fails) 1 else 2) { c.undo() }
+            assertSame("fails: $fails", before, files(c))
+            assertFalse(c.history.canUndo)
+        }
+    }
+
+    /** Behind the last page there is nothing to write on, and there is none as long as nobody sees the new one. */
+    @Test
+    fun thePenDoesNotWriteOnAPageThatIsStillComing() {
+        val disk = TestDisk()
+        val (c, rows) = openWritten(pages = 1, container = disk.under(testContainer()), which = written)
+        c.view(0, HandwrittenPage.line(12))
+        val all = rows.values.sumOf { it.size }
+        val source = page(c).handle
+        val slow = CountDownLatch(1)
+        disk.beforeSave = { if (it != source) slow.await() }
+        toNewPage(c)
+        waitUntil(message = "the page is there") { c.slots.size == 2 && c.slots[1].engine != null }
+        assertFalse("but the lines are being written", c.makeRoom.isIdle)
+        val slot = c.slots[1]
+        compose.runOnUiThread {
+            c.viewport.ty -= c.toScreenY(slot, 0f) - c.viewport.height / 2f
+            c.onViewportChanged()
+        }
+        val x = c.toScreenX(slot, 200f)
+        val y = c.toScreenY(slot, 60f)
+        assertTrue("it would be on the screen", y > 0f && y < c.viewport.height)
+        val there = everything(c, 1)
+        pen(left(), x, y, x + 200f, y + 10f)
+        assertEquals("nothing is written where nothing is seen", there, everything(c, 1))
+        disk.beforeSave = {}
+        slow.countDown()
+        rest()
+        assertEquals("every line once, and nothing else", all, everything(c) + everything(c, 1))
+        // now it is there
+        c.view(1)
+        pen(left(), c.toScreenX(slot, 380f), c.toScreenY(slot, 300f), c.toScreenX(slot, 480f), c.toScreenY(slot, 304f))
+        rest()
+        assertEquals(all + 1, everything(c) + everything(c, 1))
+    }
+
+    // ---------------------------------------------------------------- written on while it goes
+
+    /**
+     * Undo takes the lines from the new page, and the page is to go as soon as they are safe where
+     * they came from. On a slow disk that takes a moment, in which the pen [writes] there.
+     */
+    private fun writtenOnWhileItGoes(writes: (CanvasEditorController, String, () -> Unit) -> Unit) {
+        val disk = TestDisk()
+        val (c, rows) = openWritten(container = disk.under(testContainer()), which = written)
+        c.view(0, HandwrittenPage.line(12))
+        val all = rows.values.sumOf { it.size }
+        toNewPage(c)
+        rest()
+        val new = c.slots[1].id
+        c.view(1)
+        val slow = CountDownLatch(1)
+        disk.beforeSave = { slow.await() }
+        c.undo()
+        compose.waitForIdle()
+        assertFalse("they are being written", c.makeRoom.isIdle)
+        assertEquals("the lines are back at once", all, everything(c))
+        assertEquals(0, everything(c, 1))
+        writes(c, new) {
+            disk.beforeSave = {}
+            slow.countDown()
+            waitUntil(message = "it is done") { c.makeRoom.isIdle }
+        }
+        rest()
+        assertEquals("the page is still there", new, c.slots[1].id)
+        assertEquals("with what was written", 1, everything(c, 1))
+        assertEquals("the lines are where they came from", all, everything(c))
+        assertEquals(listOf(all, 1), files(c).take(2).map { count(it!!) })
+        assertTrue("nothing was thrown away", runBlocking { app.trash.refresh(); app.trash.items.value }.isEmpty())
+        c.undo()
+        rest()
+        assertEquals("the stroke was the latest step", 0, everything(c, 1))
+        c.redo()
+        rest()
+        assertEquals(1, everything(c, 1))
+        assertEquals(all, everything(c))
+    }
+
+    @Test
+    fun whatIsWrittenOnTheNewPageWhileItGoesStays() = writtenOnWhileItGoes { c, _, goOn ->
+        val slot = c.slots[1]
+        pen(left(), c.toScreenX(slot, 200f), c.toScreenY(slot, 200f), c.toScreenX(slot, 300f), c.toScreenY(slot, 204f))
+        compose.waitForIdle()
+        assertEquals("it is on the page", 1, everything(c, 1))
+        goOn()
+    }
+
+    @Test
+    fun thePageDoesNotGoFromUnderThePen() = writtenOnWhileItGoes { c, _, goOn ->
+        val slot = c.slots[1]
+        val x = c.toScreenX(slot, 200f)
+        val y = c.toScreenY(slot, 200f)
+        draw(left(), List(30) { x + 4f * it to y }) { i -> if (i == 10) goOn() }
+    }
+
     // ---------------------------------------------------------------- it cannot be written
 
     @Test
