@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.graph.KnobSpot
 import de.finnbusse.betternotes.feature.editor.graph.KnobValue
 import org.junit.Assert.assertEquals
@@ -149,6 +150,23 @@ internal class WiredSlidersE2ETest : WiredEditorBase() {
         compose.runOnUiThread { enter.action() }
         assertNotNull(typed)
         assertEquals('a', typed!!.letter)
+    }
+
+    @Test
+    fun whileAnotherGraphIsOpenTheSlidersAreInk() {
+        val c = open()
+        c.graph()
+        shadowOf(compose.activity.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+        val slider = hasContentDescription("Regler a, 1,5, von −3 bis 3")
+        awaitNode(slider)
+        openGraph(c, "x")
+        compose.onNode(slider).assertDoesNotExist()
+        compose.runOnUiThread { assertFalse(c.knobs.count(c.slots[0], c.knob(), 1)) }
+        val k = c.knob()
+        assertFalse(c.knobs.claim(c.toScreenX(c.slots[0], k.x), c.toScreenY(c.slots[0], k.y), PointerKind.FINGER))
+        assertEquals(1.5f, c.value(), 0f)
+        compose.runOnUiThread { c.graphs.cancel() }
+        awaitNode(slider)
     }
 
     @Test

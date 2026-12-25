@@ -605,12 +605,16 @@ internal class KnobGuest(
 
     // --------------------------------------------------------------------------- without a finger
 
-    /** The slider that [spot] was goes on by [steps] of its steps: one step of undo, at once. */
-    fun count(ps: PageSlot, spot: KnobSpot, steps: Int) {
-        val page = ps.engine ?: return
+    /**
+     * The slider that [spot] was goes on by [steps] of its steps: one step of undo, at once. False when it is not
+     * there any more, or another graph is open, of which a page has one at most.
+     */
+    fun count(ps: PageSlot, spot: KnobSpot, steps: Int): Boolean {
+        val page = ps.engine?.takeIf { !it.readOnly } ?: return false
+        if (c.graphs.session != null || c.replay != null) return false
         SharedPages.dropPulls(c.docId)
         // it may have gone on since somebody looked
-        val now = spotsOf(ps).filter { it.letter == spot.letter && it.isPullable && abs(it.y - spot.y) < 1f }.minByOrNull { abs(it.x - spot.x) } ?: return
+        val now = spotsOf(ps).filter { it.letter == spot.letter && it.isPullable && abs(it.y - spot.y) < 1f }.minByOrNull { abs(it.x - spot.x) } ?: return false
         errands.run({
             val text = readPlot(page, now)?.text ?: return@run null
             val line = text.slider.line
@@ -619,6 +623,7 @@ internal class KnobGuest(
             replace(page, text.whole(KnobRest(value, line, 0)))
         }) { r -> if (r != null && r.count > 0) c.applied(ps, r.dirty, 1, layer = NativeEngine.LAYER_INK) }
         errands.settle()
+        return true
     }
 
     /** The value of the slider [spot] is to be typed. */

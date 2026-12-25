@@ -149,7 +149,8 @@ fun EditorCanvas(
             MakeRoomGrip(canvas.makeRoom.grip)
             if (!canvas.readOnly) SetSquareNode(canvas.setSquare)
             canvas.graphs.guest?.let { PlotHandles(it) }
-            if (!canvas.readOnly) KnobHandles(canvas.knobs.nodes)
+            // while a graph is open the others are ink
+            if (!canvas.readOnly && canvas.graphs.session == null) KnobHandles(canvas.knobs.nodes)
             KnobBack(canvas.knobs)
             MeasurePillHost(canvas.pill, canvas::pillObstacles)
         }

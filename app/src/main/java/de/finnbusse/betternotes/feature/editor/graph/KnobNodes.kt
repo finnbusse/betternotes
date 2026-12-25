@@ -110,10 +110,7 @@ internal class KnobNodes(private val c: CanvasEditorController, private val knob
 
     private fun placeOf(node: KnobNode) = Offset(c.toScreenX(node.ps, node.spot.x), c.toScreenY(node.ps, node.spot.y))
 
-    fun count(node: KnobNode, steps: Int): Boolean {
-        knobs.count(node.ps, node.spot, steps)
-        return true
-    }
+    fun count(node: KnobNode, steps: Int): Boolean = knobs.count(node.ps, node.spot, steps)
 
     fun type(node: KnobNode): Boolean {
         knobs.type(node.ps, node.spot)
