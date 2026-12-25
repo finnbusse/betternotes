@@ -332,7 +332,7 @@ class CanvasEditorController internal constructor(
     }
 
     internal fun updateHistoryFlags() {
-        mutableCanUndo.value = history.canUndo || pageText.canUndoInSession
+        mutableCanUndo.value = history.canUndo || pageText.canUndoInSession || makeRoom.isWriting
         mutableCanRedo.value = history.canRedo || pageText.canRedoInSession
     }
 
@@ -374,9 +374,9 @@ class CanvasEditorController internal constructor(
 
     internal fun message(res: Int) = emit(EditorEvent.Message(context.getString(res)))
 
-    internal fun haptic(feel: CanvasHaptic) {
-        if (!settings.hapticFeedback) return
-        host?.performHapticFeedback(feel.constant)
+    /** The hand feels [tick], unless that is switched off in the settings. */
+    internal fun feel(tick: Tick) {
+        if (settings.hapticFeedback) host?.performHapticFeedback(tick.constant())
     }
 
     internal fun setDrawing(drawing: Boolean) {
@@ -822,7 +822,13 @@ class CanvasEditorController internal constructor(
     /** Slot whose page contains the doc point, or null. */
     internal fun slotAt(docX: Float, docY: Float): PageSlot? {
         val i = viewport.layout.pageAt(docX, makeRoom.inLayout(docY))
-        return if (i >= 0) slots.getOrNull(i) else null
+        return if (i >= 0) slots.getOrNull(i)?.takeUnless(makeRoom::isClosed) else null
+    }
+
+    /** The pen is on the page [pageId], what it wrote there waits for the page to open, or a text is being typed there. */
+    internal fun isWrittenOn(pageId: String): Boolean {
+        val ps = slotsById[pageId] ?: return false
+        return input.isOn(ps) || textEditor.editingSlot === ps
     }
 
     internal fun pageLeft(ps: PageSlot): Float = viewport.layout.left(ps.index)
@@ -1198,7 +1204,7 @@ class CanvasEditorController internal constructor(
     override fun redo() = step(undo = false)
 
     private fun step(undo: Boolean) {
-        if (makeRoom.defer { step(undo) }) return
+        if (SharedPages.movesLines(docId)?.defer(undo) { step(undo) } == true) return
         // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
         if (undo && input.takeBack()) return
         if (input.isBusy) input.cancelActive()
@@ -1738,6 +1744,7 @@ class CanvasEditorController internal constructor(
     override suspend fun flush() {
         textEditor.finish()
         for (ps in slots) if (ps.engine != null) app.pageStore.flush(ps.id)
+        makeRoom.settle()
         persistNow()
     }
 

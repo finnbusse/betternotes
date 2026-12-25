@@ -31,8 +31,10 @@ internal class PageLogs(
     /** Pages whose log is being written, with the number of threads that do. */
     private val writing = HashMap<EnginePage, Int>()
 
-    /** The pages of each [move] in the order they are to be written, oldest first. */
-    private val moves = ArrayDeque<List<EnginePage>>()
+    private class Move(/** In the order they are to be written. */ val pages: List<EnginePage>, val first: () -> Unit)
+
+    /** Every [move] that is not written yet, oldest first. */
+    private val moves = ArrayDeque<Move>()
     private var writingMoves = false
 
     /** [page] has changed. Cheap; may be called on the main thread. */
@@ -50,11 +52,12 @@ internal class PageLogs(
     /**
      * Content moved between [pages] (`NativeEngine.pageMoveBegin` and `pageMoveEnd` were called for
      * each of them). Their logs are written one after the other in this order, each of them safe
-     * before the next one may be touched, and before anything of a later move.
+     * before the next one may be touched, and before anything of a later move. [first] is called
+     * before that.
      */
-    fun move(pages: List<EnginePage>) {
+    fun move(pages: List<EnginePage>, first: () -> Unit) {
         val mine = synchronized(lock) {
-            moves += pages
+            moves += Move(pages, first)
             !writingMoves.also { writingMoves = true }
         }
         if (!mine) return
@@ -70,8 +73,9 @@ internal class PageLogs(
 
     private fun writeMoves(sync: Boolean) {
         while (true) {
-            val pages = synchronized(lock) { moves.firstOrNull().also { if (it == null) writingMoves = false } } ?: return
-            for (page in pages) {
+            val move = synchronized(lock) { moves.firstOrNull().also { if (it == null) writingMoves = false } } ?: return
+            runCatching(move.first)
+            for (page in move.pages) {
                 runCatching { engine.moveDone(page.handle) }
                 if (sync) write(page, sync = true)
             }

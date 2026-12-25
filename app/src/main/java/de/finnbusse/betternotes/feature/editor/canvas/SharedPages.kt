@@ -73,6 +73,12 @@ internal object SharedPages {
     fun holder(docId: String, pageId: String): CanvasEditorController? =
         controllers.firstOrNull { it.docId == docId && it.loadedEngine(pageId) != null }
 
+    /** Somebody is just writing on the page [pageId], in whichever window: see [CanvasEditorController.isWrittenOn]. */
+    fun isWrittenOn(docId: String, pageId: String): Boolean = controllers.any { it.docId == docId && it.isWrittenOn(pageId) }
+
+    /** Where lines are just going from one page of [docId] to another, in whichever window: undo and redo wait for that ([MakeRoom.defer]). */
+    fun movesLines(docId: String): MakeRoom? = controllers.firstOrNull { it.docId == docId && it.makeRoom.isBusy }?.makeRoom
+
     /** Text that is just being typed on one of [pageIds] goes onto its page, before something happens to the page. */
     fun finishTyping(docId: String, pageIds: Collection<String>) = controllers.toList().forEach { if (it.docId == docId) it.finishTyping(pageIds) }
 

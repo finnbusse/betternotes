@@ -151,7 +151,7 @@ internal class PagePull(private val c: CanvasEditorController) {
             else -> Phase.PULLING
         }
         if (next != phase) {
-            if (next == Phase.ARMED) c.haptic(CanvasHaptic.THRESHOLD)
+            if (next == Phase.ARMED) c.feel(Tick.THRESHOLD)
             phase = next
             val look = if (next == Phase.ARMED) 1f else 0f
             if (c.motionAllowed()) armedLook.target = look else armedLook.snapTo(look)
@@ -389,7 +389,7 @@ internal fun CanvasEditorController.addPageFromPull() {
             onViewportSettled()
             return@launch
         }
-        haptic(CanvasHaptic.CONFIRM)
+        feel(Tick.CONFIRM)
         val shown = scrollToPageId(page.id)
         input.pull.open()
         if (!shown) onViewportSettled()

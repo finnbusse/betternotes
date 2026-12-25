@@ -70,7 +70,8 @@ internal interface PageGuest {
     /**
      * Let go at ([x], [y]) with a speed of ([vx], [vy]) px/s.
      *
-     * @param tap it was touched for a moment and not moved
+     * @param tap it was touched for a moment and not moved; when that is [cancelled] it was a tap
+     *   with several fingers, which takes back a step or returns it and means nothing to what lies here
      * @param cancelled it was not let go: the pen came, the hand lies there, or the touch was
      *   something else. What the touch began is taken back
      */
@@ -196,7 +197,7 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
     fun end(x: Float, y: Float, vx: Float, vy: Float, tap: Boolean, cancelled: Boolean) {
         val g = held ?: return
         held = null
-        if (cancelled) g.end(x, y, 0f, 0f, tap = false, cancelled = true) else g.end(x, y, vx, vy, tap, cancelled = false)
+        if (cancelled) g.end(x, y, 0f, 0f, tap, cancelled = true) else g.end(x, y, vx, vy, tap, cancelled = false)
     }
 
     /** A stroke begins outside of them; true when one of them was closed by that. */
@@ -448,16 +449,19 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
     }
 }
 
-/** What the hand feels on the canvas. One thing that happens is one tick. */
+/** What the hand feels when something happens on the canvas: one event, one of these. */
 internal enum class Tick {
     /** Something is noticed: the pen meets an edge, a change is kept. */
     SOFT,
 
-    /** Something falls into its place: an angle, a line, a unit. */
+    /** Something falls into its place: an angle, a line, a shape that is recognised, a step back. */
     SNAP,
 
-    /** Let go now it would do something else than before. */
+    /** Letting go does something else from here on. */
     THRESHOLD,
+
+    /** It is done. */
+    CONFIRM,
 
     /** It does not go on here. */
     REJECT,
@@ -465,24 +469,20 @@ internal enum class Tick {
     /** Something is switched off. */
     OFF,
 
-    /** Something larger begins. */
-    STRONG;
+    /** The hold is recognised. */
+    LONG_PRESS;
 
-    /** The [HapticFeedbackConstants] to play on a device with API level [sdk]. */
+    /** The [HapticFeedbackConstants] to play on a device with API level [sdk]: the nearest there is. */
     fun constant(sdk: Int = Build.VERSION.SDK_INT): Int = when (this) {
         SOFT -> HapticFeedbackConstants.CLOCK_TICK
         SNAP -> if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CONTEXT_CLICK
         THRESHOLD ->
             if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK
-        OFF -> if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
+        CONFIRM -> if (sdk >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
         REJECT -> if (sdk >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-        STRONG -> HapticFeedbackConstants.LONG_PRESS
+        OFF -> if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
+        LONG_PRESS -> HapticFeedbackConstants.LONG_PRESS
     }
-}
-
-/** The hand feels [tick], unless that is switched off in the settings. */
-internal fun CanvasEditorController.feel(tick: Tick) {
-    if (settings.hapticFeedback) host?.performHapticFeedback(tick.constant())
 }
 
 /** The springs of the app's motion scheme, for what is drawn on the canvas and moves with its frames. */

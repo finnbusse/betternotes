@@ -189,6 +189,31 @@ class DeletedPagesTest {
         closed()
     }
 
+    /** Nothing lies in the trash of a page with nothing on it; but somebody writes on it in this moment, in a second window. */
+    @Test
+    fun aPageThatWasEmptyAMomentAgoGoesWithItsInk() = runBlocking {
+        val (docId, _) = notebook(1)
+        val id = app.pages.addPage(docId).id
+        val page = app.pageStore.acquire(docId, id)
+        try {
+            app.trash.fault = {
+                if (it == TrashStep.DESCRIBED) {
+                    RealInk.scribble(page.handle, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.2f, 60f, 300f, 400f)
+                    app.pageStore.markChanged(page, 60_000)
+                }
+            }
+            val deletion = app.pages.deletePages(docId, listOf(id))
+            app.trash.fault = null
+            assertTrue(id !in ids(docId))
+            assertEquals("it is in the trash", 1, strokesIn(trash().single().pageFiles.first()))
+            app.pages.restorePages(deletion)
+            assertEquals(1, strokesIn(app.files.pageFile(docId, id)))
+        } finally {
+            app.pageStore.release(page)
+        }
+        closed()
+    }
+
     private fun strokesIn(file: File): Int {
         val copy = File(app.context.cacheDir, "look-${System.nanoTime()}.bnp").also { file.copyTo(it) }
         val handle = NativeEngine.pageOpen(copy.path)

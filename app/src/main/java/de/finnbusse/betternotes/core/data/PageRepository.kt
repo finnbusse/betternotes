@@ -28,7 +28,7 @@ import java.io.File
 data class PdfBackground(val asset: String, val pageIndex: Int)
 
 /** Description of a page to insert. */
-data class NewPage(val spec: PageSpec, val pdf: PdfBackground? = null)
+data class NewPage(val spec: PageSpec, val pdf: PdfBackground? = null, val id: String = newId())
 
 /** Pages copied or moved into another document by [PageRepository.transferPages]; enough to undo it. */
 data class PageTransfer(
@@ -139,11 +139,11 @@ class PageRepository(
         }
     }
 
-    /** Inserts one page at [position] (clamped; default = append). */
-    suspend fun addPage(docId: String, position: Int = Int.MAX_VALUE, spec: PageSpec? = null, pdf: PdfBackground? = null): PageEntity {
+    /** Inserts one page at [position] (clamped; default = append). [id] is its name if something had to be noted about it before. */
+    suspend fun addPage(docId: String, position: Int = Int.MAX_VALUE, spec: PageSpec? = null, pdf: PdfBackground? = null, id: String = newId()): PageEntity {
         val count = pages.count(docId)
         val at = position.coerceIn(0, count)
-        return addPages(docId, at, listOf(NewPage(spec ?: defaultSpec(docId, at), pdf))).first()
+        return addPages(docId, at, listOf(NewPage(spec ?: defaultSpec(docId, at), pdf, id))).first()
     }
 
     /** Inserts [newPages] starting at [position] (clamped). */
@@ -153,7 +153,7 @@ class PageRepository(
         pages.shift(docId, at, newPages.size)
         val created = newPages.mapIndexed { index, page ->
             PageEntity(
-                id = newId(),
+                id = page.id,
                 docId = docId,
                 position = at + index,
                 width = page.spec.width,

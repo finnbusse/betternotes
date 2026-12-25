@@ -163,7 +163,9 @@ Principles:
   Elements are moved by copying them to the target and then removing them from the source, both
   inside `PageStore.moveContent`, which writes the target first: a crash at any moment can double
   ink, never lose it (`bn-core/src/feature_log_tests.rs`). Undo and redo of such a step are moves
-  as well, with the page that gets the elements back in front.
+  as well, with the page that gets the elements back in front. Whoever notes in `ArrivalNotes` what
+  goes where before the first copy is written has the double taken away at the next start
+  (`HalfwayLines`); making room does.
 - **Whatever changes a page is in its log**: every change is a `PageState::commit`, one undo step
   with one revision, and the log (`journal.rs`) writes the difference between two such states.
   A function that changes a page needs nothing of its own for that, only its case in
@@ -405,7 +407,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `StrokeAssist` (the set square, then the printed lines: the first one that wants a stroke has it);
   without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
   one `PageGuests` and one `StrokeAssists` for each canvas. What they have to say goes into the one
-  `MeasurePill` of that canvas.
+  `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
+  the card of the graph and the room it takes, their keys) is in `PageTools.kt`; `EditorScreen` only
+  asks it.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
   already and the pages below are drawn where they are seen. Whoever needs to know what is under a
   point asks `CanvasEditorController.slotAt` and `pageTop`, never the layout.
@@ -477,7 +481,7 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - `DatabaseSafety`, `SafetyDao`, `AppDatabase.VERSION`.
 - `AppContainer.librarySafety` (`LibrarySafety`, parts in `core/data/safety/`): the library is rebuilt
   when the database misses what the files hold. `settleLeftovers()` is what `BetterNotesApp` does first
-  in the background (unfinished copies and deletions, page logs, `TrashStore.settle`,
+  in the background (unfinished copies and deletions, page logs, `HalfwayLines`, `TrashStore.settle`,
   `LeftoverRecordings`), `afterStart()` what follows. `ensureComplete()` says whether the library may be
   shown, `open()` shows it; otherwise `libraryState` is `BLOCKED`.
   `upkeep()` is the daily check and copy of the database, `describe()` writes the descriptions; both

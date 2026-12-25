@@ -92,7 +92,7 @@ internal class MakeRoom(
     private val dp = c.density
     private val words = RoomWords(c.context.resources)
     private val rows = RoomRows(c.docId, c.app.pages, c.app.trash, c.app.integrity)
-    private val commit = RoomCommit(c.docId, c.app.pageStore, Pages())
+    private val commit = RoomCommit(c.docId, c.app.pageStore, Pages(), c.app.files.arrivals, c.history)
 
     /** The line as it is seen, also while it goes: at the height [split] of the page [on] (pt), between [left] and [right] (NaN: over all of it). */
     private var on: PageSlot? = null
@@ -137,9 +137,14 @@ internal class MakeRoom(
     private var move: Move? = null
     private var following: Following? = null
 
+    /** A page that is just being taken out of the document. */
+    private var going: PageSlot? = null
+
     /** A step over two pages is being written or taken back; [waiting] is what has to wait for it. */
     private var busy = false
-    private val waiting = ArrayList<() -> Unit>()
+    private val waiting = ArrayList<Waiting>()
+
+    private class Waiting(val undo: Boolean, val then: () -> Unit)
 
     /** The page is changed from here right now, and something else has changed the document while lines were written to a new page. */
     private var mine = false
@@ -762,6 +767,7 @@ internal class MakeRoom(
         val stays = blocks.subList(0, from).flatMap { it.ids.asList() }.toLongArray()
         val m = Move(lifted, from, p.rise(from), dy)
         move = m
+        c.updateHistoryFlags()
         touched = false
         perform {
             var written: RoomStep? = null
@@ -772,6 +778,7 @@ internal class MakeRoom(
                 host.feel(Tick.SOFT)
             }
             move = null
+            c.updateHistoryFlags()
             val step = written
             if (result != RoomResult.DONE) {
                 stayed(result)
@@ -783,6 +790,7 @@ internal class MakeRoom(
 
     /** Nothing was moved: everything is where it was, and the lines spring back to it. */
     private fun stayed(result: RoomResult) {
+        nothingDone()
         state = State.OPEN
         rest.target = 0f
         if (!ValueAnimator.areAnimatorsEnabled()) rest.snapTo(0f)
@@ -803,15 +811,26 @@ internal class MakeRoom(
                 busy = false
                 val next = waiting.toList()
                 waiting.clear()
-                for (w in next) if (!defer(w)) w()
+                for (w in next) if (!defer(w.undo, w.then)) w.then()
             }
         }
     }
 
-    /** True while a step over two pages is under way: [then] is called after it. */
-    fun defer(then: () -> Unit): Boolean {
-        if (busy) waiting += then
+    /** True while a step over two pages is under way: [then], which takes back a step ([undo]) or brings one back, is called after it. */
+    fun defer(undo: Boolean, then: () -> Unit): Boolean {
+        if (busy) waiting += Waiting(undo, then)
         return busy
+    }
+
+    val isBusy: Boolean get() = busy
+
+    /** Lines are on their way to a new page. Undo can be pressed already, and takes them back when they are there. */
+    val isWriting: Boolean get() = move != null
+
+    /** The step under way could not be done: undo that was pressed meanwhile meant it, and has nothing left to do. */
+    private fun nothingDone() {
+        val i = waiting.indexOfFirst { it.undo }
+        if (i >= 0) waiting.removeAt(i)
     }
 
     /** They have left the page, which has what stays where it is shown to go. */
@@ -834,6 +853,7 @@ internal class MakeRoom(
         hush()
         perform {
             val result = if (!undo) commit.redo(step) else if (commit.undo(step)) RoomResult.DONE else RoomResult.OVER
+            if (!undo && result != RoomResult.DONE) nothingDone()
             then(result)
             val source = c.slot(step.source)
             if (result == RoomResult.DONE && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)
@@ -984,27 +1004,37 @@ internal class MakeRoom(
         return !f.isFree && f.come === ps
     }
 
+    /** Nothing can be written on [ps]: it is hidden, or just being taken out of the document. */
+    fun isClosed(ps: PageSlot): Boolean = ps === going || hides(ps)
+
+    /** The pages were saved: see [RoomCommit.settle]. */
+    suspend fun settle() = commit.settle()
+
     /** What [RoomCommit] needs: the rows of the library, and this canvas. */
     private inner class Pages : RoomPages {
-        override suspend fun addBehind(pageId: String): PageEntity {
+        override suspend fun addBehind(pageId: String, id: String): PageEntity {
             following = c.slot(pageId)?.let { Following(it, null) }
-            return rows.addBehind(pageId)
+            return rows.addBehind(pageId, id)
         }
 
-        override suspend fun remove(pageId: String) {
+        override suspend fun remove(pageId: String, untouched: () -> Boolean) {
             arriving = null
             val slot = c.slot(pageId)
             if (slot != null && following == null) following = c.slots.getOrNull(slot.index - 1)?.let { Following(it, slot) }
             val f = following
             try {
-                rows.remove(pageId)
+                check(!SharedPages.isWrittenOn(c.docId, pageId)) { "the pen is on the page" }
+                going = slot
+                rows.remove(pageId, untouched)
             } catch (e: Exception) {
                 // it stays, and is a page like any other
+                going = null
                 if (f?.goes != null) following = null else f?.free()
                 throw e
             }
             c.scope.launch(Dispatchers.Main) {
                 withTimeoutOrNull(PATIENCE_MS) { c.pages.first { all -> all.none { it.id == pageId } } }
+                if (going === slot) going = null
                 if (following !== f || f == null) return@launch
                 if (f.goes != null) f.free() else following = null
             }

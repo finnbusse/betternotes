@@ -106,7 +106,6 @@ import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
 import de.finnbusse.betternotes.feature.audio.barVisibleFor
 import de.finnbusse.betternotes.feature.audio.withoutTicks
-import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.EditorCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import de.finnbusse.betternotes.feature.editor.canvas.rememberEditorController
@@ -189,10 +188,6 @@ import de.finnbusse.betternotes.feature.editor.chrome.show
 import de.finnbusse.betternotes.feature.editor.chrome.stickyNotePayload
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLayout
 import de.finnbusse.betternotes.feature.editor.chrome.toolbarLength
-import de.finnbusse.betternotes.feature.editor.graph.GraphCardPlace
-import de.finnbusse.betternotes.feature.editor.graph.GraphOnCanvas
-import de.finnbusse.betternotes.feature.editor.graph.GraphRoom
-import de.finnbusse.betternotes.feature.editor.graph.rememberGraphCard
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.share.ShareArrivalNotices
 import kotlinx.coroutines.CoroutineStart
@@ -512,10 +507,8 @@ internal fun EditorScaffold(
         }
     }
 
-    // What lies on the pages. The card of a graph stays while somebody writes in the other pane.
-    val canvas = controller as? CanvasEditorController
-    val graphing = derived { panes.firstNotNullOfOrNull { pane -> (pane.controller as? CanvasEditorController)?.takeIf { it.graphs.session != null } } }
-    val graphCard = rememberGraphCard(graphing?.graphs)
+    // The set square, the graph and making room.
+    val pageTools = rememberPageTools(controller, panes, chrome, scope)
 
     /** The pane showing [id], the active one first (both may show the same document); null when none does. */
     fun paneOf(id: String): SplitPane? = panes.firstOrNull { it.docId == id && it.controller === controller } ?: panes.firstOrNull { it.docId == id }
@@ -618,23 +611,9 @@ internal fun EditorScaffold(
             when (event) {
                 is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                 is EditorEvent.Message -> message(event.text, event.show)
-                EditorEvent.GraphDiscarded -> launch {
-                    val graphs = (pane.controller as? CanvasEditorController)?.graphs ?: return@launch
-                    if (snackbar.showSnackbar(graphDiscarded, undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                        // thrown away by reading, perhaps: that is over then
-                        chrome.toolBeforeReading?.let { previous ->
-                            chrome.toolBeforeReading = null
-                            pane.controller.selectTool(previous)
-                            pane.controller.readOnly = false
-                        }
-                        graphs.bringBack()
-                    } else {
-                        graphs.forget()
-                    }
-                }
+                EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphDiscarded, undoLabel) }
                 is EditorEvent.ContextMenu -> {
-                    val room = (pane.controller as? CanvasEditorController)?.makeRoom?.takeIf { !event.onSelection }
-                    room?.look(event.position.x, event.position.y)
+                    val room = pane.controller.roomBelow(event)
                     // The long press may have made this pane the active one just now: the menu
                     // opens once the chrome acts on it.
                     val active = withTimeoutOrNull(500) { snapshotFlow { currentController }.first { it === pane.controller } }
@@ -905,11 +884,7 @@ internal fun EditorScaffold(
             .focusable()
             .onPreviewKeyEvent { event ->
                 // a field of text has the keys for itself
-                if (graphing != null && graphCard != null && textEdit == null && !chrome.findOpen &&
-                    graphCard.onKey(event, onInsert = { graphing.graphs.insert() }, onCancel = graphing.graphs::cancel)
-                ) {
-                    return@onPreviewKeyEvent true
-                }
+                if (textEdit == null && !chrome.findOpen && pageTools.onKey(event)) return@onPreviewKeyEvent true
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val action = shortcutFor(event.key, event.isCtrlPressed, event.isShiftPressed, textEdit != null)
                 action != null && shortcut(action)
@@ -944,32 +919,16 @@ internal fun EditorScaffold(
         // (PanelPadding), so the page and the chrome follow them without recomposing.
         val dockRoom = rememberDockRoom(anchor, along = alongEdge)
         // The card of a graph. On a phone it lies where the toolbar is, and the page ends above it.
-        val low = maxHeight < GraphCardPlace.LowWindow
-        val graphArea = DpSize(windowWidth - sideInsets - pagePanel.targetSpace, maxHeight - insets.calculateTopPadding() - insets.calculateBottomPadding())
-        val barsAtTop = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap + topDock
-        val graphPlace = GraphCardPlace.of(graphArea, compact, low, anchor, top = barsAtTop, dock = bottomDock)
-        val underCard = graphCard != null && (compact || low)
-        val graphLines = derived { graphCard?.session?.lines?.size ?: 0 }
-        val cardRoom = if (graphCard != null && compact && !low) graphPlace.bottom + graphPlace.heightOf(graphLines) + ChromeDefaults.Gap - bottomDock else ChromeDefaults.Margin
+        val graphLayout = pageTools.rememberLayout(
+            DpSize(windowWidth, maxHeight), insets, pagePanel.targetSpace, compact, anchor,
+            bars = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap + topDock, dock = bottomDock, origin, ::originOf,
+        )
         val chromePadding = PaddingValues(
             start = insets.calculateStartPadding(layoutDirection),
             end = insets.calculateEndPadding(layoutDirection),
             top = insets.calculateTopPadding() + topChrome,
-            bottom = insets.calculateBottomPadding() + cardRoom,
+            bottom = insets.calculateBottomPadding() + (graphLayout.pageEnd?.let { it - bottomDock } ?: ChromeDefaults.Margin),
         )
-        // In px on the canvas of the pane the graph is in, or would be.
-        val graphPane = panes.firstOrNull { it.controller === (graphing ?: controller) } ?: panes[0]
-        val left = insets.calculateLeftPadding(layoutDirection) + if (rtl) pagePanel.targetSpace else 0.dp
-        val graphRoom = remember(graphPlace, graphArea, left, insets.calculateTopPadding(), compact || low, density, graphPane, rootWidth) {
-            with(density) {
-                val at = originOf(graphPane) - origin
-                val area = Rect(Offset(left.toPx(), insets.calculateTopPadding().toPx()), graphArea.toSize()).translate(-at)
-                GraphRoom(graphPlace, area, isPhone = compact, density) {
-                    val top = Rect(area.left, 0f, area.right, area.top + (barsAtTop - ChromeDefaults.Gap).toPx())
-                    if (compact || low) listOf(top) else listOf(top, chrome.dockBounds.translate(-originOf(graphPane)))
-                }
-            }
-        }
         val besideChrome = remember(chromePadding, pagePanel, dockRoom) { PanelPadding(chromePadding, pagePanel, dockRoom) }
         val pageRoom = rememberPageRoom(besideChrome, remember(panes) { panes.map { it.controller.isDrawing } })
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
@@ -1027,7 +986,7 @@ internal fun EditorScaffold(
                     }
                 }
                 Spacer(Modifier.width(ChromeDefaults.Gap))
-                FloatingVisibility(chromeShown && !(low && graphCard != null), origin = Alignment.TopEnd, state = actionsState) {
+                FloatingVisibility(chromeShown && !graphLayout.coversActions, origin = Alignment.TopEnd, state = actionsState) {
                     ActionsPill(
                         canUndo = canUndo && !chrome.readMode,
                         canRedo = canRedo && !chrome.readMode,
@@ -1087,7 +1046,7 @@ internal fun EditorScaffold(
                     val second = index == 1
                     // It has two places and is never on its way between them: it goes at one and comes at the other.
                     for (onTop in TopAndBottom) FloatingVisibility(
-                        chromeShown && (if (onTop) numberOnTop && !(chrome.findOpen && second) else !indicatorOnTop && !underCard) && !(textEditing && imeVisible),
+                        chromeShown && (if (onTop) numberOnTop && !(chrome.findOpen && second) else !indicatorOnTop && !graphLayout.coversDock) && !(textEditing && imeVisible),
                         if (onTop) {
                             Modifier.align(if (second) Alignment.TopEnd else Alignment.TopStart).padding(top = topRow, start = margin, end = margin).below(pillRoom)
                         } else {
@@ -1111,7 +1070,7 @@ internal fun EditorScaffold(
                 }
             }
             for (onTop in TopAndBottom) FloatingVisibility(
-                splitPanes == null && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop && !underCard) && pageCount > 0 && !(textEditing && imeVisible),
+                splitPanes == null && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop && !graphLayout.coversDock) && pageCount > 0 && !(textEditing && imeVisible),
                 if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
             ) {
@@ -1133,7 +1092,7 @@ internal fun EditorScaffold(
 
             // The tool pill; it steps back entirely while reading.
             val readState = rememberFloatingState(chrome.readMode && chromeShown)
-            val toolbarShown = chromeShown && !(textEditing && imeVisible) && !chrome.readMode && !underCard && derived { readState.isGone }
+            val toolbarShown = chromeShown && !(textEditing && imeVisible) && !chrome.readMode && !graphLayout.coversDock && derived { readState.isGone }
             val toolbarState = rememberFloatingState(toolbarShown)
             FloatingVisibility(
                 toolbarShown,
@@ -1185,10 +1144,9 @@ internal fun EditorScaffold(
                 }
             }
 
-            // The card of a graph, above the toolbar or in its place. It is asked before what lies below it when Back is pressed.
-            val cardOf = rememberLastNonNull(graphing)
-            if (cardOf != null) key(cardOf) { GraphOnCanvas(cardOf.graphDesk, graphCard, graphRoom) }
-            BackHandler(enabled = graphCard != null && (chrome.popover != null || chrome.findOpen)) { shortcut(EditorShortcut.ESCAPE) }
+            GraphCardOf(pageTools, graphLayout)
+            // Its Back comes before that of what was there already, but after that of what was opened above it.
+            BackHandler(enabled = pageTools.card != null && (chrome.popover != null || chrome.findOpen)) { shortcut(EditorShortcut.ESCAPE) }
 
             // Read mode: a quiet pill in place of the tool pill, which also ends it.
             FloatingVisibility(
@@ -1338,37 +1296,16 @@ internal fun EditorScaffold(
                 ) {
                     when (shown) {
                         is ChromePopover.ToolOptions -> ToolOptions(
-                            setSquare = canvas?.setSquare?.isOn == true,
-                            onSetSquare = canvas?.let {
-                                { on ->
-                                    if (on) chrome.onPageTool(controller::selectTool)
-                                    it.setSquare.set(on, graphRoom.taken(graphLines))
-                                }
-                            },
-                            onAxes = canvas?.let {
-                                {
-                                    chrome.onPageTool(controller::selectTool)
-                                    // one card at a time
-                                    panes.forEach { pane -> (pane.controller as? CanvasEditorController)?.takeIf { other -> other !== it }?.graphs?.cancel() }
-                                    scope.launch { it.graphDesk.start(graphRoom.taken(1), compact) }
-                                }
-                            },
-                            onRoom = canvas?.makeRoom?.let { room ->
-                                // whoever draws with the finger has no menu of a long press
-                                if (shown.tool == Tool.LASSO) LaunchedEffect(room) { room.look() }
-                                if (shown.tool != Tool.LASSO || !room.canOpen) null else {
-                                    {
-                                        chrome.popover = null
-                                        room.open()
-                                    }
-                                }
-                            },
                             tool = shown.tool,
                             state = toolState,
                             onUpdate = controller::updateTools,
                             initialEditColor = shown.editColor,
                             paperColor = currentPage?.let(controller::groundColor) ?: PaperColors.WHITE,
                             stripShown = chrome.fullStrip,
+                            setSquare = pageTools.isSetSquareOn,
+                            onSetSquare = pageTools.setSquare(graphLayout),
+                            onAxes = pageTools.axes(graphLayout),
+                            onRoom = if (shown.tool == Tool.LASSO) pageTools.makeRoomInView() else null,
                         )
                         ChromePopover.Insert -> InsertMenu(
                             actions = InsertActions(
@@ -1431,12 +1368,7 @@ internal fun EditorScaffold(
                                 chrome.popover = null
                                 launchers.pickPhoto(shown.canvasPosition)
                             },
-                            onRoom = canvas?.makeRoom?.takeIf { it.canOpen }?.let { room ->
-                                {
-                                    chrome.popover = null
-                                    room.open()
-                                }
-                            },
+                            onRoom = pageTools.makeRoom(),
                         )
                         is ChromePopover.Overflow -> OverflowMenu(
                             actions = OverflowActions(
@@ -1561,17 +1493,10 @@ internal fun EditorScaffold(
                         is ChromePopover.SelectionMore -> {
                             val info = rememberLastNonNull(selection)
                             if (info != null) {
-                                // some milliseconds, once for each menu that opens
-                                val axes = remember(shown) { canvas?.takeIf { shown == open }?.graphDesk?.drawnAxes() }
                                 SelectionMoreMenu(
                                     info = info,
                                     actions = SelectionMoreActions(
-                                        onAddFunction = axes?.let {
-                                            {
-                                                chrome.popover = null
-                                                canvas?.graphDesk?.add(it, compact)
-                                            }
-                                        },
+                                        onAddFunction = pageTools.rememberAddFunction(shown, isOpen = shown == open, graphLayout),
                                         onToFront = { controller.reorderSelection(toFront = true) },
                                         onToBack = { controller.reorderSelection(toFront = false) },
                                         onConvertToText = {

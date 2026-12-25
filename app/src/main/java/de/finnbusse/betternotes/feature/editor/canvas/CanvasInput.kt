@@ -374,6 +374,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** True while buffered input waits for [ps] (the page must not be released). */
     fun holdsPage(ps: PageSlot): Boolean = pending?.slot === ps || waiting.any { it.slot === ps }
 
+    /** True while something is written, erased or caught on [ps], or waits for it. */
+    fun isOn(ps: PageSlot): Boolean = isBusy && opSlot === ps || holdsPage(ps)
+
     /** The engine page of [ps] is open: replays buffered gestures and continues a live one. */
     fun onPageReady(ps: PageSlot) {
         if (ps.engine == null) return
@@ -769,7 +772,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.assists.hold(1)) return
         val shape = c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) } ?: NativeEngine.SHAPE_NONE
         if (shape != NativeEngine.SHAPE_NONE) {
-            c.haptic(CanvasHaptic.TICK)
+            c.feel(Tick.SNAP)
             repeatLast()
         }
     }
@@ -1109,13 +1112,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     override fun onLongPress(x: Float, y: Float, onClaim: Boolean) {
         if (c.readOnly) return
-        c.haptic(CanvasHaptic.LONG_PRESS)
+        c.feel(Tick.LONG_PRESS)
         c.emit(EditorEvent.ContextMenu(Offset(x, y), onClaim || c.selectionState.hit(x, y) != SelectionGeometry.NONE))
     }
 
     override fun onMultiFingerTap(fingers: Int) {
         if (c.readOnly || fingers !in 2..3) return
-        c.haptic(CanvasHaptic.TICK)
+        c.feel(Tick.SNAP)
         if (fingers == 2) c.undo() else c.redo()
     }
 

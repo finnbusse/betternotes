@@ -398,7 +398,7 @@ internal class SetSquare(
         canvas.sight(ps, sight)
         val turned = state.fingers == 2
         when {
-            tap && onCross -> {
+            tap && onCross && !cancelled -> {
                 canvas.feel(Tick.OFF)
                 leave()
                 return

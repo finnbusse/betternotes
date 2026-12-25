@@ -64,7 +64,7 @@ class CanvasHooksTest {
         val g = Guest("g", 1, takes = true)
         guests.add(g)
         guests.claim(1f, 1f, PointerKind.FINGER)
-        assertEquals(listOf("end g 0.0 tap=false cancelled=true"), logged { repeat(2) { guests.end(5f, 5f, 900f, 0f, tap = true, cancelled = true) } })
+        assertEquals(listOf("end g 0.0 tap=true cancelled=true"), logged { repeat(2) { guests.end(5f, 5f, 900f, 0f, tap = true, cancelled = true) } })
         // taken away while it is held: nothing arrives any more
         guests.claim(1f, 1f, PointerKind.FINGER)
         assertEquals(emptyList<String>(), logged { guests.remove(g); guests.move(1f, 1f); guests.end(1f, 1f, 0f, 0f, tap = false, cancelled = false) })
@@ -206,7 +206,7 @@ class CanvasHooksTest {
 
     @Test
     fun ticksExistOnEveryVersion() {
-        for ((sdk, kinds) in listOf(26 to 3, 30 to 4, 33 to 4, 34 to 6, 36 to 6)) assertEquals("$sdk", kinds, Tick.entries.map { it.constant(sdk) }.distinct().size)
+        for ((sdk, kinds) in listOf(26 to 3, 30 to 5, 33 to 5, 34 to 7, 36 to 7)) assertEquals("$sdk", kinds, Tick.entries.map { it.constant(sdk) }.distinct().size)
         assertEquals(HapticFeedbackConstants.SEGMENT_TICK, Tick.SNAP.constant(34))
         assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, Tick.SNAP.constant(33))
         assertEquals(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE, Tick.THRESHOLD.constant(34))
@@ -214,6 +214,8 @@ class CanvasHooksTest {
         assertEquals(HapticFeedbackConstants.TOGGLE_OFF, Tick.OFF.constant(34))
         assertEquals(HapticFeedbackConstants.CLOCK_TICK, Tick.OFF.constant(33))
         assertEquals(HapticFeedbackConstants.LONG_PRESS, Tick.REJECT.constant(29))
+        assertEquals(HapticFeedbackConstants.CONFIRM, Tick.CONFIRM.constant(30))
+        assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, Tick.CONFIRM.constant(29))
     }
 
     @Test

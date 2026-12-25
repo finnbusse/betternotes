@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.core.data.db.DatabaseSafety
 import de.finnbusse.betternotes.core.data.db.LibraryReading
 import de.finnbusse.betternotes.core.data.db.ReopeningHelper
 import de.finnbusse.betternotes.core.data.safety.DatabaseCopies
+import de.finnbusse.betternotes.core.data.safety.HalfwayLines
 import de.finnbusse.betternotes.core.data.safety.LibraryDescriber
 import de.finnbusse.betternotes.core.data.safety.LibraryDescription
 import de.finnbusse.betternotes.core.data.safety.LibraryRebuild
@@ -334,13 +335,21 @@ class LibrarySafety(
     /**
      * What an earlier process left half done, once per process after the library is shown. One after
      * the other, because each looks at files the one before has put in their place: copies and
-     * deletions of whole documents that never came to their end, ink that did not get into the page files any more, a deletion or a restore from the trash that was cut short,
-     * and recordings that never got their row. Only after that a file without a row is one that was
-     * lost ([afterStart]). What does not work now waits for the next start, and so does everything
-     * while the database does not know all notebooks: a missing row means nothing then.
+     * deletions of whole documents that never came to their end, ink that did not get into the page
+     * files any more, lines that were between two pages, a deletion or a restore from the trash that
+     * was cut short, and recordings that never got their row. Only after that a file without a row
+     * is one that was lost ([afterStart]). What does not work now waits for the next start, and so
+     * does everything while the database does not know all notebooks: a missing row means nothing then.
      */
     suspend fun settleLeftovers() {
-        for (step in listOf(suspend { withContext(Dispatchers.IO) { app.files.clearUnfinished() } }, suspend { app.pageStore.settleLogs() }, suspend { app.trash.settle() }, suspend { LeftoverRecordings(app).settle() })) {
+        val steps = listOf(
+            suspend { withContext(Dispatchers.IO) { app.files.clearUnfinished() } },
+            suspend { app.pageStore.settleLogs() },
+            suspend { HalfwayLines(app.files, app.pageStore, app.pages, app.trash).settle() },
+            suspend { app.trash.settle() },
+            suspend { LeftoverRecordings(app).settle() },
+        )
+        for (step in steps) {
             try {
                 app.restoreLock.withLock { if (complete) step() }
             } catch (e: Exception) {

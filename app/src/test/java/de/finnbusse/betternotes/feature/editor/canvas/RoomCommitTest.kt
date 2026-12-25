@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.PageRepository
+import de.finnbusse.betternotes.core.data.TrashStep
 import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.engine.EnginePage
@@ -55,11 +56,11 @@ class RoomCommitTest {
         var noRemoval = false
         val said = ArrayList<String>()
 
-        override suspend fun addBehind(pageId: String): PageEntity = if (noRow) throw IOException("full") else rows.addBehind(pageId)
-        override suspend fun remove(pageId: String) = if (noRemoval) throw IOException("full") else rows.remove(pageId)
+        override suspend fun addBehind(pageId: String, id: String): PageEntity = if (noRow) throw IOException("full") else rows.addBehind(pageId, id)
+        override suspend fun remove(pageId: String, untouched: () -> Boolean) = if (noRemoval) throw IOException("full") else rows.remove(pageId, untouched)
         override fun copied(target: EnginePage, copies: LongArray) {
             said += "copied"
-            assertEquals(copies.size, NativeEngine.pageElementCount(target.handle, NativeEngine.KIND_ALL))
+            assertTrue(copies.all { NativeEngine.elementTime(target.handle, it) != 0L })
         }
         override fun changed(page: EnginePage, dirty: FloatArray) {
             said += if (page.pageId == sourceId) "source" else "target"
@@ -69,7 +70,7 @@ class RoomCommitTest {
             open(pageId)
         }
     }
-    private val commit = RoomCommit(docId, store, pages)
+    private val commit = RoomCommit(docId, store, pages, app.files.arrivals)
 
     init {
         runBlocking {
@@ -205,6 +206,37 @@ class RoomCommitTest {
         assertFalse("it is written on like any other", left.discarded)
     }
 
+    /** Another canvas shows the new page at once, and somebody writes there before the lines have come. */
+    @Test
+    fun whatIsWrittenOnANewPageThatIsNotToBeStays() {
+        val before = picture(source)
+        for (at in listOf(RoomStage.PAGE_ADDED, RoomStage.COPIED)) {
+            commit.fault = {
+                if (it == at) {
+                    line(open(newPage()!!), 400f)
+                    disk.full = { page -> page != source.handle }
+                }
+            }
+            assertNull("$at", pull())
+            commit.fault = null
+            assertEquals("$at", before, picture(source))
+            val new = newPage()!!
+            val target = open(new)
+            assertEquals("$at: the line, and none of the copies", 1, count(target))
+            assertFalse("$at: it is written on like any other", target.discarded)
+            disk.full = { false }
+            assertTrue(runBlocking { store.flush(new) })
+            assertEquals("$at: on the disk", 1, onDisk(new))
+            assertTrue("$at: nothing in the trash", runBlocking { trash.refresh() }.let { trash.items.value.isEmpty() })
+            runBlocking { commit.settle() }
+            assertTrue("$at: nothing is on its way", app.files.arrivals.read().isEmpty())
+            runBlocking {
+                repository.deletePages(docId, listOf(new))
+                trash.deleteForever(trash.items.value)
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- the app ends
 
     @Test
@@ -279,6 +311,44 @@ class RoomCommitTest {
         assertEquals(count(27, 28) + 1, count(target))
         assertEquals(3, order().size)
         assertTrue(both.isNotEmpty())
+    }
+
+    /** Somebody writes on the new page while undo waits for the disk, or in the moment the page goes. */
+    @Test
+    fun aNewPageThatIsWrittenOnWhileItGoesStays() {
+        val before = picture(source)
+        for (moment in 0..2) {
+            val step = pull()!!
+            val target = open(step.target!!)
+            when (moment) {
+                0 -> disk.saving = { page ->
+                    if (page == source.handle) {
+                        disk.saving = {}
+                        line(target, 400f)
+                    }
+                }
+                1 -> trash.fault = { if (it == TrashStep.DESCRIBED) line(target, 400f) }
+                else -> trash.fault = { if (it == TrashStep.ROWS_GONE) line(target, 400f) }
+            }
+            runBlocking { assertTrue(commit.undo(step)) }
+            trash.fault = null
+            disk.saving = {}
+            assertEquals("moment $moment", before, picture(source))
+            assertEquals("moment $moment", listOf(sourceId, target.pageId, nextId), order())
+            assertEquals("moment $moment", 1, count(target))
+            assertFalse("moment $moment", target.discarded)
+            assertTrue(runBlocking { store.flush(target.pageId) })
+            assertEquals("moment $moment, on the disk", 1, onDisk(target.pageId))
+            assertTrue("nothing in the trash", runBlocking { trash.refresh() }.let { trash.items.value.isEmpty() })
+            runBlocking { assertEquals(RoomResult.DONE, commit.redo(step)) }
+            assertEquals("moment $moment, and the lines go to it again", count(27, 28) + 1, count(target))
+            assertEquals(everything - count(27, 28), count(source))
+            runBlocking {
+                assertTrue(commit.undo(step))
+                repository.deletePages(docId, listOf(target.pageId))
+                trash.deleteForever(trash.items.value)
+            }
+        }
     }
 
     @Test
@@ -433,7 +503,8 @@ class RoomCommitTest {
     fun behindAPageOfAPdfComesABlankOne() = runBlocking {
         val pdf = repository.addPage(docId, 2, RULED.copy(width = 500f, height = 700f))
         app.db.pageDao().update(listOf(pdf.copy(pdfAsset = "a.pdf", pdfPageIndex = 0)))
-        val new = pages.addBehind(pdf.id)
+        val new = pages.addBehind(pdf.id, "a new one")
+        assertEquals("a new one", new.id)
         assertEquals(listOf(500f, 700f, PaperTemplate.BLANK, null), listOf(new.width, new.height, new.template, new.pdfAsset))
         assertEquals(order().indexOf(pdf.id) + 1, order().indexOf(new.id))
     }
@@ -449,10 +520,14 @@ class RoomCommitTest {
         @Volatile var full: (Long) -> Boolean = { false }
         @Volatile var closed = false
         @Volatile var noLogs = false
+        @Volatile var saving: (Long) -> Unit = {}
 
         override fun open(path: String): Long = if (closed) throw IOException("cannot be read") else NativeEngine.pageOpen(path)
         override fun close(handle: Long) = NativeEngine.pageClose(handle)
-        override fun save(handle: Long): Boolean = if (full(handle)) throw IllegalStateException("no space left") else NativeEngine.pageSave(handle)
+        override fun save(handle: Long): Boolean {
+            saving(handle)
+            return if (full(handle)) throw IllegalStateException("no space left") else NativeEngine.pageSave(handle)
+        }
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
         override fun health(handle: Long): Int = NativeEngine.pageHealth(handle)
         override fun resetDamaged(handle: Long): Boolean = NativeEngine.pageResetDamaged(handle)

@@ -20,7 +20,7 @@ class InteractionLogicTest {
         override var keepsClaim = false
         override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean { if (claim) log += "claim"; return claim }
         override fun onClaimMove(x: Float, y: Float) { log += "claimMove" }
-        override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean) { log += if (tap) "claimTap" else "claimEnd($cancelled)" }
+        override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean) { log += if (!tap) "claimEnd($cancelled)" else if (cancelled) "claimTakenBack" else "claimTap" }
         override fun onClaimPair(x0: Float, y0: Float, x1: Float, y1: Float) = second.also { log += "pair" }
         override fun onClaimPairMove(x0: Float, y0: Float, x1: Float, y1: Float) { log += "pairMove(${x0.toInt()}, ${x1.toInt()})" }
         override fun onClaimPairEnd(x: Float, y: Float) { log += "pairEnd(${x.toInt()})" }
@@ -189,7 +189,34 @@ class InteractionLogicTest {
         g.down(1, PointerKind.FINGER, 90f, 10f, 1f, 20)
         g.up(0, 10f, 10f, 80)
         g.up(1, 90f, 10f, 90)
-        assertEquals("the tap that takes back", listOf("claim", "pair", "pairEnd(90)", "claimEnd(true)", "tap2"), r.log)
+        assertEquals("the tap that takes back", listOf("claim", "pair", "pairEnd(90)", "claimTakenBack", "tap2"), r.log)
+        r.log.clear()
+        for (i in 0..2) g.down(i, PointerKind.FINGER, 10f + 80 * i, 10f, 1f, 1_000L + 10 * i)
+        for (i in 0..2) g.up(i, 10f + 80 * i, 10f, 1_080L + 10 * i)
+        assertEquals("and the one that brings back", listOf("claim", "pair", "pairEnd(90)", "claimTakenBack", "tap3"), r.log)
+        r.log.clear()
+        for (i in 0..3) g.down(i, PointerKind.FINGER, 10f + 80 * i, 10f, 1f, 2_000L + 10 * i)
+        for (i in 0..3) g.up(i, 10f + 80 * i, 10f, 2_080L + 10 * i)
+        assertEquals("a hand means nothing", listOf("claim", "pair", "pairEnd(90)", "claimTakenBack"), r.log)
+    }
+
+    /** What the fingers did before says nothing about the pen. */
+    @Test
+    fun thePenTapsWhatItTouchesAfterTheFingersHavePinched() {
+        for (kind in listOf(PointerKind.STYLUS, PointerKind.MOUSE)) {
+            val r = Recorder()
+            val g = classifier(r)
+            g.down(0, PointerKind.FINGER, 100f, 100f, 1f, 0)
+            g.down(1, PointerKind.FINGER, 200f, 100f, 1f, 20)
+            g.move(0, 50f, 100f, 40); g.move(1, 250f, 100f, 40); g.endMove(40)
+            g.up(0, 50f, 100f, 60)
+            g.up(1, 250f, 100f, 70)
+            r.log.clear()
+            r.claim = true
+            g.down(0, kind, 100f, 100f, 0f, 2_000)
+            g.up(0, 100f, 100f, 2_060)
+            assertEquals("$kind", listOf("claim", "claimTap"), r.log)
+        }
     }
 
     @Test

@@ -479,10 +479,12 @@ class PageStore(
      * a file and a log of its own, so they cannot change as one; and any of them may be saved at
      * any time. Until its turn comes the disk gets a page as it was before. The turns are in the
      * order [change] returns: with the page that receives something in front of the one that gives
-     * it, what moves is on one of them or on both whenever the app ends, never on none.
+     * it, what moves is on one of them or on both whenever the app ends, never on none. [first] is
+     * called on another thread before anything of it is written: whoever has to know after such an
+     * end which of the two has the copy notes it there.
      * Main thread; does not wait for the disk.
      */
-    fun moveContent(pages: Collection<EnginePage>, change: () -> List<EnginePage>) {
+    fun moveContent(pages: Collection<EnginePage>, first: () -> Unit = {}, change: () -> List<EnginePage>) {
         if (moving) {
             change()
             return
@@ -495,7 +497,7 @@ class PageStore(
         } finally {
             moving = false
             held.forEach { page -> runCatching { engine.moveEnd(page.handle) } }
-            if (held.isNotEmpty()) logs.move((order + held).distinct().filter { it in held })
+            if (held.isNotEmpty()) logs.move((order + held).distinct().filter { it in held }, first)
         }
     }
 
