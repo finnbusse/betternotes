@@ -167,8 +167,13 @@ class TrashStore(
         }
         fault?.invoke(TrashStep.DESCRIBED)
         // Ink that was finished in the meantime (the page is open in a second window).
-        val going = described.filter { item ->
-            pageStore.flush(item.id).also { saved -> if (!saved) withContext(io) { remove(item.folder) } }
+        val going = described.mapNotNull { item ->
+            when {
+                !pageStore.flush(item.id) -> null.also { withContext(io) { remove(item.folder) } }
+                item.folder != null -> item
+                // there was nothing on it, but now there may be something
+                else -> describe(document, item.id, order, blank, now)
+            }
         }
         val kept = wanted.map { it.id } - going.map { it.id }.toSet()
         if (going.isEmpty()) return PageDeletion(docId, emptyList(), kept)

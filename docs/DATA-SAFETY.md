@@ -1231,7 +1231,9 @@ files/trash/clock.json                  RetentionClock (section 6)
   `TakenBackScreenTest`.
 - The same path is taken by pages that page text gives back and by copies that are taken back.
   Only a page with nothing on it, no PDF, no damaged file and no earlier state is deleted without
-  a trace; the snackbar brings it back all the same.
+  a trace; the snackbar brings it back all the same. What that is, is asked once more after the last
+  save: ink that a second window finishes in this moment is in the trash with its page. *Test:*
+  `…aPageThatWasEmptyAMomentAgoGoesWithItsInk`.
 - **How long, how much.** 30 days like notebooks, by the same clock (section 6). There is no limit by
   size and none by low storage: this is the only copy. The space counts in Settings › Storage.
 - **Who else deletes.** Nobody deletes single images or PDFs of a notebook: they go with the
