@@ -158,17 +158,17 @@ fn rings_are_found_with_their_places_and_values() {
     let numbers = page.view().plot_knobs();
     assert_eq!(numbers.len(), 22);
     let close = |got: &[f32], expected: &[f64]| got.iter().zip(expected).all(|(a, b)| (f64::from(*a) - b).abs() < 0.01);
-    assert!(close(&numbers[..6], &[97.0, 1.5, 480.0 + 1.5 * CM, 100.0, 4.25, CM]), "{numbers:?}");
-    assert!(close(&numbers[11..17], &[98.0, -3.0, 480.0 - 3.0 * CM, 142.52, 4.25, CM]), "{numbers:?}");
+    assert!(close(&numbers[..6], &[97.0, 1.5, 480.0 + 1.5 * CM, 100.0, 5.0, CM]), "{numbers:?}");
+    assert!(close(&numbers[11..17], &[98.0, -3.0, 480.0 - 3.0 * CM, 142.52, 5.0, CM]), "{numbers:?}");
     assert_eq!([numbers[10], numbers[21]], [1.0, 1.0]);
     // The box around "a = 1,5" with its lines: x-height to comma, and where the slider begins.
     assert!(close(&numbers[6..8], &[480.0 - 3.0 * CM - 0.55, 100.0 - 10.0 - 8.15 - 0.55]), "{numbers:?}");
     assert!(numbers[8] > numbers[6] + 20.0 && numbers[8] < numbers[6] + 45.0 && numbers[9] > 90.0 && numbers[9] < 93.0, "{numbers:?}");
 
-    // Both the ring and the name open the plot, the line and the space beside it do not.
+    // Both the knob and the name open the plot, the line and the space beside it do not.
     let (a, b) = (knob(&page, 'a'), knob(&page, 'b'));
     let text = opened(&page, centre(&a));
-    for place in [name(&a), centre(&b), name(&b), centre(&a) + vec2(0.0, 4.2), vec2(7.0 * CM as f32, 8.0 * CM as f32)] {
+    for place in [name(&a), centre(&b), name(&b), centre(&a) + vec2(0.0, 4.95), vec2(7.0 * CM as f32, 8.0 * CM as f32)] {
         assert_eq!(opened(&page, place), text, "{place:?}");
     }
     for place in [centre(&a) + vec2(0.0, 6.0), vec2(480.0, 100.0), vec2(480.0, 112.0)] {
@@ -208,7 +208,7 @@ fn a_ring_is_pulled_days_later() {
     assert_eq!(count, page.view().elements.len());
     assert!(dirty.contains(place) && dirty.contains(vec2(480.0 - 0.5 * CM as f32, 100.0)), "{dirty:?}");
     let a = knob(&page, 'a');
-    assert_eq!((a.value, centre(&a).x), (-0.5, (480.0 - 0.5 * CM as f32) as f32));
+    assert_eq!((a.value, centre(&a).x), (-0.5, 480.0 - 0.5 * CM as f32));
     let text = opened(&page, centre(&a));
     assert_shows(&page, &text);
     assert!(text.contains("let a -0.5\nlet b -3\n"), "{text}");
@@ -226,13 +226,15 @@ fn a_ring_is_pulled_days_later() {
     assert!(looks(&page) == after && after != was);
     assert_eq!(knob(&page, 'a').value, -0.5);
 
-    // Onto a tick and off again: the tick goes and comes.
-    let has_tick = |page: &Page, k: i64| knob(page, 'a').strokes.iter().any(|(_, key)| *key == Key::Notch(letter('a'), k));
-    pull(&page, 'a', "2");
-    assert!(!has_tick(&page, 2) && !knob(&page, 'a').without.contains(&Key::Notch(letter('a'), 2)));
+    // Everything but the knob and the value has the ink it had from the beginning.
+    let rest = |page: &Page| ids_of(page, &knob(page, 'a'), |key| !matches!(key, Key::Ring(_) | Key::Value(_)));
+    let ink = rest(&page);
+    for value in ["2", "2.3", "-3", "0"] {
+        pull(&page, 'a', value);
+        assert_eq!(rest(&page), ink);
+        assert_shows(&page, &opened(&page, centre(&knob(&page, 'a'))));
+    }
     pull(&page, 'a', "2.3");
-    assert!(has_tick(&page, 2));
-    assert_shows(&page, &opened(&page, centre(&knob(&page, 'a'))));
     // A crash loses nothing: what was logged and saved opens the same way.
     page.save().expect("saved");
     let page = Page::open(page.path()).expect("open");
@@ -356,7 +358,7 @@ fn turned_or_mirrored_it_is_ordinary_ink() {
         let count = page.view().elements.len();
         pull(&page, 'b', "1.5");
         let text = opened(&page, centre(&knob(&page, 'b')));
-        assert!(text.contains("let a 1.5\n") && !text.contains(" a -3"), "{text}");
+        assert!(text.contains("let a 1.5\n") && text.contains("\nwithout a slider\n"), "{text}");
         assert!(page.view().elements.len().abs_diff(count) <= 3, "nothing is lost");
         // The whole plot turned: none of it can be pulled.
         let page = usual_page(&format!("knob-turned-all-{i}"));
@@ -373,14 +375,14 @@ fn copies_belong_to_their_own_plots() {
     let vertex = vec2(7.0 * CM as f32, 8.0 * CM as f32);
     assert_eq!(knobs(&page).len(), 2);
     let (one, other) = (opened(&page, vertex), opened(&page, vertex + vec2(0.0, 300.0)));
-    assert!(one.contains("slider") && !other.contains("slider") && other.contains("let a 1.5\nlet b -3\n"), "{other}");
+    assert!(!one.contains("without") && other.contains("let a 1.5\nlet b -3\n") && other.contains("without a slider\nwithout b slider\n"), "{other}");
     pull(&page, 'a', "0.5");
     assert_eq!(opened(&page, vertex + vec2(0.0, 300.0)), other, "one never moves the other");
     // Also when the first one has been moved, so that the text says nothing about it.
     let page = usual_page("knob-copy-graph-moved");
     transform(&page, &slider_ids(&page), [1.0, 0.0, 0.0, 1.0, 0.0, 150.0]);
     duplicate(&page, &graph_ids(&page), 0.0, 300.0);
-    assert!(opened(&page, vertex).contains("slider") && !opened(&page, vertex + vec2(0.0, 300.0)).contains("slider"));
+    assert!(!opened(&page, vertex).contains("without") && opened(&page, vertex + vec2(0.0, 300.0)).contains("without a slider\nwithout b slider\n"));
 
     // The slider alone: the first one works, the copy is ink.
     for moved in [0.0, 60.0] {
@@ -465,22 +467,21 @@ fn what_is_rubbed_out_of_a_slider_stays_gone() {
     let page = usual_page("knob-rubbed");
     let gone = |key: Key| matches!(key, Key::Notch(_, -3 | 0 | 1) | Key::NotchNumber(_, 0) | Key::Value(_));
     delete(&page, &ids_of(&page, &knob(&page, 'a'), gone));
-    // Two pieces of the line: in the middle, and up to the ring.
+    // Two pieces of the line: in the middle, and beside the knob, which is cut by the first try.
     let on_line = |tick: f64| vec2((480.0 + tick * CM) as f32, 100.0);
     erase(&page, 0.8, &[on_line(-1.8), on_line(-1.2)]);
     erase(&page, 0.8, &[on_line(0.8), on_line(1.4)]);
     let numbers = knob(&page, 'a').to_array();
-    assert!(numbers[6..10].iter().all(|v| v.is_nan()) && numbers[10] == 0.0, "the ring has been touched: {numbers:?}");
+    assert!(numbers[6..10].iter().all(|v| v.is_nan()) && numbers[10] == 0.0, "the knob has been touched: {numbers:?}");
     page.undo().expect("undone");
     erase(&page, 0.8, &[on_line(0.8), on_line(1.27)]);
-    erase(&page, 0.4, &[on_line(1.3), on_line(1.318)]);
     let found = knob(&page, 'a');
-    assert!(found.is_whole, "the ring is whole");
+    assert!(found.is_whole);
     let missing = [Key::Notch(a, -3), Key::Notch(a, 0), Key::Notch(a, 1), Key::NotchNumber(a, 0), Key::Value(a)];
     assert_eq!(found.without, missing);
     let [first, second] = found.slider.gaps[..] else { panic!("{:?}", found.slider.gaps) };
     assert!(first[0] > -1.9 && first[0] < -1.75 && first[1] > -1.25 && first[1] < -1.1, "{first:?}");
-    assert!(second[0] > 0.7 && second[0] < 0.8 && second[1] == 1.5, "up to the middle of the ring: {second:?}");
+    assert!(second[0] > 0.7 && second[0] < 0.8 && second[1] > 1.27 && second[1] < 1.33, "{second:?}");
     let text = opened(&page, centre(&found));
     for line in ["without a tick -3", "without a tick 0", "without a number 0", "without a name"] {
         assert!(text.contains(line), "{line} in\n{text}");
@@ -492,10 +493,10 @@ fn what_is_rubbed_out_of_a_slider_stays_gone() {
         let found = knob(&page, 'a');
         assert_eq!(found.without, missing, "{value}");
         let [first, second] = found.slider.gaps[..] else { panic!("{value}: {:?}", found.slider.gaps) };
-        assert!((first[0] + 1.83).abs() < 0.05 && (second[1] - 1.5).abs() < 0.01, "{value}: {first:?} {second:?}");
+        assert!((first[0] + 1.83).abs() < 0.05 && (second[1] - 1.3).abs() < 0.03, "{value}: {first:?} {second:?}");
         assert_shows(&page, &opened(&page, centre(&found)));
     }
-    assert!(count(&page).abs_diff(before) <= 2);
+    assert_eq!(count(&page), before);
 }
 
 #[test]
@@ -513,8 +514,7 @@ fn a_ring_alone_is_still_a_slider() {
 }
 
 #[test]
-fn without_its_ring_the_value_can_still_be_typed() {
-    let a = letter('a');
+fn without_its_knob_the_value_can_still_be_typed() {
     for how in ["deleted", "cut"] {
         let page = usual_page(&format!("knob-no-ring-{how}"));
         let was = centre(&knob(&page, 'a'));
@@ -525,26 +525,52 @@ fn without_its_ring_the_value_can_still_be_typed() {
         let found = knob(&page, 'a');
         assert!(!found.is_whole && found.to_array()[10] == 0.0, "{how}");
         assert!(page.plot_at(Some(was), 1.0).is_none(), "{how}: there is nothing to be pulled");
-        let text = opened(&page, name(&found));
-        assert_eq!(text.contains("without a ring"), how == "deleted", "{text}");
-        change(&page, name(&found), 'a', "0.5");
+        let place = name(&found);
+        let text = opened(&page, place);
+        assert!(text.contains("without a ring\n"), "{how}: {text}");
+        // Another value leaves it out, and a piece of it goes.
+        change(&page, place, 'a', "0.5");
         let found = knob(&page, 'a');
-        assert_eq!((found.value, found.is_whole), (0.5, how == "cut"), "a piece of the ring goes with the change");
-        assert_eq!(found.without == [Key::Ring(a)], how == "deleted");
+        assert_eq!((found.value, found.is_whole, &found.without[..]), (0.5, false, &[Key::Ring(letter('a'))][..]));
         assert_shows(&page, &opened(&page, name(&found)));
+        page.undo().expect("undone");
+        // The letter is pulled in the line of the keyboard: the slider is whole again, also with its old value.
+        for value in ["1.5", "0.5"] {
+            let text = text.replace("without a ring\n", "").replace("let a 1.5", &format!("let a {value}"));
+            page.lift_plot(Some(place), REACH).expect("lifted");
+            assert!(page.replace_plot(&text, 9).expect("replaced").0 > 0, "{how}, {value}");
+            assert!(knob(&page, 'a').is_whole && knob(&page, 'a').value == value.parse::<f64>().expect("a number"));
+            assert_shows(&page, &text);
+            page.undo().expect("undone");
+        }
     }
 }
 
 #[test]
-fn without_its_slider_the_letter_keeps_its_value() {
+fn without_its_slider_the_letter_keeps_its_value_and_its_place() {
     let page = usual_page("knob-gone");
+    let was = centre(&knob(&page, 'a'));
     delete(&page, &ids(&page, &knob(&page, 'a')));
-    let b = knob(&page, 'b');
-    let text = opened(&page, centre(&b));
-    assert!(text.contains("let a 1.5\nlet b -3\n") && text.matches("slider").count() == 1, "{text}");
-    pull(&page, 'b', "-1");
     let text = opened(&page, centre(&knob(&page, 'b')));
-    assert!(text.contains("let a 1.5\nlet b -1\n") && knobs(&page).len() == 1, "{text}");
+    assert!(text.contains("let a 1.5\nlet b -3\n") && text.contains("a -3 3 1 480.0") && text.contains("\nwithout a slider\n"), "{text}");
+    assert_shows(&page, &text);
+    pull(&page, 'b', "-1");
+    let place = centre(&knob(&page, 'b'));
+    let text = opened(&page, place);
+    assert!(text.contains("let a 1.5\nlet b -1\n") && text.contains("\nwithout a slider\n") && knobs(&page).len() == 1, "{text}");
+    // Nothing is different, so nothing happens.
+    page.lift_plot(Some(place), REACH).expect("lifted");
+    assert_eq!(page.replace_plot(&text, 9).expect("replaced").0, 0);
+    // The letter is typed again: the slider is there as it was.
+    page.lift_plot(Some(place), REACH).expect("lifted");
+    let text = text.replace("without a slider\n", "");
+    page.replace_plot(&text, 9).expect("replaced");
+    assert!(centre(&knob(&page, 'a')).distance(was) < 0.01 && knob(&page, 'a').value == 1.5);
+    assert_shows(&page, &text);
+    // A value beside the line that nobody can see may stay.
+    delete(&page, &ids(&page, &knob(&page, 'a')));
+    change(&page, place, 'a', "7");
+    assert!(opened(&page, place).contains("let a 7\n"));
 }
 
 #[test]
@@ -625,25 +651,122 @@ fn a_ring_drawn_by_hand_is_none() {
 }
 
 #[test]
-fn a_gap_at_the_end_of_a_curve_goes_on() {
-    let page = page_with("knob-gap", &plot(&("let a 2\ngraph ff1f1f1f 1.4 solid a*x^2\n".to_owned() + "slider ff1f1f1f 1.4 a -3 3 1 480 100\n")));
+fn a_gap_that_means_only_this_side_goes_on() {
+    let with_slider = |name: &str, term: &str, more: &str| {
+        page_with(name, &plot(&format!("let a 2\ngraph ff1f1f1f 1.4 solid {term}\n{more}slider ff1f1f1f 1.4 a -3 3 1 480 100\n")))
+    };
     let vertex = vec2(7.0 * CM as f32, 5.0 * CM as f32);
+    let at = |x: f64, y: f64| vertex + vec2((x * CM) as f32, (-y * CM) as f32);
+    let gaps = |page: &Page| -> Vec<[f64; 2]> {
+        let text = opened(page, centre(&knob(page, 'a')));
+        let gap = |line: &str| line.split(' ').map(|v| v.parse().expect("a number")).collect::<Vec<f64>>().try_into().expect("two numbers");
+        text.lines().filter_map(|line| line.strip_prefix("gap ")).map(gap).collect()
+    };
     // Everything left of 0 but the axis and its tip.
-    let rows: Vec<Vec2> = (3..60).flat_map(|i| [vertex + vec2(-60.0, -2.0 * i as f32), vertex + vec2(if i < 45 { -3.5 } else { -8.0 }, -2.0 * i as f32)]).collect();
-    erase(&page, 2.0, &rows);
-    let text = opened(&page, centre(&knob(&page, 'a')));
-    let gap: Vec<f64> = text.lines().find_map(|line| line.strip_prefix("gap ")).expect("a gap").split(' ').map(|v| v.parse().expect("a number")).collect();
-    assert!(gap[0] <= -5.0 && gap[1] > -0.4 && gap[1] < 0.0, "{gap:?}");
+    let left: Vec<Vec2> = (3..60).flat_map(|i| [vertex + vec2(-60.0, -2.0 * i as f32), vertex + vec2(if i < 45 { -3.5 } else { -8.0 }, -2.0 * i as f32)]).collect();
+    let page = with_slider("knob-gap", "a*x^2", "");
+    erase(&page, 2.0, &left);
+    let found = gaps(&page);
+    assert!(found.len() == 1 && found[0][0] <= -5.0 && found[0][1] > -0.4 && found[0][1] < 0.0, "{found:?}");
     pull(&page, 'a', "0.1");
-    let curve = data(&page).into_iter().find(|stroke| stroke.width == 1.4 && !is_linked(stroke)).expect("a curve");
-    let bounds = curve.path_bounds();
-    assert!(bounds.l > vertex.x - 12.0 && bounds.r > vertex.x + 4.0 * CM as f32, "{bounds:?}");
+    let curve = |page: &Page| {
+        let lines = data(page).into_iter().filter(|stroke| stroke.width == 1.4 && !is_linked(stroke));
+        lines.map(|stroke| stroke.path_bounds()).fold(Rect::EMPTY, |all, bounds| all.union(&bounds))
+    };
+    assert!(curve(&page).l > vertex.x - 12.0 && curve(&page).r > vertex.x + 4.0 * CM as f32, "{:?}", curve(&page));
+
+    // 3 mm of the tip, with a from 1 to 0,5: only these are missing.
+    let tip = |page: &Arc<Page>| {
+        let text = opened(page, centre(&knob(page, 'a')));
+        page.lift_plot(Some(centre(&knob(page, 'a'))), REACH).expect("lifted");
+        page.replace_plot(&text.replace("let a 2", "let a 1"), 3).expect("replaced");
+        let end = data(page).into_iter().find(|stroke| stroke.width == 1.4 && !is_linked(stroke)).expect("a curve").path_bounds();
+        erase(page, 1.0, &[vec2(end.r, end.t), vec2(end.r - 2.0, end.t + 6.5)]);
+    };
+    let page = with_slider("knob-gap-tip", "a*x^2", "");
+    tip(&page);
+    let found = gaps(&page);
+    assert!(found.len() == 1 && found[0][0] > 1.7 && found[0][1] < 2.1, "{found:?}");
+    let was = found[0];
+    pull(&page, 'a', "0.5");
+    let found = gaps(&page);
+    assert!(found.len() == 1 && (found[0][0] - was[0]).abs() < 0.02 && (found[0][1] - was[1]).abs() < 0.02, "{found:?}, not {was:?}");
+    assert!(curve(&page).r > at(2.4, 0.0).x, "it goes on behind them");
+
+    // The same from a cross to the end: he meant all of it. It stands at x = 1,84.
+    let page = with_slider("knob-gap-cross", "a*x^2", "mark ff1f1f1f 1.1 1,84; a*x^2\n");
+    tip(&page);
+    let found = gaps(&page);
+    assert!(found.len() == 1 && found[0][1] >= 5.0, "{found:?}");
+    // And from a low point: here there is one at -1, and the curve leaves the axes at -1,7.
+    let page = with_slider("knob-gap-low", "a*(x^4-2x^2)/2+1,5", "");
+    let rows: Vec<Vec2> = (0..36).map(|i| 3.8 - 0.1 * f64::from(i)).flat_map(|y| [at(-3.0, y), at(-1.04, y)]).collect();
+    erase(&page, 1.0, &rows);
+    let found = gaps(&page);
+    assert!(found.len() == 1 && found[0][0] <= -5.0 && (found[0][1] + 1.0).abs() < 0.1, "{found:?}");
+
     // Without letters a gap ends where the curve does.
     let page = page_with("knob-gap-fixed", &plot("graph ff1f1f1f 1.4 solid 2x^2\n"));
-    erase(&page, 2.0, &rows);
+    erase(&page, 2.0, &left);
     let text = page.plot_at(Some(vertex + vec2(20.0, -30.0)), 20.0).expect("a plot").0;
     let from: f64 = text.lines().find_map(|line| line.strip_prefix("gap ")).and_then(|gap| gap.split(' ').next()?.parse().ok()).expect("a gap");
     assert!(from > -2.0, "{text}");
+}
+
+#[test]
+fn a_plot_without_a_curve_stays() {
+    // ln(a·x) has no value anywhere when a is 0.
+    for (value, dashed) in [("0", "solid"), ("-0", "dashed")] {
+        let name = format!("knob-no-curve-{dashed}");
+        let lines = format!("graph ff2563eb 1.4 {dashed} ln(a*x)\nderivative ff2563eb 1.4 {dashed} ln(a*x)\nname ff2563eb f ln(a*x)\nmark ff2563eb 1.1 1; ln(a*x)\n");
+        let slider = "slider ff1f1f1f 1.4 a -3 3 1 480 100\nkeep h1@0\n";
+        assert_eq!(check("a=0|ln(a*x)"), 0);
+        let there = plot(&(format!("let a {value}\n") + &lines + slider));
+        assert!(preview(&there).expect("a picture").len() > 100);
+        let page = page_with(&name, &there);
+        assert!(data(&page).iter().all(|stroke| stroke.argb == 0xFF1F_1F1F));
+        let axis = vec2(3.0 * CM as f32, 5.0 * CM as f32);
+        for place in [centre(&knob(&page, 'a')), axis] {
+            let text = opened(&page, place);
+            assert!(lines.lines().chain(["let a 0", "keep h1@0"]).all(|line| text.lines().any(|other| other == line)), "{text}");
+        }
+        pull(&page, 'a', "1");
+        let text = opened(&page, centre(&knob(&page, 'a')));
+        assert!(data(&page).iter().any(|stroke| stroke.argb == 0xFF25_63EB) && text.contains("\nkeep h1@0\n"), "{text}");
+        assert_shows(&page, &text);
+        // And back, where the curve goes and everything else stays.
+        pull(&page, 'a', "0");
+        assert!(data(&page).iter().all(|stroke| stroke.argb == 0xFF1F_1F1F));
+        assert_eq!(opened(&page, axis).replace("let a 0", "let a 1"), text);
+        page.undo().expect("undone");
+        assert_eq!(opened(&page, centre(&knob(&page, 'a'))), text);
+    }
+}
+
+#[test]
+fn words_of_the_app_stay_with_the_plot() {
+    let kept = "keep h1@0 t1@0 g-5.4,0@0\n";
+    let page = page_with("knob-kept", &plot(&(PARABOLA.to_owned() + SLIDERS + kept)));
+    let has_it = |page: &Page, place: Vec2| assert!(opened(page, place).contains(&format!("\n{kept}")));
+    has_it(&page, centre(&knob(&page, 'a')));
+    duplicate(&page, &page.view().elements.iter().map(|e| e.id()).collect::<Vec<_>>(), 0.0, 300.0);
+    transform(&page, &page.view().elements.iter().map(|e| e.id()).collect::<Vec<_>>(), [0.7, 0.0, 0.0, 0.7, 5.0, 5.0]);
+    page.save().expect("saved");
+    let page = Page::open(page.path()).expect("open");
+    let rings: Vec<Vec2> = knobs(&page).iter().map(centre).collect();
+    assert_eq!(rings.len(), 4);
+    rings.iter().for_each(|ring| has_it(&page, *ring));
+    // Other words alone are no change, together with one they are.
+    let text = opened(&page, rings[0]);
+    let before = stored(&page.view().elements);
+    let replace = |text: &str| {
+        page.lift_plot(Some(rings[0]), REACH).expect("lifted");
+        page.replace_plot(text, 5).expect("replaced").0
+    };
+    assert_eq!(replace(&text.replace(kept, "keep w1@0\n")), 0);
+    assert!(stored(&page.view().elements) == before && !page.can_undo());
+    assert!(replace(&text.replace(kept, "keep w1@0\n").replace("let b -3", "let b -2")) > 0);
+    assert!(knobs(&page).iter().map(centre).any(|ring| opened(&page, ring).contains("\nkeep w1@0\n")));
 }
 
 #[test]

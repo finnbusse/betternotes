@@ -9,11 +9,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::draw::NAME_WIDTH;
-use super::ink::{crossings, points, without, Crossing, Stretch, Track, AROUND, CLOSE, END_SLACK, ROUNDED};
+use super::ink::{crossings, points, without, Crossing, Stretch, Track, AROUND, CLOSE, ROUNDED};
 use super::letters::Parameter;
 use super::link::{is_linked, Link, Piece};
 use super::memory::{agrees, carries, spec_of, words, Index};
-use super::slider::{Slider, CM, RADIUS};
+use super::slider::{Slider, CM, KNOB_WIDTH, RADIUS};
 use super::spec::{is_stretch, Frame, Ink, Key, Spec};
 use crate::geom::{dvec2, DVec2, Rect, Vec2};
 use crate::model::{ElementList, StrokeData};
@@ -32,12 +32,16 @@ const FIT: (f64, f64) = (0.02, 0.08);
 /// Two lines cover each other when both together are longer by more than this than the one that was
 /// drawn, as a share and in pt.
 const LONGER: (f64, f64) = (0.1, 0.5);
-/// Of a part that has been moved away from the others there is more than this, in pt.
+/// Of a part that has been moved away from the others there is more than this, in pt, or more than this
+/// share of the ring.
 const TORN: f64 = 20.0;
+const TORN_RING: f64 = 0.25;
 /// How far around its drawing such a part is looked for, in pt.
 const BESIDE: f32 = 2.0;
 /// Where the slider lies as remembered, up to this, it is there to the last digit, in pt.
 const EXACT: f64 = 0.02;
+/// Four times as much as a coordinate is usually off after it has been rounded, in pt.
+const DOUBT: f64 = 4.0 * 0.0012;
 
 /// A slider on the page that belongs to a plot there.
 #[derive(Clone, Debug)]
@@ -50,7 +54,7 @@ pub(crate) struct Knob {
     pub(super) axes: (usize, usize),
     /// Its strokes from the bottom to the top: their places on the page and what they are.
     pub(super) strokes: Vec<(usize, Key)>,
-    /// What else has been rubbed out.
+    /// What else has been rubbed out. A ring of which only a part is left counts too.
     pub(super) without: Vec<Key>,
     /// Whether nothing is missing of its ring.
     pub(super) is_whole: bool,
@@ -63,13 +67,14 @@ impl Knob {
         self.slider.frame().on_page(self.slider.ring(self.value))
     }
 
+    /// The radius of the knob to its edge.
     fn radius(&self) -> f64 {
-        RADIUS * self.slider.frame().scale()
+        (RADIUS + 0.5 * KNOB_WIDTH) * self.slider.frame().scale()
     }
 
     /// Whether `p` lies on the ring, when that is whole, or on name and value.
     pub(super) fn is_at(&self, p: Vec2) -> bool {
-        let is_on_ring = self.is_whole && self.centre().distance(dvec2(f64::from(p.x), f64::from(p.y))) <= self.radius() + 0.5 * f64::from(self.slider.ink.width);
+        let is_on_ring = self.is_whole && self.centre().distance(dvec2(f64::from(p.x), f64::from(p.y))) <= self.radius();
         is_on_ring || self.name.is_some_and(|name| name.contains(p))
     }
 
@@ -104,11 +109,16 @@ impl<'a> Trace<'a> {
     }
 }
 
-/// How a drawing lies on the page: how much longer it is there, and where its 0 is.
+/// How a drawing lies on the page.
 #[derive(Clone, Copy, Debug)]
 struct Place {
+    /// How much longer it is there.
     stretch: DVec2,
-    shift: DVec2,
+    /// A point of it, and where that is.
+    drawn: DVec2,
+    there: DVec2,
+    /// By how much `stretch` can be off, because points on the page are rounded.
+    doubt: DVec2,
 }
 
 impl Place {
@@ -124,19 +134,23 @@ impl Place {
             both = both + dvec2(p.x * q.x, p.y * q.y);
         }
         let stretch = dvec2(both.x / size.x, both.y / size.y);
-        is_stretch(stretch).then(|| Place { stretch, shift: dvec2(there.x - stretch.x * drawn.x, there.y - stretch.y * drawn.y) })
+        let doubt = dvec2(DOUBT / size.x.sqrt(), DOUBT / size.y.sqrt());
+        is_stretch(stretch).then_some(Place { stretch, drawn, there, doubt })
     }
 
     fn of(frame: &Frame) -> Place {
-        Place { stretch: frame.stretch, shift: frame.origin }
+        let zero = dvec2(0.0, 0.0);
+        Place { stretch: frame.stretch, drawn: zero, there: frame.origin, doubt: zero }
     }
 
     fn on_page(&self, p: DVec2) -> DVec2 {
-        dvec2(self.shift.x + self.stretch.x * p.x, self.shift.y + self.stretch.y * p.y)
+        let way = p - self.drawn;
+        dvec2(self.there.x + self.stretch.x * way.x, self.there.y + self.stretch.y * way.y)
     }
 
     fn back(&self, p: DVec2) -> DVec2 {
-        dvec2((p.x - self.shift.x) / self.stretch.x, (p.y - self.shift.y) / self.stretch.y)
+        let way = p - self.there;
+        dvec2(self.drawn.x + way.x / self.stretch.x, self.drawn.y + way.y / self.stretch.y)
     }
 
     /// How much longer lengths are that have no direction.
@@ -332,7 +346,8 @@ impl Group<'_> {
     }
 
     /// Whether something that is missing in a copy lies beside its place, and not in another one that is
-    /// a slider without it.
+    /// a slider without it. Then the ring does not stand where the value says, or other parts are not
+    /// where they belong.
     fn is_torn(&self, copy: &Copy, copies: &[Copy]) -> bool {
         let is_slider = |other: &&Copy| self.is_most(other) && self.length(other, Piece::Ring) > 0.0;
         let mut is_known = vec![false; self.traces.len()];
@@ -345,7 +360,11 @@ impl Group<'_> {
                 *beside.entry(*piece).or_default() += trace.length(&copy.place);
             }
         }
-        beside.into_iter().map(|(piece, length)| length.min(self.drawing.length(Some(piece)) - self.length(copy, piece))).sum::<f64>() > TORN
+        for (piece, length) in &mut beside {
+            *length = length.min(self.drawing.length(Some(*piece)) - self.length(copy, *piece));
+        }
+        let ring = beside.get(&Piece::Ring).copied().unwrap_or_default();
+        ring > TORN_RING * self.drawing.length(Some(Piece::Ring)) || beside.values().sum::<f64>() > TORN
     }
 
     /// The slider with what has been rubbed out of it, for this plot.
@@ -354,10 +373,12 @@ impl Group<'_> {
         let drawn = &drawing.slider;
         let size = dvec2(f64::from(drawing.bounds.r - drawing.bounds.l), f64::from(drawing.bounds.b - drawing.bounds.t));
         // Lengths that differ by what has been rounded are the same.
-        let settled = |now: f64, plot: f64, size: f64| [plot, 1.0].into_iter().find(|usual| (now - usual).abs() * size <= ROUNDED).unwrap_or(now);
+        let settled = |now: f64, plot: f64, slack: f64| [plot, 1.0].into_iter().find(|usual| (now - usual).abs() <= slack).unwrap_or(now);
         let frame = &plot.frame;
-        let (now, at) = (copy.place.stretch, copy.place.on_page(drawn.origin));
-        let stretch = dvec2(settled(now.x, frame.stretch.x, size.x), settled(now.y, frame.stretch.y, size.y));
+        let (now, doubt) = (copy.place.stretch, copy.place.doubt);
+        let slack = dvec2(doubt.x.max(ROUNDED / size.x), doubt.y.max(ROUNDED / size.y));
+        let stretch = dvec2(settled(now.x, frame.stretch.x, slack.x), settled(now.y, frame.stretch.y, slack.y));
+        let at = Place { stretch, ..copy.place }.on_page(drawn.origin);
         let remembered = Place::of(frame).on_page(drawn.origin);
         let origin = if (at.x - remembered.x).abs().max((at.y - remembered.y).abs()) <= EXACT { remembered } else { at };
 
@@ -366,11 +387,10 @@ impl Group<'_> {
         let share = |argb: u32| copy.lines.iter().filter(|line| colour(line) == argb).map(|line| line.length).sum::<f64>();
         let argb = copy.lines.iter().map(colour).max_by(|a, b| share(*a).total_cmp(&share(*b))).unwrap_or(drawn.ink.argb);
         let ring = Key::Ring(drawn.letter);
-        let width = there(ring).next().map_or(drawn.ink.width * copy.place.scale() as f32, |line| self.trace(line).stroke.width);
         let is_whole = there(ring).any(|line| self.trace(line).points.len() == drawing.lines[line.on.line].line.points.len());
 
         let slider = Slider {
-            ink: Ink { argb, width },
+            ink: Ink { argb, width: drawn.ink.width * (stretch.x * stretch.y).sqrt() as f32 },
             origin,
             stretch: dvec2(drawn.stretch.x * stretch.x, drawn.stretch.y * stretch.y),
             gaps: self.gaps(copy),
@@ -392,32 +412,18 @@ impl Group<'_> {
         }
     }
 
-    /// What has been rubbed out of the line, in ticks. A gap that ends at the ring goes on below it.
+    /// What has been rubbed out of the line, in ticks.
     fn gaps(&self, copy: &Copy) -> Vec<[f64; 2]> {
         let drawing = &self.drawing;
         let slider = &drawing.slider;
         let tick = |x: f64| (x - slider.origin.x) / (CM * slider.stretch.x);
-        let ring = drawing.value / slider.unit;
-        let mut gaps: Vec<[f64; 2]> = Vec::new();
-        for (i, line) in drawing.lines.iter().enumerate().filter(|(_, line)| line.piece == Piece::Rail) {
-            let whole = Stretch { line: i, from: 0.0, to: line.line.length() };
-            let mut there: Vec<Stretch> = copy.lines.iter().map(|line| line.on).filter(|stretch| stretch.line == i).collect();
-            there.sort_by(|a, b| a.from.total_cmp(&b.from));
-            for gap in without(whole, &there) {
-                let (mut from, mut to) = (tick(line.line.x_at(gap.from)), tick(line.line.x_at(gap.to)));
-                let is_left = to < ring;
-                if is_left && gap.to >= whole.to - END_SLACK {
-                    to = ring;
-                } else if !is_left && gap.from <= END_SLACK {
-                    from = ring;
-                }
-                match gaps.last_mut() {
-                    Some(last) if last[1] >= from => last[1] = to,
-                    _ => gaps.push([from, to]),
-                }
-            }
-        }
-        gaps
+        let Some((i, line)) = drawing.lines.iter().enumerate().find(|(_, line)| line.piece == Piece::Rail) else {
+            return Vec::new();
+        };
+        let mut there: Vec<Stretch> = copy.lines.iter().map(|line| line.on).filter(|stretch| stretch.line == i).collect();
+        there.sort_by(|a, b| a.from.total_cmp(&b.from));
+        let gaps = without(Stretch { line: i, from: 0.0, to: line.line.length() }, &there);
+        gaps.into_iter().map(|gap| [tick(line.line.x_at(gap.from)), tick(line.line.x_at(gap.to))]).collect()
     }
 }
 
@@ -525,7 +531,8 @@ pub(super) fn find(elements: &ElementList) -> Vec<Knob> {
         }
     }
     for (knob, group, _) in &mut found {
-        let is_gone = |key: &Key| key.words().is_some() && !knob.strokes.iter().any(|(_, there)| there == key);
+        let is_cut = |key: &Key| matches!(key, Key::Ring(_)) && !knob.is_whole;
+        let is_gone = |key: &Key| key.words().is_some() && (is_cut(key) || !knob.strokes.iter().any(|(_, there)| there == key));
         knob.without = groups[*group].drawing.keys.iter().copied().filter(is_gone).collect();
         knob.strokes.sort_unstable_by_key(|(i, _)| *i);
     }

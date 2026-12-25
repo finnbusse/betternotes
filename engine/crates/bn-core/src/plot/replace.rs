@@ -202,6 +202,10 @@ impl Exchange<'_> {
         let part_of = |parts: &[Part], key: Key| parts.iter().position(|part| part.key == key);
         let partners = Partners::new(&old, &new);
         let is_same = |key: Key| {
+            // Something of a slider that is no longer said to be rubbed out comes back.
+            if key.slider().is_some() && found.spec.is_rubbed_out(key) != self.new.is_rubbed_out(key) {
+                return None;
+            }
             let earlier = partners.of(key)?;
             let (a, b) = (&before[part_of(&before, earlier)?], &after[part_of(&after, key)?]);
             (is_same_part((&old, a), (&new, b))).then_some(earlier)
@@ -352,7 +356,6 @@ fn is_same_slider(a: &Slider, b: &Slider) -> bool {
         && (a.from, a.to) == (b.from, b.to)
         && is_same_unit(a.unit, b.unit)
         && a.ink.argb == b.ink.argb
-        && is_same_width(a.ink.width, b.ink.width)
         && ends(&p).iter().zip(&ends(&q)).all(|(p, q)| is_close(*p, *q))
 }
 

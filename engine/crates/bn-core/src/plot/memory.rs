@@ -20,6 +20,7 @@
 //! t1f1f1f 0.9 1,5;@0                                a tangent with its place
 //! m 1.1 -1;1;@0                                     crosses at -1 and 1, in the colour of the graph
 //! n0 @0                                             the name f; its colour is that of the graph too
+//! kh1@0 t1@0                                        words of the app, which nothing here reads
 //! la1.5 -3 3 273.46 -181.44                         a = 1.5 and its slider: ends in ticks, place of its 0
 //! lb-2 -6 6 273.46 -136 0.5 0.7 0.7                 what a tick stands for, how much longer than the plot
 //! lk3                                               a letter without a slider
@@ -63,6 +64,8 @@ const PLACE_DECIMALS: [usize; 2] = [2, 0];
 const RATIO_DECIMALS: usize = 6;
 /// Width of the ring of a slider in a plot without graphs, in pt.
 const RING_WIDTH: f32 = 1.4;
+/// The line with the words of the app begins with this.
+const KEPT: char = 'k';
 /// Twelfths of π are written with this behind their number.
 const TWELFTHS: char = 'p';
 
@@ -91,12 +94,18 @@ fn unit(value: f64) -> Option<String> {
     })
 }
 
-/// The text by which `spec` can be drawn again, `None` when it has no axes or is too long.
+/// The text by which `spec` can be drawn again, `None` when it has no axes or is too long. Before that the
+/// places of sliders are rounded, then those of crosses, then the words of the app are left out.
 pub(super) fn text_of(spec: &Spec) -> Option<String> {
     let begin = first_lines(spec)?;
     let [exact, whole] = PLACE_DECIMALS;
-    let shorter = [(exact, None), (whole, None)].into_iter().chain(MARK_SLACKS.map(|slack| (whole, Some(slack))));
-    shorter.map(|(decimals, slack)| begin.clone() + &marks(spec, slack) + &names(spec) + &letters(spec, decimals)).find(|text| text.len() <= MAX_BYTES)
+    let [close, near] = MARK_SLACKS.map(Some);
+    let shorter = [(exact, None, &spec.kept[..]), (whole, None, &spec.kept), (whole, close, &spec.kept), (whole, near, &spec.kept), (whole, near, "")];
+    let text = |(decimals, slack, kept): (usize, Option<f64>, &str)| {
+        let kept = if kept.is_empty() { String::new() } else { format!("{KEPT}{kept}\n") };
+        begin.clone() + &marks(spec, slack) + &names(spec) + &kept + &letters(spec, decimals)
+    };
+    shorter.into_iter().map(text).find(|text| text.len() <= MAX_BYTES)
 }
 
 /// What the letters stand for, and their sliders.
@@ -234,6 +243,10 @@ pub(super) fn spec_of(text: &str) -> Option<Spec> {
     for line in lines {
         let mut signs = line.chars();
         let sign = signs.next()?;
+        if sign == KEPT {
+            spec.kept = signs.as_str().into();
+            continue;
+        }
         read_line(&mut spec, &values, sign, signs.as_str())?;
     }
     let width = spec.graphs.first().map_or(RING_WIDTH, |graph| graph.ink.width);

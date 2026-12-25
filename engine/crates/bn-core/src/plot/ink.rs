@@ -10,11 +10,14 @@ use std::collections::HashSet;
 
 use super::axes::{self, Scale};
 use super::digits;
+use super::expr::Term;
 use super::draw::{parts, Part, NAME_WIDTH};
 use super::knobs::Knob;
 use super::memory::{self, agrees, carries, spec_of};
 use super::places::name_places;
 use super::read::Span;
+use super::slider::Slider;
+use super::special;
 use super::spec::{Frame, Ink, Key, Kind, Name, Side, Spec};
 use crate::geom::{dvec2, DVec2, Rect, Vec2};
 use crate::model::{ElementList, ShapeKind, StrokeData, STROKE_EXACT_COLOR};
@@ -41,9 +44,15 @@ const STRAY: f64 = 40.0;
 /// Pieces of a graph that are shorter are not missed, in pt, ...
 const LEAST_GAP: f64 = 0.3;
 /// ... and the ends of what is there are as exact as this.
-pub(super) const END_SLACK: f64 = 0.12;
+const END_SLACK: f64 = 0.12;
 /// How far a gap goes beyond a line that is gone altogether, in pt: its ends are rounded.
 const GAP_MORE: f64 = 0.02;
+/// A gap at the end of a line goes on beyond it when it is so much of the line, or ends so close to the
+/// y axis, a cross or a place worth a name, in pt: then all on that side was to go.
+const GAP_SHARE: f64 = 1.0 / 3.0;
+const GAP_REACH: f64 = 3.0;
+/// Dots of the axis among which such places are looked for, for every pt.
+const PLACE_STEPS: f64 = 2.0;
 /// Lines with so few points may have lost all their words to an eraser.
 const CUT_POINTS: usize = 4;
 /// Half of the gap that stands for a ring that has been rubbed out, in pt.
@@ -118,12 +127,17 @@ impl Track {
         best
     }
 
-    /// x at a way along the line.
-    pub fn x_at(&self, s: f64) -> f64 {
+    /// The place at a way along the line.
+    fn point_at(&self, s: f64) -> DVec2 {
         let i = self.at.partition_point(|at| *at < s).clamp(1, self.at.len() - 1);
         let (from, to) = (self.at[i - 1], self.at[i]);
         let t = if to > from { ((s - from) / (to - from)).clamp(0.0, 1.0) } else { 1.0 };
-        self.points[i - 1].x + t * (self.points[i].x - self.points[i - 1].x)
+        self.points[i - 1].lerp(self.points[i], t)
+    }
+
+    /// x at a way along the line.
+    pub fn x_at(&self, s: f64) -> f64 {
+        self.point_at(s).x
     }
 }
 
@@ -261,12 +275,16 @@ impl Crossing {
         off.iter().all(|off| off.abs() <= FRAME_SLACK).then_some(placed)
     }
 
-    /// The plot `spec`, which has its origin at 0, in these axes, without the sliders: they lie
-    /// anywhere ([`super::knobs`]). `None` when the axes are not its own.
+    /// The plot `spec`, which has its origin at 0, in these axes. `None` when they are not its own.
     fn place(&self, spec: &Spec) -> Option<Spec> {
         let placed = self.frame(&spec.frame)?;
         // The widths remembered are those from before it was stretched, as all lengths are.
-        let mut spec = Spec { frame: placed, sliders: Vec::new(), ..spec.clone() };
+        let mut spec = Spec { frame: placed, ..spec.clone() };
+        for slider in &mut spec.sliders {
+            slider.origin = placed.on_page(slider.origin);
+            slider.stretch = dvec2(slider.stretch.x * placed.stretch.x, slider.stretch.y * placed.stretch.y);
+            slider.ink.width *= placed.scale() as f32;
+        }
         let inks = spec.graphs.iter_mut().map(|graph| &mut graph.ink).chain(spec.marks.iter_mut().filter_map(|mark| mark.ink.as_mut()));
         inks.chain(&mut spec.axes).for_each(|ink| ink.width *= placed.scale() as f32);
         Some(spec)
@@ -298,7 +316,10 @@ pub(super) fn crossings(strokes: &[(usize, &StrokeData)]) -> Option<Vec<Crossing
 /// Axes with the plot that is drawn in them, and the ink that lies on it.
 struct System {
     axes: Crossing,
+    /// The plot without its sliders: they lie anywhere on the page, and [`super::knobs`] finds them.
     spec: Spec,
+    /// The sliders where they were when the plot was drawn.
+    sliders: Vec<Slider>,
     /// The number of its text.
     text: usize,
     parts: Vec<Part>,
@@ -310,10 +331,11 @@ struct System {
 }
 
 impl System {
-    fn new(axes: Crossing, spec: Spec, text: usize, lines: &[Line]) -> Option<System> {
+    fn new(axes: Crossing, mut spec: Spec, text: usize, lines: &[Line]) -> Option<System> {
+        let sliders = std::mem::take(&mut spec.sliders);
         let parts = parts(&spec).ok()?;
         let targets = targets(&parts);
-        let mut system = System { axes, spec, text, parts, targets, lines: Vec::new(), length: 0.0 };
+        let mut system = System { axes, spec, sliders, text, parts, targets, lines: Vec::new(), length: 0.0 };
         system.assign(lines);
         Some(system)
     }
@@ -677,11 +699,20 @@ impl System {
             moved.extend(there.iter().filter(|key| matches!(key, Key::Number(..) | Key::Name(_)) && !is_same(key)));
         }
 
-        // The sliders in the order of the letters in the text.
-        for knob in self.spec.letters.iter().filter_map(|(letter, _)| knobs.iter().find(|knob| knob.slider.letter == *letter)) {
-            rest.sliders.push(knob.slider.clone());
-            rest.without.extend(&knob.without);
-            found.extend(&knob.strokes);
+        // The sliders in the order of the letters. One of which nothing is left has its old place.
+        for slider in &self.sliders {
+            match knobs.iter().find(|knob| knob.slider.letter == slider.letter) {
+                Some(knob) => {
+                    rest.sliders.push(knob.slider.clone());
+                    rest.without.extend(&knob.without);
+                    found.extend(&knob.strokes);
+                }
+                None => {
+                    let ink = Ink { argb: arrow.argb, ..slider.ink };
+                    rest.sliders.push(Slider { ink, ..slider.clone() });
+                    rest.without.push(Key::Slider(slider.letter));
+                }
+            }
         }
         rest.forget_unused();
         found.sort_unstable_by_key(|(i, _)| *i);
@@ -710,7 +741,8 @@ impl System {
     }
 
     /// The stretches of x in which the graph with this number has been rubbed out. With other values of its
-    /// letters it may go on where it ended: there a gap at the end of a line goes on as well.
+    /// letters it may go on where it ended: a gap at the end of a line that says "only this side" does so
+    /// too.
     fn gaps(&self, graph: usize, lines: &[Line]) -> Vec<[f64; 2]> {
         let key = Key::Curve(graph);
         let Some(part) = self.parts.iter().find(|part| part.key == key) else {
@@ -718,12 +750,10 @@ impl System {
         };
         let own = |ring: Option<usize>| self.targets.iter().position(|target| target.key == key && target.ring == ring);
         let on = |target: usize| self.lines.iter().filter(move |(_, other, _)| *other == target).map(|(i, ..)| &lines[*i]);
-        let frame = &self.spec.frame;
-        let per_pt = frame.unit.x / (frame.tick.x * frame.stretch.x);
-        let has_letters = !self.spec.graphs[graph].shown.letters.is_empty();
         let ring_is_there = |i: usize| own(Some(i)).is_some_and(|ring| on(ring).next().is_some());
         let rings: Vec<(f64, bool)> = part.rings.iter().enumerate().map(|(i, x)| (*x, ring_is_there(i))).collect();
-        let mut gaps: Vec<[f64; 2]> = Vec::new();
+        let has_letters = !self.spec.graphs[graph].shown.letters.is_empty();
+        let mut gaps: Vec<Gap> = Vec::new();
         if let Some(curve) = own(None) {
             let target = &self.targets[curve];
             let mut there: Vec<Stretch> = on(curve).filter_map(|line| target.stretch(line)).collect();
@@ -734,34 +764,31 @@ impl System {
             }
             let mut last: Option<Stretch> = None;
             for missing in whole.iter().flat_map(|piece| without(*piece, &there)) {
-                let x = |place: f64| (place - frame.origin.x) * per_pt;
-                let [mut from, mut to] = [missing.from, missing.to].map(|s| x(target.lines[missing.line].x_at(s)));
-                if has_letters {
-                    let end_of = |i: usize| target.lines.get(i).and_then(|line| Some([line.points.first()?.x, line.points.last()?.x]));
-                    let is_ring = |at: &f64, low: f64, high: f64| *at >= low && *at <= high;
-                    let there_between = |low: f64, high: f64| rings.iter().filter(move |(at, is_there)| *is_there && is_ring(at, low, high)).map(|(at, _)| *at);
-                    if !whole.iter().any(|piece| piece.line == missing.line && piece.from < missing.from - END_SLACK) {
-                        let edge = missing.line.checked_sub(1).and_then(end_of).map_or(frame.left * frame.unit.x / frame.tick.x, |[_, end]| x(end));
-                        from = there_between(edge, from).fold(from.min(edge), |edge, ring| edge.max(ring + RING_GAP * per_pt));
-                    }
-                    if !whole.iter().any(|piece| piece.line == missing.line && piece.to > missing.to + END_SLACK) {
-                        let edge = end_of(missing.line + 1).map_or(frame.right * frame.unit.x / frame.tick.x, |[start, _]| x(start));
-                        to = there_between(to, edge).fold(to.max(edge), |edge, ring| edge.min(ring - RING_GAP * per_pt));
-                    }
-                }
+                let line = missing.line;
+                let is_first = !whole.iter().any(|piece| piece.line == line && piece.from < missing.from - END_SLACK);
+                let is_last = !whole.iter().any(|piece| piece.line == line && piece.to > missing.to + END_SLACK);
+                let ends = [missing.from, missing.to].map(|s| target.lines[line].point_at(s));
+                let [from, to] = ends.map(|p| self.x_of(p.x));
                 // Between two dashes that are both gone there is nothing to keep, unless it is a ring.
                 let is_after = |s: &Stretch, other: &Stretch| (s.line, s.from) >= (other.line, other.to - END_SLACK);
                 let is_next = last.is_some_and(|last| !there.iter().any(|s| is_after(s, &last) && is_after(&missing, s)));
+                let end = is_last.then_some(line);
                 match gaps.last_mut() {
-                    Some(gap) if is_next && !rings.iter().any(|(x, is_there)| *is_there && *x > gap[1] && *x < from) => gap[1] = to,
-                    _ => gaps.push([from, to]),
+                    Some(gap) if is_next && !rings.iter().any(|(x, is_there)| *is_there && *x > gap.x[1] && *x < from) => {
+                        (gap.x[1], gap.ends[1], gap.of[1]) = (to, ends[1], end);
+                    }
+                    _ => gaps.push(Gap { x: [from, to], ends, of: [is_first.then_some(line), end] }),
                 }
                 last = Some(missing);
             }
+            if has_letters {
+                self.prolong(graph, target, &rings, &mut gaps);
+            }
         }
+        let mut gaps: Vec<[f64; 2]> = gaps.into_iter().map(|gap| gap.x).collect();
         let lonely = |x: &f64| !gaps.iter().any(|[from, to]| from <= x && x <= to);
         let lonely: Vec<f64> = rings.iter().filter(|(_, is_there)| !is_there).map(|(x, _)| *x).filter(lonely).collect();
-        gaps.extend(lonely.into_iter().map(|x| [x - RING_GAP * per_pt, x + RING_GAP * per_pt]));
+        gaps.extend(lonely.into_iter().map(|x| self.ring_gap(x)));
         gaps.sort_by(|a, b| a[0].total_cmp(&b[0]));
         if has_letters {
             gaps.dedup_by(|next, gap| {
@@ -772,6 +799,79 @@ impl System {
         }
         gaps
     }
+
+    /// x on the page as x of the functions.
+    fn x_of(&self, x: f64) -> f64 {
+        (x - self.spec.frame.origin.x) * self.per_pt()
+    }
+
+    /// How much x of the functions is in a pt of the page.
+    fn per_pt(&self) -> f64 {
+        let frame = &self.spec.frame;
+        frame.unit.x / (frame.tick.x * frame.stretch.x)
+    }
+
+    /// The gap that stands for a ring.
+    fn ring_gap(&self, x: f64) -> [f64; 2] {
+        let half = RING_GAP * self.per_pt();
+        [x - half, x + half]
+    }
+
+    /// Lets the gaps at the ends of the lines of a graph go on to the next line or to the end of the axis,
+    /// where they mean that, but not over a ring that is still there.
+    fn prolong(&self, graph: usize, target: &Target, rings: &[(f64, bool)], gaps: &mut [Gap]) {
+        let frame = &self.spec.frame;
+        let axis = [frame.left, frame.right].map(|x| x * frame.unit.x / frame.tick.x);
+        let line = |i: usize| target.lines.get(i).and_then(|line| Some([line.points.first()?.x, line.points.last()?.x].map(|x| self.x_of(x))));
+        let ring_between = |low: f64, high: f64| rings.iter().filter(move |(at, is_there)| *is_there && *at >= low && *at <= high).map(|(at, _)| *at);
+        let special = std::cell::OnceCell::new();
+        for gap in gaps {
+            let [from, to] = gap.x;
+            let goes_on = |side: usize| {
+                let own = gap.of[side].and_then(line);
+                own.is_some_and(|[start, end]| {
+                    let is_much = to.min(end) - from.max(start) >= GAP_SHARE * (end - start);
+                    let inner = gap.ends[1 - side];
+                    let reach = GAP_REACH * frame.scale();
+                    let is_near = |p: &DVec2| p.distance(inner) <= reach;
+                    is_much || (inner.x - frame.origin.x).abs() <= reach || special.get_or_init(|| self.special_places(graph)).iter().any(is_near)
+                })
+            };
+            let [starts, ends] = [goes_on(0), goes_on(1)];
+            if let Some(i) = gap.of[0].filter(|_| starts) {
+                let edge = i.checked_sub(1).and_then(line).map_or(axis[0], |[_, end]| end);
+                gap.x[0] = ring_between(edge, from).map(|ring| self.ring_gap(ring)[1]).fold(from.min(edge), f64::max);
+            }
+            if let Some(i) = gap.of[1].filter(|_| ends) {
+                let edge = line(i + 1).map_or(axis[1], |[start, _]| start);
+                gap.x[1] = ring_between(to, edge).map(|ring| self.ring_gap(ring)[0]).fold(to.max(edge), f64::min);
+            }
+        }
+    }
+
+    /// The crosses on a graph, and all places of it that are worth a name, on the page.
+    fn special_places(&self, graph: usize) -> Vec<DVec2> {
+        let frame = &self.spec.frame;
+        let on_page = |x: f64, y: f64| frame.on_page(dvec2(x / frame.unit.x * frame.tick.x, -y / frame.unit.y * frame.tick.y));
+        let term = &self.spec.graphs[graph].function.term;
+        let others: Vec<(usize, Term)> =
+            self.spec.graphs.iter().enumerate().filter(|(i, other)| *i != graph && other.function.term != *term).map(|(i, other)| (i, other.function.term.clone())).collect();
+        let [from, to] = [frame.left, frame.right].map(|x| x * frame.unit.x / frame.tick.x);
+        let steps = (PLACE_STEPS * (frame.right - frame.left)) as usize;
+        let found = special::places_of(term, &others, from, to, steps);
+        let named = found.iter().flat_map(|found| found.places.iter().map(|place| (place.x, place.y)).chain(found.holes.iter().copied()));
+        let crosses = self.spec.marks.iter().filter(|mark| mark.function.term == *term).map(|mark| (mark.x, mark.function.term.evaluator().at(mark.x)));
+        named.chain(crosses).map(|(x, y)| on_page(x, y)).collect()
+    }
+}
+
+/// A stretch of x that has been rubbed out of a graph.
+struct Gap {
+    x: [f64; 2],
+    /// Its ends on the page.
+    ends: [DVec2; 2],
+    /// The lines whose start and whose end is gone with it.
+    of: [Option<usize>; 2],
 }
 
 /// What is left of `piece` without `there`, which are in order.
