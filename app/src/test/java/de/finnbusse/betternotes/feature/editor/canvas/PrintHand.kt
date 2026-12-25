@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -18,13 +19,15 @@ internal class PrintHand(glassMmPerPt: Float, seed: Int = 1) {
     private val mm = 1 / glassMmPerPt
 
     /**
-     * What the hand does wrong: [tremble] at 7 to 11 Hz; it comes down [hookX], [hookY] beside the
-     * start; it is [drift] too low at the end, more and more; it is dragged [flickX], [flickY]
-     * away in the last 30 ms. [speed]: mm/s.
+     * What the hand does wrong: it rests for [restMs] before it goes; [tremble] at 7 to 11 Hz; it
+     * comes down [hookX], [hookY] beside the start; it is [drift] too low at the end, more and
+     * more; it is dragged [flickX], [flickY] away in the last 30 ms. [speed]: mm/s. [noise] is not
+     * the hand's: so far beside the tip the glass sees the pen.
      */
     data class Way(
         val tremble: Float = 0.15f, val hookX: Float = 0f, val hookY: Float = 0f, val drift: Float = 0f,
         val flickX: Float = 0f, val flickY: Float = 0f, val speed: Float = 110f,
+        val restMs: Float = 0f, val noise: Float = 0.015f,
     )
 
     /** How somebody marks who is not thinking about it. */
@@ -32,6 +35,7 @@ internal class PrintHand(glassMmPerPt: Float, seed: Int = 1) {
         tremble = 0.08f + 0.2f * random.nextFloat(),
         hookX = gauss(0.3f), hookY = gauss(0.35f), drift = gauss(0.7f),
         flickX = gauss(0.7f), flickY = gauss(0.8f), speed = 50f + 200f * random.nextFloat(),
+        restMs = max(0f, 800f * random.nextFloat() - 400f), noise = 0.03f * random.nextFloat(),
     )
 
     fun gauss(sd: Float): Float = (random.nextGaussian().toFloat() * sd).coerceIn(-2.2f * sd, 2.2f * sd)
@@ -43,7 +47,7 @@ internal class PrintHand(glassMmPerPt: Float, seed: Int = 1) {
         for (i in 1 until n) ends[i] = ends[i - 1] + hypot(corners[2 * i] - corners[2 * i - 2], corners[2 * i + 1] - corners[2 * i - 1])
         val length = ends[n - 1]
         // the whole way first: the end of it is needed for the flick
-        val at = ArrayList<Float>()
+        val at = MutableList((way.restMs / STEP_MS).toInt()) { 0f }
         var s = 0f
         var t = 0f
         while (s < length) {
@@ -65,8 +69,8 @@ internal class PrintHand(glassMmPerPt: Float, seed: Int = 1) {
             val landing = exp(-ms / 25f)
             val lifting = ((ms - (at.size - 1) * STEP_MS + 30f) / 30f).coerceAtLeast(0f).let { it * it }
             Pt(
-                corners[2 * k - 2] + (corners[2 * k] - corners[2 * k - 2]) * part + mm * (shake(0) + way.hookX * landing + way.flickX * lifting),
-                corners[2 * k - 1] + (corners[2 * k + 1] - corners[2 * k - 1]) * part + mm * (shake(2) + way.hookY * landing + way.flickY * lifting + way.drift * here / length),
+                corners[2 * k - 2] + (corners[2 * k] - corners[2 * k - 2]) * part + mm * (shake(0) + gauss(way.noise) + way.hookX * landing + way.flickX * lifting),
+                corners[2 * k - 1] + (corners[2 * k + 1] - corners[2 * k - 1]) * part + mm * (shake(2) + gauss(way.noise) + way.hookY * landing + way.flickY * lifting + way.drift * here / length),
             )
         }
     }

@@ -16,8 +16,8 @@ import kotlinx.coroutines.launch
 
 /**
  * A highlighter stroke along a printed line of a PDF lies exactly on it: at its middle, as high as
- * it, from the beginning of the word. [RowCatch] decides which strokes these are; all others, and
- * one that leaves its line, are what the hand draws.
+ * it, from the beginning of one word to the end of another. [RowCatch] decides which strokes these
+ * are; all others, and one that leaves its line, are what the hand draws.
  *
  * It belongs behind the set square in the [StrokeAssists] of its canvas. [rows] are the printed
  * lines of a page, null when there are none to follow. Main thread; between two samples nothing
@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 internal class PrintRowAssist(private val rows: (PageSlot) -> List<PdfTextRow>?) : StrokeAssist {
     private val catch = RowCatch()
     private val guide = FloatArray(7)
+    private val sample = FloatArray(5)
 
     override fun begin(s: LiveStroke) {
         val print = if (s.tool == Tool.HIGHLIGHTER) rows(s.ps) else null
@@ -44,6 +45,19 @@ internal class PrintRowAssist(private val rows: (PageSlot) -> List<PdfTextRow>?)
             NativeEngine.strokeSetGuide(s.handle, null)
         }
         s.guided = catch.isCaught
+    }
+
+    override fun lifted(s: LiveStroke): Boolean {
+        if (!catch.lift()) return false
+        catch.guide(guide)
+        NativeEngine.strokeSetGuide(s.handle, guide)
+        // the mark goes as far as its samples: the last one is where it is to end
+        s.pts.copyInto(sample, 0, 5 * s.count - 5, 5 * s.count)
+        sample[0] = guide[2]
+        sample[1] = guide[3]
+        NativeEngine.strokeFeed(s.handle, sample, 1)
+        s.guided = true
+        return true
     }
 
     override fun ended(s: LiveStroke, elementId: Long) = catch.end()

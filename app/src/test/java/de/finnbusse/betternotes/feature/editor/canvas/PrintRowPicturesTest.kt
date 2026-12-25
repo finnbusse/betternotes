@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.SLIDE
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.TEXT
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.WORKSHEET
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.at
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
@@ -52,14 +53,15 @@ internal class PrintRowPicturesTest {
         app.db.close()
     }
 
-    /** From the word [from] to the word [to] of the line that begins at ([l], [t]). */
-    private class Mark(val l: Int, val t: Int, val from: Int, val to: Int, val color: Int = YELLOW)
+    /** From the word [from] to the word [to] of the line that begins at ([l], [t]); with [left] the pen comes down there. */
+    private class Mark(val l: Int, val t: Int, val from: Int, val to: Int, val color: Int = YELLOW, val left: Float? = null)
 
     /**
      * The page [page] with [marks], seen at [scale] dp a pt with ([x], [y]) pt in the corner below
-     * the bars. [lines]: they lie on their lines; else they are what the hand drew.
+     * the bars. [lines]: they lie on their lines; else they are what the hand drew. [free] is that in
+     * any case.
      */
-    private fun marked(page: Int, marks: List<Mark>, scale: Float, x: Float, y: Float, lines: Boolean, dark: Boolean): Bitmap {
+    private fun marked(page: Int, marks: List<Mark>, scale: Float, x: Float, y: Float, lines: Boolean, dark: Boolean, free: (PrintHand) -> List<List<Pt>>): Bitmap {
         val before = harness?.controller?.docId
         harness?.close()
         val doc = PrintedPages.notebook(app, page)
@@ -88,10 +90,12 @@ internal class PrintRowPicturesTest {
             val hand = PrintHand(glassMmPerPt(c.viewport.scale, d), seed = 40 + i)
             val mm = 1 / glassMmPerPt(c.viewport.scale, d)
             val height = row.middle + hand.gauss(0.6f * mm)
-            h.stroke(hand.draw(hand.usual(), row.w[2 * m.from] + hand.gauss(0.5f * mm), height, row.w[2 * m.to + 1] + hand.gauss(0.5f * mm), height + hand.gauss(0.4f * mm)), PointerKind.STYLUS, 4, PrintHand.STEP_MS)
+            h.stroke(hand.draw(hand.usual(), (m.left ?: row.w[2 * m.from]) + hand.gauss(0.5f * mm), height, row.w[2 * m.to + 1] + hand.gauss(0.5f * mm), height + hand.gauss(0.4f * mm)), PointerKind.STYLUS, 4, PrintHand.STEP_MS)
         }
         if (lines) for ((m, box) in marks.zip(PrintedPages.marks(h.handle))) check(rows.at(m.l, m.t), box)
-        assertEquals(marks.size, NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_HIGHLIGHT))
+        val others = free(PrintHand(glassMmPerPt(c.viewport.scale, d), seed = 60))
+        for (pts in others) h.stroke(pts, PointerKind.STYLUS, 4, PrintHand.STEP_MS)
+        assertEquals(marks.size + others.size, NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_HIGHLIGHT))
         waitUntil(message = "ground") { c.isRenderIdle }
         return h.renderPages()
     }
@@ -102,8 +106,11 @@ internal class PrintRowPicturesTest {
     }
 
     /** In the whole editor. */
-    private fun shot(name: String, page: Int, marks: List<Mark>, scale: Float, x: Float, y: Float, lines: Boolean = true, dark: Boolean = false) {
-        val picture = marked(page, marks, scale, x, y, lines, dark)
+    private fun shot(
+        name: String, page: Int, marks: List<Mark>, scale: Float, x: Float, y: Float,
+        lines: Boolean = true, dark: Boolean = false, free: (PrintHand) -> List<List<Pt>> = { emptyList() },
+    ) {
+        val picture = marked(page, marks, scale, x, y, lines, dark, free)
         screenshot(name, app, dark) {
             EditorScaffold(
                 docId = h.controller.docId,
@@ -140,6 +147,20 @@ internal class PrintRowPicturesTest {
     @Test
     fun darkSlide() = both("marker_slide", SLIDE, listOf(Mark(52, 58, 0, 0), Mark(52, 179, 0, 3, GREEN), Mark(52, 223, 1, 4)), 1.5f, -60f, 10f, dark = true)
 
+    @Test
+    fun text() = both("marker_text", TEXT, STORY, 2.1f, 6f, 66f)
+
+    /** What is no mark of a line: two lines in one go, around a word, through a fraction, a tick in the margin. */
+    @Test
+    fun free() = shot("marker_free", WORKSHEET, listOf(Mark(57, 110, 0, 4)), 2.1f, 0f, 66f) { hand ->
+        listOf(
+            hand.draw(hand.usual(), 136f, 159.5f, 284f, 159f, 284f, 173f, 60f, 174f),
+            hand.around(161.5f, 255.5f, 27f, 14f, 200f),
+            hand.draw(hand.usual(), 366f, 201f, 475f, 201f),
+            hand.draw(PrintHand.Way(), 40f, 214f, 44f, 219f, 51f, 206f),
+        )
+    }
+
     private companion object {
         // of the palette of the highlighter
         const val YELLOW = 0xFFFFE14D.toInt()
@@ -156,6 +177,10 @@ internal class PrintRowPicturesTest {
         val TABLE = listOf(
             Mark(64, 384, 0, 0), Mark(167, 384, 0, 1), Mark(64, 426, 0, 0, GREEN), Mark(275, 426, 0, 2, GREEN), Mark(435, 447, 0, 0, PINK),
             Mark(57, 527, 0, 5), Mark(57, 570, 0, 6),
+        )
+        val STORY = listOf(
+            Mark(57, 77, 1, 1), Mark(82, 127, 13, 19), Mark(82, 141, 0, 3), Mark(82, 155, 10, 13), Mark(82, 170, 0, 0, PINK),
+            Mark(82, 184, 1, 4, GREEN), Mark(82, 198, 4, 10, GREEN), Mark(84, 255, 0, 8, PINK, left = 57f),
         )
     }
 }

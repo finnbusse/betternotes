@@ -6,9 +6,11 @@
 2  A slide with white print on a dark ground.
 3  A page with a picture and no print at all.
 4  A page lying on its side in the file, turned upright by /Rotate, with a crop box that cuts its margins.
+5  A text to be discussed: its lines are numbered in the margin, the numbers of the tasks are as high as
+   two lines, and there are lines to write on.
 
-Needs reportlab and the fonts Carlito and Caladea. The pictures beside it are pages 1 and 2 as they
-are seen: pdftoppm -r 216 -png, reduced to a few colours.
+Needs reportlab and the fonts Carlito and Caladea. The pictures beside it are pages 1, 2 and 5 as
+they are seen: pdftoppm -r 216 -png, reduced to a few colours.
 """
 import math
 import sys
@@ -196,10 +198,46 @@ def picture(c):
         c.circle(300 + 150 * math.cos(a), 420 + 150 * math.sin(a), 30, stroke=1, fill=i % 2)
 
 
+STORY = (
+    "Am Abend lag das Tal schon im Schatten, nur oben am Grat stand noch ein schmaler Streifen Licht. Jonas zog die Tür hinter "
+    "sich zu und blieb auf der Stufe stehen. Unten im Dorf schlug ein Hund an, dann war es still. Er hätte jetzt gehen können, "
+    "niemand hätte ihn gefragt, wohin. Stattdessen setzte er sich auf die Bank neben dem Brunnen und hörte dem Wasser zu, wie er es "
+    "als Kind getan hatte. Nach einer Weile kam sein Vater aus dem Stall, stellte die Laterne ab und setzte sich neben ihn. „Es "
+    "wird Regen geben“, sagte er. Jonas nickte, obwohl kein Wind ging und der Himmel klar war. Sie wussten beide, dass es nicht um "
+    "das Wetter ging. Als die Laterne herunterbrannte, war über den Brief noch immer kein Wort gefallen."
+)
+
+
+def text(c):
+    # the page before it lies on its side
+    c.setPageSize((W, H))
+    c.setCropBox((0, 0, W, H), name="crop")
+    c.setPageRotation(0)
+    line(c, "Deutsch Q1", 57, 50)
+    line(c, "Name: " + "_" * 26, 300, 50)
+    line(c, "Der Brief", 57, 92, "Carlito-Bold", 20)
+    p = Paragraph(STORY, BODY)
+    _, h = p.wrap(440, 2000)
+    p.drawOn(c, 82, H - 110 - h)
+    for i in range(4, round(h / 14.3), 5):
+        line(c, str(i + 1), 62, 110 + 14.3 * i + 11.2, size=9)
+    y = 110 + h + 30
+    for number, first, second in (
+        ("1", "Markiere im Text, was Jonas hört, und beschreibe die", "Stimmung am Anfang in eigenen Worten."),
+        ("2", "Worum geht es, wenn vom Wetter gesprochen wird?", "Belege deine Antwort mit zwei Stellen aus dem Text."),
+    ):
+        line(c, number, 57, y + 24, "Carlito-Bold", 34)
+        line(c, first, 84, y + 9.5)
+        line(c, second, 84, y + 23.8)
+        for i in range(3):
+            line(c, "_" * 80, 84, y + 52 + 24 * i)
+        y += 130
+
+
 if __name__ == "__main__":
     canvas = Canvas(sys.argv[1], pagesize=(W, H), invariant=1)
     canvas.setTitle("Die Brechung des Lichts")
-    for page in (worksheet, slide, picture, sideways):
+    for page in (worksheet, slide, picture, sideways, text):
         page(canvas)
         canvas.showPage()
     canvas.save()

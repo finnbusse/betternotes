@@ -26,7 +26,8 @@ import kotlin.math.abs
 
 /**
  * Notebooks with the pages of `pdf/worksheet.pdf` (a worksheet, a dark slide, a picture without
- * print, a page that lies on its side in the file), and what a highlighter leaves on them.
+ * print, a page that lies on its side in the file, a text with tasks and lines to write on), and
+ * what a highlighter leaves on them.
  */
 internal object PrintedPages {
     const val PDF = "worksheet.pdf"
@@ -34,6 +35,7 @@ internal object PrintedPages {
     const val SLIDE = 1
     const val PICTURE = 2
     const val SIDEWAYS = 3
+    const val TEXT = 4
 
     /** The printed lines of a page of the file. */
     fun rows(page: Int): List<PdfTextRow> = NativePdfToolkit.textRows(PdfFixtures.copy(PDF).path, listOf(page)).single()
@@ -43,11 +45,11 @@ internal object PrintedPages {
 
     /** Lets [app] show the pages as they are printed: on the JVM nothing can draw a PDF. */
     fun show(app: AppContainer) {
-        val shots = arrayOfNulls<Bitmap>(4)
+        val shots = arrayOfNulls<Bitmap>(TEXT + 1)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         val sizes = NativePdfToolkit.inspect(PdfFixtures.copy(PDF).path).pages
         Backdrops.fakePdf(app, Backdrops.FakePdf { _, page, canvas ->
-            if (page > SLIDE) return@FakePdf
+            if (page == PICTURE || page == SIDEWAYS) return@FakePdf
             val shot = synchronized(shots) {
                 shots[page] ?: PrintedPages::class.java.classLoader!!.getResourceAsStream("pdf/worksheet-${page + 1}.png").use(BitmapFactory::decodeStream).also { shots[page] = it }
             }

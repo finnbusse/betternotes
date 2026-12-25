@@ -12,6 +12,7 @@ import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.PICTURE
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.SIDEWAYS
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.SLIDE
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.TEXT
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.WORKSHEET
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.at
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedPages.marks
@@ -129,9 +130,53 @@ class PrintRowE2ETest {
             assertOn(row, box, "$place")
             // the flat end of the ink is a little outside of its last point
             assertEquals("$place: from the first letter", row.l - 0.15f * row.height, box.left, 0.1f)
-            assertTrue("$place: to the last one: ${box.right}", box.right > row.r - 3 / mmPerPt && box.right <= row.r + 1 / mmPerPt + 0.15f * row.height + 0.1f)
+            assertEquals("$place: to the last one", row.r + 0.15f * row.height, box.right, 0.1f)
         }
         assertEquals("one stroke is one mark", lines.size, h.count())
+    }
+
+    /** What is too short to be looked at on the way: the rest of a word whose mark ended too early, and a small word. */
+    @Test
+    fun shortStrokesAreMarksTooOnceThePenIsLifted() {
+        open(PrintedPages.notebook(app, WORKSHEET))
+        val row = worksheet.at(57, 153)
+        val edge = 0.15f * row.height
+        val way = PrintHand.Way(tremble = 0.05f, noise = 0f, speed = 40f)
+        fun mark(from: Float, to: Float) = marks(h.handle).size.also { mark(hand().draw(way, from, row.middle + 1.5f, to, row.middle + 1.5f)) }.let { marks(h.handle)[it] }
+        // "Winkel zwischen": the pen is lifted in the middle of the second word
+        val stop = row.w[2] + 24
+        assertEquals(stop, mark(row.w[0], stop).right - edge, 0.5f)
+        // two letters more, and then the last ones
+        val on = stop + 1.8f / mmPerPt
+        for ((from, to, end) in listOf(Triple(stop, on, on), Triple(row.w[3] - 7, row.w[3] - 1, row.w[3]))) {
+            val rest = mark(from, to)
+            assertOn(row, rest, "from $from")
+            assertEquals("from where the pen came down", from, rest.left + edge, 0.3f)
+            assertEquals("as far as it went, or to the end of the word", end, rest.right - edge, 0.3f)
+        }
+        val i = row.w.indices.step(2).minBy { row.w[it + 1] - row.w[it] }
+        val word = mark(row.w[i], row.w[i + 1])
+        assertOn(row, word, "a small word")
+        assertEquals(row.w[i], word.left + edge, 0.1f)
+        assertEquals(row.w[i + 1], word.right - edge, 0.1f)
+    }
+
+    /** The number of a task is as high as two lines, the lines to write on are characters of the print. */
+    @Test
+    fun aTextWithTasksIsMarkedLikeAnyOther() {
+        open(PrintedPages.notebook(app, TEXT))
+        val rows = PrintedPages.rows(TEXT)
+        val number = rows.at(57, 252)
+        val task = rows.at(84, 255)
+        val way = PrintHand.Way(tremble = 0.1f)
+        val onTheLine = hand().draw(way, 90f, 303f, 400f, 304f)
+        mark(onTheLine)
+        assertArrayEquals("where the answer goes nothing is printed", byHand(onTheLine), outlines(h.handle))
+        mark(hand().draw(way, number.l + 1, task.middle + 0.5f, task.r - 2, task.middle + 0.5f))
+        val one = marks(h.handle).last()
+        assertOn(task, one, "from the number on")
+        assertEquals("the number as well", number.l - 0.15f * task.height, one.left, 0.1f)
+        assertEquals("to the last word", task.r + 0.15f * task.height, one.right, 0.1f)
     }
 
     @Test
@@ -231,6 +276,10 @@ class PrintRowE2ETest {
             "around a word" to hand.around(158f, 144.8f, 34f, 11f, 180f),
             "around a word, begun on top" to hand.around(158f, 144.8f, 40f, 14f, 250f),
             "beside the print" to hand.draw(PrintHand.Way(), 100f, 700f, 400f, 702f),
+            "two lines in one go" to hand.draw(PrintHand.Way(), 60f, 159f, 280f, 159f, 280f, 173.5f, 60f, 173.5f),
+            "around a phrase" to hand.around(176f, 144.8f, 100f, 11f, 200f),
+            "through a fraction" to hand.draw(PrintHand.Way(), 366f, 201f, 473f, 201f),
+            "a dot" to hand.draw(PrintHand.Way(), 100f, 116f, 101f, 116f),
             "from line to line" to hand.draw(PrintHand.Way(), 60f, 130f, 200f, 131f, 262f, 215f),
         )
         for ((what, pts) in strokes) {

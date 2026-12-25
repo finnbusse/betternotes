@@ -11,9 +11,9 @@ import java.nio.file.Files
  * `locked.pdf` needs the user password "secret".
  *
  * `worksheet.pdf` is what a school hands out, made by `worksheet.py` beside it: a worksheet in two
- * columns with a formula, a picture, a table and tasks; a dark slide; a picture without any text;
- * and a page that is rotated and cropped in the file. `worksheet-1.png` and `worksheet-2.png` are
- * its first two pages at 216 dpi, for tests that show them.
+ * columns with a formula, a picture, a table and tasks; a dark slide; a picture without any text; a
+ * page that is rotated and cropped in the file; a text with numbered lines and lines to write on.
+ * `worksheet-1.png` and the others are pages 1, 2 and 5 at 216 dpi, for tests that show them.
  */
 object PdfFixtures {
     fun copy(name: String, dir: File = Files.createTempDirectory("bn-pdf").toFile()): File {

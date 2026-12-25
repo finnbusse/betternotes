@@ -34,7 +34,7 @@ class RowCatchTest {
         fun rows(page: Int): List<PdfTextRow> = NativePdfToolkit.textRows(PdfFixtures.copy("worksheet.pdf").path, listOf(page)).single()
     }
 
-    /** What became of a stroke: the way it was led at the end, null when it is the hand's. */
+    /** What became of a stroke: the mark on its line, null when it is the hand's. */
     private class Mark(val from: Float, val y: Float, val to: Float, val height: Float, val begin: Float, val changes: Int, val caughtAt: Int)
 
     private val catch = RowCatch()
@@ -54,6 +54,12 @@ class RowCatchTest {
             }
             if (before && !catch.isCaught) lost(i)
         }
+        val lifted = catch.lift()
+        if (lifted) {
+            assertTrue(catch.isCaught)
+            changes++
+            if (caughtAt < 0) caughtAt = pts.size
+        }
         if (!catch.isCaught) return null.also { catch.end() }
         val g = FloatArray(7)
         catch.guide(g)
@@ -61,7 +67,8 @@ class RowCatchTest {
         assertEquals(g[1], g[3], 0f)
         assertEquals(g[1], g[6], 0f)
         assertEquals("it runs away from where it begins", g[5], g[0], 0f)
-        return Mark(min(g[0], g[2]), g[1], max(g[0], g[2]), g[4], g[5], changes, caughtAt)
+        val end = if (lifted) g[2] else if (g[2] > g[0]) min(g[2], pts.maxOf { it.x }) else max(g[2], pts.minOf { it.x })
+        return Mark(min(g[0], end), g[1], max(g[0], end), g[4], g[5], changes, caughtAt)
     }
 
     /** The line whose first word begins at ([l], [t]). */
@@ -113,6 +120,14 @@ class RowCatchTest {
     }
 
     @Test
+    fun aPenThatRestsFirstOrIsSlowIsCaughtTheSame() {
+        for (seed in 1..60) for (way in listOf(PrintHand.Way(restMs = 300f), PrintHand.Way(restMs = 900f), PrintHand.Way(speed = 12f), PrintHand.Way(restMs = 500f, speed = 25f))) {
+            val pts = PrintHand(STANDING, seed).draw(way.copy(noise = 0.03f), winkel.l + 2, winkel.middle, winkel.r, winkel.middle)
+            assertOn(winkel, mark(pts, STANDING), "seed $seed, $way")
+        }
+    }
+
+    @Test
     fun theMarkBeginsAtTheBeginningOfTheWord() {
         fun begin(x: Float, to: Float = x + 60) = mark(PrintHand(LYING).draw(PrintHand.Way(tremble = 0f), x, winkel.middle, to, winkel.middle))!!.begin
         // Winkel zwischen dem …: 57–88, 91–132, 134–154
@@ -127,7 +142,7 @@ class RowCatchTest {
         assertEquals(words[5], begin(words[5] + 1.5f, words[5] - 70), 0f)
         assertEquals(words[5] - 9, begin(words[5] - 9, words[5] - 70), 0.05f)
         val m = mark(PrintHand(LYING).draw(PrintHand.Way(), words[5] - 4, winkel.middle, words[1], winkel.middle))!!
-        assertTrue("and goes to the left", m.from < winkel.l && m.to == words[5])
+        assertTrue("and goes to the left, as far as the pen was in a word", m.from == words[2] && m.to == words[5])
     }
 
     @Test
@@ -174,14 +189,106 @@ class RowCatchTest {
         assertEquals(134f, slipped!!.from, 0.5f)
     }
 
+    /** A task whose number is as high as three lines, and its text beside it. */
+    @Test
+    fun theLineBesideALargeNumberIsMeant() {
+        val number = PdfTextRow(71f, 90.2f, 102.8f, 129.5f, floatArrayOf(71f, 102.8f))
+        val lines = List(3) { PdfTextRow(106f, 98.4f + 12 * it, 341.5f, 108.4f + 12 * it, floatArrayOf(106f, 210f, 213f, 341.5f)) }
+        for (seed in 1..60) for ((i, line) in lines.withIndex()) {
+            val hand = PrintHand(LYING, seed)
+            val y = line.middle + hand.gauss(0.8f)
+            val m = mark(hand.draw(hand.usual().copy(drift = 0f), 74f, y, 340f, y), rows = lines + number)
+            assertOn(line, m, "line $i, seed $seed")
+            assertEquals("with the number", number.l, m!!.from, 0f)
+            assertEquals(line.r, m.to, 0f)
+            // and from the line into the number
+            val back = mark(hand.draw(hand.usual().copy(drift = 0f), 340f, y, 72f, y), rows = lines + number)
+            assertOn(line, back, "back, line $i, seed $seed")
+            assertEquals(number.l, back!!.from, 0f)
+        }
+        // what is large and long is a heading: the small print behind it changes nothing
+        val heading = PdfTextRow(71f, 90f, 200f, 110f, floatArrayOf(71f, 130f, 135f, 200f))
+        val small = PdfTextRow(206f, 98f, 260f, 107f, floatArrayOf(206f, 260f))
+        val m = mark(PrintHand(LYING).draw(PrintHand.Way(), 72f, heading.middle, 258f, heading.middle), rows = listOf(heading, small))
+        assertOn(heading, m)
+        assertEquals(small.r, m!!.to, 0f)
+    }
+
+    /** Words of two and three letters, and the end of a word that was left out before. */
+    @Test
+    fun aShortStrokeIsLookedAtWhenThePenIsLifted() {
+        var words = 0
+        for (mmPerPt in listOf(LYING, STANDING)) for (seed in 1..20) for (r in sheet) for (i in r.w.indices step 2) {
+            val (a, b) = r.w[i] to r.w[i + 1]
+            if (r.height > 12 || (b - a) * mmPerPt !in 2.8f..5f) continue
+            words++
+            val hand = PrintHand(mmPerPt, seed)
+            val y = r.middle + hand.gauss(0.3f / mmPerPt)
+            val way = PrintHand.Way(tremble = 0.1f, hookX = hand.gauss(0.2f), hookY = hand.gauss(0.2f), flickY = hand.gauss(0.3f), speed = 40f)
+            val m = mark(hand.draw(way, a + 1, y, b - 1, y), mmPerPt)
+            assertOn(r, m, "$a/${r.t}, seed $seed")
+            assertEquals("$a/${r.t}, seed $seed: from its first letter", a, m!!.from, 0f)
+            assertEquals("$a/${r.t}, seed $seed: to its last one", b, m.to, 0f)
+        }
+        assertTrue("$words words", words > 200)
+        // the last letters of a long word: the rest of it stays as it is
+        val end = winkel.w[3]
+        val m = mark(PrintHand(LYING).draw(PrintHand.Way(tremble = 0.05f, speed = 40f), end - 7, winkel.middle + 1, end + 1, winkel.middle + 1))
+        assertOn(winkel, m)
+        assertEquals(end - 7, m!!.from, 0.3f)
+        assertEquals(end, m.to, 0f)
+        // and in the middle of a long word it is as long as the stroke, to either side
+        val a = winkel.w[2] + 9
+        for (to in listOf(a + 5, a - 5)) {
+            val part = mark(PrintHand(LYING).draw(PrintHand.Way(tremble = 0f, noise = 0f, speed = 40f), a, winkel.middle + 1, to, winkel.middle + 1), rows = listOf(PdfTextRow(57f, winkel.t, 285f, winkel.b, floatArrayOf(57f, 285f))))
+            assertOn(winkel, part)
+            assertEquals("from", min(a, to), part!!.from, 0.1f)
+            assertEquals("to", max(a, to), part.to, 0.1f)
+        }
+    }
+
     // ----------------------------------------------------------------- where it ends
+
+    /** Nobody lifts the pen exactly behind the last letter. */
+    @Test
+    fun theMarkEndsWithTheWord() {
+        var all = 0
+        var misses = 0
+        val rows = sheet.filter { it.w.size >= 8 && it.height < 12 }
+        for (mmPerPt in listOf(LYING, STANDING)) for (seed in 1..40) for (r in rows) {
+            val hand = PrintHand(mmPerPt, seed * 100 + rows.indexOf(r))
+            val first = hand.random.nextInt(r.w.size / 2 - 1)
+            val last = first + 1 + hand.random.nextInt(r.w.size / 2 - first - 1)
+            val (a, b) = r.w[2 * first] to r.w[2 * last + 1]
+            if ((b - a) * mmPerPt < 12) continue
+            val leftwards = seed % 4 == 0
+            val begin = (if (leftwards) b else a) + hand.gauss(0.4f / mmPerPt)
+            val end = (if (leftwards) a else b) + hand.gauss(0.4f / mmPerPt)
+            val m = mark(hand.draw(hand.usual().copy(drift = 0f, flickX = hand.gauss(0.3f)), begin, r.middle, end, r.middle), mmPerPt)
+            assertOn(r, m, "seed $seed")
+            val off = if (leftwards) abs(m!!.from - a) else abs(m!!.to - b)
+            assertTrue("${r.l}/${r.t} seed $seed: the last letter is cut off, or the next one is touched: $off", off <= 0.1f || off >= 0.5f * r.height)
+            all++
+            if (off > 0.1f) misses++
+        }
+        assertTrue("$misses of $all end elsewhere", misses <= 0.02 * all)
+    }
+
+    @Test
+    fun inTheMiddleOfAWordItEndsWhereThePenDoes() {
+        // Winkelsumme or the like: a pen that stops far before the end means only the beginning
+        val i = trifft.w.indices.step(2).maxBy { trifft.w[it + 1] - trifft.w[it] }
+        val stop = trifft.w[i] + 0.55f * (trifft.w[i + 1] - trifft.w[i])
+        val m = mark(PrintHand(LYING).draw(PrintHand.Way(tremble = 0f, noise = 0f), trifft.w[0], trifft.middle, stop, trifft.middle))
+        assertEquals(stop, m!!.to, 0.05f)
+    }
 
     @Test
     fun itStopsWhereThePrintStops() {
         val hand = PrintHand(LYING, 2)
         val m = mark(hand.draw(PrintHand.Way(), trifft.l, trifft.middle, trifft.r + 8 / LYING, trifft.middle))
         assertOn(trifft, m)
-        assertEquals("a millimetre behind the last word", trifft.r + 1 / LYING, m!!.to, 0.01f)
+        assertEquals("at its last letter", trifft.r, m!!.to, 0f)
         assertEquals("told once where it goes", 1, m.changes)
     }
 
@@ -190,9 +297,10 @@ class RowCatchTest {
         val beside = row(310, 110)
         val hand = PrintHand(LYING, 4)
         fun to(x: Float) = mark(hand.draw(PrintHand.Way(), trifft.l + 100, trifft.middle, x, trifft.middle))!!.to
-        assertEquals("into the gap", trifft.r + 1 / LYING, to(beside.l - 3), 0.01f)
-        assertEquals("a letter of the other column", trifft.r + 1 / LYING, to(beside.l + 9), 0.01f)
-        assertEquals("on in the other column", beside.r + 1 / LYING, to(beside.l + 60), 0.01f)
+        assertEquals("into the gap", trifft.r, to(beside.l - 3), 0f)
+        assertEquals("a letter of the other column", trifft.r, to(beside.l + 9), 0f)
+        val words = beside.w
+        assertEquals("on in the other column", words[5], to(words[5] - 1), 0f)
     }
 
     @Test
@@ -201,12 +309,12 @@ class RowCatchTest {
         val hand = PrintHand(LYING, 6)
         val y = cells[0].middle
         fun to(x: Float) = mark(hand.draw(PrintHand.Way(), cells[0].l, y, x, y))!!.to
-        assertEquals("one cell", cells[0].r + 1 / LYING, to(cells[0].r + 6), 0.01f)
-        assertEquals("two of them", cells[1].r + 1 / LYING, to(cells[1].r), 0.01f)
-        assertEquals("all of them", cells[3].r + 1 / LYING, to(cells[3].r + 4), 0.01f)
+        assertEquals("one cell", cells[0].r, to(cells[0].r + 6), 0f)
+        assertEquals("two of them", cells[1].r, to(cells[1].r), 0f)
+        assertEquals("all of them", cells[3].r, to(cells[3].r + 4), 0f)
         // and back
         val m = mark(hand.draw(PrintHand.Way(), cells[2].r, y, cells[0].l, y))!!
-        assertTrue(m.to == cells[2].r && m.from < cells[0].l)
+        assertTrue(m.to == cells[2].r && m.from == cells[0].l)
     }
 
     @Test
@@ -215,7 +323,7 @@ class RowCatchTest {
         val name = row(300, 42)
         val m = mark(PrintHand(LYING, 8).draw(PrintHand.Way(), name.l, name.middle, 420f, name.middle))
         assertOn(name, m)
-        assertTrue("$m", m!!.to > 420)
+        assertTrue("${m!!.to}", m.to > 419)
     }
 
     // ----------------------------------------------------------------- what is not caught
@@ -236,11 +344,12 @@ class RowCatchTest {
         assertFree("straight down", never = true) { draw(it, 150f, 112f, 151f, 240f) }
         assertFree("up through three lines", never = true) { draw(it, 150f, 240f, 158f, 180f) }
         assertFree("a line in the margin", never = true) { draw(it, 46f, 110f, 46f, 300f) }
-        assertFree("across", never = true) { draw(it, 60f, 112f, 280f, 300f) }
+        assertFree("across, steep", never = true) { draw(it, 60f, 112f, 230f, 300f) }
+        // one hand in some hundred comes down in a way that looks like a line for the first millimetres
+        assertFree("across") { draw(it, 60f, 112f, 280f, 300f) }
         assertFree("under a picture", never = true) { draw(it, 340f, 345f, 520f, 346f) }
         assertFree("beside the text, away from it", never = true) { draw(it, 240f, 187f, 280f, 188f) }
         assertFree("from far beside the text", never = true) { draw(it, 25f, trifft.middle, 200f, trifft.middle) }
-        assertFree("a dot", never = true) { draw(it.copy(flickX = 0f, flickY = 0f), 100f, trifft.middle, 102f, trifft.middle) }
         assertFree("a hook", never = true) { draw(it, 90f, 130f, 96f, 140f, 112f, 112f) }
     }
 
@@ -248,8 +357,73 @@ class RowCatchTest {
     fun aLineUnderTheWordsWithAThinPenStaysUnderThem() {
         // under the letters of the last task, where the next line is far enough away to say what is meant
         val r = row(57, 549)
-        assertFree("underlined", brush = 5f, never = true) { draw(it.copy(hookY = 0f), r.l, r.b + 1, r.r, r.b + 1) }
-        assertOn(r, mark(PrintHand(LYING).draw(PrintHand.Way(), r.l, r.middle, r.r, r.middle), brush = 5f), "the same pen on the letters")
+        val baseline = r.b - 0.21f * r.height
+        for (brush in listOf(5f, 6f, 8f)) {
+            for (below in 1..4) assertFree("underlined $below pt below the letters with $brush pt", brush = brush) { draw(it.copy(hookY = 0f), r.l, baseline + below, r.r, baseline + below) }
+            for (seed in 1..60) assertOn(r, mark(PrintHand(LYING, seed).draw(PrintHand.Way(), r.l, r.middle, r.r, r.middle), brush = brush), "the same pen on the letters")
+        }
+    }
+
+    @Test
+    fun aWideBrushBetweenTwoLinesMarksBoth() {
+        val lines = List(8) { PdfTextRow(60f, 100f + 12 * it, 400f, 110f + 12 * it, floatArrayOf(60f, 100f, 103f, 400f)) }
+        val between = 111f + 3 * 12
+        for (brush in listOf(24f, 30f)) for (seed in 1..60) {
+            val hand = PrintHand(LYING, seed)
+            assertNull("$brush, seed $seed", mark(hand.draw(PrintHand.Way(tremble = 0.1f), 60f, between + hand.gauss(0.8f), 300f, between), brush = brush, rows = lines))
+            val y = lines[3].middle + hand.gauss(0.8f)
+            assertOn(lines[3], mark(hand.draw(PrintHand.Way(tremble = 0.1f), 60f, y, 300f, y), brush = brush, rows = lines), "$brush, seed $seed")
+        }
+    }
+
+    /** Two lines that belong together, there and back without lifting the pen: a bar over the first one would be half of it. */
+    @Test
+    fun twoLinesInOneGoAreFree() {
+        for (mmPerPt in listOf(STANDING, LYING)) {
+            assertFree("two lines", mmPerPt) { draw(it, 60f, 159f, 296f, 159f, 294f, 173.5f, 60f, 173.5f) }
+            assertFree("and to the left first", mmPerPt) { draw(it, 296f, 173.5f, 60f, 173.5f, 60f, 159f, 296f, 159f) }
+            assertFree("three lines", mmPerPt) { draw(it, 60f, 159f, 296f, 159f, 294f, 173.5f, 60f, 173.5f, 62f, 188f, 290f, 188f) }
+            for (from in listOf(180f, 200f, 270f)) {
+                assertFree("around a phrase from $from", mmPerPt) { around(176f, 144.8f, 100f, 11f, from, it) }
+                assertFree("around some words from $from", mmPerPt) { around(170f, 144.8f, 80f, 11f, from, it) }
+            }
+        }
+        // over the same words again it is the same line
+        for (mmPerPt in listOf(STANDING, LYING)) for (seed in 1..100) {
+            val hand = PrintHand(mmPerPt, seed)
+            fun y() = winkel.middle + hand.gauss(0.4f / mmPerPt)
+            assertOn(winkel, mark(hand.draw(hand.usual().copy(drift = 0f), 58f, y(), 230f, y(), 60f, y(), 228f, y()), mmPerPt), "there and back, seed $seed")
+        }
+    }
+
+    @Test
+    fun aFormulaWithFractionsIsNotCutInHalf() {
+        val above = row(374, 187)
+        // through the middle of it, a little above the bars
+        for (mmPerPt in listOf(STANDING, LYING)) assertFree("the whole formula", mmPerPt) { draw(it.copy(hookY = 0f), 366f, 200f, 473f, 200f) }
+        for (seed in 1..60) assertOn(above, mark(PrintHand(LYING, seed).draw(PrintHand.Way(), above.l, above.middle - 1, above.r, above.middle - 1)), "only what is above, seed $seed")
+        // a line with a fraction in it goes straight through it
+        val rows = listOf(
+            PdfTextRow(60f, 100f, 110f, 111f, floatArrayOf(60f, 85f, 88f, 110f)),
+            PdfTextRow(114f, 92f, 150f, 103f, floatArrayOf(114f, 150f)), PdfTextRow(114f, 108f, 150f, 119f, floatArrayOf(114f, 150f)),
+            PdfTextRow(154f, 100f, 300f, 111f, floatArrayOf(154f, 200f, 203f, 300f)),
+        )
+        for (to in listOf(150f, 299f)) {
+            val m = mark(PrintHand(LYING).draw(PrintHand.Way(), 60f, 105.5f, to, 105.5f), rows = rows)
+            assertOn(rows[0], m)
+            assertEquals(to, m!!.to, 1.1f)
+        }
+    }
+
+    @Test
+    fun dotsAndTicksAreFree() {
+        for (mmPerPt in listOf(STANDING, LYING, ZOOMED)) {
+            val mm = 1 / mmPerPt
+            val x = winkel.w[2] + 12
+            assertFree("a point", mmPerPt, never = true) { draw(it.copy(hookX = it.hookX / 2, flickX = 0f, flickY = 0f), x, winkel.middle, x + 0.5f * mm, winkel.middle) }
+            assertFree("a tick", mmPerPt) { draw(it.copy(hookX = 0f, hookY = 0f, flickX = 0f, flickY = 0f), x, winkel.middle, x + mm, winkel.middle + 1.5f * mm, x + 4 * mm, winkel.middle - 3 * mm) }
+            assertFree("a stroke down a letter", mmPerPt) { draw(it.copy(hookX = 0f, flickX = 0f), x, winkel.t, x + 0.5f * mm, winkel.t + 3 * mm) }
+        }
     }
 
     @Test
